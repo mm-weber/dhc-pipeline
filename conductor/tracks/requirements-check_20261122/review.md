@@ -73,6 +73,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Consumers reading the attested OpenVEX document, and the status clocks. A consumer's Trivy still reports package b, so no scanner is misled; the document is silent. The cve issue is still filed from the report. Latent: it needs one CVE id on two packages of one image.
 - **Severity:** high (latent), per re-check of r6b.1; the re-check of r2.1 and r2.16 and the r2 reader gave medium.
 - **Sources:** r2.1, r2.16, r6b.1; re-check: confirmed (all three).
+- **Disposition (owner, 2026-11-23):** fix the compiler. A statement that names subcomponents covers only those packages; one that names none covers the CVE id. The status page follows from the document (status.go reads an under_investigation statement as undecided). Rejected: banning scoped statements (loses the per-binary decisions), accepting it as a limit.
 
 #### F2. A chart in the harness but missing from the spec list passes e2e with nothing installed
 
@@ -83,6 +84,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner and a fork. The first chart PR of an onboarding is the image's first live proof (Decision 14); it would merge on a green gate that installed nothing. Not reachable on today's four charts (both lists hold the same four). The re-checker made no cluster run; the verdict rests on the code.
 - **Severity:** high (latent); r5.4 is "high in effect, low as wording" in both readings.
 - **Sources:** r5.1, r5.4; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-23):** fix. TestMain fails, naming the chart, when a selected component has no entry in componentSpecs; the onboarding steps (user-manual.md, design.md) name componentSpecs. Merging the two lists into one is kept as refactor candidate R1 (refactor-candidates.md). Rejected: fixing the onboarding steps alone.
 
 #### F3. A failed read of yesterday's OpenVEX document resets every first-seen time, and the run stays green
 
@@ -93,6 +95,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Every consumer of the attested document's timestamps.
 - **Severity:** high (both readers).
 - **Sources:** r6b.2; re-check: confirmed.
+- **Disposition (owner, 2026-11-23):** fix. The read of the previous document retries like fetch-sboms.sh (three attempts); when the registry shows an OpenVEX attestation on the digest (before_index) but none verified, the digest fails (error line, no --replace, the run red). A digest with no attestation proceeds as today. Rejected: retry alone (a longer outage still resets), refusing every empty read (a new digest would fail).
 
 #### F4. A GitHub error in the status lookup loses the clock history and opens a second status issue
 
@@ -103,6 +106,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The published status and page, and the owner's view. Nothing fails.
 - **Severity:** high (both readers).
 - **Sources:** r6b.3; re-check: confirmed.
+- **Disposition (owner, 2026-11-23):** fix. The lookup retries three times, then fails the step (status and publish are skipped by their conditions, the run red); more than one open marked status issue fails the step and names them. Rejected: dropping `|| true` alone (no retry, a duplicate still picked silently), the issue number kept in a repository variable (new state to keep in sync).
 
 ### Medium
 
