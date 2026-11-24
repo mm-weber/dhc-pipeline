@@ -84,7 +84,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner and a fork. The first chart PR of an onboarding is the image's first live proof (Decision 14); it would merge on a green gate that installed nothing. Not reachable on today's four charts (both lists hold the same four). The re-checker made no cluster run; the verdict rests on the code.
 - **Severity:** high (latent); r5.4 is "high in effect, low as wording" in both readings.
 - **Sources:** r5.1, r5.4; re-check: confirmed (both).
-- **Disposition (owner, 2026-11-23):** fix. TestMain fails, naming the chart, when a selected component has no entry in componentSpecs; the onboarding steps (user-manual.md, design.md) name componentSpecs. Merging the two lists into one is kept as refactor candidate R1 (refactor-candidates.md). Rejected: fixing the onboarding steps alone.
+- **Disposition (owner, 2026-11-23):** fix. TestMain fails, naming the chart, when a selected component has no entry in componentSpecs; the onboarding steps (user-manual.md, design.md) name componentSpecs. Merging the two lists into one is kept as refactor candidate R1 (kept-for-later.md). Rejected: fixing the onboarding steps alone.
 
 #### F3. A failed read of yesterday's OpenVEX document resets every first-seen time, and the run stays green
 
@@ -119,6 +119,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A release built from a mutable builder tag after an unreviewed slip; its content can change between builds with no red check.
 - **Severity:** medium (code); the document half r1.6 is low.
 - **Sources:** r1.1, r1.6; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix the lint. Definitions read as YAML (flow style included); every `uses:` value needs a digest unless it has the frontend's action form (name/name@vN); `vars:` values that look like a registry reference are checked. One RED and GREEN slice per hole. Rejected: correcting the documents only (the guard would rest on Renovate's untested config), the `uses:` rule alone.
 
 #### F6. The shape of a source pin is not checked before merge
 
@@ -129,6 +130,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A release can ship before the rescan flags it.
 - **Severity:** medium (code); the document half r1.7 is low.
 - **Sources:** r1.2, r1.7; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix the lint, offline, per authenticity class. Git classes: every `git+` url carries a version ref (the pattern check-authenticity.sh uses) and its `checksum:` is a 40-hex commit hash. Tarball class: the url carries `${target.arch}`, both 64-hex pins are present, and verify-arch-pins.sh fails instead of "nothing to verify". CONVENTIONS.md:164's url example corrected. Rejected: running check-authenticity.sh on pull requests (network on every PR, active definitions only; whether the pin is still true upstream stays the daily check's job), the documents only.
 
 #### F7. A flow-style package repository list skips the /main check
 
@@ -139,6 +141,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** An entitlement-gated repository could enter a definition silently; a reader copying the anatomy gets a red lint for tags and unchecked repositories and builder refs.
 - **Severity:** medium (code); the document half r1.11 is low.
 - **Sources:** r1.3, r1.11; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix with F5, in the same pull request: the repositories check reads the definition as parsed YAML, so either style is checked against /main; the manual's and design.md's anatomy sketches rewritten in block style. Rejected: refusing flow style for `repositories:` (a third style rule F5's reading makes needless), the manual only.
 
 #### F8. The daily checks only see repositories that still have a definition on disk
 
@@ -149,6 +152,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer pulling a tag in such a repository gets a digest no longer scanned, re-attested, visibility-checked, admission-proved or revocation-checked, with a green rescan.
 - **Severity:** medium (both readers, both re-checks). Latent per the re-check of r2.2: design keeps directories on deactivation (catalogue-policy.yaml:76-82).
 - **Sources:** r2.2, r9.1; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix. A `removed:` list in catalogue-policy.yaml; validate compares the definition directories with the base branch and fails on a removal without an entry; the daily checks list the tags of every removed repository anonymously and report any tag still there. Listing the whole registry namespace is kept as further improvement I1 (kept-for-later.md). Rejected: documenting the limit with a manual step. Measured 2026-11-24 (anonymous pull): ghcr.io/mm-weber/dhc/drill-app still public, tags 0-alpine3.23, 0.1-alpine3.23 and 0.1.0-alpine3.23 on sha256:daeef9400b838e3e2ffbdea8c8973beb012f92c498101f72a57f69cb33beb633, a later drill build, not the revoked digest; so the gap is live, not latent. The owner deletes the drill-app package.
 
 #### F9. A failed scan of a platform manifest leaves the daily rescan green
 
@@ -159,6 +163,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view: a green rescan on a day a manifest was not scanned; that digest's attested report and OpenVEX stay at the last successful day; its new findings get no issue that day.
 - **Severity:** medium (code findings); the error-table document findings r6a.20 and r6b.16 are low (r6a reader: medium).
 - **Sources:** r2.3, r6a.1 (case 3), r6b.4, r6a.20, r6b.16; re-check: confirmed (all).
+- **Disposition (owner, 2026-11-24):** fix. The scan keeps skipping and counting; a final step fails the run when the count is above zero, naming each unscanned digest, after every other image has had its run. design.md:1697, the manual (:620) and the workflow comment (:321-324) say "skipped, counted, run red". Rejected: failing the scan step itself (every later step for every image stops), an issue for scan failures (a lifecycle for what a red run shows).
 
 #### F10. One definition's failed build does not stop the others in the same run from publishing
 
@@ -169,6 +174,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A merge touching two definitions, or the nightly over seven. Whether the sentence means "from that leg" is a wording question; as written the code does not do it.
 - **Severity:** medium.
 - **Sources:** r2.4; re-check: confirmed.
+- **Disposition (owner, 2026-11-24):** per-image releases kept; the texts corrected. Req 2.5 reworded to "publish no artifacts from that image's leg" (the owner's requirement change), build.yml:13-14's comment and user-manual.md:506 to match. Why: in the nightly run one broken image must not hold back another image's security fix. Rejected: all-or-nothing publishing (a restructure that blocks every image on one), fail-fast (cancels running legs only, so not all-or-nothing).
 
 #### F11. The published verify recipe has no pipefail, so failed SBOM and OpenVEX checks exit 0
 
@@ -179,6 +185,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer scripting the recipe gets exit 0 on a failed SBOM or VEX verification; the daily proof does not cover what the consumer runs.
 - **Severity:** medium (re-checks); the r9 reader gave high.
 - **Sources:** r2.8, r9.4; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix. The rendered recipe opens with `set -euo pipefail` (render-verification.sh), README.md and the manual re-rendered; consumer-smoke.sh drops its own `-o pipefail` so the daily test runs the recipe as published and goes red if the flag is lost. Rejected: the recipe alone (the smoke test's own flag would hide a later loss), telling consumers to add the flag.
 
 #### F12. Every GitHub Actions bump runs the definition refresh script, which fails there
 
@@ -190,6 +197,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Severity:** medium (code); the document halves r3.5 and r7.13 are low.
 - **Smallest fix (a reader's):** The precedent for the same collision (grafana, keyed by name, renovate.json5:426-433) was never applied to the github-tags rule (r3.1).
 - **Sources:** r3.1, r7.7, r3.5, r7.13; re-check: confirmed (all four).
+- **Disposition (owner, 2026-11-24):** fix, and the token. Measured 2026-11-24 in Renovate run 45315045987 (log read by the owner on the host; the job-log host is blocked here): ten branches whose update touches .github/workflows (eight Actions, golang.org/x/vuln at build.yml:781, the curl probe at e2e.yml:124) end "Workflows update rejection - aborting branch.": GitHub refused the push for want of the Workflows permission on RENOVATE_TOKEN, before F12 could show; every other branch pushed. The refresh task's own failure is not printed at log level info, so F12 stays confirmed from the code. The owner added "Workflows: Read and write" to RENOVATE_TOKEN on 2026-11-24; the refresh rule gets `matchFileNames: ["image/**"]` with a managers.test.mjs fixture (an Actions update carries no task, a definition update does). Rejected: Dependabot for Actions (a second updater; the govulncheck and curl pins still need Renovate), the rule fix alone (nothing in a workflow file would ever update).
 
 #### F13. More updates skip the three-day release age than the requirement allows
 
