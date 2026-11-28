@@ -351,6 +351,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Tiers, issue KEV fields and the status's KEV ceilings all silently read "not listed".
 - **Severity:** medium.
 - **Sources:** r6b.6, r6a.1 (re-check, the {} case); re-check: confirmed.
+- **Disposition (owner, 2026-11-27):** option 1. A shared shape rule in both readers (check-exceptions.sh for the gate and the rescan, ParseKEV for the issue and status builders): the KEV file is refused by name unless `vulnerabilities` is a non-empty list and the feed's `count` equals its length. Goes with F19's fix. Option 2 (a minimum size) not taken: it breaks the one-entry kev-synthetic drill for little gain. About two slices.
 
 #### F27. The page read-back checks the date, not the run
 
@@ -362,6 +363,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Severity:** medium.
 - **Smallest fix (a reader's):** The data already carries `run` (status.go:137, set at :549), which would identify the run (r6b.8).
 - **Sources:** r6b.8; re-check: confirmed.
+- **Disposition (owner, 2026-11-27):** option 2. generated_at becomes a full UTC timestamp (RFC 3339, to the second) of the status build, so the read-back (rescan.yml:1066-1077) compares a value no earlier same-day run can carry; the page and the status issue show the timestamp (page.html.tmpl:37, status.go:636-638); the day used for the clocks stays a separate date. user-manual.md:942-943 then holds as written. One slice. Checked 2026-11-27: no code reads generated_at back from the previous day's data (only the testdata fixture carries it), so the change touches the producer, the read-back and the displays only.
 
 #### F28. Some codified conventions have no CI check
 
@@ -372,6 +374,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view: these violations reach review only.
 - **Severity:** medium.
 - **Sources:** r7.2; re-check: confirmed.
+- **Disposition (owner, 2026-11-28):** option 1. CI checks for the mechanical conventions: alpine-only base, the full release tag shape (lint-pins.sh), the modification notice on catalog-derived definitions, the ldflags stamp and dotted annotation keys, chart directories limited to their allowed files (templates never edited, deltas only in values-hardened.yaml), and a PR-body check for the TL;DR and requirement ids. Every rule in CONVENTIONS.md names its check or says "held at review", a small lint keeps that marking, and Req 7.4 reads "a convention that names a check". Held at review: one change per PR, the emptyDir comment, README deviations, the hand-bump description, the Grype reading. About six slices plus docs.
 
 #### F29. The Renovate validator's npm dependency tree is not pinned
 
@@ -382,6 +385,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Every validate run: a required check executes several hundred third-party packages no pin here names. The job holds only `contents: read`.
 - **Severity:** medium.
 - **Sources:** r7.5; re-check: confirmed.
+- **Disposition (owner, 2026-11-28):** option 1 with a signature check. test/renovate/ gets a package.json and package-lock.json, validate installs with `npm ci` (every package at its locked version and sha512) and then runs `npm audit signatures`, which fails on any invalid registry signature and verifies the provenance attestations present. Renovate maintains the lockfile. Measured 2026-11-28 (node:22-alpine container, renovate 41.173.1 + json5 2.2.3, --ignore-scripts): 832 packages, all with verified registry signatures, 121 with verified attestations (renovate itself carries SLSA provenance v1, json5 2.2.3 none); lockfile 413 KB. Option 2 not taken: the renovate image (41.173.1, 422 MB compressed) carries one unsigned BuildKit SLSA v0.2 statement and no cosign signature under the .sig tag. The bot's own image pin is kept for later as I2. One slice.
 
 #### F30. Executables picked by action defaults carry no version or checksum here
 
@@ -392,6 +396,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A release: a substituted BuildKit image would build what gets signed, with no check here able to notice.
 - **Severity:** medium (code); the document half r7.12 is low.
 - **Sources:** r7.6, r7.12; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-28):** option 1. BuildKit pinned by digest through setup-buildx-action `driver-opts: image=moby/buildkit:v…@sha256:…`; binfmt by digest through setup-qemu-action `image:`; Go through a `toolchain go1.x.y` line in each go.mod and GOTOOLCHAIN, so the go command fetches that toolchain through the module proxy verified by the checksum database (setup-go only bootstraps); the Renovate bot image by digest through the action's version input (takes in I2, measured during the fix). Each pin gets a Renovate rule; lint-pins.sh fails a use of these actions without its pin. CONVENTIONS.md:78-90, user-manual.md:315-318 and live-evidence.md:206 corrected. About four slices plus docs.
 
 #### F31. The ledger lint checks rows, not the LOG half or the reasons
 
@@ -402,6 +407,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner, at the cut of task 12.1: the lint will be green whether or not the obligation is met. The deadline is still open (tasks.md:333).
 - **Severity:** medium (code); the document half r7.17 is low.
 - **Sources:** r7.10, r7.17; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-28):** option 1. lint-live-evidence.sh: every `unexercised` row names its kind, `harms consumers: …` (the one reason Req 7.11 admits) or `awaiting: <event>` (allowed until the cut); every exercised or defect row cites a `LOG <date>` heading that resolves (the lint-log-anchors.sh resolver). Task 12.1 runs the lint with `--cut`, which fails every `awaiting` row. One-time pass over the about 97 rows without a LOG citation (`LOG 2026-10-08` where the audit seeded them). Rows 7.10 (the dispatch-input half) and 7.11 corrected. Measured 2026-11-28: 162 rows, 156 exercised, 1 defect, 5 unexercised (2.26, 2.28, 3.13, 3.15, 4.9), none with a harms-consumers reason; 60 of 157 cite the LOG. About three slices plus the docs pass.
 
 #### F32. Nothing checks that the committed ruleset keeps requiring the gates
 
@@ -412,6 +418,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Governance could weaken with every check green, while SECURITY.md:157-160 still states five checks.
 - **Severity:** medium.
 - **Sources:** r9.10; re-check: confirmed.
+- **Disposition (owner, 2026-11-28):** option 1. catalogue-policy.yaml gains `governance:` (ruleset main_sec; required_checks: the five job names; required_rules: pull_request, required_status_checks, required_signatures, required_linear_history, non_fast_forward, deletion, code_scanning). A validate lint (new lint-governance-policy.sh with its suite) fails when main_sec.json lacks a declared check or rule or the strict up-to-date setting, and when a declared check is no job `name:` in .github/workflows; extra checks allowed. With check-governance.sh's daily live equality this makes the live ruleset contain the declared gates. Not covered: bypass_actors (withheld from anonymous reads) and values inside rules. SECURITY.md:157-160, lanes.md:960 and .github/rulesets/README.md updated. Two slices.
 
 #### F33. A portability block can be missing, or counted without existing, on a green run
 

@@ -35,3 +35,19 @@ check covers beyond the fix.
   daily checks are anonymous by design (Decision 10), and whether the
   workflow token can list them is unmeasured.
 - **Recorded:** owner, 2026-11-24.
+
+### I2. Pin the Renovate bot's image (from F29)
+
+- **Today:** renovate.yml:46 runs renovatebot/github-action v43.0.9 (pinned
+  by commit), which pulls the Renovate image the action selects by default,
+  by tag. Whether that is the same Renovate as the validator's lockfile
+  version (41.173.1 at F29) is unmeasured.
+- **The improvement:** pin the bot's image by digest through the action's
+  inputs, at the version the validator's lockfile holds, so the config is
+  validated by the Renovate that runs it.
+- **Why not now:** F29's fix pins what validate executes; the bot's pin needs
+  a measurement first (which version the action runs, whether its inputs
+  take a digest), and the image carries only an unsigned BuildKit SLSA v0.2
+  statement (measured 2026-11-28).
+- **Recorded:** owner, 2026-11-28.
+- **Taken into F30 (owner, 2026-11-28):** F30's fix pins the bot's image by digest, so this entry is no longer kept for later.
