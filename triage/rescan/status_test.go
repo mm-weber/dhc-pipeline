@@ -435,6 +435,73 @@ func TestBuildStatus_FirstSeenAcrossDigestsIsTheUndecidedDigestsOwn(t *testing.T
 	}
 }
 
+// A CVE id is one row for all supported digests of a repository, and while
+// any digest is undecided the row publishes one open statement beside its
+// first seen. That statement is the one first seen is taken from: the
+// earliest under_investigation statement across the undecided digests,
+// whatever the order of the digests, so the clock and the words beside it
+// are read from the same statement and a reordered input publishes the same
+// row. A decided digest's statement is never published on an undecided row,
+// before or after the undecided digest: the row is open, and a decision
+// beside an open clock would read as an answer nobody gave (Req 6.46, 6.47).
+func TestBuildStatus_UndecidedRowPublishesTheEarliestOpenStatementWhateverTheOrder(t *testing.T) {
+	const cve = "CVE-2026-00018"
+	const decidedAt = "2026-08-01T00:00:00Z"
+	const openEarly, openLate = "2026-08-10T00:00:00Z", "2026-08-20T00:00:00Z"
+	// on is a digest whose document holds one statement of the given status
+	// and timestamp; its text names the digest, so the published statement
+	// shows which digest's statement was read. An undecided digest reports
+	// the finding, a decided one has it suppressed: present today either way.
+	on := func(idx, status, ts string) SupportedDigest {
+		s := stmt(cve, status, ts)
+		d := SupportedDigest{Repository: valkeyRepo, Digest: idx}
+		if status == "under_investigation" {
+			s.StatusNotes = "open on " + idx
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)}
+		} else {
+			s.ImpactStatement = "decision on " + idx
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}
+		}
+		d.Document = doc(s)
+		return d
+	}
+	earlier, later := on(compatIdx, "under_investigation", openEarly), on(valkeyIdx, "under_investigation", openLate)
+	decided := on(valkeyIdx, "not_affected", decidedAt)
+
+	for _, tc := range []struct {
+		name          string
+		digests       []SupportedDigest
+		wantFirstSeen string
+		wantDigest    string // the digest of the open statement published
+	}{
+		{"both digests undecided: the earlier open statement, its digest first",
+			[]SupportedDigest{earlier, later}, openEarly, compatIdx},
+		{"both digests undecided: the earlier open statement, its digest second",
+			[]SupportedDigest{later, earlier}, openEarly, compatIdx},
+		{"one digest undecided, one decided: the open statement, the undecided digest first",
+			[]SupportedDigest{earlier, decided}, openEarly, compatIdx},
+		{"one digest undecided, one decided: the open statement, the decided digest first",
+			[]SupportedDigest{decided, earlier}, openEarly, compatIdx},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "undecided" {
+				t.Errorf("a digest is undecided: the finding is undecided; got status %q", f.Status)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
+			}
+			wantNotes := "open on " + tc.wantDigest
+			if f.Attested == nil || f.Attested.Status != "under_investigation" || f.Attested.Notes != wantNotes {
+				t.Errorf("the statement published is the open one first seen is taken from: want status %q, notes %q; got %+v",
+					"under_investigation", wantNotes, f.Attested)
+			}
+		})
+	}
+}
+
 // One document can hold, under one CVE id, decided statements for different
 // packages that disagree: not_affected for package a and an accepted-risk
 // exception (affected) for package b. The finding's decision is then the
