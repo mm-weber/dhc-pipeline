@@ -418,7 +418,9 @@ func BuildStatus(in StatusInputs) StatusData {
 	}
 	accs := map[findingKey]*acc{}
 	// standing: a decision (not_affected, fixed or affected) is stated for
-	// the id today on some digest of the repository
+	// the id on some digest of the repository whose reports list the id
+	// today. A decision left in the document of a digest that no longer
+	// carries the finding does not count.
 	standing := map[findingKey]bool{}
 	order := []findingKey{}
 	repoScanned := map[string]bool{}
@@ -442,14 +444,6 @@ func BuildStatus(in StatusInputs) StatusData {
 		if !complete {
 			repoScanned[d.Repository] = false
 		}
-		if d.Document != nil {
-			for _, st := range d.Document.Statements {
-				switch st.Status {
-				case "not_affected", "fixed", "affected":
-					standing[findingKey{d.Repository, st.Vulnerability.Name}] = true
-				}
-			}
-		}
 		// present today: reported or suppressed alike, within the aperture
 		presentSev := map[string]string{}
 		presentRank := map[string]int{}
@@ -468,6 +462,17 @@ func BuildStatus(in StatusInputs) StatusData {
 					presentSev[f.ID] = f.Severity
 				}
 			})
+		}
+		if d.Document != nil {
+			for _, st := range d.Document.Statements {
+				if _, present := presentSev[st.Vulnerability.Name]; !present {
+					continue
+				}
+				switch st.Status {
+				case "not_affected", "fixed", "affected":
+					standing[findingKey{d.Repository, st.Vulnerability.Name}] = true
+				}
+			}
 		}
 		cves := make([]string, 0, len(presentSev))
 		for cve := range presentSev {
