@@ -564,13 +564,10 @@ func BuildStatus(in StatusInputs) StatusData {
 			// without a statement for the id and a withdrawn decision never
 			// restart the clock; only a lapsed exception has its first seen
 			// carried forward by the compiler in the open statement's
-			// timestamp. An empty first seen of today's is served by the
-			// published one.
+			// timestamp. An empty first seen of today's loses to the
+			// published one inside earlier().
 			if !(p.Status == "decided" && a.undecided && a.ownDay && standing[k]) {
 				f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
-			}
-			if f.FirstSeen == "" {
-				f.FirstSeen = p.FirstSeen
 			}
 		}
 		if a.undecided {
