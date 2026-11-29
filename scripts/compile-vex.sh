@@ -117,8 +117,8 @@ for path in scan_reports:
 
 # The previously attested document, so a finding already stated keeps its first
 # seen timestamp instead of resetting on every rebuild (cluster B's clocks).
-# first_seen, the fallback keyed by finding alone, is filled only from the
-# statements the compiler itself wrote (affected, under_investigation): a
+# first_seen, the fallback keyed by finding and package, is filled only from
+# the statements the compiler itself wrote (affected, under_investigation): a
 # not_affected or fixed statement is a hand-written decision, its timestamp is
 # the time of that decision, and it may be about another package.
 previous = os.environ.get("COMPILE_VEX_PREVIOUS", "")
@@ -165,8 +165,8 @@ if previous:
             name = vuln_name(st)
             ts = st.get("timestamp")
             if name and st.get("status") in ("affected", "under_investigation"):
-                if ts and name not in first_seen:
-                    first_seen[name] = ts
+                if ts:
+                    first_seen.setdefault((name, first_subcomponent(st)), ts)
                 previous_written.setdefault((name, st["status"], first_subcomponent(st)), st)
 def previous_for(cve, status, purl):
     """The statement this compiler wrote last time for the same finding and
@@ -175,10 +175,13 @@ def previous_for(cve, status, purl):
     (grafana 13.1.2, measured 2026-09-04), and paired across kinds the loser
     was re-stamped on every compile, so the document differed daily. Failing
     its own kind, the other kind for the same package (a decision made or
-    lapsed: first seen stands, the change is recorded); failing that, the
-    closest statement for the finding, since a previous document may predate
-    subcomponent scoping and first seen is a property of the finding."""
-    mine = [(key, st) for key, st in previous_written.items() if key[0] == cve]
+    lapsed: first seen stands, the change is recorded); failing that, a
+    statement for the finding that names no package, since a previous document
+    may predate subcomponent scoping and is then about the finding as such.
+    Never another package's statement: first seen belongs to the finding on
+    one package, and a package reported today is first seen today."""
+    mine = [(key, st) for key, st in previous_written.items()
+            if key[0] == cve and key[2] in (purl, "")]
     if not mine:
         return None
     def distance(item):
@@ -191,7 +194,7 @@ def carry_forward(st, purl, stamp):
     cve = vuln_name(st)
     prev = previous_for(cve, st.get("status"), purl)
     st["timestamp"] = (prev.get("timestamp") if prev and prev.get("timestamp") else
-                       first_seen.get(cve, stamp))
+                       first_seen.get((cve, purl)) or first_seen.get((cve, "")) or stamp)
     if prev is None:
         return
     def shape(x):
