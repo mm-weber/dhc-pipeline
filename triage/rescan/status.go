@@ -299,6 +299,7 @@ type digestClock struct {
 	decision  string
 	weak      int           // how weak the decision is: the higher, the weaker (affected 3, not_affected 2, fixed 1)
 	statement *VEXStatement // the statement the decision (or the under_investigation) was read from
+	ownDay    bool          // first seen is an open statement's own usable timestamp, not the report's
 }
 
 // readDigest reads one finding's statements from the digest's own document
@@ -368,9 +369,9 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 		return c
 	}
 	if open != nil {
-		c = digestClock{firstSeen: open.Timestamp, undecided: true, statement: open}
+		c = digestClock{firstSeen: open.Timestamp, undecided: true, statement: open, ownDay: true}
 		if _, ok := parseTime(open.Timestamp); !ok {
-			c.firstSeen = reportStamp
+			c.firstSeen, c.ownDay = reportStamp, false
 		}
 		return c
 	}
@@ -413,8 +414,12 @@ func BuildStatus(in StatusInputs) StatusData {
 		weak      int // how weak that decision is, as readDigest ranks it
 		statement *VEXStatement
 		firstSeen string
+		ownDay    bool // first seen is an open statement's own usable timestamp
 	}
 	accs := map[findingKey]*acc{}
+	// standing: a decision (not_affected, fixed or affected) is stated for
+	// the id today on some digest of the repository
+	standing := map[findingKey]bool{}
 	order := []findingKey{}
 	repoScanned := map[string]bool{}
 	repoOrder := []string{}
@@ -436,6 +441,14 @@ func BuildStatus(in StatusInputs) StatusData {
 		}
 		if !complete {
 			repoScanned[d.Repository] = false
+		}
+		if d.Document != nil {
+			for _, st := range d.Document.Statements {
+				switch st.Status {
+				case "not_affected", "fixed", "affected":
+					standing[findingKey{d.Repository, st.Vulnerability.Name}] = true
+				}
+			}
 		}
 		// present today: reported or suppressed alike, within the aperture
 		presentSev := map[string]string{}
@@ -490,6 +503,13 @@ func BuildStatus(in StatusInputs) StatusData {
 				}
 			}
 			if dc.undecided {
+				// Whether first seen is an open statement's own day follows
+				// the digest first seen was taken from.
+				if a.firstSeen != before || !a.undecided {
+					a.ownDay = dc.ownDay
+				} else if dc.firstSeen == a.firstSeen && dc.ownDay {
+					a.ownDay = true
+				}
 				a.undecided = true
 				// The statement of an undecided row is the open statement
 				// first seen is taken from: the earliest open one across
@@ -529,14 +549,19 @@ func BuildStatus(in StatusInputs) StatusData {
 		f := FindingClock{Repository: k.repo, ID: k.cve, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
 		if p, ok := previous[k]; ok {
 			// A row that was decided and is open today is first seen on
-			// today's own day, the open statement's, not the published
-			// one: an open package under an id decided for another package
-			// is first seen on its own day. A lapsed decision on the same
-			// package is safe, because the compiler carries that package's
-			// first seen in the open statement's timestamp. Every other
-			// combination keeps the earlier of the two, and an empty first
-			// seen of today's is served by the published one.
-			if !(p.Status == "decided" && a.undecided) {
+			// the open statement's own day, not the published one, only
+			// when both hold: first seen is read from an open statement's
+			// own usable timestamp, not from the report, and a decision
+			// still stands under the id in today's documents. The standing
+			// decision is what tells "another package opened" from "the
+			// decision is gone". Every other combination keeps the earlier
+			// of the two, so a digest without a document, a document
+			// without a statement for the id and a withdrawn decision never
+			// restart the clock; only a lapsed exception has its first seen
+			// carried forward by the compiler in the open statement's
+			// timestamp. An empty first seen of today's is served by the
+			// published one.
+			if !(p.Status == "decided" && a.undecided && a.ownDay && standing[k]) {
 				f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 			}
 			if f.FirstSeen == "" {
