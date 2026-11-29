@@ -447,6 +447,20 @@ report scan.json CVE-2026-00001
 COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
 check "scoped then unscoped: both source statements, nothing open" "not_affected not_affected" "$(statuses)"
 
+# 26h: one statement, two products that both survive for this build: the
+#      versionless one names tempo, the one for this release names nothing.
+#      The product with no subcomponents is compiled as it stands and excuses
+#      the CVE id everywhere in this digest, so the statement answers for the
+#      whole id. Reading it as scoped because its other product names a
+#      package would publish openssl as under_investigation beside a product
+#      that already answers for it: two answers to one question.
+GRAFANA_NOW="pkg:oci/grafana@13.1.1-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\",\"subcomponents\":[{\"@id\":\"pkg:golang/github.com/grafana/tempo\"}]},{\"@id\":\"$GRAFANA_NOW\"}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "one unscoped product makes the statement answer for the whole CVE id" "not_affected" "$(statuses)"
+
 # 27: every platform manifest is scanned separately, so the same finding
 #     arrives once per report; the document states it once.
 fresh
