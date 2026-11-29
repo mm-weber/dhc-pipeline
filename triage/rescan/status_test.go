@@ -236,6 +236,72 @@ func TestBuildStatus_PresentWithoutStatementIsUndecided(t *testing.T) {
 	}
 }
 
+// One document can hold, under one CVE id, a decision (not_affected, fixed or
+// affected) scoped to one package and an under_investigation statement for
+// another. The finding then reads as undecided from the under_investigation
+// statement, and first seen is the open question's own clock: the earliest
+// timestamp among the under_investigation statements. The decided statement's
+// timestamp is a decision time for another package and never enters it,
+// whatever the order of the statements in the document.
+func TestReadDigest_NotAffectedAndUnderInvestigationUnderOneID(t *testing.T) {
+	const cve = "CVE-2026-00014"
+	const early, late = "2026-08-01T06:00:00Z", "2026-08-20T06:00:00Z"
+	const pkgA, pkgB, pkgC = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0", "pkg:golang/example.com/c@v1.0.0"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	type testCase struct {
+		name          string
+		statements    []VEXStatement
+		wantFirstSeen string
+		wantPkg       string // the package of the under_investigation statement read
+	}
+	cases := []testCase{}
+	// a decided for package a, b under investigation: both orders, the
+	// decision earlier and later than the open question
+	for _, decided := range []string{"not_affected", "fixed", "affected"} {
+		cases = append(cases,
+			testCase{decided + " first and earlier", []VEXStatement{
+				scoped(decided, early, pkgA), scoped("under_investigation", late, pkgB)}, late, pkgB},
+			testCase{decided + " first and later", []VEXStatement{
+				scoped(decided, late, pkgA), scoped("under_investigation", early, pkgB)}, early, pkgB},
+			testCase{"under_investigation first, " + decided + " earlier", []VEXStatement{
+				scoped("under_investigation", late, pkgB), scoped(decided, early, pkgA)}, late, pkgB},
+			testCase{"under_investigation first, " + decided + " later", []VEXStatement{
+				scoped("under_investigation", early, pkgB), scoped(decided, late, pkgA)}, early, pkgB},
+		)
+	}
+	// b and c both under investigation: the earlier of the two, in either
+	// order, and the statement read is the earlier one
+	cases = append(cases,
+		testCase{"two under_investigation, the earlier first", []VEXStatement{
+			scoped("under_investigation", early, pkgB), scoped("under_investigation", late, pkgC)}, early, pkgB},
+		testCase{"two under_investigation, the later first", []VEXStatement{
+			scoped("under_investigation", late, pkgC), scoped("under_investigation", early, pkgB)}, early, pkgB},
+	)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := readDigest(doc(tc.statements...), cve, "2026-09-05T06:00:00Z")
+			if !c.undecided {
+				t.Errorf("an under_investigation statement means undecided; got %+v", c)
+			}
+			if c.decision != "" || c.decided != "" {
+				t.Errorf("undecided carries no decision: got decision %q, decided %q", c.decision, c.decided)
+			}
+			if c.statement == nil || c.statement.Status != "under_investigation" ||
+				len(c.statement.Products) != 1 || len(c.statement.Products[0].Subcomponents) != 1 ||
+				c.statement.Products[0].Subcomponents[0].ID != tc.wantPkg {
+				t.Errorf("the statement read is the under_investigation one for %s; got %+v", tc.wantPkg, c.statement)
+			}
+			if c.firstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen is the earliest under_investigation timestamp: want %s, got %s", tc.wantFirstSeen, c.firstSeen)
+			}
+		})
+	}
+}
+
 // -----------------------------------------------------------------------------
 // Aggregates and the published forms (Req 6.47)
 // -----------------------------------------------------------------------------
