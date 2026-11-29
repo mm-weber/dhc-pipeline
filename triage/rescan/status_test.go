@@ -236,6 +236,55 @@ func TestBuildStatus_PresentWithoutStatementIsUndecided(t *testing.T) {
 	}
 }
 
+// The compiler writes an empty timestamp into an under_investigation
+// statement when the scan report it was derived from has no CreatedAt. Such a
+// statement, or one whose timestamp does not parse, still opens the finding's
+// clock: first seen then falls back to the report's stamp, the value used
+// when no statement names the finding, so the row has an age and a ceiling.
+// When some of the under_investigation statements carry a timestamp that
+// parses, the earliest of those is first seen, whatever the document order.
+func TestBuildStatus_OpenStatementWithoutUsableTimestampFallsBackToTheReport(t *testing.T) {
+	const cve = "CVE-2026-00017"
+	const reportStamp, parsable = "2026-09-03T06:00:00Z", "2026-07-01T06:00:00Z"
+	open := func(ts string) VEXStatement { return stmt(cve, "under_investigation", ts) }
+	for _, tc := range []struct {
+		name          string
+		statements    []VEXStatement
+		wantFirstSeen string
+		wantAge       int
+		wantOver      bool
+	}{
+		{"empty timestamp", []VEXStatement{open("")}, reportStamp, 2, false},
+		{"unparsable timestamp", []VEXStatement{open("not-a-time")}, reportStamp, 2, false},
+		{"empty then parsable", []VEXStatement{open(""), open(parsable)}, parsable, 66, true},
+		{"parsable then empty", []VEXStatement{open(parsable), open("")}, parsable, 66, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+				Document: doc(tc.statements...),
+				Reports:  []TrivyReport{present(reportStamp, []TrivyVuln{critical(cve)}, nil)}}}
+			f := clock(t, BuildStatus(in), grafanaRepo, cve)
+			if f.Status != "undecided" {
+				t.Errorf("an under_investigation statement means undecided; got %+v", f)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %q, got %q", tc.wantFirstSeen, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != tc.wantAge {
+				got := "none"
+				if f.AgeDays != nil {
+					got = strconv.Itoa(*f.AgeDays)
+				}
+				t.Errorf("age in days: want %d, got %s", tc.wantAge, got)
+			}
+			if f.CeilingDays == nil || *f.CeilingDays != 30 || f.OverCeiling != tc.wantOver {
+				t.Errorf("an open CRITICAL runs against its 30 day ceiling, over it: want %v; got %+v", tc.wantOver, f)
+			}
+		})
+	}
+}
+
 // One document can hold, under one CVE id, a decision (not_affected, fixed or
 // affected) scoped to one package and an under_investigation statement for
 // another. The finding then reads as undecided from the under_investigation
