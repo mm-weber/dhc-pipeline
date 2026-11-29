@@ -280,6 +280,16 @@ compiler wrote before keeps its `timestamp` as first seen and records a change
 in `last_updated` (Req 6.40). None of that is coverage: Trivy suppresses only
 `not_affected` and `fixed`, and the gate counts only those (Req 6.35).
 
+A statement answers for the packages it names and no further. A `not_affected`
+or `fixed` statement scoped by subcomponents to one package leaves the same
+CVE id on another package of the image an open question: the compiler still
+publishes that finding as `under_investigation`, or as `affected` where an
+unexpired exception names it (Req 2.12, 6.38). Only a statement that names no
+subcomponent answers for the whole CVE id, and the lint refuses those in
+source (Req 6.19). On the status page a CVE id with one package decided and
+another open reads as undecided, and its first seen is the open package's
+own, not the time the other package was decided.
+
 ## Authoring a statement
 
 Verified recipe — the product identifier is the usual silent failure, because
