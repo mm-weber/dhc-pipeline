@@ -429,6 +429,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view of a PR or a day: no block and no red; statements on that digest get no portability result.
 - **Severity:** medium (code); the document half r9.18 is low. The re-check calls the r9.3 path narrow.
 - **Sources:** r9.2, r9.3, r9.18; re-check: confirmed (all three).
+- **Disposition (owner, 2026-11-28):** option 1. A difference between scanners never gates (`consumers.gating` as today), a missing block does. PR: every exit in the step is checked, and a later gating step fails the leg by name when no block was written. Rescan: `vex-portability.sh`'s own exit is read without the pipe, a block is counted only when its section exists, and a manifest whose normalisation fails is reported by name as a failure, not as "unmeasured". Docs (user-manual.md:290-291, CONVENTIONS.md:445, design.md:641) then hold as written; lanes.md:380's open item closes.
 
 #### F34. consumers.gating is documented as failing a run on a divergence; no run can fail on it
 
@@ -439,6 +440,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A fork that relies on the switch.
 - **Severity:** medium.
 - **Sources:** r9.11 (narrowed); re-check: narrowed.
+- **Disposition (owner, 2026-11-28):** option 1. Each caller (build.yml PR leg, rescan.yml, consumer-smoke.sh) tells vex-portability.sh's exits apart: 0 clean, 1 a divergence under `consumers.gating`, 2 no block. Under the switch a divergence fails the PR leg by name, fails the rescan step naming the digest, and fails the smoke test; with the switch off nothing changes. Builds on F33's exit reading; a test per caller with the switch on. The five documents then hold; lanes.md:1170's note closes.
 
 #### F35. The manual-steps register leaves out human steps
 
@@ -449,6 +451,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner and a fork reading the register as complete.
 - **Severity:** medium (re-check); the r9 reader gave low.
 - **Sources:** r9.5; re-check: confirmed.
+- **Disposition (owner, 2026-11-28):** option 2. Seven rows added in the register's shape: main_sec.json's required checks kept on the gates (lanes.md:960; F32's lint flags drift, applying the ruleset stays human), redrawing a lane in its PR (design.md:1202-1203), merging and watching an attest-build-provenance bump (user-manual.md:727-746), re-storing a lost provenance statement (:715-725), activating or deactivating a definition (:1253-1288), reviewing from-source minors (:766; M9 widened or a sibling row), renewing RENOVATE_TOKEN and DHI_TOKEN (:1417-1419); cadence or trigger as the docs give it. Plus a PR template line: "Does this PR add or change a human step? Then its register row is in this PR." M6's passed review-by stays with F92.
 
 #### F36. The trust-boundary table leaves out feeds, scanner databases and tools
 
@@ -459,6 +462,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer judging trust from the table. The two feeds and the scanner database decide what is "known" and how exceptions are tiered.
 - **Severity:** medium.
 - **Sources:** r9.6; re-check: confirmed.
+- **Disposition (owner, 2026-11-29):** option 2. Rows for the KEV feed, the EPSS API, the Trivy DB and Grype's database (what is trusted, how fetched, what happens on failure, per F18, F19, F26), and grouped rows for the third-party Actions and CI tools saying how each is pinned (F30). Plus a lint that collects dependencies from their declarations (workflow `uses:` lines and images, install-tool.sh, requirements-ci.txt, and a short feed list in catalogue-policy.yaml) and fails when one has no row; with its suite, sharing what F30's pin lint reads.
 
 #### F37. SECURITY.md claims SLSA Build L1 while the verification policy demands no provenance
 
@@ -469,6 +473,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer reading the trust statement.
 - **Severity:** medium (re-check); the r9 reader gave low.
 - **Sources:** r9.8; re-check: confirmed.
+- **Disposition (owner, 2026-11-29):** reword Req 9.19 per level; the provenance mode stays variable (off, report, required), L2 the goal, not required (owner: "No I want the mode to be variable. SLSA L2 is the goal but not required"). Req 9.19 in EARS: L1 is claimed where provenance exists, is distributed and a consumer can check it with a stated recipe; L2 and above only where the verification policy demands them (mode required). "How to verify it" gains the L1 step, `docker buildx imagetools inspect <ref> --format '{{ json .Provenance }}'`, and what to look for. SECURITY.md's claim follows the mode: L1 under off and report, L2 under required; Decision 15 gets a cross-reference. Measured on the way: status issue #151 (2026-11-28) shows 21 of 21 supported digests carrying admissible provenance; noted, not acted on.
 
 #### F38. Many lane steps name no design decision, and nothing ties a lane change to its diagram
 
@@ -481,6 +486,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Sources:** r9.9; re-check: confirmed.
 
 ### Low
+- **Disposition (owner, 2026-11-29):** option 3. Req 9.21 narrowed to the ledger's reading (live-evidence.md:238): every step names its criterion, and the design decision where it rests on one. No backfill of the 52 rows, no lint, no template line; the 2 rows with no criterion (lanes.md:118, :959) stay as found. Review stays the control (design.md:1202-1203).
 
 #### F39. Later validate lints do not run when an earlier step fails
 
