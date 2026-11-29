@@ -229,7 +229,10 @@ def drop(kind, cve, pid, reason):
     dropped += 1
 
 merged = []          # every surviving source statement, in file then document order
-covered = set()       # CVEs a source statement answers, so 2.12 does not restate them
+# What the source statements answer, so 2.12 does not restate it: CVE id to the
+# package purls its not_affected and fixed statements name as subcomponents,
+# or to None once one of them names none and so answers for the whole id.
+covered = {}
 author = "dhc-pipeline triage"
 
 for path in sorted(glob.glob(os.path.join(src, "*.json"))):
@@ -270,7 +273,12 @@ for path in sorted(glob.glob(os.path.join(src, "*.json"))):
             statements.append(st)
             compiled += 1
             if st.get("status") in ("not_affected", "fixed"):
-                covered.add(cve)
+                subs = {sub["@id"] for product in products
+                        for sub in (product.get("subcomponents") or []) if sub.get("@id")}
+                if not subs or covered.get(cve, set()) is None:
+                    covered[cve] = None
+                else:
+                    covered.setdefault(cve, set()).update(subs)
 
     merged.extend(statements)
 
@@ -313,15 +321,25 @@ def expired(entry, today):
     """Trivy's rule and the lint's: an entry is live through its expiry day."""
     exp = as_date(entry.get("expired_at"))
     return exp is not None and today is not None and exp < today
+def names_package(p, purl):
+    """A purl written without a version names the package at every version."""
+    return purl == p or purl.startswith(p + "@") or purl.startswith(p + "?")
 def scoped_to(entry, target, purl):
     paths = entry.get("paths") or []
     if paths and not any(fnmatch.fnmatch(target, p) for p in paths):
         return False
     purls = entry.get("purls") or []
-    if purls and purl and not any(purl == p or purl.startswith(p + "@") or purl.startswith(p + "?")
-                                  for p in purls):
+    if purls and purl and not any(names_package(p, purl) for p in purls):
         return False
     return True
+def answered(cve, purl):
+    """Req 2.12. A source statement that names subcomponents answers for those
+    packages only; the same CVE id on another package is still an open
+    question. One that names none answers for the CVE id."""
+    if cve not in covered:
+        return False
+    subs = covered[cve]
+    return subs is None or any(names_package(p, purl) for p in subs)
 def action_statement(entry):
     treatment = entry.get("treatment", "accept")
     text = str(entry.get("statement", "")).strip()
@@ -361,10 +379,10 @@ for path in scan_reports:
         target = result.get("Target") or ""
         for v in result.get("Vulnerabilities") or []:
             cve = v.get("VulnerabilityID")
-            if not cve or cve in covered:
-                continue
             ident = v.get("PkgIdentifier") or {}
             purl = ident.get("PURL") or ""
+            if not cve or answered(cve, purl):
+                continue
             key = (cve, purl or v.get("PkgName") or "")
             if key in investigating:
                 continue
