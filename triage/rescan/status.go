@@ -307,6 +307,7 @@ type digestClock struct {
 // order: first seen is then the earliest timestamp among the
 // under_investigation statements only (a decided statement's timestamp
 // never enters it), and the statement returned is that earliest one.
+// When that timestamp is empty or does not parse, first seen is the report's.
 // Otherwise first seen is the earliest of all statements and, when the
 // decided statements disagree, the weakest answer is the decision: affected
 // over not_affected over fixed, the order closeCovered grades by, whatever
@@ -366,7 +367,11 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 		return c
 	}
 	if open != nil {
-		return digestClock{firstSeen: open.Timestamp, undecided: true, statement: open}
+		c = digestClock{firstSeen: open.Timestamp, undecided: true, statement: open}
+		if _, ok := parseTime(open.Timestamp); !ok {
+			c.firstSeen = reportStamp
+		}
+		return c
 	}
 	c.undecided = false
 	return c
