@@ -714,6 +714,34 @@ previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
 COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
 check "the compiler's own earlier statement still carries its first seen" "2026-07-01T00:00:00Z" "$(openssl_first_seen)"
 
+# 33c: first seen belongs to the finding on ONE package (Req 6.40), also when
+#      the earlier statement is the compiler's own. The previous document holds
+#      an under_investigation statement for x/net under a CVE id; today the
+#      same id is reported on openssl as well. openssl is first seen today:
+#      stamped with x/net's date its clock would start weeks before anyone saw
+#      it there. x/net keeps the date it was first seen.
+xnet_first_seen() {
+  doc -r '[.statements[] | select(.status == "under_investigation" and .products[0].subcomponents[0]."@id" == "pkg:golang/golang.org/x/net@v0.30.0") | .timestamp] | join(" ")'
+}
+fresh
+report scan-xnet.json CVE-2026-00001 pkg:golang/golang.org/x/net@v0.30.0
+report scan-openssl.json CVE-2026-00001
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:golang/golang.org/x/net@v0.30.0"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-xnet.json $SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a package first seen today is stamped today, not with another package's first seen" "2026-08-28T06:00:00Z" "$(openssl_first_seen)"
+check "and the package stated before keeps its own first seen"                            "2026-07-01T00:00:00Z" "$(xnet_first_seen)"
+#      The control: a previous statement that names no package (a document
+#      from before subcomponent scoping) is about the finding as such, and
+#      still hands its first seen to the package reported today.
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000"}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a previous statement naming no package still carries its first seen" "2026-07-01T00:00:00Z" "$(openssl_first_seen)"
+
 # 34: an exception naming a finding the report lists nowhere compiles to
 #     nothing: an affected statement about a finding this digest does not
 #     carry would be an invented claim (Req 6.38 "naming a finding in that
