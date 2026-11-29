@@ -742,6 +742,36 @@ previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
 COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
 check "a previous statement naming no package still carries its first seen" "2026-07-01T00:00:00Z" "$(openssl_first_seen)"
 
+# 33d: the version is not package identity for first seen (Req 6.40). A rebuild
+#      that moves openssl from 3.5.0 to 3.5.1, still vulnerable under the same
+#      CVE id, is the same finding on the same package: its clock keeps
+#      running from the day it was first seen, and a patch release that does
+#      not fix it must not restart it. Qualifiers after "?" are not identity
+#      either (26e). Another package under the same id is still first seen
+#      today (33c), so this is not the old "closest statement" fallback.
+first_seen_of() { # $1 = package purl as reported today
+  doc -r --arg purl "$1" '[.statements[] | select(.status == "under_investigation" and .products[0].subcomponents[0]."@id" == $purl) | .timestamp] | join(" ")'
+}
+fresh
+report scan-openssl.json CVE-2026-00001 pkg:apk/alpine/openssl@3.5.1
+report scan-xnet.json CVE-2026-00001 pkg:golang/golang.org/x/net@v0.30.0
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:apk/alpine/openssl@3.5.0"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json $SB/scan-xnet.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the same package at another version keeps its first seen" "2026-07-01T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+check "and another package under the same id is still stamped today" "2026-08-28T06:00:00Z" "$(xnet_first_seen)"
+#      The same with qualifiers: the previous statement was written from the
+#      arm64 report, today's finding arrives from the amd64 one.
+report scan-openssl.json CVE-2026-00001 "pkg:apk/alpine/openssl@3.5.0?arch=x86_64"
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:apk/alpine/openssl@3.5.0?arch=aarch64"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the same package with other qualifiers keeps its first seen" "2026-07-01T00:00:00Z" "$(first_seen_of "pkg:apk/alpine/openssl@3.5.0?arch=x86_64")"
+
 # 34: an exception naming a finding the report lists nowhere compiles to
 #     nothing: an affected statement about a finding this digest does not
 #     carry would be an invented claim (Req 6.38 "naming a finding in that
