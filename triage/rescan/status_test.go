@@ -523,6 +523,84 @@ func TestBuildStatus_DisagreeingDecisionsUnderOneIDReadAsTheWeakest(t *testing.T
 	}
 }
 
+// The digests of one repository can each hold, under one CVE id, a decision
+// that disagrees with the other's: an accepted-risk exception (affected) on
+// one digest and not_affected on the other. The row is keyed by repository
+// and CVE id, so it shows one decision for both, and that is the weakest
+// answer, affected over not_affected over fixed (the order readDigest reads
+// one document by), never the latest one: a shipped accepted risk on one
+// digest must not disappear behind a later not_affected on another. The
+// statement published is the weakest decision's own, whatever the order of
+// the digests and whichever decision is the later one. The decision time
+// stays the latest across the digests: the row is decided only once its last
+// digest is (Req 6.46).
+func TestBuildStatus_DisagreeingDecisionsAcrossDigestsReadAsTheWeakest(t *testing.T) {
+	const cve = "CVE-2026-00017"
+	const early, late = "2026-08-04T00:00:00Z", "2026-08-20T00:00:00Z"
+	const compiled = "2026-09-03T20:37:32Z" // an affected statement's own timestamp: the compile time, never its decision time
+	// decidedOn is a digest whose document holds one statement of the given
+	// status, decided at the given time; its text names the digest, so the
+	// published decision shows which digest's statement was read.
+	decidedOn := func(idx, status, at string) SupportedDigest {
+		var s VEXStatement
+		if status == "affected" {
+			s = affected(cve, compiled, at)
+			s.ActionStatement = "decision on " + idx
+		} else {
+			s = stmt(cve, status, at)
+			s.ImpactStatement = "decision on " + idx
+		}
+		return SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s),
+			Reports: []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}}
+	}
+	type testCase struct {
+		name         string
+		digests      []SupportedDigest
+		wantDecision string
+		wantDigest   string // the digest of the statement the decision is read from
+	}
+	cases := []testCase{}
+	// two digests that disagree, the weaker decision on the compat digest and
+	// the stronger on the plain one: both digest orders, the weaker earlier
+	// and later
+	for _, pair := range [][2]string{{"affected", "not_affected"}, {"affected", "fixed"}, {"not_affected", "fixed"}} {
+		weaker, stronger := pair[0], pair[1]
+		for _, when := range []struct{ name, weakerAt, strongerAt string }{
+			{weaker + " earlier", early, late},
+			{weaker + " later", late, early},
+		} {
+			w, s := decidedOn(compatIdx, weaker, when.weakerAt), decidedOn(valkeyIdx, stronger, when.strongerAt)
+			cases = append(cases,
+				testCase{weaker + " and " + stronger + ": the " + stronger + " digest first, " + when.name,
+					[]SupportedDigest{s, w}, weaker, compatIdx},
+				testCase{weaker + " and " + stronger + ": the " + weaker + " digest first, " + when.name,
+					[]SupportedDigest{w, s}, weaker, compatIdx},
+			)
+		}
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "decided" {
+				t.Errorf("every digest is decided: the finding is decided; got status %q", f.Status)
+			}
+			if f.Decision != tc.wantDecision {
+				t.Errorf("the weakest answer across the digests is the decision: want %q, got %q", tc.wantDecision, f.Decision)
+			}
+			if f.Decided != late {
+				t.Errorf("decided when the last supported digest carrying it was decided: want %s, got %s", late, f.Decided)
+			}
+			wantStatement := "decision on " + tc.wantDigest
+			if f.Attested == nil || f.Attested.Status != tc.wantDecision || f.Attested.Statement != wantStatement {
+				t.Errorf("the statement published is the %s one: want status %q, statement %q; got %+v",
+					tc.wantDecision, tc.wantDecision, wantStatement, f.Attested)
+			}
+		})
+	}
+}
+
 // -----------------------------------------------------------------------------
 // Aggregates and the published forms (Req 6.47)
 // -----------------------------------------------------------------------------
