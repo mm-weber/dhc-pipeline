@@ -288,7 +288,11 @@ unexpired exception names it (Req 2.12, 6.38). Only a statement that names no
 subcomponent answers for the whole CVE id, and the lint refuses those in
 source (Req 6.19). On the status page a CVE id with one package decided and
 another open reads as undecided, and its first seen is the open package's
-own, not the time the other package was decided.
+own, not the time the other package was decided. Where the two disagree as
+decisions, the weakest answer is shown: `affected` over `not_affected` over
+`fixed`. One limit stands: a CVE id the page already published keeps its
+published first seen, so a package that opens under it later is aged from
+that date.
 
 ## Authoring a statement
 
