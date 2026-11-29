@@ -467,10 +467,19 @@ func BuildStatus(in StatusInputs) StatusData {
 			}
 			a.digests = append(a.digests, d.Digest)
 			dc := readDigest(d.Document, cve, stamp)
-			if a.firstSeen == "" {
+			// The clock of an open finding is its own: while any digest is
+			// undecided, first seen is the earliest among the undecided
+			// digests only. A decided digest's first seen counts only when
+			// no digest is undecided.
+			switch {
+			case dc.undecided && !a.undecided:
 				a.firstSeen = dc.firstSeen
-			} else {
-				a.firstSeen = earlier(a.firstSeen, dc.firstSeen)
+			case dc.undecided == a.undecided:
+				if a.firstSeen == "" {
+					a.firstSeen = dc.firstSeen
+				} else {
+					a.firstSeen = earlier(a.firstSeen, dc.firstSeen)
+				}
 			}
 			if dc.undecided {
 				a.undecided = true
