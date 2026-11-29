@@ -435,6 +435,94 @@ func TestBuildStatus_FirstSeenAcrossDigestsIsTheUndecidedDigestsOwn(t *testing.T
 	}
 }
 
+// A status row is keyed by repository and CVE id, and the statements under
+// one id are scoped per package. A row published as decided for package a
+// can therefore gain an open package b later, whose under_investigation
+// statement carries its own first seen. The row is then undecided and its
+// clock is the open question's own: first seen is the open statement's
+// (today's evidence), not the published one, so package b is not aged from
+// the day package a was first seen (the owner's decision of 2026-11-29; Req
+// 6.46). A decision that lapsed on the same package is safe under this rule:
+// the compiler carries that package's first seen forward in the open
+// statement's own timestamp, so the earlier date stands either way.
+// Everything else keeps the earlier of the two: a row published as undecided
+// that is still undecided, and a row published as decided that is still
+// decided, never move their first seen later.
+func TestBuildStatus_PublishedDecisionGainingAnOpenPackageIsAgedFromThePackagesOwnDay(t *testing.T) {
+	const cve = "CVE-2026-00034"
+	const publishedFirstSeen, publishedDecided = "2026-07-01T00:00:00Z", "2026-07-05T00:00:00Z"
+	const openEarlier, openLater = "2026-06-20T00:00:00Z", "2026-08-20T00:00:00Z"
+	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	publishedDecision := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+		Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided}
+	publishedOpen := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+		Status: "undecided", FirstSeen: publishedFirstSeen}
+
+	for _, tc := range []struct {
+		name          string
+		previous      FindingClock
+		statements    []VEXStatement
+		wantStatus    string
+		wantFirstSeen string
+		wantAge       *int // undecided only
+	}{
+		{"published decided, package b opens later: the open statement's own day",
+			publishedDecision,
+			[]VEXStatement{scoped("not_affected", publishedDecided, pkgA), scoped("under_investigation", openLater, pkgB)},
+			"undecided", openLater, days(2)},
+		// the controls: the earlier date stands
+		{"published decided, the decision lapsed on the same package: its first seen carried in the open statement",
+			publishedDecision,
+			[]VEXStatement{scoped("under_investigation", publishedFirstSeen, pkgA)},
+			"undecided", publishedFirstSeen, days(52)},
+		{"published decided, the open statement is earlier than the published first seen",
+			publishedDecision,
+			[]VEXStatement{scoped("under_investigation", openEarlier, pkgA)},
+			"undecided", openEarlier, days(63)},
+		{"published undecided, still undecided with a later statement: the published first seen stands",
+			publishedOpen,
+			[]VEXStatement{scoped("under_investigation", openLater, pkgA)},
+			"undecided", publishedFirstSeen, days(52)},
+		{"published decided, still decided with a later statement: the published first seen stands",
+			publishedDecision,
+			[]VEXStatement{scoped("not_affected", publishedDecided, pkgA)},
+			"decided", publishedFirstSeen, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Previous = previousWith(tc.previous)
+			// an open package reports the finding, decisions only have it
+			// suppressed: present today either way
+			report := present("2026-08-22T06:00:00Z", nil, []TrivyVuln{high(cve)})
+			if tc.wantStatus == "undecided" {
+				report = present("2026-08-22T06:00:00Z", []TrivyVuln{high(cve)}, nil)
+			}
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+				Document: doc(tc.statements...), Reports: []TrivyReport{report}}}
+			f := clock(t, BuildStatus(in), grafanaRepo, cve)
+			if f.Status != tc.wantStatus {
+				t.Errorf("status: want %q, got %q", tc.wantStatus, f.Status)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
+			}
+			switch {
+			case tc.wantAge == nil && f.AgeDays != nil:
+				t.Errorf("a decided finding has no age; got %d", *f.AgeDays)
+			case tc.wantAge != nil && f.AgeDays == nil:
+				t.Errorf("age: want %d, got none", *tc.wantAge)
+			case tc.wantAge != nil && *f.AgeDays != *tc.wantAge:
+				t.Errorf("age: want %d, got %d", *tc.wantAge, *f.AgeDays)
+			}
+		})
+	}
+}
+
 // A CVE id is one row for all supported digests of a repository, and while
 // any digest is undecided the row publishes one open statement beside its
 // first seen. That statement is the one first seen is taken from: the
