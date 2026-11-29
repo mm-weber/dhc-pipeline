@@ -363,6 +363,90 @@ check "a scoped statement leaves the other package open" "not_affected under_inv
 check "and the open one names that package" "pkg:apk/alpine/openssl@3.5.0" \
   "$(doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001" and .status == "under_investigation") | .products[0].subcomponents[0]."@id"] | join(" ")')"
 
+# A source document whose products are given whole, for the coverage cases
+# below: what a statement answers is decided by which products survive and
+# which subcomponents they name, and src() fixes both.
+src_products() { # $1 = filename, $2 = status, $3 = products (a JSON array)
+  cat > "$SB/src/$1" <<JSON
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/public/t",
+ "author":"test","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":$3,
+   "status":"$2","timestamp":"2026-08-04T00:00:00Z"}]}
+JSON
+}
+GRAFANA="pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+GRAFANA_OLD="pkg:oci/grafana@13.0.4-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+statuses() { doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001") | .status] | sort | join(" ")'; }
+open_package() { doc -r '[.statements[] | select(.status == "under_investigation") | .products[0].subcomponents[0]."@id"] | join(" ")'; }
+
+# 26c: a source statement that names no subcomponents answers for the CVE id,
+#      whatever package it is reported on. That is what an unscoped OpenVEX
+#      statement means, and Trivy suppresses on it the same way; restating the
+#      finding as under_investigation would contradict the source statement.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\"}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "an unscoped statement answers for the whole CVE id" "1"            "$(doc '.statements | length')"
+check "and it is the source statement"                     "not_affected" "$(doc -r '.statements[0].status')"
+
+# 26d: a subcomponent names a package, not a prefix. golang.org/x/network is
+#      not golang.org/x/net at some version, so the statement about x/net does
+#      not answer for it and the finding stays open.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\",\"subcomponents\":[{\"@id\":\"pkg:golang/golang.org/x/net\"}]}]"
+report scan.json CVE-2026-00001 pkg:golang/golang.org/x/network@v1.0.0
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a package whose name only starts the same is not covered" "not_affected under_investigation" "$(statuses)"
+check "and the open one names that package" "pkg:golang/golang.org/x/network@v1.0.0" "$(open_package)"
+
+# 26e: qualifiers are not identity either. A finding whose purl carries a
+#      qualifier and no version is still the package the subcomponent names.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\",\"subcomponents\":[{\"@id\":\"pkg:apk/alpine/openssl\"}]}]"
+report scan.json CVE-2026-00001 "pkg:apk/alpine/openssl?arch=x86_64"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a qualified purl is covered by its package's statement" "1"            "$(doc '.statements | length')"
+check "and it is the source statement"                         "not_affected" "$(doc -r '.statements[0].status')"
+
+# 26f: only a product that survives compilation answers anything. A statement
+#      argued about 13.0.4 is dropped for this build (test 4), so the package
+#      it named is unanswered here and the finding is open. Counting the
+#      dropped product's subcomponents would hide the finding behind a claim
+#      the published document does not carry.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA_OLD\",\"subcomponents\":[{\"@id\":\"pkg:apk/alpine/openssl\"}]}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a dropped statement answers nothing" "under_investigation" "$(statuses)"
+check "and the open one names the package"  "pkg:apk/alpine/openssl@3.5.0" "$(open_package)"
+#      The same within one statement: the product for this build names tempo,
+#      the product for 13.0.4 names openssl. The statement survives, and still
+#      only the surviving product's package is answered.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\",\"subcomponents\":[{\"@id\":\"pkg:golang/github.com/grafana/tempo\"}]},{\"@id\":\"$GRAFANA_OLD\",\"subcomponents\":[{\"@id\":\"pkg:apk/alpine/openssl\"}]}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a dropped product's subcomponents do not count" "not_affected under_investigation" "$(statuses)"
+check "and the open one names the package"             "pkg:apk/alpine/openssl@3.5.0" "$(open_package)"
+
+# 26g: an unscoped answer stays whole. A second statement for the same CVE id
+#      that names a package adds nothing to "the whole id" and must not narrow
+#      it, whichever file the compiler happens to read first.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\"}]"
+src b.json "$GRAFANA" not_affected
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "unscoped then scoped: both source statements, nothing open" "not_affected not_affected" "$(statuses)"
+fresh
+src a.json "$GRAFANA" not_affected
+src_products b.json not_affected "[{\"@id\":\"$GRAFANA\"}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "scoped then unscoped: both source statements, nothing open" "not_affected not_affected" "$(statuses)"
+
 # 27: every platform manifest is scanned separately, so the same finding
 #     arrives once per report; the document states it once.
 fresh
@@ -409,12 +493,12 @@ contains "and exits non-zero"                 "$out" "rc=2"
 # An exception file in the shape triage/accepted-risk/<image>.yaml holds. Named
 # as the scan names its --ignorefile, because the compiler attributes a
 # suppression to the file it was handed by that name and to no other.
-exceptions() { # $1 = CVE, $2 = expired_at, [$3 = statement text], [$4 = treatment]
+exceptions() { # $1 = CVE, $2 = expired_at, [$3 = statement text], [$4 = treatment], [$5 = package purl]
   mkdir -p "$SB/accepted-risk"
   cat > "$SB/accepted-risk/grafana.yaml" <<YAML
 vulnerabilities:
   - id: $1
-    purls: ["pkg:golang/stdlib"]
+    purls: ["${5:-pkg:golang/stdlib}"]
     paths: ["usr/share/grafana/data/plugins-bundled/zipkin/*"]
     treatment: ${4:-transfer}
     owner: mm-weber
@@ -511,9 +595,14 @@ contains "and the plugin's"                         "$(doc -r '.statements[0].ac
 
 # 31: a finding a source statement covers is never restated as affected: the
 #     source statement is the answer (Req 6.38 "that no source statement covers").
+#     The exception names the tempo package and its paths match the suppressed
+#     finding's binary, so the entry really applies: only the source statement's
+#     coverage stands between this finding and a published affected statement.
+#     With an entry for another package nothing is published either way, and
+#     the test passes without the check it is here for.
 fresh
 src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
-exceptions CVE-2026-00001 2026-11-02
+exceptions CVE-2026-00001 2026-11-02 "" "" pkg:golang/github.com/grafana/tempo
 report_suppressed scan.json CVE-2026-00001 "transfer: waiting on a release built with go1.26.7" \
   pkg:golang/github.com/grafana/tempo@v1.5.1
 run_x >/dev/null
