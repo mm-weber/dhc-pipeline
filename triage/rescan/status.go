@@ -297,6 +297,7 @@ type digestClock struct {
 	undecided bool
 	decided   string // the earliest decision on this digest
 	decision  string
+	weak      int           // how weak the decision is: the higher, the weaker (affected 3, not_affected 2, fixed 1)
 	statement *VEXStatement // the statement the decision (or the under_investigation) was read from
 }
 
@@ -359,7 +360,7 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 		if weak > weakest || weak == weakest && earlier(c.decided, at) == at && at != c.decided {
 			st := st
 			weakest = weak
-			c.decided, c.decision, c.statement = at, st.Status, &st
+			c.decided, c.decision, c.weak, c.statement = at, st.Status, weak, &st
 		}
 	}
 	if !found {
@@ -409,6 +410,7 @@ func BuildStatus(in StatusInputs) StatusData {
 		undecided bool
 		decided   string // the latest decision across the digests carrying it
 		decision  string
+		weak      int // how weak that decision is, as readDigest ranks it
 		statement *VEXStatement
 		firstSeen string
 	}
@@ -493,8 +495,17 @@ func BuildStatus(in StatusInputs) StatusData {
 				}
 				continue
 			}
-			if a.decided == "" || earlier(a.decided, dc.decided) == a.decided && dc.decided != a.decided {
-				a.decided, a.decision, a.statement = dc.decided, dc.decision, dc.statement
+			// Where the decided digests disagree, the weakest answer is the
+			// row's decision and statement, the rule readDigest applies
+			// within one document; between answers of the same weakness the
+			// latest one is read. The decision date is the latest across
+			// the digests, whichever answer it belongs to.
+			newer := a.decided == "" || earlier(a.decided, dc.decided) == a.decided && dc.decided != a.decided
+			if dc.weak > a.weak || dc.weak == a.weak && newer {
+				a.weak, a.decision, a.statement = dc.weak, dc.decision, dc.statement
+			}
+			if newer {
+				a.decided = dc.decided
 			}
 		}
 	}
