@@ -302,6 +302,94 @@ func TestReadDigest_NotAffectedAndUnderInvestigationUnderOneID(t *testing.T) {
 	}
 }
 
+// One document can hold, under one CVE id, decided statements for different
+// packages that disagree: not_affected for package a and an accepted-risk
+// exception (affected) for package b. The finding's decision is then the
+// weakest answer, affected over not_affected over fixed (the order
+// closeCovered grades by), never the earliest one: a shipped accepted risk
+// must not disappear behind an earlier not_affected for another package. The
+// decision time and the statement published are those of the earliest
+// statement carrying that weakest status, whatever the order of the
+// statements in the document.
+func TestBuildStatus_DisagreeingDecisionsUnderOneIDReadAsTheWeakest(t *testing.T) {
+	const cve = "CVE-2026-00015"
+	const early, mid, late = "2026-08-04T00:00:00Z", "2026-08-10T00:00:00Z", "2026-08-20T00:00:00Z"
+	const compiled = "2026-09-03T20:37:32Z" // an affected statement's own timestamp: the compile time, never its decision time
+	const pkgA, pkgB, pkgC = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0", "pkg:golang/example.com/c@v1.0.0"
+	// decidedFor is a statement of the given status for one package, decided
+	// at the given time; its text names the package, so the published
+	// decision shows which statement was read.
+	decidedFor := func(status, at, pkg string) VEXStatement {
+		var s VEXStatement
+		if status == "affected" {
+			s = affected(cve, compiled, at)
+			s.ActionStatement = "decision for " + pkg
+		} else {
+			s = stmt(cve, status, at)
+			s.ImpactStatement = "decision for " + pkg
+		}
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	type testCase struct {
+		name         string
+		statements   []VEXStatement
+		wantDecision string
+		wantDecided  string
+		wantPkg      string // the package of the statement the decision is read from
+	}
+	cases := []testCase{}
+	// two decisions that disagree, the stronger for package a and the weaker
+	// for package b: both document orders, the weaker earlier, later and at
+	// the same time
+	for _, pair := range [][2]string{{"affected", "not_affected"}, {"affected", "fixed"}, {"not_affected", "fixed"}} {
+		weaker, stronger := pair[0], pair[1]
+		for _, when := range []struct{ name, weakerAt, strongerAt string }{
+			{weaker + " earlier", early, mid},
+			{weaker + " later", mid, early},
+			{"both at the same time", mid, mid},
+		} {
+			w, s := decidedFor(weaker, when.weakerAt, pkgB), decidedFor(stronger, when.strongerAt, pkgA)
+			cases = append(cases,
+				testCase{weaker + " and " + stronger + ": " + stronger + " first in the document, " + when.name,
+					[]VEXStatement{s, w}, weaker, when.weakerAt, pkgB},
+				testCase{weaker + " and " + stronger + ": " + weaker + " first in the document, " + when.name,
+					[]VEXStatement{w, s}, weaker, when.weakerAt, pkgB},
+			)
+		}
+	}
+	// two statements carry the weakest status: the earlier of the two counts,
+	// not the stronger statement before them and not the later weakest one
+	na, b, c := decidedFor("not_affected", early, pkgA), decidedFor("affected", mid, pkgB), decidedFor("affected", late, pkgC)
+	cases = append(cases,
+		testCase{"two affected and an earlier not_affected, in time order", []VEXStatement{na, b, c}, "affected", mid, pkgB},
+		testCase{"two affected and an earlier not_affected, in reverse time order", []VEXStatement{c, b, na}, "affected", mid, pkgB},
+	)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"},
+				Document: doc(tc.statements...),
+				Reports:  []TrivyReport{present("2026-09-05T06:20:00Z", nil, []TrivyVuln{high(cve)})}}}
+			f := clock(t, BuildStatus(in), grafanaRepo, cve)
+			if f.Status != "decided" {
+				t.Errorf("decided statements only: the finding is decided; got status %q", f.Status)
+			}
+			if f.Decision != tc.wantDecision {
+				t.Errorf("the weakest answer is the decision: want %q, got %q", tc.wantDecision, f.Decision)
+			}
+			if f.Decided != tc.wantDecided {
+				t.Errorf("decided at the earliest %s statement's decision time: want %s, got %s", tc.wantDecision, tc.wantDecided, f.Decided)
+			}
+			wantStatement := "decision for " + tc.wantPkg
+			if f.Attested == nil || f.Attested.Status != tc.wantDecision || f.Attested.Statement != wantStatement {
+				t.Errorf("the statement published is the %s one for %s: want status %q, statement %q; got %+v",
+					tc.wantDecision, tc.wantPkg, tc.wantDecision, wantStatement, f.Attested)
+			}
+		})
+	}
+}
+
 // -----------------------------------------------------------------------------
 // Aggregates and the published forms (Req 6.47)
 // -----------------------------------------------------------------------------
