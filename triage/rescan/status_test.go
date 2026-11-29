@@ -523,6 +523,94 @@ func TestBuildStatus_PublishedDecisionGainingAnOpenPackageIsAgedFromThePackagesO
 	}
 }
 
+// The open statement's own day replaces a decided row's published first seen
+// only where a package really opened beside a standing decision. Two things
+// must both hold: first seen is read from an open statement's own usable
+// timestamp (not from the report-time fallback), and a decision still stands
+// under the id in today's documents (a not_affected, fixed or affected
+// statement for the id on a supported digest). The standing decision is what
+// tells "another package opened" from "the decision is gone". In every other
+// case the earlier of the two stands and first seen never moves later: a
+// digest without a document, a document without a statement for the id, and
+// a withdrawn decision whose open statement the compiler stamped today must
+// not restart the clock of an old finding at age 0 (Req 6.46).
+func TestBuildStatus_PublishedFirstSeenStandsWhereNoPackageOpened(t *testing.T) {
+	const cve = "CVE-2026-00041"
+	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z" // today's report: the fallback where no statement gives a first seen
+	const compiledToday = "2026-08-22T05:00:00Z"
+	const openLater = "2026-08-20T00:00:00Z"
+	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	// a digest whose document holds decisions only has the finding
+	// suppressed; any other digest (no document, no statement for the id, a
+	// package under investigation) reports it: present today either way
+	digest := func(idx string, document *VEXDocument) SupportedDigest {
+		d := SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: document}
+		decidedOnly := document != nil && len(document.Statements) > 0
+		if document != nil {
+			for _, s := range document.Statements {
+				decidedOnly = decidedOnly && s.Status != "under_investigation"
+			}
+		}
+		if decidedOnly {
+			d.Reports = []TrivyReport{present(reportStamp, nil, []TrivyVuln{high(cve)})}
+		} else {
+			d.Reports = []TrivyReport{present(reportStamp, []TrivyVuln{high(cve)}, nil)}
+		}
+		return d
+	}
+	decision := scoped("not_affected", publishedDecided, pkgA)
+
+	for _, tc := range []struct {
+		name          string
+		digests       []SupportedDigest
+		wantFirstSeen string
+		wantAge       int
+	}{
+		{"the digest has no document today: the published first seen stands",
+			[]SupportedDigest{digest(valkeyIdx, nil)},
+			publishedFirstSeen, 174},
+		{"the document has no statement for the id: the published first seen stands",
+			[]SupportedDigest{digest(valkeyIdx, doc())},
+			publishedFirstSeen, 174},
+		{"one digest still decided, a second digest without a document: the published first seen stands",
+			[]SupportedDigest{digest(valkeyIdx, doc(decision)), digest(compatIdx, nil)},
+			publishedFirstSeen, 174},
+		{"the decision was withdrawn, only an open statement stamped today remains: the published first seen stands",
+			[]SupportedDigest{digest(valkeyIdx, doc(scoped("under_investigation", compiledToday, pkgA)))},
+			publishedFirstSeen, 174},
+		// the control: a package opened beside a standing decision
+		{"the decision stands on one digest, package b opens on the other: the open statement's own day",
+			[]SupportedDigest{digest(valkeyIdx, doc(decision)), digest(compatIdx, doc(scoped("under_investigation", openLater, pkgB)))},
+			openLater, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH",
+				Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "undecided" {
+				t.Errorf("status: want %q, got %q", "undecided", f.Status)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
+			}
+			switch {
+			case f.AgeDays == nil:
+				t.Errorf("age: want %d, got none", tc.wantAge)
+			case *f.AgeDays != tc.wantAge:
+				t.Errorf("age: want %d, got %d", tc.wantAge, *f.AgeDays)
+			}
+		})
+	}
+}
+
 // A CVE id is one row for all supported digests of a repository, and while
 // any digest is undecided the row publishes one open statement beside its
 // first seen. That statement is the one first seen is taken from: the
