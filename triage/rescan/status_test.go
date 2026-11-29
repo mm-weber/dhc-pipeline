@@ -302,6 +302,90 @@ func TestReadDigest_NotAffectedAndUnderInvestigationUnderOneID(t *testing.T) {
 	}
 }
 
+// One CVE id can carry statements for different packages, so two supported
+// digests of one repository can read differently under it: one still has a
+// package under investigation, the other holds only a decision for another
+// package. The row is then undecided, and its first seen is the open
+// question's own clock: the earliest first seen among the undecided digests
+// only. A decided digest's first seen is a decision time for another package
+// and enters only when no digest is undecided, whatever the order of the
+// digests.
+func TestBuildStatus_FirstSeenAcrossDigestsIsTheUndecidedDigestsOwn(t *testing.T) {
+	const cve = "CVE-2026-00016"
+	const decidedEarly, decidedLate = "2026-06-01T00:00:00Z", "2026-07-01T00:00:00Z"
+	const openEarly, openLate = "2026-08-10T00:00:00Z", "2026-08-20T00:00:00Z"
+	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	// a digest with a package under investigation reports the finding, a
+	// digest with decisions only has it suppressed: present today either way
+	digest := func(idx string, sts ...VEXStatement) SupportedDigest {
+		d := SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(sts...)}
+		open := false
+		for _, s := range sts {
+			open = open || s.Status == "under_investigation"
+		}
+		if open {
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)}
+		} else {
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}
+		}
+		return d
+	}
+	mixed := digest(valkeyIdx, scoped("not_affected", decidedEarly, pkgA), scoped("under_investigation", openLate, pkgB))
+	decidedOnly := digest(compatIdx, scoped("not_affected", decidedEarly, pkgA))
+	openEarlier := digest(compatIdx, scoped("under_investigation", openEarly, pkgB))
+	decidedLater := digest(compatIdx, scoped("not_affected", decidedLate, pkgA))
+	decidedFirst := digest(valkeyIdx, scoped("not_affected", decidedEarly, pkgA))
+
+	for _, tc := range []struct {
+		name          string
+		digests       []SupportedDigest
+		wantStatus    string
+		wantFirstSeen string
+		wantAge       *int // undecided only
+	}{
+		{"one digest undecided, one decided earlier: the undecided digest first",
+			[]SupportedDigest{mixed, decidedOnly}, "undecided", openLate, days(16)},
+		{"one digest undecided, one decided earlier: the decided digest first",
+			[]SupportedDigest{decidedOnly, mixed}, "undecided", openLate, days(16)},
+		{"both digests undecided: the earliest of the two, the later first",
+			[]SupportedDigest{mixed, openEarlier}, "undecided", openEarly, days(26)},
+		{"both digests undecided: the earliest of the two, the earlier first",
+			[]SupportedDigest{openEarlier, mixed}, "undecided", openEarly, days(26)},
+		{"no digest undecided: the earliest of all, the earlier first",
+			[]SupportedDigest{decidedFirst, decidedLater}, "decided", decidedEarly, nil},
+		{"no digest undecided: the earliest of all, the later first",
+			[]SupportedDigest{decidedLater, decidedFirst}, "decided", decidedEarly, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != tc.wantStatus {
+				t.Errorf("status: want %q, got %q", tc.wantStatus, f.Status)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
+			}
+			switch {
+			case tc.wantAge == nil && f.AgeDays != nil:
+				t.Errorf("a decided finding has no age; got %d", *f.AgeDays)
+			case tc.wantAge != nil && f.AgeDays == nil:
+				t.Errorf("age: want %d, got none", *tc.wantAge)
+			case tc.wantAge != nil && *f.AgeDays != *tc.wantAge:
+				t.Errorf("age: want %d, got %d", *tc.wantAge, *f.AgeDays)
+			}
+			if tc.wantStatus == "undecided" && f.OverCeiling {
+				t.Errorf("an open finding of %d days is under the HIGH ceiling of 90; got over ceiling", *tc.wantAge)
+			}
+		})
+	}
+}
+
 // One document can hold, under one CVE id, decided statements for different
 // packages that disagree: not_affected for package a and an accepted-risk
 // exception (affected) for package b. The finding's decision is then the
