@@ -302,8 +302,12 @@ type digestClock struct {
 
 // readDigest reads one finding's statements from the digest's own document
 // (the compiler already scoped every statement to this digest). No
-// statement means undecided with first seen from the report; any
-// under_investigation statement means undecided; otherwise the earliest
+// statement means undecided with first seen from the report. Any
+// under_investigation statement means undecided, whatever the document
+// order: first seen is then the earliest timestamp among the
+// under_investigation statements only (a decided statement's timestamp
+// never enters it), and the statement returned is that earliest one.
+// Otherwise first seen is the earliest of all statements and the earliest
 // decision counts: action_statement_timestamp for affected (Req 6.46), the
 // statement timestamp for not_affected and fixed.
 func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
@@ -313,6 +317,7 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 		return c
 	}
 	found := false
+	var open *VEXStatement // the earliest under_investigation statement
 	for _, st := range d.Statements {
 		if st.Vulnerability.Name != cve {
 			continue
@@ -333,11 +338,11 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 		case "not_affected", "fixed":
 			at = st.Timestamp
 		default: // under_investigation, or anything this compiler does not write
-			c.undecided = true
-			c.decided, c.decision = "", ""
-			st := st
-			c.statement = &st
-			return c
+			if open == nil || st.Timestamp != open.Timestamp && earlier(open.Timestamp, st.Timestamp) == st.Timestamp {
+				st := st
+				open = &st
+			}
+			continue
 		}
 		if c.decided == "" || earlier(c.decided, at) == at && at != c.decided {
 			st := st
@@ -347,6 +352,9 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 	if !found {
 		c.firstSeen = reportStamp
 		return c
+	}
+	if open != nil {
+		return digestClock{firstSeen: open.Timestamp, undecided: true, statement: open}
 	}
 	c.undecided = false
 	return c
