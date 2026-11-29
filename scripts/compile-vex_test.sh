@@ -345,10 +345,23 @@ contains "and saying what it derives from" "$(doc -r '.statements[0].status_note
 #     under_investigation: that would publish two answers to one question.
 fresh
 src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
-report scan.json CVE-2026-00001
+report scan.json CVE-2026-00001 pkg:golang/github.com/grafana/tempo@v1.5.1
 COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
 check "covered finding keeps its one statement" "1"            "$(doc '.statements | length')"
 check "and keeps the source status"             "not_affected" "$(doc -r '.statements[0].status')"
+
+# 26b: a source statement that names subcomponents covers those packages only.
+#      The same CVE id reported on another package is a different question,
+#      and nobody answered it: it is published as under_investigation rather
+#      than hidden behind the answer given for the first package (Req 2.12).
+fresh
+src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a scoped statement leaves the other package open" "not_affected under_investigation" \
+  "$(doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001") | .status] | sort | join(" ")')"
+check "and the open one names that package" "pkg:apk/alpine/openssl@3.5.0" \
+  "$(doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001" and .status == "under_investigation") | .products[0].subcomponents[0]."@id"] | join(" ")')"
 
 # 27: every platform manifest is scanned separately, so the same finding
 #     arrives once per report; the document states it once.
