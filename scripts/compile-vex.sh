@@ -156,6 +156,16 @@ def first_subcomponent(st):
             if sub.get("@id"):
                 return sub["@id"]
     return ""
+def package_identity(purl):
+    """The package a purl names, for carrying first seen forward: the purl
+    without its qualifiers, subpath and version. A rebuild that moves a package
+    to another version, or a report from another architecture, is the same
+    finding on the same package. An "@" before the last "/" belongs to the
+    name (pkg:npm/@scope/name), not to a version."""
+    for sep in ("#", "?"):
+        purl = purl.split(sep)[0]
+    head, at, version = purl.rpartition("@")
+    return head if at and "/" not in version else purl
 if previous:
     if not os.path.isfile(previous):
         print(f"compile-vex: previously attested document '{previous}' does not exist", file=sys.stderr)
@@ -166,7 +176,7 @@ if previous:
             ts = st.get("timestamp")
             if name and st.get("status") in ("affected", "under_investigation"):
                 if ts:
-                    first_seen.setdefault((name, first_subcomponent(st)), ts)
+                    first_seen.setdefault((name, package_identity(first_subcomponent(st))), ts)
                 previous_written.setdefault((name, st["status"], first_subcomponent(st)), st)
 def previous_for(cve, status, purl):
     """The statement this compiler wrote last time for the same finding and
@@ -178,15 +188,21 @@ def previous_for(cve, status, purl):
     lapsed: first seen stands, the change is recorded); failing that, a
     statement for the finding that names no package, since a previous document
     may predate subcomponent scoping and is then about the finding as such.
+    The same package is the purl without its version and qualifiers
+    (package_identity): a patch release that does not fix the finding, or a
+    report from another architecture, does not restart its clock. The exact
+    purl is preferred over the same package at another version, which is
+    preferred over a statement naming no package.
     Never another package's statement: first seen belongs to the finding on
     one package, and a package reported today is first seen today."""
+    package = package_identity(purl)
     mine = [(key, st) for key, st in previous_written.items()
-            if key[0] == cve and key[2] in (purl, "")]
+            if key[0] == cve and package_identity(key[2]) in (package, "")]
     if not mine:
         return None
     def distance(item):
         (_, prev_status, sub), _ = item
-        return (sub != purl, prev_status != status, sub != "")
+        return (sub != purl, sub == "", prev_status != status)
     return min(mine, key=distance)[1]
 def carry_forward(st, purl, stamp):
     """Req 6.40: timestamp is first seen, for life; last_updated records a change
@@ -194,7 +210,7 @@ def carry_forward(st, purl, stamp):
     cve = vuln_name(st)
     prev = previous_for(cve, st.get("status"), purl)
     st["timestamp"] = (prev.get("timestamp") if prev and prev.get("timestamp") else
-                       first_seen.get((cve, purl)) or first_seen.get((cve, "")) or stamp)
+                       first_seen.get((cve, package_identity(purl))) or first_seen.get((cve, "")) or stamp)
     if prev is None:
         return
     def shape(x):
