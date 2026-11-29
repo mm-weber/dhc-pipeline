@@ -974,14 +974,15 @@ func TestBuildStatus_UndecidedDigestWithoutAStatementKeepsTheOpenStatementPublis
 }
 
 // The standing decision that lets an open statement's own day replace a
-// decided row's published first seen is counted per repository and CVE id
-// over every supported digest's document, including a digest whose reports
-// do not list the finding today. This is the behaviour as built, pinned as
-// it stands and not a rule taken from a requirement: a not_affected
-// statement left in the document of a digest that no longer carries the
-// finding still counts as "a decision stands", so package b opening on the
-// other digest is aged from its own day (Req 6.46).
-func TestBuildStatus_StandingDecisionCountsOnADigestNotCarryingTheFindingToday(t *testing.T) {
+// decided row's published first seen counts only on a digest that carries
+// the finding today, reported or suppressed. A decided statement in the
+// document of a digest whose reports no longer list the finding says nothing
+// about today's finding: a fixed statement stays in such a document after
+// the package was upgraded, and a not_affected one after the package left
+// the image. Such a statement must not read as "another package opened
+// beside a standing decision", so the published first seen stands and the
+// open finding is not aged from the open statement's later day (Req 6.46).
+func TestBuildStatus_StandingDecisionCountsOnlyOnADigestCarryingTheFindingToday(t *testing.T) {
 	const cve = "CVE-2026-00045"
 	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
 	const reportStamp = "2026-08-22T06:00:00Z"
@@ -992,30 +993,53 @@ func TestBuildStatus_StandingDecisionCountsOnADigestNotCarryingTheFindingToday(t
 		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
 		return s
 	}
-	in := policyInputs("2026-08-22")
-	in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH",
-		Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
-	in.Digests = []SupportedDigest{
-		// the decision is still in this digest's document, its reports list
-		// the finding neither as reported nor as suppressed
-		{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(scoped("not_affected", publishedDecided, pkgA)),
-			Reports: []TrivyReport{present(reportStamp, nil, nil)}},
-		// package b is open on the only digest carrying the finding today
-		{Repository: valkeyRepo, Digest: compatIdx, Document: doc(scoped("under_investigation", openLater, pkgB)),
-			Reports: []TrivyReport{present(reportStamp, []TrivyVuln{high(cve)}, nil)}},
+	// package b is open on the compat digest, which carries the finding today
+	open := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx, Document: doc(scoped("under_investigation", openLater, pkgB)),
+		Reports: []TrivyReport{present(reportStamp, []TrivyVuln{high(cve)}, nil)}}
+	// decided is the plain digest with the decision for package a in its
+	// document, and the given report beside it
+	decided := func(report TrivyReport) SupportedDigest {
+		return SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(scoped("not_affected", publishedDecided, pkgA)),
+			Reports: []TrivyReport{report}}
 	}
-	f := clock(t, BuildStatus(in), valkeyRepo, cve)
-	if f.Status != "undecided" {
-		t.Errorf("status: want %q, got %q", "undecided", f.Status)
-	}
-	if !reflect.DeepEqual(f.Digests, []string{compatIdx}) {
-		t.Errorf("only the compat digest carries the finding today; got %v", f.Digests)
-	}
-	if f.FirstSeen != openLater {
-		t.Errorf("first seen: want the open statement's own day %s, got %s", openLater, f.FirstSeen)
-	}
-	if f.AgeDays == nil || *f.AgeDays != 2 {
-		t.Errorf("age: want 2, got %s", intOrNA(f.AgeDays))
+
+	for _, tc := range []struct {
+		name          string
+		digests       []SupportedDigest
+		wantDigests   []string
+		wantFirstSeen string
+		wantAge       int
+	}{
+		// the decision is still in the plain digest's document, its reports
+		// list the finding neither as reported nor as suppressed
+		{"the decided statement is on a digest not carrying the finding today: the published first seen stands",
+			[]SupportedDigest{decided(present(reportStamp, nil, nil)), open},
+			[]string{compatIdx}, publishedFirstSeen, 174},
+		// the control: the plain digest has the finding suppressed by its
+		// decision, so the decision stands beside the open package b
+		{"the decided statement is on a digest carrying the finding today: the open statement's own day",
+			[]SupportedDigest{decided(present(reportStamp, nil, []TrivyVuln{high(cve)})), open},
+			[]string{valkeyIdx, compatIdx}, openLater, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH",
+				Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "undecided" {
+				t.Errorf("status: want %q, got %q", "undecided", f.Status)
+			}
+			if !reflect.DeepEqual(f.Digests, tc.wantDigests) {
+				t.Errorf("the digests carrying the finding today: want %v, got %v", tc.wantDigests, f.Digests)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != tc.wantAge {
+				t.Errorf("age: want %d, got %s", tc.wantAge, intOrNA(f.AgeDays))
+			}
+		})
 	}
 }
 
