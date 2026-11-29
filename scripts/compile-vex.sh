@@ -235,7 +235,8 @@ def drop(kind, cve, pid, reason):
 merged = []          # every surviving source statement, in file then document order
 # What the source statements answer, so 2.12 does not restate it: CVE id to the
 # package purls its not_affected and fixed statements name as subcomponents,
-# or to None once one of them names none and so answers for the whole id.
+# or to None once any surviving product of one of them names none: that
+# product excuses the id as it stands, so the statement answers for the whole id.
 covered = {}
 author = "dhc-pipeline triage"
 
@@ -277,9 +278,10 @@ for path in sorted(glob.glob(os.path.join(src, "*.json"))):
             statements.append(st)
             compiled += 1
             if st.get("status") in ("not_affected", "fixed"):
-                subs = {sub["@id"] for product in products
-                        for sub in (product.get("subcomponents") or []) if sub.get("@id")}
-                if not subs or covered.get(cve, set()) is None:
+                per_product = [{sub["@id"] for sub in (product.get("subcomponents") or []) if sub.get("@id")}
+                               for product in products]
+                subs = set().union(*per_product)
+                if not all(per_product) or covered.get(cve, set()) is None:
                     covered[cve] = None
                 else:
                     covered.setdefault(cve, set()).update(subs)
