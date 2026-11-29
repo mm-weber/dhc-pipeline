@@ -528,7 +528,17 @@ func BuildStatus(in StatusInputs) StatusData {
 		a := accs[k]
 		f := FindingClock{Repository: k.repo, ID: k.cve, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
 		if p, ok := previous[k]; ok {
-			f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
+			// A row that was decided and is open today is first seen on
+			// today's own day, the open statement's, not the published
+			// one: an open package under an id decided for another package
+			// is first seen on its own day. A lapsed decision on the same
+			// package is safe, because the compiler carries that package's
+			// first seen in the open statement's timestamp. Every other
+			// combination keeps the earlier of the two, and an empty first
+			// seen of today's is served by the published one.
+			if !(p.Status == "decided" && a.undecided) {
+				f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
+			}
 			if f.FirstSeen == "" {
 				f.FirstSeen = p.FirstSeen
 			}
