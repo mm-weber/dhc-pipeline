@@ -772,6 +772,56 @@ previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
 COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
 check "the same package with other qualifiers keeps its first seen" "2026-07-01T00:00:00Z" "$(first_seen_of "pkg:apk/alpine/openssl@3.5.0?arch=x86_64")"
 
+# 33e: an "@" before the last "/" belongs to the name, not to a version
+#      (Req 6.40). pkg:npm/@scope/name carries no version at all, and read as
+#      one it would be the package "pkg:npm/" at version "scope/name": every
+#      scoped npm package under one CVE id would then be one package and share
+#      one clock. Each keeps its own first seen and neither takes the other's.
+fresh
+report scan-name.json CVE-2026-00001 pkg:npm/@scope/name
+report scan-other.json CVE-2026-00001 pkg:npm/@scope/other
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:npm/@scope/name"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}
+  ,{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:npm/@scope/other"}]}],
+   "status":"under_investigation","timestamp":"2026-07-15T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-name.json $SB/scan-other.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a scoped package keeps its own first seen"            "2026-07-01T00:00:00Z" "$(first_seen_of pkg:npm/@scope/name)"
+check "and so does a second package under the same scope"    "2026-07-15T00:00:00Z" "$(first_seen_of pkg:npm/@scope/other)"
+#      The one that tells the two apart: only @scope/name was stated before,
+#      so @scope/other is first seen today and must not start on its
+#      neighbour's clock (33c, for a purl whose only "@" is the scope).
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:npm/@scope/name"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-name.json $SB/scan-other.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the scoped package stated before keeps its first seen"                  "2026-07-01T00:00:00Z" "$(first_seen_of pkg:npm/@scope/name)"
+check "and its neighbour in the scope is stamped today, not with that first seen" "2026-08-28T06:00:00Z" "$(first_seen_of pkg:npm/@scope/other)"
+
+# 33f: the preference order when the candidates mix (Req 6.40). The previous
+#      document holds, under one CVE id, a statement naming no package with
+#      today's status and a statement for the same package at another version
+#      with the other status (an exception that has lapsed since). The same
+#      package beats the unnamed statement, whatever its status: first seen is
+#      the day the finding was seen on this package, and the unnamed statement
+#      is only the answer when nothing names the package.
+fresh
+report scan-openssl.json CVE-2026-00001 pkg:apk/alpine/openssl@3.5.1
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000"}],
+   "status":"under_investigation","timestamp":"2026-06-01T00:00:00Z"}
+  ,{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:apk/alpine/openssl@3.5.0"}]}],
+   "status":"affected","timestamp":"2026-07-01T00:00:00Z",
+   "action_statement":"transfer: waiting on an openssl release"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the same package in the other status beats a statement naming no package" "2026-07-01T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+
 # 34: an exception naming a finding the report lists nowhere compiles to
 #     nothing: an affected statement about a finding this digest does not
 #     carry would be an invented claim (Req 6.38 "naming a finding in that
