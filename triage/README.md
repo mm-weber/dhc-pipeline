@@ -288,20 +288,29 @@ unexpired exception names it (Req 2.12, 6.38). A statement answers for the
 whole CVE id only where one of its products names no subcomponent, and the
 lint refuses those in source (Req 6.19). First seen is carried forward per
 package as well: a package reported for the first time is first seen that
-day, whatever else stands under the same CVE id, and a package that only
-moves to another version keeps its date.
+day, whatever another package's statement under the same CVE id says, and a
+package that only moves to another version keeps its date. The one fallback
+is a previous statement that names no package: it is about the finding as
+such and hands its date on.
 
 The status page has one row per repository and CVE id, so where the packages
-under one id carry different answers the row follows one rule, inside a
-document, across the supported digests and against the row published before:
+under one id carry different answers the row folds them, inside a document
+and across the supported digests:
 
 - any open package makes the row undecided, with first seen and the published
-  statement taken from the earliest open statement, also where the id was
-  already published as decided for another package;
+  statement taken from the earliest open statement;
 - where every package is decided and the decisions disagree, the weakest
-  answer is shown: `affected` over `not_affected` over `fixed`. The decided
-  date is the latest across the digests, because a row is decided once its
-  last digest is.
+  answer is shown: `affected` over `not_affected` over `fixed`. Inside one
+  document the decided date is that answer's; across digests it is the
+  latest, because a row is decided once its last digest is.
+
+Against the row published before, first seen keeps the earlier of the two
+dates, with one exception: a row published as decided that turns undecided
+takes the open statement's own date, where that statement carries one and a
+decision still stands on a digest that has the finding today. That is a
+second package opening under a decided id, and it is aged from its own day.
+A digest without a document, a decision withdrawn, and a row published as
+undecided or fixed all keep the published first seen.
 
 What one row per id cannot show: once the open package is decided too, the
 row reads as decided again, and the days that package stood open are no
