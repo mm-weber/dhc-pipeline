@@ -484,9 +484,9 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view.
 - **Severity:** medium (re-check); the r9 reader gave low.
 - **Sources:** r9.9; re-check: confirmed.
+- **Disposition (owner, 2026-11-29):** option 3. Req 9.21 narrowed to the ledger's reading (live-evidence.md:238): every step names its criterion, and the design decision where it rests on one. No backfill of the 52 rows, no lint, no template line; the 2 rows with no criterion (lanes.md:118, :959) stay as found. Review stays the control (design.md:1202-1203).
 
 ### Low
-- **Disposition (owner, 2026-11-29):** option 3. Req 9.21 narrowed to the ledger's reading (live-evidence.md:238): every step names its criterion, and the design decision where it rests on one. No backfill of the 52 rows, no lint, no template line; the 2 rows with no criterion (lanes.md:118, :959) stay as found. Review stays the control (design.md:1202-1203).
 
 #### F39. Later validate lints do not run when an earlier step fails
 
