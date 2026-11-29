@@ -307,9 +307,13 @@ type digestClock struct {
 // order: first seen is then the earliest timestamp among the
 // under_investigation statements only (a decided statement's timestamp
 // never enters it), and the statement returned is that earliest one.
-// Otherwise first seen is the earliest of all statements and the earliest
-// decision counts: action_statement_timestamp for affected (Req 6.46), the
-// statement timestamp for not_affected and fixed.
+// Otherwise first seen is the earliest of all statements and, when the
+// decided statements disagree, the weakest answer is the decision: affected
+// over not_affected over fixed, the order closeCovered grades by, whatever
+// the document order. The decision time and the statement returned are
+// those of the earliest statement carrying that weakest status:
+// action_statement_timestamp for affected (Req 6.46), the statement
+// timestamp for not_affected and fixed.
 func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 	c := digestClock{undecided: true}
 	if d == nil {
@@ -318,6 +322,7 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 	}
 	found := false
 	var open *VEXStatement // the earliest under_investigation statement
+	weakest := 0           // the weakest decided status seen so far
 	for _, st := range d.Statements {
 		if st.Vulnerability.Name != cve {
 			continue
@@ -329,13 +334,19 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 			c.firstSeen = earlier(c.firstSeen, st.Timestamp)
 		}
 		var at string
+		var weak int // how weak the answer is: the higher, the weaker
 		switch st.Status {
 		case "affected":
+			weak = 3
 			at = st.ActionStatementTimestamp
 			if at == "" {
 				at = st.Timestamp
 			}
-		case "not_affected", "fixed":
+		case "not_affected":
+			weak = 2
+			at = st.Timestamp
+		case "fixed":
+			weak = 1
 			at = st.Timestamp
 		default: // under_investigation, or anything this compiler does not write
 			if open == nil || st.Timestamp != open.Timestamp && earlier(open.Timestamp, st.Timestamp) == st.Timestamp {
@@ -344,8 +355,9 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 			}
 			continue
 		}
-		if c.decided == "" || earlier(c.decided, at) == at && at != c.decided {
+		if weak > weakest || weak == weakest && earlier(c.decided, at) == at && at != c.decided {
 			st := st
+			weakest = weak
 			c.decided, c.decision, c.statement = at, st.Status, &st
 		}
 	}
