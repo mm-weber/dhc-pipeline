@@ -284,15 +284,28 @@ A statement answers for the packages it names and no further. A `not_affected`
 or `fixed` statement scoped by subcomponents to one package leaves the same
 CVE id on another package of the image an open question: the compiler still
 publishes that finding as `under_investigation`, or as `affected` where an
-unexpired exception names it (Req 2.12, 6.38). Only a statement that names no
-subcomponent answers for the whole CVE id, and the lint refuses those in
-source (Req 6.19). On the status page a CVE id with one package decided and
-another open reads as undecided, and its first seen is the open package's
-own, not the time the other package was decided. Where the two disagree as
-decisions, the weakest answer is shown: `affected` over `not_affected` over
-`fixed`. One limit stands: a CVE id the page already published keeps its
-published first seen, so a package that opens under it later is aged from
-that date.
+unexpired exception names it (Req 2.12, 6.38). A statement answers for the
+whole CVE id only where one of its products names no subcomponent, and the
+lint refuses those in source (Req 6.19). First seen is carried forward per
+package as well: a package reported for the first time is first seen that
+day, whatever else stands under the same CVE id, and a package that only
+moves to another version keeps its date.
+
+The status page has one row per repository and CVE id, so where the packages
+under one id carry different answers the row follows one rule, inside a
+document, across the supported digests and against the row published before:
+
+- any open package makes the row undecided, with first seen and the published
+  statement taken from the earliest open statement, also where the id was
+  already published as decided for another package;
+- where every package is decided and the decisions disagree, the weakest
+  answer is shown: `affected` over `not_affected` over `fixed`. The decided
+  date is the latest across the digests, because a row is decided once its
+  last digest is.
+
+What one row per id cannot show: once the open package is decided too, the
+row reads as decided again, and the days that package stood open are no
+longer on the page.
 
 ## Authoring a statement
 
