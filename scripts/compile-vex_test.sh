@@ -665,6 +665,41 @@ COMPILE_VEX_PREVIOUS="$SB/previous.json" run_x >/dev/null
 check "changed content keeps first seen"      "2026-07-01T00:00:00Z" "$(doc -r '.statements[0].timestamp')"
 check "and records the change"                "2026-08-28T06:00:00Z" "$(doc -r '.statements[0].last_updated')"
 
+# 33b: first seen is carried forward only from a statement the compiler itself
+#      wrote for a finding (under_investigation, affected). A not_affected or
+#      fixed statement is a hand-written decision about ONE package and its
+#      timestamp is when that was decided: the same CVE id reported today on
+#      another package is first seen today, and stamped with the tempo
+#      decision's date its clock would start months before anyone saw it.
+previous_statements() { # $1 = further statements, each with a leading comma
+  cat > "$SB/previous.json" <<JSON
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/previous",
+ "author":"dhc-pipeline triage","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:golang/github.com/grafana/tempo"}]}],
+   "status":"not_affected","justification":"vulnerable_code_not_in_execute_path",
+   "timestamp":"2026-03-01T00:00:00Z"}${1:-}]}
+JSON
+}
+openssl_first_seen() {
+  doc -r '[.statements[] | select(.status == "under_investigation" and .products[0].subcomponents[0]."@id" == "pkg:apk/alpine/openssl@3.5.0") | .timestamp] | join(" ")'
+}
+fresh
+src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
+report scan.json CVE-2026-00001
+previous_statements
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "another package's decision date is not this finding's first seen" "2026-08-28T06:00:00Z" "$(openssl_first_seen)"
+#      The control: the compiler's own earlier statement for the same package
+#      and CVE id still carries, with the not_affected one standing before it.
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:apk/alpine/openssl@3.5.0"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the compiler's own earlier statement still carries its first seen" "2026-07-01T00:00:00Z" "$(openssl_first_seen)"
+
 # 34: an exception naming a finding the report lists nowhere compiles to
 #     nothing: an affected statement about a finding this digest does not
 #     carry would be an invented claim (Req 6.38 "naming a finding in that
