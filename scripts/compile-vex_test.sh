@@ -514,10 +514,26 @@ contains "and the plugin's"                         "$(doc -r '.statements[0].ac
 fresh
 src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
 exceptions CVE-2026-00001 2026-11-02
-report_suppressed scan.json CVE-2026-00001 "transfer: waiting on a release built with go1.26.7"
+report_suppressed scan.json CVE-2026-00001 "transfer: waiting on a release built with go1.26.7" \
+  pkg:golang/github.com/grafana/tempo@v1.5.1
 run_x >/dev/null
 check "covered finding keeps its one statement" "1"            "$(doc '.statements | length')"
 check "and it is the source statement"          "not_affected" "$(doc -r '.statements[0].status')"
+
+# 31b: a source statement that names subcomponents covers those packages only.
+#      The same CVE id suppressed by an unexpired exception on another package
+#      is a finding no source statement covers, so its affected statement is
+#      still owed (Req 6.38) rather than hidden behind the answer given for
+#      the first package.
+fresh
+src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
+exceptions CVE-2026-00001 2026-11-02
+report_suppressed scan.json CVE-2026-00001 "transfer: waiting on a release built with go1.26.7"
+run_x >/dev/null
+check "a scoped statement leaves the other package's exception owed" "affected not_affected" \
+  "$(doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001") | .status] | sort | join(" ")')"
+check "and the affected one names that package" "pkg:golang/stdlib@v1.26.4" \
+  "$(doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001" and .status == "affected") | .products[0].subcomponents[0]."@id"] | join(" ")')"
 
 # 32: an expired exception compiles to nothing, and the finding it named, still
 #     reported (its suppression lapsed with it), is under_investigation naming
