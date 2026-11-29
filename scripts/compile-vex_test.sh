@@ -822,6 +822,85 @@ previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
 COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
 check "the same package in the other status beats a statement naming no package" "2026-07-01T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
 
+# 33g: qualifiers and subpath are not package identity on their own account
+#      (Req 6.40). 33d's qualifier case carries a version, and cutting the
+#      version there takes the qualifiers with it, so it never reaches the
+#      step that cuts them. A purl without a version has nothing else to cut
+#      them: the arm64 and the amd64 report of one unversioned package are one
+#      finding on one package, and so are two subpaths of one module.
+prev_st() { # $1 = package purl ("" names none), $2 = status, [$3 = timestamp]; prints one further statement
+  local subs="" ts=""
+  [ -n "$1" ] && subs=",\"subcomponents\":[{\"@id\":\"$1\"}]"
+  [ -n "${3:-}" ] && ts=",\"timestamp\":\"$3\""
+  printf ',{"vulnerability":{"name":"CVE-2026-00001"},"products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000"%s}],"status":"%s"%s}\n' "$subs" "$2" "$ts"
+}
+last_updated_of() { # $1 = package purl as reported today
+  doc -r --arg purl "$1" '[.statements[] | select(.status == "under_investigation" and .products[0].subcomponents[0]."@id" == $purl) | .last_updated // "none"] | join(" ")'
+}
+fresh
+report scan-openssl.json CVE-2026-00001 "pkg:apk/alpine/openssl?arch=x86_64"
+previous_statements "$(prev_st "pkg:apk/alpine/openssl?arch=aarch64" under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a package without a version keeps its first seen across qualifiers" "2026-07-01T00:00:00Z" "$(first_seen_of "pkg:apk/alpine/openssl?arch=x86_64")"
+report scan-xnet.json CVE-2026-00001 "pkg:golang/golang.org/x/net#idna"
+previous_statements "$(prev_st "pkg:golang/golang.org/x/net#http2" under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-xnet.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "and across subpaths" "2026-07-01T00:00:00Z" "$(first_seen_of "pkg:golang/golang.org/x/net#idna")"
+
+# 33h: the exact purl is preferred over the same package at another version
+#      (Req 6.40). The previous document holds openssl at two versions, each
+#      with its own first seen (two binaries carrying two versions, or a
+#      rebuild caught halfway). Today's purl equals one of them exactly, and
+#      that one's first seen is taken, whichever of the two is listed first.
+fresh
+report scan-openssl.json CVE-2026-00001 pkg:apk/alpine/openssl@3.5.1
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.0 under_investigation 2026-07-01T00:00:00Z)$(prev_st pkg:apk/alpine/openssl@3.5.1 under_investigation 2026-07-15T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the exact purl's first seen is taken, listed after the other version" "2026-07-15T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.1 under_investigation 2026-07-15T00:00:00Z)$(prev_st pkg:apk/alpine/openssl@3.5.0 under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "and listed before it"                                                 "2026-07-15T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+
+# 33i: a decision's timestamp is not a first seen, also when the decision was
+#      about the SAME package (33b covers another package's). The previous
+#      document holds a hand-written not_affected for openssl; the decision is
+#      no longer in source today and openssl is still reported. Today's
+#      under_investigation statement is first seen today: the time someone
+#      decided is not the time the finding was seen, and the status page keeps
+#      the published first seen for that row.
+fresh
+report scan-openssl.json CVE-2026-00001
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.0 not_affected 2026-04-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a withdrawn decision about the same package is not its first seen" "2026-08-28T06:00:00Z" "$(openssl_first_seen)"
+check "and it is not a change to a statement the compiler wrote"          "none"                 "$(last_updated_of pkg:apk/alpine/openssl@3.5.0)"
+
+# 33j: the statement chosen may carry no timestamp (a report without
+#      CreatedAt stamps none). First seen is then the package's, from whichever
+#      earlier statement about it has one: here the exact purl has none and
+#      the same package at another version does. Failing that, the one from a
+#      statement naming no package, before falling back to today.
+fresh
+report scan-openssl.json CVE-2026-00001 pkg:apk/alpine/openssl@3.5.1
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.1 under_investigation)$(prev_st pkg:apk/alpine/openssl@3.5.0 under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "an undated statement takes the package's first seen from another version" "2026-07-01T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.1 under_investigation)$(prev_st "" under_investigation 2026-06-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "or from a statement naming no package"                                    "2026-06-01T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+
+# 33k: a previous statement naming no package is the previous statement for
+#      the package reported today, not only a source for its first seen (33c's
+#      control reads the timestamp, which the fallback by finding supplies
+#      either way). Naming the package is a change to the packages the
+#      statement is about, so it is recorded in last_updated (Req 6.40).
+fresh
+report scan-openssl.json CVE-2026-00001
+previous_statements "$(prev_st "" under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a statement naming no package hands over its first seen"   "2026-07-01T00:00:00Z" "$(openssl_first_seen)"
+check "and the package it now names is recorded as a change"      "2026-08-28T06:00:00Z" "$(last_updated_of pkg:apk/alpine/openssl@3.5.0)"
+
 # 34: an exception naming a finding the report lists nowhere compiles to
 #     nothing: an affected statement about a finding this digest does not
 #     carry would be an invented claim (Req 6.38 "naming a finding in that
