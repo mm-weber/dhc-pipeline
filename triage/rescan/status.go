@@ -478,6 +478,7 @@ func BuildStatus(in StatusInputs) StatusData {
 			// undecided, first seen is the earliest among the undecided
 			// digests only. A decided digest's first seen counts only when
 			// no digest is undecided.
+			before := a.firstSeen
 			switch {
 			case dc.undecided && !a.undecided:
 				a.firstSeen = dc.firstSeen
@@ -490,7 +491,12 @@ func BuildStatus(in StatusInputs) StatusData {
 			}
 			if dc.undecided {
 				a.undecided = true
-				if a.statement == nil || a.statement.Status != "under_investigation" {
+				// The statement of an undecided row is the open statement
+				// first seen is taken from: the earliest open one across
+				// the undecided digests, whatever the digest order.
+				open := dc.statement != nil && dc.statement.Status == "under_investigation"
+				if a.statement == nil || a.statement.Status != "under_investigation" ||
+					open && a.firstSeen == dc.firstSeen && before != dc.firstSeen {
 					a.statement = dc.statement
 				}
 				continue
@@ -500,9 +506,14 @@ func BuildStatus(in StatusInputs) StatusData {
 			// within one document; between answers of the same weakness the
 			// latest one is read. The decision date is the latest across
 			// the digests, whichever answer it belongs to.
+			// A decided digest never replaces the statement of an undecided
+			// row.
 			newer := a.decided == "" || earlier(a.decided, dc.decided) == a.decided && dc.decided != a.decided
 			if dc.weak > a.weak || dc.weak == a.weak && newer {
-				a.weak, a.decision, a.statement = dc.weak, dc.decision, dc.statement
+				a.weak, a.decision = dc.weak, dc.decision
+				if !a.undecided {
+					a.statement = dc.statement
+				}
 			}
 			if newer {
 				a.decided = dc.decided
