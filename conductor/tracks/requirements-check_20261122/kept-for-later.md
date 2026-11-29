@@ -51,3 +51,14 @@ check covers beyond the fix.
   statement (measured 2026-11-28).
 - **Recorded:** owner, 2026-11-28.
 - **Taken into F30 (owner, 2026-11-28):** F30's fix pins the bot's image by digest, so this entry is no longer kept for later.
+
+### I3. The grafana chart pin is deprecated upstream (seen at F16)
+
+- **Today:** helm warns that grafana chart 10.5.15, the version chart/grafana
+  pins, is deprecated. Seen on 2026-11-24 while rendering the four charts
+  for F16's measurement; no finding of the review covers it.
+- **The improvement:** find what replaces the chart upstream and move the
+  pin, or record why it stays.
+- **Why not now:** it is not one of the review's findings, and F16's fix
+  needs no chart change.
+- **Recorded:** 2026-11-29, from the phase 2 review; the owner's call is open.
