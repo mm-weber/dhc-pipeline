@@ -117,6 +117,10 @@ for path in scan_reports:
 
 # The previously attested document, so a finding already stated keeps its first
 # seen timestamp instead of resetting on every rebuild (cluster B's clocks).
+# first_seen, the fallback keyed by finding alone, is filled only from the
+# statements the compiler itself wrote (affected, under_investigation): a
+# not_affected or fixed statement is a hand-written decision, its timestamp is
+# the time of that decision, and it may be about another package.
 previous = os.environ.get("COMPILE_VEX_PREVIOUS", "")
 first_seen = {}
 # Task 10.3. The open `cve` issues, finding -> issue URL, so a statement the
@@ -160,9 +164,9 @@ if previous:
         for st in (json.load(fh).get("statements") or []):
             name = vuln_name(st)
             ts = st.get("timestamp")
-            if name and ts and name not in first_seen:
-                first_seen[name] = ts
             if name and st.get("status") in ("affected", "under_investigation"):
+                if ts and name not in first_seen:
+                    first_seen[name] = ts
                 previous_written.setdefault((name, st["status"], first_subcomponent(st)), st)
 def previous_for(cve, status, purl):
     """The statement this compiler wrote last time for the same finding and
