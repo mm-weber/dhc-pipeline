@@ -844,6 +844,230 @@ func TestBuildStatus_DisagreeingDecisionsAcrossDigestsReadAsTheWeakest(t *testin
 	}
 }
 
+// Where the decided digests of one repository agree on the answer, the row
+// publishes one statement for all of them, and between answers of the same
+// weakness the latest one is read: the statement beside the decision date is
+// then the statement that date belongs to, whatever the order of the digests
+// (Req 6.46, 6.47).
+func TestBuildStatus_AgreeingDecisionsAcrossDigestsReadTheLatest(t *testing.T) {
+	const cve = "CVE-2026-00042"
+	const early, late = "2026-08-04T00:00:00Z", "2026-08-20T00:00:00Z"
+	const compiled = "2026-09-03T20:37:32Z" // an affected statement's own timestamp: the compile time, never its decision time
+	// decidedOn is a digest whose document holds one statement of the given
+	// status, decided at the given time; its text names the digest, so the
+	// published decision shows which digest's statement was read.
+	decidedOn := func(idx, status, at string) SupportedDigest {
+		var s VEXStatement
+		if status == "affected" {
+			s = affected(cve, compiled, at)
+			s.ActionStatement = "decision on " + idx
+		} else {
+			s = stmt(cve, status, at)
+			s.ImpactStatement = "decision on " + idx
+		}
+		return SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s),
+			Reports: []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}}
+	}
+	for _, status := range []string{"affected", "not_affected", "fixed"} {
+		earlier, later := decidedOn(valkeyIdx, status, early), decidedOn(compatIdx, status, late)
+		for _, tc := range []struct {
+			name    string
+			digests []SupportedDigest
+		}{
+			{status + " on both digests: the earlier digest first", []SupportedDigest{earlier, later}},
+			{status + " on both digests: the later digest first", []SupportedDigest{later, earlier}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				in := policyInputs("2026-09-05")
+				in.Digests = tc.digests
+				f := clock(t, BuildStatus(in), valkeyRepo, cve)
+				if f.Status != "decided" || f.Decision != status {
+					t.Errorf("every digest is decided %s: want status %q, decision %q; got %q, %q", status, "decided", status, f.Status, f.Decision)
+				}
+				if f.Decided != late {
+					t.Errorf("decided when the last supported digest carrying it was decided: want %s, got %s", late, f.Decided)
+				}
+				wantStatement := "decision on " + compatIdx
+				if f.Attested == nil || f.Attested.Status != status || f.Attested.Statement != wantStatement {
+					t.Errorf("the statement published is the latest of the agreeing ones: want status %q, statement %q; got %+v",
+						status, wantStatement, f.Attested)
+				}
+			})
+		}
+	}
+}
+
+// Two undecided digests whose open statements carry the same timestamp: first
+// seen does not move with the second digest, so the statement published
+// stays the first digest's in input order. This is the behaviour as built: on
+// a tie the row is not order-independent, the first digest read is the one
+// published (Req 6.46, 6.47).
+func TestBuildStatus_UndecidedRowKeepsTheFirstOpenStatementOnATie(t *testing.T) {
+	const cve = "CVE-2026-00043"
+	const openAt = "2026-08-10T00:00:00Z"
+	on := func(idx string) SupportedDigest {
+		s := stmt(cve, "under_investigation", openAt)
+		s.StatusNotes = "open on " + idx
+		return SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s),
+			Reports: []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)}}
+	}
+	for _, tc := range []struct {
+		name       string
+		digests    []SupportedDigest
+		wantDigest string
+	}{
+		{"the plain digest first", []SupportedDigest{on(valkeyIdx), on(compatIdx)}, valkeyIdx},
+		{"the compat digest first", []SupportedDigest{on(compatIdx), on(valkeyIdx)}, compatIdx},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "undecided" || f.FirstSeen != openAt {
+				t.Errorf("want undecided, first seen %s; got %q, %s", openAt, f.Status, f.FirstSeen)
+			}
+			wantNotes := "open on " + tc.wantDigest
+			if f.Attested == nil || f.Attested.Status != "under_investigation" || f.Attested.Notes != wantNotes {
+				t.Errorf("on a tie the first digest's open statement stays: want notes %q; got %+v", wantNotes, f.Attested)
+			}
+		})
+	}
+}
+
+// An undecided digest without an open statement (no document today) never
+// takes the published statement away from a digest that has one, even where
+// first seen moves to that digest's report time: the row keeps the open
+// statement it has, it is not published without a statement. This is the
+// behaviour as built: first seen and the statement beside it then come from
+// different digests (Req 6.46, 6.47).
+func TestBuildStatus_UndecidedDigestWithoutAStatementKeepsTheOpenStatementPublished(t *testing.T) {
+	const cve = "CVE-2026-00044"
+	const openAt = "2026-08-20T00:00:00Z"
+	const reportEarlier = "2026-08-10T06:00:00Z" // the documentless digest's report: its first seen, earlier than the open statement
+	open := stmt(cve, "under_investigation", openAt)
+	open.StatusNotes = "open on " + valkeyIdx
+	withStatement := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(open),
+		Reports: []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)}}
+	withoutDocument := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx,
+		Reports: []TrivyReport{present(reportEarlier, []TrivyVuln{high(cve)}, nil)}}
+
+	for _, tc := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		{"the digest with the open statement first", []SupportedDigest{withStatement, withoutDocument}},
+		{"the digest without a document first", []SupportedDigest{withoutDocument, withStatement}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "undecided" || f.FirstSeen != reportEarlier {
+				t.Errorf("want undecided, first seen %s; got %q, %s", reportEarlier, f.Status, f.FirstSeen)
+			}
+			wantNotes := "open on " + valkeyIdx
+			if f.Attested == nil || f.Attested.Status != "under_investigation" || f.Attested.Notes != wantNotes {
+				t.Errorf("the open statement stays published: want notes %q; got %+v", wantNotes, f.Attested)
+			}
+		})
+	}
+}
+
+// The standing decision that lets an open statement's own day replace a
+// decided row's published first seen is counted per repository and CVE id
+// over every supported digest's document, including a digest whose reports
+// do not list the finding today. This is the behaviour as built, pinned as
+// it stands and not a rule taken from a requirement: a not_affected
+// statement left in the document of a digest that no longer carries the
+// finding still counts as "a decision stands", so package b opening on the
+// other digest is aged from its own day (Req 6.46).
+func TestBuildStatus_StandingDecisionCountsOnADigestNotCarryingTheFindingToday(t *testing.T) {
+	const cve = "CVE-2026-00045"
+	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z"
+	const openLater = "2026-08-20T00:00:00Z"
+	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	in := policyInputs("2026-08-22")
+	in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH",
+		Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
+	in.Digests = []SupportedDigest{
+		// the decision is still in this digest's document, its reports list
+		// the finding neither as reported nor as suppressed
+		{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(scoped("not_affected", publishedDecided, pkgA)),
+			Reports: []TrivyReport{present(reportStamp, nil, nil)}},
+		// package b is open on the only digest carrying the finding today
+		{Repository: valkeyRepo, Digest: compatIdx, Document: doc(scoped("under_investigation", openLater, pkgB)),
+			Reports: []TrivyReport{present(reportStamp, []TrivyVuln{high(cve)}, nil)}},
+	}
+	f := clock(t, BuildStatus(in), valkeyRepo, cve)
+	if f.Status != "undecided" {
+		t.Errorf("status: want %q, got %q", "undecided", f.Status)
+	}
+	if !reflect.DeepEqual(f.Digests, []string{compatIdx}) {
+		t.Errorf("only the compat digest carries the finding today; got %v", f.Digests)
+	}
+	if f.FirstSeen != openLater {
+		t.Errorf("first seen: want the open statement's own day %s, got %s", openLater, f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 2 {
+		t.Errorf("age: want 2, got %s", intOrNA(f.AgeDays))
+	}
+}
+
+// Two undecided digests can give the same first seen from different sources:
+// one from an open statement's own timestamp, the other from its report
+// (no document today). The row's first seen then counts as the open
+// statement's own day, whatever the order of the digests, so a package that
+// opened beside a standing decision is aged from that day and not from the
+// decided row's published first seen (Req 6.46).
+func TestBuildStatus_OwnDayWinsATieWithAReportFallback(t *testing.T) {
+	const cve = "CVE-2026-00046"
+	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
+	const tie = "2026-08-20T00:00:00Z" // the open statement's timestamp and the documentless digest's report time alike
+	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	// the decision for package a stands beside the open package b
+	ownDay := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx,
+		Document: doc(scoped("not_affected", publishedDecided, pkgA), scoped("under_investigation", tie, pkgB)),
+		Reports:  []TrivyReport{present("2026-08-22T06:00:00Z", []TrivyVuln{high(cve)}, nil)}}
+	reportFallback := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx,
+		Reports: []TrivyReport{present(tie, []TrivyVuln{high(cve)}, nil)}}
+
+	for _, tc := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		{"the own-day digest first", []SupportedDigest{ownDay, reportFallback}},
+		{"the report-fallback digest first", []SupportedDigest{reportFallback, ownDay}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH",
+				Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "undecided" {
+				t.Errorf("status: want %q, got %q", "undecided", f.Status)
+			}
+			if f.FirstSeen != tie {
+				t.Errorf("first seen: want the open statement's own day %s, got %s", tie, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 2 {
+				t.Errorf("age: want 2, got %s", intOrNA(f.AgeDays))
+			}
+		})
+	}
+}
+
 // -----------------------------------------------------------------------------
 // Aggregates and the published forms (Req 6.47)
 // -----------------------------------------------------------------------------
