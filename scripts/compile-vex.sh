@@ -333,7 +333,7 @@ def scoped_to(entry, target, purl):
         return False
     return True
 def answered(cve, purl):
-    """Req 2.12. A source statement that names subcomponents answers for those
+    """Req 2.12 and 6.38. A source statement that names subcomponents answers for those
     packages only; the same CVE id on another package is still an open
     question. One that names none answers for the CVE id."""
     if cve not in covered:
@@ -424,9 +424,9 @@ for path in scan_reports:
                 continue
             f = mod.get("Finding") or {}
             cve = f.get("VulnerabilityID")
-            if not cve or cve in covered:
-                continue
             purl = (f.get("PkgIdentifier") or {}).get("PURL") or ""
+            if not cve or answered(cve, purl):
+                continue
             key = (cve, purl or f.get("PkgName") or "")
             live = [e for e in exceptions if e.get("id") == cve and not expired(e, today)
                     and scoped_to(e, target, purl)]
