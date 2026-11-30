@@ -5,14 +5,20 @@
 # daily rescan reads the clock history from that issue's body and updates the
 # issue in place.
 #
-# gh is asked for the open issues labelled status (--state open --label
-# status --json number,body), at most LIMIT issues, once per attempt. The
-# list is read by label, as open-cve-issues.sh reads its list, and not through
-# GitHub's issue search: a search answer can be stale or incomplete and still
-# be a valid array, which would read as "no status issue yet". The filter is
-# applied here, so the script sees how many issues came back. An issue counts
-# only when its body carries the marker <!-- catalogue-status -->: an issue
-# that merely carries the label is not the status issue.
+# gh is asked for the REST list of the repository's open issues (gh api
+# --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100"; gh fills
+# {owner}/{repo} from GH_REPO or the checkout), once per attempt. The list is
+# not read with 'gh issue list': gh sends that call, with --label as with
+# --search, as a search query, and a search answer can be stale or incomplete
+# and still be a valid array, which would read as "no status issue yet"; it
+# would also hang on the label staying on the issue. The REST list depends on
+# neither. With --paginate gh follows every page and prints one JSON array per
+# page, one after the other; all of them are read as one list, so no limit
+# cuts the list (the former LIMIT and its at-limit refusal are gone:
+# pagination replaces them). The filter is applied here. An issue counts only
+# when its body carries the marker <!-- catalogue-status -->. The endpoint
+# also returns pull requests, as entries with a pull_request key: those never
+# count. A body of null (an empty body) carries no marker.
 #
 # The marked issue's number is printed on stdout and its body is written to
 # <body-file>. When no open issue carries the marker there is no status issue
@@ -30,35 +36,25 @@
 # fails by name on stderr, naming every marked issue as #N, prints nothing on
 # stdout and does not write <body-file>, exit 1.
 #
-# A gh call that fails, or that answers with anything but exactly one JSON
-# array (nothing, an object, two documents, no JSON), is tried again, resting
-# between attempts as definition-lib.sh sets it (retry_total, retry_rest;
-# DHC_RETRY_RESTS), each retry one line on stderr. When no attempt is left the
-# lookup fails by name on stderr, with the number of attempts and the last
-# attempt's last error line, prints nothing on stdout and does not write
-# <body-file>, exit 1: a failed call or a wrong answer never reads as "no
-# status issue yet".
-#
-# A list that holds as many issues as LIMIT may be cut: gh returns no more
-# than the limit and does not say whether more exist, so the status issue, or
-# a second marked one, can sit past the cut. Such a list is not read. The
-# lookup fails by name on stderr at once, without a retry (asking again
-# returns the same list), prints nothing on stdout and does not write
-# <body-file>, exit 1.
+# A gh call that fails, or whose answer is not one JSON array per page
+# (nothing at all, an object among the documents, no JSON), is tried again,
+# resting between attempts as definition-lib.sh sets it (retry_total,
+# retry_rest; DHC_RETRY_RESTS), each retry one line on stderr. When no attempt
+# is left the lookup fails by name on stderr, with the number of attempts and
+# the last attempt's last error line, prints nothing on stdout and does not
+# write <body-file>, exit 1: a failed call or a wrong answer never reads as
+# "no status issue yet".
 #
 # Exit codes: 0 the lookup answered (one status issue, or none yet); 1 the
-# lookup failed after every attempt, came back at the limit, more than one
-# issue carries the marker, or <body-file> could not be written; 2 usage (not
-# exactly one argument: gh is not asked).
+# lookup failed after every attempt, more than one issue carries the marker,
+# or <body-file> could not be written; 2 usage (not exactly one argument: gh
+# is not asked).
 #
 # Seams for the tests: a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
 
 # shellcheck source=scripts/definition-lib.sh
 . "$(cd "$(dirname "$0")" && pwd)/definition-lib.sh"
-
-# The most issues one lookup asks for; a list of this length is not read.
-LIMIT=100
 
 # The marker a status issue's body carries.
 MARKER='<!-- catalogue-status -->'
@@ -79,8 +75,8 @@ write_body() {
 }
 attempt=1; total=$(retry_total)
 while :; do
-  if out=$(gh issue list --state open --label status --limit "$LIMIT" --json number,body 2>"$err"); then
-    jq -es 'length == 1 and (.[0] | type == "array")' <<<"$out" >/dev/null 2>&1 && break
+  if out=$(gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" 2>"$err"); then
+    jq -es 'length >= 1 and all(.[]; type == "array")' <<<"$out" >/dev/null 2>&1 && break
     reason="gh's answer is not a JSON array"
   else
     reason=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)
@@ -91,16 +87,11 @@ while :; do
     exit 1
   fi
   attempt=$((attempt + 1))
-  echo "retrying gh issue list (open, label status) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
+  echo "retrying gh api (open issues) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
   sleep "${rest%%|*}"
 done
-listed=$(jq 'length' <<<"$out") || exit 1
-if [ "$listed" -ge "$LIMIT" ]; then
-  echo "::error::status-issue: ${listed} open issues came back for a limit of ${LIMIT}; the list may be cut, so it is not read (raise the limit in scripts/status-issue.sh)" >&2
-  exit 1
-fi
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
-marked=$(jq -c --arg m "$MARKER" '[.[] | select(.body | contains($m))]' <<<"$out") || exit 1
+marked=$(jq -cs --arg m "$MARKER" '[.[][] | select((has("pull_request") | not) and ((.body // "") | contains($m)))]' <<<"$out") || exit 1
 count=$(jq 'length' <<<"$marked")
 if [ "$count" -eq 0 ]; then write_body < /dev/null; exit 0; fi
 if [ "$count" -gt 1 ]; then

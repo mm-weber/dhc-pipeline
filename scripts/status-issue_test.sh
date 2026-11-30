@@ -162,8 +162,8 @@ RETRIES=$(grep -c "(attempt [0-9]* of $TOTAL): " <<<"$ERR")
   || fail "lookup failed: the body file was written" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq "$TOTAL" ] && pass "lookup failed: gh called $TOTAL times" || fail "lookup failed: gh called $(calls) time(s), want $TOTAL" "$(cat "$SB/argv")"
 
-# 5: an answer from gh that is not exactly one JSON array (gh exits 0, but
-#    with nothing, an object, two documents or no JSON at all) is a failed
+# 5: an answer from gh that is not one JSON array per page (gh exits 0, but
+#    with nothing, an object, an object after an array or no JSON at all) is a failed
 #    attempt like a failed call: tried again, and the lookup fails by name when
 #    no attempt is left. Such an answer never reads as "no status issue yet".
 # (i) an object, then the answer: the marked issue's number and body, gh called twice
@@ -182,8 +182,8 @@ STUB_GH_ANSWERS="$SB/answers" run "$BODY"
 [ "$(grep -c . <<<"$ERR")" -eq 1 ] && grep -q -- "(attempt 2 of $TOTAL): .*not a JSON array" <<<"$ERR" \
   && pass "answer not an array, then the list: the retry is one line on stderr, saying the answer is not a JSON array" \
   || fail "answer not an array, then the list: stderr is not one retry line" "want: one line holding '(attempt 2 of $TOTAL): ' and 'not a JSON array'" "stderr: $ERR"
-# (ii) every attempt answers with something else that is not one JSON array
-#      (nothing, two arrays, no JSON): the lookup fails by name, says nothing
+# (ii) every attempt answers with something else that is not arrays only
+#      (nothing, an array followed by an object, no JSON): the lookup fails by name, says nothing
 #      on stdout and writes no body file
 fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
@@ -191,7 +191,7 @@ mkdir "$SB/answers"
 for n in $(seq 1 "$TOTAL"); do
   case $((n % 3)) in
     1) : > "$SB/answers/$n" ;;
-    2) printf '[]\n[]\n' > "$SB/answers/$n" ;;
+    2) printf '[]\n{"message":"rate limited"}\n' > "$SB/answers/$n" ;;
     0) echo '<html>502 Bad Gateway</html>' > "$SB/answers/$n" ;;
   esac
 done
@@ -225,64 +225,34 @@ for half in "no argument" "two arguments"; do
     || fail "$half: want exit 2, the usage line on stderr, empty stdout, no gh call" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)"
 done
 
-# 7: gh is asked with --limit <n>, and an answer holding as many issues as that
-#    limit may be a cut list: the status issue, or a second marked one, can sit
-#    past the cut. The lookup does not read such an answer: exit 1 at once
-#    (asking again returns the same list), one ::error::status-issue: line on
-#    stderr naming the count and the limit, nothing on stdout, the body file
-#    not written. The limit is read from the logged gh call.
+# 7: no limit cuts the list: gh is asked without --limit (pagination follows
+#    every page, case 11), and a page of 100 open issues, the marked one last,
+#    is read like any other list: exit 0, its number on stdout, gh asked once.
 fresh
-issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+jq -n --arg m "$MARKED" \
+  '[range(1; 100) | {number: (. + 100), body: "Quotes \"Catalogue status\" only."}] + [{number: 12, body: $m}]' > "$SB/issues.json"
 run "$BODY"
-LIMIT=$(grep -oE -- ' --limit [0-9]+( |$)' "$SB/argv" | head -n 1 | tr -dc '0-9')
-[ -n "$LIMIT" ] && [ "$LIMIT" -gt 1 ] && pass "limit: gh is asked with --limit and a number" \
-  || fail "limit: gh is not asked with --limit <number>" "want: ' --limit <n>' (n > 1) in the gh call" "got: $(cat "$SB/argv")"
-if [ -n "$LIMIT" ] && [ "$LIMIT" -gt 1 ]; then
-  # one issue fewer than the limit, the marked one last: the list is whole and is read
-  fresh
-  jq -n --argjson l "$LIMIT" --arg m "$MARKED" \
-    '[range(1; $l - 1) | {number: (. + 100), body: "Quotes \"Catalogue status\" only."}] + [{number: 12, body: $m}]' > "$SB/issues.json"
-  run "$BODY"
-  [ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ "$(calls)" -eq 1 ] && pass "one issue fewer than the limit: the list is read, the marked issue's number on stdout" \
-    || fail "one issue fewer than the limit: the list is not read" "want: exit 0, 12 on stdout, one gh call" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)"
-  # as many issues as the limit, one of them marked: the list may be cut
-  fresh
-  jq -n --argjson l "$LIMIT" --arg m "$MARKED" \
-    '[{number: 12, body: $m}] + [range(1; $l) | {number: (. + 100), body: "Quotes \"Catalogue status\" only."}]' > "$SB/issues.json"
-  run "$BODY"
-  ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
-  ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
-  [ "$RC" -eq 1 ] && pass "answer as long as the limit: exit 1" || fail "answer as long as the limit: rc=$RC, want 1" "limit: $LIMIT" "stderr: $ERR"
-  [ "$ERRLINES" -eq 1 ] && pass "answer as long as the limit: one ::error::status-issue: line on stderr" \
-    || fail "answer as long as the limit: $ERRLINES ::error::status-issue: line(s) on stderr, want 1" "stderr: $ERR"
-  # the count equals the limit here, so the number stands on the line twice
-  [ "$(grep -oE "(^|[^0-9#])$LIMIT([^0-9]|$)" <<<"$ERRLINE" | grep -c .)" -ge 2 ] && grep -qi 'limit' <<<"$ERRLINE" \
-    && pass "answer as long as the limit: the error line names the count and the limit" \
-    || fail "answer as long as the limit: the error line does not name the count and the limit" "want: $LIMIT twice (the count, the limit) and the word 'limit' on the ::error::status-issue: line" "stderr: $ERR"
-  [ -z "$OUT" ] && pass "answer as long as the limit: nothing on stdout" \
-    || fail "answer as long as the limit: something on stdout" "want: (nothing)" "got: $OUT"
-  [ ! -e "$BODY" ] && pass "answer as long as the limit: the body file is not written" \
-    || fail "answer as long as the limit: the body file was written" "got: $(cat "$BODY" 2>&1)"
-  [ "$(calls)" -eq 1 ] && pass "answer as long as the limit: gh called once, no retry" \
-    || fail "answer as long as the limit: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
-fi
+! grep -qE -- ' --limit( |=|$)' "$SB/argv" && pass "no limit: gh is asked without --limit" \
+  || fail "no limit: gh is asked with --limit" "got: $(cat "$SB/argv")"
+[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ "$(calls)" -eq 1 ] && pass "a page of 100 issues: the list is read, the marked issue's number on stdout" \
+  || fail "a page of 100 issues: the list is not read" "want: exit 0, 12 on stdout, one gh call" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)"
 
 # 8: the lookup does not go through GitHub's issue search: a search answer can
 #    be stale or incomplete and still be a valid array, which reads as "no
-#    status issue yet". It lists the open issues by the label the workflow
-#    gives the status issue, the way open-cve-issues.sh lists its own: the gh
-#    call of a plain successful lookup holds '--state open' and
-#    '--label status', and no '--search'. The marker filter stays (case 1).
+#    status issue yet". 'gh issue list --label' is such a search too (case
+#    11), so the gh call of a plain successful lookup asks for the open issues
+#    ('state=open') and holds neither '--label' nor '--search'. The marker
+#    filter stays (case 1).
 fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
 run "$BODY"
 CALL=$(head -n 1 "$SB/argv")
 [ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ "$(calls)" -eq 1 ] \
-  && grep -qE -- ' --state open( |$)' <<<"$CALL" && grep -qE -- ' --label status( |$)' <<<"$CALL" \
-  && ! grep -qE -- ' --search( |=|$)' <<<"$CALL" \
-  && pass "listed by label: gh is asked with --state open and --label status, without --search" \
-  || fail "listed by label: gh is not asked with --state open and --label status, without --search" \
-       "want: one gh call holding ' --state open' and ' --label status', and no ' --search'" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got: $(cat "$SB/argv")"
+  && grep -qF -- 'state=open' <<<"$CALL" \
+  && ! grep -qE -- ' --label( |=|$)' <<<"$CALL" && ! grep -qE -- ' --search( |=|$)' <<<"$CALL" \
+  && pass "not a search: gh is asked for state=open, without --label and without --search" \
+  || fail "not a search: gh is not asked for state=open without --label and --search" \
+       "want: one gh call holding 'state=open', and no ' --label', no ' --search'" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got: $(cat "$SB/argv")"
 
 # 9: a body file that cannot be written is a failed lookup (review finding
 #    M3): the number with exit 0 beside a cut or missing body reads downstream
