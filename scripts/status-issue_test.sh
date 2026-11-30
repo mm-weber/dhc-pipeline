@@ -440,5 +440,29 @@ ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
   && pass "body file is a directory: nothing is put inside it or beside it" \
   || fail "body file is a directory: something was put inside it or beside it" "inside: $(ls -A "$BODY" 2>&1)" "its directory: $(ls -A "$SB/out" 2>&1)"
 
+# 13: an answer of arrays whose items are not objects (third review, L-1) is
+#     not the issue list either: [1,2] on every attempt is a failed attempt
+#     like any answer that is not the list. Tried again, then the lookup fails
+#     by name with the attempts, says nothing on stdout and writes no body
+#     file; jq's raw error on the items is not the lookup's last word.
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+mkdir "$SB/answers"
+for n in $(seq 1 "$TOTAL"); do echo '[1,2]' > "$SB/answers/$n"; done
+STUB_GH_ANSWERS="$SB/answers" run "$BODY"
+[ "$RC" -eq 1 ] && pass "array items not objects: exit 1" || fail "array items not objects: rc=$RC, want 1" "$ERR"
+NAMED="::error::status-issue: the status issue could not be read after $TOTAL attempts: "
+[ "$(grep -cF -- "$NAMED" <<<"$ERR")" -eq 1 ] \
+  && pass "array items not objects: named on stderr with the attempts" \
+  || fail "array items not objects: no one line '${NAMED}...' on stderr" "stderr: $ERR"
+RETRIES=$(grep -c "(attempt [0-9]* of $TOTAL): " <<<"$ERR")
+[ "$RETRIES" -eq $((TOTAL - 1)) ] && pass "array items not objects: each retry is one line on stderr" \
+  || fail "array items not objects: $RETRIES retry line(s) on stderr, want $((TOTAL - 1))" "stderr: $ERR"
+[ -z "$OUT" ] && pass "array items not objects: nothing on stdout" || fail "array items not objects: something on stdout" "got: $OUT"
+[ ! -e "$BODY" ] && pass "array items not objects: the body file is not written" \
+  || fail "array items not objects: the body file was written" "got: $(cat "$BODY" 2>&1)"
+[ "$(calls)" -eq "$TOTAL" ] && pass "array items not objects: gh called $TOTAL times" \
+  || fail "array items not objects: gh called $(calls) time(s), want $TOTAL" "$(cat "$SB/argv")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
