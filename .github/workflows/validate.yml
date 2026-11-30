@@ -387,9 +387,12 @@ jobs:
         run: go build ./...
 
       # ./e2e/ runs cluster-free here (DHC_E2E unset: the Ginkgo specs skip)
-      # for its plain unit test, TestProbeDeclarations (task 14.3, Req 5.5,
-      # 5.8): every probe a chart declares is registered, every registration
-      # is declared. The YAML half of that contract is lint-probes.sh above.
+      # for its three plain unit tests. TestProbeDeclarations (task 14.3, Req
+      # 5.5, 5.8): every probe a chart declares is registered, every
+      # registration is declared. The YAML half of that contract is
+      # lint-probes.sh above. TestSpecCoverage pins the guard TestMain uses
+      # against a chart without specs, and TestEveryHarnessComponentHasSpecs
+      # holds that every entry in harness.Components has one in componentSpecs.
       # ./... rather than a hand-kept package list (review D7): a new package
       # would otherwise build but never test, and nothing would go red.
       - name: helper unit tests

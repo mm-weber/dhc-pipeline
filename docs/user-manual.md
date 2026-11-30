@@ -1230,7 +1230,11 @@ The walkthrough:
    (name, chart directory, owned or adapted, release, namespace) and
    `componentSpecs` in `test/e2e/components_test.go` (the pod selector, the
    replica count readiness waits on, extra install arguments); the suite
-   refuses a selected chart that has only the first, by name. Name the
+   refuses a selected chart that has only the first, by name. Add the same
+   entry to the expected list in `test/harness/harness_test.go`
+   (`TestComponentsRegistry` pins the number of entries and all five fields
+   of each, so validate fails until it is updated) and the name to the
+   `-chart` flag's help text in `test/e2e/e2e_suite_test.go`. Name the
    definition in the chart's `deploys:` list and
    declare its probe there (`probe:`, a registration in `test/e2e`'s
    `probes` map; add a registration if none proves the right thing, next
@@ -1337,6 +1341,10 @@ back.
    release, namespace) and `componentSpecs` in `test/e2e/components_test.go`
    (the pod selector, the replica count readiness waits on, extra install
    arguments; the suite refuses a selected chart that has only the first),
+   add the same entry to the expected list in `test/harness/harness_test.go`
+   (`TestComponentsRegistry` pins the number of entries and all five fields
+   of each, so validate fails until it is updated) and the name to the
+   `-chart` flag's help text in `test/e2e/e2e_suite_test.go`,
    list the definitions it deploys in `chart/<c>/chart.yaml` (`deploys:`, which is
    what puts it on the e2e matrix), and declare a functional probe there
    (`probe:`) that exercises real behavior, not liveness (valkey's probe SETs
