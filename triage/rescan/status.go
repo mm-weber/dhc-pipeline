@@ -837,10 +837,10 @@ func RenderStatusIssue(s StatusData) string {
 		return a.ID < c.ID
 	})
 
-	b.WriteString("| Repository | Finding | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| Repository | Finding | Package | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|\n")
 	if len(open) == 0 {
-		b.WriteString("| n/a | nothing undecided or decided-and-present today | | | | | | | |\n")
+		b.WriteString("| n/a | nothing undecided or decided-and-present today | | | | | | | | |\n")
 	}
 	for _, f := range open {
 		status := f.Status
@@ -858,18 +858,18 @@ func RenderStatusIssue(s StatusData) string {
 				ageCell = "**" + ageCell + "**"
 			}
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
-			shortName(f.Repository), f.ID, f.Severity, yesNo(f.KEV), status, day(f.FirstSeen), day(f.Decided), ageCell, decisionCell(f.Attested))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
+			shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, yesNo(f.KEV), status, day(f.FirstSeen), day(f.Decided), ageCell, decisionCell(f.Attested))
 	}
 	b.WriteString("\n")
 
 	fmt.Fprintf(&b, "<details><summary>fixed (%d)</summary>\n\n", len(fixed))
 	if len(fixed) > 0 {
-		b.WriteString("| Repository | Finding | Severity | First seen | Decided | Fixed | Days to fix | Last decision |\n")
-		b.WriteString("|---|---|---|---|---|---|---|---|\n")
+		b.WriteString("| Repository | Finding | Package | Severity | First seen | Decided | Fixed | Days to fix | Last decision |\n")
+		b.WriteString("|---|---|---|---|---|---|---|---|---|\n")
 		for _, f := range fixed {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s |\n",
-				shortName(f.Repository), f.ID, f.Severity, day(f.FirstSeen), day(f.Decided), orNA(f.Fixed), intOrNA(f.DaysToFix), decisionCell(f.Attested))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
+				shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, day(f.FirstSeen), day(f.Decided), orNA(f.Fixed), intOrNA(f.DaysToFix), decisionCell(f.Attested))
 		}
 		b.WriteString("\n")
 	}
@@ -947,6 +947,12 @@ func num(f *float64) string {
 		return "n/a"
 	}
 	return fmt.Sprintf("%g", *f)
+}
+
+// packageCell is the Package column of the issue's tables: the package as
+// a reader sees it, with a pipe escaped so it cannot end the cell.
+func packageCell(pkg string) string {
+	return strings.ReplaceAll(packageLabel(pkg), "|", "\\|")
 }
 
 // decisionCell is the Decision column of the issue's tables: the short form

@@ -1607,7 +1607,7 @@ func TestRenderStatusIssue_RoundTrip(t *testing.T) {
 	if !strings.Contains(body, StatusMarker) {
 		t.Errorf("the body carries the hidden marker the workflow finds the issue by")
 	}
-	for _, want := range []string{"| grafana | CVE-2026-00031 | HIGH | yes | undecided |", "35 / 14", "| grafana | CVE-2026-00030 | HIGH | no | decided (affected) |", "2026-09-03", "fixed (1)"} {
+	for _, want := range []string{"| grafana | CVE-2026-00031 | n/a | HIGH | yes | undecided |", "35 / 14", "| grafana | CVE-2026-00030 | n/a | HIGH | no | decided (affected) |", "2026-09-03", "fixed (1)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("table row missing %q in:\n%s", want, body)
 		}
