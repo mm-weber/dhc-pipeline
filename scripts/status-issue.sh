@@ -5,8 +5,8 @@
 # daily rescan reads the clock history from that issue's body and updates the
 # issue in place.
 #
-# gh is asked once for the open issues whose title holds "Catalogue status"
-# (--json number,body); the filter is applied here. An issue counts only when
+# gh is asked for the open issues whose title holds "Catalogue status"
+# (--json number,body), once per attempt; the filter is applied here. An issue counts only when
 # its body carries the marker <!-- catalogue-status -->: an issue that merely
 # quotes the title is not the status issue.
 #
@@ -19,15 +19,38 @@
 # fails by name on stderr, naming every marked issue as #N, prints nothing on
 # stdout and does not write <body-file>, exit 1.
 #
-# Seam for the tests: a gh on PATH.
+# A gh call that fails is tried again, resting between attempts as
+# definition-lib.sh sets it (retry_total, retry_rest; DHC_RETRY_RESTS), each
+# retry one line on stderr. When no attempt is left the lookup fails by name
+# on stderr, with the number of attempts and the last attempt's last error
+# line, prints nothing on stdout and does not write <body-file>, exit 1: a
+# failed call never reads as "no status issue yet".
+#
+# Seams for the tests: a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
+
+# shellcheck source=scripts/definition-lib.sh
+. "$(cd "$(dirname "$0")" && pwd)/definition-lib.sh"
 
 # The marker a status issue's body carries.
 MARKER='<!-- catalogue-status -->'
 
 body_file=$1
 
-out=$(gh issue list --state open --search '"Catalogue status" in:title' --json number,body) || exit 1
+err=$(mktemp); trap 'rm -f "$err"' EXIT
+attempt=1; total=$(retry_total)
+while :; do
+  out=$(gh issue list --state open --search '"Catalogue status" in:title' --json number,body 2>"$err") && break
+  reason=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)
+  reason="${reason:-gh exited without an error message}"
+  if ! rest=$(retry_rest "$attempt"); then
+    echo "::error::status-issue: the status issue could not be read after ${attempt} attempts: ${reason}" >&2
+    exit 1
+  fi
+  attempt=$((attempt + 1))
+  echo "retrying gh issue list (open, \"Catalogue status\" in title) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
+  sleep "${rest%%|*}"
+done
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
 marked=$(jq -c --arg m "$MARKER" '[.[] | select(.body | contains($m))]' <<<"$out") || exit 1
 count=$(jq 'length' <<<"$marked")
