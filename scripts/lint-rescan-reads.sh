@@ -30,7 +30,12 @@
 #      scripts/status-issue.sh "$OUT/status/previous.md" (the tested lookup
 #      of the one open status issue, which retries, fails by name and
 #      refuses more than one marked issue; F4), that command carries no
-#      fallback (no "||" anywhere in it), the run block holds no
+#      fallback (no "||" anywhere in it) and, stripped, is exactly
+#      number=$(scripts/status-issue.sh "$OUT/status/previous.md") (inside a
+#      list such as '... && echo x', or as an argument, a failed call does
+#      not fail the step), the run block has a line 'set -e...' (set -e or
+#      set -euo pipefail) before the call (the job's shell is 'bash {0}',
+#      so only that line makes a failed lookup fail the step), it holds no
 #      'gh issue list' and no 'gh issue view' of its own, and step status's
 #      if: names steps.status_previous.outcome == 'success'.
 # A call and its backslash-continued lines are one command, so "that line" in
@@ -66,6 +71,7 @@ CHECK = "scripts/check-unscanned.sh"                   # the read back of the re
 STATUS_READ = "status_previous"                        # step id reading the status issue (R6)
 STATUS = "status"                                      # step id consuming that read (R6)
 STATUS_SCRIPT = "scripts/status-issue.sh"
+STATUS_CALL = 'number=$(scripts/status-issue.sh "$OUT/status/previous.md")'  # the whole command (R6)
 try:
     wf = yaml.safe_load(open(path))
 except Exception as e:  # noqa: BLE001
@@ -141,6 +147,11 @@ if not any(want in l for l in status_calls):
 for l in status_calls:
     if "||" in l:
         err(f"step '{STATUS_READ}' calls {STATUS_SCRIPT} with a fallback ('||') on the line '{l.strip()}'; a failed lookup fails the step, it is never \"no status issue yet\" (F4, R6)")
+    elif l.strip() != STATUS_CALL:
+        err(f"step '{STATUS_READ}' calls {STATUS_SCRIPT} in the command '{l.strip()}', which is not exactly '{STATUS_CALL}'; inside a list or as an argument a failed lookup does not fail the step (F4, R6)")
+first_call = next((i for i, l in enumerate(status_lines) if STATUS_SCRIPT in l), len(status_lines))
+if not any(re.match(r'\s*set\s+-[A-Za-z]*e', l) for l in status_lines[:first_call]):
+    err(f"step '{STATUS_READ}' has no line 'set -e...' (set -e or set -euo pipefail) before the call of {STATUS_SCRIPT}; the job's shell is 'bash {{0}}', so only that line makes a failed lookup fail the step (F4, R6)")
 for own in ("gh issue list", "gh issue view"):
     if any(own in l for l in status_lines):
         err(f"step '{STATUS_READ}' holds a '{own}' of its own; the status issue is read by {STATUS_SCRIPT} alone (F4, R6)")
@@ -152,5 +163,5 @@ if want not in cond:
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), and the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, step '{STATUS}' keyed on its success")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), and the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success")
 PY
