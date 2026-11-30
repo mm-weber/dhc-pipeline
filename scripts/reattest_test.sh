@@ -134,8 +134,14 @@ STUB
   # database's origin (Req 6.55).
   export TRIVY_DB_REPOSITORY="$DB_REPO"
   report
+  # The default digest carries one OpenVEX attestation, on the digest and on its
+  # manifest. A case that leaves it so adds an envelope that verifies; a case
+  # about a digest never attested before says so with new_digest.
   att "$INDEX" 1 4242; att "$M1" 1 4243
 }
+# A digest that carries no OpenVEX attestation yet: the first run after a
+# release. Nothing to read, so one read and no retry; the document is attested.
+new_digest() { att "$INDEX" 0; att "$M1" 0; }
 run() { PATH="$SB/bin:$PATH" "$REATTEST" "$SB/root" "$SB/enum.tsv" "$SB/out" "$@" 2>&1; }
 rec() { jq -r "$1" "$SB/out/reattest.jsonl"; }
 calls() { grep -c "$1" "$STUB_ARGV" || true; }
@@ -143,7 +149,7 @@ compiled_doc() { local f; for f in "$SB"/out/reattest/grafana__*/out/*.openvex.j
 
 # 1: no previously attested document: the report is attested with --replace
 #    first, and the document is then attested to the digest AND the manifest
-fresh
+fresh; new_digest
 out=$(run); rc=$?
 [ "$rc" -eq 0 ] && pass "a clean first run exits 0" || fail "rc=$rc" "$out"
 [ "$(calls 'cosign attest --yes --type vuln --replace')" -eq 1 ] && pass "today's report is attested with --replace (Req 6.42)" || fail "vuln attest calls" "$(cat "$STUB_ARGV")"
@@ -154,8 +160,6 @@ grep -q "certificate-identity ${RESCAN_ID}" "$STUB_ARGV" && pass "and re-atteste
 [ "$(calls "type openvex --replace --predicate .* ghcr.io/acme/dhc/grafana@${M1}")" -eq 1 ] && pass "and to the platform manifest (Req 6.43)" || fail "manifest attest" "$(cat "$STUB_ARGV")"
 [ "$(rec '.reattested')" = "true" ] && [ "$(rec '.previous_documents')" = "0" ] && pass "the record says why: no previous document" || fail "record" "$(cat "$SB/out/reattest.jsonl")"
 [ "$(rec '.compiled.under_investigation')" = "1" ] && pass "and what was compiled (one uncovered finding)" || fail "compiled counts" "$(cat "$SB/out/reattest.jsonl")"
-grep -q 'rekor.sigstore.dev/api/v1/log/entries?logIndex=4242' "$STUB_ARGV" && pass "the replaced entry's Rekor index is looked up (the measurement)" || fail "rekor lookup" "$(cat "$STUB_ARGV")"
-[ "$(rec '.rekor_retained[0].retained')" = "true" ] && pass "and its retention recorded" || fail "retention" "$(cat "$SB/out/reattest.jsonl")"
 FIRST=$(mktemp); cp "$(compiled_doc)" "$FIRST"   # survives the next fresh sandbox
 
 # 2: unchanged: the previously attested document has the same statement set
@@ -174,6 +178,8 @@ fresh; jq '.statements += [{"vulnerability":{"name":"CVE-2026-00009"},"products"
 out=$(run); rc=$?
 [ "$(rec '.differs')" = "true" ] && [ "$(rec '.reattested')" = "true" ] && pass "a different statement set is re-attested" || fail "record" "$(cat "$SB/out/reattest.jsonl")"
 [ "$(calls 'type openvex --replace')" -eq 2 ] && pass "on the digest and the one manifest" || fail "openvex attest count" "$(cat "$STUB_ARGV")"
+grep -q 'rekor.sigstore.dev/api/v1/log/entries?logIndex=4242' "$STUB_ARGV" && pass "the replaced entry's Rekor index is looked up (the measurement)" || fail "rekor lookup" "$(cat "$STUB_ARGV")"
+[ "$(rec '.rekor_retained[0].retained')" = "true" ] && pass "and its retention recorded" || fail "retention" "$(cat "$SB/out/reattest.jsonl")"
 
 # 4: a document-level difference alone (id, timestamp, version) is not a
 #    difference: those are compile artefacts, not content
@@ -201,7 +207,7 @@ grep -q 'skipped' <<<"$out" && grep -q "$INDEX" <<<"$out" && pass "the skip name
 [ "$(rec '.skipped')" != "null" ] && pass "and the record says so" || fail "record" "$(cat "$SB/out/reattest.jsonl")"
 
 # 7: --dry-run decides everything and writes nothing
-fresh
+fresh; new_digest
 out=$(run --dry-run); rc=$?
 [ "$(calls 'cosign attest')" -eq 0 ] && pass "--dry-run makes no cosign attest call" || fail "attest in dry-run" "$(cat "$STUB_ARGV")"
 grep -q 'would run: cosign attest --yes --type openvex --replace' <<<"$out" && pass "and says what it would have run" || fail "dry-run output" "$out"
@@ -217,7 +223,7 @@ grep -q "(attempt 2 of 3)" <<<"$out" && pass "each failed attempt named on the w
 [ "$(rec '.failed')" = "scan report attestation" ] && [ "$(rec '.retries')" = "2" ] && pass "and the record counts the retries" || fail "record" "$(cat "$SB/out/reattest.jsonl")"
 
 # 9: the open-issue map reaches the compiler, so the statement names its issue
-fresh; printf '{"CVE-2026-43871":"https://github.com/acme/dhc/issues/9"}\n' > "$SB/issues.json"
+fresh; new_digest; printf '{"CVE-2026-43871":"https://github.com/acme/dhc/issues/9"}\n' > "$SB/issues.json"
 out=$(REATTEST_ISSUES="$SB/issues.json" run); rc=$?
 grep -q 'issues/9' "$(compiled_doc)" && pass "the compiled statement carries the open issue link" || fail "issue link" "$(cat "$(compiled_doc)")"
 
@@ -226,7 +232,7 @@ grep -q 'issues/9' "$(compiled_doc)" && pass "the compiled statement carries the
 #     had retried, then 404 for the entry by UUID from a lagging replica, and
 #     one of ninety writes failed the day. A new attempt signs with fresh keys
 #     and lands a new entry, so one failed attempt is named and tried again.
-fresh; echo 1 > "$SB/attest-fail-budget"
+fresh; new_digest; echo 1 > "$SB/attest-fail-budget"
 out=$(REATTEST_RETRY_DELAY=0 run); rc=$?
 [ "$rc" -eq 0 ] && pass "one failed attempt does not fail the run" || fail "rc=$rc" "$out"
 [ "$(calls 'type vuln --replace')" -eq 2 ] && pass "the write was attempted again" || fail "attempts" "$(cat "$STUB_ARGV")"
@@ -240,7 +246,7 @@ grep -q '0 failed, 1 retried' <<<"$out" && pass "and in the summary line" || fai
 #     database, and a consumer cannot tell a finding from a week-old database
 #     apart from one from today's. The predicate read here is the very file the
 #     cosign stub was handed.
-fresh
+fresh; new_digest
 out=$(run); rc=$?
 pred=$(sed -n 's/^cosign attest --yes --type vuln --replace --predicate \([^ ]*\) .*/\1/p' "$STUB_ARGV" | head -n1)
 db=$([ -n "$pred" ] && [ -f "$pred" ] && jq -c '.scanner.db // "the predicate carries no scanner.db"' "$pred" \
@@ -260,6 +266,19 @@ out=$(REATTEST_READ_RETRY_DELAY=0 STUB_VERIFY_FAIL_FIRST=1 run); rc=$?
 [ "$rc" -eq 0 ] && [ "$(rec '.previous_documents')" = "1" ] && [ "$(rec '.differs')" = "false" ] && [ "$(calls 'type openvex --replace')" -eq 0 ] \
   && pass "a failed read of the previous document is tried again, and the document is carried" \
   || fail "a failed read of the previous document is tried again, and the document is carried" "rc=$rc" "record: $(cat "$SB/out/reattest.jsonl")" "$(grep -E 'verify-attestation|type openvex --replace' "$STUB_ARGV")" "$out"
+
+# 13: an attestation the registry shows and nothing can read is a failure, not
+#     a first run (finding F3, fail closed). The digest carries one OpenVEX
+#     attestation and its document is there, but the read fails on every one of
+#     the three attempts. Carrying on would stamp today as first seen for every
+#     statement and replace the document, so the digest fails instead: named,
+#     nothing replaced, recorded as failed, and the run exits 1.
+fresh; envelope build "$FIRST"
+out=$(REATTEST_READ_RETRY_DELAY=0 STUB_VERIFY_FAIL_FIRST=99 run); rc=$?
+[ "$rc" -eq 1 ] && grep -q "::error::reattest: ghcr.io/acme/dhc/grafana@${INDEX}: .*could not be read through verification" <<<"$out" \
+  && [ "$(calls 'type openvex --replace')" -eq 0 ] && [ "$(rec 'select(.digest == "'"$INDEX"'") | .failed // empty')" != "" ] \
+  && pass "an attestation the registry shows but no attempt can read fails the digest, and nothing is replaced" \
+  || fail "an attestation the registry shows but no attempt can read fails the digest, and nothing is replaced" "rc=$rc" "openvex --replace calls: $(calls 'type openvex --replace')" "record: $(cat "$SB/out/reattest.jsonl")" "$out"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
