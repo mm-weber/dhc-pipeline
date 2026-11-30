@@ -47,7 +47,8 @@ var selected harness.Component
 // TestMain provisions the cluster the Ginkgo specs run against, then hands off.
 // Provisioning is gated on DHC_E2E=1 (set by the e2e.yml workflow, task 6.5);
 // without it the suite runs cluster-free so `go test ./...` and the unit layer
-// stay fast and Docker-free. Two cluster modes:
+// stay fast and Docker-free. A selected chart without an entry in componentSpecs
+// fails the run here (specCoverage), since no spec would run for it. Two cluster modes:
 //   - E2E_KUBECONFIG set (CI): attach to the kind cluster the workflow already
 //     created and loaded the private images into; the suite only creates the
 //     component namespace and never tears the cluster down (the workflow owns it).
@@ -63,6 +64,10 @@ func TestMain(m *testing.M) {
 	comp, err := harness.Lookup(chartFlag)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "e2e: %v — pass -chart with a known component\n", err)
+		os.Exit(1)
+	}
+	if err := specCoverage(comp.Name, componentSpecs); err != nil {
+		fmt.Fprintf(os.Stderr, "e2e: %v; add the chart to componentSpecs\n", err)
 		os.Exit(1)
 	}
 	selected = comp
@@ -97,7 +102,12 @@ func TestMain(m *testing.M) {
 // and leave the e2e gate green with nothing installed. It returns nil when specs
 // holds an entry whose Name is name, and otherwise an error that names the chart.
 func specCoverage(name string, specs []componentSpec) error {
-	return nil
+	for _, s := range specs {
+		if s.Name == name {
+			return nil
+		}
+	}
+	return fmt.Errorf("chart %q is in the harness registry (test/harness) but has no entry in componentSpecs (test/e2e/components_test.go): no spec would run for it", name)
 }
 
 // TestE2E is the Ginkgo v2 entrypoint; Gomega is wired via RegisterFailHandler.
