@@ -161,6 +161,38 @@ report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0001:HIGH:suppr
 out=$(rescan); rc=$?
 [ "$rc" -eq 0 ] && grep -q "1 exception" <<<"$out" && pass "rescan mode passes and counts" || fail "rescan mode passes and counts" "rc=$rc" "$out"
 
+# 11: a KEV file that parses but holds no trustworthy list is no KEV set
+#     either (F26): a rate-limit body or an empty object would otherwise read
+#     as "nothing is KEV-listed" and hand every exploited finding the widest
+#     tier. The shape rule: 'vulnerabilities' is a non-empty list and the
+#     feed's own 'count' equals its length. Anything else refuses by name
+#     with exit 2 in both modes, saying what is wrong with the file.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+20 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/report.json" "CVE-2026-0003:HIGH:suppressed"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+kev_shape() { # label, body, the word the message must carry
+  local label="$1" body="$2" word="$3" f="$SB/kev-shape.json" mode out rc line bad=""
+  printf '%s\n' "$body" > "$f"
+  for mode in gate rescan; do
+    out=$($mode "$f"); rc=$?
+    line=$(grep -E '^::error::check-exceptions: .*KEV' <<<"$out" | grep -F "$f" | grep -F "$word")
+    [ "$rc" -eq 2 ] && [ -n "$line" ] || bad="$bad"$'\n'"$mode: rc=$rc"$'\n'"$out"
+  done
+  [ -z "$bad" ] && pass "a KEV file with $label refuses with exit 2 in both modes" \
+    || fail "a KEV file with $label refuses with exit 2 in both modes" "$bad"
+}
+kev_shape "no list at all ({})"            '{}'                                                             "vulnerabilities"
+kev_shape "an error body instead of a list" '{"message":"rate limited"}'                                     "vulnerabilities"
+kev_shape "an empty list"                  '{"vulnerabilities":[],"count":0}'                               "vulnerabilities"
+kev_shape "a count that is not its length" '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}],"count":3}' "count"
+kev_shape "no count"                       '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}]}'           "count"
+printf '%s\n' '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}],"count":2}' > "$SB/kev-good.json"
+out=$(gate "$SB/kev-good.json"); rc=$?
+out2=$(rescan "$SB/kev-good.json"); rc2=$?
+[ "$rc" -eq 1 ] && [ "$rc2" -eq 1 ] && grep -q "listed in CISA KEV" <<<"$out" && grep -q "listed in CISA KEV" <<<"$out2" \
+  && pass "and a list with a matching count evaluates as before" || fail "and a list with a matching count evaluates as before" "gate rc=$rc" "$out" "rescan rc=$rc2" "$out2"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-exceptions tests passed"
