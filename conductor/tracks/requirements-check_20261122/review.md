@@ -73,6 +73,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Consumers reading the attested OpenVEX document, and the status clocks. A consumer's Trivy still reports package b, so no scanner is misled; the document is silent. The cve issue is still filed from the report. Latent: it needs one CVE id on two packages of one image.
 - **Severity:** high (latent), per re-check of r6b.1; the re-check of r2.1 and r2.16 and the r2 reader gave medium.
 - **Sources:** r2.1, r2.16, r6b.1; re-check: confirmed (all three).
+- **Disposition (owner, 2026-11-23):** fix the compiler. A statement that names subcomponents covers only those packages; one that names none covers the CVE id. The status page follows from the document (status.go reads an under_investigation statement as undecided). Rejected: banning scoped statements (loses the per-binary decisions), accepting it as a limit.
 
 #### F2. A chart in the harness but missing from the spec list passes e2e with nothing installed
 
@@ -83,6 +84,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner and a fork. The first chart PR of an onboarding is the image's first live proof (Decision 14); it would merge on a green gate that installed nothing. Not reachable on today's four charts (both lists hold the same four). The re-checker made no cluster run; the verdict rests on the code.
 - **Severity:** high (latent); r5.4 is "high in effect, low as wording" in both readings.
 - **Sources:** r5.1, r5.4; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-23):** fix. TestMain fails, naming the chart, when a selected component has no entry in componentSpecs; the onboarding steps (user-manual.md, design.md) name componentSpecs. Merging the two lists into one is kept as refactor candidate R1 (kept-for-later.md). Rejected: fixing the onboarding steps alone.
 
 #### F3. A failed read of yesterday's OpenVEX document resets every first-seen time, and the run stays green
 
@@ -93,6 +95,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Every consumer of the attested document's timestamps.
 - **Severity:** high (both readers).
 - **Sources:** r6b.2; re-check: confirmed.
+- **Disposition (owner, 2026-11-23):** fix. The read of the previous document retries like fetch-sboms.sh (three attempts); when the registry shows an OpenVEX attestation on the digest (before_index) but none verified, the digest fails (error line, no --replace, the run red). A digest with no attestation proceeds as today. Rejected: retry alone (a longer outage still resets), refusing every empty read (a new digest would fail).
 
 #### F4. A GitHub error in the status lookup loses the clock history and opens a second status issue
 
@@ -103,6 +106,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The published status and page, and the owner's view. Nothing fails.
 - **Severity:** high (both readers).
 - **Sources:** r6b.3; re-check: confirmed.
+- **Disposition (owner, 2026-11-23):** fix. The lookup retries three times, then fails the step (status and publish are skipped by their conditions, the run red); more than one open marked status issue fails the step and names them. Rejected: dropping `|| true` alone (no retry, a duplicate still picked silently), the issue number kept in a repository variable (new state to keep in sync).
 
 ### Medium
 
@@ -115,6 +119,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A release built from a mutable builder tag after an unreviewed slip; its content can change between builds with no red check.
 - **Severity:** medium (code); the document half r1.6 is low.
 - **Sources:** r1.1, r1.6; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix the lint. Definitions read as YAML (flow style included); every `uses:` value needs a digest unless it has the frontend's action form (name/name@vN); `vars:` values that look like a registry reference are checked. One RED and GREEN slice per hole. Rejected: correcting the documents only (the guard would rest on Renovate's untested config), the `uses:` rule alone.
 
 #### F6. The shape of a source pin is not checked before merge
 
@@ -125,6 +130,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A release can ship before the rescan flags it.
 - **Severity:** medium (code); the document half r1.7 is low.
 - **Sources:** r1.2, r1.7; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix the lint, offline, per authenticity class. Git classes: every `git+` url carries a version ref (the pattern check-authenticity.sh uses) and its `checksum:` is a 40-hex commit hash. Tarball class: the url carries `${target.arch}`, both 64-hex pins are present, and verify-arch-pins.sh fails instead of "nothing to verify". CONVENTIONS.md:164's url example corrected. Rejected: running check-authenticity.sh on pull requests (network on every PR, active definitions only; whether the pin is still true upstream stays the daily check's job), the documents only.
 
 #### F7. A flow-style package repository list skips the /main check
 
@@ -135,6 +141,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** An entitlement-gated repository could enter a definition silently; a reader copying the anatomy gets a red lint for tags and unchecked repositories and builder refs.
 - **Severity:** medium (code); the document half r1.11 is low.
 - **Sources:** r1.3, r1.11; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix with F5, in the same pull request: the repositories check reads the definition as parsed YAML, so either style is checked against /main; the manual's and design.md's anatomy sketches rewritten in block style. Rejected: refusing flow style for `repositories:` (a third style rule F5's reading makes needless), the manual only.
 
 #### F8. The daily checks only see repositories that still have a definition on disk
 
@@ -145,6 +152,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer pulling a tag in such a repository gets a digest no longer scanned, re-attested, visibility-checked, admission-proved or revocation-checked, with a green rescan.
 - **Severity:** medium (both readers, both re-checks). Latent per the re-check of r2.2: design keeps directories on deactivation (catalogue-policy.yaml:76-82).
 - **Sources:** r2.2, r9.1; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix. A `removed:` list in catalogue-policy.yaml; validate compares the definition directories with the base branch and fails on a removal without an entry; the daily checks list the tags of every removed repository anonymously and report any tag still there. Listing the whole registry namespace is kept as further improvement I1 (kept-for-later.md). Rejected: documenting the limit with a manual step. Measured 2026-11-24 (anonymous pull): ghcr.io/mm-weber/dhc/drill-app still public, tags 0-alpine3.23, 0.1-alpine3.23 and 0.1.0-alpine3.23 on sha256:daeef9400b838e3e2ffbdea8c8973beb012f92c498101f72a57f69cb33beb633, a later drill build, not the revoked digest; so the gap is live, not latent. The owner deletes the drill-app package. Added 2026-11-26 (seen measuring F25): the daily listing must read every page of tags (`crane ls` does; a bare `/v2/<repo>/tags/list` returns one page, which hid the newest valkey tags among 530).
 
 #### F9. A failed scan of a platform manifest leaves the daily rescan green
 
@@ -155,6 +163,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view: a green rescan on a day a manifest was not scanned; that digest's attested report and OpenVEX stay at the last successful day; its new findings get no issue that day.
 - **Severity:** medium (code findings); the error-table document findings r6a.20 and r6b.16 are low (r6a reader: medium).
 - **Sources:** r2.3, r6a.1 (case 3), r6b.4, r6a.20, r6b.16; re-check: confirmed (all).
+- **Disposition (owner, 2026-11-24):** fix. The scan keeps skipping and counting; a final step fails the run when the count is above zero, naming each unscanned digest, after every other image has had its run. design.md:1697, the manual (:620) and the workflow comment (:321-324) say "skipped, counted, run red". Rejected: failing the scan step itself (every later step for every image stops), an issue for scan failures (a lifecycle for what a red run shows).
 
 #### F10. One definition's failed build does not stop the others in the same run from publishing
 
@@ -165,6 +174,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A merge touching two definitions, or the nightly over seven. Whether the sentence means "from that leg" is a wording question; as written the code does not do it.
 - **Severity:** medium.
 - **Sources:** r2.4; re-check: confirmed.
+- **Disposition (owner, 2026-11-24):** per-image releases kept; the texts corrected. Req 2.5 reworded to "publish no artifacts from that image's leg" (the owner's requirement change), build.yml:13-14's comment and user-manual.md:506 to match. Why: in the nightly run one broken image must not hold back another image's security fix. Rejected: all-or-nothing publishing (a restructure that blocks every image on one), fail-fast (cancels running legs only, so not all-or-nothing).
 
 #### F11. The published verify recipe has no pipefail, so failed SBOM and OpenVEX checks exit 0
 
@@ -175,6 +185,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer scripting the recipe gets exit 0 on a failed SBOM or VEX verification; the daily proof does not cover what the consumer runs.
 - **Severity:** medium (re-checks); the r9 reader gave high.
 - **Sources:** r2.8, r9.4; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** fix. The rendered recipe opens with `set -euo pipefail` (render-verification.sh), README.md and the manual re-rendered; consumer-smoke.sh drops its own `-o pipefail` so the daily test runs the recipe as published and goes red if the flag is lost. Rejected: the recipe alone (the smoke test's own flag would hide a later loss), telling consumers to add the flag.
 
 #### F12. Every GitHub Actions bump runs the definition refresh script, which fails there
 
@@ -186,6 +197,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Severity:** medium (code); the document halves r3.5 and r7.13 are low.
 - **Smallest fix (a reader's):** The precedent for the same collision (grafana, keyed by name, renovate.json5:426-433) was never applied to the github-tags rule (r3.1).
 - **Sources:** r3.1, r7.7, r3.5, r7.13; re-check: confirmed (all four).
+- **Disposition (owner, 2026-11-24):** fix, and the token. Measured 2026-11-24 in Renovate run 45315045987 (log read by the owner on the host; the job-log host is blocked here): ten branches whose update touches .github/workflows (eight Actions, golang.org/x/vuln at build.yml:781, the curl probe at e2e.yml:124) end "Workflows update rejection - aborting branch.": GitHub refused the push for want of the Workflows permission on RENOVATE_TOKEN, before F12 could show; every other branch pushed. The refresh task's own failure is not printed at log level info, so F12 stays confirmed from the code. The owner added "Workflows: Read and write" to RENOVATE_TOKEN on 2026-11-24; the refresh rule gets `matchFileNames: ["image/**"]` with a managers.test.mjs fixture (an Actions update carries no task, a definition update does). Rejected: Dependabot for Actions (a second updater; the govulncheck and curl pins still need Renovate), the rule fix alone (nothing in a workflow file would ever update). Spike 2026-11-24, Renovate run at 12:58Z with LOG_LEVEL=debug (dispatched by the owner, log read on the host): no "Workflows update rejection"; the branches for actions/checkout and actions/upload-artifact were pushed and opened as #441 and #442. For both, the debug log shows `scripts/refresh-definition.sh .github/workflows` exit 1 with "refresh: no image.yaml in .github/workflows" (the rule's `fileFilters: image/**/image.yaml` does not stop the command running), then "PR is older than 2 hours, raise PR with lock file errors": renovate/artifacts failure and an "Artifact update problem" comment on each; every CI check on both is green. The other eight branches stopped at Renovate's hourly limit of two new pull requests (branch-limit-reached) and follow in later runs; whether the govulncheck and curl branches open clean is still to be seen. F12 is confirmed live.
 
 #### F13. More updates skip the three-day release age than the requirement allows
 
@@ -196,6 +208,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's claim that every third-party bump is aged. The alert case is an unrecorded settlement of a conflict between 3.7 and 3.14. A consumer is not directly affected.
 - **Severity:** medium (code); the document half r3.6 is low.
 - **Sources:** r3.2, r3.6; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** close what can be closed, record the rest. The golang-version datasource joins the three-day rule. Kept exempt, each with its reason written into Req 3.7 and the documents: vulnerability-alert updates (Req 3.14, speed wins); the probe image and versioned runners (they publish no release timestamp, so under minimumReleaseAgeBehaviour timestamp-required they would never update; pinned by digest or version and reviewed at merge; the debug run of 2026-11-24 shows no release timestamp for curl-multi 8.23.0). A managers.test.mjs fixture pins which datasources wait. Rejected: aging alert updates (against Req 3.14), the documents only.
 
 #### F14. Security alerts on GitHub Actions open no fix pull request, and a failed alert read does not fail the run
 
@@ -206,6 +219,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The repository's own tooling security fixes, which the owner believes are automatic; a token rotated by the manual loses 3.14 with nothing red.
 - **Severity:** medium (code); the document half r3.7 is low.
 - **Sources:** r3.3 (narrowed), r3.7; re-check: r3.3 narrowed, r3.7 confirmed.
+- **Disposition (owner, 2026-11-24):** make both gaps visible. A renovate.yml step after the run asserts RENOVATE_TOKEN can read Dependabot alerts and fails the run when GitHub refuses; the daily rescan lists open alerts in the actions ecosystem and files or updates an issue for each (whether the rescan's workflow token may read alerts is measured first; if not, the step uses RENOVATE_TOKEN). The manual's token row lists every permission (contents, pull requests, issues, statuses write, Dependabot alerts read, Workflows read and write); M25 says actions alerts are reported, not fixed automatically. Measured 2026-11-24 (debug run): the alert read works today, "No vulnerability alerts found". Rejected: Dependabot security updates for actions (a second updater, as in F12), the documents only.
 
 #### F15. A chart pin can be a version range
 
@@ -216,6 +230,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A release's deployed chart could move without a diff.
 - **Severity:** medium (re-check); the r4 reader gave low.
 - **Sources:** r4.1; re-check: confirmed.
+- **Disposition (owner, 2026-11-24):** option 2. The schema accepts only an exact version (`X.Y.Z`), so a range fails validation. chart.yaml also records the sha256 of the upstream chart archive; render-chart.sh and the e2e installer download the archive, check that sha256 and render or install from the checked local file; Renovate updates version and checksum together from the digest it already looks up. The four charts' current checksums are recorded. About three RED/GREEN slices. Not taken: option 1 (schema accepts only an exact chart version, no checksum), option 3 (accept it, since every pin is exact today).
 
 #### F16. The non-root policy checks the pod only, not its containers
 
@@ -226,6 +241,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The chart gate is weaker than stated; a release is protected only through the e2e.
 - **Severity:** medium (code); the document half r4.9 is low.
 - **Sources:** r4.3, r4.9; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** option 2. require-nonroot.yaml keeps its name and its CI step, its rule becomes Kyverno's built-in `validate.podSecurity` at level `restricted`, with a pinned Kubernetes version (not `latest`), so it covers the pod and every container, init and ephemeral container. Measured 2026-11-24 (kyverno 1.18.2, the four charts rendered as CI renders them): all six Deployments pass restricted today, so no chart change; the F16 probe pod and a pod with privilege escalation and no seccomp profile both fail. kyverno test cases: those two pods. Req 4.6 and the documents name the restricted standard and what stays with the e2e (UID 65532, GID, read-only root filesystem). Option 1 not taken: a subset of restricted. Seen while measuring, not in the review: helm warns that grafana chart 10.5.15 is deprecated; kept as I3 in kept-for-later.md.
 
 #### F17. Moving the review-by date alone clears a lapsed compat decision
 
@@ -236,6 +252,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view: a lapse can be cleared without a dated re-decision. It bears on the valkey date of 2026-11-24 (see "Time-bound items").
 - **Severity:** medium (code); the document half r4.8 is low (re-check; r4 reader: medium).
 - **Sources:** r4.5, r4.8; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-24):** option 1, the accepted-risk pattern (lint-accepted-risk.sh:171-177): lint-compat fails when review_by is more than N days after decided_at, N = 92 in catalogue-policy.yaml, and when decided_at is after today, so a lapse clears only with a new decided_at. Two RED/GREEN slices (the ceiling, the future date). Req 4.8, CONVENTIONS.md M13, chart/valkey/README.md and the script header say "at most N days after the decision". Today's record (2026-11-23 to 2026-12-24, 31 days) passes. Not taken: option 2 (the ceiling plus a lint check for a re-decided heading in the chart README), option 3 (docs only, no promise of a re-decision).
 
 #### F18. A failed EPSS fetch files issues with "n/a" for good
 
@@ -246,6 +263,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's triage queue and anyone reading the issue.
 - **Severity:** medium (r6a.1 as a whole).
 - **Sources:** r6a.1 (case 1); re-check: confirmed.
+- **Disposition (owner, 2026-11-24):** option 2. The EPSS lookup retries (curl --retry 3); on failure the issue is filed anyway with `EPSS: unavailable (lookup failed on <date>)` and the run warns; a later run with a working lookup edits open issues whose EPSS cell says unavailable, in place (the status-issue pattern, rescan.yml:875). GHSA ids read "n/a (no CVE id; EPSS scores CVEs only)". About two slices (reporter wording, the fill-in step). Option 1 not taken: an enrichment outage would hold back new issues; KEV stays fail-closed because it drives the clocks.
 
 #### F19. A KEV file that does not parse still files the day's issues with "KEV: no"
 
@@ -256,6 +274,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Anyone reading the issues; the content is wrong for good.
 - **Severity:** medium.
 - **Sources:** r6a.1 (case 2), r6a.21, r6b.7; re-check: confirmed (all).
+- **Disposition (owner, 2026-11-24):** option 2. rescan-report treats an unreadable KEV file as fatal, as rescan-status does (triage/rescan/cmd/rescan-status/main.go:145-149), so no issue is filed that day on an unevaluated KEV (Req 6.60, the documents then true). The fill-in step from F18 also refreshes the KEV cell of every open cve issue in place, so a CVE listed after filing reads `yes (listed <date>)`. About two slices. Not taken: option 1 (fail closed on an unreadable KEV file, without refreshing KEV cells), option 3 (docs only, describing today's behaviour).
 
 #### F20. The daily expiry report cannot fail, and prints "none" when its lint did not run
 
@@ -266,6 +285,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view, and the page (rescan.yml:855).
 - **Severity:** medium.
 - **Sources:** r6a.3; re-check: confirmed.
+- **Disposition (owner, 2026-11-24):** option 1. lint-accepted-risk.sh exits 2 when it cannot evaluate (a missing policy value, a Python error, an unreadable file) and keeps 1 for violations; the daily step drops `|| true`, reports expiries on 0 or 1 and fails red by name on anything else; the status step requires the lint's closing summary line, not only the file. About two slices. Not taken: option 2 (a dedicated --expiring report mode in the lint), option 3 (accept it, relying on validate and Trivy).
 
 #### F21. govulncheck can fail to run with the pull request green, and some Go binaries are never looked at
 
@@ -276,6 +296,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A reviewer relying on the evidence for 6.14 and 6.15.
 - **Severity:** medium (code); the document half r6a.18 is low.
 - **Sources:** r6a.5, r6a.18; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-26):** option 1. govulncheck's findings stay non-gating (the build.yml:769-771 design); a later gating step fails the leg by name only when the tool did not install or produced no output for a binary, or the image export failed (no `|| true` on docker export). Candidates are every ELF file (magic bytes), not files over 1 MiB; the install retries. The documents say "every Go binary in the linux/amd64 image" and record that arm64 builds the same source and module versions and is not run through govulncheck. About three slices. Option 2 (arm64 on PRs) not taken: QEMU builds slow every image PR for a rare per-architecture difference.
 
 #### F22. Nothing stops a "not in execute path" statement on code govulncheck found reachable
 
@@ -286,6 +307,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer, whose scanner would suppress a reachable finding. It takes a reviewer's error, but nothing else catches it.
 - **Severity:** medium.
 - **Sources:** r6a.6; re-check: confirmed.
+- **Disposition (owner, 2026-11-26):** option 2. The govulncheck JSON is uploaded with the PR scan reports (build.yml:919-927) so the evidence outlives the run; the LOG entry behind every `vulnerable_code_not_in_execute_path` statement names its evidence kind, one of `govulncheck`, `function-table` (the pclntab measurement and its script) or `structural` (Req 6.15), and lint-log-anchors.sh refuses a statement without one. The six existing entries (kin-openapi x4, CVE-2026-42151, CVE-2026-84445) get their kind. Req 6.14 stays held by the maintainer at review (Decision 7), with the evidence in front of the review. Option 1 not taken: govulncheck on a stripped binary reports every known symbol (measured 2026-10-13, grafana 13.1.7), so it would fail correct statements. About two slices.
 
 #### F23. Nothing keeps a superseded VEX statement, though the documents call the rule lint-enforced
 
@@ -296,6 +318,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer reading the attested history, and Trivy's choice between conflicting statements.
 - **Severity:** medium.
 - **Sources:** r6a.9, r6a.13; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-26):** option 1. validate compares triage/vex/ against the PR base: every base statement must still be present unchanged, no VEX file may be deleted, and every new statement for a (CVE, product) carries a timestamp later than the existing ones; a mistake in an old statement is corrected by appending. Shares the base-diff step F8 adds. triage/README.md:361, :370 and user-manual.md:1004 then hold. About two slices. Not taken: option 2 (docs only, saying the rule is held at review).
 
 #### F24. A failed read of the open-issue map is replaced by an empty map
 
@@ -306,6 +329,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Consumers of the document's links and timestamps.
 - **Severity:** medium.
 - **Sources:** r6b.5; re-check: confirmed.
+- **Disposition (owner, 2026-11-26):** option 1, the F3/F4 rule: both open-issue reads (rescan.yml:280-282 for the compile, :630 for dedup) retry 3 times and then fail the step by name; that day nothing is re-attested and no issue is filed. Two slices. Not taken: option 2 (accept it, since API failures are rare).
 
 #### F25. The rescan keys exceptions and reports by the repository name, not the definition
 
@@ -316,6 +340,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Latent: triage/accepted-risk/ holds only grafana.yaml today. Once a valkey-compat file exists, the release document's affected statements are dropped by the next rescan.
 - **Severity:** medium (latent).
 - **Sources:** r6b.10; re-check: confirmed.
+- **Disposition (owner, 2026-11-26):** option 2, measured 2026-11-26: every tag-referenced digest in the six repositories (25 digests, superseded ones included) carries a BuildKit SLSA provenance statement in its index whose `buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"]` names the definition directory (`image/valkey-compat` vs `image/valkey` split correctly across the 7 valkey digests); the statement is bound by the index digest the rescan addresses. One shared helper, used by rescan.yml and reattest.sh, reads it with crane and fails by name when the provenance or the field is missing or the named `image/<dir>/image.yaml` does not publish to that repository. About three slices. Not taken: option 1 (look the definition up from the tag suffix), option 3 (one repository per definition, changing the published valkey-compat address).
 
 #### F26. A KEV response that parses but holds no list reads as "nothing is KEV-listed"
 
@@ -326,6 +351,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Tiers, issue KEV fields and the status's KEV ceilings all silently read "not listed".
 - **Severity:** medium.
 - **Sources:** r6b.6, r6a.1 (re-check, the {} case); re-check: confirmed.
+- **Disposition (owner, 2026-11-27):** option 1. A shared shape rule in both readers (check-exceptions.sh for the gate and the rescan, ParseKEV for the issue and status builders): the KEV file is refused by name unless `vulnerabilities` is a non-empty list and the feed's `count` equals its length. Goes with F19's fix. Option 2 (a minimum size) not taken: it breaks the one-entry kev-synthetic drill for little gain. About two slices.
 
 #### F27. The page read-back checks the date, not the run
 
@@ -337,6 +363,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Severity:** medium.
 - **Smallest fix (a reader's):** The data already carries `run` (status.go:137, set at :549), which would identify the run (r6b.8).
 - **Sources:** r6b.8; re-check: confirmed.
+- **Disposition (owner, 2026-11-27):** option 2. generated_at becomes a full UTC timestamp (RFC 3339, to the second) of the status build, so the read-back (rescan.yml:1066-1077) compares a value no earlier same-day run can carry; the page and the status issue show the timestamp (page.html.tmpl:37, status.go:636-638); the day used for the clocks stays a separate date. user-manual.md:942-943 then holds as written. One slice. Checked 2026-11-27: no code reads generated_at back from the previous day's data (only the testdata fixture carries it), so the change touches the producer, the read-back and the displays only. Not taken: option 1 (the read-back compares the page's run to this run's address), option 3 (accept it, since same-day reruns are rare).
 
 #### F28. Some codified conventions have no CI check
 
@@ -347,6 +374,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view: these violations reach review only.
 - **Severity:** medium.
 - **Sources:** r7.2; re-check: confirmed.
+- **Disposition (owner, 2026-11-28):** option 1. CI checks for the mechanical conventions: alpine-only base, the full release tag shape (lint-pins.sh), the modification notice on catalog-derived definitions, the ldflags stamp and dotted annotation keys, chart directories limited to their allowed files (templates never edited, deltas only in values-hardened.yaml), and a PR-body check for the TL;DR and requirement ids. Every rule in CONVENTIONS.md names its check or says "held at review", a small lint keeps that marking, and Req 7.4 reads "a convention that names a check". Held at review: one change per PR, the emptyDir comment, README deviations, the hand-bump description, the Grype reading. About six slices plus docs. Not taken: option 2 (reword only, each rule marked checked or held at review), option 3 (option 1 plus heuristic checks for the judgment conventions).
 
 #### F29. The Renovate validator's npm dependency tree is not pinned
 
@@ -357,6 +385,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Every validate run: a required check executes several hundred third-party packages no pin here names. The job holds only `contents: read`.
 - **Severity:** medium.
 - **Sources:** r7.5; re-check: confirmed.
+- **Disposition (owner, 2026-11-28):** option 1 with a signature check. test/renovate/ gets a package.json and package-lock.json, validate installs with `npm ci` (every package at its locked version and sha512) and then runs `npm audit signatures`, which fails on any invalid registry signature and verifies the provenance attestations present. Renovate maintains the lockfile. Measured 2026-11-28 (node:22-alpine container, renovate 41.173.1 + json5 2.2.3, --ignore-scripts): 832 packages, all with verified registry signatures, 121 with verified attestations (renovate itself carries SLSA provenance v1, json5 2.2.3 none); lockfile 413 KB. Option 2 not taken: the renovate image (41.173.1, 422 MB compressed) carries one unsigned BuildKit SLSA v0.2 statement and no cosign signature under the .sig tag. The bot's own image pin was recorded as I2 and taken into F30 the same day. One slice.
 
 #### F30. Executables picked by action defaults carry no version or checksum here
 
@@ -367,6 +396,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A release: a substituted BuildKit image would build what gets signed, with no check here able to notice.
 - **Severity:** medium (code); the document half r7.12 is low.
 - **Sources:** r7.6, r7.12; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-28):** option 1. BuildKit pinned by digest through setup-buildx-action `driver-opts: image=moby/buildkit:v…@sha256:…`; binfmt by digest through setup-qemu-action `image:`; Go through a `toolchain go1.x.y` line in each go.mod and GOTOOLCHAIN, so the go command fetches that toolchain through the module proxy verified by the checksum database (setup-go only bootstraps); the Renovate bot image by digest, at the version the validator's lockfile holds (takes in I2; which of the action's inputs takes a digest is measured during the fix). Each pin gets a Renovate rule; lint-pins.sh fails a use of these actions without its pin. CONVENTIONS.md:78-90, user-manual.md:315-318 and live-evidence.md:206 corrected. About four slices plus docs. Not taken: option 2 (pin only BuildKit and binfmt, Go and the bot admitted as exceptions), option 3 (docs only, all four admitted as exceptions).
 
 #### F31. The ledger lint checks rows, not the LOG half or the reasons
 
@@ -377,6 +407,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner, at the cut of task 12.1: the lint will be green whether or not the obligation is met. The deadline is still open (tasks.md:333).
 - **Severity:** medium (code); the document half r7.17 is low.
 - **Sources:** r7.10, r7.17; re-check: confirmed (both).
+- **Disposition (owner, 2026-11-28):** option 1. lint-live-evidence.sh: every `unexercised` row names its kind, `harms consumers: …` (the one reason Req 7.11 admits) or `awaiting: <event>` (allowed until the cut); every exercised or defect row cites a `LOG <date>` heading that resolves (the lint-log-anchors.sh resolver). Task 12.1 runs the lint with `--cut`, which fails every `awaiting` row. One-time pass over the about 97 rows without a LOG citation (`LOG 2026-10-08` where the audit seeded them). Rows 7.10 (the dispatch-input half) and 7.11 corrected. Measured 2026-11-28: 162 rows, 156 exercised, 1 defect, 5 unexercised (2.26, 2.28, 3.13, 3.15, 4.9), none with a harms-consumers reason; 60 of 157 cite the LOG. About three slices plus the docs pass. Not taken: option 2 (only the cut gate and the reason kinds, the LOG citation optional), option 3 (docs only, with a hand-check item in task 12.1).
 
 #### F32. Nothing checks that the committed ruleset keeps requiring the gates
 
@@ -387,6 +418,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** Governance could weaken with every check green, while SECURITY.md:157-160 still states five checks.
 - **Severity:** medium.
 - **Sources:** r9.10; re-check: confirmed.
+- **Disposition (owner, 2026-11-28):** option 1. catalogue-policy.yaml gains `governance:` (ruleset main_sec; required_checks: the five job names; required_rules: pull_request, required_status_checks, required_signatures, required_linear_history, non_fast_forward, deletion, code_scanning). A validate lint (new lint-governance-policy.sh with its suite) fails when main_sec.json lacks a declared check or rule or the strict up-to-date setting, and when a declared check is no job `name:` in .github/workflows; extra checks allowed. With check-governance.sh's daily live equality this makes the live ruleset contain the declared gates. Not covered: bypass_actors (withheld from anonymous reads) and values inside rules. SECURITY.md:157-160, lanes.md:960 and .github/rulesets/README.md updated. Two slices. Not taken: option 2 (docs only, saying a person keeps the ruleset's content in line).
 
 #### F33. A portability block can be missing, or counted without existing, on a green run
 
@@ -397,6 +429,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view of a PR or a day: no block and no red; statements on that digest get no portability result.
 - **Severity:** medium (code); the document half r9.18 is low. The re-check calls the r9.3 path narrow.
 - **Sources:** r9.2, r9.3, r9.18; re-check: confirmed (all three).
+- **Disposition (owner, 2026-11-28):** option 1. A difference between scanners never gates (`consumers.gating` as today), a missing block does. PR: every exit in the step is checked, and a later gating step fails the leg by name when no block was written. Rescan: `vex-portability.sh`'s own exit is read without the pipe, a block is counted only when its section exists, and a manifest whose normalisation fails is reported by name as a failure, not as "unmeasured". Docs (user-manual.md:290-291, CONVENTIONS.md:445, design.md:641) then hold as written; lanes.md:380's open item closes. Not taken: option 2 (warnings and a correct count, nothing red), option 3 (the documents say the block is best effort).
 
 #### F34. consumers.gating is documented as failing a run on a divergence; no run can fail on it
 
@@ -407,6 +440,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A fork that relies on the switch.
 - **Severity:** medium.
 - **Sources:** r9.11 (narrowed); re-check: narrowed.
+- **Disposition (owner, 2026-11-28):** option 1. Each caller (build.yml PR leg, rescan.yml, consumer-smoke.sh) tells vex-portability.sh's exits apart: 0 clean, 1 a divergence under `consumers.gating`, 2 no block. Under the switch a divergence fails the PR leg by name, fails the rescan step naming the digest, and fails the smoke test; with the switch off nothing changes. Builds on F33's exit reading; a test per caller with the switch on. The five documents then hold; lanes.md:1170's note closes. Not taken: option 2 (drop the switch and its exit 1), option 3 (the documents say the switch only adds annotations).
 
 #### F35. The manual-steps register leaves out human steps
 
@@ -417,6 +451,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner and a fork reading the register as complete.
 - **Severity:** medium (re-check); the r9 reader gave low.
 - **Sources:** r9.5; re-check: confirmed.
+- **Disposition (owner, 2026-11-28):** option 2. Seven rows added in the register's shape: main_sec.json's required checks kept on the gates (lanes.md:960; F32's lint flags drift, applying the ruleset stays human), redrawing a lane in its PR (design.md:1202-1203), merging and watching an attest-build-provenance bump (user-manual.md:727-746), re-storing a lost provenance statement (:715-725), activating or deactivating a definition (:1253-1288), reviewing from-source minors (:768; M9 widened to cover them), renewing RENOVATE_TOKEN and DHI_TOKEN (:1417-1418); cadence or trigger as the docs give it. Plus a PR template line: "Does this PR add or change a human step? Then its register row is in this PR." M6's passed review-by stays with F92. Not taken: option 1 (the rows without the template line), option 3 (the register narrowed to recurring steps).
 
 #### F36. The trust-boundary table leaves out feeds, scanner databases and tools
 
@@ -427,6 +462,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer judging trust from the table. The two feeds and the scanner database decide what is "known" and how exceptions are tiered.
 - **Severity:** medium.
 - **Sources:** r9.6; re-check: confirmed.
+- **Disposition (owner, 2026-11-29):** option 2. Rows for the KEV feed, the EPSS API, the Trivy DB and Grype's database (what is trusted, how fetched, what happens on failure, per F18, F19, F26), and grouped rows for the third-party Actions and CI tools saying how each is pinned (F30). Plus a lint that collects dependencies from their declarations (workflow `uses:` lines and images, install-tool.sh, requirements-ci.txt, and a short feed list in catalogue-policy.yaml) and fails when one has no row; with its suite, sharing what F30's pin lint reads. Not taken: option 1 (the rows without the lint), option 3 (the table narrowed to the build path).
 
 #### F37. SECURITY.md claims SLSA Build L1 while the verification policy demands no provenance
 
@@ -437,6 +473,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** A consumer reading the trust statement.
 - **Severity:** medium (re-check); the r9 reader gave low.
 - **Sources:** r9.8; re-check: confirmed.
+- **Disposition (owner, 2026-11-29):** reword Req 9.19 per level; the provenance mode stays variable (off, report, required), L2 the goal, not required (owner: "No I want the mode to be variable. SLSA L2 is the goal but not required"). Req 9.19 in EARS: L1 is claimed where provenance exists, is distributed and a consumer can check it with a stated recipe; L2 and above only where the verification policy demands them (mode required). "How to verify it" gains the L1 step, `docker buildx imagetools inspect <ref> --format '{{ json .Provenance }}'`, and what to look for. SECURITY.md's claim follows the mode: L1 under off and report, L2 under required; Decision 15 gets a cross-reference. Measured on the way: status issue #151 (2026-11-28) shows 21 of 21 supported digests carrying admissible provenance; noted, not acted on. Not taken: lowering the claim to no level under off and report; switching the mode to required to claim L2 here.
 
 #### F38. Many lane steps name no design decision, and nothing ties a lane change to its diagram
 
@@ -447,6 +484,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Who or what is affected:** The owner's view.
 - **Severity:** medium (re-check); the r9 reader gave low.
 - **Sources:** r9.9; re-check: confirmed.
+- **Disposition (owner, 2026-11-29):** option 3. Req 9.21 narrowed to the ledger's reading (live-evidence.md:238): every step names its criterion, and the design decision where it rests on one. No backfill of the 52 rows, no lint, no template line; the 2 rows with no criterion (lanes.md:118, :959) stay as found. Review stays the control (design.md:1202-1203). Not taken: option 1 (`none` written out in the 52 rows, a lint on the step tables, a template line), option 2 (the backfill and the template line without the lint).
 
 ### Low
 
