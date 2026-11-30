@@ -31,7 +31,7 @@ triage:
   expiry_warning: 14d
   kev_feed: https://example.invalid/kev.json
 EOF
-  printf '{"vulnerabilities":[{"cveID":"CVE-2026-0003"}]}\n' > "$SB/kev.json"
+  printf '{"vulnerabilities":[{"cveID":"CVE-2026-0003"}],"count":1}\n' > "$SB/kev.json"
 }
 entry() { # id decided expiry -> one yaml entry
   cat <<YAML
