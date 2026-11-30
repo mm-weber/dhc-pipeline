@@ -47,6 +47,42 @@ else
   fail "$name" "${WHY[@]}"
 fi
 
+# 2: a missing record fails by name. The scan step writes the record on every
+#    run (empty on a good day), so without it nobody can say that every
+#    manifest was scanned: exit 1, one ::error:: line that names the path and
+#    says the record is missing, and no closing count (a count of 0 would read
+#    as "every manifest was scanned")
+name="a missing record fails by name: the path, and no count of 0"
+fresh
+WHY=()
+out=$("$CHECK" "$SB/absent.tsv" 2>&1); rc=$?
+want="::error::rescan: the record of unscanned platform manifests $SB/absent.tsv is missing"
+if ! check "missing record" 1 "$rc" "$out" "$want"; then
+  fail "$name" "${WHY[@]}"
+elif ! grep -F -- "$want" <<<"$out" | grep -q '^::error::'; then
+  fail "$name" "missing record: the ::error:: line does not start its line" "$out"
+elif grep -qF -- "0 platform manifest(s) not scanned" <<<"$out"; then
+  fail "$name" "missing record: a count of 0 was printed" "$out"
+else
+  pass "$name"
+fi
+
+# 3: a record whose last line has no trailing newline still counts that line
+#    (read returns non-zero on it, with the fields filled): exit 1, the manifest
+#    named, and a count of 1
+name="a last line without a trailing newline is still counted"
+fresh
+printf '%s@%s\t%s\t%s' "$REPO" "$AMD" linux/amd64 "$IDX" > "$SB/no-newline.tsv"
+WHY=()
+out=$("$CHECK" "$SB/no-newline.tsv" 2>&1); rc=$?
+if check "no trailing newline" 1 "$rc" "$out" \
+     "::error::rescan: ${REPO}@${AMD} (linux/amd64) was not scanned today" \
+     "1 platform manifest(s) not scanned"; then
+  pass "$name"
+else
+  fail "$name" "${WHY[@]}"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-unscanned tests passed"
