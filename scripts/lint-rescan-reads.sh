@@ -26,6 +26,15 @@
 #      scripts/check-unscanned.sh "$OUT/unscanned.tsv" with no fallback (no
 #      "||" on that line). The always() of that step's if: is held by
 #      scripts/lint-rescan-steps.sh, not here.
+# A call and its backslash-continued lines are one command, so "that line" in
+# R2 and R5 is the whole command and a "||" counts wherever it sits in it.
+# Comment lines are dropped before the joining, so a comment is never a call.
+#
+# What this lint does not hold: it reads text, not shell. A fallback written
+# as 'if ! ...; then', a ';' followed by a second command, continue-on-error
+# on a step, or an if: that names the right step inside a larger expression
+# (one that is true without it) are not found. The always() of the last
+# step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
 # would notice a fallback put back or a consumer keyed on another step.
@@ -60,7 +69,21 @@ for job in ((wf or {}).get("jobs") or {}).values():
             by_id[s["id"]] = s
             steps_of[s["id"]] = job["steps"]
 def run_lines(step):
-    return [l for l in str(step.get("run") or "").splitlines() if not l.lstrip().startswith("#")]
+    # comment lines dropped first, then a line ending in a backslash is joined
+    # with the next: a call and its continuation lines are one command
+    out, cur = [], ""
+    for l in str(step.get("run") or "").splitlines():
+        if l.lstrip().startswith("#"):
+            continue
+        l = cur + (l.lstrip() if cur else l)
+        if l.rstrip().endswith("\\"):
+            cur = l.rstrip()[:-1].rstrip() + " "
+            continue
+        out.append(l)
+        cur = ""
+    if cur:
+        out.append(cur)
+    return out
 violations = 0
 def err(msg):
     global violations
