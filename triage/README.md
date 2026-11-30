@@ -293,28 +293,31 @@ package that only moves to another version keeps its date. The one fallback
 is a previous statement that names no package: it is about the finding as
 such and hands its date on.
 
-The status page has one row per repository and CVE id, so where the packages
-under one id carry different answers the row folds them, inside a document
-and across the supported digests:
+The status has one row per repository, CVE id and package, so each package
+has its own clock and its own statement on the row (Req 6.46). The package
+is the purl without version, qualifiers and subpath, the same rule the
+compiler uses for first seen; `triage/rescan/testdata/package-identity.tsv`
+holds the cases both sides are tested against.
 
-- any open package makes the row undecided, with first seen and the published
-  statement taken from the earliest open statement;
-- where every package is decided and the decisions disagree, the weakest
-  answer is shown: `affected` over `not_affected` over `fixed`. Inside one
-  document the decided date is that answer's; across digests it is the
+- A second package found under a decided CVE id is a new row, open since its
+  own first day. The decided package's row is untouched.
+- A decision withdrawn turns that package's row undecided from its published
+  first seen: against the row published before, first seen is always the
+  earlier of the two dates.
+- First seen is the earliest timestamp among the package's statements, inside
+  a document and across the supported digests carrying the package.
+- Where statements for one package disagree (one entry per binary, or two
+  digests), any open statement makes the row undecided and publishes the
+  earliest open one; among decisions the weakest answer is shown: `affected`
+  over `not_affected` over `fixed`. Across digests the decided date is the
   latest, because a row is decided once its last digest is.
+- A finding whose report names no package has a row without one, answered
+  only by a statement that names no subcomponent.
 
-Against the row published before, first seen keeps the earlier of the two
-dates, with one exception: a row published as decided that turns undecided
-takes the open statement's own date, where that statement carries one and a
-decision still stands on a digest that has the finding today. That is a
-second package opening under a decided id, and it is aged from its own day.
-A digest without a document, a decision withdrawn, and a row published as
-undecided or fixed all keep the published first seen.
-
-What one row per id cannot show: once the open package is decided too, the
-row reads as decided again, and the days that package stood open are no
-longer on the page.
+Rows published before this rule carry no package. Such a row hands its first
+seen to every package found under its id on the next run and is replaced by
+them, so no clock restarts and no fix date is invented. Where an id sits on
+two packages that day, both take the old date, once.
 
 ## Authoring a statement
 
