@@ -202,5 +202,20 @@ RETRIES=$(grep -c "(attempt [0-9]* of $TOTAL): .*not a JSON array" <<<"$ERR")
 [ "$(calls)" -eq "$TOTAL" ] && pass "no answer is an array: gh called $TOTAL times" \
   || fail "no answer is an array: gh called $(calls) time(s), want $TOTAL" "$(cat "$SB/argv")"
 
+# 6: called without an argument, or with more than one, the lookup is not
+#    started: exit 2 with the usage line on stderr, nothing on stdout, and gh
+#    is not asked.
+for half in "no argument" "two arguments"; do
+  fresh
+  issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+  case "$half" in
+    "no argument") run ;;
+    "two arguments") run "$BODY" "$SB/other" ;;
+  esac
+  [ "$RC" -eq 2 ] && [ "$ERR" = "usage: status-issue.sh <body-file>" ] && [ -z "$OUT" ] && [ "$(calls)" -eq 0 ] \
+    && pass "$half: exit 2 with the usage line, gh not asked" \
+    || fail "$half: want exit 2, the usage line on stderr, empty stdout, no gh call" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)"
+done
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
