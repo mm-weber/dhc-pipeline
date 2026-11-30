@@ -38,8 +38,9 @@
 # fails by name on stderr, naming every marked issue as #N, prints nothing on
 # stdout and does not write <body-file>, exit 1.
 #
-# A gh call that fails, or whose answer is not one JSON array per page
-# (nothing at all, an object among the documents, no JSON), is tried again,
+# A gh call that fails, or whose answer is not one JSON array of objects per
+# page (nothing at all, an object among the documents, an array item that is
+# not an object, no JSON), is tried again,
 # resting between attempts as definition-lib.sh sets it (retry_total,
 # retry_rest; DHC_RETRY_RESTS), each retry one line on stderr. When no attempt
 # is left the lookup fails by name on stderr, with the number of attempts and
@@ -84,8 +85,8 @@ write_body() {
 attempt=1; total=$(retry_total)
 while :; do
   if out=$(gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" 2>"$err"); then
-    jq -es 'length >= 1 and all(.[]; type == "array")' <<<"$out" >/dev/null 2>&1 && break
-    reason="gh's answer is not a JSON array"
+    jq -es 'length >= 1 and all(.[]; type == "array" and all(.[]; type == "object"))' <<<"$out" >/dev/null 2>&1 && break
+    reason="gh's answer is not a JSON array of objects"
   else
     reason=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)
     reason="${reason:-gh exited without an error message}"
