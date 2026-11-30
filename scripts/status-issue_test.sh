@@ -77,5 +77,31 @@ run "$BODY"
   || fail "empty answer: the body file is missing or not empty" "want: an empty file" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq 1 ] && pass "empty answer: gh called once" || fail "empty answer: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
 
+# 3: two open issues carry the marker (a third only quotes the title): the
+#    lookup cannot say which one holds the clock history, so it fails by name
+#    instead of picking the first. Exit 1, one ::error::status-issue: line on
+#    stderr naming every marked issue as #N, nothing on stdout, the body file
+#    not written. gh is asked once: asking again returns the same list.
+fresh
+{ issue 7 $'The "Catalogue status" issue shows a wrong clock for grafana.'
+  issue 12 "$MARKED"
+  issue 15 $'<!-- catalogue-status -->\n## Catalogue status\n\n| image | clock |\n|---|---|\n| grafana | 2026-11-29 |'; } | jq -s . > "$SB/issues.json"
+run "$BODY"
+ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
+ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
+[ "$RC" -eq 1 ] && pass "two marked issues: exit 1" || fail "two marked issues: rc=$RC, want 1" "$ERR"
+[ "$ERRLINES" -eq 1 ] && pass "two marked issues: one ::error::status-issue: line on stderr" \
+  || fail "two marked issues: $ERRLINES ::error::status-issue: line(s) on stderr, want 1" "stderr: $ERR"
+grep -Eq '#12([^0-9]|$)' <<<"$ERRLINE" && grep -Eq '#15([^0-9]|$)' <<<"$ERRLINE" \
+  && pass "two marked issues: the error line names both marked issues" \
+  || fail "two marked issues: the error line does not name both marked issues" "want: #12 and #15 on the ::error::status-issue: line" "stderr: $ERR"
+! grep -Eq '#7([^0-9]|$)' <<<"$ERR" && pass "two marked issues: the unmarked issue is not named" \
+  || fail "two marked issues: the unmarked issue is named" "stderr: $ERR"
+[ -z "$OUT" ] && pass "two marked issues: nothing on stdout" \
+  || fail "two marked issues: something on stdout" "want: (nothing)" "got: $OUT"
+[ ! -e "$BODY" ] && pass "two marked issues: the body file is not written" \
+  || fail "two marked issues: the body file was written" "got: $(cat "$BODY" 2>&1)"
+[ "$(calls)" -eq 1 ] && pass "two marked issues: gh called once" || fail "two marked issues: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
