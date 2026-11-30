@@ -253,6 +253,16 @@ grep -vxF '        id: status' "$SB/rescan.yml" > "$SB/no-status.yml"
 out=$("$LINT" "$SB/no-status.yml" 2>&1); rc=$?
 expect "R6: a workflow without the step id status is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status.yml::" 'no step with `id: status`'
 
+# 7: pin from the second review (L6; passes today and is proven to bite on a
+#    mutated copy of the lint): the 'set -e...' line of R6 is a command of its
+#    own. A line that merely mentions set -e inside another command
+#    (echo "set -e") before the call sets nothing, so it does not satisfy R6
+STATUS_SET='echo "set -e"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_SET="$STATUS_SET_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a line that only mentions set -e inside another command (echo \"set -e\") fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "set -e" "R6"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
