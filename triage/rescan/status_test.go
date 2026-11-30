@@ -1225,6 +1225,31 @@ func TestParseTrivy_ReadsSuppressedFindings(t *testing.T) {
 	}
 }
 
+// A finding carries the purl its report gives it, reported and suppressed
+// alike, and the empty string where the report names none: the package a
+// status row is keyed by is read from it.
+func TestEachFinding_CarriesThePurl(t *testing.T) {
+	data := `{"CreatedAt":"2026-09-05T06:00:00Z","ArtifactName":"a","Results":[{"Target":"t","Vulnerabilities":[{"VulnerabilityID":"CVE-1","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/stdlib@v1.26.4","UID":"1"}},{"VulnerabilityID":"CVE-3","Severity":"HIGH"}],"ExperimentalModifiedFindings":[{"Type":"vulnerability","Status":"not_affected","Source":"triage/vex/grafana.openvex.json","Finding":{"VulnerabilityID":"CVE-2","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/google.golang.org/grpc@v1.82.1","UID":"2"}}}]}]}`
+	r, err := ParseTrivy([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]reportFinding{}
+	eachFinding(r, func(f reportFinding) { got[f.ID] = f })
+	if len(got) != 3 {
+		t.Fatalf("three findings, two reported and one suppressed: %+v", got)
+	}
+	if f := got["CVE-1"]; !f.Reported || f.PURL != "pkg:golang/stdlib@v1.26.4" {
+		t.Errorf("a reported finding carries its purl: got %q, want %q", f.PURL, "pkg:golang/stdlib@v1.26.4")
+	}
+	if f := got["CVE-2"]; f.Reported || f.PURL != "pkg:golang/google.golang.org/grpc@v1.82.1" {
+		t.Errorf("a suppressed finding carries its purl: got %q, want %q", f.PURL, "pkg:golang/google.golang.org/grpc@v1.82.1")
+	}
+	if f := got["CVE-3"]; !f.Reported || f.PURL != "" {
+		t.Errorf("a finding whose report gives no purl has the empty one: got %q", f.PURL)
+	}
+}
+
 func TestStatusWorkDirName(t *testing.T) {
 	if got := StatusWorkDirName(valkeyRepo, compatIdx); got != "valkey__6e080491a512" {
 		t.Errorf("the rescan's naming, <name>__<12 hex>: got %q", got)

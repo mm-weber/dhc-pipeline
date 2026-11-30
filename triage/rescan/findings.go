@@ -8,6 +8,7 @@ import "strings"
 // as "present" is decided once.
 type reportFinding struct {
 	ID         string
+	PURL       string
 	Severity   string
 	Reported   bool           // false: suppressed
 	Suppressed *TrivyModified // the suppression, for a suppressed finding
