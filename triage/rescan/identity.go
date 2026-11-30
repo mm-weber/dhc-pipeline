@@ -1,4 +1,18 @@
 package rescan
 
-// packageIdentity is a stub: the rule is not written yet.
-func packageIdentity(purl string) string { return purl }
+import "strings"
+
+// packageIdentity is the package a purl names: the purl without its
+// qualifiers, subpath and version (Req 6.40). An "@" before the last "/"
+// belongs to the name (pkg:npm/@scope/name), not to a version. The same rule
+// is package_identity in scripts/compile-vex.sh and the two must agree: both
+// suites read testdata/package-identity.tsv.
+func packageIdentity(purl string) string {
+	for _, sep := range []string{"#", "?"} {
+		purl, _, _ = strings.Cut(purl, sep)
+	}
+	if at := strings.LastIndex(purl, "@"); at >= 0 && !strings.Contains(purl[at:], "/") {
+		return purl[:at]
+	}
+	return purl
+}
