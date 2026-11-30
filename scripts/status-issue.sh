@@ -19,12 +19,14 @@
 # fails by name on stderr, naming every marked issue as #N, prints nothing on
 # stdout and does not write <body-file>, exit 1.
 #
-# A gh call that fails is tried again, resting between attempts as
-# definition-lib.sh sets it (retry_total, retry_rest; DHC_RETRY_RESTS), each
-# retry one line on stderr. When no attempt is left the lookup fails by name
-# on stderr, with the number of attempts and the last attempt's last error
-# line, prints nothing on stdout and does not write <body-file>, exit 1: a
-# failed call never reads as "no status issue yet".
+# A gh call that fails, or that answers with anything but exactly one JSON
+# array (nothing, an object, two documents, no JSON), is tried again, resting
+# between attempts as definition-lib.sh sets it (retry_total, retry_rest;
+# DHC_RETRY_RESTS), each retry one line on stderr. When no attempt is left the
+# lookup fails by name on stderr, with the number of attempts and the last
+# attempt's last error line, prints nothing on stdout and does not write
+# <body-file>, exit 1: a failed call or a wrong answer never reads as "no
+# status issue yet".
 #
 # Seams for the tests: a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
@@ -40,9 +42,13 @@ body_file=$1
 err=$(mktemp); trap 'rm -f "$err"' EXIT
 attempt=1; total=$(retry_total)
 while :; do
-  out=$(gh issue list --state open --search '"Catalogue status" in:title' --json number,body 2>"$err") && break
-  reason=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)
-  reason="${reason:-gh exited without an error message}"
+  if out=$(gh issue list --state open --search '"Catalogue status" in:title' --json number,body 2>"$err"); then
+    jq -es 'length == 1 and (.[0] | type == "array")' <<<"$out" >/dev/null 2>&1 && break
+    reason="gh's answer is not a JSON array"
+  else
+    reason=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)
+    reason="${reason:-gh exited without an error message}"
+  fi
   if ! rest=$(retry_rest "$attempt"); then
     echo "::error::status-issue: the status issue could not be read after ${attempt} attempts: ${reason}" >&2
     exit 1
