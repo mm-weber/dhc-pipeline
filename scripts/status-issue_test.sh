@@ -53,5 +53,29 @@ run "$BODY"
   || fail "one marked issue of two: the body file does not hold the marked issue's body" "want: $MARKED" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq 1 ] && pass "one marked issue of two: gh called once" || fail "one marked issue of two: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
 
+# 2: no issue answering the search carries the marker (the answers only quote
+#    the title), or the search answers with no issue at all: there is no status
+#    issue yet. Nothing on stdout, the body file exists and is empty, exit 0.
+fresh
+{ issue 7 $'The "Catalogue status" issue shows a wrong clock for grafana.'
+  issue 9 $'Rename "Catalogue status" to something shorter?'; } | jq -s . > "$SB/issues.json"
+run "$BODY"
+[ "$RC" -eq 0 ] && pass "unmarked issues only: exit 0" || fail "unmarked issues only: rc=$RC, want 0" "$ERR"
+[ -z "$OUT" ] && pass "unmarked issues only: nothing on stdout" \
+  || fail "unmarked issues only: something on stdout" "want: (nothing)" "got: $OUT" "stderr: $ERR"
+[ -f "$BODY" ] && [ ! -s "$BODY" ] && pass "unmarked issues only: the body file exists and is empty" \
+  || fail "unmarked issues only: the body file is missing or not empty" "want: an empty file" "got: $(cat "$BODY" 2>&1)"
+[ "$(calls)" -eq 1 ] && pass "unmarked issues only: gh called once" || fail "unmarked issues only: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
+
+fresh
+echo '[]' > "$SB/issues.json"
+run "$BODY"
+[ "$RC" -eq 0 ] && pass "empty answer: exit 0" || fail "empty answer: rc=$RC, want 0" "$ERR"
+[ -z "$OUT" ] && pass "empty answer: nothing on stdout" \
+  || fail "empty answer: something on stdout" "want: (nothing)" "got: $OUT" "stderr: $ERR"
+[ -f "$BODY" ] && [ ! -s "$BODY" ] && pass "empty answer: the body file exists and is empty" \
+  || fail "empty answer: the body file is missing or not empty" "want: an empty file" "got: $(cat "$BODY" 2>&1)"
+[ "$(calls)" -eq 1 ] && pass "empty answer: gh called once" || fail "empty answer: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
