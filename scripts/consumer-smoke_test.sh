@@ -246,5 +246,23 @@ unset STUB_COSIGN_FAIL_TYPE
   || fail "opening line lost: the run fails by name, the steps run as published" "rc=$rc" "$out" "$(jq -c .recipe "$SB/smoke.json")"
 cp "$SB/README-plain.md" "$SB/root/README.md"
 
+# 10: the reports say when the opening line is missing (finding F11: a run that is red for this reason alone
+#     must not read 'N step(s) ran, 0 failed' and nothing else). The block carries one line for it, and the
+#     JSON a boolean under .recipe; for the published recipe (the fixture carries the line) the boolean is
+#     true and the block says nothing: nothing is said when all is well.
+sed '/^set -euo pipefail$/d' "$SB/README-plain.md" > "$SB/root/README.md"
+out=$(run "$REF"); rc=$?
+md_lost=$(cat "$SB/smoke.md"); json_lost=$(jq -c .recipe "$SB/smoke.json")
+cp "$SB/README-plain.md" "$SB/root/README.md"
+out_pub=$(run "$REF"); rc_pub=$?
+md_pub=$(cat "$SB/smoke.md"); json_pub=$(jq -c .recipe "$SB/smoke.json")
+[ "$rc" -eq 1 ] && grep -q '^- recipe opening line: missing' <<<"$md_lost" \
+  && jq -e '.opens_with_pipefail == false' <<<"$json_lost" >/dev/null \
+  && [ "$rc_pub" -eq 0 ] && ! grep -q '^- recipe opening line' <<<"$md_pub" \
+  && jq -e '.opens_with_pipefail == true' <<<"$json_pub" >/dev/null \
+  && pass "opening line lost: the block says so in one line and the JSON carries .recipe.opens_with_pipefail (false when lost, true and no line when published)" \
+  || fail "opening line lost: the block and the JSON say so" "lost: rc=$rc" "$(grep -E '^- recipe' <<<"$md_lost")" "$json_lost" "published: rc=$rc_pub" "$(grep -E '^- recipe' <<<"$md_pub")" "$json_pub"
+cp "$SB/README-plain.md" "$SB/root/README.md"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
