@@ -326,8 +326,8 @@ func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 }
 
 // readDigestEveryPackage reads every statement of the id, whatever package
-// it names: what BuildStatus asks while its rows are still one per id. It
-// goes away with the slice that keys the rows per package.
+// it names. BuildStatus no longer asks this, its rows are one per package;
+// only a test still does.
 func readDigestEveryPackage(d *VEXDocument, cve, reportStamp string) digestClock {
 	return readStatements(d, cve, "", true, reportStamp)
 }
@@ -422,7 +422,10 @@ func readStatements(d *VEXDocument, cve, pkg string, everyPackage bool, reportSt
 
 // ---- BuildStatus ----
 
-type findingKey struct{ repo, cve string }
+// findingKey names one row: a finding on one package in one repository. The
+// package is packageIdentity of the report's purl, empty where the report
+// names none.
+type findingKey struct{ repo, cve, pkg string }
 
 func BuildStatus(in StatusInputs) StatusData {
 	today, ok := parseTime(in.Today)
@@ -435,7 +438,7 @@ func BuildStatus(in StatusInputs) StatusData {
 	previousOrder := []findingKey{}
 	if in.Previous != nil {
 		for _, f := range in.Previous.Findings {
-			k := findingKey{f.Repository, f.ID}
+			k := findingKey{f.Repository, f.ID, f.Package}
 			if _, dup := previous[k]; !dup {
 				previousOrder = append(previousOrder, k)
 			}
@@ -443,7 +446,7 @@ func BuildStatus(in StatusInputs) StatusData {
 		}
 	}
 
-	// today's evidence per (repository, finding), in input order
+	// today's evidence per (repository, finding, package), in input order
 	type acc struct {
 		key       findingKey
 		sev       string
@@ -461,7 +464,8 @@ func BuildStatus(in StatusInputs) StatusData {
 	// standing: a decision (not_affected, fixed or affected) is stated for
 	// the id on some digest of the repository whose reports list the id
 	// today. A decision left in the document of a digest that no longer
-	// carries the finding does not count.
+	// carries the finding does not count. It is asked per id, so its key
+	// carries the empty package.
 	standing := map[findingKey]bool{}
 	order := []findingKey{}
 	repoScanned := map[string]bool{}
@@ -486,8 +490,12 @@ func BuildStatus(in StatusInputs) StatusData {
 			repoScanned[d.Repository] = false
 		}
 		// present today: reported or suppressed alike, within the aperture
-		presentSev := map[string]string{}
-		presentRank := map[string]int{}
+		// per package: the same id on two packages is two findings, each
+		// with its own severity
+		type present struct{ cve, pkg string }
+		presentSev := map[present]string{}
+		presentRank := map[present]int{}
+		presentID := map[string]bool{}
 		stamp := ""
 		for _, r := range d.Reports {
 			if stamp == "" || earlier(stamp, r.CreatedAt) == r.CreatedAt {
@@ -498,41 +506,48 @@ func BuildStatus(in StatusInputs) StatusData {
 				if rank == 0 {
 					return
 				}
-				if rank > presentRank[f.ID] {
-					presentRank[f.ID] = rank
-					presentSev[f.ID] = f.Severity
+				p := present{f.ID, packageIdentity(f.PURL)}
+				presentID[f.ID] = true
+				if rank > presentRank[p] {
+					presentRank[p] = rank
+					presentSev[p] = f.Severity
 				}
 			})
 		}
 		if d.Document != nil {
 			for _, st := range d.Document.Statements {
-				if _, present := presentSev[st.Vulnerability.Name]; !present {
+				if !presentID[st.Vulnerability.Name] {
 					continue
 				}
 				switch st.Status {
 				case "not_affected", "fixed", "affected":
-					standing[findingKey{d.Repository, st.Vulnerability.Name}] = true
+					standing[findingKey{d.Repository, st.Vulnerability.Name, ""}] = true
 				}
 			}
 		}
-		cves := make([]string, 0, len(presentSev))
-		for cve := range presentSev {
-			cves = append(cves, cve)
+		found := make([]present, 0, len(presentSev))
+		for p := range presentSev {
+			found = append(found, p)
 		}
-		sort.Strings(cves)
-		for _, cve := range cves {
-			k := findingKey{d.Repository, cve}
+		sort.Slice(found, func(i, j int) bool {
+			if found[i].cve != found[j].cve {
+				return found[i].cve < found[j].cve
+			}
+			return found[i].pkg < found[j].pkg
+		})
+		for _, p := range found {
+			k := findingKey{d.Repository, p.cve, p.pkg}
 			a := accs[k]
 			if a == nil {
 				a = &acc{key: k}
 				accs[k] = a
 				order = append(order, k)
 			}
-			if presentRank[cve] > a.rank {
-				a.rank, a.sev = presentRank[cve], presentSev[cve]
+			if presentRank[p] > a.rank {
+				a.rank, a.sev = presentRank[p], presentSev[p]
 			}
 			a.digests = append(a.digests, d.Digest)
-			dc := readDigestEveryPackage(d.Document, cve, stamp)
+			dc := readDigest(d.Document, p.cve, p.pkg, stamp)
 			// The clock of an open finding is its own: while any digest is
 			// undecided, first seen is the earliest among the undecided
 			// digests only. A decided digest's first seen counts only when
@@ -592,7 +607,7 @@ func BuildStatus(in StatusInputs) StatusData {
 	seen := map[findingKey]bool{}
 	for _, k := range order {
 		a := accs[k]
-		f := FindingClock{Repository: k.repo, ID: k.cve, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
+		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
 		if p, ok := previous[k]; ok {
 			// A row that was decided and is open today is first seen on
 			// the open statement's own day, not the published one, only
@@ -607,7 +622,7 @@ func BuildStatus(in StatusInputs) StatusData {
 			// carried forward by the compiler in the open statement's
 			// timestamp. An empty first seen of today's loses to the
 			// published one inside earlier().
-			if !(p.Status == "decided" && a.undecided && a.ownDay && standing[k]) {
+			if !(p.Status == "decided" && a.undecided && a.ownDay && standing[findingKey{k.repo, k.cve, ""}]) {
 				f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 			}
 		}
@@ -625,7 +640,7 @@ func BuildStatus(in StatusInputs) StatusData {
 			continue
 		}
 		p := previous[k]
-		f := FindingClock{Repository: k.repo, ID: k.cve, Severity: p.Severity, KEV: in.KEV[k.cve] || p.KEV,
+		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: p.Severity, KEV: in.KEV[k.cve] || p.KEV,
 			Status: p.Status, Decision: p.Decision, FirstSeen: p.FirstSeen, Decided: p.Decided, Fixed: p.Fixed, Attested: p.Attested}
 		if repoScanned[k.repo] {
 			// absent from every supported digest of a repository that was
@@ -669,7 +684,10 @@ func BuildStatus(in StatusInputs) StatusData {
 		if rows[i].Repository != rows[j].Repository {
 			return rows[i].Repository < rows[j].Repository
 		}
-		return rows[i].ID < rows[j].ID
+		if rows[i].ID != rows[j].ID {
+			return rows[i].ID < rows[j].ID
+		}
+		return rows[i].Package < rows[j].Package
 	})
 
 	sort.Strings(repoOrder)
