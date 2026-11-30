@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -8,21 +9,38 @@ import (
 )
 
 // TestSpecCoverage pins the guard TestMain uses against a silently empty run:
-// a chart that has an entry in componentSpecs is covered, and a chart without
-// one yields an error that names the chart and the list it is missing from.
+// a chart is covered only when an entry in the list has exactly that Name, and
+// a chart without one yields an error that names the chart and the list it is
+// missing from. The list is built by hand with four different strings, because
+// in the real componentSpecs a chart's name, release, namespace and selector
+// value are the same string: a guard that compared any of the others, or only
+// part of the name, would pass against the real list.
 func TestSpecCoverage(t *testing.T) {
-	covered := componentSpecs[0].Name
-	if err := specCoverage(covered, componentSpecs); err != nil {
-		t.Errorf("specCoverage(%q) = %v, want nil", covered, err)
+	specs := []componentSpec{{
+		Component: harness.Component{Name: "a", Release: "b", Namespace: "c"},
+		Selector:  "app=d",
+	}}
+
+	if err := specCoverage("a", specs); err != nil {
+		t.Errorf("specCoverage(%q) = %v, want nil: the list has an entry with that Name", "a", err)
 	}
 
-	err := specCoverage("loki", componentSpecs)
-	if err == nil {
-		t.Fatalf("specCoverage(%q) = nil, want an error: no spec would run for it", "loki")
-	}
-	for _, want := range []string{"loki", "componentSpecs"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("specCoverage(%q) error = %q, want it to contain %q", "loki", err, want)
+	for _, tc := range []struct{ name, why string }{
+		{"b", "it is the entry's Release, not its Name"},
+		{"c", "it is the entry's Namespace, not its Name"},
+		{"d", "it is the entry's Selector value, not its Name"},
+		{"ab", "it only starts with the entry's Name"},
+		{"", "the empty name is no chart"},
+	} {
+		err := specCoverage(tc.name, specs)
+		if err == nil {
+			t.Errorf("specCoverage(%q) = nil, want an error: %s, so no spec would run for it", tc.name, tc.why)
+			continue
+		}
+		for _, want := range []string{strconv.Quote(tc.name), "componentSpecs"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("specCoverage(%q) error = %q, want it to contain %s", tc.name, err, want)
+			}
 		}
 	}
 }
