@@ -1255,11 +1255,16 @@ no status and no page are published, while new issues are still filed when the i
 succeeds; on a day the ids read fails no issue is filed, and the status and the page still run.
 
 The lookup of the one open status issue fails closed the same way (cluster 3.4). It goes
-through `scripts/status-issue.sh`, which lists the open issues labelled `status` and does
-not use GitHub's issue search, because a search answer can be stale or incomplete and
-still look like "no status issue yet". An issue counts only when its body carries the
-status marker, a failed lookup is retried and then fails its step by name, a list at the
-limit of the read is not read, and a body file that cannot be written is a failure too. A failed call is never "no status issue yet", which once
+through `scripts/status-issue.sh`, which reads GitHub's plain list of the open issues, every page
+(`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100"`), and does
+not use `gh issue list`: with a label that call is sent as a search query, and a search
+answer can be stale or incomplete and still look like "no status issue yet". The plain
+list is not the search and does not depend on the `status` label, which the workflow
+still puts on the issue it opens as a convenience for people; pagination reads every
+page, so no limit cuts the list. An issue counts only when its body carries the status
+marker (a pull request in the list never counts, an empty body carries no marker), a
+failed lookup is retried and then fails its step by name, and a body file that cannot
+be written is a failure too, leaving no file behind. A failed call is never "no status issue yet", which once
 lost the fix dates carried in the issue's JSON and opened a second status issue. More than
 one open issue carrying the marker is refused, naming each; the first is never picked. On
 such a day no status, no status artifact and no page are published and the check of the
@@ -1737,7 +1742,7 @@ ports: [3000/tcp]
 | Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
 | The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
-| The open status issue cannot be looked up (the call fails or answers with no JSON list, after its retries; or the list comes back at the limit of the read) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47 |
+| The open status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47 |
 | More than one open issue carries the status marker | the lookup step fails naming each and picks none; no status or page that day, every day until the owner has closed all but the one holding the clock history | 6.46, 6.47 |
 | The served status data is not this run's after the page deployment | the read-back compares `generated_at`, a UTC timestamp to the second, twelve times ten seconds apart; then the page job fails by name. An earlier run of the same day does not pass | 6.62 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |

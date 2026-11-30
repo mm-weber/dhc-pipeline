@@ -602,9 +602,8 @@ disk" says so.
 The lookup of the status issue fails by name the same way (cluster 3.4). The
 step "catalogue status, the previously published data (Req 6.46)" reads the
 one open status issue through `scripts/status-issue.sh`. A lookup that still
-fails after its retries, a list that comes back at its limit, more than
-one open issue carrying the status marker, or a body file that cannot be
-written fails that step, and the steps
+fails after its retries, more than one open issue carrying the status
+marker, or a body file that cannot be written fails that step, and the steps
 keyed on it do not run: no check of the inactive definitions, no status
 issue, no status upload and no catalogue page that day. The scan, the
 re-attestation, the closes and reopens and the filing of new issues do not
@@ -927,8 +926,8 @@ Which of the two, if either, is the owner's decision.
 
 ### The catalogue status issue
 
-One issue titled "Catalogue status", found by its `status` label and a
-hidden marker in its body, and rewritten
+One issue titled "Catalogue status", found by a hidden marker in its body,
+and rewritten
 in place by every rescan, the way Renovate maintains its Dependency Dashboard
 (task 10.4; Req 6.46, 6.47). It is the catalogue's stopwatch. A finding is
 one CVE id on one package, whatever the package's version: the same id on
@@ -967,16 +966,20 @@ the day of the newest scan report, so an age or a fix date never depends on
 the hour the status was built.
 
 **How the rescan finds the issue.** `scripts/status-issue.sh` asks GitHub for
-the open issues labelled `status`, at most 100, and keeps those whose body
-carries the marker `<!-- catalogue-status -->`; an issue that only carries
-the label does not count. The title plays no part. The list is read by label
-and not through GitHub's issue search, because a search answer can be stale
-or incomplete and still look like "no status issue yet".
+the plain list of the repository's open issues, every page of it (`gh api
+--paginate "repos/{owner}/{repo}/issues?state=open&per_page=100"`), and
+keeps the issues whose body carries the marker `<!-- catalogue-status -->`.
+Pull requests, which GitHub returns in the same list, never count, and an
+issue with an empty body carries no marker. Neither the title nor a label
+plays a part. The list is not read with `gh issue list`: with a label, gh
+sends that call as a search query, and a search answer can be stale or
+incomplete and still look like "no status issue yet". The plain list is not
+the search. Every page is read, so no limit cuts the list.
 
-The label is therefore part of how the issue is found. A status issue whose
-`status` label was removed is not found, and the rescan opens a new one.
-When that happened: put the label back on the old issue and close the newer
-one, then re-dispatch the rescan.
+The `status` label is a convenience for people, not part of the lookup. The
+rescan puts it on the status issue it opens; an issue whose label was
+removed is still found, and an issue that only carries the label is not a
+status issue.
 
 What the lookup finds decides the day:
 
@@ -985,8 +988,8 @@ What the lookup finds decides the day:
 - **None**: there is no status issue yet. The clocks start from today's
   evidence and the publish step opens the issue. This is the answer only
   when GitHub answered with a whole list that holds no marked issue.
-- **The lookup fails** (the call fails, or the answer is not one JSON
-  list): it is tried again, up to four attempts with rests of 10, 30 and 90
+- **The lookup fails** (the call fails, or the answer is not a JSON list
+  per page): it is tried again, up to four attempts with rests of 10, 30 and 90
   seconds, and then the step fails by name. Before cluster 3.4 a failed
   call read as "none": the fix dates in the old issue were not carried
   forward and a second status issue was opened.
@@ -996,17 +999,19 @@ What the lookup finds decides the day:
   but the one holding the clock history by hand. That is the issue the
   rescan has been editing daily, usually the older one. Then re-dispatch the
   rescan.
-- **The list comes back at its limit of 100**: it may be cut, so it is not
-  read and the step fails by name without a retry.
 - **The body file cannot be written**: the issue's body is handed to the
   next step as a file, written through a temporary file that is moved into
-  place. When that fails the step fails by name and no issue number is
-  passed on, because a cut or missing body would read as "no history".
+  place; with no status issue yet the file is created empty the same way.
+  When that cannot be done (the directory is missing or not writable, the
+  name is an existing directory, the content cannot be produced or moved
+  into place) the step fails by name, no file is left behind and no issue
+  number is passed on, because a cut or missing body would read as "no
+  history".
 
 On a day the step fails, nothing is published: no status issue, no status
 upload, no page, and the check of the inactive definitions does not run.
 The issue of the day before stays as it was. The troubleshooting table
-carries the four error lines.
+carries the three error lines.
 
 ### What a provenance statement has to say
 
@@ -1838,7 +1843,7 @@ documentation — each states what it enforces and why it exists.
 | `fetch-sboms.sh` | `<root> <enumeration.tsv> <out-dir>` | The attested CycloneDX SBOMs of the supported set, read through verification against the declared identities (Req 6.58) |
 | `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests today's scan reports and re-attests each digest's OpenVEX document on change, replacing; a previous document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested (Req 6.40, 6.42, 6.43, 6.58) |
 | `open-cve-issues.sh` | `<map\|ids>` | The rescan's read of the open issues labelled cve: `map` prints finding id to issue URL for the compile, `ids` the ids for the dedup; a failed read is retried, then fails by name and prints nothing, never an empty answer; a read that comes back with as many issues as its limit of 500 fails by name too, because the list may be cut (Req 6.3, 6.37) |
-| `status-issue.sh` | `<body-file>` | The rescan's lookup of the one open "Catalogue status" issue, found among the open issues labelled `status` by the marker in its body: prints the issue's number and writes its body to the file; with no status issue yet it prints nothing and leaves the file empty; a failed lookup is retried, then fails by name and writes nothing, never "no status issue yet"; more than one open issue carrying the marker fails naming each, the first is never picked; a list that comes back with as many issues as its limit of 100 fails by name too, because it may be cut; a body file that cannot be written fails by name and no number is printed (finding F4; Req 6.46, 6.47) |
+| `status-issue.sh` | `<body-file>` | The rescan's lookup of the one open "Catalogue status" issue, found in GitHub's plain list of the open issues (every page, pull requests left out) by the marker in its body; no label and no search is involved: prints the issue's number and writes its body to the file; with no status issue yet it prints nothing and leaves the file empty; a failed lookup is retried, then fails by name and writes nothing, never "no status issue yet"; more than one open issue carrying the marker fails naming each, the first is never picked; a body file that cannot be written fails by name, no number is printed and no file is left behind (finding F4; Req 6.46, 6.47) |
 | `check-unscanned.sh` | `<record file>` | The rescan's last step: fails the run naming each platform manifest whose scan failed today; a missing record fails by name too (Req 2.22, 6.3, 6.42) |
 | `vex-consumer.sh` | `<consumer> <out.jsonl> --root <dir> (--report <trivy.json> \| --scan <ref> …)` | One adapter per declared consumer, emitting the normalised suppression shape (Req 9.11) |
 | `vex-portability.sh` | `--root <dir> --label <l> --out <md> --json <auth.jsonl> [<other.jsonl>…]` | The portability block: agree, DIVERGENCE, absent per statement and consumer (Req 9.12) |
@@ -1907,10 +1912,9 @@ three-day minimum release age first.
 | `rescan` fails with *"::error::reattest: … could not be read through verification after 3 attempts"* | The registry shows an OpenVEX attestation on that digest, or could not say whether there is one, and no document verified against the declared identities (a registry or Sigstore outage, or an attestation by a signer the policy does not admit). The digest's document was not re-attested; closes, reopens and the status are withheld that day | Re-dispatch rescan. If it recurs, run `cosign verify-attestation --type openvex` against the digest with the README's identities and read the error. When the cause is no outage, the line comes back every day until the owner acts: [a previous OpenVEX document that no longer verifies](#a-previous-openvex-document-that-no-longer-verifies) |
 | `rescan` fails with *"::error::open-cve-issues: the open cve issues could not be read after … attempts"* | `gh issue list` failed on every attempt; the line ends with the last error. In the step "open cve issues (finding -> issue)" nothing is attested or re-attested, the closes and reopens are withheld, and no status or page is published that day; new issues are still filed when the dedup step's own read succeeds. In the dedup step no issue is filed, and the status and the page still run | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
 | `rescan` fails with *"::error::open-cve-issues: 500 open cve issues came back, the limit of the read; …"* | The read asks GitHub for at most 500 open issues labelled cve, and that many came back. The list may be cut, so the script gives no answer and does not retry; the step it ran in fails as in the row above | Raise `LIMIT` in `scripts/open-cve-issues.sh` by pull request, then re-dispatch rescan |
-| `rescan` fails with *"::error::status-issue: the status issue could not be read after … attempts: …"* | `gh issue list` failed on every attempt, or answered with something that is not one JSON list; the line ends with the last error. The step "catalogue status, the previously published data (Req 6.46)" fails, so no status issue, no status upload and no catalogue page are published that day and the check of the inactive definitions does not run. No second status issue is opened; the existing one and its clock history are untouched | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
+| `rescan` fails with *"::error::status-issue: the status issue could not be read after … attempts: …"* | The read of the open issues (`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100"`) failed on every attempt, or answered with something that is not a JSON list per page; the line ends with the last error. The step "catalogue status, the previously published data (Req 6.46)" fails, so no status issue, no status upload and no catalogue page are published that day and the check of the inactive definitions does not run. No second status issue is opened; the existing one and its clock history are untouched | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
 | `rescan` fails with *"::error::status-issue: … open issues carry the status marker, the lookup needs exactly one: #…, #…; close all but the one holding the clock history"* | More than one open issue carries the marker `<!-- catalogue-status -->`. The lookup cannot say which one holds the clock history and does not pick the first; the step fails as in the row above, every day until one is left | Close all but the one holding the clock history by hand: that is the issue the rescan has been editing daily, usually the older one. Then re-dispatch rescan. See [the catalogue status issue](#the-catalogue-status-issue) |
-| `rescan` fails with *"::error::status-issue: 100 open issues came back for a limit of 100; the list may be cut, so it is not read …"* | The lookup asks GitHub for at most 100 open issues labelled `status`, and that many came back. The status issue, or a second marked one, could sit past the cut, so the script gives no answer and does not retry; the step fails as in the rows above | Take the `status` label off the open issues that are not the status issue, or raise `LIMIT` in `scripts/status-issue.sh` by pull request; then re-dispatch rescan |
-| `rescan` fails with *"::error::status-issue: the body file … could not be written"* | The lookup found its answer but could not write the issue's body to the file the line names: its directory is missing or not writable on the runner. The body goes through a temporary file that is moved into place, so no half-written file is left; no issue number is passed on and the step fails as in the rows above. The status issue and its clock history are untouched | Re-dispatch rescan. If it recurs, read the step "catalogue status, the previously published data (Req 6.46)": it creates the directory (`mkdir -p "$OUT/status"`) before the lookup |
+| `rescan` fails with *"::error::status-issue: the body file … could not be written"* | The lookup read the open issues but could not write the file the line names. That file holds the status issue's body, or is created empty when there is no status issue yet; the line is the same in both cases. The cause is on the runner: the file's directory is missing or not writable, the name is an existing directory, or the content could not be produced or moved into place. The content goes through a temporary file that is moved into place, so no half-written file and no temporary file is left; no issue number is passed on and the step fails as in the rows above. The status issue and its clock history are untouched | Re-dispatch rescan. If it recurs, read the step "catalogue status, the previously published data (Req 6.46)": it creates the directory (`mkdir -p "$OUT/status"`) before the lookup |
 | The page job fails with *"::error::catalogue page: … still serves generated_at '…' after the deployment, expected …"* | The served `metrics.json` never showed this run's `generated_at` (a UTC timestamp to the second) in twelve reads ten seconds apart: the deployment did not go live, or the CDN still serves an earlier run's data. An earlier run of the same day does not satisfy the check | Read the deploy step of the page job; re-dispatch rescan |
 | Rescan summary: *"unresolved — no VEX applied"* for an image | The registry digest lookup failed; the scan ran unsuppressed (safe direction — may refile issues) | Check the image/tag exists on ghcr; re-dispatch rescan |
 | Kyverno gate fails `require-image-digest` on a new chart | Tag-only or placeholder image reference | Pin the real digest; if the image hasn't published yet, leave it unpinned and land the image first (never placeholder) |

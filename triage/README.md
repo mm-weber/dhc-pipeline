@@ -203,8 +203,9 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    previously published data (Req 6.46; `cmd/rescan-status`), rewritten into
    the one "Catalogue status" issue and uploaded as the `catalogue-status`
    artifact (Req 6.47). The issue is looked up through
-   `scripts/status-issue.sh`, among the open issues labelled `status`, by
-   the marker in its body: a lookup that still fails after its retries
+   `scripts/status-issue.sh`, in GitHub's plain list of the open issues
+   (every page, no label and no search involved), by the marker in its
+   body: a lookup that still fails after its retries
    fails the step, it is never "no status issue yet", and more than one open
    issue carrying the marker is refused by name. The data's `generated_at`
    is the time of the build in UTC to the second; the day the clocks count

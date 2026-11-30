@@ -113,8 +113,10 @@ jobs:
       # creates unscanned.tsv and appends to it, and the job's last step
       # reads it back through scripts/check-unscanned.sh with no fallback.
       # The read of the one open status issue is held the same way (F4): it
-      # goes through scripts/status-issue.sh with no fallback and no gh call
-      # of the step's own, and the status step runs only when it succeeded.
+      # goes through scripts/status-issue.sh with no fallback, the call being
+      # exactly the assignment number=$(scripts/status-issue.sh ...) after a
+      # 'set -e' line, with no 'gh issue list' and no 'gh issue view' of the
+      # step's own, and the status step runs only when it succeeded.
       # The workflow is not run by any test, so the shape is held here.
       - name: rescan reads fail closed, the unscanned record is written and read back (F4, F9, F24)
         run: scripts/lint-rescan-reads.sh
