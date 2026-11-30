@@ -236,6 +236,10 @@ jobs:
         run: scripts/check-exceptions_test.sh
       - name: re-attestation, replacing (task 10.3, Req 6.42, 6.43, 6.58)
         run: scripts/reattest_test.sh
+      - name: open cve issues read unit tests (F24; Req 6.3, 6.40, 6.57)
+        run: scripts/open-cve-issues_test.sh
+      - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
+        run: scripts/check-unscanned_test.sh
       - name: fetch-sboms unit tests (Req 6.58)
         run: scripts/fetch-sboms_test.sh
       - name: check-authenticity unit tests (Req 3.10, 4.9)

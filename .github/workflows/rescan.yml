@@ -16,8 +16,9 @@ name: rescan
 # operating convention; Req 8 retired 2026-08-26): the Trivy/Grype DBs, the
 # EPSS API, and the CISA feed are reachable here but not from the
 # devcontainer. Failure modes, stated: a manifest whose scan fails is
-# skipped, warned and counted (the enumeration already hard-failed if the
-# world was unreadable); a KEV feed outage is a non-evaluation that fails
+# skipped, warned and counted, and the final step fails the run by its
+# name (F9; the enumeration already hard-failed if the world was
+# unreadable); a KEV feed outage is a non-evaluation that fails
 # the run by name (Req 6.60); and every step after the scan runs regardless
 # of what failed above it, under `if: always()` with the outcome of the step
 # that produces its input, refusing by name when that input is missing, so
@@ -145,7 +146,9 @@ jobs:
           # No `set -e`: a transient scan failure must skip, not abort the
           # whole rescan (Req 6 soft-fail). The enumeration above already
           # hard-failed if the WORLD was unreadable; from here each miss is
-          # one manifest, counted and named.
+          # one manifest, skipped, counted and recorded in unscanned.tsv, and
+          # the run goes red by its name in the final step (F9; Req 2.22,
+          # 6.3, 6.42).
           set -uo pipefail
           mkdir -p "$OUT/trivy" "$OUT/trivy-superseded" "$OUT/vex"
 
@@ -170,6 +173,9 @@ jobs:
             : "${status_of[$key]:=superseded}"
           done < "$OUT/enumeration.tsv"
 
+          # The record the final step reads, written on every run and empty
+          # on a good day: <repo>@<manifest> TAB <platform> TAB <index digest>.
+          : > "$OUT/unscanned.tsv"
           scanned=0; failed=0
           for key in "${!tags_of[@]}"; do
             repo="${key%@*}"; digest="${key#*@}"
@@ -202,6 +208,7 @@ jobs:
               else
                 echo "::warning::scan failed for ${ref} (${p}) — skipped, counted"
                 failed=$((failed + 1))
+                printf '%s\t%s\t%s\n' "$ref" "$p" "$digest" >> "$OUT/unscanned.tsv"
                 rm -f "$out"
               fi
               echo "::endgroup::"
@@ -269,6 +276,12 @@ jobs:
       # of a reopened one tomorrow; the link is a pointer, not a status. The
       # dedup step below reads the same issues again for its own purpose;
       # both read the marker `<!-- rescan-cve: <ID> -->`, never the title.
+      # The read is scripts/open-cve-issues.sh (F24; Req 6.37, 6.40): a read
+      # that still fails after its retries fails this step and leaves no
+      # issues.json behind, where it used to leave an empty map. The
+      # re-attestation below runs only when this step succeeded, so that day
+      # nothing is re-attested, rather than documents compiled from a map
+      # that names no issue.
       - name: open cve issues (finding -> issue)
         id: issues_map
         if: always() && steps.scan.outcome == 'success'
@@ -276,10 +289,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2016  # $m is a jq binding, not a shell variable
-          gh issue list --state open --label cve --limit 500 --json url,body \
-            --jq '[.[] | (.body | capture("rescan-cve: (?<id>[A-Za-z0-9][A-Za-z0-9._-]*)") // empty) as $m | {key: $m.id, value: .url}] | from_entries' \
-            > "$OUT/issues.json" || echo '{}' > "$OUT/issues.json"
+          scripts/open-cve-issues.sh map > "${RUNNER_TEMP}/open-cve-issues.map.json"
+          mv "${RUNNER_TEMP}/open-cve-issues.map.json" "$OUT/issues.json"
           echo "open cve issues mapped: $(jq 'length' "$OUT/issues.json")"
 
       # Req 6.42, 6.43 (task 10.3; ADR 0004): every tag-referenced digest gets
@@ -317,16 +328,17 @@ jobs:
           set -euo pipefail
           # Req 6.52 to 6.54 and 6.57 speak of ATTESTED scan reports (review
           # D2): this step runs after re-attestation and applies nothing on a
-          # day the reports of any digest failed to attest. A digest skipped
-          # whole (its scan failed) needs no rule here: the lifecycle tool
-          # already treats it as unscanned and keeps its issues open. The run
-          # is red by the digest's name either way; the lifecycle re-decides
-          # tomorrow on attested evidence.
+          # day the re-attestation of any digest failed (its reports were not
+          # attested, or they were and its previous document could not be
+          # read). A digest skipped whole (its scan failed) needs no rule
+          # here: the lifecycle tool already treats it as unscanned and keeps
+          # its issues open. The run is red by the digest's name either way;
+          # the lifecycle re-decides tomorrow on attested evidence.
           [ -s "$OUT/reattest.jsonl" ] || { echo "::error::issue lifecycle: no re-attestation record on disk; closes and reopens are withheld today (Req 6.54)"; exit 1; }
           unattested=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u)
           if [ -n "$unattested" ]; then
             n=$(jq '(.close | length) + (.reopen | length) + (.relabel | length)' "$OUT/lifecycle/actions.json")
-            echo "::error::issue lifecycle: ${n} close, reopen and relabel action(s) withheld today: the reports of $(grep -c . <<<"$unattested") digest(s) were not attested ($(paste -sd, <<<"$unattested")); the lifecycle re-decides tomorrow on attested evidence (Req 6.52 to 6.54, 6.57)"
+            echo "::error::issue lifecycle: ${n} close, reopen and relabel action(s) withheld today: the re-attestation of $(grep -c . <<<"$unattested") digest(s) failed ($(paste -sd, <<<"$unattested")); the lifecycle re-decides tomorrow on attested evidence (Req 6.52 to 6.54, 6.57)"
             { echo "closed=0"; echo "reopened=0"; echo "relabelled=0"; echo "withheld=${n}"; } >> "$GITHUB_OUTPUT"
             exit 1
           fi
@@ -624,14 +636,16 @@ jobs:
           set -euo pipefail
           # Our issues carry a stable marker: <!-- rescan-cve: <ID> -->, where <ID>
           # is the scanner's vulnerability id — a CVE (CVE-2026-1234), a GHSA
-          # advisory (GHSA-hrxh-6v49-42gf), or any other id. Extract the whole id
-          # from every open `cve` issue so the reporter skips duplicates. A
+          # advisory (GHSA-hrxh-6v49-42gf), or any other id. The whole id is
+          # read from every open `cve` issue so the reporter skips duplicates. A
           # CVE-only match silently re-filed GHSA findings on every daily run.
-          bodies=$(gh issue list --state open --label cve --limit 500 --json body --jq '.[].body' || true)
-          printf '%s' "$bodies" \
-            | grep -oE 'rescan-cve: [A-Za-z0-9][A-Za-z0-9._-]*' \
-            | sed 's/^rescan-cve: //' \
-            | sort -u | jq -R . | jq -s -c . > "$OUT/existing.json" || echo '[]' > "$OUT/existing.json"
+          # The read is scripts/open-cve-issues.sh (F24; Req 6.3, 6.57): a read
+          # that still fails after its retries fails this step and leaves no
+          # existing.json behind, where it used to leave an empty list. The
+          # reporter below runs only when this step succeeded, so that day no
+          # issue is filed, rather than every finding filed a second time.
+          scripts/open-cve-issues.sh ids > "${RUNNER_TEMP}/open-cve-issues.ids.json"
+          mv "${RUNNER_TEMP}/open-cve-issues.ids.json" "$OUT/existing.json"
           echo "already open: $(jq 'length' "$OUT/existing.json")"
 
       - name: build issue set (tested reporter)
@@ -958,7 +972,7 @@ jobs:
             echo "- revocations: ${{ steps.governance.outputs.revoked || 0 }} recorded, ${{ steps.governance.outputs.revoked_referenced || 0 }} still referenced by a catalogue tag"
             echo "- consumer smoke test: ${{ steps.smoke.outputs.ref || 'not run' }}, ${{ steps.smoke.outputs.failed_steps || 0 }} failed step(s); statements: ${{ steps.smoke.outputs.suppressed || 0 }} suppressed a reported finding, ${{ steps.smoke.outputs.unneeded || 0 }} had nothing to suppress, ${{ steps.smoke.outputs.missing || 0 }} missing in the authoritative consumer"
             echo "- VEX portability: ${{ steps.portability.outputs.blocks || 0 }} supported platform manifest(s) compared, ${{ steps.portability.outputs.divergences || 0 }} divergence(s), ${{ steps.portability.outputs.unmeasured || 0 }} consumer scan(s) not measured"
-            echo "- issues closed on evidence: ${{ steps.lifecycle_apply.outputs.closed || 0 }} of ${{ steps.lifecycle.outputs.close || 0 }} decided, reopened: ${{ steps.lifecycle_apply.outputs.reopened || 0 }} of ${{ steps.lifecycle.outputs.reopen || 0 }}, kept open: ${{ steps.lifecycle.outputs.kept || 0 }}, withheld (reports not attested): ${{ steps.lifecycle_apply.outputs.withheld || 0 }}"
+            echo "- issues closed on evidence: ${{ steps.lifecycle_apply.outputs.closed || 0 }} of ${{ steps.lifecycle.outputs.close || 0 }} decided, reopened: ${{ steps.lifecycle_apply.outputs.reopened || 0 }} of ${{ steps.lifecycle.outputs.reopen || 0 }}, kept open: ${{ steps.lifecycle.outputs.kept || 0 }}, withheld (re-attestation failed): ${{ steps.lifecycle_apply.outputs.withheld || 0 }}"
             echo "- catalogue status: ${{ steps.status_publish.outputs.url || 'not published' }}, ${{ steps.status.outputs.undecided || 0 }} undecided (${{ steps.status.outputs.over_ceiling || 0 }} over ceiling), ${{ steps.status.outputs.decided || 0 }} decided, ${{ steps.status.outputs.fixed || 0 }} fixed"
             echo "- provenance: mode ${{ steps.switches.outputs.provenance || 'not read' }}, ${{ steps.provenance.outputs.covered || 0 }} of ${{ steps.provenance.outputs.total || 0 }} supported digests and platform manifests covered"
             echo "- inactive definitions: ${{ steps.inactive.outputs.inactive || 'not checked' }}, ${{ steps.inactive.outputs.asserted || 0 }} tag(s) held to the last status, ${{ steps.inactive.outputs.gains || 0 }} gain(s)"
@@ -1027,6 +1041,20 @@ jobs:
           name: rescan-${{ github.run_id }}
           path: rescan-out/
           if-no-files-found: warn
+
+      # F9 (Req 2.22, 6.3, 6.42): the scan step skips and counts a platform
+      # manifest whose scan failed and records it in unscanned.tsv; this step
+      # reads the record back and fails the run, naming each manifest. It is
+      # the last step on purpose: by now every other image has had its run,
+      # and the summary and the artifacts (the record among them) are
+      # written. Keyed on the scan step's success: a scan step that did not
+      # complete is already red by its own name.
+      - name: every platform manifest was scanned (Req 2.22, 6.3, 6.42)
+        id: unscanned
+        if: always() && steps.scan.outcome == 'success'
+        run: |
+          set -euo pipefail
+          scripts/check-unscanned.sh "$OUT/unscanned.tsv"
 
   # Req 6.61, 6.62 (task 15.8; design Decision 12): the catalogue page goes
   # live. A job of its own so the rescan's token never holds pages: write;
