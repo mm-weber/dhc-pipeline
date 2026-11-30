@@ -669,6 +669,84 @@ func TestBuildStatus_PublishedFirstSeenStandsWhenThePackagesDecisionIsGone(t *te
 	}
 }
 
+// Against the row published before for the same package, first seen never
+// moves later, and there is no exception (the owner's decision of
+// 2026-11-29; Req 6.46). A decision that still stands under the id today
+// does not let an open statement's own later day replace the published
+// first seen: not when it stands for the same package in another binary of
+// the same digest, not when it stands for another package of the id (that
+// package has its own row and its own clock), and not when it stands for
+// the same package on another digest, whatever the order of the digests.
+// The package was first seen on the published day, so an old finding that
+// is open today is aged from then and stands over its ceiling.
+func TestBuildStatus_PublishedFirstSeenOfThePackageNeverMovesLater(t *testing.T) {
+	const cve = "CVE-2026-00046"
+	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z"
+	const openLater = "2026-08-20T00:00:00Z"
+	const decidedOnTheOtherDigest = "2026-06-01T00:00:00Z"
+	const pkg, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	on := func(p, status, ts string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: p + "@v1.0.0"}}
+		return s
+	}
+	// an open package is reported, a decided one suppressed: present today
+	// either way
+	reported := []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}
+	// the package under investigation on the plain digest, decided on the
+	// compat digest
+	openDigest := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx,
+		Document: doc(on(pkg, "under_investigation", openLater)),
+		Reports:  []TrivyReport{present(reportStamp, reported, nil)}}
+	decidedDigest := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx,
+		Document: doc(on(pkg, "not_affected", decidedOnTheOtherDigest)),
+		Reports:  []TrivyReport{present(reportStamp, nil, reported)}}
+
+	for _, tc := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		// the compiler writes one entry per binary: one binary's copy of the
+		// package is still decided, another's is open
+		{"one document decides the package in one binary and has it under investigation in another",
+			[]SupportedDigest{{Repository: valkeyRepo, Digest: valkeyIdx,
+				Document: doc(on(pkg, "not_affected", publishedDecided), on(pkg, "under_investigation", openLater)),
+				Reports:  []TrivyReport{present(reportStamp, reported, nil)}}}},
+		{"the package is under investigation, another package of the id is decided and suppressed on the same digest",
+			[]SupportedDigest{{Repository: valkeyRepo, Digest: valkeyIdx,
+				Document: doc(on(pkg, "under_investigation", openLater), on(pkgB, "not_affected", publishedDecided)),
+				Reports:  []TrivyReport{present(reportStamp, reported, []TrivyVuln{highOn(cve, pkgB+"@v1.0.0")})}}}},
+		{"under investigation on one digest, decided on another: the undecided digest first",
+			[]SupportedDigest{openDigest, decidedDigest}},
+		{"under investigation on one digest, decided on another: the decided digest first",
+			[]SupportedDigest{decidedDigest, openDigest}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Package: pkg, Severity: "HIGH",
+				Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
+			in.Digests = tc.digests
+			f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if f.Status != "undecided" {
+				t.Errorf("status: want %q, got %q", "undecided", f.Status)
+			}
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 174 {
+				t.Errorf("age: want 174, got %s", intOrNA(f.AgeDays))
+			}
+			if !f.OverCeiling {
+				t.Errorf("an open finding of 174 days is over the HIGH ceiling of 90; got under the ceiling")
+			}
+		})
+	}
+}
+
 // One package of a CVE id is one row for all supported digests of a
 // repository that carry it, and while
 // any digest is undecided the row publishes one open statement beside its
