@@ -25,11 +25,14 @@
 # yet: nothing is printed, <body-file> is left existing and empty, exit 0.
 #
 # <body-file> is written whole or not at all: the content goes to a temporary
-# file beside it, which is then moved into place. When that cannot be done
-# (the directory is missing or not writable) the lookup fails by name on
-# stderr, naming the file, prints nothing on stdout and leaves no temporary
-# file behind, exit 1: a cut or missing body would read downstream as "no
-# history", so the number is never printed beside one.
+# file beside it, which is then moved into place. When any step of that
+# cannot be done (the directory is missing or not writable, <body-file> is an
+# existing directory, the body cannot be extracted, the write or the move
+# fails) the lookup fails by name on stderr, naming the file, prints nothing
+# on stdout and leaves no temporary file and no body file behind, exit 1: a
+# cut or missing body would read downstream as "no history", so the number is
+# never printed beside one. That temporary file is the only one the lookup
+# makes: nothing is created in TMPDIR.
 #
 # More than one open issue carrying the marker is refused: the lookup cannot
 # say which one holds the clock history, so it does not pick the first. It
@@ -62,24 +65,37 @@ MARKER='<!-- catalogue-status -->'
 if [ $# -ne 1 ]; then echo "usage: status-issue.sh <body-file>" >&2; exit 2; fi
 body_file=$1
 
-err=$(mktemp); tmp=; trap 'rm -f "$err" ${tmp:+"$tmp"}' EXIT
+tmp=; trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
 
-# write_body: stdin becomes <body-file>, through a temporary file beside it
-# that is moved into place; a failure is named on stderr and ends the lookup.
+# write_body <command...>: the command's stdout becomes <body-file>, through a
+# temporary file beside it that is moved into place. The command runs in a
+# pipeline under pipefail, so its own failure counts like a failed write or
+# move: each is named on stderr and ends the lookup.
 write_body() {
-  if tmp=$(mktemp "${body_file}.XXXXXX" 2>/dev/null) && cat > "$tmp" 2>/dev/null && mv -f "$tmp" "$body_file" 2>/dev/null; then
+  if [ ! -d "$body_file" ] && tmp=$(mktemp "${body_file}.XXXXXX" 2>/dev/null) \
+    && "$@" 2>/dev/null | cat > "$tmp" 2>/dev/null && mv -f "$tmp" "$body_file" 2>/dev/null; then
     tmp=; return 0
   fi
   echo "::error::status-issue: the body file ${body_file} could not be written" >&2
   exit 1
 }
+
+# open_issues: gh's answer on stdout. When gh fails, exit 1 and the last
+# non-blank line of gh's stderr as the last thing on stdout, after a record
+# separator (\036). gh's stderr is held in a variable, not in a file.
+open_issues() {
+  local e
+  { e=$(gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" 2>&1 >&3 3>&-); } 3>&1 && return 0
+  printf '\036%s' "$(grep -v '^[[:space:]]*$' <<<"$e" | tail -n 1)"
+  return 1
+}
 attempt=1; total=$(retry_total)
 while :; do
-  if out=$(gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" 2>"$err"); then
+  if out=$(open_issues); then
     jq -es 'length >= 1 and all(.[]; type == "array")' <<<"$out" >/dev/null 2>&1 && break
     reason="gh's answer is not a JSON array"
   else
-    reason=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)
+    reason=${out##*$'\036'}
     reason="${reason:-gh exited without an error message}"
   fi
   if ! rest=$(retry_rest "$attempt"); then
@@ -93,11 +109,11 @@ done
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
 marked=$(jq -cs --arg m "$MARKER" '[.[][] | select((has("pull_request") | not) and ((.body // "") | contains($m)))]' <<<"$out") || exit 1
 count=$(jq 'length' <<<"$marked")
-if [ "$count" -eq 0 ]; then write_body < /dev/null; exit 0; fi
+if [ "$count" -eq 0 ]; then write_body :; exit 0; fi
 if [ "$count" -gt 1 ]; then
   # shellcheck disable=SC2016  # jq expressions, not shell expansion
   echo "::error::status-issue: ${count} open issues carry the status marker, the lookup needs exactly one: $(jq -r '[.[] | "#\(.number)"] | join(", ")' <<<"$marked"); close all but the one holding the clock history" >&2
   exit 1
 fi
-write_body < <(jq -j '.[0].body' <<<"$marked")
+write_body jq -j '.[0].body' <<<"$marked"
 jq -r '.[0].number' <<<"$marked"
