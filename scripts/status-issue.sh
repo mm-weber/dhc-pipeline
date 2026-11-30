@@ -28,6 +28,10 @@
 # <body-file>, exit 1: a failed call or a wrong answer never reads as "no
 # status issue yet".
 #
+# Exit codes: 0 the lookup answered (one status issue, or none yet); 1 the
+# lookup failed after every attempt, or more than one issue carries the
+# marker; 2 usage (not exactly one argument: gh is not asked).
+#
 # Seams for the tests: a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
 
@@ -37,6 +41,7 @@ set -uo pipefail
 # The marker a status issue's body carries.
 MARKER='<!-- catalogue-status -->'
 
+if [ $# -ne 1 ]; then echo "usage: status-issue.sh <body-file>" >&2; exit 2; fi
 body_file=$1
 
 err=$(mktemp); trap 'rm -f "$err"' EXIT
