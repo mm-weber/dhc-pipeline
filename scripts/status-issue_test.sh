@@ -40,6 +40,11 @@ if [ -n "${STUB_GH_ANSWERS:-}" ] && [ -e "$STUB_GH_ANSWERS/$n" ]; then
   cat "$STUB_GH_ANSWERS/$n"
   exit 0
 fi
+# A 'gh api' call is answered from the same canned file as any other call:
+# issues.json may hold several JSON documents, one array per page, the way
+# 'gh api --paginate' prints them one after the other; jq prints (or filters,
+# with --jq) each document in turn. One document, as every case before 11
+# writes it, is answered as before.
 expr="."
 while [ $# -gt 0 ]; do case "$1" in --jq|-q) expr="$2"; shift ;; esac; shift; done
 jq -c "$expr" "${STUB_DIR}/issues.json"
@@ -345,6 +350,51 @@ STUB_GH_FAIL_FIRST=99 STUB_GH_ERROR_TEXT=$'Post "https://api.github.com/graphql"
 NAMED="::error::status-issue: the status issue could not be read after $TOTAL attempts: HTTP 504: Gateway Timeout"
 [ "$RC" -eq 1 ] && grep -qxF -- "$NAMED" <<<"$ERR" && pass "two-line gh error: the named failure carries the last non-empty line" \
   || fail "two-line gh error: no '$NAMED' on stderr" "rc=$RC" "stderr: $ERR"
+
+# 11: the lookup reads the REST list of open issues, not 'gh issue list'
+#     (second review, H1 and M1): 'gh issue list --label' is sent as a search
+#     query, so it hangs on the search index and on the label staying on the
+#     issue. The REST list is neither.
+# (a) the gh call is 'gh api --paginate' on a path holding
+#     'issues?state=open&per_page=100', with no 'issue list', '--label' or
+#     '--search'; (b) with --paginate gh prints one array per page, and the
+#     pages are read as one list: the marked issue on the second page is found,
+#     its number on stdout and its body in the file.
+fresh
+{ jq -n '[range(1; 101) | {number: (. + 100), body: "Quotes \"Catalogue status\" only."}]'
+  issue 12 "$MARKED" | jq -s .; } > "$SB/issues.json"
+run "$BODY"
+CALL=$(head -n 1 "$SB/argv")
+[ "$(calls)" -eq 1 ] && grep -qE -- '^gh api( .*)? --paginate( |$)' <<<"$CALL" && grep -qF -- 'issues?state=open&per_page=100' <<<"$CALL" \
+  && ! grep -qF -- 'issue list' <<<"$CALL" && ! grep -qE -- ' --label( |=|$)' <<<"$CALL" && ! grep -qE -- ' --search( |=|$)' <<<"$CALL" \
+  && pass "REST list: gh is asked once with 'gh api --paginate' for issues?state=open&per_page=100, without issue list, --label, --search" \
+  || fail "REST list: gh is not asked once with 'gh api --paginate' for the open issues" \
+       "want: one call 'gh api --paginate ...issues?state=open&per_page=100...' holding no 'issue list', ' --label', ' --search'" "got: $(cat "$SB/argv")"
+[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] \
+  && pass "REST list, two pages: the marked issue on the second page is found, its number on stdout, its body in the file" \
+  || fail "REST list, two pages: the marked issue on the second page is not found" "want: exit 0, 12 on stdout, its body in the file" \
+       "rc=$RC" "stdout: $OUT" "stderr: $ERR" "body file: $(cat "$BODY" 2>&1)"
+# (c) the REST list also returns pull requests, as entries with a pull_request
+#     key: one carrying the marker in its body is not the status issue, and is
+#     not a second marked issue beside the real one
+fresh
+{ jq -n --arg m "$MARKED" '{number: 30, body: $m, pull_request: {url: "https://api.github.com/repos/o/r/pulls/30"}}'
+  issue 12 "$MARKED"; } | jq -s . > "$SB/issues.json"
+run "$BODY"
+[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] \
+  && pass "REST list, marked pull request: it is not the status issue, the marked issue beside it is" \
+  || fail "REST list, marked pull request: the marked issue beside it is not the one status issue" "want: exit 0, 12 on stdout, its body in the file" \
+       "rc=$RC" "stdout: $OUT" "stderr: $ERR"
+# (d) the REST list gives body null for an empty body: such an issue beside
+#     the marked one does not break the lookup
+fresh
+{ jq -n '{number: 8, body: null}'
+  issue 12 "$MARKED"; } | jq -s . > "$SB/issues.json"
+run "$BODY"
+[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] \
+  && pass "REST list, null body: an issue with body null beside the marked one does not break the lookup" \
+  || fail "REST list, null body: an issue with body null beside the marked one breaks the lookup" "want: exit 0, 12 on stdout, its body in the file" \
+       "rc=$RC" "stdout: $OUT" "stderr: $ERR"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
