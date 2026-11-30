@@ -30,6 +30,13 @@ if [ -n "${STUB_GH_FAIL_FIRST:-}" ] && [ "$n" -le "$STUB_GH_FAIL_FIRST" ]; then
   echo "${msg:-HTTP 502: Bad Gateway}" >&2
   exit 1
 fi
+# File <n> of the directory STUB_GH_ANSWERS, when it exists, is call <n>'s
+# answer, printed as it stands with exit 0: an answer gh gave that is not the
+# issue list. Inert unless STUB_GH_ANSWERS is set.
+if [ -n "${STUB_GH_ANSWERS:-}" ] && [ -e "$STUB_GH_ANSWERS/$n" ]; then
+  cat "$STUB_GH_ANSWERS/$n"
+  exit 0
+fi
 expr="."
 while [ $# -gt 0 ]; do case "$1" in --jq|-q) expr="$2"; shift ;; esac; shift; done
 jq -c "$expr" "${STUB_DIR}/issues.json"
@@ -146,6 +153,54 @@ RETRIES=$(grep -c "(attempt [0-9]* of $TOTAL): " <<<"$ERR")
 [ ! -e "$BODY" ] && pass "lookup failed: the body file is not written" \
   || fail "lookup failed: the body file was written" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq "$TOTAL" ] && pass "lookup failed: gh called $TOTAL times" || fail "lookup failed: gh called $(calls) time(s), want $TOTAL" "$(cat "$SB/argv")"
+
+# 5: an answer from gh that is not exactly one JSON array (gh exits 0, but
+#    with nothing, an object, two documents or no JSON at all) is a failed
+#    attempt like a failed call: tried again, and the lookup fails by name when
+#    no attempt is left. Such an answer never reads as "no status issue yet".
+# (i) an object, then the answer: the marked issue's number and body, gh called twice
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+mkdir "$SB/answers"
+echo '{"message":"rate limited"}' > "$SB/answers/1"
+STUB_GH_ANSWERS="$SB/answers" run "$BODY"
+[ "$RC" -eq 0 ] && pass "answer not an array, then the list: exit 0" || fail "answer not an array, then the list: rc=$RC, want 0" "$ERR"
+[ "$OUT" = "12" ] && pass "answer not an array, then the list: stdout is the marked issue's number" \
+  || fail "answer not an array, then the list: stdout is not the marked issue's number" "want: 12" "got: $OUT" "stderr: $ERR"
+[ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && pass "answer not an array, then the list: the body file holds the marked issue's body" \
+  || fail "answer not an array, then the list: the body file does not hold the marked issue's body" "want: $MARKED" "got: $(cat "$BODY" 2>&1)"
+[ "$(calls)" -eq 2 ] && pass "answer not an array, then the list: gh called twice" \
+  || fail "answer not an array, then the list: gh called $(calls) time(s), want 2" "$(cat "$SB/argv")"
+[ "$(grep -c . <<<"$ERR")" -eq 1 ] && grep -q -- "(attempt 2 of $TOTAL): .*not a JSON array" <<<"$ERR" \
+  && pass "answer not an array, then the list: the retry is one line on stderr, saying the answer is not a JSON array" \
+  || fail "answer not an array, then the list: stderr is not one retry line" "want: one line holding '(attempt 2 of $TOTAL): ' and 'not a JSON array'" "stderr: $ERR"
+# (ii) every attempt answers with something else that is not one JSON array
+#      (nothing, two arrays, no JSON): the lookup fails by name, says nothing
+#      on stdout and writes no body file
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+mkdir "$SB/answers"
+for n in $(seq 1 "$TOTAL"); do
+  case $((n % 3)) in
+    1) : > "$SB/answers/$n" ;;
+    2) printf '[]\n[]\n' > "$SB/answers/$n" ;;
+    0) echo '<html>502 Bad Gateway</html>' > "$SB/answers/$n" ;;
+  esac
+done
+STUB_GH_ANSWERS="$SB/answers" run "$BODY"
+[ "$RC" -eq 1 ] && pass "no answer is an array: exit 1" || fail "no answer is an array: rc=$RC, want 1" "$ERR"
+NAMED="::error::status-issue: the status issue could not be read after $TOTAL attempts: "
+[ "$(grep -cF -- "$NAMED" <<<"$ERR")" -eq 1 ] && grep -F -- "$NAMED" <<<"$ERR" | grep -q 'not a JSON array' \
+  && pass "no answer is an array: named on stderr with the attempts, saying the answer is not a JSON array" \
+  || fail "no answer is an array: no one line '${NAMED}... not a JSON array ...' on stderr" "stderr: $ERR"
+RETRIES=$(grep -c "(attempt [0-9]* of $TOTAL): .*not a JSON array" <<<"$ERR")
+[ "$RETRIES" -eq $((TOTAL - 1)) ] && pass "no answer is an array: each retry is one line on stderr" \
+  || fail "no answer is an array: $RETRIES retry line(s) on stderr, want $((TOTAL - 1))" "stderr: $ERR"
+[ -z "$OUT" ] && pass "no answer is an array: nothing on stdout" || fail "no answer is an array: something on stdout" "got: $OUT"
+[ ! -e "$BODY" ] && pass "no answer is an array: the body file is not written" \
+  || fail "no answer is an array: the body file was written" "got: $(cat "$BODY" 2>&1)"
+[ "$(calls)" -eq "$TOTAL" ] && pass "no answer is an array: gh called $TOTAL times" \
+  || fail "no answer is an array: gh called $(calls) time(s), want $TOTAL" "$(cat "$SB/argv")"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
