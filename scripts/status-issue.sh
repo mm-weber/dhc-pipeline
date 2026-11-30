@@ -6,8 +6,14 @@
 # issue in place.
 #
 # gh is asked for the REST list of the repository's open issues (gh api
-# --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100"; gh fills
-# {owner}/{repo} from GH_REPO or the checkout), once per attempt. The list is
+# --paginate
+# "repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc";
+# gh fills {owner}/{repo} from GH_REPO or the checkout), once per attempt. The
+# list is read oldest first (sort=created, direction=asc): read newest first,
+# an issue closed between two page requests moves a later entry back across
+# the page boundary, where it is never read, and if that is the status issue
+# the answer is "none"; read oldest first, the long-lived status issue sits
+# near the start and closes only move entries earlier. The list is
 # not read with 'gh issue list': gh sends that call, with --label as with
 # --search, as a search query, and a search answer can be stale or incomplete
 # and still be a valid array, which would read as "no status issue yet"; it
@@ -87,7 +93,7 @@ write_body() {
 
 attempt=1; total=$(retry_total)
 while :; do
-  if out=$(gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" 2>"$err"); then
+  if out=$(gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc" 2>"$err"); then
     jq -es 'length >= 1 and all(.[]; type == "array" and all(.[]; type == "object"))' <<<"$out" >/dev/null 2>&1 && break
     reason="gh's answer is not a JSON array of objects"
   else
