@@ -161,6 +161,36 @@ for doc in "$SB/README.md" "$SB/docs/user-manual.md"; do
   fi
 done
 
+# 3d (finding F11, review of the opening line): the recipe says how to run it.
+# Directly after 'set -euo pipefail' stands a comment, an unbroken run of '#'
+# lines, telling the reader to save the block as a file and run it with bash,
+# and that pasted into a terminal a failed check would end that shell session
+# (the opening line stays in force there; and sh on Debian or Ubuntu, dash,
+# refuses '-o pipefail'). The first line after that comment is REF=.
+for doc in "$SB/README.md" "$SB/docs/user-manual.md"; do
+  body=$(snippet "render-verification:begin" "render-verification:end" "$doc")
+  after=$(awk 'f{print} /^set -euo pipefail$/{f=1}' <<<"$body")
+  first=$(head -n 1 <<<"$after")
+  howto=$(awk '!/^#/{exit} {print}' <<<"$after")
+  next=$(awk '!/^#/{print; exit}' <<<"$after")
+  wrong=()
+  case "$first" in
+    '# '*) ;;
+    *) wrong+=("the line directly after 'set -euo pipefail' is not a comment: $first") ;;
+  esac
+  grep -qF 'run it with bash' <<<"$howto" || wrong+=("the comment after 'set -euo pipefail' does not say 'run it with bash'")
+  grep -qF 'terminal' <<<"$howto" || wrong+=("the comment after 'set -euo pipefail' does not name the terminal")
+  case "$next" in
+    'REF='*) ;;
+    *) wrong+=("the first line after that comment is not the REF= assignment: $next") ;;
+  esac
+  if [ "${#wrong[@]}" -eq 0 ]; then
+    pass "$(basename "$doc") recipe says after set -euo pipefail how to run it: saved as a file, with bash, not pasted into a terminal"
+  else
+    fail "$(basename "$doc") recipe says after set -euo pipefail how to run it: saved as a file, with bash, not pasted into a terminal" "${wrong[@]}"
+  fi
+done
+
 # 4: idempotent: a second render changes nothing
 cp "$POL" "$POL.first"; cp "$SB/README.md" "$SB/README.md.first"
 "$RENDER" "$SB" >/dev/null 2>&1
