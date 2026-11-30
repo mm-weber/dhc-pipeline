@@ -16,3 +16,12 @@ func packageIdentity(purl string) string {
 	}
 	return purl
 }
+
+// packageLabel is the package as a reader sees it: the identity without its
+// leading "pkg:", and "n/a" for a row that names no package.
+func packageLabel(pkg string) string {
+	if pkg == "" {
+		return "n/a"
+	}
+	return strings.TrimPrefix(pkg, "pkg:")
+}
