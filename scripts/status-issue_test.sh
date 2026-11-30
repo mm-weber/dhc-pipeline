@@ -504,5 +504,30 @@ done
        "want: one gh api call whose issues? query holds state=open, per_page=100, sort=created, direction=asc" \
        "missing:${MISSING:- (none)}" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got: $(cat "$SB/argv")"
 
+# 16: the lookup keeps gh's stderr in a temporary file made by mktemp (third
+#     review, L-5). When that file cannot be created, every attempt would fail
+#     on the redirect before gh is started, and the run would end, after all
+#     rests, with the misleading "gh exited without an error message". With
+#     TMPDIR naming a directory that does not exist the lookup is not started:
+#     exit 1 at once, one ::error::status-issue: line on stderr saying a
+#     temporary file could not be created, no retry line, gh not asked,
+#     nothing on stdout, the body file not written.
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+TMPDIR="$SB/no-such-dir" run "$BODY"
+ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
+ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
+[ "$RC" -eq 1 ] && pass "no temporary file: exit 1" || fail "no temporary file: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
+[ "$ERRLINES" -eq 1 ] && grep -q 'temporary file .*could not be created' <<<"$ERRLINE" \
+  && pass "no temporary file: one ::error::status-issue: line saying a temporary file could not be created" \
+  || fail "no temporary file: no one ::error::status-issue: line saying a temporary file could not be created" \
+       "want: one line '::error::status-issue: ... temporary file ... could not be created ...'" "stderr: $ERR"
+! grep -q '(attempt [0-9]* of ' <<<"$ERR" && pass "no temporary file: no retry line on stderr" \
+  || fail "no temporary file: the lookup retried" "want: no '(attempt N of M)' line" "stderr: $ERR"
+[ "$(calls)" -eq 0 ] && pass "no temporary file: gh not asked" || fail "no temporary file: gh called $(calls) time(s), want 0" "$(cat "$SB/argv")"
+[ -z "$OUT" ] && pass "no temporary file: nothing on stdout" || fail "no temporary file: something on stdout" "got: $OUT"
+[ ! -e "$BODY" ] && pass "no temporary file: the body file is not written" \
+  || fail "no temporary file: the body file was written" "got: $(cat "$BODY" 2>&1)"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
