@@ -482,5 +482,27 @@ run "$BODY"
        "want: exit 0, 12 on stdout, its body in the file, no ::error::status-issue: line" \
        "rc=$RC" "stdout: $OUT" "stderr: $ERR" "body file: $(cat "$BODY" 2>&1)"
 
+# 15: the list is read oldest first (third review, L-3). Read newest first,
+#     an issue closed between two page requests moves a later entry back
+#     across the page boundary, where it is never read; if that entry is the
+#     status issue the answer is "none". Read oldest first, the long-lived
+#     status issue sits near the start and a close only moves entries
+#     earlier. So the path of the gh api call holds sort=created and
+#     direction=asc beside state=open and per_page=100, each as one query
+#     parameter; their order is free.
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+run "$BODY"
+CALL=$(head -n 1 "$SB/argv")
+MISSING=""
+for param in state=open per_page=100 sort=created direction=asc; do
+  grep -qE -- "issues\?([^ ]*&)?${param}(&|[[:space:]]|$)" <<<"$CALL" || MISSING="$MISSING $param"
+done
+[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ "$(calls)" -eq 1 ] && [ -z "$MISSING" ] \
+  && pass "oldest first: the gh api path holds state=open, per_page=100, sort=created and direction=asc" \
+  || fail "oldest first: the gh api path does not ask for the open issues oldest first" \
+       "want: one gh api call whose issues? query holds state=open, per_page=100, sort=created, direction=asc" \
+       "missing:${MISSING:- (none)}" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got: $(cat "$SB/argv")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
