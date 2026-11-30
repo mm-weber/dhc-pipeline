@@ -18,6 +18,13 @@
 # <body-file>. When no open issue carries the marker there is no status issue
 # yet: nothing is printed, <body-file> is left existing and empty, exit 0.
 #
+# <body-file> is written whole or not at all: the content goes to a temporary
+# file beside it, which is then moved into place. When that cannot be done
+# (the directory is missing or not writable) the lookup fails by name on
+# stderr, naming the file, prints nothing on stdout and leaves no temporary
+# file behind, exit 1: a cut or missing body would read downstream as "no
+# history", so the number is never printed beside one.
+#
 # More than one open issue carrying the marker is refused: the lookup cannot
 # say which one holds the clock history, so it does not pick the first. It
 # fails by name on stderr, naming every marked issue as #N, prints nothing on
@@ -40,8 +47,9 @@
 # <body-file>, exit 1.
 #
 # Exit codes: 0 the lookup answered (one status issue, or none yet); 1 the
-# lookup failed after every attempt, came back at the limit, or more than one
-# issue carries the marker; 2 usage (not exactly one argument: gh is not asked).
+# lookup failed after every attempt, came back at the limit, more than one
+# issue carries the marker, or <body-file> could not be written; 2 usage (not
+# exactly one argument: gh is not asked).
 #
 # Seams for the tests: a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
@@ -58,7 +66,17 @@ MARKER='<!-- catalogue-status -->'
 if [ $# -ne 1 ]; then echo "usage: status-issue.sh <body-file>" >&2; exit 2; fi
 body_file=$1
 
-err=$(mktemp); trap 'rm -f "$err"' EXIT
+err=$(mktemp); tmp=; trap 'rm -f "$err" ${tmp:+"$tmp"}' EXIT
+
+# write_body: stdin becomes <body-file>, through a temporary file beside it
+# that is moved into place; a failure is named on stderr and ends the lookup.
+write_body() {
+  if tmp=$(mktemp "${body_file}.XXXXXX" 2>/dev/null) && cat > "$tmp" 2>/dev/null && mv -f "$tmp" "$body_file" 2>/dev/null; then
+    tmp=; return 0
+  fi
+  echo "::error::status-issue: the body file ${body_file} could not be written" >&2
+  exit 1
+}
 attempt=1; total=$(retry_total)
 while :; do
   if out=$(gh issue list --state open --label status --limit "$LIMIT" --json number,body 2>"$err"); then
@@ -84,11 +102,11 @@ fi
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
 marked=$(jq -c --arg m "$MARKER" '[.[] | select(.body | contains($m))]' <<<"$out") || exit 1
 count=$(jq 'length' <<<"$marked")
-if [ "$count" -eq 0 ]; then : > "$body_file"; exit 0; fi
+if [ "$count" -eq 0 ]; then write_body < /dev/null; exit 0; fi
 if [ "$count" -gt 1 ]; then
   # shellcheck disable=SC2016  # jq expressions, not shell expansion
   echo "::error::status-issue: ${count} open issues carry the status marker, the lookup needs exactly one: $(jq -r '[.[] | "#\(.number)"] | join(", ")' <<<"$marked"); close all but the one holding the clock history" >&2
   exit 1
 fi
-jq -j '.[0].body' <<<"$marked" > "$body_file"
+write_body < <(jq -j '.[0].body' <<<"$marked")
 jq -r '.[0].number' <<<"$marked"
