@@ -10,7 +10,10 @@
 #   2. read the previously attested OpenVEX document(s) only through
 #      `cosign verify-attestation` against the role identities the policy file
 #      admits for openvex (Req 6.58); several are merged with vexctl into the
-#      one carry-forward input (Req 6.43);
+#      one carry-forward input (Req 6.43); an attestation the registry
+#      shows on the digest that no attempt can read this way fails the digest
+#      and nothing is replaced, because compiling without it would stamp today
+#      as first seen for every statement (Req 6.40);
 #   3. compile this digest's document from source, exceptions, today's reports,
 #      the previous document and the open-issue map (Req 6.37);
 #   4. when its statement set differs from the attested one, or the digest or
@@ -41,6 +44,11 @@
 # a new entry, so trying again is the mitigation; the first entry stays in the
 # log unused. REATTEST_RETRY_DELAY is the pause between attempts in seconds
 # (default 15; the tests set 0).
+#
+# Exit codes: 0 when no digest failed (skips are named, not failures); 1 when
+# any digest failed, which includes a previous document the registry shows
+# but that could not be read through verification; 2 on unusable inputs (no
+# enumeration, no policy file, no issuer or openvex role).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${1:?usage: reattest.sh <root> <enumeration.tsv> <out-dir> [--dry-run]}"
@@ -191,6 +199,12 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
     echo "reattest: ${repo}@${digest}: the registry shows an OpenVEX attestation but no document verified (attempt ${read_attempt} of ${READ_ATTEMPTS}); reading again in ${READ_RETRY_DELAY}s"
     sleep "$READ_RETRY_DELAY"
   done
+  if [ "$previous_n" -eq 0 ] && [ "$(jq '.openvex' <<<"$before_index")" -ge 1 ]; then
+    echo "::error::reattest: ${repo}@${digest}: the registry shows an OpenVEX attestation that could not be read through verification after ${READ_ATTEMPTS} attempts; the document was not re-attested, because compiling without it would stamp today as first seen for every statement (Req 6.40)"
+    failed=$((failed + 1))
+    jq -cn --arg repo "$repo" --arg digest "$digest" --argjson retries "$retries" '{repository:$repo, digest:$digest, failed:"previous document unreadable", retries:$retries}' >> "$RECORD"
+    echo "::endgroup::"; continue
+  fi
   previous=""
   if [ "$previous_n" -eq 1 ]; then
     previous="$work/previous.json"; jq . "$work/previous-docs.jsonl" > "$previous"
