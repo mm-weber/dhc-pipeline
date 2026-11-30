@@ -9,8 +9,14 @@
 #
 #   1. The recipe, step by step. The fenced block is extracted, its REF=
 #      line replaced by the smoke digest, and each step (a command with its
-#      continuation lines) run in a scratch directory with the recipe's own
-#      variables. A step that exits non-zero fails the run naming the step.
+#      continuation lines) run in a scratch directory, in its own plain
+#      'bash -c' shell that starts with the recipe's opening 'set' line and
+#      its variables: the only shell options in force are the ones the
+#      published recipe sets, this script adds none. A step that exits
+#      non-zero fails the run naming the step. A recipe that does not open
+#      with exactly 'set -euo pipefail' fails the run too (its steps still
+#      run and are reported): without that line a failed check piped into
+#      jq exits 0 for a consumer.
 #      Both reports name every step that ran with its result (ok or failed),
 #      in run order: one line each in the markdown, `.recipe.steps` in the JSON.
 #   2. The authoritative consumer's suppressions, from the same extracted
@@ -34,8 +40,9 @@
 # (vex-portability.sh), informational (Req 9.12, 9.13). cosign, jq, trivy,
 # grype and docker come from PATH; the tests stub them.
 #
-# Exit 0: recipe ran, suppressions landed. Exit 1: a failed step or a
-# missing suppression. Exit 2: no recipe to run.
+# Exit 0: recipe ran, suppressions landed. Exit 1: a failed step, a recipe
+# without its opening 'set -euo pipefail', or a missing suppression.
+# Exit 2: no recipe to run.
 set -uo pipefail
 ROOT=. README="" REF="" OUT="" JSON=""
 while [ $# -gt 0 ]; do
@@ -94,12 +101,17 @@ rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
 prelude=$(cat "$WORK/steps.prelude")
 mapfile -d $'\x1e' -t STEPS < "$WORK/steps"
 mkdir -p "$WORK/run"
+opening=1
+if [ "$(head -n 1 "$WORK/steps.prelude")" != 'set -euo pipefail' ]; then
+  opening=0
+  err "the published recipe does not open with set -euo pipefail: a failed SBOM or OpenVEX check would exit 0 for a consumer who runs it; scripts/render-verification.sh renders that line (Req 9.13)"
+fi
 ran=0; failed=0; failed_names=(); step_names=(); step_results=()
 for step in "${STEPS[@]}"; do
   [ -n "${step//[[:space:]]/}" ] || continue
   ran=$((ran + 1))
   name=$(printf '%s\n' "$step" | grep -v -E '^\s*#' | head -1 | sed 's/#.*//; s/[[:space:]]*\\$//; s/^[[:space:]]*[{]*[[:space:]]*//' | cut -c1-60)
-  (cd "$WORK/run" && bash -o pipefail -c "$prelude"$'\n'"$step" > "$WORK/step-${ran}.out" 2>&1); rc=$?
+  (cd "$WORK/run" && bash -c "$prelude"$'\n'"$step" > "$WORK/step-${ran}.out" 2>&1); rc=$?
   step_names+=("$name"); step_results+=("$([ "$rc" -eq 0 ] && echo ok || echo failed)")
   if [ "$rc" -ne 0 ]; then
     failed=$((failed + 1)); failed_names+=("$name")
@@ -219,4 +231,4 @@ json.dump({"ref": ref, "recipe": {"ran": int(ran), "failed": int(failed),
            "portability": p}, open(out, "w"), indent=1)
 PY
 echo "consumer-smoke: ${REF}: recipe ${ran} step(s) (${failed} failed), ${AUTH}: ${suppressing} suppressing statement(s), ${landed} suppressed, ${unneeded} nothing to suppress, ${missing} missing; ${oci_note}"
-[ "$failed" -eq 0 ] && [ "$missing" -eq 0 ] && [ -n "$measured" ] && [ "${#oci_missing[@]}" -eq 0 ] || exit 1
+[ "$failed" -eq 0 ] && [ "$opening" -eq 1 ] && [ "$missing" -eq 0 ] && [ -n "$measured" ] && [ "${#oci_missing[@]}" -eq 0 ] || exit 1
