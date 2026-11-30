@@ -202,7 +202,12 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    every supported digest of its repository, carried forward from the
    previously published data (Req 6.46; `cmd/rescan-status`), rewritten into
    the one "Catalogue status" issue and uploaded as the `catalogue-status`
-   artifact (Req 6.47).
+   artifact (Req 6.47). The issue is looked up by its marker through
+   `scripts/status-issue.sh`: a lookup that still fails after its retries
+   fails the step, it is never "no status issue yet", and more than one open
+   issue carrying the marker is refused by name. The data's `generated_at`
+   is the time of the build in UTC to the second; the day the clocks count
+   from is a separate date.
 6. **Invariants** (Req 2.21, 2.24, 6.44, 6.45, 6.51): visibility, the admission
    proof, exactly one OpenVEX attestation everywhere, exceptions against
    current severity and KEV. Any failure fails the run.
@@ -214,7 +219,8 @@ trust. The workflow is the I/O around them (scan, fetch feeds, verify
 attestations, list and edit issues). A failed scan is skipped and counted, so
 every other image still gets its run, and the job's last step then fails the
 run naming each platform manifest that was not scanned. A read that still
-fails after its retries (the previous OpenVEX document, the open issues) fails
+fails after its retries (the previous OpenVEX document, the open issues, the
+status issue) fails
 by name and is never taken for an empty answer. A Sigstore blip on a write is
 tried again, three failures are a failure.
 

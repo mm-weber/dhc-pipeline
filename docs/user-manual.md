@@ -599,6 +599,17 @@ cve issues failed first), the number reads 0 although every close and reopen
 was withheld; the lifecycle step's error line "no re-attestation record on
 disk" says so.
 
+The lookup of the status issue fails by name the same way (cluster 3.4). The
+step "catalogue status, the previously published data (Req 6.46)" reads the
+one open status issue through `scripts/status-issue.sh`. A lookup that still
+fails after its retries, a list that comes back at its limit, or more than
+one open issue carrying the status marker fails that step, and the steps
+keyed on it do not run: no check of the inactive definitions, no status
+issue, no status upload and no catalogue page that day. The scan, the
+re-attestation, the closes and reopens and the filing of new issues do not
+depend on it. A failed lookup is never read as "no status issue yet", so no
+second status issue is opened.
+
 ### Branch protection
 
 Matrix legs are named dynamically (`build grafana`, `e2e valkey`), so no leg
@@ -945,6 +956,45 @@ opening paragraph quotes it verbatim from there, so the statement and the
 status cannot disagree. A Pages dashboard, if one is ever wanted, is
 presentation over that JSON and nothing else.
 
+The line "generated" in the issue's summary list, the page's lead and the
+field `generated_at` of the JSON carry one value: the time the status was
+built, in UTC to the second (RFC 3339, for instance `2026-12-01T06:31:07Z`).
+Until cluster 3.4 it was the day alone, which two runs of one day shared.
+The day the clocks count from is a separate date and has not changed: it is
+the day of the newest scan report, so an age or a fix date never depends on
+the hour the status was built.
+
+**How the rescan finds the issue.** `scripts/status-issue.sh` asks GitHub for
+the open issues with "Catalogue status" in the title, at most 100, and keeps
+those whose body carries the marker `<!-- catalogue-status -->`; an issue
+that only quotes the title does not count. What it finds decides the day:
+
+- **One marked issue**: its body is the previously published data, and the
+  issue is rewritten in place.
+- **None**: there is no status issue yet. The clocks start from today's
+  evidence and the publish step opens the issue. This is the answer only
+  when GitHub answered with a whole list that holds no marked issue.
+- **The lookup fails** (the call fails, or the answer is not one JSON
+  list): it is tried again, up to four attempts with rests of 10, 30 and 90
+  seconds, and then the step fails by name. Before cluster 3.4 a failed
+  call read as "none": the fix dates in the old issue were not carried
+  forward and a second status issue was opened.
+- **More than one marked issue**: the step fails and names them all, for
+  instance `#151, #460`. The first is never picked silently, because the
+  lookup cannot say which one holds the clock history. The owner closes all
+  but one by hand. The one to keep is the one whose JSON block carries the
+  history: the fix dates (`fixed`) reaching back furthest, as a rule the
+  older issue. First seen and decided are read from the attestations every
+  day and are in no danger; the fix dates and the baseline of the inactive
+  definitions' check live only in that block. Then re-dispatch the rescan.
+- **The list comes back at its limit of 100**: it may be cut, so it is not
+  read and the step fails by name without a retry.
+
+On a day the step fails, nothing is published: no status issue, no status
+upload, no page, and the check of the inactive definitions does not run.
+The issue of the day before stays as it was. The troubleshooting table
+carries the three error lines.
+
 ### What a provenance statement has to say
 
 Being signed by the release workflow is half of it: cosign answers who
@@ -1027,7 +1077,11 @@ the rescan job uploads `rescan-out/site/` (index.html and metrics.json) and
 a second job with `pages: write` deploys it under GitHub's `github-pages`
 environment, then reads the served `metrics.json` back until its
 `generated_at` is the run's, failing by name otherwise (the CDN can lag a
-minute). The page is a fork switch, `release.page` in `catalogue-policy.yaml`
+minute). `generated_at` is the time the status was built, in UTC to the
+second, and the read-back compares the whole value: twelve reads ten seconds
+apart, each asking whether the served value equals this run's. A second run
+of the same day therefore cannot pass on the page the earlier run deployed,
+which it could while the value was the day alone (cluster 3.4). The page is a fork switch, `release.page` in `catalogue-policy.yaml`
 (read through `release-policy.sh page`): a fork without Pages turns it off
 and its rescan stays green. Enabling Pages with source "GitHub Actions" is an
 owner setting (CONVENTIONS register row M23); the `github-pages` environment
@@ -1757,7 +1811,7 @@ documentation — each states what it enforces and why it exists.
 | `lint-live-evidence.sh` | `[root]` | Every criterion in `requirements.md` has exactly one row in `docs/live-evidence.md`, no row names a retired number, every row carries a status, a mechanism and evidence or a reason (Req 7.11, task 16.1) |
 | `lint-workflow-policy.sh` | `[root]` | Every workflow's cron and permissions equal the policy file's declarations, both directions (Req 7.10) |
 | `lint-rescan-steps.sh` | `[workflow]` | Every rescan step after the scan runs regardless of earlier failures (review D1) |
-| `lint-rescan-reads.sh` | `[workflow]` | The rescan's reads stay closed: both reads of the open cve issues go through `open-cve-issues.sh` with no fallback and their consumers run only when the read succeeded; the scan step keeps the record of unscanned platform manifests and the job's last step checks it with `check-unscanned.sh` (findings F9, F24) |
+| `lint-rescan-reads.sh` | `[workflow]` | The rescan's reads stay closed: both reads of the open cve issues go through `open-cve-issues.sh` with no fallback and their consumers run only when the read succeeded; the scan step keeps the record of unscanned platform manifests and the job's last step checks it with `check-unscanned.sh`; the read of the one open status issue goes through `status-issue.sh` with no fallback and no `gh issue list` or `gh issue view` of the step's own, and the status step runs only when that read succeeded (findings F9, F24, F4) |
 | `release-policy.sh` | `<root> <query>` | The one reader of the policy's `release` section, the page switch included; a misspelt switch is a refusal (Req 2.13, 2.14, 2.17, 6.61, 7.7) |
 | `unpack-provenance.sh` | `store <bundles> <repository> <digest>…` / `subjects <repository> <digest>…` | Names the provenance subjects for the action, and stores GitHub's signed provenance statement as one more layer of cosign's attestation manifest beside each digest; signs nothing (Req 2.27) |
 | `check-provenance.sh` | `verify <root> <image@sha256:digest>`; `report <root> <image@sha256:digest>...`; `require <root> <image@sha256:digest>...` | `verify` is the release's self-check: cosign under the declared issuer and build identity, then the statement's builder identity, build type, source repository, workflow path and ref; exit 1 for a statement that fails, exit 2 when the check could not be made (Req 2.9, 2.28). `report` and `require` ask the same of several references for the rescan and print one line each, `covered` or `uncovered` with the reason: `report` ends with 0 whatever the answers, `require` with 1 after the last reference when one is not covered; both end with 2, before any reference is asked, when the check cannot be made (Req 2.29) |
@@ -1771,6 +1825,7 @@ documentation — each states what it enforces and why it exists.
 | `fetch-sboms.sh` | `<root> <enumeration.tsv> <out-dir>` | The attested CycloneDX SBOMs of the supported set, read through verification against the declared identities (Req 6.58) |
 | `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests today's scan reports and re-attests each digest's OpenVEX document on change, replacing; a previous document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested (Req 6.40, 6.42, 6.43, 6.58) |
 | `open-cve-issues.sh` | `<map\|ids>` | The rescan's read of the open issues labelled cve: `map` prints finding id to issue URL for the compile, `ids` the ids for the dedup; a failed read is retried, then fails by name and prints nothing, never an empty answer; a read that comes back with as many issues as its limit of 500 fails by name too, because the list may be cut (Req 6.3, 6.37) |
+| `status-issue.sh` | `<body-file>` | The rescan's lookup of the one open "Catalogue status" issue, found by its marker: prints the issue's number and writes its body to the file; with no status issue yet it prints nothing and leaves the file empty; a failed lookup is retried, then fails by name and writes nothing, never "no status issue yet"; more than one open issue carrying the marker fails naming each, the first is never picked; a list that comes back with as many issues as its limit of 100 fails by name too, because it may be cut (finding F4; Req 6.46, 6.47) |
 | `check-unscanned.sh` | `<record file>` | The rescan's last step: fails the run naming each platform manifest whose scan failed today; a missing record fails by name too (Req 2.22, 6.3, 6.42) |
 | `vex-consumer.sh` | `<consumer> <out.jsonl> --root <dir> (--report <trivy.json> \| --scan <ref> …)` | One adapter per declared consumer, emitting the normalised suppression shape (Req 9.11) |
 | `vex-portability.sh` | `--root <dir> --label <l> --out <md> --json <auth.jsonl> [<other.jsonl>…]` | The portability block: agree, DIVERGENCE, absent per statement and consumer (Req 9.12) |
@@ -1839,6 +1894,10 @@ three-day minimum release age first.
 | `rescan` fails with *"::error::reattest: … could not be read through verification after 3 attempts"* | The registry shows an OpenVEX attestation on that digest, or could not say whether there is one, and no document verified against the declared identities (a registry or Sigstore outage, or an attestation by a signer the policy does not admit). The digest's document was not re-attested; closes, reopens and the status are withheld that day | Re-dispatch rescan. If it recurs, run `cosign verify-attestation --type openvex` against the digest with the README's identities and read the error. When the cause is no outage, the line comes back every day until the owner acts: [a previous OpenVEX document that no longer verifies](#a-previous-openvex-document-that-no-longer-verifies) |
 | `rescan` fails with *"::error::open-cve-issues: the open cve issues could not be read after … attempts"* | `gh issue list` failed on every attempt; the line ends with the last error. In the step "open cve issues (finding -> issue)" nothing is attested or re-attested, the closes and reopens are withheld, and no status or page is published that day; new issues are still filed when the dedup step's own read succeeds. In the dedup step no issue is filed, and the status and the page still run | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
 | `rescan` fails with *"::error::open-cve-issues: 500 open cve issues came back, the limit of the read; …"* | The read asks GitHub for at most 500 open issues labelled cve, and that many came back. The list may be cut, so the script gives no answer and does not retry; the step it ran in fails as in the row above | Raise `LIMIT` in `scripts/open-cve-issues.sh` by pull request, then re-dispatch rescan |
+| `rescan` fails with *"::error::status-issue: the status issue could not be read after … attempts: …"* | `gh issue list` failed on every attempt, or answered with something that is not one JSON list; the line ends with the last error. The step "catalogue status, the previously published data (Req 6.46)" fails, so no status issue, no status upload and no catalogue page are published that day and the check of the inactive definitions does not run. No second status issue is opened; the existing one and its clock history are untouched | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
+| `rescan` fails with *"::error::status-issue: … open issues carry the status marker, the lookup needs exactly one: #…, #…; close all but the one holding the clock history"* | More than one open issue carries the marker `<!-- catalogue-status -->`. The lookup cannot say which one holds the clock history and does not pick the first; the step fails as in the row above, every day until one is left | Open the issues the line names and compare their JSON blocks. Keep the one that holds the clock history (the fix dates reaching back furthest, as a rule the older issue) and close every other one by hand; then re-dispatch rescan. See [the catalogue status issue](#the-catalogue-status-issue) |
+| `rescan` fails with *"::error::status-issue: 100 open issues came back for a limit of 100; the list may be cut, so it is not read …"* | The lookup asks GitHub for at most 100 open issues with "Catalogue status" in the title, and that many came back. The status issue, or a second marked one, could sit past the cut, so the script gives no answer and does not retry; the step fails as in the rows above | Close the open issues that only quote the title, or raise `LIMIT` in `scripts/status-issue.sh` by pull request; then re-dispatch rescan |
+| The page job fails with *"::error::catalogue page: … still serves generated_at '…' after the deployment, expected …"* | The served `metrics.json` never showed this run's `generated_at` (a UTC timestamp to the second) in twelve reads ten seconds apart: the deployment did not go live, or the CDN still serves an earlier run's data. An earlier run of the same day does not satisfy the check | Read the deploy step of the page job; re-dispatch rescan |
 | Rescan summary: *"unresolved — no VEX applied"* for an image | The registry digest lookup failed; the scan ran unsuppressed (safe direction — may refile issues) | Check the image/tag exists on ghcr; re-dispatch rescan |
 | Kyverno gate fails `require-image-digest` on a new chart | Tag-only or placeholder image reference | Pin the real digest; if the image hasn't published yet, leave it unpinned and land the image first (never placeholder) |
 | e2e pods stuck `ImagePullBackOff` locally | Chart pins the index digest; a `kind load`-ed image can't match it | Let pods pull from ghcr (public), or mirror the workflow's kubelet-credential step |

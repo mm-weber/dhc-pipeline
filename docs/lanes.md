@@ -235,7 +235,7 @@ flowchart TB
     KT["Kyverno policy self-tests · Req 4.6"]
     VX["VEX product identity and LOG citations<br/>Req 6.17, 6.19, 6.20, 9.18"]
     RC["Records: revocations schema, links and<br/>anchors, live-evidence ledger<br/>Req 9.6, 9.20, 7.11"]
-    SL["Workflow step conditions: rescan steps<br/>always run, release steps stop on a failed scan;<br/>the rescan's reads of the open issues and<br/>its record of unscanned manifests stay closed<br/>Req 2.26 · review D1"]
+    SL["Workflow step conditions: rescan steps<br/>always run, release steps stop on a failed scan;<br/>the rescan's reads of the open issues and<br/>of the status issue and its record of<br/>unscanned manifests stay closed<br/>Req 2.26 · review D1"]
     UT["Every script's unit tests, the provenance<br/>scripts against the real tools, and every<br/>script has a suite that runs · Req 7.4"]
     RN["Renovate config and manager fixtures<br/>Req 3.2 · Decision 2"]
     J2["job: go modules (e2e + rescan tool)<br/>a required check · Req 9.8"]
@@ -259,7 +259,7 @@ The boxes group the job's steps by subject; in the workflow they run in a slight
 | Kyverno self-tests | `validate.yml`, step "kyverno policy tests (Req 4.6 gate self-test)" | [policies](user-manual.md#policies) | Req 4.6 |
 | VEX lints | `validate.yml`, steps "VEX product identity lint (Req 6.17, 6.19, 6.20)" and "VEX statement LOG citations (Req 9.18)"; [`lint-vex-product.sh`](../scripts/lint-vex-product.sh), [`lint-log-anchors.sh`](../scripts/lint-log-anchors.sh) | [writing a VEX statement](user-manual.md#writing-a-vex-statement) | Req 6.17, 6.19, 6.20, 9.18 |
 | Records | `validate.yml`, steps "revocation record (Req 9.6)", "relative links and heading anchors resolve (Req 9.20)", "live-evidence ledger covers every criterion (Req 7.11)" | [revoke a digest](user-manual.md#revoke-a-digest), [validate, the lint battery](user-manual.md#validate--the-lint-battery), [live-evidence.md](live-evidence.md) | Req 9.6, 9.20, 7.11 |
-| Step conditions | `validate.yml`, steps "rescan steps run regardless of earlier failures (D1)", "rescan reads fail closed, the unscanned record is written and read back (F9, F24)" and "release steps stay stopped by a failed scan (Req 2.26)"; [`lint-rescan-steps.sh`](../scripts/lint-rescan-steps.sh), [`lint-rescan-reads.sh`](../scripts/lint-rescan-reads.sh), [`lint-release-steps.sh`](../scripts/lint-release-steps.sh) | [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.26; review D1 of 2026-09-09; findings F9 and F24 of the requirements check: `lint-rescan-reads.sh` holds the two reads of the open cve issues to `open-cve-issues.sh` with no fallback and their consumers to the read's success, and holds the record of unscanned platform manifests, written by the scan step and checked by the job's last step |
+| Step conditions | `validate.yml`, steps "rescan steps run regardless of earlier failures (D1)", "rescan reads fail closed, the unscanned record is written and read back (F9, F24)" and "release steps stay stopped by a failed scan (Req 2.26)"; [`lint-rescan-steps.sh`](../scripts/lint-rescan-steps.sh), [`lint-rescan-reads.sh`](../scripts/lint-rescan-reads.sh), [`lint-release-steps.sh`](../scripts/lint-release-steps.sh) | [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.26; review D1 of 2026-09-09; findings F9 and F24 of the requirements check: `lint-rescan-reads.sh` holds the two reads of the open cve issues to `open-cve-issues.sh` with no fallback and their consumers to the read's success, and holds the record of unscanned platform manifests, written by the scan step and checked by the job's last step; finding F4: it holds the read of the one open status issue to `status-issue.sh` with no fallback and no `gh` call of the step's own, and the status step to that read's success |
 | Suites | `validate.yml`, one step per `scripts/*_test.sh`, then "install the pinned crane and cosign for the real-tool suite (Req 7.5)", "provenance scripts against the real crane and cosign (Req 2.27, 2.28)" and "every script has a test suite, and every suite runs here" | [scripts](user-manual.md#scripts) | Req 7.4; review D7: a suite that never runs in CI proves nothing |
 | Renovate fixtures | `validate.yml`, step "renovate config + manager fixtures" | [Renovate managers](user-manual.md#renovate-managers) | Req 3.2; Decision 2 |
 | Go modules | `validate.yml`, job "go modules (e2e + rescan tool)": steps "gofmt", "go.mod and go.sum are what go mod tidy would write", "go vet", "go build (compiles suite + helpers)", "helper unit tests", and the four "rescan tool" steps | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Req 5.1; Req 5.5 and 5.8 through `TestProbeDeclarations`, every declared probe registered |
@@ -899,16 +899,17 @@ flowchart TB
     IN(["Today's attested documents, reports,<br/>KEV feed and checks, from the graphs above"])
     TRI[/"triage: aperture, ceilings, kev_ceiling,<br/>support statement · Req 6.49"/]
     PG[/"release.page<br/>Req 6.61"/]
-    PREV["Read the last status issue,<br/>found by its hidden marker · Req 6.46"]
+    PREV["Read the last status issue, the one open issue<br/>carrying the hidden marker · Req 6.46"]
     INACT["No inactive definition gained a digest<br/>or a tag since that status<br/>Req 1.15 · Decision 11"]
     CLK["The clocks over the supported set: first seen,<br/>decided, fixed, age against the ceilings;<br/>the page drawn from the same data<br/>Req 6.46, 6.47, 6.61 · Decision 7, 12"]
     PUB(["The Catalogue status issue, edited in place,<br/>and the catalogue-status artifact · Req 6.47"])
     PON{"Page on?"}
     UP["Upload the page and its data<br/>as a Pages artifact · Req 6.61 · Decision 12"]
-    DEP["Job publish the catalogue page:<br/>deploy, then read the data back<br/>until it is this run's · Req 6.61, 6.62"]
+    DEP["Job publish the catalogue page:<br/>deploy, then read the data back until its<br/>generated_at, to the second, is this run's<br/>Req 6.61, 6.62"]
     LIVE(["The catalogue page is live"])
     OFF(["No page; the run stays green"])
     NOSTAT(["No status and no page today,<br/>the missing input named · Req 6.46, 6.47"])
+    NOLOOK(["The step fails by name; no status, no page<br/>and no check of the inactive definitions today;<br/>no second status issue is opened"])
     PFAIL(["The page job fails by name · Req 6.62"])
     GAIN(["The run fails, the definition<br/>and tag named · Req 1.15"])
     IN --> PREV --> CLK --> PUB
@@ -919,6 +920,7 @@ flowchart TB
     PON -->|yes| UP --> DEP --> LIVE
     PON -->|no| OFF
     PREV -.->|re-attestation failed or did not run above| NOSTAT
+    PREV -.->|the lookup fails, or more than one marked issue| NOLOOK
     CLK -.->|an input missing| NOSTAT
     INACT -.->|a gain| GAIN
     DEP -.->|deploy fails, or old data still served| PFAIL
@@ -926,11 +928,11 @@ flowchart TB
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
-| Last status | `rescan.yml`, step "catalogue status, the previously published data (Req 6.46)"; runs only when re-attestation succeeded | [the catalogue status issue](user-manual.md#the-catalogue-status-issue) | Req 6.46: its fenced JSON carries the fix dates forward |
+| Last status | `rescan.yml`, step "catalogue status, the previously published data (Req 6.46)"; [`status-issue.sh`](../scripts/status-issue.sh); runs only when re-attestation succeeded | [the catalogue status issue](user-manual.md#the-catalogue-status-issue) | Req 6.46: its fenced JSON carries the fix dates forward. A lookup that still fails after its retries, or comes back at its limit, fails this step by name and is never read as "no status issue yet", so no second status issue is opened; more than one open issue carrying the marker fails naming each, the first is never picked. The inactive definitions' check and the clocks run only when this step succeeded |
 | Inactive definitions | `rescan.yml`, step "no inactive definition gained a digest or a tag (Req 1.15)"; [`check-inactive-digests.sh`](../scripts/check-inactive-digests.sh) | [deactivate a definition](user-manual.md#deactivate-a-definition) | Req 1.15; Decision 11, review D7: the detective half, `build.yml` holds the preventive one |
 | The clocks | `rescan.yml`, step "catalogue status, the clocks over the supported set (Req 6.46)"; `cmd/rescan-status` in [`triage/rescan`](../triage/rescan/); it needs the KEV file, the revocation record, the admission proof and the expiry report, and adds the provenance line when one was measured | [the catalogue status issue](user-manual.md#the-catalogue-status-issue), [the catalogue page](user-manual.md#the-catalogue-page) | Req 6.46, 6.47, 6.49, 6.61, and the provenance line of Req 2.29, 2.30; Decision 7, 12 |
 | Publish | `rescan.yml`, steps "catalogue status, published to the status issue (Req 6.47)" and "upload the status data (Req 6.47)" | [the catalogue status issue](user-manual.md#the-catalogue-status-issue) | Req 6.47 |
-| Page | `rescan.yml`, step "upload the catalogue page (Req 6.61)"; the job "publish the catalogue page", steps "deploy the catalogue page (Req 6.61)" and "the served status data is this run's (Req 6.62)" | [the catalogue page](user-manual.md#the-catalogue-page) | Req 6.61, 6.62; Decision 12: an artifact, never a commit, and that job alone holds `pages: write` |
+| Page | `rescan.yml`, step "upload the catalogue page (Req 6.61)"; the job "publish the catalogue page", steps "deploy the catalogue page (Req 6.61)" and "the served status data is this run's (Req 6.62)" | [the catalogue page](user-manual.md#the-catalogue-page) | Req 6.61, 6.62; Decision 12: an artifact, never a commit, and that job alone holds `pages: write`. The read-back compares `generated_at`, the time of the status build as a UTC timestamp to the second, so a second run of the same day cannot pass on the earlier run's page |
 
 ## Posture: rulesets, reporting, revocations
 

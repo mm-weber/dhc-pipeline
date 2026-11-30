@@ -860,7 +860,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      `environment:` key in the repository: it is GitHub's, created with the setting,
      carries no reviewers, and a reviewer added to it would show as a rescan waiting for
      approval, not as silence. After deploying, the job reads the served status data back
-     and fails by name unless its generation date is the run's (Req 6.62). The page is a
+     and fails by name unless its generation time is the run's (Req 6.62): `generated_at`,
+     the time of the status build as a UTC timestamp to the second (RFC 3339), compared
+     whole. Until cluster 3.4 it was the day alone, so a second run of one day could pass
+     on the page the earlier run had deployed. The day the clocks count from stays a
+     separate date. The page is a
      fork switch, `release.page` in the policy file read through `release-policy.sh`: a
      fork without Pages turns it off and the rescan stays green. Enabling Pages (source:
      GitHub Actions) is an owner setting, register row M23. No arithmetic happens in the
@@ -1249,6 +1253,17 @@ open cve issues, the map for the compile and the ids for the dedup, go through
 a day the map read fails nothing is attested or re-attested, so the lifecycle withholds and
 no status and no page are published, while new issues are still filed when the ids read
 succeeds; on a day the ids read fails no issue is filed, and the status and the page still run.
+
+The lookup of the one open status issue fails closed the same way (cluster 3.4). It goes
+through `scripts/status-issue.sh`: an issue counts only when its body carries the status
+marker, a failed lookup is retried and then fails its step by name, and a list at the
+limit of the read is not read. A failed call is never "no status issue yet", which once
+lost the fix dates carried in the issue's JSON and opened a second status issue. More than
+one open issue carrying the marker is refused, naming each; the first is never picked. On
+such a day no status, no status artifact and no page are published and the check of the
+inactive definitions does not run; the scan, the re-attestation, the lifecycle and the
+filing of new issues do not depend on it. `scripts/lint-rescan-reads.sh` holds the shape
+of all these reads in the workflow.
 
 ### Upstream bump flow (the operating heart)
 
@@ -1718,6 +1733,9 @@ ports: [3000/tcp]
 | Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
 | The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
+| The open status issue cannot be looked up (the call fails or answers with no JSON list, after its retries; or the list comes back at the limit of the read) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47 |
+| More than one open issue carries the status marker | the lookup step fails naming each and picks none; no status or page that day, every day until the owner has closed all but the one holding the clock history | 6.46, 6.47 |
+| The served status data is not this run's after the page deployment | the read-back compares `generated_at`, a UTC timestamp to the second, twelve times ten seconds apart; then the page job fails by name. An earlier run of the same day does not pass | 6.62 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
 | Release-time scan yields no report for a platform manifest, or leaves one unscanned | release arm signs nothing, attests nothing, tags nothing; red run naming the scan | 2.26 |
 | Uncovered finding at release time | default: stated as `under_investigation` in the attested VEX, release completes; fail-closed setting on: nothing signed, attested or tagged, red run naming the finding | 2.12, 2.13 |
