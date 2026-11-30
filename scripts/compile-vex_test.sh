@@ -901,6 +901,39 @@ COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previ
 check "a statement naming no package hands over its first seen"   "2026-07-01T00:00:00Z" "$(openssl_first_seen)"
 check "and the package it now names is recorded as a change"      "2026-08-28T06:00:00Z" "$(last_updated_of pkg:apk/alpine/openssl@3.5.0)"
 
+# 33l: the package a purl names is decided by ONE rule in two places (Req
+#      6.40): package_identity here and packageIdentity in triage/rescan,
+#      which keys the vulnerability status by package. The two must not
+#      drift, so both suites read the same vectors,
+#      triage/rescan/testdata/package-identity.tsv (purl, tab, identity). The
+#      function is lifted out of the compiler as written, from its "def" to
+#      the next line that is not indented, and run on every vector.
+VECTORS="$HERE/../triage/rescan/testdata/package-identity.tsv"
+identity_def=$(awk '/^def package_identity[(]/{on=1; print; next} on && /^[^ \t]/{exit} on{print}' "$COMPILE")
+identity_out=$(IDENTITY_DEF="$identity_def" python3 - "$VECTORS" 2>&1 <<'PY'
+import os, sys
+exec(os.environ["IDENTITY_DEF"])
+vectors = differ = 0
+with open(sys.argv[1]) as fh:
+    for line in fh.read().removesuffix("\n").split("\n"):
+        if line.startswith("#"):
+            continue
+        purl, tab, want = line.partition("\t")
+        if not tab:
+            differ += 1
+            print(f"not purl<TAB>identity: {line!r}")
+            continue
+        vectors += 1
+        got = package_identity(purl)
+        if got != want:
+            differ += 1
+            print(f"package_identity({purl!r}) = {got!r}, want {want!r}")
+if not differ:
+    print(f"{vectors} vectors agree")
+PY
+)
+check "package_identity agrees with the vectors shared with triage/rescan" "15 vectors agree" "$identity_out"
+
 # 34: an exception naming a finding the report lists nowhere compiles to
 #     nothing: an affected statement about a finding this digest does not
 #     carry would be an invented claim (Req 6.38 "naming a finding in that
