@@ -80,6 +80,7 @@ describes is signed at the index only:
 <!-- render-verification:begin -->
 ```sh
 # rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit
+set -euo pipefail
 REF=ghcr.io/mm-weber/dhc/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
 ISSUER='--certificate-oidc-issuer https://token.actions.githubusercontent.com'
 BUILD='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main'

@@ -500,6 +500,7 @@ prov_block() { # mode: the block that mode renders for prov_root's sandbox, fenc
   cat <<'EOF'
 ```sh
 # rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit
+set -euo pipefail
 REF=ghcr.io/acme/imgs/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
 ISSUER='--certificate-oidc-issuer https://issuer.example/oidc'
 BUILD='--certificate-identity https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main'

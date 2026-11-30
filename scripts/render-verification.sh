@@ -184,6 +184,7 @@ vex_roles = att.get("openvex", [sig_role])
 snip = [
     "```sh",
     "# rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit",
+    "set -euo pipefail",
     f"REF={registry}/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23",
     f"ISSUER='--certificate-oidc-issuer {issuer}'",
     f"BUILD='--certificate-identity {rel}'",
