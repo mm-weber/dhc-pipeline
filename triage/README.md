@@ -314,10 +314,13 @@ holds the cases both sides are tested against.
 - A finding whose report names no package has a row without one, answered
   only by a statement that names no subcomponent.
 
-Rows published before this rule carry no package. Such a row hands its first
-seen to every package found under its id on the next run and is replaced by
-them, so no clock restarts and no fix date is invented. Where an id sits on
-two packages that day, both take the old date, once.
+Rows published before this rule carry no package. On the first run that
+finds its id on a package, such a row hands its first seen to every package
+found under that id that has no row of its own yet, and is replaced by them,
+so no clock restarts and no fix date is invented. Where an id sits on two
+packages that day, both take the old date. A row whose id is absent stays as
+it is, without a package. A finding the report itself gives no package keeps
+a row of its own: it hands nothing on, and reads fixed when it leaves.
 
 ## Authoring a statement
 
