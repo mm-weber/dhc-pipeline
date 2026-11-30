@@ -111,7 +111,8 @@ if [ "$(head -n 1 "$WORK/steps.prelude")" != 'set -euo pipefail' ]; then
   err "the published recipe does not open with set -euo pipefail: a failed SBOM or OpenVEX check would exit 0 for a consumer who runs it; scripts/render-verification.sh renders that line (Req 9.13)"
 fi
 one_set=1
-if [ "$(cat "$WORK/steps.sets")" -gt 1 ]; then
+set_lines=$(cat "$WORK/steps.sets")
+if [ "$set_lines" -gt 1 ]; then
   one_set=0
   err "the published recipe holds more than one set line: a later set line can undo the opening one for a consumer who runs the block in one shell; scripts/render-verification.sh renders exactly one (Req 9.13)"
 fi
@@ -208,6 +209,7 @@ fi
   echo "- recipe: ${ran} step(s) ran, ${failed} failed${failed_names:+ (${failed_names[*]})}"
   for i in "${!step_names[@]}"; do echo "  - step $((i + 1)): \`${step_names[$i]}\`: ${step_results[$i]}"; done
   [ "$opening" -eq 1 ] || echo "- recipe opening line: missing. The published recipe does not open with \`set -euo pipefail\`, so a failed SBOM or OpenVEX check would exit 0 for a consumer who runs it; scripts/render-verification.sh renders that line"
+  [ "$one_set" -eq 1 ] || echo "- recipe set lines: more than one (${set_lines}). A later set line can undo the opening \`set -euo pipefail\`, so a failed SBOM or OpenVEX check could exit 0 for a consumer who runs the block in one shell; scripts/render-verification.sh renders exactly one"
   if [ -n "$measured" ]; then
     echo "- statements in the attested document: ${suppressing} suppressing (not_affected or fixed), ${affected} affected"
     echo "- ${AUTH} (authoritative): ${suppressing} suppressing statement(s): ${landed} suppressed a reported finding, ${unneeded} had nothing to suppress (finding not reported), ${missing} missing${missing_names:+: ${missing_names[*]}}"
@@ -230,11 +232,11 @@ if [ -n "$measured" ]; then
 fi
 
 for i in "${!step_names[@]}"; do printf '%s\t%s\n' "${step_results[$i]}" "${step_names[$i]}"; done > "$WORK/steps.tsv"
-python3 - "$JSON" "$REF" "$ran" "$failed" "$suppressing" "$affected" "$landed" "$unneeded" "$missing" "$oci_agrees" "$oci_note" "$WORK/portability.json" "$WORK/steps.tsv" "$opening" <<'PY'
+python3 - "$JSON" "$REF" "$ran" "$failed" "$suppressing" "$affected" "$landed" "$unneeded" "$missing" "$oci_agrees" "$oci_note" "$WORK/portability.json" "$WORK/steps.tsv" "$opening" "$set_lines" <<'PY'
 import json, os, sys
-out, ref, ran, failed, supp, aff, landed, unneeded, missing, oci_agrees, oci_note, port, steps, opening = sys.argv[1:15]
+out, ref, ran, failed, supp, aff, landed, unneeded, missing, oci_agrees, oci_note, port, steps, opening, set_lines = sys.argv[1:16]
 p = json.load(open(port)) if os.path.exists(port) else None
-json.dump({"ref": ref, "recipe": {"ran": int(ran), "failed": int(failed), "opens_with_pipefail": opening == "1",
+json.dump({"ref": ref, "recipe": {"ran": int(ran), "failed": int(failed), "opens_with_pipefail": opening == "1", "set_lines": int(set_lines),
                       "steps": [dict(zip(("result", "name"), l.rstrip("\n").split("\t", 1))) for l in open(steps)]},
            "authoritative": {"suppressing": int(supp), "affected": int(aff), "suppressed": int(landed), "unneeded": int(unneeded), "missing": int(missing)},
            "oci": {"agrees": None if oci_agrees == "null" else oci_agrees == "true", "note": oci_note},
