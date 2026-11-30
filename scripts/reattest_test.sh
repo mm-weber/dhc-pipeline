@@ -115,6 +115,9 @@ STUB
 #!/usr/bin/env bash
 printf 'crane %s\n' "$*" >> "${STUB_ARGV}"
 ref="$2"; hex="${ref##*sha256-}"; hex="${hex%.att}"
+# A read of the .att tag that fails with the words in STUB_CRANE_FAIL on stderr,
+# whatever the sandbox holds for the tag. Inert unless set.
+[ -n "${STUB_CRANE_FAIL:-}" ] && { echo "Error: fetching manifest ${ref}: ${STUB_CRANE_FAIL}" >&2; exit 1; }
 f="${STUB_DIR}/att-${hex}.json"; [ -f "$f" ] || { echo MANIFEST_UNKNOWN >&2; exit 1; }
 cat "$f"
 STUB
@@ -279,6 +282,32 @@ out=$(REATTEST_READ_RETRY_DELAY=0 STUB_VERIFY_FAIL_FIRST=99 run); rc=$?
   && [ "$(calls 'type openvex --replace')" -eq 0 ] && [ "$(rec 'select(.digest == "'"$INDEX"'") | .failed // empty')" != "" ] \
   && pass "an attestation the registry shows but no attempt can read fails the digest, and nothing is replaced" \
   || fail "an attestation the registry shows but no attempt can read fails the digest, and nothing is replaced" "rc=$rc" "openvex --replace calls: $(calls 'type openvex --replace')" "record: $(cat "$SB/out/reattest.jsonl")" "$out"
+
+# 14: a failed read of the .att tag is not "no attestation" (cluster 3.3, fail
+#     closed). The count of OpenVEX attestations comes from crane manifest on
+#     the .att tag. Only the registry's MANIFEST_UNKNOWN says the tag is not
+#     there; any other failure (here a 503, with the verification read failing
+#     the same way) leaves the count unknown, and a digest whose previous
+#     document may exist and was not read fails as in case 13: named, nothing
+#     replaced, recorded as failed, exit 1. The contrast keeps holding: with
+#     MANIFEST_UNKNOWN and nothing verifying, the digest is a new one and its
+#     document is attested.
+fresh
+out=$(REATTEST_READ_RETRY_DELAY=0 STUB_VERIFY_FAIL_FIRST=99 STUB_CRANE_FAIL="unexpected status code 503 Service Unavailable" run); rc=$?
+blip_ok=false
+[ "$rc" -eq 1 ] && grep -q "::error::reattest: ghcr.io/acme/dhc/grafana@${INDEX}: .*could not be read through verification" <<<"$out" \
+  && [ "$(calls 'type openvex --replace')" -eq 0 ] && [ "$(rec 'select(.digest == "'"$INDEX"'") | .failed // empty')" != "" ] && blip_ok=true
+blip_detail="503 on the .att tag: rc=$rc, openvex --replace calls: $(calls 'type openvex --replace'), record: $(cat "$SB/out/reattest.jsonl")"; blip_out="$out"
+fresh
+out=$(REATTEST_READ_RETRY_DELAY=0 STUB_CRANE_FAIL="MANIFEST_UNKNOWN: manifest unknown" run); rc=$?
+absent_ok=false
+[ "$rc" -eq 0 ] && [ "$(calls "type openvex --replace --predicate .* ghcr.io/acme/dhc/grafana@${INDEX}")" -eq 1 ] \
+  && [ "$(rec '.reattested')" = "true" ] && [ "$(rec '.previous_documents')" = "0" ] && absent_ok=true
+[ "$blip_ok" = true ] && [ "$absent_ok" = true ] \
+  && pass "a failed read of the .att tag other than MANIFEST_UNKNOWN fails the digest; MANIFEST_UNKNOWN is a new digest" \
+  || fail "a failed read of the .att tag other than MANIFEST_UNKNOWN fails the digest; MANIFEST_UNKNOWN is a new digest" \
+       "503 fails the digest: $blip_ok; MANIFEST_UNKNOWN proceeds as new: $absent_ok" "$blip_detail" \
+       "MANIFEST_UNKNOWN on the .att tag: rc=$rc, openvex --replace calls: $(calls 'type openvex --replace'), record: $(cat "$SB/out/reattest.jsonl")" "$blip_out"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
