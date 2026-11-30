@@ -683,6 +683,54 @@ prov_envelope "$PROV_B" "$PROV_T" "$PROV_R" "$PROV_P" 'refs/heads/sta"b\le' | pr
 prov_envelope "$PROV_B" "$PROV_T" "$PROV_R" "$PROV_P" "$PROV_F" | prov_want nonzero "provenance report: the step refuses another ref than the declared one holding a double quote and a backslash"
 rm -rf "$STEPDIR"
 
+# 10e (finding F11): the signed-provenance step is the LAST command of the
+#      block. The block opens with set -euo pipefail, and under report a digest
+#      released before provenance was attested carries no signed statement, so
+#      the step exits 1 there: it has to come after the scan lines and after
+#      BuildKit's inspect line, or the recipe ends before them. Its comment
+#      lines stay directly above it and say that the recipe stops at this
+#      step. With off the one sentence that releases attest none is the last
+#      line. Held by line number inside the block, in both documents.
+prov_line() { # fixed-text: the number of the first line of $STEPDIR/block holding it, 0 when none does
+  local n
+  n=$(grep -nF -- "$1" "$STEPDIR/block" | head -n 1 | cut -d: -f1)
+  echo "${n:-0}"
+}
+STEPDIR=$(mktemp -d)
+for m in report required off; do
+  prov_root "$m"
+  "$RENDER" "$SB" >/dev/null 2>&1
+  wrong=()
+  for doc in README.md docs/user-manual.md; do
+    snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d' | sed '1d;$d' > "$STEPDIR/block"
+    last=$(grep -v '^[[:space:]]*$' "$STEPDIR/block" | tail -n 1)
+    if [ "$m" = off ]; then
+      case "$last" in
+        '# Releases attest no SLSA provenance'*) ;;
+        *) wrong+=("$doc: the last line of the block is not the sentence that releases attest none: $last") ;;
+      esac
+      continue
+    fi
+    trivy_n=$(prov_line 'trivy image '); grype_n=$(prov_line 'grype "$REF"')
+    inspect_n=$(prov_line 'docker buildx imagetools inspect'); step_n=$(prov_line '--type slsaprovenance1')
+    if [ "$trivy_n" -gt 0 ] && [ "$trivy_n" -lt "$grype_n" ] && [ "$grype_n" -lt "$inspect_n" ] && [ "$inspect_n" -lt "$step_n" ]; then :; else
+      wrong+=("$doc: wanted trivy < grype < imagetools inspect < slsaprovenance1 step, got lines $trivy_n, $grype_n, $inspect_n, $step_n")
+    fi
+    case "$last" in
+      "  | jq -es 'any(.[]; "*) ;;
+      *) wrong+=("$doc: the last line of the block is not the step's jq -es line: $last") ;;
+    esac
+    # the comment lines directly above the step: the unbroken run of # lines ending on the line before it
+    above=$(head -n "$((step_n > 0 ? step_n - 1 : 0))" "$STEPDIR/block" | tac | awk '!/^#/{exit} {print}')
+    grep -qF 'SLSA provenance (Req 2.25)' <<<"$above" || wrong+=("$doc: the comment lines directly above the step do not open with the SLSA provenance sentence")
+    grep -qF 'the recipe stops at this step' <<<"$above" || wrong+=("$doc: no comment line directly above the step says 'the recipe stops at this step'")
+  done
+  if [ "$m" = off ]; then name="provenance off: the sentence that releases attest none is the last line of the block"
+  else name="provenance $m: the provenance step is the last command of the block, after the scans and the inspect line, its comment saying the recipe stops there"; fi
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+done
+rm -rf "$STEPDIR"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all render-verification tests passed"
