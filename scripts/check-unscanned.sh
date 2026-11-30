@@ -12,15 +12,21 @@
 # empty on a good day), one line per platform manifest whose scan failed:
 #   <repository>@<manifest digest> TAB <platform> TAB <index digest>
 # Blank lines are not manifests. Each manifest is named in one ::error:: line,
-# followed by one closing line with the count.
+# followed by one closing line with the count. A record that does not exist is
+# not an empty record: the scan step writes it on every run, so without it
+# nobody can say that every manifest was scanned. It gets one ::error:: line
+# that names the path, and no count line (a count of 0 would read as "every
+# manifest was scanned").
 #
 # Exit codes:
-#   0  the record names no manifest
-#   1  the record names at least one unscanned manifest
+#   0  the record exists and names no manifest
+#   1  the record names at least one unscanned manifest, or it is missing
 #   2  usage
 set -euo pipefail
 
 [ $# -eq 1 ] || { echo "usage: check-unscanned.sh <record file>" >&2; exit 2; }
+
+[ -e "$1" ] || { echo "::error::rescan: the record of unscanned platform manifests $1 is missing; the scan step writes it on every run, so without it nobody can say that every platform manifest was scanned (Req 2.22)"; exit 1; }
 
 n=0
 while IFS=$'\t' read -r ref platform index || [ -n "$ref" ]; do
