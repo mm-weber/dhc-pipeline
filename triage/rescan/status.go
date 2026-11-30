@@ -216,6 +216,7 @@ type DigestStatus struct {
 type FindingClock struct {
 	Repository string   `json:"repository"`
 	ID         string   `json:"id"`
+	Package    string   `json:"package,omitempty"` // the purl without version, qualifiers and subpath; empty where the report names none
 	Severity   string   `json:"severity"`
 	KEV        bool     `json:"kev"`
 	Digests    []string `json:"digests,omitempty"`  // supported digests carrying it today

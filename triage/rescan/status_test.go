@@ -49,6 +49,13 @@ func critical(cve string) TrivyVuln {
 	return TrivyVuln{VulnerabilityID: cve, PkgName: "stdlib", Severity: "CRITICAL"}
 }
 
+// highOn is high for a finding whose report names its package by purl.
+func highOn(cve, purl string) TrivyVuln {
+	v := high(cve)
+	v.PkgIdentifier = TrivyPkgIdentifier{PURL: purl}
+	return v
+}
+
 func policyInputs(today string) StatusInputs {
 	return StatusInputs{
 		Today:      today,
@@ -71,6 +78,17 @@ func clock(t *testing.T, s StatusData, repo, cve string) FindingClock {
 	return FindingClock{}
 }
 func days(n int) *int { return &n }
+
+// packageClock finds the row of one package of one CVE id in one repository;
+// false when the status has none.
+func packageClock(s StatusData, repo, cve, pkg string) (FindingClock, bool) {
+	for _, f := range s.Findings {
+		if f.Repository == repo && f.ID == cve && f.Package == pkg {
+			return f, true
+		}
+	}
+	return FindingClock{}, false
+}
 
 // -----------------------------------------------------------------------------
 // Req 6.46: the clocks are read from the attested statements
@@ -1157,6 +1175,93 @@ func TestBuildStatus_OwnDayWinsATieWithAReportFallback(t *testing.T) {
 				t.Errorf("age: want 2, got %s", intOrNA(f.AgeDays))
 			}
 		})
+	}
+}
+
+// A status row is one package of one CVE id in one repository (the owner's
+// decision of 2026-11-29; Req 6.46): the package is the finding's purl
+// without version, qualifiers and subpath, the rule of packageIdentity, and
+// each package has its own clock. One id present on two packages of one
+// digest, one decided and one under investigation, is therefore two rows,
+// each read from the statement that answers for its package: the decided
+// package keeps its decision and its published first seen, the open package
+// is aged from its own statement's day and never from the other package's.
+// A finding whose report gives no purl has the empty package.
+func TestBuildStatus_OneRowPerPackage(t *testing.T) {
+	const cve, cveNoPurl = "CVE-2026-00040", "CVE-2026-00041"
+	const dayA, dayB = "2026-03-01T00:00:00Z", "2026-08-20T00:00:00Z"
+	const pkgA, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	const impactA, notesB = "package a is not reachable", "package b is under review"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	decidedA := scoped("not_affected", dayA, pkgA)
+	decidedA.ImpactStatement = impactA
+	openB := scoped("under_investigation", dayB, pkgB+"@v1.0.0")
+	openB.StatusNotes = notesB
+
+	in := policyInputs("2026-08-22")
+	// published before: one row for the id, carrying package a's identity
+	in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: cve, Package: pkgA, Severity: "HIGH",
+		Status: "decided", Decision: "not_affected", FirstSeen: dayA, Decided: dayA})
+	// package a's decision has the finding suppressed, package b and the
+	// finding without a purl are reported: present today either way
+	in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+		Document: doc(decidedA, openB),
+		Reports: []TrivyReport{present("2026-08-22T06:00:00Z",
+			[]TrivyVuln{highOn(cve, pkgB+"@v1.0.0"), high(cveNoPurl)},
+			[]TrivyVuln{highOn(cve, pkgA+"@v1.2.3?type=module")})}}}
+	s := BuildStatus(in)
+
+	if len(s.Findings) != 3 {
+		t.Errorf("rows: want 3 (package a, package b, the finding without a purl), got %d: %+v", len(s.Findings), s.Findings)
+	}
+
+	if a, ok := packageClock(s, grafanaRepo, cve, pkgA); !ok {
+		t.Errorf("package a: want a row with package %q, got none in %+v", pkgA, s.Findings)
+	} else {
+		if a.Status != "decided" || a.Decision != "not_affected" || a.Decided != dayA {
+			t.Errorf("package a: want decided not_affected at %s, got %q %q at %q", dayA, a.Status, a.Decision, a.Decided)
+		}
+		if a.FirstSeen != dayA {
+			t.Errorf("package a first seen: want %s, got %s", dayA, a.FirstSeen)
+		}
+		if a.AgeDays != nil {
+			t.Errorf("package a: a decided row has no age; got %d", *a.AgeDays)
+		}
+		if a.Attested == nil || a.Attested.Status != "not_affected" || a.Attested.Statement != impactA {
+			t.Errorf("package a attested: want its own not_affected statement (%q), got %+v", impactA, a.Attested)
+		}
+	}
+
+	if b, ok := packageClock(s, grafanaRepo, cve, pkgB); !ok {
+		t.Errorf("package b: want a row with package %q, got none in %+v", pkgB, s.Findings)
+	} else {
+		if b.Status != "undecided" || b.Decision != "" || b.Decided != "" {
+			t.Errorf("package b: want undecided without a decision, got %q %q at %q", b.Status, b.Decision, b.Decided)
+		}
+		if b.FirstSeen != dayB {
+			t.Errorf("package b first seen: want its own statement's %s, got %s", dayB, b.FirstSeen)
+		}
+		if b.AgeDays == nil || *b.AgeDays != 2 {
+			t.Errorf("package b age: want 2, got %s", intOrNA(b.AgeDays))
+		}
+		if b.Attested == nil || b.Attested.Status != "under_investigation" || b.Attested.Notes != notesB {
+			t.Errorf("package b attested: want its own under_investigation statement (%q), got %+v", notesB, b.Attested)
+		}
+	}
+
+	// no purl in the report: the empty package
+	if n, ok := packageClock(s, grafanaRepo, cveNoPurl, ""); !ok {
+		t.Errorf("the finding without a purl: want a row with the empty package, got none in %+v", s.Findings)
+	} else if n.Status != "undecided" {
+		t.Errorf("the finding without a purl: want undecided, got %q", n.Status)
+	}
+	// and the id on two packages has no row without a package
+	if f, ok := packageClock(s, grafanaRepo, cve, ""); ok {
+		t.Errorf("%s is present on two packages: want no row with the empty package, got %+v", cve, f)
 	}
 }
 
