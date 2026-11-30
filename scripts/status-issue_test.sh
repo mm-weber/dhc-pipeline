@@ -464,5 +464,23 @@ RETRIES=$(grep -c "(attempt [0-9]* of $TOTAL): " <<<"$ERR")
 [ "$(calls)" -eq "$TOTAL" ] && pass "array items not objects: gh called $TOTAL times" \
   || fail "array items not objects: gh called $(calls) time(s), want $TOTAL" "$(cat "$SB/argv")"
 
+# 14: the pages are offset-based (third review, L-2): an issue opened between
+#     two page requests pushes an entry onto the next page, so the same issue
+#     can come back on two pages. The one marked issue, present on both pages
+#     with the same number and the same body, is one status issue, not two:
+#     exit 0, its number on stdout, its body in the file, no refusal on
+#     stderr. Two different marked issues are still refused (case 3).
+fresh
+{ { issue 7 $'The "Catalogue status" issue shows a wrong clock for grafana.'
+    issue 12 "$MARKED"; } | jq -s .
+  { issue 12 "$MARKED"
+    issue 5 $'Rename "Catalogue status" to something shorter?'; } | jq -s .; } > "$SB/issues.json"
+run "$BODY"
+[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && ! grep -q '^::error::status-issue: ' <<<"$ERR" \
+  && pass "same issue on two pages: it is one status issue, its number on stdout, its body in the file" \
+  || fail "same issue on two pages: the marked issue returned on both pages is not read as one status issue" \
+       "want: exit 0, 12 on stdout, its body in the file, no ::error::status-issue: line" \
+       "rc=$RC" "stdout: $OUT" "stderr: $ERR" "body file: $(cat "$BODY" 2>&1)"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
