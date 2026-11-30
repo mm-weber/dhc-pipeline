@@ -4,7 +4,8 @@
 # carries the marker <!-- catalogue-status -->; the lookup prints its number
 # and writes its body to the file it is given.
 #
-# gh is stubbed on PATH. The stub prints its canned JSON
+# gh is stubbed on PATH. The stub answers the REST list call ('gh api
+# --paginate' on the open issues) with its canned JSON
 # ($STUB_DIR/issues.json), through real jq when it is given --jq, the way gh
 # does. Every call is logged to $STUB_ARGV, one line per call.
 # shellcheck disable=SC2015  # `test && pass || fail`: pass never fails, so the idiom is exact here
@@ -53,7 +54,7 @@ STUB
   : > "$SB/argv"
   BODY="$SB/body"
 }
-issue() { # <number> <body> -> one issue as gh issue list --json number,body returns it
+issue() { # <number> <body> -> one issue as the REST list of open issues returns it (number and body only)
   jq -n --argjson n "$1" --arg b "$2" '{number: $n, body: $b}'
 }
 run() { # [body-file]; the caller's prefix assignments (STUB_GH_*) reach the stub
@@ -63,7 +64,7 @@ run() { # [body-file]; the caller's prefix assignments (STUB_GH_*) reach the stu
 }
 calls() { wc -l < "$SB/argv" | tr -d ' '; }
 
-# 1: of two open issues answering the search, the one whose body carries the
+# 1: of two open issues in the REST list, the one whose body carries the
 #    marker is the status issue: its number on stdout, its body in the file,
 #    gh asked once. The other, listed first, only quotes the title.
 fresh
@@ -78,8 +79,8 @@ run "$BODY"
   || fail "one marked issue of two: the body file does not hold the marked issue's body" "want: $MARKED" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq 1 ] && pass "one marked issue of two: gh called once" || fail "one marked issue of two: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
 
-# 2: no issue answering the search carries the marker (the answers only quote
-#    the title), or the search answers with no issue at all: there is no status
+# 2: no issue in the REST list carries the marker (the listed ones only quote
+#    the title), or the list holds no issue at all: there is no status
 #    issue yet. Nothing on stdout, the body file exists and is empty, exit 0.
 fresh
 { issue 7 $'The "Catalogue status" issue shows a wrong clock for grafana.'
@@ -368,31 +369,24 @@ run "$BODY"
 
 # 12: the body file is written through a temporary file beside it and moved
 #     into place (second review, M2, L1, L2): every step of that can fail, and
-#     each failure is a failed lookup that leaves nothing behind. mv, cat and
-#     jq are stubbed on PATH for this case; each stub runs the real command
+#     each failure is a failed lookup that leaves nothing behind. mv and jq
+#     are stubbed on PATH for this case; each stub runs the real command
 #     unless its variable is set.
-# (a) the move into place fails; (b) the write into the temporary file fails
-#     (cat), or the jq that extracts the body fails: exit 1, nothing on stdout,
-#     one ::error::status-issue: body file line, and the body file's directory
-#     is left empty (no temporary file, no body file); (c) the temporary file
-#     is made beside the target, not in TMPDIR: with TMPDIR read-only the
-#     lookup still succeeds; (d) <body-file> names an existing directory: exit
+# (a) the move into place fails; (b) the jq that extracts the body fails (the
+#     producing command writes straight into the temporary file, so this is
+#     the failed write): exit 1, nothing on stdout, one ::error::status-issue:
+#     body file line, and the body file's directory is left empty (no
+#     temporary file, no body file); (c) removed: "with TMPDIR read-only the
+#     lookup still succeeds" was withdrawn, the lookup keeps gh's stderr in a
+#     file made by mktemp; (d) <body-file> names an existing directory: exit
 #     1 with the body file line, nothing put inside that directory or beside it.
-write_stubs() { # mv, cat, jq in $SB/bin; inert unless STUB_MV_FAIL, STUB_CAT_FAIL, STUB_JQ_FAIL_BODY is set
+write_stubs() { # mv, jq in $SB/bin; inert unless STUB_MV_FAIL, STUB_JQ_FAIL_BODY is set
   local real
   real=$(command -v mv)
   cat > "$SB/bin/mv" <<STUB
 #!/usr/bin/env bash
 # Fails every call when STUB_MV_FAIL is set, and notes that it did.
 if [ -n "\${STUB_MV_FAIL:-}" ]; then echo fired >> "\${STUB_DIR}/mv-fired"; echo "mv: cannot move: Input/output error" >&2; exit 1; fi
-exec "$real" "\$@"
-STUB
-  real=$(command -v cat)
-  cat > "$SB/bin/cat" <<STUB
-#!/usr/bin/env bash
-# Fails a call without arguments (stdin copied to stdout, the way the body is
-# written) when STUB_CAT_FAIL is set.
-if [ -n "\${STUB_CAT_FAIL:-}" ] && [ \$# -eq 0 ]; then echo "cat: write error: No space left on device" >&2; exit 1; fi
 exec "$real" "\$@"
 STUB
   real=$(command -v jq)
@@ -405,16 +399,15 @@ if [ -n "\${STUB_JQ_FAIL_BODY:-}" ]; then
 fi
 exec "$real" "\$@"
 STUB
-  chmod +x "$SB/bin/mv" "$SB/bin/cat" "$SB/bin/jq"
+  chmod +x "$SB/bin/mv" "$SB/bin/jq"
 }
-for half in "move fails" "write fails" "body extraction fails"; do
+for half in "move fails" "body extraction fails"; do
   fresh; write_stubs
   issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
   mkdir "$SB/out"; BODY="$SB/out/body"
   case "$half" in
     "move fails") STUB_MV_FAIL=1 run "$BODY"
       [ -e "$SB/mv-fired" ] && pass "body file, $half: the stub mv was called" || fail "body file, $half: the stub mv was not called" ;;
-    "write fails") STUB_CAT_FAIL=1 run "$BODY" ;;
     "body extraction fails") STUB_JQ_FAIL_BODY=1 run "$BODY"
       [ -e "$SB/jq-fired" ] && pass "body file, $half: the stub jq failed the body extraction" || fail "body file, $half: the stub jq did not see the body extraction call" ;;
   esac
@@ -430,16 +423,6 @@ for half in "move fails" "write fails" "body extraction fails"; do
   [ -z "$(ls -A "$SB/out")" ] && pass "body file, $half: the body file's directory is left empty" \
     || fail "body file, $half: the body file's directory is not left empty" "want: (nothing)" "got: $(ls -A "$SB/out" 2>&1)"
 done
-# (c) TMPDIR read-only
-fresh; write_stubs
-issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
-mkdir "$SB/out" "$SB/ro-tmp"; chmod 500 "$SB/ro-tmp"; BODY="$SB/out/body"
-TMPDIR="$SB/ro-tmp" run "$BODY"
-chmod 700 "$SB/ro-tmp"
-[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && [ "$(ls -A "$SB/out")" = "body" ] \
-  && pass "body file, TMPDIR read-only: the lookup succeeds, the temporary file is made beside the target" \
-  || fail "body file, TMPDIR read-only: the lookup does not succeed" "want: exit 0, 12 on stdout, its body in the file, only 'body' in its directory" \
-       "rc=$RC" "stdout: $OUT" "stderr: $ERR" "directory: $(ls -A "$SB/out" 2>&1)"
 # (d) <body-file> names an existing directory
 fresh; write_stubs
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
