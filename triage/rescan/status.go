@@ -568,10 +568,20 @@ func BuildStatus(in StatusInputs) StatusData {
 	// rows: what is present today, then what the previous data knew and today does not list
 	rows := []FindingClock{}
 	seen := map[findingKey]bool{}
+	presentID := map[findingKey]bool{} // the ids present today per repository, on any package (the package left empty)
 	for _, k := range order {
 		a := accs[k]
 		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
-		if p, ok := previous[k]; ok {
+		p, ok := previous[k]
+		if !ok {
+			// The migration from rows per CVE id: a published row without
+			// a package is about the finding as such, so it serves as the
+			// previous row of every package found today under its id that
+			// has no published row of its own. A published row with a
+			// package never serves another package.
+			p, ok = previous[findingKey{k.repo, k.cve, ""}]
+		}
+		if ok {
 			// First seen of a package never moves later: it is the earlier
 			// of today's and the published one. An empty first seen of
 			// today's loses to the published one inside earlier().
@@ -585,9 +595,18 @@ func BuildStatus(in StatusInputs) StatusData {
 		f.Attested = attestedDecision(a.statement, k.cve, in.SourceURL, in.HandStatements)
 		rows = append(rows, f)
 		seen[k] = true
+		presentID[findingKey{k.repo, k.cve, ""}] = true
 	}
 	for _, k := range previousOrder {
 		if seen[k] {
+			continue
+		}
+		// The migration from rows per CVE id, the other half: a published
+		// row without a package whose id is present today on any package
+		// of the repository is replaced by those rows. It is not carried
+		// forward and does not read as fixed. With its id absent today it
+		// is carried forward like any other row.
+		if k.pkg == "" && presentID[k] {
 			continue
 		}
 		p := previous[k]
