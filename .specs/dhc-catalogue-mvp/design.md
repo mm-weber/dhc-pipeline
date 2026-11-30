@@ -1240,8 +1240,8 @@ without it would stamp today as first seen for every statement (6.40). The two r
 open cve issues, the map for the compile and the ids for the dedup, go through
 `scripts/open-cve-issues.sh`: retried, then the step fails by name and leaves no file. On
 a day the map read fails nothing is attested or re-attested, so the lifecycle withholds and
-no status and no page are published; on a day the ids read fails no issue is filed, and the
-status and the page still run.
+no status and no page are published, while new issues are still filed when the ids read
+succeeds; on a day the ids read fails no issue is filed, and the status and the page still run.
 
 ### Upstream bump flow (the operating heart)
 
@@ -1708,9 +1708,9 @@ ports: [3000/tcp]
 | Upstream bump breaks build | PR stays red; failure is the triage/fix work, documented in CONVENTIONS | 2.5 |
 | Renovate mis-parses a pin | regex managers carry unit fixtures in repo; dashboard shows detection state | 3 |
 | kind flake / timeout | no automatic retry (matrix `fail-fast: false` isolates components; rerun is manual); diagnostic logs uploaded as artifacts | 5.7 |
-| Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed | 6, 2.22 |
+| Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
-| The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day; without the ids no issue is filed that day | 6.3, 6.37 |
+| The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
 | Release-time scan yields no report for a platform manifest, or leaves one unscanned | release arm signs nothing, attests nothing, tags nothing; red run naming the scan | 2.26 |
 | Uncovered finding at release time | default: stated as `under_investigation` in the attested VEX, release completes; fail-closed setting on: nothing signed, attested or tagged, red run naming the finding | 2.12, 2.13 |
