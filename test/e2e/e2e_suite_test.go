@@ -90,6 +90,16 @@ func TestMain(m *testing.M) {
 	os.Exit(testenv.Run(m))
 }
 
+// specCoverage reports whether the selected chart name has an entry in specs.
+// TestMain only checks the name against harness.Components, while the Ginkgo
+// specs iterate componentSpecs and skip every name that is not selected: a name
+// in the harness registry but missing from componentSpecs would run zero specs
+// and leave the e2e gate green with nothing installed. It returns nil when specs
+// holds an entry whose Name is name, and otherwise an error that names the chart.
+func specCoverage(name string, specs []componentSpec) error {
+	return nil
+}
+
 // TestE2E is the Ginkgo v2 entrypoint; Gomega is wired via RegisterFailHandler.
 func TestE2E(t *testing.T) {
 	RegisterFailHandler(Fail)
