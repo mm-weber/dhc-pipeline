@@ -276,5 +276,46 @@ CALL=$(head -n 1 "$SB/argv")
   || fail "listed by label: gh is not asked with --state open and --label status, without --search" \
        "want: one gh call holding ' --state open' and ' --label status', and no ' --search'" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got: $(cat "$SB/argv")"
 
+# 9: a body file that cannot be written is a failed lookup (review finding
+#    M3): the number with exit 0 beside a cut or missing body reads downstream
+#    as "no history". With <body-file> naming a path inside a directory that
+#    does not exist: exit 1, nothing on stdout, one ::error::status-issue:
+#    line on stderr saying the body file could not be written and naming it;
+#    for one marked issue and for none (the empty file cannot be created). A
+#    successful run leaves no other file than <body-file> in its directory.
+for half in "one marked issue" "no marked issue"; do
+  fresh
+  case "$half" in
+    "one marked issue") issue 12 "$MARKED" | jq -s . > "$SB/issues.json" ;;
+    "no marked issue") echo '[]' > "$SB/issues.json" ;;
+  esac
+  BODY="$SB/missing-dir/body"
+  run "$BODY"
+  ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
+  ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
+  [ "$RC" -eq 1 ] && pass "body file not writable, $half: exit 1" \
+    || fail "body file not writable, $half: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
+  [ -z "$OUT" ] && pass "body file not writable, $half: nothing on stdout" \
+    || fail "body file not writable, $half: something on stdout" "want: (nothing)" "got: $OUT"
+  [ "$ERRLINES" -eq 1 ] && grep -q 'body file .*could not be written' <<<"$ERRLINE" && grep -qF -- "$BODY" <<<"$ERRLINE" \
+    && pass "body file not writable, $half: one ::error::status-issue: line saying the body file could not be written, naming it" \
+    || fail "body file not writable, $half: no one ::error::status-issue: line saying the body file could not be written" \
+         "want: one line '::error::status-issue: ... body file ... could not be written ...' holding $BODY" "stderr: $ERR"
+  [ ! -e "$SB/missing-dir" ] && pass "body file not writable, $half: the missing directory is not created" \
+    || fail "body file not writable, $half: the missing directory was created" "got: $(ls -A "$SB/missing-dir" 2>&1)"
+done
+for half in "one marked issue" "no marked issue"; do
+  fresh
+  case "$half" in
+    "one marked issue") issue 12 "$MARKED" | jq -s . > "$SB/issues.json" ;;
+    "no marked issue") echo '[]' > "$SB/issues.json" ;;
+  esac
+  mkdir "$SB/out"; BODY="$SB/out/body"
+  run "$BODY"
+  [ "$RC" -eq 0 ] && [ "$(ls -A "$SB/out")" = "body" ] \
+    && pass "body file written, $half: nothing but the body file is left in its directory" \
+    || fail "body file written, $half: the body file's directory does not hold the body file alone" "want: exit 0 and only 'body'" "rc=$RC" "got: $(ls -A "$SB/out" 2>&1)" "stderr: $ERR"
+done
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
