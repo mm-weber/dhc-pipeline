@@ -259,5 +259,22 @@ if [ -n "$LIMIT" ] && [ "$LIMIT" -gt 1 ]; then
     || fail "answer as long as the limit: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
 fi
 
+# 8: the lookup does not go through GitHub's issue search: a search answer can
+#    be stale or incomplete and still be a valid array, which reads as "no
+#    status issue yet". It lists the open issues by the label the workflow
+#    gives the status issue, the way open-cve-issues.sh lists its own: the gh
+#    call of a plain successful lookup holds '--state open' and
+#    '--label status', and no '--search'. The marker filter stays (case 1).
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+run "$BODY"
+CALL=$(head -n 1 "$SB/argv")
+[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ "$(calls)" -eq 1 ] \
+  && grep -qE -- ' --state open( |$)' <<<"$CALL" && grep -qE -- ' --label status( |$)' <<<"$CALL" \
+  && ! grep -qE -- ' --search( |=|$)' <<<"$CALL" \
+  && pass "listed by label: gh is asked with --state open and --label status, without --search" \
+  || fail "listed by label: gh is not asked with --state open and --label status, without --search" \
+       "want: one gh call holding ' --state open' and ' --label status', and no ' --search'" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got: $(cat "$SB/argv")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
