@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Tests for scripts/lint-rescan-reads.sh (requirements check, cluster 3.3,
+# "rescan reads fail closed"): in the rescan workflow the two reads of the
+# open cve issues fail closed. The lint reads the workflow as YAML and fails
+# naming each step that breaks one of three rules:
+#   R1 the step with id issues_map runs scripts/open-cve-issues.sh map and
+#      the step with id dedup runs scripts/open-cve-issues.sh ids;
+#   R2 no line calling scripts/open-cve-issues.sh in either step carries a
+#      fallback (a "||" anywhere on that line);
+#   R3 the step with id reattest has an if: naming
+#      steps.issues_map.outcome == 'success', and the step with id report an
+#      if: naming steps.dedup.outcome == 'success'.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+LINT="$HERE/lint-rescan-reads.sh"
+REAL="$HERE/../.github/workflows/rescan.yml"
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+expect() { # name, expected rc, actual rc, output, needles...
+  local name="$1" want="$2" rc="$3" out="$4"; shift 4
+  if [ "$rc" -ne "$want" ]; then fail "$name" "exit=$rc, wanted $want" "$out"; return; fi
+  local n; for n in "$@"; do
+    if ! grep -qF -- "$n" <<<"$out"; then fail "$name" "missing '$n'" "$out"; return; fi
+  done
+  pass "$name"
+}
+wf() { # writes $SB/rescan.yml from the step lines given
+  { printf 'name: rescan\non:\n  schedule:\n    - cron: "17 6 * * *"\njobs:\n  rescan:\n    runs-on: ubuntu-latest\n    steps:\n'; printf '%s\n' "$@"; } > "$SB/rescan.yml"
+}
+fresh() { SB=$(mktemp -d); }
+# The good workflow's variable parts; a bad variant overrides exactly one.
+MAP_READ='scripts/open-cve-issues.sh map > "$OUT/issues.json"'
+IDS_READ='scripts/open-cve-issues.sh ids > "$OUT/existing.json"'
+REATTEST_IF="always() && steps.issues_map.outcome == 'success'"
+REPORT_IF="always() && steps.dedup.outcome == 'success'"
+reads_wf() { # map read line, ids read line, reattest if:, report if:
+  wf '      - name: scan' '        id: scan' '        run: true' \
+     '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' "          $1" \
+     '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
+     '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" '        run: true' \
+     '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' "          $2" \
+     '      - name: build issue set' '        id: report' "        if: $4" '        run: true'
+}
+
+# 1: the two reads of the open cve issues fail closed in the workflow: the
+#    good shape passes, as does the real rescan.yml; each rule broken alone
+#    fails naming the step
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "both reads through the script, no fallback, consumers keyed on them: exit 0" 0 "$rc" "$out"
+out=$("$LINT" "$REAL" 2>&1); rc=$?
+expect "the real rescan.yml passes" 0 "$rc" "$out"
+fresh; reads_wf "$MAP_READ"' || echo "{}" > "$OUT/issues.json"' "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R2: the fallback put back on the map read fails naming issues_map" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "issues_map" "||"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "always() && steps.scan.outcome == 'success'" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R3: reattest keyed on scan fails naming reattest" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "reattest" "steps.issues_map.outcome == 'success'"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "always() && steps.enrich.outcome == 'success'"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R3: report keyed on enrich fails naming report" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "report" "steps.dedup.outcome == 'success'"
+fresh; reads_wf 'gh issue list --state open --label cve --json url,body > "$OUT/issues.json"' "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R1: the map read done inline with gh fails naming issues_map" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "issues_map" "scripts/open-cve-issues.sh map"
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
+echo "all lint-rescan-reads tests passed"
