@@ -427,6 +427,10 @@ func BuildStatus(in StatusInputs) StatusData {
 		today = time.Now().UTC()
 	}
 	todayStr := dateOf(today).Format("2006-01-02")
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
 
 	previous := map[findingKey]FindingClock{}
 	previousOrder := []findingKey{}
@@ -672,7 +676,7 @@ func BuildStatus(in StatusInputs) StatusData {
 	}
 	return StatusData{
 		SchemaVersion: StatusSchemaVersion,
-		GeneratedAt:   todayStr,
+		GeneratedAt:   now.UTC().Format("2006-01-02T15:04:05Z"),
 		Run:           in.Run,
 		Policy:        StatusPolicy{Aperture: in.Aperture, Ceilings: in.Ceilings, KEVCeiling: in.KEVCeiling},
 		Repositories:  repoList,
