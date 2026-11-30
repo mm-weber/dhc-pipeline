@@ -832,6 +832,197 @@ func TestBuildStatus_PublishedFirstSeenOfThePackageNeverMovesLater(t *testing.T)
 	}
 }
 
+// The status published before the rows were split per package has rows
+// without a package (the fenced JSON of the status issue, read back as the
+// previous data). Such a row is about the finding as such. Where its CVE id
+// is present today on one or more packages of the repository, it hands its
+// first seen to each of those rows (the earlier of the package's own and the
+// handed one) and is replaced by them: it is not carried forward and does
+// not read as fixed, which would be a fix date invented beside a clock
+// reset (Req 6.46). Where its id is absent today it is carried forward as
+// before, still without a package. A published row with a package is never
+// used for another package.
+func TestBuildStatus_PublishedRowWithoutAPackageHandsItsClockOn(t *testing.T) {
+	const cve = "CVE-2026-00052"
+	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z"
+	const openA, openB = "2026-08-20T00:00:00Z", "2026-08-21T00:00:00Z" // the packages' own statements, later than published
+	const pkgA, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	on := func(p, status, ts string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: p + "@v1.0.0"}}
+		return s
+	}
+	// one fully scanned digest of the repository: the document and what the
+	// report lists, reported (open) or suppressed (decided)
+	build := func(previous FindingClock, document *VEXDocument, reported, suppressed []TrivyVuln) StatusData {
+		in := policyInputs("2026-08-22")
+		in.Previous = previousWith(previous)
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+			Document: document, Reports: []TrivyReport{present(reportStamp, reported, suppressed)}}}
+		return BuildStatus(in)
+	}
+	// the rows of the id, and that none of them is the published row carried
+	// forward: no row without a package and no row read as fixed
+	replaced := func(t *testing.T, s StatusData, want int) {
+		t.Helper()
+		if len(s.Findings) != want {
+			t.Errorf("rows: want %d, got %d: %+v", want, len(s.Findings), s.Findings)
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, ""); ok {
+			t.Errorf("the published row without a package is replaced by the package rows: want no row with the empty package, got %+v", f)
+		}
+		if s.Aggregates.Fixed != 0 {
+			t.Errorf("the id is present today: want no fixed row, got %d in %+v", s.Aggregates.Fixed, s.Findings)
+		}
+	}
+	publishedOpen := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+		Status: "undecided", FirstSeen: publishedFirstSeen}
+
+	t.Run("published undecided, the id on one package today: the package's row takes the published first seen", func(t *testing.T) {
+		s := build(publishedOpen, doc(on(pkgA, "under_investigation", openA)),
+			[]TrivyVuln{highOn(cve, pkgA+"@v1.0.0")}, nil)
+		replaced(t, s, 1)
+		f, ok := packageClock(s, grafanaRepo, cve, pkgA)
+		if !ok {
+			t.Fatalf("want a row for package %q, got %+v", pkgA, s.Findings)
+		}
+		if f.Status != "undecided" {
+			t.Errorf("status: want %q, got %q", "undecided", f.Status)
+		}
+		if f.FirstSeen != publishedFirstSeen {
+			t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+		}
+		if f.AgeDays == nil || *f.AgeDays != 174 {
+			t.Errorf("age: want 174, got %s", intOrNA(f.AgeDays))
+		}
+		if !f.OverCeiling {
+			t.Errorf("an open finding of 174 days is over the HIGH ceiling of 90; got under the ceiling")
+		}
+	})
+
+	t.Run("published decided, the package still decided today: decided, with the published first seen", func(t *testing.T) {
+		published := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+			Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided,
+			Attested: &AttestedDecision{Status: "not_affected"}}
+		// today's statement alone would give first seen its own timestamp,
+		// the decision day
+		s := build(published, doc(on(pkgA, "not_affected", publishedDecided)),
+			nil, []TrivyVuln{highOn(cve, pkgA+"@v1.0.0")})
+		replaced(t, s, 1)
+		f, ok := packageClock(s, grafanaRepo, cve, pkgA)
+		if !ok {
+			t.Fatalf("want a row for package %q, got %+v", pkgA, s.Findings)
+		}
+		if f.Status != "decided" || f.Decision != "not_affected" || f.Decided != publishedDecided {
+			t.Errorf("want decided not_affected at %s, got %q %q at %q", publishedDecided, f.Status, f.Decision, f.Decided)
+		}
+		if f.FirstSeen != publishedFirstSeen {
+			t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+		}
+		if f.DaysToDecision == nil || *f.DaysToDecision != 4 {
+			t.Errorf("days to decision: want 4, got %s", intOrNA(f.DaysToDecision))
+		}
+		if f.Attested == nil || f.Attested.Status != "not_affected" {
+			t.Errorf("attested: want the package's not_affected statement, got %+v", f.Attested)
+		}
+	})
+
+	// The accepted flaw of the migration: the published row does not say
+	// which package it was about, so an id present today on two packages
+	// gives both the published first seen, also the one that arrived later.
+	t.Run("published undecided, the id on two packages today: both rows take the published first seen", func(t *testing.T) {
+		s := build(publishedOpen, doc(on(pkgA, "under_investigation", openA), on(pkgB, "under_investigation", openB)),
+			[]TrivyVuln{highOn(cve, pkgA+"@v1.0.0"), highOn(cve, pkgB+"@v1.0.0")}, nil)
+		replaced(t, s, 2)
+		for _, pkg := range []string{pkgA, pkgB} {
+			f, ok := packageClock(s, grafanaRepo, cve, pkg)
+			if !ok {
+				t.Errorf("want a row for package %q, got %+v", pkg, s.Findings)
+				continue
+			}
+			if f.Status != "undecided" {
+				t.Errorf("%s status: want %q, got %q", pkg, "undecided", f.Status)
+			}
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("%s first seen: want the published %s, got %s", pkg, publishedFirstSeen, f.FirstSeen)
+			}
+		}
+	})
+
+	t.Run("published undecided, the id absent today from a fully scanned repository: carried forward without a package, fixed today", func(t *testing.T) {
+		s := build(publishedOpen, doc(), nil, nil)
+		if len(s.Findings) != 1 {
+			t.Errorf("rows: want 1, got %d: %+v", len(s.Findings), s.Findings)
+		}
+		f, ok := packageClock(s, grafanaRepo, cve, "")
+		if !ok {
+			t.Fatalf("want the published row carried forward with the empty package, got %+v", s.Findings)
+		}
+		if f.Status != "fixed" || f.Fixed != "2026-08-22" {
+			t.Errorf("want fixed on 2026-08-22, got %q on %q", f.Status, f.Fixed)
+		}
+		if f.FirstSeen != publishedFirstSeen {
+			t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+		}
+		if f.DaysToFix == nil || *f.DaysToFix != 174 {
+			t.Errorf("days to fix: want 174, got %s", intOrNA(f.DaysToFix))
+		}
+	})
+
+	// A returning finding clears fixed and keeps first seen
+	// (TestBuildStatus_FixedIsTheFirstDayAbsent); it does the same across
+	// the migration.
+	t.Run("published fixed, the id back today on a package: the package's row is open again with the published first seen", func(t *testing.T) {
+		published := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+			Status: "fixed", FirstSeen: publishedFirstSeen, Fixed: "2026-08-10", DaysToFix: days(162)}
+		s := build(published, doc(on(pkgA, "under_investigation", openA)),
+			[]TrivyVuln{highOn(cve, pkgA+"@v1.0.0")}, nil)
+		replaced(t, s, 1)
+		f, ok := packageClock(s, grafanaRepo, cve, pkgA)
+		if !ok {
+			t.Fatalf("want a row for package %q, got %+v", pkgA, s.Findings)
+		}
+		if f.Status != "undecided" || f.Fixed != "" || f.DaysToFix != nil {
+			t.Errorf("a returning finding clears fixed: want undecided without a fix date, got %q fixed %q, days to fix %s", f.Status, f.Fixed, intOrNA(f.DaysToFix))
+		}
+		if f.FirstSeen != publishedFirstSeen {
+			t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+		}
+		if f.AgeDays == nil || *f.AgeDays != 174 {
+			t.Errorf("age: want 174, got %s", intOrNA(f.AgeDays))
+		}
+	})
+
+	t.Run("published with package a, the id on package b only today: b keeps its own first seen, a reads fixed", func(t *testing.T) {
+		published := publishedOpen
+		published.Package = pkgA
+		s := build(published, doc(on(pkgB, "under_investigation", openB)),
+			[]TrivyVuln{highOn(cve, pkgB+"@v1.0.0")}, nil)
+		if len(s.Findings) != 2 {
+			t.Errorf("rows: want 2 (package a carried forward, package b), got %d: %+v", len(s.Findings), s.Findings)
+		}
+		if b, ok := packageClock(s, grafanaRepo, cve, pkgB); !ok {
+			t.Errorf("want a row for package %q, got %+v", pkgB, s.Findings)
+		} else {
+			if b.Status != "undecided" {
+				t.Errorf("package b status: want %q, got %q", "undecided", b.Status)
+			}
+			if b.FirstSeen != openB {
+				t.Errorf("package b first seen: want its own statement's %s, got %s", openB, b.FirstSeen)
+			}
+			if b.AgeDays == nil || *b.AgeDays != 1 {
+				t.Errorf("package b age: want 1, got %s", intOrNA(b.AgeDays))
+			}
+		}
+		if a, ok := packageClock(s, grafanaRepo, cve, pkgA); !ok {
+			t.Errorf("want the published row of package %q carried forward, got %+v", pkgA, s.Findings)
+		} else if a.Status != "fixed" || a.Fixed != "2026-08-22" || a.FirstSeen != publishedFirstSeen {
+			t.Errorf("package a: want fixed on 2026-08-22 with first seen %s, got %q on %q, first seen %s", publishedFirstSeen, a.Status, a.Fixed, a.FirstSeen)
+		}
+	})
+}
+
 // One package of a CVE id is one row for all supported digests of a
 // repository that carry it, and while
 // any digest is undecided the row publishes one open statement beside its
