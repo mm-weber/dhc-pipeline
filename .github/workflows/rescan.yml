@@ -753,6 +753,13 @@ jobs:
       # block carries the fix dates forward, so a report replaced today does
       # not erase the day a finding first went absent. The computation is the
       # tested rescan Go package; these steps are its I/O.
+      # The read of the previous issue is scripts/status-issue.sh (F4): it
+      # retries, and a lookup that still fails fails this step by name, so a
+      # failed call never reads as "no status issue yet" and no second status
+      # issue is opened. More than one open issue carrying the marker is
+      # refused, naming them; the first is never picked silently. The steps
+      # below run only when this one succeeded. The shape is held by
+      # scripts/lint-rescan-reads.sh (R6).
       - name: catalogue status, the previously published data (Req 6.46)
         id: status_previous
         if: always() && steps.reattest.outcome == 'success'
@@ -762,14 +769,13 @@ jobs:
           set -euo pipefail
           mkdir -p "$OUT/status"
           # The marker identifies the issue, never the title alone (the cve
-          # issues' convention, the same here).
-          number=$(gh issue list --state open --search '"Catalogue status" in:title' --limit 20 --json number,body \
-                     --jq '[.[] | select(.body | contains("<!-- catalogue-status -->"))] | first | .number // empty' || true)
+          # issues' convention, the same here). The script prints the number
+          # and writes the body; with no status issue yet it prints nothing
+          # and leaves the body file empty.
+          number=$(scripts/status-issue.sh "$OUT/status/previous.md")
           if [ -n "$number" ]; then
-            gh issue view "$number" --json body --jq .body > "$OUT/status/previous.md"
             echo "previous status issue: #${number}"
           else
-            : > "$OUT/status/previous.md"
             echo "no status issue yet: the clocks start from today's evidence"
           fi
           echo "number=${number}" >> "$GITHUB_OUTPUT"
@@ -1062,7 +1068,7 @@ jobs:
   # the deployment API requires (the one environment: key in the repository,
   # no reviewers on it, register row M23). Keyed on the policy file's page
   # switch through the rescan job's output; runs whatever the rescan's own
-  # result once the status step produced the site (its generation date is
+  # result once the status step produced the site (its generation time is
   # the second key), so a failed status step is the one named failure and
   # a failed deployment or read-back is named here.
   page:
@@ -1083,14 +1089,15 @@ jobs:
 
       # Req 6.62: the served data is the run's. Pages serves through a CDN
       # that can lag the deployment by a minute; the read-back retries, and
-      # a page that never shows today's date fails the run by name.
+      # a page that never shows this run's generation time (generated_at, a
+      # full UTC timestamp to the second) fails the run by name.
       - name: the served status data is this run's (Req 6.62)
         env:
           PAGE_URL: ${{ steps.deploy.outputs.page_url }}
           GENERATED: ${{ needs.rescan.outputs.generated }}
         run: |
           set -euo pipefail
-          [ -n "$GENERATED" ] || { echo "::error::catalogue page: the rescan reported no generation date; nothing to read back against (Req 6.62)"; exit 1; }
+          [ -n "$GENERATED" ] || { echo "::error::catalogue page: the rescan reported no generation time; nothing to read back against (Req 6.62)"; exit 1; }
           url="${PAGE_URL%/}/metrics.json"
           for i in $(seq 1 12); do
             served=$(curl -fsS -H 'Cache-Control: no-cache' "$url" | jq -r '.generated_at // empty' 2>/dev/null || true)

@@ -2,7 +2,7 @@
 # lint-rescan-reads.sh [workflow]
 #
 # Findings F9 and F24 of the requirements check (cluster 3.3, "rescan reads fail
-# closed"): the rescan workflow reads the open cve issues twice, once as the
+# closed") and F4 (cluster 3.4, "status issue and page"): the rescan workflow reads the open cve issues twice, once as the
 # finding to issue map before the re-attestation (step id issues_map) and
 # once as the id list before the reporter (step id dedup). Both reads used to
 # turn a failed read into an empty answer and carry on green, so an API
@@ -25,9 +25,16 @@
 #   R5 the LAST step of the job that holds step scan runs
 #      scripts/check-unscanned.sh "$OUT/unscanned.tsv" with no fallback (no
 #      "||" on that line). The always() of that step's if: is held by
-#      scripts/lint-rescan-steps.sh, not here.
+#      scripts/lint-rescan-steps.sh, not here;
+#   R6 step status_previous runs
+#      scripts/status-issue.sh "$OUT/status/previous.md" (the tested lookup
+#      of the one open status issue, which retries, fails by name and
+#      refuses more than one marked issue; F4), that command carries no
+#      fallback (no "||" anywhere in it), the run block holds no
+#      'gh issue list' and no 'gh issue view' of its own, and step status's
+#      if: names steps.status_previous.outcome == 'success'.
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2 and R5 is the whole command and a "||" counts wherever it sits in it.
+# R2, R5 and R6 is the whole command and a "||" counts wherever it sits in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
 # What this lint does not hold: it reads text, not shell. A fallback written
@@ -56,6 +63,9 @@ CONSUMERS = {"reattest": "issues_map", "report": "dedup"}  # step id -> its read
 SCAN = "scan"                                          # step id writing the record (R4)
 RECORD = '"$OUT/unscanned.tsv"'
 CHECK = "scripts/check-unscanned.sh"                   # the read back of the record (R5)
+STATUS_READ = "status_previous"                        # step id reading the status issue (R6)
+STATUS = "status"                                      # step id consuming that read (R6)
+STATUS_SCRIPT = "scripts/status-issue.sh"
 try:
     wf = yaml.safe_load(open(path))
 except Exception as e:  # noqa: BLE001
@@ -89,7 +99,7 @@ def err(msg):
     global violations
     print(f"::error file={path}::lint-rescan-reads: {msg}")
     violations += 1
-for sid in list(READS) + list(CONSUMERS) + [SCAN]:
+for sid in list(READS) + list(CONSUMERS) + [SCAN, STATUS_READ, STATUS]:
     if sid not in by_id:
         err(f"no step with `id: {sid}` in any job; the rules are measured on it")
 if violations:
@@ -123,8 +133,24 @@ if not any(want in l for l in checks):
 for l in checks:
     if "||" in l:
         err(f"step '{last_name}' calls {CHECK} with a fallback ('||') on the line '{l.strip()}'; a recorded failed scan fails the run (F9, R5)")
+status_lines = run_lines(by_id[STATUS_READ])
+status_calls = [l for l in status_lines if STATUS_SCRIPT in l]
+want = f'{STATUS_SCRIPT} "$OUT/status/previous.md"'
+if not any(want in l for l in status_calls):
+    err(f"step '{STATUS_READ}' does not run '{want}'; the read of the one open status issue goes through the tested script, which retries, fails by name and refuses more than one marked issue (F4, R6)")
+for l in status_calls:
+    if "||" in l:
+        err(f"step '{STATUS_READ}' calls {STATUS_SCRIPT} with a fallback ('||') on the line '{l.strip()}'; a failed lookup fails the step, it is never \"no status issue yet\" (F4, R6)")
+for own in ("gh issue list", "gh issue view"):
+    if any(own in l for l in status_lines):
+        err(f"step '{STATUS_READ}' holds a '{own}' of its own; the status issue is read by {STATUS_SCRIPT} alone (F4, R6)")
+want = f"steps.{STATUS_READ}.outcome == 'success'"
+cond = str(by_id[STATUS].get("if") or "")
+if want not in cond:
+    what = "declares no if:" if not cond else f"has if: '{cond}'"
+    err(f"step '{STATUS}' {what}, which does not name {want}; it consumes the status issue read and runs only when the read succeeded (F4, R6)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, and the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK})")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), and the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, step '{STATUS}' keyed on its success")
 PY

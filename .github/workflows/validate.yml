@@ -112,6 +112,9 @@ jobs:
       # The record of the failed scans is held too (F9): the scan step
       # creates unscanned.tsv and appends to it, and the job's last step
       # reads it back through scripts/check-unscanned.sh with no fallback.
+      # The read of the one open status issue is held the same way (F4): it
+      # goes through scripts/status-issue.sh with no fallback and no gh call
+      # of the step's own, and the status step runs only when it succeeded.
       # The workflow is not run by any test, so the shape is held here.
       - name: rescan reads fail closed, the unscanned record is written and read back (F9, F24)
         run: scripts/lint-rescan-reads.sh
@@ -248,6 +251,8 @@ jobs:
         run: scripts/reattest_test.sh
       - name: open cve issues read unit tests (F24; Req 6.3, 6.40, 6.57)
         run: scripts/open-cve-issues_test.sh
+      - name: status issue read unit tests (F4; Req 6.46, 6.47)
+        run: scripts/status-issue_test.sh
       - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
         run: scripts/check-unscanned_test.sh
       - name: fetch-sboms unit tests (Req 6.58)
