@@ -77,6 +77,12 @@ printf 'cosign %s\n' "$*" >> "${STUB_ARGV}"
 case "$1" in
   verify-attestation)
     for a in "$@"; do case "$a" in *build.yml*) f="${STUB_DIR}/verify-build.jsonl";; *rescan.yml*) f="${STUB_DIR}/verify-rescan.jsonl";; esac; done
+    # A read that fails the way a registry or Sigstore blip does for the first
+    # STUB_VERIFY_FAIL_FIRST calls per identity, then answers. Inert unless set.
+    if [ -n "${STUB_VERIFY_FAIL_FIRST:-}" ]; then
+      c="${f:-${STUB_DIR}/verify-none.jsonl}.calls"; n=$(( $(cat "$c" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$c"
+      [ "$n" -le "$STUB_VERIFY_FAIL_FIRST" ] && { echo "Error: GET https://ghcr.io/v2/: unexpected status code 503 Service Unavailable" >&2; exit 1; }
+    fi
     [ -f "${f:-}" ] && cat "$f" && exit 0
     echo "no matching attestations" >&2; exit 1 ;;
   attest)
@@ -242,6 +248,18 @@ db=$([ -n "$pred" ] && [ -f "$pred" ] && jq -c '.scanner.db // "the predicate ca
 [ "$(jq -r '.uri? // ""' <<<"$db")" = "$DB_REPO" ] && [ "$(jq -r '.version? // ""' <<<"$db")" = "$DB_UPDATED" ] \
   && pass "the re-attested predicate names the vulnerability database" \
   || fail "the re-attested predicate names the vulnerability database" "predicate: ${pred:-none}" "scanner.db: $db" "$out"
+
+# 12: the read of the previous document is retried (finding F3). A registry or
+#     Sigstore blip on the one read gave an empty previous document: the compile
+#     then stamped today as first seen for every statement and the document was
+#     replaced, a loss that cannot be undone. Here the read fails once for
+#     every identity and answers on the second attempt; the document is carried.
+#     REATTEST_READ_RETRY_DELAY is the pause between attempts, 0 here.
+fresh; envelope build "$FIRST"
+out=$(REATTEST_READ_RETRY_DELAY=0 STUB_VERIFY_FAIL_FIRST=1 run); rc=$?
+[ "$rc" -eq 0 ] && [ "$(rec '.previous_documents')" = "1" ] && [ "$(rec '.differs')" = "false" ] && [ "$(calls 'type openvex --replace')" -eq 0 ] \
+  && pass "a failed read of the previous document is tried again, and the document is carried" \
+  || fail "a failed read of the previous document is tried again, and the document is carried" "rc=$rc" "record: $(cat "$SB/out/reattest.jsonl")" "$(grep -E 'verify-attestation|type openvex --replace' "$STUB_ARGV")" "$out"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
