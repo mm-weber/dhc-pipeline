@@ -156,11 +156,15 @@ by GitHub's provenance service and signed under the release workflow's
 identity (Req 2.27); the recipe below verifies it. BuildKit's own provenance
 is attached by the build itself (Req 2.2) as supplementary detail that no
 policy verifies. All signing is cosign keyless via GitHub OIDC:
-verification pins the workflow identity, not a key:
+verification pins the workflow identity, not a key. Save the recipe as a file
+and run it with bash:
 
 <!-- render-verification:begin -->
 ```sh
 # rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit
+set -euo pipefail
+# Save this block as a file and run it with bash: the line above stops the run at the first failed check.
+# Pasted into a terminal instead, a failed check would end that shell session.
 REF=ghcr.io/mm-weber/dhc/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
 ISSUER='--certificate-oidc-issuer https://token.actions.githubusercontent.com'
 BUILD='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main'
@@ -172,17 +176,18 @@ cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \
 { cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" 2>/dev/null \
   || cosign verify-attestation $ISSUER $RESCAN --type openvex "$REF"; } \
   | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX: releaser or re-attester
-# SLSA provenance (Req 2.25): every digest released while the provenance mode is not off carries it. A digest
-# released before that carries none until its definition is released again; the catalogue status issue names
-# the supported digests that lack it.
-cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
-  | jq -r '.payload | @base64d' \
-  | jq -es 'any(.[]; .predicate.runDetails.builder.id == "https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main" and .predicate.buildDefinition.buildType == "https://actions.github.io/buildtypes/workflow/v1" and .predicate.buildDefinition.externalParameters.workflow.repository == "https://github.com/mm-weber/dhc-pipeline" and .predicate.buildDefinition.externalParameters.workflow.path == ".github/workflows/build.yml" and .predicate.buildDefinition.externalParameters.workflow.ref == "refs/heads/main")'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref
 trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH "$REF"   # authoritative consumer
 grype "$REF" --vex openvex.json                                                    # declared consumer, informational
 # BuildKit provenance is attached at build time as supplementary detail; no policy verifies it
 # (Req 2.25). Inspect it with the buildx CLI plugin:
 docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}'
+# SLSA provenance (Req 2.25): every digest released while the provenance mode is not off carries it. A digest
+# released before that carries none until its definition is released again; the catalogue status issue names
+# the supported digests that lack it.
+# For a digest that carries none, the recipe stops at this step, the last one.
+cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
+  | jq -r '.payload | @base64d' \
+  | jq -es 'any(.[]; .predicate.runDetails.builder.id == "https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main" and .predicate.buildDefinition.buildType == "https://actions.github.io/buildtypes/workflow/v1" and .predicate.buildDefinition.externalParameters.workflow.repository == "https://github.com/mm-weber/dhc-pipeline" and .predicate.buildDefinition.externalParameters.workflow.path == ".github/workflows/build.yml" and .predicate.buildDefinition.externalParameters.workflow.ref == "refs/heads/main")'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref
 ```
 <!-- render-verification:end -->
 
@@ -551,8 +556,9 @@ bottom:
   `module → not measured`.
 
 The daily rescan's summary adds the **consumer smoke test** (Req 9.13: the
-README's verify recipe run verbatim against one supported digest, every
-step's exit code, each suppressing statement counted as suppressed a
+README's verify recipe run verbatim against one supported digest, each
+step's result (ok or failed), a missing opening line named, each
+suppressing statement counted as suppressed a
 reported finding, nothing to suppress (the finding is not reported at
 all) or missing, and
 the `--vex oci` reading compared with the extracted document) and the **VEX

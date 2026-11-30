@@ -58,9 +58,11 @@ track (`conductor/tracks.md`).
         ever opened, and the Dependency Dashboard (#5) holds ten Actions
         updates under "Other Branches"; the one read, actions/checkout,
         has no branch. The published
-        verify recipe has no pipefail, so a failed cosign|jq pipe exits 0
-        for a consumer (render-verification.sh; the smoke test adds
-        pipefail itself). The tag step writes every tag before checking
+        verify recipe had no pipefail, so a failed cosign|jq pipe exited 0
+        for a consumer (render-verification.sh; the smoke test added
+        pipefail itself); fixed 2026-11-30 (#453): the recipe opens with
+        `set -euo pipefail` and the smoke test adds no option of its own.
+        The tag step writes every tag before checking
         any (build.yml:1229-1238). rescan.yml:102-104 cannot fail on a
         malformed switch. A KEV file that downloads but does not parse
         still yields an issue set (Req 6.60). The build portability step
@@ -75,7 +77,7 @@ track (`conductor/tracks.md`).
         manual's recipe (the README's runs); the manual's scan gate list
         lacks the KEV tiers step, its cron table names one publish reason
         of five, its tag line says a mismatch leaves tags untouched, its
-        smoke summary claims exit codes; design.md's error table files an
+        smoke summary claimed exit codes (reworded 2026-11-30, #453); design.md's error table files an
         issue on a Trivy outage (none is filed); triage/README.md says
         feed failures soft-fail (KEV fails the run), "one issue per CVE"
         (GHSA ids too) and that vex/ and accepted-risk/ start empty;

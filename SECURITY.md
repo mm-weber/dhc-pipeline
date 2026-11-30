@@ -124,18 +124,41 @@ write, and it is signed keyless under the release workflow's identity
 the daily rescan reports in the status issue how many supported digests and
 platform manifests carry it and names each that does not (Req 2.29).
 
-**Why the claim stays at L1.** A level is claimed here only where the
-verification policy demands what the level requires. This repository's policy
-file declares `release.provenance: report`: provenance is attested and
+**Why the claim stays at L1.** The claim follows the provenance mode: Build
+L1 under `off` and `report`, Build L2 under `required` (Req 9.19). Build L1 is
+claimed where provenance exists for a digest, is distributed with it and can
+be checked with the first step below. Build L2 and above are claimed only
+where the verification policy demands what the level requires. This
+repository's policy file declares `release.provenance: report`: provenance is attested and
 reported, and the policy under `policies/` admits an image without it. Digests
-released before that release carry none, and provenance cannot be attested
-after the fact, so demanding it here would refuse them. **Build L2 is claimed from
+released before that release carry no signed provenance statement, and
+provenance cannot be attested after the fact, so demanding it here would
+refuse them. **Build L2 is claimed from
 the successor repository's first release**, where the mode is `required` and
 the rendered policy admits no image without a statement that meets the
 expectations (Req 2.28).
 
-**How to verify it.** One step of the recipe in the README ("Verify an
-image"): cosign checks that the release workflow signed a statement of the
+**How to verify it.** Two steps of the recipe in the README ("Verify an
+image").
+
+Build L1, the claim: the recipe's line before the signed provenance step,
+`docker buildx imagetools inspect <ref> --format '{{ json .Provenance }}'`,
+prints the BuildKit provenance the digest carries. An output of `null` means
+the digest carries none. What to look for, measured on 2026-11-30 on
+`ghcr.io/mm-weber/dhc/valkey:9-alpine3.23` by reading the attestation manifest
+in the index: one provenance statement per platform manifest, of predicate
+type `https://slsa.dev/provenance/v1`; its `buildDefinition.buildType` is
+BuildKit's
+(`https://github.com/moby/buildkit/blob/master/docs/attestations/slsa-definitions.md`);
+its `runDetails.builder.id` is the URL of a GitHub Actions run of this
+repository
+(`https://github.com/mm-weber/dhc-pipeline/actions/runs/<run id>/attempts/<n>`).
+The statement is not signed and no policy verifies it. So this step shows
+that provenance exists and where the build ran, which is what Build L1 asks;
+it does not hold the builder to anything.
+
+The provenance of Build L2 grade, attested beyond the claim: one step of the
+same recipe. cosign checks that the release workflow signed a statement of the
 provenance type, then jq holds that statement against the five expectations
 `catalogue-policy.yaml` declares under `verification.provenance`: the builder
 identity, the build type, the source repository, the workflow path and the
