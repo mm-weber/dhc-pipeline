@@ -307,12 +307,20 @@ func TestBuildStatus_OpenStatementWithoutUsableTimestampFallsBackToTheReport(t *
 // (not_affected, fixed or affected) and an under_investigation statement side
 // by side: the compiler writes one entry per binary, so one binary's copy of
 // the package can be decided while another's is still open. The package then
-// reads as undecided from the under_investigation statement, and first seen
-// is the open question's own clock: the earliest timestamp among the
-// package's under_investigation statements. The decided statement's
-// timestamp is a decision time and never enters it, whatever the order of
-// the statements in the document. Statements for another package of the id
-// are not read at all (TestReadDigest_ReadsTheStatementsOfOnePackage).
+// reads as undecided, and the statement read is the earliest
+// under_investigation one. First seen is the earliest usable timestamp among
+// all the statements that answer for the package, decided or open, whatever
+// their order in the document: the package was known on this digest from the
+// day its first statement was written, also when that statement is one
+// binary's decision. This is the rule the row already follows across digests
+// (TestBuildStatus_FirstSeenIsTheEarliestAcrossAllDigestsCarryingThePackage),
+// so the result does not depend on whether two statements for one package
+// sit in one document or in two. Keeping the decided timestamp out dates
+// from the time statements were read per CVE id, when it kept another
+// package's decision date out of an open clock; statements for another
+// package of the id are no longer read at all
+// (TestReadDigest_ReadsTheStatementsOfOnePackage). An open statement whose
+// timestamp is empty does not hide a decided statement's usable one.
 func TestReadDigest_DecisionAndUnderInvestigationForOnePackage(t *testing.T) {
 	const cve = "CVE-2026-00014"
 	const early, late = "2026-08-01T06:00:00Z", "2026-08-20T06:00:00Z"
@@ -334,15 +342,16 @@ func TestReadDigest_DecisionAndUnderInvestigationForOnePackage(t *testing.T) {
 	}
 	cases := []testCase{}
 	// decided in binary a, under investigation in binary b: both orders, the
-	// decision earlier and later than the open question
+	// decision earlier and later than the open question; first seen is the
+	// earlier of the two either way
 	for _, decided := range []string{"not_affected", "fixed", "affected"} {
 		cases = append(cases,
 			testCase{decided + " first and earlier", []VEXStatement{
-				inBinary(decided, early, binA), inBinary("under_investigation", late, binB)}, late, binB},
+				inBinary(decided, early, binA), inBinary("under_investigation", late, binB)}, early, binB},
 			testCase{decided + " first and later", []VEXStatement{
 				inBinary(decided, late, binA), inBinary("under_investigation", early, binB)}, early, binB},
 			testCase{"under_investigation first, " + decided + " earlier", []VEXStatement{
-				inBinary("under_investigation", late, binB), inBinary(decided, early, binA)}, late, binB},
+				inBinary("under_investigation", late, binB), inBinary(decided, early, binA)}, early, binB},
 			testCase{"under_investigation first, " + decided + " later", []VEXStatement{
 				inBinary("under_investigation", early, binB), inBinary(decided, late, binA)}, early, binB},
 		)
@@ -354,6 +363,11 @@ func TestReadDigest_DecisionAndUnderInvestigationForOnePackage(t *testing.T) {
 			inBinary("under_investigation", early, binB), inBinary("under_investigation", late, binC)}, early, binB},
 		testCase{"two under_investigation, the later first", []VEXStatement{
 			inBinary("under_investigation", late, binC), inBinary("under_investigation", early, binB)}, early, binB},
+		// the open statement carries no timestamp (the compiler writes an
+		// empty one when the report has no CreatedAt): the decision's
+		// timestamp is the earliest usable one, not the report's stamp
+		testCase{"under_investigation without a timestamp, not_affected with one", []VEXStatement{
+			inBinary("not_affected", early, binA), inBinary("under_investigation", "", binB)}, early, binB},
 	)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -368,7 +382,7 @@ func TestReadDigest_DecisionAndUnderInvestigationForOnePackage(t *testing.T) {
 				t.Errorf("the statement read is the under_investigation one of %s; got %+v", tc.wantBinary, c.statement)
 			}
 			if c.firstSeen != tc.wantFirstSeen {
-				t.Errorf("first seen is the earliest under_investigation timestamp: want %s, got %s", tc.wantFirstSeen, c.firstSeen)
+				t.Errorf("first seen is the earliest usable timestamp of all the package's statements: want %s, got %s", tc.wantFirstSeen, c.firstSeen)
 			}
 		})
 	}
