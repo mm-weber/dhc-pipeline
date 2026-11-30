@@ -49,6 +49,13 @@ func critical(cve string) TrivyVuln {
 	return TrivyVuln{VulnerabilityID: cve, PkgName: "stdlib", Severity: "CRITICAL"}
 }
 
+// highOn is high for a finding whose report names its package by purl.
+func highOn(cve, purl string) TrivyVuln {
+	v := high(cve)
+	v.PkgIdentifier = TrivyPkgIdentifier{PURL: purl}
+	return v
+}
+
 func policyInputs(today string) StatusInputs {
 	return StatusInputs{
 		Today:      today,
@@ -71,6 +78,17 @@ func clock(t *testing.T, s StatusData, repo, cve string) FindingClock {
 	return FindingClock{}
 }
 func days(n int) *int { return &n }
+
+// packageClock finds the row of one package of one CVE id in one repository;
+// false when the status has none.
+func packageClock(s StatusData, repo, cve, pkg string) (FindingClock, bool) {
+	for _, f := range s.Findings {
+		if f.Repository == repo && f.ID == cve && f.Package == pkg {
+			return f, true
+		}
+	}
+	return FindingClock{}, false
+}
 
 // -----------------------------------------------------------------------------
 // Req 6.46: the clocks are read from the attested statements
@@ -236,6 +254,1824 @@ func TestBuildStatus_PresentWithoutStatementIsUndecided(t *testing.T) {
 	}
 }
 
+// The compiler writes an empty timestamp into an under_investigation
+// statement when the scan report it was derived from has no CreatedAt. Such a
+// statement, or one whose timestamp does not parse, still opens the finding's
+// clock: first seen then falls back to the report's stamp, the value used
+// when no statement names the finding, so the row has an age and a ceiling.
+// When some of the under_investigation statements carry a timestamp that
+// parses, the earliest of those is first seen, whatever the document order.
+func TestBuildStatus_OpenStatementWithoutUsableTimestampFallsBackToTheReport(t *testing.T) {
+	const cve = "CVE-2026-00017"
+	const reportStamp, parsable = "2026-09-03T06:00:00Z", "2026-07-01T06:00:00Z"
+	open := func(ts string) VEXStatement { return stmt(cve, "under_investigation", ts) }
+	for _, tc := range []struct {
+		name          string
+		statements    []VEXStatement
+		wantFirstSeen string
+		wantAge       int
+		wantOver      bool
+	}{
+		{"empty timestamp", []VEXStatement{open("")}, reportStamp, 2, false},
+		{"unparsable timestamp", []VEXStatement{open("not-a-time")}, reportStamp, 2, false},
+		{"empty then parsable", []VEXStatement{open(""), open(parsable)}, parsable, 66, true},
+		{"parsable then empty", []VEXStatement{open(parsable), open("")}, parsable, 66, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+				Document: doc(tc.statements...),
+				Reports:  []TrivyReport{present(reportStamp, []TrivyVuln{critical(cve)}, nil)}}}
+			f := clock(t, BuildStatus(in), grafanaRepo, cve)
+			if f.Status != "undecided" {
+				t.Errorf("an under_investigation statement means undecided; got %+v", f)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %q, got %q", tc.wantFirstSeen, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != tc.wantAge {
+				got := "none"
+				if f.AgeDays != nil {
+					got = strconv.Itoa(*f.AgeDays)
+				}
+				t.Errorf("age in days: want %d, got %s", tc.wantAge, got)
+			}
+			if f.CeilingDays == nil || *f.CeilingDays != 30 || f.OverCeiling != tc.wantOver {
+				t.Errorf("an open CRITICAL runs against its 30 day ceiling, over it: want %v; got %+v", tc.wantOver, f)
+			}
+		})
+	}
+}
+
+// One document can hold, for one package of a CVE id, a decision
+// (not_affected, fixed or affected) and an under_investigation statement side
+// by side: the compiler writes one entry per binary, so one binary's copy of
+// the package can be decided while another's is still open. The package then
+// reads as undecided, and the statement read is the earliest
+// under_investigation one. First seen is the earliest usable timestamp among
+// all the statements that answer for the package, decided or open, whatever
+// their order in the document: the package was known on this digest from the
+// day its first statement was written, also when that statement is one
+// binary's decision. This is the rule the row already follows across digests
+// (TestBuildStatus_FirstSeenIsTheEarliestAcrossAllDigestsCarryingThePackage),
+// so the result does not depend on whether two statements for one package
+// sit in one document or in two. Keeping the decided timestamp out dates
+// from the time statements were read per CVE id, when it kept another
+// package's decision date out of an open clock; statements for another
+// package of the id are no longer read at all
+// (TestReadDigest_ReadsTheStatementsOfOnePackage). An open statement whose
+// timestamp is empty does not hide a decided statement's usable one.
+func TestReadDigest_DecisionAndUnderInvestigationForOnePackage(t *testing.T) {
+	const cve = "CVE-2026-00014"
+	const early, late = "2026-08-01T06:00:00Z", "2026-08-20T06:00:00Z"
+	const pkg = "pkg:golang/example.com/a@v1.0.0"
+	const binA, binB, binC = "usr/bin/a", "usr/bin/b", "usr/bin/c"
+	// inBinary is a statement for the one package as one binary carries it;
+	// its notes name the binary, so the statement read shows which one it is.
+	inBinary := func(status, ts, binary string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		s.StatusNotes = binary
+		return s
+	}
+	type testCase struct {
+		name          string
+		statements    []VEXStatement
+		wantFirstSeen string
+		wantBinary    string // the binary of the under_investigation statement read
+	}
+	cases := []testCase{}
+	// decided in binary a, under investigation in binary b: both orders, the
+	// decision earlier and later than the open question; first seen is the
+	// earlier of the two either way
+	for _, decided := range []string{"not_affected", "fixed", "affected"} {
+		cases = append(cases,
+			testCase{decided + " first and earlier", []VEXStatement{
+				inBinary(decided, early, binA), inBinary("under_investigation", late, binB)}, early, binB},
+			testCase{decided + " first and later", []VEXStatement{
+				inBinary(decided, late, binA), inBinary("under_investigation", early, binB)}, early, binB},
+			testCase{"under_investigation first, " + decided + " earlier", []VEXStatement{
+				inBinary("under_investigation", late, binB), inBinary(decided, early, binA)}, early, binB},
+			testCase{"under_investigation first, " + decided + " later", []VEXStatement{
+				inBinary("under_investigation", early, binB), inBinary(decided, late, binA)}, early, binB},
+		)
+	}
+	// under investigation in binaries b and c: the earlier of the two, in
+	// either order, and the statement read is the earlier one
+	cases = append(cases,
+		testCase{"two under_investigation, the earlier first", []VEXStatement{
+			inBinary("under_investigation", early, binB), inBinary("under_investigation", late, binC)}, early, binB},
+		testCase{"two under_investigation, the later first", []VEXStatement{
+			inBinary("under_investigation", late, binC), inBinary("under_investigation", early, binB)}, early, binB},
+		// the open statement carries no timestamp (the compiler writes an
+		// empty one when the report has no CreatedAt): the decision's
+		// timestamp is the earliest usable one, not the report's stamp
+		testCase{"under_investigation without a timestamp, not_affected with one", []VEXStatement{
+			inBinary("not_affected", early, binA), inBinary("under_investigation", "", binB)}, early, binB},
+	)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := readDigest(doc(tc.statements...), cve, pkg, "2026-09-05T06:00:00Z")
+			if !c.undecided {
+				t.Errorf("an under_investigation statement for the package means undecided; got %+v", c)
+			}
+			if c.decision != "" || c.decided != "" {
+				t.Errorf("undecided carries no decision: got decision %q, decided %q", c.decision, c.decided)
+			}
+			if c.statement == nil || c.statement.Status != "under_investigation" || c.statement.StatusNotes != tc.wantBinary {
+				t.Errorf("the statement read is the under_investigation one of %s; got %+v", tc.wantBinary, c.statement)
+			}
+			if c.firstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen is the earliest usable timestamp of all the package's statements: want %s, got %s", tc.wantFirstSeen, c.firstSeen)
+			}
+		})
+	}
+}
+
+// A digest's document is read for one package of a CVE id (the owner's
+// decision of 2026-11-29: one row per repository, CVE id and package). Only
+// the statements that answer for that package are considered: a statement
+// whose subcomponents name the package, compared by package identity (the
+// purl without version, qualifiers and subpath, so a hand statement without
+// a version and a compiler statement carrying another version both answer),
+// or a statement with a product naming no subcomponent, which answers every
+// package of its id. A finding whose report gives no purl has the empty
+// package, and only a statement with a product naming no subcomponent
+// answers it. A package no statement answers for is undecided from the
+// report's stamp, whatever the document says about the id's other packages.
+func TestReadDigest_ReadsTheStatementsOfOnePackage(t *testing.T) {
+	const cve = "CVE-2026-00019"
+	const dayA, dayB, dayAll, reportStamp = "2026-08-01T06:00:00Z", "2026-08-20T06:00:00Z", "2026-08-10T06:00:00Z", "2026-09-05T06:00:00Z"
+	const pkgA, pkgB, pkgC = "pkg:golang/example.com/a", "pkg:golang/example.com/b", "pkg:golang/example.com/c"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	// package a decided by a hand statement without a version, package b
+	// under investigation by a compiler statement carrying its version
+	perPackage := []VEXStatement{
+		scoped("not_affected", dayA, pkgA),
+		scoped("under_investigation", dayB, pkgB+"@v1.0.0"),
+	}
+	// the same, plus a statement whose product names no subcomponent
+	withAll := append(append([]VEXStatement{}, perPackage...), stmt(cve, "fixed", dayAll))
+	for _, tc := range []struct {
+		name          string
+		statements    []VEXStatement
+		pkg           string // the package the document is read for
+		wantUndecided bool
+		wantDecision  string
+		wantDecided   string
+		wantFirstSeen string
+		wantStatement string // the timestamp of the statement read, empty for none
+	}{
+		{"package a reads its own decision", perPackage, pkgA + "@v1.0.0", false, "not_affected", dayA, dayA, dayA},
+		{"package b, asked with another version, reads its own open question", perPackage, pkgB + "@v1.1.0", true, "", "", dayB, dayB},
+		{"package c has no statement", perPackage, pkgC + "@v1.0.0", true, "", "", reportStamp, ""},
+		{"the empty package has no statement", perPackage, "", true, "", "", reportStamp, ""},
+		{"package c reads the statement naming no subcomponent", withAll, pkgC + "@v1.0.0", false, "fixed", dayAll, dayAll, dayAll},
+		{"the empty package reads the statement naming no subcomponent", withAll, "", false, "fixed", dayAll, dayAll, dayAll},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := readDigest(doc(tc.statements...), cve, tc.pkg, reportStamp)
+			if c.undecided != tc.wantUndecided {
+				t.Errorf("undecided: want %v, got %v", tc.wantUndecided, c.undecided)
+			}
+			if c.decision != tc.wantDecision || c.decided != tc.wantDecided {
+				t.Errorf("decision: want %q at %q, got %q at %q", tc.wantDecision, tc.wantDecided, c.decision, c.decided)
+			}
+			if c.firstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, c.firstSeen)
+			}
+			got := ""
+			if c.statement != nil {
+				got = c.statement.Timestamp
+			}
+			if got != tc.wantStatement {
+				t.Errorf("the statement read: want the one of %q, got %+v", tc.wantStatement, c.statement)
+			}
+		})
+	}
+}
+
+// One package of a CVE id is one row for every supported digest of a
+// repository that carries it. Where those digests agree on whether the
+// package is open, the row's first seen is the earliest across them, whatever
+// the order of the digests: the earlier of two open statements where both
+// digests have the package under investigation, the earlier of two decisions
+// where both have it decided.
+func TestBuildStatus_FirstSeenAcrossDigestsAgreeingOnOnePackageIsTheEarliest(t *testing.T) {
+	const cve = "CVE-2026-00016"
+	const decidedEarly, decidedLate = "2026-06-01T00:00:00Z", "2026-07-01T00:00:00Z"
+	const openEarly, openLate = "2026-08-10T00:00:00Z", "2026-08-20T00:00:00Z"
+	const pkg = "pkg:golang/example.com/a"
+	// on is a digest carrying the package, with one statement for it in its
+	// document. Under investigation the finding is reported, decided it is
+	// suppressed: present today either way.
+	on := func(idx, status, ts string) SupportedDigest {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+		d := SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s)}
+		if status == "under_investigation" {
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)}
+		} else {
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})}
+		}
+		return d
+	}
+	openLater, openEarlier := on(valkeyIdx, "under_investigation", openLate), on(compatIdx, "under_investigation", openEarly)
+	decidedFirst, decidedLater := on(valkeyIdx, "not_affected", decidedEarly), on(compatIdx, "not_affected", decidedLate)
+
+	for _, tc := range []struct {
+		name          string
+		digests       []SupportedDigest
+		wantStatus    string
+		wantFirstSeen string
+		wantAge       *int // undecided only
+	}{
+		{"both digests undecided: the earliest of the two, the later first",
+			[]SupportedDigest{openLater, openEarlier}, "undecided", openEarly, days(26)},
+		{"both digests undecided: the earliest of the two, the earlier first",
+			[]SupportedDigest{openEarlier, openLater}, "undecided", openEarly, days(26)},
+		{"both digests decided: the earliest of the two, the earlier first",
+			[]SupportedDigest{decidedFirst, decidedLater}, "decided", decidedEarly, nil},
+		{"both digests decided: the earliest of the two, the later first",
+			[]SupportedDigest{decidedLater, decidedFirst}, "decided", decidedEarly, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if len(f.Digests) != 2 {
+				t.Errorf("both digests carry the package: want both on its row, got %v", f.Digests)
+			}
+			if f.Status != tc.wantStatus {
+				t.Errorf("status: want %q, got %q", tc.wantStatus, f.Status)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
+			}
+			switch {
+			case tc.wantAge == nil && f.AgeDays != nil:
+				t.Errorf("a decided finding has no age; got %d", *f.AgeDays)
+			case tc.wantAge != nil && f.AgeDays == nil:
+				t.Errorf("age: want %d, got none", *tc.wantAge)
+			case tc.wantAge != nil && *f.AgeDays != *tc.wantAge:
+				t.Errorf("age: want %d, got %d", *tc.wantAge, *f.AgeDays)
+			}
+			if tc.wantStatus == "undecided" && f.OverCeiling {
+				t.Errorf("an open finding of %d days is under the HIGH ceiling of 90; got over ceiling", *tc.wantAge)
+			}
+		})
+	}
+}
+
+// First seen of a row is the earliest across all digests carrying the
+// package today, decided or not (the owner's decision of 2026-11-29; Req
+// 6.46). With one row per package the same package was already there on the
+// decided digest, so an open statement on another digest does not start the
+// clock again: under investigation since 2026-08-20 on one digest and
+// not_affected since 2026-06-01 on another, the row is undecided and its
+// first seen is 2026-06-01, whatever the order of the digests and however
+// many decided digests stand beside the open one.
+func TestBuildStatus_FirstSeenIsTheEarliestAcrossAllDigestsCarryingThePackage(t *testing.T) {
+	const cve = "CVE-2026-00047"
+	const decidedEarly, decidedLate = "2026-06-01T00:00:00Z", "2026-07-01T00:00:00Z"
+	const openAt = "2026-08-20T00:00:00Z"
+	const pkg = "pkg:golang/example.com/a"
+	// on is a digest carrying the package, with one statement for it in its
+	// document. Under investigation the finding is reported, decided it is
+	// suppressed: present today either way.
+	on := func(idx, status, ts string) SupportedDigest {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+		d := SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s)}
+		if status == "under_investigation" {
+			d.Reports = []TrivyReport{present("2026-08-22T06:00:00Z", []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)}
+		} else {
+			d.Reports = []TrivyReport{present("2026-08-22T06:00:00Z", nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})}
+		}
+		return d
+	}
+	open := on(valkeyIdx, "under_investigation", openAt)
+	decided := on(compatIdx, "not_affected", decidedEarly)
+	// a third digest of the repository, decided later than the other one
+	decidedLater := on(grafanaIdx, "not_affected", decidedLate)
+
+	for _, tc := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		{"one digest undecided, one decided earlier: the undecided digest first",
+			[]SupportedDigest{open, decided}},
+		{"one digest undecided, one decided earlier: the decided digest first",
+			[]SupportedDigest{decided, open}},
+		{"three digests: the undecided one between two decided ones, the earliest last",
+			[]SupportedDigest{decidedLater, open, decided}},
+		{"three digests: the undecided one last, the earliest first",
+			[]SupportedDigest{decided, decidedLater, open}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Digests = tc.digests
+			f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if len(f.Digests) != len(tc.digests) {
+				t.Errorf("every digest carries the package: want %d on its row, got %v", len(tc.digests), f.Digests)
+			}
+			if f.Status != "undecided" {
+				t.Errorf("a digest is undecided: the row is undecided; got status %q", f.Status)
+			}
+			if f.FirstSeen != decidedEarly {
+				t.Errorf("first seen: want %s, the earliest of all digests carrying the package; got %s", decidedEarly, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 82 {
+				t.Errorf("age: want 82, got %s", intOrNA(f.AgeDays))
+			}
+			if f.OverCeiling {
+				t.Errorf("an open finding of 82 days is under the HIGH ceiling of 90; got over ceiling")
+			}
+		})
+	}
+}
+
+// Against the row published before for the same package, first seen is
+// simply the earlier of the two (the owner's decision of 2026-11-29; Req
+// 6.46): today's evidence can move it earlier and never later, whether the
+// row was published as decided or undecided and whichever it is today. A
+// decision that lapsed keeps its date either way: the compiler carries the
+// package's first seen forward in the open statement's own timestamp. A
+// second package opening under a decided id is not a case of this rule, it
+// is a row of its own with its own clock (TestBuildStatus_OneRowPerPackage).
+func TestBuildStatus_FirstSeenIsTheEarlierOfTodaysAndThePublishedRowOfThePackage(t *testing.T) {
+	const cve = "CVE-2026-00034"
+	const publishedFirstSeen, publishedDecided = "2026-07-01T00:00:00Z", "2026-07-05T00:00:00Z"
+	const openEarlier, openLater = "2026-06-20T00:00:00Z", "2026-08-20T00:00:00Z"
+	const pkg = "pkg:golang/example.com/a"
+	scoped := func(status, ts string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+		return s
+	}
+	publishedDecision := FindingClock{Repository: grafanaRepo, ID: cve, Package: pkg, Severity: "HIGH",
+		Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided}
+	publishedOpen := FindingClock{Repository: grafanaRepo, ID: cve, Package: pkg, Severity: "HIGH",
+		Status: "undecided", FirstSeen: publishedFirstSeen}
+
+	for _, tc := range []struct {
+		name          string
+		previous      FindingClock
+		statement     VEXStatement
+		wantStatus    string
+		wantFirstSeen string
+		wantAge       *int // undecided only
+	}{
+		{"published decided, the decision lapsed: the package's first seen carried in the open statement",
+			publishedDecision, scoped("under_investigation", publishedFirstSeen),
+			"undecided", publishedFirstSeen, days(52)},
+		{"published decided, the open statement is earlier than the published first seen: the statement's",
+			publishedDecision, scoped("under_investigation", openEarlier),
+			"undecided", openEarlier, days(63)},
+		{"published undecided, still undecided with a later statement: the published first seen stands",
+			publishedOpen, scoped("under_investigation", openLater),
+			"undecided", publishedFirstSeen, days(52)},
+		{"published decided, still decided with a later statement: the published first seen stands",
+			publishedDecision, scoped("not_affected", publishedDecided),
+			"decided", publishedFirstSeen, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Previous = previousWith(tc.previous)
+			// an open package is reported, a decided one suppressed: present
+			// today either way
+			report := present("2026-08-22T06:00:00Z", nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})
+			if tc.wantStatus == "undecided" {
+				report = present("2026-08-22T06:00:00Z", []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)
+			}
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+				Document: doc(tc.statement), Reports: []TrivyReport{report}}}
+			f, ok := packageClock(BuildStatus(in), grafanaRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if f.Status != tc.wantStatus {
+				t.Errorf("status: want %q, got %q", tc.wantStatus, f.Status)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
+			}
+			switch {
+			case tc.wantAge == nil && f.AgeDays != nil:
+				t.Errorf("a decided finding has no age; got %d", *f.AgeDays)
+			case tc.wantAge != nil && f.AgeDays == nil:
+				t.Errorf("age: want %d, got none", *tc.wantAge)
+			case tc.wantAge != nil && *f.AgeDays != *tc.wantAge:
+				t.Errorf("age: want %d, got %d", *tc.wantAge, *f.AgeDays)
+			}
+		})
+	}
+}
+
+// A package's row published as decided keeps its published first seen when
+// the decision is gone today and the package reads as undecided: a digest
+// without a document, a document without a statement for the package, a
+// second digest carrying the package without a document, and a withdrawn
+// decision whose open statement the compiler stamped today. First seen is
+// the earlier of today's and the published one, so none of them restarts
+// the clock of an old finding at age 0 (Req 6.46).
+func TestBuildStatus_PublishedFirstSeenStandsWhenThePackagesDecisionIsGone(t *testing.T) {
+	const cve = "CVE-2026-00041"
+	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z" // today's report: the fallback where no statement gives a first seen
+	const compiledToday = "2026-08-22T05:00:00Z"
+	const pkg = "pkg:golang/example.com/a"
+	scoped := func(status, ts string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+		return s
+	}
+	// a digest whose document holds decisions only has the finding
+	// suppressed; any other digest (no document, no statement for the
+	// package, the package under investigation) reports it: present today
+	// either way, on the one package
+	digest := func(idx string, document *VEXDocument) SupportedDigest {
+		d := SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: document}
+		decidedOnly := document != nil && len(document.Statements) > 0
+		if document != nil {
+			for _, s := range document.Statements {
+				decidedOnly = decidedOnly && s.Status != "under_investigation"
+			}
+		}
+		if decidedOnly {
+			d.Reports = []TrivyReport{present(reportStamp, nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})}
+		} else {
+			d.Reports = []TrivyReport{present(reportStamp, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)}
+		}
+		return d
+	}
+
+	for _, tc := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		{"the digest has no document today",
+			[]SupportedDigest{digest(valkeyIdx, nil)}},
+		{"the document has no statement for the package",
+			[]SupportedDigest{digest(valkeyIdx, doc())}},
+		{"one digest still decided, a second digest without a document",
+			[]SupportedDigest{digest(valkeyIdx, doc(scoped("not_affected", publishedDecided))), digest(compatIdx, nil)}},
+		{"the decision was withdrawn, only an open statement stamped today remains",
+			[]SupportedDigest{digest(valkeyIdx, doc(scoped("under_investigation", compiledToday)))}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Package: pkg, Severity: "HIGH",
+				Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
+			in.Digests = tc.digests
+			f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if f.Status != "undecided" {
+				t.Errorf("status: want %q, got %q", "undecided", f.Status)
+			}
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+			}
+			switch {
+			case f.AgeDays == nil:
+				t.Errorf("age: want 174, got none")
+			case *f.AgeDays != 174:
+				t.Errorf("age: want 174, got %d", *f.AgeDays)
+			}
+		})
+	}
+}
+
+// Against the row published before for the same package, first seen never
+// moves later, and there is no exception (the owner's decision of
+// 2026-11-29; Req 6.46). A decision that still stands under the id today
+// does not let an open statement's own later day replace the published
+// first seen: not when it stands for the same package in another binary of
+// the same digest, not when it stands for another package of the id (that
+// package has its own row and its own clock), and not when it stands for
+// the same package on another digest, whatever the order of the digests.
+// The package was first seen on the published day, so an old finding that
+// is open today is aged from then and stands over its ceiling.
+func TestBuildStatus_PublishedFirstSeenOfThePackageNeverMovesLater(t *testing.T) {
+	const cve = "CVE-2026-00046"
+	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z"
+	const openLater = "2026-08-20T00:00:00Z"
+	const decidedOnTheOtherDigest = "2026-06-01T00:00:00Z"
+	const pkg, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	on := func(p, status, ts string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: p + "@v1.0.0"}}
+		return s
+	}
+	// an open package is reported, a decided one suppressed: present today
+	// either way
+	reported := []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}
+	// the package under investigation on the plain digest, decided on the
+	// compat digest
+	openDigest := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx,
+		Document: doc(on(pkg, "under_investigation", openLater)),
+		Reports:  []TrivyReport{present(reportStamp, reported, nil)}}
+	decidedDigest := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx,
+		Document: doc(on(pkg, "not_affected", decidedOnTheOtherDigest)),
+		Reports:  []TrivyReport{present(reportStamp, nil, reported)}}
+
+	for _, tc := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		// the compiler writes one entry per binary: one binary's copy of the
+		// package is still decided, another's is open
+		{"one document decides the package in one binary and has it under investigation in another",
+			[]SupportedDigest{{Repository: valkeyRepo, Digest: valkeyIdx,
+				Document: doc(on(pkg, "not_affected", publishedDecided), on(pkg, "under_investigation", openLater)),
+				Reports:  []TrivyReport{present(reportStamp, reported, nil)}}}},
+		{"the package is under investigation, another package of the id is decided and suppressed on the same digest",
+			[]SupportedDigest{{Repository: valkeyRepo, Digest: valkeyIdx,
+				Document: doc(on(pkg, "under_investigation", openLater), on(pkgB, "not_affected", publishedDecided)),
+				Reports:  []TrivyReport{present(reportStamp, reported, []TrivyVuln{highOn(cve, pkgB+"@v1.0.0")})}}}},
+		{"under investigation on one digest, decided on another: the undecided digest first",
+			[]SupportedDigest{openDigest, decidedDigest}},
+		{"under investigation on one digest, decided on another: the decided digest first",
+			[]SupportedDigest{decidedDigest, openDigest}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Package: pkg, Severity: "HIGH",
+				Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
+			in.Digests = tc.digests
+			f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if f.Status != "undecided" {
+				t.Errorf("status: want %q, got %q", "undecided", f.Status)
+			}
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 174 {
+				t.Errorf("age: want 174, got %s", intOrNA(f.AgeDays))
+			}
+			if !f.OverCeiling {
+				t.Errorf("an open finding of 174 days is over the HIGH ceiling of 90; got under the ceiling")
+			}
+		})
+	}
+}
+
+// The status published before the rows were split per package has rows
+// without a package (the fenced JSON of the status issue, read back as the
+// previous data). Such a row is about the finding as such. Where its CVE id
+// is present today on one or more packages of the repository, it hands its
+// first seen to each of those rows (the earlier of the package's own and the
+// handed one) and is replaced by them: it is not carried forward and does
+// not read as fixed, which would be a fix date invented beside a clock
+// reset (Req 6.46). Where its id is absent today it is carried forward as
+// before, still without a package. A published row with a package is never
+// used for another package.
+func TestBuildStatus_PublishedRowWithoutAPackageHandsItsClockOn(t *testing.T) {
+	const cve = "CVE-2026-00052"
+	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z"
+	const openA, openB = "2026-08-20T00:00:00Z", "2026-08-21T00:00:00Z" // the packages' own statements, later than published
+	const pkgA, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	on := func(p, status, ts string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: p + "@v1.0.0"}}
+		return s
+	}
+	// one fully scanned digest of the repository: the document and what the
+	// report lists, reported (open) or suppressed (decided)
+	build := func(previous FindingClock, document *VEXDocument, reported, suppressed []TrivyVuln) StatusData {
+		in := policyInputs("2026-08-22")
+		in.Previous = previousWith(previous)
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+			Document: document, Reports: []TrivyReport{present(reportStamp, reported, suppressed)}}}
+		return BuildStatus(in)
+	}
+	// the rows of the id, and that none of them is the published row carried
+	// forward: no row without a package and no row read as fixed
+	replaced := func(t *testing.T, s StatusData, want int) {
+		t.Helper()
+		if len(s.Findings) != want {
+			t.Errorf("rows: want %d, got %d: %+v", want, len(s.Findings), s.Findings)
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, ""); ok {
+			t.Errorf("the published row without a package is replaced by the package rows: want no row with the empty package, got %+v", f)
+		}
+		if s.Aggregates.Fixed != 0 {
+			t.Errorf("the id is present today: want no fixed row, got %d in %+v", s.Aggregates.Fixed, s.Findings)
+		}
+	}
+	publishedOpen := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+		Status: "undecided", FirstSeen: publishedFirstSeen}
+
+	t.Run("published undecided, the id on one package today: the package's row takes the published first seen", func(t *testing.T) {
+		s := build(publishedOpen, doc(on(pkgA, "under_investigation", openA)),
+			[]TrivyVuln{highOn(cve, pkgA+"@v1.0.0")}, nil)
+		replaced(t, s, 1)
+		f, ok := packageClock(s, grafanaRepo, cve, pkgA)
+		if !ok {
+			t.Fatalf("want a row for package %q, got %+v", pkgA, s.Findings)
+		}
+		if f.Status != "undecided" {
+			t.Errorf("status: want %q, got %q", "undecided", f.Status)
+		}
+		if f.FirstSeen != publishedFirstSeen {
+			t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+		}
+		if f.AgeDays == nil || *f.AgeDays != 174 {
+			t.Errorf("age: want 174, got %s", intOrNA(f.AgeDays))
+		}
+		if !f.OverCeiling {
+			t.Errorf("an open finding of 174 days is over the HIGH ceiling of 90; got under the ceiling")
+		}
+	})
+
+	t.Run("published decided, the package still decided today: decided, with the published first seen", func(t *testing.T) {
+		published := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+			Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided,
+			Attested: &AttestedDecision{Status: "not_affected"}}
+		// today's statement alone would give first seen its own timestamp,
+		// the decision day
+		s := build(published, doc(on(pkgA, "not_affected", publishedDecided)),
+			nil, []TrivyVuln{highOn(cve, pkgA+"@v1.0.0")})
+		replaced(t, s, 1)
+		f, ok := packageClock(s, grafanaRepo, cve, pkgA)
+		if !ok {
+			t.Fatalf("want a row for package %q, got %+v", pkgA, s.Findings)
+		}
+		if f.Status != "decided" || f.Decision != "not_affected" || f.Decided != publishedDecided {
+			t.Errorf("want decided not_affected at %s, got %q %q at %q", publishedDecided, f.Status, f.Decision, f.Decided)
+		}
+		if f.FirstSeen != publishedFirstSeen {
+			t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+		}
+		if f.DaysToDecision == nil || *f.DaysToDecision != 4 {
+			t.Errorf("days to decision: want 4, got %s", intOrNA(f.DaysToDecision))
+		}
+		if f.Attested == nil || f.Attested.Status != "not_affected" {
+			t.Errorf("attested: want the package's not_affected statement, got %+v", f.Attested)
+		}
+	})
+
+	// The accepted flaw of the migration: the published row does not say
+	// which package it was about, so an id present today on two packages
+	// gives both the published first seen, also the one that arrived later.
+	t.Run("published undecided, the id on two packages today: both rows take the published first seen", func(t *testing.T) {
+		s := build(publishedOpen, doc(on(pkgA, "under_investigation", openA), on(pkgB, "under_investigation", openB)),
+			[]TrivyVuln{highOn(cve, pkgA+"@v1.0.0"), highOn(cve, pkgB+"@v1.0.0")}, nil)
+		replaced(t, s, 2)
+		for _, pkg := range []string{pkgA, pkgB} {
+			f, ok := packageClock(s, grafanaRepo, cve, pkg)
+			if !ok {
+				t.Errorf("want a row for package %q, got %+v", pkg, s.Findings)
+				continue
+			}
+			if f.Status != "undecided" {
+				t.Errorf("%s status: want %q, got %q", pkg, "undecided", f.Status)
+			}
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("%s first seen: want the published %s, got %s", pkg, publishedFirstSeen, f.FirstSeen)
+			}
+		}
+	})
+
+	t.Run("published undecided, the id absent today from a fully scanned repository: carried forward without a package, fixed today", func(t *testing.T) {
+		s := build(publishedOpen, doc(), nil, nil)
+		if len(s.Findings) != 1 {
+			t.Errorf("rows: want 1, got %d: %+v", len(s.Findings), s.Findings)
+		}
+		f, ok := packageClock(s, grafanaRepo, cve, "")
+		if !ok {
+			t.Fatalf("want the published row carried forward with the empty package, got %+v", s.Findings)
+		}
+		if f.Status != "fixed" || f.Fixed != "2026-08-22" {
+			t.Errorf("want fixed on 2026-08-22, got %q on %q", f.Status, f.Fixed)
+		}
+		if f.FirstSeen != publishedFirstSeen {
+			t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+		}
+		if f.DaysToFix == nil || *f.DaysToFix != 174 {
+			t.Errorf("days to fix: want 174, got %s", intOrNA(f.DaysToFix))
+		}
+	})
+
+	// A returning finding clears fixed and keeps first seen
+	// (TestBuildStatus_FixedIsTheFirstDayAbsent); it does the same across
+	// the migration.
+	t.Run("published fixed, the id back today on a package: the package's row is open again with the published first seen", func(t *testing.T) {
+		published := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+			Status: "fixed", FirstSeen: publishedFirstSeen, Fixed: "2026-08-10", DaysToFix: days(162)}
+		s := build(published, doc(on(pkgA, "under_investigation", openA)),
+			[]TrivyVuln{highOn(cve, pkgA+"@v1.0.0")}, nil)
+		replaced(t, s, 1)
+		f, ok := packageClock(s, grafanaRepo, cve, pkgA)
+		if !ok {
+			t.Fatalf("want a row for package %q, got %+v", pkgA, s.Findings)
+		}
+		if f.Status != "undecided" || f.Fixed != "" || f.DaysToFix != nil {
+			t.Errorf("a returning finding clears fixed: want undecided without a fix date, got %q fixed %q, days to fix %s", f.Status, f.Fixed, intOrNA(f.DaysToFix))
+		}
+		if f.FirstSeen != publishedFirstSeen {
+			t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+		}
+		if f.AgeDays == nil || *f.AgeDays != 174 {
+			t.Errorf("age: want 174, got %s", intOrNA(f.AgeDays))
+		}
+	})
+
+	t.Run("published with package a, the id on package b only today: b keeps its own first seen, a reads fixed", func(t *testing.T) {
+		published := publishedOpen
+		published.Package = pkgA
+		s := build(published, doc(on(pkgB, "under_investigation", openB)),
+			[]TrivyVuln{highOn(cve, pkgB+"@v1.0.0")}, nil)
+		if len(s.Findings) != 2 {
+			t.Errorf("rows: want 2 (package a carried forward, package b), got %d: %+v", len(s.Findings), s.Findings)
+		}
+		if b, ok := packageClock(s, grafanaRepo, cve, pkgB); !ok {
+			t.Errorf("want a row for package %q, got %+v", pkgB, s.Findings)
+		} else {
+			if b.Status != "undecided" {
+				t.Errorf("package b status: want %q, got %q", "undecided", b.Status)
+			}
+			if b.FirstSeen != openB {
+				t.Errorf("package b first seen: want its own statement's %s, got %s", openB, b.FirstSeen)
+			}
+			if b.AgeDays == nil || *b.AgeDays != 1 {
+				t.Errorf("package b age: want 1, got %s", intOrNA(b.AgeDays))
+			}
+		}
+		if a, ok := packageClock(s, grafanaRepo, cve, pkgA); !ok {
+			t.Errorf("want the published row of package %q carried forward, got %+v", pkgA, s.Findings)
+		} else if a.Status != "fixed" || a.Fixed != "2026-08-22" || a.FirstSeen != publishedFirstSeen {
+			t.Errorf("package a: want fixed on 2026-08-22 with first seen %s, got %q on %q, first seen %s", publishedFirstSeen, a.Status, a.Fixed, a.FirstSeen)
+		}
+	})
+}
+
+// A row without a package is not always a row published before the rows
+// were split per package: a finding whose report gives no purl has the empty
+// package, and its row is that finding's own. So the published row without a
+// package is replaced only when it actually handed its clock to a package
+// row on this run, and it hands its clock on only when its id is not
+// reported today without a purl. Otherwise it is an ordinary row: continued
+// while its finding is present, fixed on the first day it is absent from a
+// fully scanned repository (Req 6.46). A row that disappears without a fix
+// date, or a package that starts with another finding's first seen, would be
+// a clock invented.
+func TestBuildStatus_ARowWithoutAPackageOfItsOwnIsNotMistakenForAPublishedOne(t *testing.T) {
+	const cve = "CVE-2026-00069"
+	const publishedFirstSeen = "2026-03-10T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z"
+	on := func(p, status, ts string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: p}}
+		return s
+	}
+	// one fully scanned digest of the repository: the document and what the
+	// report lists as reported (open)
+	build := func(previous []FindingClock, document *VEXDocument, reported []TrivyVuln) StatusData {
+		in := policyInputs("2026-08-22")
+		in.Previous = previousWith(previous...)
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+			Document: document, Reports: []TrivyReport{present(reportStamp, reported, nil)}}}
+		return BuildStatus(in)
+	}
+	// the row of the finding whose report gave no purl, published undecided
+	withoutAPackage := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH", Digests: []string{grafanaIdx},
+		Status: "undecided", FirstSeen: publishedFirstSeen}
+
+	// The only package found today has a published row of its own, so the
+	// row without a package handed its clock to nobody: it is not replaced,
+	// its finding left.
+	t.Run("its finding is absent today, the package found has a published row of its own: fixed today, first seen kept", func(t *testing.T) {
+		const stdlib, stdlibSeen = "pkg:golang/stdlib", "2026-04-01T00:00:00Z"
+		s := build([]FindingClock{withoutAPackage,
+			{Repository: grafanaRepo, ID: cve, Package: stdlib, Severity: "HIGH", Digests: []string{grafanaIdx},
+				Status: "undecided", FirstSeen: stdlibSeen}},
+			doc(on(stdlib+"@v1.25.0", "under_investigation", stdlibSeen)),
+			[]TrivyVuln{highOn(cve, stdlib+"@v1.25.0")})
+		if len(s.Findings) != 2 {
+			t.Errorf("rows: want 2 (the row without a package fixed, stdlib open), got %d: %+v", len(s.Findings), s.Findings)
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, ""); !ok {
+			t.Errorf("the row without a package: want it kept and fixed, got none in %+v", s.Findings)
+		} else {
+			if f.Status != "fixed" || f.Fixed != "2026-08-22" {
+				t.Errorf("the row without a package: want fixed on 2026-08-22, got %q on %q", f.Status, f.Fixed)
+			}
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("the row without a package first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+			}
+			if f.DaysToFix == nil || *f.DaysToFix != 165 {
+				t.Errorf("the row without a package days to fix: want 165, got %s", intOrNA(f.DaysToFix))
+			}
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, stdlib); !ok {
+			t.Errorf("want a row for package %q, got %+v", stdlib, s.Findings)
+		} else if f.Status != "undecided" || f.FirstSeen != stdlibSeen {
+			t.Errorf("stdlib: want undecided with its own first seen %s, got %q with %s", stdlibSeen, f.Status, f.FirstSeen)
+		}
+		if s.Aggregates.Fixed != 1 || s.Aggregates.Undecided != 1 {
+			t.Errorf("aggregates count rows: want 1 fixed and 1 undecided, got %d and %d", s.Aggregates.Fixed, s.Aggregates.Undecided)
+		}
+	})
+
+	// The id is still reported today without a purl, so the published row
+	// is that finding's own and continues. A package reported today for the
+	// first time starts its own clock.
+	t.Run("its finding is still reported without a purl, a package arrives today: the package is first seen by its own statement", func(t *testing.T) {
+		const xnet, xnetSeen = "pkg:golang/golang.org/x/net", "2026-08-21T00:00:00Z"
+		s := build([]FindingClock{withoutAPackage},
+			doc(on(xnet+"@v0.30.0", "under_investigation", xnetSeen)),
+			[]TrivyVuln{high(cve), highOn(cve, xnet+"@v0.30.0")})
+		if len(s.Findings) != 2 {
+			t.Errorf("rows: want 2 (the row without a package and x/net, both open), got %d: %+v", len(s.Findings), s.Findings)
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, xnet); !ok {
+			t.Errorf("want a row for package %q, got %+v", xnet, s.Findings)
+		} else {
+			if f.Status != "undecided" {
+				t.Errorf("x/net status: want %q, got %q", "undecided", f.Status)
+			}
+			if f.FirstSeen != xnetSeen {
+				t.Errorf("x/net first seen: want its own statement's %s, got %s", xnetSeen, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 1 {
+				t.Errorf("x/net age: want 1, got %s", intOrNA(f.AgeDays))
+			}
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, ""); !ok {
+			t.Errorf("the row without a package: want it continued, got none in %+v", s.Findings)
+		} else {
+			if f.Status != "undecided" || f.Fixed != "" {
+				t.Errorf("the row without a package: want undecided and not fixed, got %q fixed %q", f.Status, f.Fixed)
+			}
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("the row without a package first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 165 {
+				t.Errorf("the row without a package age: want 165, got %s", intOrNA(f.AgeDays))
+			}
+		}
+		if s.Aggregates.Fixed != 0 || s.Aggregates.Undecided != 2 {
+			t.Errorf("aggregates count rows: want 0 fixed and 2 undecided, got %d and %d", s.Aggregates.Fixed, s.Aggregates.Undecided)
+		}
+	})
+}
+
+// One package of a CVE id is one row for all supported digests of a
+// repository that carry it, and while
+// any digest is undecided the row publishes one open statement beside its
+// first seen. That statement is the earliest under_investigation statement
+// across the undecided digests, whatever the order of the digests, so a
+// reordered input publishes the same row. First seen is the earliest across
+// all digests carrying the package (the owner's decision of 2026-11-29):
+// where a decided digest's statement is the earlier one, first seen is that
+// statement's and the statement published is still the open one. A decided
+// digest's statement is never published on an undecided row, before or after
+// the undecided digest: the row is open, and a decision beside an open clock
+// would read as an answer nobody gave (Req 6.46, 6.47).
+func TestBuildStatus_UndecidedRowPublishesTheEarliestOpenStatementWhateverTheOrder(t *testing.T) {
+	const cve = "CVE-2026-00018"
+	const decidedAt = "2026-08-01T00:00:00Z"
+	const openEarly, openLate = "2026-08-10T00:00:00Z", "2026-08-20T00:00:00Z"
+	// on is a digest whose document holds one statement of the given status
+	// and timestamp; its text names the digest, so the published statement
+	// shows which digest's statement was read. An undecided digest reports
+	// the finding, a decided one has it suppressed: present today either way.
+	on := func(idx, status, ts string) SupportedDigest {
+		s := stmt(cve, status, ts)
+		d := SupportedDigest{Repository: valkeyRepo, Digest: idx}
+		if status == "under_investigation" {
+			s.StatusNotes = "open on " + idx
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)}
+		} else {
+			s.ImpactStatement = "decision on " + idx
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}
+		}
+		d.Document = doc(s)
+		return d
+	}
+	earlier, later := on(compatIdx, "under_investigation", openEarly), on(valkeyIdx, "under_investigation", openLate)
+	decided := on(valkeyIdx, "not_affected", decidedAt)
+
+	for _, tc := range []struct {
+		name          string
+		digests       []SupportedDigest
+		wantFirstSeen string
+		wantDigest    string // the digest of the open statement published
+	}{
+		{"both digests undecided: the earlier open statement, its digest first",
+			[]SupportedDigest{earlier, later}, openEarly, compatIdx},
+		{"both digests undecided: the earlier open statement, its digest second",
+			[]SupportedDigest{later, earlier}, openEarly, compatIdx},
+		{"one digest undecided, one decided: the open statement, the undecided digest first",
+			[]SupportedDigest{earlier, decided}, decidedAt, compatIdx},
+		{"one digest undecided, one decided: the open statement, the decided digest first",
+			[]SupportedDigest{decided, earlier}, decidedAt, compatIdx},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "undecided" {
+				t.Errorf("a digest is undecided: the finding is undecided; got status %q", f.Status)
+			}
+			if f.FirstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
+			}
+			wantNotes := "open on " + tc.wantDigest
+			if f.Attested == nil || f.Attested.Status != "under_investigation" || f.Attested.Notes != wantNotes {
+				t.Errorf("the statement published is the open one first seen is taken from: want status %q, notes %q; got %+v",
+					"under_investigation", wantNotes, f.Attested)
+			}
+		})
+	}
+}
+
+// One document can hold, for one package of a CVE id, decided statements
+// that disagree: the compiler writes one entry per binary, so the package can
+// be not_affected in one binary and carry an accepted-risk exception
+// (affected) in another. The package's decision is then the weakest answer,
+// affected over not_affected over fixed (the order closeCovered grades by),
+// never the earliest one: a shipped accepted risk must not disappear behind
+// an earlier not_affected for another binary. The decision time and the
+// statement published are those of the earliest statement carrying that
+// weakest status, whatever the order of the statements in the document.
+// Decisions for different packages of the id never meet: each package is a
+// row of its own (TestBuildStatus_OneRowPerPackage).
+func TestBuildStatus_DisagreeingDecisionsForOnePackageReadAsTheWeakest(t *testing.T) {
+	const cve = "CVE-2026-00015"
+	const early, mid, late = "2026-08-04T00:00:00Z", "2026-08-10T00:00:00Z", "2026-08-20T00:00:00Z"
+	const compiled = "2026-09-03T20:37:32Z" // an affected statement's own timestamp: the compile time, never its decision time
+	const pkg = "pkg:golang/example.com/a"
+	const binA, binB, binC = "usr/bin/a", "usr/bin/b", "usr/bin/c"
+	// decidedIn is a statement of the given status for the one package as one
+	// binary carries it, decided at the given time; its text names the
+	// binary, so the published decision shows which statement was read.
+	decidedIn := func(status, at, binary string) VEXStatement {
+		var s VEXStatement
+		if status == "affected" {
+			s = affected(cve, compiled, at)
+			s.ActionStatement = "decision for " + binary
+		} else {
+			s = stmt(cve, status, at)
+			s.ImpactStatement = "decision for " + binary
+		}
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+		return s
+	}
+	type testCase struct {
+		name         string
+		statements   []VEXStatement
+		wantDecision string
+		wantDecided  string
+		wantBinary   string // the binary of the statement the decision is read from
+	}
+	cases := []testCase{}
+	// two decisions that disagree, the stronger in binary a and the weaker in
+	// binary b: both document orders, the weaker earlier, later and at the
+	// same time
+	for _, pair := range [][2]string{{"affected", "not_affected"}, {"affected", "fixed"}, {"not_affected", "fixed"}} {
+		weaker, stronger := pair[0], pair[1]
+		for _, when := range []struct{ name, weakerAt, strongerAt string }{
+			{weaker + " earlier", early, mid},
+			{weaker + " later", mid, early},
+			{"both at the same time", mid, mid},
+		} {
+			w, s := decidedIn(weaker, when.weakerAt, binB), decidedIn(stronger, when.strongerAt, binA)
+			cases = append(cases,
+				testCase{weaker + " and " + stronger + ": " + stronger + " first in the document, " + when.name,
+					[]VEXStatement{s, w}, weaker, when.weakerAt, binB},
+				testCase{weaker + " and " + stronger + ": " + weaker + " first in the document, " + when.name,
+					[]VEXStatement{w, s}, weaker, when.weakerAt, binB},
+			)
+		}
+	}
+	// two statements carry the weakest status: the earlier of the two counts,
+	// not the stronger statement before them and not the later weakest one
+	na, b, c := decidedIn("not_affected", early, binA), decidedIn("affected", mid, binB), decidedIn("affected", late, binC)
+	cases = append(cases,
+		testCase{"two affected and an earlier not_affected, in time order", []VEXStatement{na, b, c}, "affected", mid, binB},
+		testCase{"two affected and an earlier not_affected, in reverse time order", []VEXStatement{c, b, na}, "affected", mid, binB},
+	)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"},
+				Document: doc(tc.statements...),
+				Reports:  []TrivyReport{present("2026-09-05T06:20:00Z", nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})}}}
+			f, ok := packageClock(BuildStatus(in), grafanaRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if f.Status != "decided" {
+				t.Errorf("decided statements only: the finding is decided; got status %q", f.Status)
+			}
+			if f.Decision != tc.wantDecision {
+				t.Errorf("the weakest answer is the decision: want %q, got %q", tc.wantDecision, f.Decision)
+			}
+			if f.Decided != tc.wantDecided {
+				t.Errorf("decided at the earliest %s statement's decision time: want %s, got %s", tc.wantDecision, tc.wantDecided, f.Decided)
+			}
+			wantStatement := "decision for " + tc.wantBinary
+			if f.Attested == nil || f.Attested.Status != tc.wantDecision || f.Attested.Statement != wantStatement {
+				t.Errorf("the statement published is the %s one for %s: want status %q, statement %q; got %+v",
+					tc.wantDecision, tc.wantBinary, tc.wantDecision, wantStatement, f.Attested)
+			}
+		})
+	}
+}
+
+// The digests of one repository can each hold, under one CVE id, a decision
+// that disagrees with the other's: an accepted-risk exception (affected) on
+// one digest and not_affected on the other. The row is keyed by repository,
+// CVE id and package, so it shows one decision for both, and that is the weakest
+// answer, affected over not_affected over fixed (the order readDigest reads
+// one document by), never the latest one: a shipped accepted risk on one
+// digest must not disappear behind a later not_affected on another. The
+// statement published is the weakest decision's own, whatever the order of
+// the digests and whichever decision is the later one. The decision time
+// stays the latest across the digests: the row is decided only once its last
+// digest is (Req 6.46).
+func TestBuildStatus_DisagreeingDecisionsAcrossDigestsReadAsTheWeakest(t *testing.T) {
+	const cve = "CVE-2026-00017"
+	const early, late = "2026-08-04T00:00:00Z", "2026-08-20T00:00:00Z"
+	const compiled = "2026-09-03T20:37:32Z" // an affected statement's own timestamp: the compile time, never its decision time
+	// decidedOn is a digest whose document holds one statement of the given
+	// status, decided at the given time; its text names the digest, so the
+	// published decision shows which digest's statement was read.
+	decidedOn := func(idx, status, at string) SupportedDigest {
+		var s VEXStatement
+		if status == "affected" {
+			s = affected(cve, compiled, at)
+			s.ActionStatement = "decision on " + idx
+		} else {
+			s = stmt(cve, status, at)
+			s.ImpactStatement = "decision on " + idx
+		}
+		return SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s),
+			Reports: []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}}
+	}
+	type testCase struct {
+		name         string
+		digests      []SupportedDigest
+		wantDecision string
+		wantDigest   string // the digest of the statement the decision is read from
+	}
+	cases := []testCase{}
+	// two digests that disagree, the weaker decision on the compat digest and
+	// the stronger on the plain one: both digest orders, the weaker earlier
+	// and later
+	for _, pair := range [][2]string{{"affected", "not_affected"}, {"affected", "fixed"}, {"not_affected", "fixed"}} {
+		weaker, stronger := pair[0], pair[1]
+		for _, when := range []struct{ name, weakerAt, strongerAt string }{
+			{weaker + " earlier", early, late},
+			{weaker + " later", late, early},
+		} {
+			w, s := decidedOn(compatIdx, weaker, when.weakerAt), decidedOn(valkeyIdx, stronger, when.strongerAt)
+			cases = append(cases,
+				testCase{weaker + " and " + stronger + ": the " + stronger + " digest first, " + when.name,
+					[]SupportedDigest{s, w}, weaker, compatIdx},
+				testCase{weaker + " and " + stronger + ": the " + weaker + " digest first, " + when.name,
+					[]SupportedDigest{w, s}, weaker, compatIdx},
+			)
+		}
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "decided" {
+				t.Errorf("every digest is decided: the finding is decided; got status %q", f.Status)
+			}
+			if f.Decision != tc.wantDecision {
+				t.Errorf("the weakest answer across the digests is the decision: want %q, got %q", tc.wantDecision, f.Decision)
+			}
+			if f.Decided != late {
+				t.Errorf("decided when the last supported digest carrying it was decided: want %s, got %s", late, f.Decided)
+			}
+			wantStatement := "decision on " + tc.wantDigest
+			if f.Attested == nil || f.Attested.Status != tc.wantDecision || f.Attested.Statement != wantStatement {
+				t.Errorf("the statement published is the %s one: want status %q, statement %q; got %+v",
+					tc.wantDecision, tc.wantDecision, wantStatement, f.Attested)
+			}
+		})
+	}
+}
+
+// Where the decided digests of one repository agree on the answer, the row
+// publishes one statement for all of them, and between answers of the same
+// weakness the latest one is read: the statement beside the decision date is
+// then the statement that date belongs to, whatever the order of the digests
+// (Req 6.46, 6.47).
+func TestBuildStatus_AgreeingDecisionsAcrossDigestsReadTheLatest(t *testing.T) {
+	const cve = "CVE-2026-00042"
+	const early, late = "2026-08-04T00:00:00Z", "2026-08-20T00:00:00Z"
+	const compiled = "2026-09-03T20:37:32Z" // an affected statement's own timestamp: the compile time, never its decision time
+	// decidedOn is a digest whose document holds one statement of the given
+	// status, decided at the given time; its text names the digest, so the
+	// published decision shows which digest's statement was read.
+	decidedOn := func(idx, status, at string) SupportedDigest {
+		var s VEXStatement
+		if status == "affected" {
+			s = affected(cve, compiled, at)
+			s.ActionStatement = "decision on " + idx
+		} else {
+			s = stmt(cve, status, at)
+			s.ImpactStatement = "decision on " + idx
+		}
+		return SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s),
+			Reports: []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}}
+	}
+	for _, status := range []string{"affected", "not_affected", "fixed"} {
+		earlier, later := decidedOn(valkeyIdx, status, early), decidedOn(compatIdx, status, late)
+		for _, tc := range []struct {
+			name    string
+			digests []SupportedDigest
+		}{
+			{status + " on both digests: the earlier digest first", []SupportedDigest{earlier, later}},
+			{status + " on both digests: the later digest first", []SupportedDigest{later, earlier}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				in := policyInputs("2026-09-05")
+				in.Digests = tc.digests
+				f := clock(t, BuildStatus(in), valkeyRepo, cve)
+				if f.Status != "decided" || f.Decision != status {
+					t.Errorf("every digest is decided %s: want status %q, decision %q; got %q, %q", status, "decided", status, f.Status, f.Decision)
+				}
+				if f.Decided != late {
+					t.Errorf("decided when the last supported digest carrying it was decided: want %s, got %s", late, f.Decided)
+				}
+				wantStatement := "decision on " + compatIdx
+				if f.Attested == nil || f.Attested.Status != status || f.Attested.Statement != wantStatement {
+					t.Errorf("the statement published is the latest of the agreeing ones: want status %q, statement %q; got %+v",
+						status, wantStatement, f.Attested)
+				}
+			})
+		}
+	}
+}
+
+// Two undecided digests whose open statements carry the same timestamp: first
+// seen does not move with the second digest, so the statement published
+// stays the first digest's in input order. This is the behaviour as built: on
+// a tie the row is not order-independent, the first digest read is the one
+// published (Req 6.46, 6.47).
+func TestBuildStatus_UndecidedRowKeepsTheFirstOpenStatementOnATie(t *testing.T) {
+	const cve = "CVE-2026-00043"
+	const openAt = "2026-08-10T00:00:00Z"
+	on := func(idx string) SupportedDigest {
+		s := stmt(cve, "under_investigation", openAt)
+		s.StatusNotes = "open on " + idx
+		return SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s),
+			Reports: []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)}}
+	}
+	for _, tc := range []struct {
+		name       string
+		digests    []SupportedDigest
+		wantDigest string
+	}{
+		{"the plain digest first", []SupportedDigest{on(valkeyIdx), on(compatIdx)}, valkeyIdx},
+		{"the compat digest first", []SupportedDigest{on(compatIdx), on(valkeyIdx)}, compatIdx},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "undecided" || f.FirstSeen != openAt {
+				t.Errorf("want undecided, first seen %s; got %q, %s", openAt, f.Status, f.FirstSeen)
+			}
+			wantNotes := "open on " + tc.wantDigest
+			if f.Attested == nil || f.Attested.Status != "under_investigation" || f.Attested.Notes != wantNotes {
+				t.Errorf("on a tie the first digest's open statement stays: want notes %q; got %+v", wantNotes, f.Attested)
+			}
+		})
+	}
+}
+
+// An undecided digest without an open statement (no document today) never
+// takes the published statement away from a digest that has one, even where
+// first seen moves to that digest's report time: the row keeps the open
+// statement it has, it is not published without a statement. This is the
+// behaviour as built: first seen and the statement beside it then come from
+// different digests (Req 6.46, 6.47).
+func TestBuildStatus_UndecidedDigestWithoutAStatementKeepsTheOpenStatementPublished(t *testing.T) {
+	const cve = "CVE-2026-00044"
+	const openAt = "2026-08-20T00:00:00Z"
+	const reportEarlier = "2026-08-10T06:00:00Z" // the documentless digest's report: its first seen, earlier than the open statement
+	open := stmt(cve, "under_investigation", openAt)
+	open.StatusNotes = "open on " + valkeyIdx
+	withStatement := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(open),
+		Reports: []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)}}
+	withoutDocument := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx,
+		Reports: []TrivyReport{present(reportEarlier, []TrivyVuln{high(cve)}, nil)}}
+
+	for _, tc := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		{"the digest with the open statement first", []SupportedDigest{withStatement, withoutDocument}},
+		{"the digest without a document first", []SupportedDigest{withoutDocument, withStatement}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-09-05")
+			in.Digests = tc.digests
+			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			if f.Status != "undecided" || f.FirstSeen != reportEarlier {
+				t.Errorf("want undecided, first seen %s; got %q, %s", reportEarlier, f.Status, f.FirstSeen)
+			}
+			wantNotes := "open on " + valkeyIdx
+			if f.Attested == nil || f.Attested.Status != "under_investigation" || f.Attested.Notes != wantNotes {
+				t.Errorf("the open statement stays published: want notes %q; got %+v", wantNotes, f.Attested)
+			}
+		})
+	}
+}
+
+// A decision left in the document of a digest whose reports no longer list
+// the package says nothing about today's finding: a fixed statement stays in
+// such a document after the package was upgraded, a not_affected one after
+// the package left the image. The package's row is built from the digests
+// carrying it today only: open on the one digest that still has it, the row
+// is undecided, lists that digest alone, and keeps the published first seen
+// of the package, the earlier of the two (Req 6.46).
+func TestBuildStatus_DecisionOnADigestNotCarryingThePackageTodayStaysOutOfTheRow(t *testing.T) {
+	const cve = "CVE-2026-00045"
+	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z"
+	const openLater = "2026-08-20T00:00:00Z"
+	const pkg = "pkg:golang/example.com/a"
+	scoped := func(status, ts string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+		return s
+	}
+	// the decision is still in the plain digest's document, its report lists
+	// the finding neither as reported nor as suppressed
+	left := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(scoped("not_affected", publishedDecided)),
+		Reports: []TrivyReport{present(reportStamp, nil, nil)}}
+	// the package is open on the compat digest, which carries it today
+	open := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx, Document: doc(scoped("under_investigation", openLater)),
+		Reports: []TrivyReport{present(reportStamp, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)}}
+
+	in := policyInputs("2026-08-22")
+	in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Package: pkg, Severity: "HIGH",
+		Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
+	in.Digests = []SupportedDigest{left, open}
+	f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+	if !ok {
+		t.Fatalf("want a row for package %q", pkg)
+	}
+	if f.Status != "undecided" {
+		t.Errorf("status: want %q, got %q", "undecided", f.Status)
+	}
+	if want := []string{compatIdx}; !reflect.DeepEqual(f.Digests, want) {
+		t.Errorf("the digests carrying the package today: want %v, got %v", want, f.Digests)
+	}
+	if f.FirstSeen != publishedFirstSeen {
+		t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 174 {
+		t.Errorf("age: want 174, got %s", intOrNA(f.AgeDays))
+	}
+}
+
+// A status row is one package of one CVE id in one repository (the owner's
+// decision of 2026-11-29; Req 6.46): the package is the finding's purl
+// without version, qualifiers and subpath, the rule of packageIdentity, and
+// each package has its own clock. One id present on two packages of one
+// digest, one decided and one under investigation, is therefore two rows,
+// each read from the statement that answers for its package: the decided
+// package keeps its decision and its published first seen, the open package
+// is aged from its own statement's day and never from the other package's.
+// A finding whose report gives no purl has the empty package.
+func TestBuildStatus_OneRowPerPackage(t *testing.T) {
+	const cve, cveNoPurl = "CVE-2026-00040", "CVE-2026-00041"
+	const dayA, dayB = "2026-03-01T00:00:00Z", "2026-08-20T00:00:00Z"
+	const pkgA, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	const impactA, notesB = "package a is not reachable", "package b is under review"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	decidedA := scoped("not_affected", dayA, pkgA)
+	decidedA.ImpactStatement = impactA
+	openB := scoped("under_investigation", dayB, pkgB+"@v1.0.0")
+	openB.StatusNotes = notesB
+
+	in := policyInputs("2026-08-22")
+	// published before: one row for the id, carrying package a's identity
+	in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: cve, Package: pkgA, Severity: "HIGH",
+		Status: "decided", Decision: "not_affected", FirstSeen: dayA, Decided: dayA})
+	// package a's decision has the finding suppressed, package b and the
+	// finding without a purl are reported: present today either way
+	in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+		Document: doc(decidedA, openB),
+		Reports: []TrivyReport{present("2026-08-22T06:00:00Z",
+			[]TrivyVuln{highOn(cve, pkgB+"@v1.0.0"), high(cveNoPurl)},
+			[]TrivyVuln{highOn(cve, pkgA+"@v1.2.3?type=module")})}}}
+	s := BuildStatus(in)
+
+	if len(s.Findings) != 3 {
+		t.Errorf("rows: want 3 (package a, package b, the finding without a purl), got %d: %+v", len(s.Findings), s.Findings)
+	}
+
+	if a, ok := packageClock(s, grafanaRepo, cve, pkgA); !ok {
+		t.Errorf("package a: want a row with package %q, got none in %+v", pkgA, s.Findings)
+	} else {
+		if a.Status != "decided" || a.Decision != "not_affected" || a.Decided != dayA {
+			t.Errorf("package a: want decided not_affected at %s, got %q %q at %q", dayA, a.Status, a.Decision, a.Decided)
+		}
+		if a.FirstSeen != dayA {
+			t.Errorf("package a first seen: want %s, got %s", dayA, a.FirstSeen)
+		}
+		if a.AgeDays != nil {
+			t.Errorf("package a: a decided row has no age; got %d", *a.AgeDays)
+		}
+		if a.Attested == nil || a.Attested.Status != "not_affected" || a.Attested.Statement != impactA {
+			t.Errorf("package a attested: want its own not_affected statement (%q), got %+v", impactA, a.Attested)
+		}
+	}
+
+	if b, ok := packageClock(s, grafanaRepo, cve, pkgB); !ok {
+		t.Errorf("package b: want a row with package %q, got none in %+v", pkgB, s.Findings)
+	} else {
+		if b.Status != "undecided" || b.Decision != "" || b.Decided != "" {
+			t.Errorf("package b: want undecided without a decision, got %q %q at %q", b.Status, b.Decision, b.Decided)
+		}
+		if b.FirstSeen != dayB {
+			t.Errorf("package b first seen: want its own statement's %s, got %s", dayB, b.FirstSeen)
+		}
+		if b.AgeDays == nil || *b.AgeDays != 2 {
+			t.Errorf("package b age: want 2, got %s", intOrNA(b.AgeDays))
+		}
+		if b.Attested == nil || b.Attested.Status != "under_investigation" || b.Attested.Notes != notesB {
+			t.Errorf("package b attested: want its own under_investigation statement (%q), got %+v", notesB, b.Attested)
+		}
+	}
+
+	// no purl in the report: the empty package
+	if n, ok := packageClock(s, grafanaRepo, cveNoPurl, ""); !ok {
+		t.Errorf("the finding without a purl: want a row with the empty package, got none in %+v", s.Findings)
+	} else if n.Status != "undecided" {
+		t.Errorf("the finding without a purl: want undecided, got %q", n.Status)
+	}
+	// and the id on two packages has no row without a package
+	if f, ok := packageClock(s, grafanaRepo, cve, ""); ok {
+		t.Errorf("%s is present on two packages: want no row with the empty package, got %+v", cve, f)
+	}
+}
+
+// One package of an id leaves while its neighbour stays (Req 6.46, per
+// package since the owner's decision of 2026-11-29): the id was published
+// on packages a and b, today the fully scanned repository reports it on b
+// only. Package a reads fixed today with its first seen kept; package b
+// keeps its row and its clock. The id being present on another package
+// holds no package's row open.
+func TestBuildStatus_OnePackageLeavingReadsFixedWhileItsNeighbourStays(t *testing.T) {
+	const cve = "CVE-2026-00060"
+	const seenA, seenB = "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z"
+	const pkgA, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	openB := stmt(cve, "under_investigation", seenB)
+	openB.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkgB + "@v1.0.0"}}
+
+	in := policyInputs("2026-08-22")
+	in.Previous = previousWith(
+		FindingClock{Repository: grafanaRepo, ID: cve, Package: pkgA, Severity: "HIGH", Digests: []string{grafanaIdx},
+			Status: "undecided", FirstSeen: seenA},
+		FindingClock{Repository: grafanaRepo, ID: cve, Package: pkgB, Severity: "HIGH", Digests: []string{grafanaIdx},
+			Status: "undecided", FirstSeen: seenB})
+	in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(openB),
+		Reports: []TrivyReport{present("2026-08-22T06:00:00Z", []TrivyVuln{highOn(cve, pkgB+"@v1.0.0")}, nil)}}}
+	s := BuildStatus(in)
+
+	if len(s.Findings) != 2 {
+		t.Errorf("rows: want 2 (package a fixed, package b open), got %d: %+v", len(s.Findings), s.Findings)
+	}
+	if a, ok := packageClock(s, grafanaRepo, cve, pkgA); !ok {
+		t.Errorf("package a: want its row kept, got none in %+v", s.Findings)
+	} else {
+		if a.Status != "fixed" || a.Fixed != "2026-08-22" {
+			t.Errorf("package a: want fixed on 2026-08-22, got %q on %q", a.Status, a.Fixed)
+		}
+		if a.FirstSeen != seenA {
+			t.Errorf("package a first seen: want the published %s, got %s", seenA, a.FirstSeen)
+		}
+		if a.DaysToFix == nil || *a.DaysToFix != 174 {
+			t.Errorf("package a days to fix: want 174, got %s", intOrNA(a.DaysToFix))
+		}
+		if len(a.Digests) != 0 {
+			t.Errorf("package a: no digest carries it today, got %v", a.Digests)
+		}
+	}
+	if b, ok := packageClock(s, grafanaRepo, cve, pkgB); !ok {
+		t.Errorf("package b: want its row kept, got none in %+v", s.Findings)
+	} else {
+		if b.Status != "undecided" || b.Fixed != "" {
+			t.Errorf("package b: want undecided and not fixed, got %q fixed %q", b.Status, b.Fixed)
+		}
+		if b.FirstSeen != seenB {
+			t.Errorf("package b first seen: want its own %s, got %s", seenB, b.FirstSeen)
+		}
+		if b.AgeDays == nil || *b.AgeDays != 143 {
+			t.Errorf("package b age: want 143, got %s", intOrNA(b.AgeDays))
+		}
+		if want := []string{grafanaIdx}; !reflect.DeepEqual(b.Digests, want) {
+			t.Errorf("package b digests: want %v, got %v", want, b.Digests)
+		}
+	}
+	if s.Aggregates.Fixed != 1 || s.Aggregates.Undecided != 1 {
+		t.Errorf("aggregates count rows: want 1 fixed and 1 undecided, got %d and %d", s.Aggregates.Fixed, s.Aggregates.Undecided)
+	}
+}
+
+// The package's clock survives a version move and a new digest (the owner's
+// decision of 2026-11-29): the row's key is the package without version,
+// qualifiers and subpath, and the digests are a list on the row, not part
+// of the key. Published is package a, undecided, first seen 2026-03-01, on
+// the digest the tag referenced then. Today the tag references another
+// digest, which reports a at another version and with other qualifiers.
+// That is the same row: first seen stays 2026-03-01 and nothing reads as
+// fixed, whether the open statement carries the old stamp (carried forward
+// by the compiler) or today's.
+func TestBuildStatus_VersionMoveAndNewDigestKeepThePackagesClock(t *testing.T) {
+	const cve = "CVE-2026-00061"
+	const published = "2026-03-01T00:00:00Z"
+	for _, tc := range []struct{ name, pkg, stamp string }{
+		{"the statement stamped by carry-forward", "pkg:golang/example.com/a", published},
+		{"the statement stamped today", "pkg:golang/example.com/a", "2026-08-22T05:00:00Z"},
+		// the "@" of a scope belongs to the name, the rule of packageIdentity
+		{"a scoped name, the statement stamped by carry-forward", "pkg:npm/@scope/name", published},
+		{"a scoped name, the statement stamped today", "pkg:npm/@scope/name", "2026-08-22T05:00:00Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pkg := tc.pkg
+			open := stmt(cve, "under_investigation", tc.stamp)
+			open.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v2.0.0"}}
+
+			in := policyInputs("2026-08-22")
+			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Package: pkg, Severity: "HIGH",
+				Digests: []string{valkeyIdx}, Status: "undecided", FirstSeen: published})
+			in.Digests = []SupportedDigest{{Repository: valkeyRepo, Digest: compatIdx, Document: doc(open),
+				Reports: []TrivyReport{present("2026-08-22T06:00:00Z",
+					[]TrivyVuln{highOn(cve, pkg+"@v2.0.0?type=module&goos=linux#cmd/a")}, nil)}}}
+			s := BuildStatus(in)
+
+			if len(s.Findings) != 1 {
+				t.Fatalf("rows: want 1 (the package's own row, continued), got %d: %+v", len(s.Findings), s.Findings)
+			}
+			f, ok := packageClock(s, valkeyRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want the row of package %q, got %+v", pkg, s.Findings)
+			}
+			if f.Status != "undecided" || f.Fixed != "" {
+				t.Errorf("want undecided and not fixed, got %q fixed %q", f.Status, f.Fixed)
+			}
+			if f.FirstSeen != published {
+				t.Errorf("first seen: want the published %s, got %s", published, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 174 {
+				t.Errorf("age: want 174, got %s", intOrNA(f.AgeDays))
+			}
+			if want := []string{compatIdx}; !reflect.DeepEqual(f.Digests, want) {
+				t.Errorf("digests: want today's %v, got %v", want, f.Digests)
+			}
+			if s.Aggregates.Fixed != 0 || s.Aggregates.Findings != 1 {
+				t.Errorf("aggregates: want 1 finding and none fixed, got %d and %d", s.Aggregates.Findings, s.Aggregates.Fixed)
+			}
+		})
+	}
+}
+
+// A statement with a product that names no subcomponent answers every
+// package of its CVE id (the owner's decision of 2026-11-29), the finding
+// whose report gives no purl included: all three rows are decided, each
+// with that statement. The same holds when another product of the
+// statement names a subcomponent that is none of the packages found.
+func TestBuildStatus_StatementNamingNoSubcomponentAnswersEveryPackageOfItsID(t *testing.T) {
+	const cve = "CVE-2026-00062"
+	const decidedAt = "2026-07-26T00:00:00Z"
+	const pkgA, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	const impact = "the vulnerable code is not in the image"
+	whole := stmt(cve, "not_affected", decidedAt)
+	whole.ImpactStatement = impact
+	beside := whole
+	beside.Products = []VEXProduct{
+		{ID: "pkg:oci/x@" + grafanaIdx, Subcomponents: []VEXSubcomponent{{ID: "pkg:golang/example.com/other@v1.0.0"}}},
+		{ID: "pkg:oci/y@" + grafanaIdx}}
+
+	for _, tc := range []struct {
+		name string
+		st   VEXStatement
+	}{
+		{"its only product names no subcomponent", whole},
+		{"a product naming none beside one naming another package", beside},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(tc.st),
+				Reports: []TrivyReport{present("2026-08-22T06:00:00Z", nil,
+					[]TrivyVuln{highOn(cve, pkgA+"@v1.0.0"), highOn(cve, pkgB+"@v2.1.0"), high(cve)})}}}
+			s := BuildStatus(in)
+
+			if len(s.Findings) != 3 {
+				t.Errorf("rows: want 3 (package a, package b, the finding without a purl), got %d: %+v", len(s.Findings), s.Findings)
+			}
+			for _, pkg := range []string{pkgA, pkgB, ""} {
+				f, ok := packageClock(s, grafanaRepo, cve, pkg)
+				if !ok {
+					t.Errorf("package %q: want a row, got none in %+v", pkg, s.Findings)
+					continue
+				}
+				if f.Status != "decided" || f.Decision != "not_affected" || f.Decided != decidedAt {
+					t.Errorf("package %q: want decided not_affected at %s, got %q %q at %q", pkg, decidedAt, f.Status, f.Decision, f.Decided)
+				}
+				if f.FirstSeen != decidedAt {
+					t.Errorf("package %q first seen: want the statement's %s, got %s", pkg, decidedAt, f.FirstSeen)
+				}
+				if f.Attested == nil || f.Attested.Status != "not_affected" || f.Attested.Statement != impact {
+					t.Errorf("package %q attested: want the statement (%q), got %+v", pkg, impact, f.Attested)
+				}
+			}
+			if s.Aggregates.Decided != 3 || s.Aggregates.Undecided != 0 {
+				t.Errorf("aggregates: want 3 decided and none undecided, got %d and %d", s.Aggregates.Decided, s.Aggregates.Undecided)
+			}
+		})
+	}
+}
+
+// Severity is the package's, KEV the id's (the owner's decision of
+// 2026-11-29): one id HIGH on package a and CRITICAL on package b gives
+// each row its own severity and, with that, its own ceiling, so the same
+// age is under the one and over the other. Once the id is KEV-listed both
+// rows are KEV and both are measured against the KEV ceiling, each still
+// with its own severity.
+func TestBuildStatus_SeverityIsPerPackageAndKEVPerID(t *testing.T) {
+	const cve = "CVE-2026-00063"
+	const pkgA, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	const seen = "2026-07-13T00:00:00Z" // 40 days before today
+	on := func(pkg string) VEXStatement {
+		s := stmt(cve, "under_investigation", seen)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+		return s
+	}
+	criticalOn := critical(cve)
+	criticalOn.PkgIdentifier = TrivyPkgIdentifier{PURL: pkgB + "@v1.0.0"}
+	build := func(kev bool) StatusData {
+		in := policyInputs("2026-08-22")
+		in.KEV[cve] = kev
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(on(pkgA), on(pkgB)),
+			Reports: []TrivyReport{present("2026-08-22T06:00:00Z",
+				[]TrivyVuln{highOn(cve, pkgA+"@v1.0.0"), criticalOn}, nil)}}}
+		return BuildStatus(in)
+	}
+	check := func(t *testing.T, s StatusData, pkg, severity string, kev bool, ceiling int, over bool) {
+		t.Helper()
+		f, ok := packageClock(s, grafanaRepo, cve, pkg)
+		if !ok {
+			t.Errorf("package %q: want a row, got none in %+v", pkg, s.Findings)
+			return
+		}
+		if f.Severity != severity {
+			t.Errorf("package %q severity: want its own %s, got %s", pkg, severity, f.Severity)
+		}
+		if f.KEV != kev {
+			t.Errorf("package %q KEV: want %v, got %v", pkg, kev, f.KEV)
+		}
+		if f.AgeDays == nil || *f.AgeDays != 40 {
+			t.Errorf("package %q age: want 40, got %s", pkg, intOrNA(f.AgeDays))
+		}
+		if f.CeilingDays == nil || *f.CeilingDays != ceiling {
+			t.Errorf("package %q ceiling: want %d, got %s", pkg, ceiling, intOrNA(f.CeilingDays))
+		}
+		if f.OverCeiling != over {
+			t.Errorf("package %q over its ceiling: want %v, got %v", pkg, over, f.OverCeiling)
+		}
+	}
+
+	t.Run("not KEV-listed: each row against its own severity's ceiling", func(t *testing.T) {
+		s := build(false)
+		check(t, s, pkgA, "HIGH", false, 90, false)
+		check(t, s, pkgB, "CRITICAL", false, 30, true)
+		if s.Aggregates.OverCeiling != 1 {
+			t.Errorf("over ceiling: want 1 row (package b), got %d", s.Aggregates.OverCeiling)
+		}
+	})
+	t.Run("KEV-listed: both rows KEV, each its own severity", func(t *testing.T) {
+		s := build(true)
+		check(t, s, pkgA, "HIGH", true, 14, true)
+		check(t, s, pkgB, "CRITICAL", true, 14, true)
+		if s.Aggregates.OverCeiling != 2 {
+			t.Errorf("over ceiling: want 2 rows, got %d", s.Aggregates.OverCeiling)
+		}
+	})
+	// Two reports of one digest (its platforms) that grade one package
+	// differently: the row carries the higher severity, whichever report
+	// comes first.
+	criticalOnA := critical(cve)
+	criticalOnA.PkgIdentifier = TrivyPkgIdentifier{PURL: pkgA + "@v1.0.0"}
+	for _, tc := range []struct {
+		name          string
+		first, second TrivyVuln
+	}{
+		{"one package graded twice on one digest, the higher first", criticalOnA, highOn(cve, pkgA+"@v1.0.0")},
+		{"one package graded twice on one digest, the higher last", highOn(cve, pkgA+"@v1.0.0"), criticalOnA},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(on(pkgA)),
+				Reports: []TrivyReport{
+					present("2026-08-22T06:00:00Z", []TrivyVuln{tc.first}, nil),
+					present("2026-08-22T06:00:00Z", []TrivyVuln{tc.second}, nil)}}}
+			s := BuildStatus(in)
+			if len(s.Findings) != 1 {
+				t.Errorf("rows: want 1, got %d: %+v", len(s.Findings), s.Findings)
+			}
+			check(t, s, pkgA, "CRITICAL", false, 30, true)
+		})
+	}
+}
+
+// KEV belongs to the CVE id, so it also reaches the row of a package that
+// is not reported today: listed today, the row carried forward is KEV; and
+// a row published as KEV stays KEV when it is carried forward.
+func TestBuildStatus_PackageThatLeftCarriesTheKEVOfItsID(t *testing.T) {
+	const cve = "CVE-2026-00064"
+	const pkgA, pkgB = "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	for _, tc := range []struct {
+		name                 string
+		publishedKEV, listed bool
+	}{
+		{"listed today, published without", false, true},
+		{"published as KEV, not in today's list", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.KEV[cve] = tc.listed
+			in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: cve, Package: pkgA, Severity: "HIGH",
+				KEV: tc.publishedKEV, Status: "undecided", FirstSeen: "2026-03-01T00:00:00Z"})
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+				Reports: []TrivyReport{present("2026-08-22T06:00:00Z", []TrivyVuln{highOn(cve, pkgB+"@v1.0.0")}, nil)}}}
+			a, ok := packageClock(BuildStatus(in), grafanaRepo, cve, pkgA)
+			if !ok {
+				t.Fatalf("package a: want its row carried forward")
+			}
+			if a.Status != "fixed" {
+				t.Errorf("package a: want fixed, got %q", a.Status)
+			}
+			if !a.KEV {
+				t.Errorf("package a: want KEV (published %v, listed today %v), got not KEV", tc.publishedKEV, tc.listed)
+			}
+		})
+	}
+}
+
+// The rows of one CVE id in one repository are ordered by package, whatever
+// the order the digests and the published data name them in: the row
+// without a package first, then the packages in byte order, rows carried
+// forward among them.
+func TestBuildStatus_RowsOfOneIDAreOrderedByPackage(t *testing.T) {
+	const cve = "CVE-2026-00065"
+	const pkg0, pkgA, pkgB = "pkg:golang/example.com/0", "pkg:golang/example.com/a", "pkg:golang/example.com/b"
+	in := policyInputs("2026-08-22")
+	in.Previous = previousWith(
+		FindingClock{Repository: valkeyRepo, ID: cve, Package: pkgB, Severity: "HIGH", Status: "undecided", FirstSeen: "2026-03-01T00:00:00Z"},
+		FindingClock{Repository: valkeyRepo, ID: cve, Package: pkg0, Severity: "HIGH", Status: "undecided", FirstSeen: "2026-03-01T00:00:00Z"})
+	in.Digests = []SupportedDigest{
+		{Repository: valkeyRepo, Digest: valkeyIdx,
+			Reports: []TrivyReport{present("2026-08-22T06:00:00Z", []TrivyVuln{highOn(cve, pkgB+"@v1.0.0")}, nil)}},
+		{Repository: valkeyRepo, Digest: compatIdx,
+			Reports: []TrivyReport{present("2026-08-22T06:00:00Z", []TrivyVuln{highOn(cve, pkgA+"@v1.0.0"), high(cve)}, nil)}},
+	}
+	got := []string{}
+	for _, f := range BuildStatus(in).Findings {
+		got = append(got, f.Package)
+	}
+	if want := []string{"", pkg0, pkgA, pkgB}; !reflect.DeepEqual(got, want) {
+		t.Errorf("row order by package:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A statement answers for the packages its subcomponents name and for no
+// other (the owner's decision of 2026-11-29): the package is compared
+// whole, so a statement for example.com/a is none for example.com/a/v2 nor
+// the other way round, and none for a name that differs in case. Every
+// subcomponent of a statement counts, not only the first. A statement
+// without any product names nothing and answers no package.
+func TestBuildStatus_StatementAnswersOnlyThePackagesItNames(t *testing.T) {
+	const cve = "CVE-2026-00066"
+	const decidedAt = "2026-07-26T00:00:00Z"
+	const pkgA, pkgV2, pkgUpper = "pkg:golang/example.com/a", "pkg:golang/example.com/a/v2", "pkg:golang/example.com/A"
+	naming := func(pkgs ...string) VEXStatement {
+		s := stmt(cve, "not_affected", decidedAt)
+		for _, p := range pkgs {
+			s.Products[0].Subcomponents = append(s.Products[0].Subcomponents, VEXSubcomponent{ID: p + "@v1.0.0"})
+		}
+		return s
+	}
+	noProduct := stmt(cve, "not_affected", decidedAt)
+	noProduct.Products = nil
+
+	for _, tc := range []struct {
+		name    string
+		st      VEXStatement
+		decided []string
+	}{
+		{"the shorter name", naming(pkgA), []string{pkgA}},
+		{"the longer name", naming(pkgV2), []string{pkgV2}},
+		{"two subcomponents", naming(pkgUpper, pkgV2), []string{pkgUpper, pkgV2}},
+		{"no product at all", noProduct, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(tc.st),
+				Reports: []TrivyReport{present("2026-08-22T06:00:00Z",
+					[]TrivyVuln{highOn(cve, pkgA+"@v1.0.0"), highOn(cve, pkgV2+"@v2.0.0"), highOn(cve, pkgUpper+"@v1.0.0")}, nil)}}}
+			s := BuildStatus(in)
+			for _, pkg := range []string{pkgA, pkgV2, pkgUpper} {
+				want := "undecided"
+				for _, d := range tc.decided {
+					if d == pkg {
+						want = "decided"
+					}
+				}
+				f, ok := packageClock(s, grafanaRepo, cve, pkg)
+				if !ok {
+					t.Errorf("package %q: want a row, got none in %+v", pkg, s.Findings)
+					continue
+				}
+				if f.Status != want {
+					t.Errorf("package %q: want %s, got %s", pkg, want, f.Status)
+				}
+				if (f.Attested != nil) != (want == "decided") {
+					t.Errorf("package %q: a statement is published only for a package it names, got %+v", pkg, f.Attested)
+				}
+			}
+		})
+	}
+}
+
+// Two statements of one document that answer for one package alike, with
+// the same timestamp: the first in document order is the one read, for two
+// open statements and for two decisions of the same status.
+func TestBuildStatus_OnATieWithinOneDocumentTheFirstStatementStays(t *testing.T) {
+	const cve = "CVE-2026-00067"
+	const stamp = "2026-07-26T00:00:00Z"
+	const pkg = "pkg:golang/example.com/a"
+	for _, status := range []string{"under_investigation", "not_affected"} {
+		t.Run(status, func(t *testing.T) {
+			first, second := stmt(cve, status, stamp), stmt(cve, status, stamp)
+			first.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+			first.StatusNotes, second.StatusNotes = "the first statement", "the second statement"
+			in := policyInputs("2026-08-22")
+			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(first, second),
+				Reports: []TrivyReport{present("2026-08-22T06:00:00Z", []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)}}}
+			f, ok := packageClock(BuildStatus(in), grafanaRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if f.Attested == nil || f.Attested.Status != status || f.Attested.Notes != "the first statement" {
+				t.Errorf("attested: want the first %s statement, got %+v", status, f.Attested)
+			}
+		})
+	}
+}
+
+// An affected statement without an action_statement_timestamp is decided at
+// the statement's own timestamp.
+func TestBuildStatus_AffectedWithoutAnActionTimestampIsDecidedAtTheStatements(t *testing.T) {
+	const cve = "CVE-2026-00068"
+	const stamp = "2026-07-26T00:00:00Z"
+	in := policyInputs("2026-08-22")
+	in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(stmt(cve, "affected", stamp)),
+		Reports: []TrivyReport{present("2026-08-22T06:00:00Z", nil, []TrivyVuln{high(cve)})}}}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.Status != "decided" || f.Decision != "affected" || f.Decided != stamp {
+		t.Errorf("want decided affected at the statement's %s, got %q %q at %q", stamp, f.Status, f.Decision, f.Decided)
+	}
+	if f.DaysToDecision == nil || *f.DaysToDecision != 0 {
+		t.Errorf("days to decision: want 0, got %s", intOrNA(f.DaysToDecision))
+	}
+}
+
 // -----------------------------------------------------------------------------
 // Aggregates and the published forms (Req 6.47)
 // -----------------------------------------------------------------------------
@@ -314,7 +2150,7 @@ func TestRenderStatusIssue_RoundTrip(t *testing.T) {
 	if !strings.Contains(body, StatusMarker) {
 		t.Errorf("the body carries the hidden marker the workflow finds the issue by")
 	}
-	for _, want := range []string{"| grafana | CVE-2026-00031 | HIGH | yes | undecided |", "35 / 14", "| grafana | CVE-2026-00030 | HIGH | no | decided (affected) |", "2026-09-03", "fixed (1)"} {
+	for _, want := range []string{"| grafana | CVE-2026-00031 | n/a | HIGH | yes | undecided |", "35 / 14", "| grafana | CVE-2026-00030 | n/a | HIGH | no | decided (affected) |", "2026-09-03", "fixed (1)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("table row missing %q in:\n%s", want, body)
 		}
@@ -334,6 +2170,70 @@ func TestRenderStatusIssue_RoundTrip(t *testing.T) {
 	}
 	if !strings.Contains(body, "over ceiling: 1") {
 		t.Errorf("aggregates are in the prose: %s", body)
+	}
+}
+
+// The status issue names the package of each row (the owner's decision of
+// 2026-11-29: one row per repository, CVE id and package). Both tables carry
+// a "Package" column directly after "Finding": the package identity without
+// the leading "pkg:", and "n/a" for a row whose report named no purl. Two
+// packages of one CVE id are two table lines. A pipe in a package is escaped
+// as in the Decision cell, so it cannot break the table. The fenced JSON
+// keeps the package of every row through render, extract and parse.
+func TestRenderStatusIssue_ShowsThePackageOfEachRow(t *testing.T) {
+	const (
+		cve      = "CVE-2026-00040"
+		pkgA     = "pkg:golang/example.com/a"
+		pkgB     = "pkg:golang/example.com/b"
+		pkgPipe  = "pkg:generic/odd|name"
+		fixedCVE = "CVE-2026-00041"
+	)
+	open := func(id, pkg string) FindingClock {
+		return FindingClock{Repository: grafanaRepo, ID: id, Package: pkg, Severity: "HIGH", Digests: []string{grafanaIdx},
+			Status: "undecided", FirstSeen: "2026-09-01T00:00:00Z", AgeDays: days(4), CeilingDays: days(90)}
+	}
+	gone := func(id, pkg string) FindingClock {
+		return FindingClock{Repository: grafanaRepo, ID: id, Package: pkg, Severity: "HIGH",
+			Status: "fixed", FirstSeen: "2026-08-01T00:00:00Z", Fixed: "2026-08-11", DaysToFix: days(10)}
+	}
+	s := StatusData{SchemaVersion: 1, GeneratedAt: "2026-09-05T06:17:00Z", Findings: []FindingClock{
+		open(cve, pkgA), open(cve, pkgB), open("CVE-2026-00042", pkgPipe), open("CVE-2026-00043", ""),
+		gone(fixedCVE, pkgA), gone(fixedCVE, ""),
+	}}
+	body := RenderStatusIssue(s)
+
+	for _, want := range []string{
+		// the table of the undecided and the decided: header, its rule, one line per package
+		"| Repository | Finding | Package | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n|---|---|---|---|---|---|---|---|---|---|\n",
+		"| grafana | " + cve + " | golang/example.com/a | HIGH | no | undecided |",
+		"| grafana | " + cve + " | golang/example.com/b | HIGH | no | undecided |",
+		"| grafana | CVE-2026-00042 | generic/odd\\|name | HIGH | no | undecided |",
+		"| grafana | CVE-2026-00043 | n/a | HIGH | no | undecided |",
+		// the table of the fixed
+		"| Repository | Finding | Package | Severity | First seen | Decided | Fixed | Days to fix | Last decision |\n|---|---|---|---|---|---|---|---|---|\n",
+		"| grafana | " + fixedCVE + " | golang/example.com/a | HIGH | 2026-08-01 | n/a | 2026-08-11 | 10 | n/a |",
+		"| grafana | " + fixedCVE + " | n/a | HIGH | 2026-08-01 | n/a | 2026-08-11 | 10 | n/a |",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in:\n%s", want, body)
+		}
+	}
+
+	raw, ok := ExtractFencedJSON(body)
+	if !ok {
+		t.Fatalf("no fenced json block in:\n%s", body)
+	}
+	back, err := ParseStatus(raw)
+	if err != nil {
+		t.Fatalf("fenced block does not parse: %v", err)
+	}
+	for _, f := range s.Findings {
+		if _, ok := packageClock(back, f.Repository, f.ID, f.Package); !ok {
+			t.Errorf("the row of %s on package %q did not survive the round trip: %+v", f.ID, f.Package, back.Findings)
+		}
+	}
+	if len(back.Findings) != len(s.Findings) {
+		t.Errorf("rows after the round trip: got %d want %d", len(back.Findings), len(s.Findings))
 	}
 }
 
@@ -366,6 +2266,31 @@ func TestParseTrivy_ReadsSuppressedFindings(t *testing.T) {
 	r, err := ParseTrivy([]byte(data))
 	if err != nil || r.CreatedAt != "2026-09-05T06:00:00Z" || len(r.Results[0].ExperimentalModifiedFindings) != 1 || r.Results[0].ExperimentalModifiedFindings[0].Finding.VulnerabilityID != "CVE-2" {
 		t.Errorf("suppressed findings travel with the report (Req 6.55): %v %+v", err, r)
+	}
+}
+
+// A finding carries the purl its report gives it, reported and suppressed
+// alike, and the empty string where the report names none: the package a
+// status row is keyed by is read from it.
+func TestEachFinding_CarriesThePurl(t *testing.T) {
+	data := `{"CreatedAt":"2026-09-05T06:00:00Z","ArtifactName":"a","Results":[{"Target":"t","Vulnerabilities":[{"VulnerabilityID":"CVE-1","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/stdlib@v1.26.4","UID":"1"}},{"VulnerabilityID":"CVE-3","Severity":"HIGH"}],"ExperimentalModifiedFindings":[{"Type":"vulnerability","Status":"not_affected","Source":"triage/vex/grafana.openvex.json","Finding":{"VulnerabilityID":"CVE-2","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/google.golang.org/grpc@v1.82.1","UID":"2"}}}]}]}`
+	r, err := ParseTrivy([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]reportFinding{}
+	eachFinding(r, func(f reportFinding) { got[f.ID] = f })
+	if len(got) != 3 {
+		t.Fatalf("three findings, two reported and one suppressed: %+v", got)
+	}
+	if f := got["CVE-1"]; !f.Reported || f.PURL != "pkg:golang/stdlib@v1.26.4" {
+		t.Errorf("a reported finding carries its purl: got %q, want %q", f.PURL, "pkg:golang/stdlib@v1.26.4")
+	}
+	if f := got["CVE-2"]; f.Reported || f.PURL != "pkg:golang/google.golang.org/grpc@v1.82.1" {
+		t.Errorf("a suppressed finding carries its purl: got %q, want %q", f.PURL, "pkg:golang/google.golang.org/grpc@v1.82.1")
+	}
+	if f := got["CVE-3"]; !f.Reported || f.PURL != "" {
+		t.Errorf("a finding whose report gives no purl has the empty one: got %q", f.PURL)
 	}
 }
 

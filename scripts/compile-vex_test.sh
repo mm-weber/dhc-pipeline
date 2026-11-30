@@ -345,10 +345,121 @@ contains "and saying what it derives from" "$(doc -r '.statements[0].status_note
 #     under_investigation: that would publish two answers to one question.
 fresh
 src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
-report scan.json CVE-2026-00001
+report scan.json CVE-2026-00001 pkg:golang/github.com/grafana/tempo@v1.5.1
 COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
 check "covered finding keeps its one statement" "1"            "$(doc '.statements | length')"
 check "and keeps the source status"             "not_affected" "$(doc -r '.statements[0].status')"
+
+# 26b: a source statement that names subcomponents covers those packages only.
+#      The same CVE id reported on another package is a different question,
+#      and nobody answered it: it is published as under_investigation rather
+#      than hidden behind the answer given for the first package (Req 2.12).
+fresh
+src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a scoped statement leaves the other package open" "not_affected under_investigation" \
+  "$(doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001") | .status] | sort | join(" ")')"
+check "and the open one names that package" "pkg:apk/alpine/openssl@3.5.0" \
+  "$(doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001" and .status == "under_investigation") | .products[0].subcomponents[0]."@id"] | join(" ")')"
+
+# A source document whose products are given whole, for the coverage cases
+# below: what a statement answers is decided by which products survive and
+# which subcomponents they name, and src() fixes both.
+src_products() { # $1 = filename, $2 = status, $3 = products (a JSON array)
+  cat > "$SB/src/$1" <<JSON
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/public/t",
+ "author":"test","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":$3,
+   "status":"$2","timestamp":"2026-08-04T00:00:00Z"}]}
+JSON
+}
+GRAFANA="pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+GRAFANA_OLD="pkg:oci/grafana@13.0.4-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+statuses() { doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001") | .status] | sort | join(" ")'; }
+open_package() { doc -r '[.statements[] | select(.status == "under_investigation") | .products[0].subcomponents[0]."@id"] | join(" ")'; }
+
+# 26c: a source statement that names no subcomponents answers for the CVE id,
+#      whatever package it is reported on. That is what an unscoped OpenVEX
+#      statement means, and Trivy suppresses on it the same way; restating the
+#      finding as under_investigation would contradict the source statement.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\"}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "an unscoped statement answers for the whole CVE id" "1"            "$(doc '.statements | length')"
+check "and it is the source statement"                     "not_affected" "$(doc -r '.statements[0].status')"
+
+# 26d: a subcomponent names a package, not a prefix. golang.org/x/network is
+#      not golang.org/x/net at some version, so the statement about x/net does
+#      not answer for it and the finding stays open.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\",\"subcomponents\":[{\"@id\":\"pkg:golang/golang.org/x/net\"}]}]"
+report scan.json CVE-2026-00001 pkg:golang/golang.org/x/network@v1.0.0
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a package whose name only starts the same is not covered" "not_affected under_investigation" "$(statuses)"
+check "and the open one names that package" "pkg:golang/golang.org/x/network@v1.0.0" "$(open_package)"
+
+# 26e: qualifiers are not identity either. A finding whose purl carries a
+#      qualifier and no version is still the package the subcomponent names.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\",\"subcomponents\":[{\"@id\":\"pkg:apk/alpine/openssl\"}]}]"
+report scan.json CVE-2026-00001 "pkg:apk/alpine/openssl?arch=x86_64"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a qualified purl is covered by its package's statement" "1"            "$(doc '.statements | length')"
+check "and it is the source statement"                         "not_affected" "$(doc -r '.statements[0].status')"
+
+# 26f: only a product that survives compilation answers anything. A statement
+#      argued about 13.0.4 is dropped for this build (test 4), so the package
+#      it named is unanswered here and the finding is open. Counting the
+#      dropped product's subcomponents would hide the finding behind a claim
+#      the published document does not carry.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA_OLD\",\"subcomponents\":[{\"@id\":\"pkg:apk/alpine/openssl\"}]}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a dropped statement answers nothing" "under_investigation" "$(statuses)"
+check "and the open one names the package"  "pkg:apk/alpine/openssl@3.5.0" "$(open_package)"
+#      The same within one statement: the product for this build names tempo,
+#      the product for 13.0.4 names openssl. The statement survives, and still
+#      only the surviving product's package is answered.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\",\"subcomponents\":[{\"@id\":\"pkg:golang/github.com/grafana/tempo\"}]},{\"@id\":\"$GRAFANA_OLD\",\"subcomponents\":[{\"@id\":\"pkg:apk/alpine/openssl\"}]}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "a dropped product's subcomponents do not count" "not_affected under_investigation" "$(statuses)"
+check "and the open one names the package"             "pkg:apk/alpine/openssl@3.5.0" "$(open_package)"
+
+# 26g: an unscoped answer stays whole. A second statement for the same CVE id
+#      that names a package adds nothing to "the whole id" and must not narrow
+#      it, whichever file the compiler happens to read first.
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\"}]"
+src b.json "$GRAFANA" not_affected
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "unscoped then scoped: both source statements, nothing open" "not_affected not_affected" "$(statuses)"
+fresh
+src a.json "$GRAFANA" not_affected
+src_products b.json not_affected "[{\"@id\":\"$GRAFANA\"}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "scoped then unscoped: both source statements, nothing open" "not_affected not_affected" "$(statuses)"
+
+# 26h: one statement, two products that both survive for this build: the
+#      versionless one names tempo, the one for this release names nothing.
+#      The product with no subcomponents is compiled as it stands and excuses
+#      the CVE id everywhere in this digest, so the statement answers for the
+#      whole id. Reading it as scoped because its other product names a
+#      package would publish openssl as under_investigation beside a product
+#      that already answers for it: two answers to one question.
+GRAFANA_NOW="pkg:oci/grafana@13.1.1-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+fresh
+src_products a.json not_affected "[{\"@id\":\"$GRAFANA\",\"subcomponents\":[{\"@id\":\"pkg:golang/github.com/grafana/tempo\"}]},{\"@id\":\"$GRAFANA_NOW\"}]"
+report scan.json CVE-2026-00001
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run >/dev/null
+check "one unscoped product makes the statement answer for the whole CVE id" "not_affected" "$(statuses)"
 
 # 27: every platform manifest is scanned separately, so the same finding
 #     arrives once per report; the document states it once.
@@ -396,12 +507,12 @@ contains "and exits non-zero"                 "$out" "rc=2"
 # An exception file in the shape triage/accepted-risk/<image>.yaml holds. Named
 # as the scan names its --ignorefile, because the compiler attributes a
 # suppression to the file it was handed by that name and to no other.
-exceptions() { # $1 = CVE, $2 = expired_at, [$3 = statement text], [$4 = treatment]
+exceptions() { # $1 = CVE, $2 = expired_at, [$3 = statement text], [$4 = treatment], [$5 = package purl]
   mkdir -p "$SB/accepted-risk"
   cat > "$SB/accepted-risk/grafana.yaml" <<YAML
 vulnerabilities:
   - id: $1
-    purls: ["pkg:golang/stdlib"]
+    purls: ["${5:-pkg:golang/stdlib}"]
     paths: ["usr/share/grafana/data/plugins-bundled/zipkin/*"]
     treatment: ${4:-transfer}
     owner: mm-weber
@@ -498,13 +609,34 @@ contains "and the plugin's"                         "$(doc -r '.statements[0].ac
 
 # 31: a finding a source statement covers is never restated as affected: the
 #     source statement is the answer (Req 6.38 "that no source statement covers").
+#     The exception names the tempo package and its paths match the suppressed
+#     finding's binary, so the entry really applies: only the source statement's
+#     coverage stands between this finding and a published affected statement.
+#     With an entry for another package nothing is published either way, and
+#     the test passes without the check it is here for.
+fresh
+src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
+exceptions CVE-2026-00001 2026-11-02 "" "" pkg:golang/github.com/grafana/tempo
+report_suppressed scan.json CVE-2026-00001 "transfer: waiting on a release built with go1.26.7" \
+  pkg:golang/github.com/grafana/tempo@v1.5.1
+run_x >/dev/null
+check "covered finding keeps its one statement" "1"            "$(doc '.statements | length')"
+check "and it is the source statement"          "not_affected" "$(doc -r '.statements[0].status')"
+
+# 31b: a source statement that names subcomponents covers those packages only.
+#      The same CVE id suppressed by an unexpired exception on another package
+#      is a finding no source statement covers, so its affected statement is
+#      still owed (Req 6.38) rather than hidden behind the answer given for
+#      the first package.
 fresh
 src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
 exceptions CVE-2026-00001 2026-11-02
 report_suppressed scan.json CVE-2026-00001 "transfer: waiting on a release built with go1.26.7"
 run_x >/dev/null
-check "covered finding keeps its one statement" "1"            "$(doc '.statements | length')"
-check "and it is the source statement"          "not_affected" "$(doc -r '.statements[0].status')"
+check "a scoped statement leaves the other package's exception owed" "affected not_affected" \
+  "$(doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001") | .status] | sort | join(" ")')"
+check "and the affected one names that package" "pkg:golang/stdlib@v1.26.4" \
+  "$(doc -r '[.statements[] | select(.vulnerability.name == "CVE-2026-00001" and .status == "affected") | .products[0].subcomponents[0]."@id"] | join(" ")')"
 
 # 32: an expired exception compiles to nothing, and the finding it named, still
 #     reported (its suppression lapsed with it), is under_investigation naming
@@ -546,6 +678,261 @@ previous_affected "transfer: an earlier wording of the same decision"
 COMPILE_VEX_PREVIOUS="$SB/previous.json" run_x >/dev/null
 check "changed content keeps first seen"      "2026-07-01T00:00:00Z" "$(doc -r '.statements[0].timestamp')"
 check "and records the change"                "2026-08-28T06:00:00Z" "$(doc -r '.statements[0].last_updated')"
+
+# 33b: first seen is carried forward only from a statement the compiler itself
+#      wrote for a finding (under_investigation, affected). A not_affected or
+#      fixed statement is a hand-written decision about ONE package and its
+#      timestamp is when that was decided: the same CVE id reported today on
+#      another package is first seen today, and stamped with the tempo
+#      decision's date its clock would start months before anyone saw it.
+previous_statements() { # $1 = further statements, each with a leading comma
+  cat > "$SB/previous.json" <<JSON
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/previous",
+ "author":"dhc-pipeline triage","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:golang/github.com/grafana/tempo"}]}],
+   "status":"not_affected","justification":"vulnerable_code_not_in_execute_path",
+   "timestamp":"2026-03-01T00:00:00Z"}${1:-}]}
+JSON
+}
+openssl_first_seen() {
+  doc -r '[.statements[] | select(.status == "under_investigation" and .products[0].subcomponents[0]."@id" == "pkg:apk/alpine/openssl@3.5.0") | .timestamp] | join(" ")'
+}
+fresh
+src a.json "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" not_affected
+report scan.json CVE-2026-00001
+previous_statements
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "another package's decision date is not this finding's first seen" "2026-08-28T06:00:00Z" "$(openssl_first_seen)"
+#      The control: the compiler's own earlier statement for the same package
+#      and CVE id still carries, with the not_affected one standing before it.
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:apk/alpine/openssl@3.5.0"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the compiler's own earlier statement still carries its first seen" "2026-07-01T00:00:00Z" "$(openssl_first_seen)"
+
+# 33c: first seen belongs to the finding on ONE package (Req 6.40), also when
+#      the earlier statement is the compiler's own. The previous document holds
+#      an under_investigation statement for x/net under a CVE id; today the
+#      same id is reported on openssl as well. openssl is first seen today:
+#      stamped with x/net's date its clock would start weeks before anyone saw
+#      it there. x/net keeps the date it was first seen.
+xnet_first_seen() {
+  doc -r '[.statements[] | select(.status == "under_investigation" and .products[0].subcomponents[0]."@id" == "pkg:golang/golang.org/x/net@v0.30.0") | .timestamp] | join(" ")'
+}
+fresh
+report scan-xnet.json CVE-2026-00001 pkg:golang/golang.org/x/net@v0.30.0
+report scan-openssl.json CVE-2026-00001
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:golang/golang.org/x/net@v0.30.0"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-xnet.json $SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a package first seen today is stamped today, not with another package's first seen" "2026-08-28T06:00:00Z" "$(openssl_first_seen)"
+check "and the package stated before keeps its own first seen"                            "2026-07-01T00:00:00Z" "$(xnet_first_seen)"
+#      The control: a previous statement that names no package (a document
+#      from before subcomponent scoping) is about the finding as such, and
+#      still hands its first seen to the package reported today.
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000"}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a previous statement naming no package still carries its first seen" "2026-07-01T00:00:00Z" "$(openssl_first_seen)"
+
+# 33d: the version is not package identity for first seen (Req 6.40). A rebuild
+#      that moves openssl from 3.5.0 to 3.5.1, still vulnerable under the same
+#      CVE id, is the same finding on the same package: its clock keeps
+#      running from the day it was first seen, and a patch release that does
+#      not fix it must not restart it. Qualifiers after "?" are not identity
+#      either (26e). Another package under the same id is still first seen
+#      today (33c), so this is not the old "closest statement" fallback.
+first_seen_of() { # $1 = package purl as reported today
+  doc -r --arg purl "$1" '[.statements[] | select(.status == "under_investigation" and .products[0].subcomponents[0]."@id" == $purl) | .timestamp] | join(" ")'
+}
+fresh
+report scan-openssl.json CVE-2026-00001 pkg:apk/alpine/openssl@3.5.1
+report scan-xnet.json CVE-2026-00001 pkg:golang/golang.org/x/net@v0.30.0
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:apk/alpine/openssl@3.5.0"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json $SB/scan-xnet.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the same package at another version keeps its first seen" "2026-07-01T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+check "and another package under the same id is still stamped today" "2026-08-28T06:00:00Z" "$(xnet_first_seen)"
+#      The same with qualifiers: the previous statement was written from the
+#      arm64 report, today's finding arrives from the amd64 one.
+report scan-openssl.json CVE-2026-00001 "pkg:apk/alpine/openssl@3.5.0?arch=x86_64"
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:apk/alpine/openssl@3.5.0?arch=aarch64"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the same package with other qualifiers keeps its first seen" "2026-07-01T00:00:00Z" "$(first_seen_of "pkg:apk/alpine/openssl@3.5.0?arch=x86_64")"
+
+# 33e: an "@" before the last "/" belongs to the name, not to a version
+#      (Req 6.40). pkg:npm/@scope/name carries no version at all, and read as
+#      one it would be the package "pkg:npm/" at version "scope/name": every
+#      scoped npm package under one CVE id would then be one package and share
+#      one clock. Each keeps its own first seen and neither takes the other's.
+fresh
+report scan-name.json CVE-2026-00001 pkg:npm/@scope/name
+report scan-other.json CVE-2026-00001 pkg:npm/@scope/other
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:npm/@scope/name"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}
+  ,{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:npm/@scope/other"}]}],
+   "status":"under_investigation","timestamp":"2026-07-15T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-name.json $SB/scan-other.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a scoped package keeps its own first seen"            "2026-07-01T00:00:00Z" "$(first_seen_of pkg:npm/@scope/name)"
+check "and so does a second package under the same scope"    "2026-07-15T00:00:00Z" "$(first_seen_of pkg:npm/@scope/other)"
+#      The one that tells the two apart: only @scope/name was stated before,
+#      so @scope/other is first seen today and must not start on its
+#      neighbour's clock (33c, for a purl whose only "@" is the scope).
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:npm/@scope/name"}]}],
+   "status":"under_investigation","timestamp":"2026-07-01T00:00:00Z"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-name.json $SB/scan-other.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the scoped package stated before keeps its first seen"                  "2026-07-01T00:00:00Z" "$(first_seen_of pkg:npm/@scope/name)"
+check "and its neighbour in the scope is stamped today, not with that first seen" "2026-08-28T06:00:00Z" "$(first_seen_of pkg:npm/@scope/other)"
+
+# 33f: the preference order when the candidates mix (Req 6.40). The previous
+#      document holds, under one CVE id, a statement naming no package with
+#      today's status and a statement for the same package at another version
+#      with the other status (an exception that has lapsed since). The same
+#      package beats the unnamed statement, whatever its status: first seen is
+#      the day the finding was seen on this package, and the unnamed statement
+#      is only the answer when nothing names the package.
+fresh
+report scan-openssl.json CVE-2026-00001 pkg:apk/alpine/openssl@3.5.1
+previous_statements ',{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000"}],
+   "status":"under_investigation","timestamp":"2026-06-01T00:00:00Z"}
+  ,{"vulnerability":{"name":"CVE-2026-00001"},
+   "products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "subcomponents":[{"@id":"pkg:apk/alpine/openssl@3.5.0"}]}],
+   "status":"affected","timestamp":"2026-07-01T00:00:00Z",
+   "action_statement":"transfer: waiting on an openssl release"}'
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the same package in the other status beats a statement naming no package" "2026-07-01T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+
+# 33g: qualifiers and subpath are not package identity on their own account
+#      (Req 6.40). 33d's qualifier case carries a version, and cutting the
+#      version there takes the qualifiers with it, so it never reaches the
+#      step that cuts them. A purl without a version has nothing else to cut
+#      them: the arm64 and the amd64 report of one unversioned package are one
+#      finding on one package, and so are two subpaths of one module.
+prev_st() { # $1 = package purl ("" names none), $2 = status, [$3 = timestamp]; prints one further statement
+  local subs="" ts=""
+  [ -n "$1" ] && subs=",\"subcomponents\":[{\"@id\":\"$1\"}]"
+  [ -n "${3:-}" ] && ts=",\"timestamp\":\"$3\""
+  printf ',{"vulnerability":{"name":"CVE-2026-00001"},"products":[{"@id":"pkg:oci/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000"%s}],"status":"%s"%s}\n' "$subs" "$2" "$ts"
+}
+last_updated_of() { # $1 = package purl as reported today
+  doc -r --arg purl "$1" '[.statements[] | select(.status == "under_investigation" and .products[0].subcomponents[0]."@id" == $purl) | .last_updated // "none"] | join(" ")'
+}
+fresh
+report scan-openssl.json CVE-2026-00001 "pkg:apk/alpine/openssl?arch=x86_64"
+previous_statements "$(prev_st "pkg:apk/alpine/openssl?arch=aarch64" under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a package without a version keeps its first seen across qualifiers" "2026-07-01T00:00:00Z" "$(first_seen_of "pkg:apk/alpine/openssl?arch=x86_64")"
+report scan-xnet.json CVE-2026-00001 "pkg:golang/golang.org/x/net#idna"
+previous_statements "$(prev_st "pkg:golang/golang.org/x/net#http2" under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-xnet.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "and across subpaths" "2026-07-01T00:00:00Z" "$(first_seen_of "pkg:golang/golang.org/x/net#idna")"
+
+# 33h: the exact purl is preferred over the same package at another version
+#      (Req 6.40). The previous document holds openssl at two versions, each
+#      with its own first seen (two binaries carrying two versions, or a
+#      rebuild caught halfway). Today's purl equals one of them exactly, and
+#      that one's first seen is taken, whichever of the two is listed first.
+fresh
+report scan-openssl.json CVE-2026-00001 pkg:apk/alpine/openssl@3.5.1
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.0 under_investigation 2026-07-01T00:00:00Z)$(prev_st pkg:apk/alpine/openssl@3.5.1 under_investigation 2026-07-15T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "the exact purl's first seen is taken, listed after the other version" "2026-07-15T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.1 under_investigation 2026-07-15T00:00:00Z)$(prev_st pkg:apk/alpine/openssl@3.5.0 under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "and listed before it"                                                 "2026-07-15T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+
+# 33i: a decision's timestamp is not a first seen, also when the decision was
+#      about the SAME package (33b covers another package's). The previous
+#      document holds a hand-written not_affected for openssl; the decision is
+#      no longer in source today and openssl is still reported. Today's
+#      under_investigation statement is first seen today: the time someone
+#      decided is not the time the finding was seen, and the status page keeps
+#      the published first seen for that row.
+fresh
+report scan-openssl.json CVE-2026-00001
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.0 not_affected 2026-04-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a withdrawn decision about the same package is not its first seen" "2026-08-28T06:00:00Z" "$(openssl_first_seen)"
+check "and it is not a change to a statement the compiler wrote"          "none"                 "$(last_updated_of pkg:apk/alpine/openssl@3.5.0)"
+
+# 33j: the statement chosen may carry no timestamp (a report without
+#      CreatedAt stamps none). First seen is then the package's, from whichever
+#      earlier statement about it has one: here the exact purl has none and
+#      the same package at another version does. Failing that, the one from a
+#      statement naming no package, before falling back to today.
+fresh
+report scan-openssl.json CVE-2026-00001 pkg:apk/alpine/openssl@3.5.1
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.1 under_investigation)$(prev_st pkg:apk/alpine/openssl@3.5.0 under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "an undated statement takes the package's first seen from another version" "2026-07-01T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+previous_statements "$(prev_st pkg:apk/alpine/openssl@3.5.1 under_investigation)$(prev_st "" under_investigation 2026-06-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "or from a statement naming no package"                                    "2026-06-01T00:00:00Z" "$(first_seen_of pkg:apk/alpine/openssl@3.5.1)"
+
+# 33k: a previous statement naming no package is the previous statement for
+#      the package reported today, not only a source for its first seen (33c's
+#      control reads the timestamp, which the fallback by finding supplies
+#      either way). Naming the package is a change to the packages the
+#      statement is about, so it is recorded in last_updated (Req 6.40).
+fresh
+report scan-openssl.json CVE-2026-00001
+previous_statements "$(prev_st "" under_investigation 2026-07-01T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan-openssl.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run >/dev/null
+check "a statement naming no package hands over its first seen"   "2026-07-01T00:00:00Z" "$(openssl_first_seen)"
+check "and the package it now names is recorded as a change"      "2026-08-28T06:00:00Z" "$(last_updated_of pkg:apk/alpine/openssl@3.5.0)"
+
+# 33l: the package a purl names is decided by ONE rule in two places (Req
+#      6.40): package_identity here and packageIdentity in triage/rescan,
+#      which keys the vulnerability status by package. The two must not
+#      drift, so both suites read the same vectors,
+#      triage/rescan/testdata/package-identity.tsv (purl, tab, identity). The
+#      function is lifted out of the compiler as written, from its "def" to
+#      the next line that is not indented, and run on every vector.
+VECTORS="$HERE/../triage/rescan/testdata/package-identity.tsv"
+identity_def=$(awk '/^def package_identity[(]/{on=1; print; next} on && /^[^ \t]/{exit} on{print}' "$COMPILE")
+identity_out=$(IDENTITY_DEF="$identity_def" python3 - "$VECTORS" 2>&1 <<'PY'
+import os, sys
+exec(os.environ["IDENTITY_DEF"])
+vectors = differ = 0
+with open(sys.argv[1]) as fh:
+    for line in fh.read().removesuffix("\n").split("\n"):
+        if line.startswith("#"):
+            continue
+        purl, tab, want = line.partition("\t")
+        if not tab:
+            differ += 1
+            print(f"not purl<TAB>identity: {line!r}")
+            continue
+        vectors += 1
+        got = package_identity(purl)
+        if got != want:
+            differ += 1
+            print(f"package_identity({purl!r}) = {got!r}, want {want!r}")
+if not differ:
+    print(f"{vectors} vectors agree")
+PY
+)
+check "package_identity agrees with the vectors shared with triage/rescan" "15 vectors agree" "$identity_out"
 
 # 34: an exception naming a finding the report lists nowhere compiles to
 #     nothing: an affected statement about a finding this digest does not

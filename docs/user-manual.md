@@ -834,7 +834,10 @@ queue; they never justify a status.
 
 One issue titled "Catalogue status", found by a hidden marker and rewritten
 in place by every rescan, the way Renovate maintains its Dependency Dashboard
-(task 10.4; Req 6.46, 6.47). It is the catalogue's stopwatch. For every
+(task 10.4; Req 6.46, 6.47). It is the catalogue's stopwatch. A finding is
+one CVE id on one package, whatever the package's version: the same id on
+two packages is two rows with two clocks, because a VEX statement answers
+for the packages it names. For every
 finding within the aperture on a supported digest it shows when the finding
 was first seen (the attested statement's timestamp), when it was decided
 (the exception's `decided_at` for `affected`, the statement's own timestamp

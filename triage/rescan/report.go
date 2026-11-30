@@ -45,6 +45,12 @@ type TrivyVuln struct {
 	Severity         string `json:"Severity"`
 	Title            string `json:"Title"`
 	PrimaryURL       string `json:"PrimaryURL"`
+	// The package the finding is about, as the report identifies it: its
+	// purl, empty where the report names none.
+	PkgIdentifier TrivyPkgIdentifier `json:"PkgIdentifier"`
+}
+type TrivyPkgIdentifier struct {
+	PURL string `json:"PURL"`
 }
 
 // ---- EPSS (FIRST.org) response (subset) ----

@@ -181,6 +181,7 @@ var pageFuncs = template.FuncMap{
 		return strings.Join(parts, ", ")
 	},
 	"num":       num,
+	"package":   packageLabel,
 	"shortName": shortName,
 	"day":       day,
 	"yesNo":     yesNo,

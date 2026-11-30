@@ -216,6 +216,7 @@ type DigestStatus struct {
 type FindingClock struct {
 	Repository string   `json:"repository"`
 	ID         string   `json:"id"`
+	Package    string   `json:"package,omitempty"` // the purl without version, qualifiers and subpath; empty where the report names none
 	Severity   string   `json:"severity"`
 	KEV        bool     `json:"kev"`
 	Digests    []string `json:"digests,omitempty"`  // supported digests carrying it today
@@ -297,24 +298,67 @@ type digestClock struct {
 	undecided bool
 	decided   string // the earliest decision on this digest
 	decision  string
+	weak      int           // how weak the decision is: the higher, the weaker (affected 3, not_affected 2, fixed 1)
 	statement *VEXStatement // the statement the decision (or the under_investigation) was read from
+}
+
+// answersFor says whether a statement answers for a package: one of its
+// subcomponents names the package (packageIdentity on both sides, so the
+// version does not matter), or one of its products names no subcomponent
+// and so answers every package of its id. The empty package is answered
+// only by the latter.
+func answersFor(st VEXStatement, pkg string) bool {
+	want := packageIdentity(pkg)
+	for _, p := range st.Products {
+		if len(p.Subcomponents) == 0 {
+			return true
+		}
+		if want == "" {
+			continue
+		}
+		for _, s := range p.Subcomponents {
+			if packageIdentity(s.ID) == want {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // readDigest reads one finding's statements from the digest's own document
 // (the compiler already scoped every statement to this digest). No
-// statement means undecided with first seen from the report; any
-// under_investigation statement means undecided; otherwise the earliest
-// decision counts: action_statement_timestamp for affected (Req 6.46), the
-// statement timestamp for not_affected and fixed.
-func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
+// statement means undecided with first seen from the report. Any
+// under_investigation statement means undecided, whatever the document
+// order, and the statement returned is the earliest under_investigation
+// one. First seen is the earliest usable timestamp among all the statements
+// that answer for the package, decided or open. Where a statement is open
+// and none of the statements has a timestamp that parses, first seen is
+// the report's; a decided finding whose statements carry no usable
+// timestamp publishes an empty first seen.
+// When no statement is open and the
+// decided statements disagree, the weakest answer is the decision: affected
+// over not_affected over fixed, the order closeCovered grades by, whatever
+// the document order. The decision time and the statement returned are
+// those of the earliest statement carrying that weakest status:
+// action_statement_timestamp for affected (Req 6.46), the statement
+// timestamp for not_affected and fixed.
+//
+// Only the statements that answer for the package are read (answersFor):
+// a statement for another package of the same id is no statement here.
+func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 	c := digestClock{undecided: true}
 	if d == nil {
 		c.firstSeen = reportStamp
 		return c
 	}
 	found := false
+	var open *VEXStatement // the earliest under_investigation statement
+	weakest := 0           // the weakest decided status seen so far
 	for _, st := range d.Statements {
 		if st.Vulnerability.Name != cve {
+			continue
+		}
+		if !answersFor(st, pkg) {
 			continue
 		}
 		found = true
@@ -324,28 +368,45 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 			c.firstSeen = earlier(c.firstSeen, st.Timestamp)
 		}
 		var at string
+		var weak int // how weak the answer is: the higher, the weaker
 		switch st.Status {
 		case "affected":
+			weak = 3
 			at = st.ActionStatementTimestamp
 			if at == "" {
 				at = st.Timestamp
 			}
-		case "not_affected", "fixed":
+		case "not_affected":
+			weak = 2
+			at = st.Timestamp
+		case "fixed":
+			weak = 1
 			at = st.Timestamp
 		default: // under_investigation, or anything this compiler does not write
-			c.undecided = true
-			c.decided, c.decision = "", ""
-			st := st
-			c.statement = &st
-			return c
+			if open == nil || st.Timestamp != open.Timestamp && earlier(open.Timestamp, st.Timestamp) == st.Timestamp {
+				st := st
+				open = &st
+			}
+			continue
 		}
-		if c.decided == "" || earlier(c.decided, at) == at && at != c.decided {
+		if weak > weakest || weak == weakest && earlier(c.decided, at) == at && at != c.decided {
 			st := st
-			c.decided, c.decision, c.statement = at, st.Status, &st
+			weakest = weak
+			c.decided, c.decision, c.weak, c.statement = at, st.Status, weak, &st
 		}
 	}
 	if !found {
 		c.firstSeen = reportStamp
+		return c
+	}
+	if open != nil {
+		// first seen stays the earliest usable timestamp of all the
+		// package's statements, decided or open; the report's stamp serves
+		// only when none of them has one
+		c = digestClock{firstSeen: c.firstSeen, undecided: true, statement: open}
+		if _, ok := parseTime(c.firstSeen); !ok {
+			c.firstSeen = reportStamp
+		}
 		return c
 	}
 	c.undecided = false
@@ -354,7 +415,10 @@ func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
 
 // ---- BuildStatus ----
 
-type findingKey struct{ repo, cve string }
+// findingKey names one row: a finding on one package in one repository. The
+// package is packageIdentity of the report's purl, empty where the report
+// names none.
+type findingKey struct{ repo, cve, pkg string }
 
 func BuildStatus(in StatusInputs) StatusData {
 	today, ok := parseTime(in.Today)
@@ -367,7 +431,7 @@ func BuildStatus(in StatusInputs) StatusData {
 	previousOrder := []findingKey{}
 	if in.Previous != nil {
 		for _, f := range in.Previous.Findings {
-			k := findingKey{f.Repository, f.ID}
+			k := findingKey{f.Repository, f.ID, f.Package}
 			if _, dup := previous[k]; !dup {
 				previousOrder = append(previousOrder, k)
 			}
@@ -375,7 +439,7 @@ func BuildStatus(in StatusInputs) StatusData {
 		}
 	}
 
-	// today's evidence per (repository, finding), in input order
+	// today's evidence per (repository, finding, package), in input order
 	type acc struct {
 		key       findingKey
 		sev       string
@@ -384,7 +448,9 @@ func BuildStatus(in StatusInputs) StatusData {
 		undecided bool
 		decided   string // the latest decision across the digests carrying it
 		decision  string
+		weak      int // how weak that decision is, as readDigest ranks it
 		statement *VEXStatement
+		openSeen  string // first seen of the digest that statement is from
 		firstSeen string
 	}
 	accs := map[findingKey]*acc{}
@@ -411,8 +477,11 @@ func BuildStatus(in StatusInputs) StatusData {
 			repoScanned[d.Repository] = false
 		}
 		// present today: reported or suppressed alike, within the aperture
-		presentSev := map[string]string{}
-		presentRank := map[string]int{}
+		// per package: the same id on two packages is two findings, each
+		// with its own severity
+		type present struct{ cve, pkg string }
+		presentSev := map[present]string{}
+		presentRank := map[present]int{}
 		stamp := ""
 		for _, r := range d.Reports {
 			if stamp == "" || earlier(stamp, r.CreatedAt) == r.CreatedAt {
@@ -423,30 +492,38 @@ func BuildStatus(in StatusInputs) StatusData {
 				if rank == 0 {
 					return
 				}
-				if rank > presentRank[f.ID] {
-					presentRank[f.ID] = rank
-					presentSev[f.ID] = f.Severity
+				p := present{f.ID, packageIdentity(f.PURL)}
+				if rank > presentRank[p] {
+					presentRank[p] = rank
+					presentSev[p] = f.Severity
 				}
 			})
 		}
-		cves := make([]string, 0, len(presentSev))
-		for cve := range presentSev {
-			cves = append(cves, cve)
+		found := make([]present, 0, len(presentSev))
+		for p := range presentSev {
+			found = append(found, p)
 		}
-		sort.Strings(cves)
-		for _, cve := range cves {
-			k := findingKey{d.Repository, cve}
+		sort.Slice(found, func(i, j int) bool {
+			if found[i].cve != found[j].cve {
+				return found[i].cve < found[j].cve
+			}
+			return found[i].pkg < found[j].pkg
+		})
+		for _, p := range found {
+			k := findingKey{d.Repository, p.cve, p.pkg}
 			a := accs[k]
 			if a == nil {
 				a = &acc{key: k}
 				accs[k] = a
 				order = append(order, k)
 			}
-			if presentRank[cve] > a.rank {
-				a.rank, a.sev = presentRank[cve], presentSev[cve]
+			if presentRank[p] > a.rank {
+				a.rank, a.sev = presentRank[p], presentSev[p]
 			}
 			a.digests = append(a.digests, d.Digest)
-			dc := readDigest(d.Document, cve, stamp)
+			dc := readDigest(d.Document, p.cve, p.pkg, stamp)
+			// First seen of a package is the earliest across all digests
+			// carrying it, decided or not.
 			if a.firstSeen == "" {
 				a.firstSeen = dc.firstSeen
 			} else {
@@ -454,13 +531,34 @@ func BuildStatus(in StatusInputs) StatusData {
 			}
 			if dc.undecided {
 				a.undecided = true
-				if a.statement == nil || a.statement.Status != "under_investigation" {
-					a.statement = dc.statement
+				// The statement of an undecided row is the earliest open
+				// one across the undecided digests, whatever the digest
+				// order; on a tie the first digest's stays. Its date is
+				// kept apart from first seen, which a decided digest may
+				// have moved earlier.
+				open := dc.statement != nil && dc.statement.Status == "under_investigation"
+				if a.statement == nil || a.statement.Status != "under_investigation" ||
+					open && dc.firstSeen != a.openSeen && earlier(a.openSeen, dc.firstSeen) == dc.firstSeen {
+					a.statement, a.openSeen = dc.statement, dc.firstSeen
 				}
 				continue
 			}
-			if a.decided == "" || earlier(a.decided, dc.decided) == a.decided && dc.decided != a.decided {
-				a.decided, a.decision, a.statement = dc.decided, dc.decision, dc.statement
+			// Where the decided digests disagree, the weakest answer is the
+			// row's decision and statement, the rule readDigest applies
+			// within one document; between answers of the same weakness the
+			// latest one is read. The decision date is the latest across
+			// the digests, whichever answer it belongs to.
+			// A decided digest never replaces the statement of an undecided
+			// row.
+			newer := a.decided == "" || earlier(a.decided, dc.decided) == a.decided && dc.decided != a.decided
+			if dc.weak > a.weak || dc.weak == a.weak && newer {
+				a.weak, a.decision = dc.weak, dc.decision
+				if !a.undecided {
+					a.statement = dc.statement
+				}
+			}
+			if newer {
+				a.decided = dc.decided
 			}
 		}
 	}
@@ -468,14 +566,31 @@ func BuildStatus(in StatusInputs) StatusData {
 	// rows: what is present today, then what the previous data knew and today does not list
 	rows := []FindingClock{}
 	seen := map[findingKey]bool{}
+	handedOn := map[findingKey]bool{} // the published rows without a package that served as a package's previous row in this run
 	for _, k := range order {
 		a := accs[k]
-		f := FindingClock{Repository: k.repo, ID: k.cve, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
-		if p, ok := previous[k]; ok {
-			f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
-			if f.FirstSeen == "" {
-				f.FirstSeen = p.FirstSeen
+		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
+		p, ok := previous[k]
+		if !ok {
+			// The migration from rows per CVE id: a published row without
+			// a package serves as the previous row of every package found
+			// today under its id that has no published row of its own,
+			// unless its id is reported today without a purl in the
+			// repository: then the published row is that finding's own
+			// and the package starts its own clock. A published row with
+			// a package never serves another package.
+			without := findingKey{k.repo, k.cve, ""}
+			if accs[without] == nil {
+				if p, ok = previous[without]; ok {
+					handedOn[without] = true
+				}
 			}
+		}
+		if ok {
+			// First seen of a package never moves later: it is the earlier
+			// of today's and the published one. An empty first seen of
+			// today's loses to the published one inside earlier().
+			f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 		}
 		if a.undecided {
 			f.Status = "undecided"
@@ -490,8 +605,16 @@ func BuildStatus(in StatusInputs) StatusData {
 		if seen[k] {
 			continue
 		}
+		// The migration from rows per CVE id, the other half: a published
+		// row without a package that handed its clock to a package row in
+		// this run is replaced by those rows. It is not carried forward
+		// and does not read as fixed. One that handed its clock to nobody
+		// is carried forward like any other row.
+		if handedOn[k] {
+			continue
+		}
 		p := previous[k]
-		f := FindingClock{Repository: k.repo, ID: k.cve, Severity: p.Severity, KEV: in.KEV[k.cve] || p.KEV,
+		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: p.Severity, KEV: in.KEV[k.cve] || p.KEV,
 			Status: p.Status, Decision: p.Decision, FirstSeen: p.FirstSeen, Decided: p.Decided, Fixed: p.Fixed, Attested: p.Attested}
 		if repoScanned[k.repo] {
 			// absent from every supported digest of a repository that was
@@ -535,7 +658,10 @@ func BuildStatus(in StatusInputs) StatusData {
 		if rows[i].Repository != rows[j].Repository {
 			return rows[i].Repository < rows[j].Repository
 		}
-		return rows[i].ID < rows[j].ID
+		if rows[i].ID != rows[j].ID {
+			return rows[i].ID < rows[j].ID
+		}
+		return rows[i].Package < rows[j].Package
 	})
 
 	sort.Strings(repoOrder)
@@ -715,10 +841,10 @@ func RenderStatusIssue(s StatusData) string {
 		return a.ID < c.ID
 	})
 
-	b.WriteString("| Repository | Finding | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| Repository | Finding | Package | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|\n")
 	if len(open) == 0 {
-		b.WriteString("| n/a | nothing undecided or decided-and-present today | | | | | | | |\n")
+		b.WriteString("| n/a | nothing undecided or decided-and-present today | | | | | | | | |\n")
 	}
 	for _, f := range open {
 		status := f.Status
@@ -736,18 +862,18 @@ func RenderStatusIssue(s StatusData) string {
 				ageCell = "**" + ageCell + "**"
 			}
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
-			shortName(f.Repository), f.ID, f.Severity, yesNo(f.KEV), status, day(f.FirstSeen), day(f.Decided), ageCell, decisionCell(f.Attested))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
+			shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, yesNo(f.KEV), status, day(f.FirstSeen), day(f.Decided), ageCell, decisionCell(f.Attested))
 	}
 	b.WriteString("\n")
 
 	fmt.Fprintf(&b, "<details><summary>fixed (%d)</summary>\n\n", len(fixed))
 	if len(fixed) > 0 {
-		b.WriteString("| Repository | Finding | Severity | First seen | Decided | Fixed | Days to fix | Last decision |\n")
-		b.WriteString("|---|---|---|---|---|---|---|---|\n")
+		b.WriteString("| Repository | Finding | Package | Severity | First seen | Decided | Fixed | Days to fix | Last decision |\n")
+		b.WriteString("|---|---|---|---|---|---|---|---|---|\n")
 		for _, f := range fixed {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s |\n",
-				shortName(f.Repository), f.ID, f.Severity, day(f.FirstSeen), day(f.Decided), orNA(f.Fixed), intOrNA(f.DaysToFix), decisionCell(f.Attested))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
+				shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, day(f.FirstSeen), day(f.Decided), orNA(f.Fixed), intOrNA(f.DaysToFix), decisionCell(f.Attested))
 		}
 		b.WriteString("\n")
 	}
@@ -825,6 +951,12 @@ func num(f *float64) string {
 		return "n/a"
 	}
 	return fmt.Sprintf("%g", *f)
+}
+
+// packageCell is the Package column of the issue's tables: the package as
+// a reader sees it, with a pipe escaped so it cannot end the cell.
+func packageCell(pkg string) string {
+	return strings.ReplaceAll(packageLabel(pkg), "|", "\\|")
 }
 
 // decisionCell is the Decision column of the issue's tables: the short form
