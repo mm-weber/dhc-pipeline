@@ -1630,6 +1630,70 @@ func TestRenderStatusIssue_RoundTrip(t *testing.T) {
 	}
 }
 
+// The status issue names the package of each row (the owner's decision of
+// 2026-11-29: one row per repository, CVE id and package). Both tables carry
+// a "Package" column directly after "Finding": the package identity without
+// the leading "pkg:", and "n/a" for a row whose report named no purl. Two
+// packages of one CVE id are two table lines. A pipe in a package is escaped
+// as in the Decision cell, so it cannot break the table. The fenced JSON
+// keeps the package of every row through render, extract and parse.
+func TestRenderStatusIssue_ShowsThePackageOfEachRow(t *testing.T) {
+	const (
+		cve      = "CVE-2026-00040"
+		pkgA     = "pkg:golang/example.com/a"
+		pkgB     = "pkg:golang/example.com/b"
+		pkgPipe  = "pkg:generic/odd|name"
+		fixedCVE = "CVE-2026-00041"
+	)
+	open := func(id, pkg string) FindingClock {
+		return FindingClock{Repository: grafanaRepo, ID: id, Package: pkg, Severity: "HIGH", Digests: []string{grafanaIdx},
+			Status: "undecided", FirstSeen: "2026-09-01T00:00:00Z", AgeDays: days(4), CeilingDays: days(90)}
+	}
+	gone := func(id, pkg string) FindingClock {
+		return FindingClock{Repository: grafanaRepo, ID: id, Package: pkg, Severity: "HIGH",
+			Status: "fixed", FirstSeen: "2026-08-01T00:00:00Z", Fixed: "2026-08-11", DaysToFix: days(10)}
+	}
+	s := StatusData{SchemaVersion: 1, GeneratedAt: "2026-09-05T06:17:00Z", Findings: []FindingClock{
+		open(cve, pkgA), open(cve, pkgB), open("CVE-2026-00042", pkgPipe), open("CVE-2026-00043", ""),
+		gone(fixedCVE, pkgA), gone(fixedCVE, ""),
+	}}
+	body := RenderStatusIssue(s)
+
+	for _, want := range []string{
+		// the table of the undecided and the decided: header, its rule, one line per package
+		"| Repository | Finding | Package | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n|---|---|---|---|---|---|---|---|---|---|\n",
+		"| grafana | " + cve + " | golang/example.com/a | HIGH | no | undecided |",
+		"| grafana | " + cve + " | golang/example.com/b | HIGH | no | undecided |",
+		"| grafana | CVE-2026-00042 | generic/odd\\|name | HIGH | no | undecided |",
+		"| grafana | CVE-2026-00043 | n/a | HIGH | no | undecided |",
+		// the table of the fixed
+		"| Repository | Finding | Package | Severity | First seen | Decided | Fixed | Days to fix | Last decision |\n|---|---|---|---|---|---|---|---|---|\n",
+		"| grafana | " + fixedCVE + " | golang/example.com/a | HIGH | 2026-08-01 | n/a | 2026-08-11 | 10 | n/a |",
+		"| grafana | " + fixedCVE + " | n/a | HIGH | 2026-08-01 | n/a | 2026-08-11 | 10 | n/a |",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in:\n%s", want, body)
+		}
+	}
+
+	raw, ok := ExtractFencedJSON(body)
+	if !ok {
+		t.Fatalf("no fenced json block in:\n%s", body)
+	}
+	back, err := ParseStatus(raw)
+	if err != nil {
+		t.Fatalf("fenced block does not parse: %v", err)
+	}
+	for _, f := range s.Findings {
+		if _, ok := packageClock(back, f.Repository, f.ID, f.Package); !ok {
+			t.Errorf("the row of %s on package %q did not survive the round trip: %+v", f.ID, f.Package, back.Findings)
+		}
+	}
+	if len(back.Findings) != len(s.Findings) {
+		t.Errorf("rows after the round trip: got %d want %d", len(back.Findings), len(s.Findings))
+	}
+}
+
 func TestExtractFencedJSON_TakesTheBlockAfterTheMarker(t *testing.T) {
 	body := "intro\n```json\n{\"decoy\": true}\n```\n" + StatusMarker + "\ntext\n```json\n{\"schema_version\": 1}\n```\n"
 	raw, ok := ExtractFencedJSON(body)
