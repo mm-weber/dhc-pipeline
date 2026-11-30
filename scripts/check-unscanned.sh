@@ -31,7 +31,7 @@ set -euo pipefail
 n=0
 while IFS=$'\t' read -r ref platform index || [ -n "$ref" ]; do
   [ -n "$ref" ] || continue
-  echo "::error::rescan: ${ref} (${platform}) was not scanned today; its digest ${index} keeps yesterday's attested report and OpenVEX document and gets no issue for a new finding (Req 2.22, 6.3, 6.42)"
+  echo "::error::rescan: ${ref} (${platform}) was not scanned today; its digest ${index} keeps yesterday's attested report and OpenVEX document, and a supported digest gets no issue for a new finding (Req 2.22, 6.3, 6.42)"
   n=$((n+1))
 done < "$1"
 
