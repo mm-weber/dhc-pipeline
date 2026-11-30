@@ -987,7 +987,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
       same pull request, the 1.19 shape (the directory and its line leave together, or
       validation names what stayed). Onboarding becomes two pull requests, the industry's two
       stages: the definition with its `none` entry, merged once the scan gate is satisfied and
-      published from main; then the chart, its harness entry and the entry's removal, whose
+      published from main; then the chart, its two e2e entries (`harness.Components` in
+      `test/harness/harness.go` and `componentSpecs` in `test/e2e/components_test.go`; the
+      suite refuses a selected chart that has only the first) and the entry's removal, whose
       e2e is a plain install against the published digest (e2e.yml already treats a chart new
       on the branch as a plain install). The second pull request has the shape of every
       chart-pin bump and follows the first publish within the owner's workflow. Why no date:
@@ -1269,7 +1271,10 @@ pull request 1: image/<name>/image.yaml + the active_set entry
   ─► build gate: the definition compiles; the scan gate names every uncovered finding (6.1)
   ─► e2e: no component, because no chart deploys <name>
   ─► merge ─► main builds, scans, signs, attests, tags ─► a published digest exists
-pull request 2: chart/<name>/ (deploys: [<name>], probe: <registration>) + the harness entry
+pull request 2: chart/<name>/ (deploys: [<name>], probe: <registration>)
+                + the harness.Components entry (test/harness/harness.go)
+                + the componentSpecs entry (test/e2e/components_test.go); the e2e
+                  refuses a selected chart that has only the first
                 + the proofs.<name> entry removed
   ─► chart gate: render + Kyverno (the reference is a digest; the registry is not consulted)
   ─► e2e: plain install against the published digest (no base state on main) ─► the probe

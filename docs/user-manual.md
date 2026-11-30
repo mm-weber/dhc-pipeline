@@ -1225,8 +1225,13 @@ The walkthrough:
    findings on a new image). No chart, so the chart gate and the e2e have
    nothing new. On merge, main builds, scans, signs, attests and tags: the
    digest now exists.
-7. **Open pull request 2, the chart**: register the component in
-   `test/harness`, name the definition in the chart's `deploys:` list and
+7. **Open pull request 2, the chart**: register the component in both
+   lists the e2e reads, `harness.Components` in `test/harness/harness.go`
+   (name, chart directory, owned or adapted, release, namespace) and
+   `componentSpecs` in `test/e2e/components_test.go` (the pod selector, the
+   replica count readiness waits on, extra install arguments); the suite
+   refuses a selected chart that has only the first, by name. Name the
+   definition in the chart's `deploys:` list and
    declare its probe there (`probe:`, a registration in `test/e2e`'s
    `probes` map; add a registration if none proves the right thing, next
    sections), pin the published digest, and remove the proofs entry (a none
@@ -1327,8 +1332,12 @@ back.
    rule it out (Req 4.5). Forking the chart to remove the offending piece is
    the rejected option: unmodified-upstream is the stronger constraint.
 5. **Prove it**: `render-chart.sh` + `kyverno apply` must come back `fail: 0`;
-   register the component in the e2e harness (`test/harness`), list the
-   definitions it deploys in `chart/<c>/chart.yaml` (`deploys:`, which is
+   register the component in both lists the e2e reads, `harness.Components`
+   in `test/harness/harness.go` (name, chart directory, owned or adapted,
+   release, namespace) and `componentSpecs` in `test/e2e/components_test.go`
+   (the pod selector, the replica count readiness waits on, extra install
+   arguments; the suite refuses a selected chart that has only the first),
+   list the definitions it deploys in `chart/<c>/chart.yaml` (`deploys:`, which is
    what puts it on the e2e matrix), and declare a functional probe there
    (`probe:`) that exercises real behavior, not liveness (valkey's probe SETs
    and GETs; "answers PING but stores nothing" fails), registering a new one
@@ -1750,6 +1759,7 @@ three-day minimum release age first.
 | Scan gate red on a PR that changed nothing related | An accepted-risk exception expired — the finding decayed back to un-triaged | Make the fresh decision; the rescan had been warning for 14 days |
 | Rescan summary: *"unresolved — no VEX applied"* for an image | The registry digest lookup failed; the scan ran unsuppressed (safe direction — may refile issues) | Check the image/tag exists on ghcr; re-dispatch rescan |
 | Kyverno gate fails `require-image-digest` on a new chart | Tag-only or placeholder image reference | Pin the real digest; if the image hasn't published yet, leave it unpinned and land the image first (never placeholder) |
+| e2e fails before any spec runs: `chart "<name>" is in the harness registry (test/harness) but has no entry in componentSpecs (test/e2e/components_test.go): no spec would run for it` | The chart was added to `harness.Components` only; the specs iterate `componentSpecs`, so nothing would install or probe it | Add the chart's entry to `componentSpecs` in `test/e2e/components_test.go`: its pod selector, the replica count readiness waits on, any extra install arguments |
 | e2e pods stuck `ImagePullBackOff` locally | Chart pins the index digest; a `kind load`-ed image can't match it | Let pods pull from ghcr (public), or mirror the workflow's kubelet-credential step |
 | grafana bump PR never opens for a release you can see | No public index carries its build id yet (recurring upstream gap on 13.x) | Wait, or confirm the id and pass `REFRESH_GRAFANA_BUILD_ID`; the refresh refuses rather than guesses |
 | Build-layer bump green everywhere except one image's scan gate | Toolchain bump fixed compiled images' stdlib CVEs; a repackage image's prebuilt binaries keep theirs | Triage the repackage image separately — usually the transfer lane |
