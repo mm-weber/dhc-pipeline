@@ -90,6 +90,7 @@ registry_write() { # the one seam between "decided" and "pushed"
   "$@"
 }
 ATTEMPTS=3; RETRY_DELAY="${REATTEST_RETRY_DELAY:-15}"
+READ_ATTEMPTS=3; READ_RETRY_DELAY="${REATTEST_READ_RETRY_DELAY:-10}"
 attest() { # <vuln|openvex> <ref> <cosign attest args...>: up to ATTEMPTS attempts, each failure named
   local what="$1" ref="$2" attempt; shift 2
   for attempt in $(seq 1 "$ATTEMPTS"); do
@@ -174,14 +175,22 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
   for m in "${manifests[@]}"; do
     before_manifests=$(jq -c --arg m "$m" --argjson v "$(att_layers "$repo" "$m")" '. + {($m): $v}' <<<"$before_manifests")
   done
-  : > "$work/envelopes.jsonl"
-  for id in "${OPENVEX_IDS[@]}"; do
-    cosign verify-attestation --type openvex --certificate-oidc-issuer "$ISSUER" --certificate-identity "$id" \
-      "${repo}@${digest}" 2>/dev/null >> "$work/envelopes.jsonl" || true
+  #    The read is tried again, up to READ_ATTEMPTS attempts, only where it can
+  #    matter: the registry shows an OpenVEX attestation on the digest and no
+  #    document verified. A digest that carries none is read once, no pause.
+  for read_attempt in $(seq 1 "$READ_ATTEMPTS"); do
+    : > "$work/envelopes.jsonl"
+    for id in "${OPENVEX_IDS[@]}"; do
+      cosign verify-attestation --type openvex --certificate-oidc-issuer "$ISSUER" --certificate-identity "$id" \
+        "${repo}@${digest}" 2>/dev/null >> "$work/envelopes.jsonl" || true
+    done
+    jq -c '.payload | @base64d | fromjson | select(.predicateType == "https://openvex.dev/ns") | .predicate' \
+      "$work/envelopes.jsonl" 2>/dev/null > "$work/previous-docs.jsonl" || : > "$work/previous-docs.jsonl"
+    previous_n=$(grep -c . "$work/previous-docs.jsonl" || true)
+    [ "$previous_n" -eq 0 ] && [ "$(jq '.openvex' <<<"$before_index")" -ge 1 ] && [ "$read_attempt" -lt "$READ_ATTEMPTS" ] || break
+    echo "reattest: ${repo}@${digest}: the registry shows an OpenVEX attestation but no document verified (attempt ${read_attempt} of ${READ_ATTEMPTS}); reading again in ${READ_RETRY_DELAY}s"
+    sleep "$READ_RETRY_DELAY"
   done
-  jq -c '.payload | @base64d | fromjson | select(.predicateType == "https://openvex.dev/ns") | .predicate' \
-    "$work/envelopes.jsonl" 2>/dev/null > "$work/previous-docs.jsonl" || : > "$work/previous-docs.jsonl"
-  previous_n=$(grep -c . "$work/previous-docs.jsonl" || true)
   previous=""
   if [ "$previous_n" -eq 1 ]; then
     previous="$work/previous.json"; jq . "$work/previous-docs.jsonl" > "$previous"
