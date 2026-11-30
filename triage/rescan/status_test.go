@@ -2623,15 +2623,33 @@ func TestRenderStatusIssue_PublishesProvenanceOff(t *testing.T) {
 // stays the date of Today, whatever the build's time and zone.
 func TestBuildStatus_GeneratedAtIsTheBuildTimeInUTCAndTheClocksKeepTheDay(t *testing.T) {
 	in := policyInputs("2026-09-05")
-	in.Now = time.Date(2026, 9, 6, 0, 0, 42, 0, time.FixedZone("CEST", 2*60*60))
+	// the build's UTC day (2026-09-06) is not the day of Today (2026-09-05)
+	in.Now = time.Date(2026, 9, 7, 1, 0, 42, 0, time.FixedZone("CEST", 2*60*60))
 	in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(),
 		Reports: []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high("CVE-2026-00013")}, nil)}}}
 	s := BuildStatus(in)
-	if s.GeneratedAt != "2026-09-05T22:00:42Z" {
-		t.Errorf("generated_at is the build's time in UTC, RFC 3339 to the second: want %q, got %q", "2026-09-05T22:00:42Z", s.GeneratedAt)
+	if s.GeneratedAt != "2026-09-06T23:00:42Z" {
+		t.Errorf("generated_at is the build's time in UTC, RFC 3339 to the second: want %q, got %q", "2026-09-06T23:00:42Z", s.GeneratedAt)
 	}
 	f := clock(t, s, grafanaRepo, "CVE-2026-00013")
 	if day(f.FirstSeen) != "2026-09-05" || f.AgeDays == nil || *f.AgeDays != 0 {
 		t.Errorf("the clocks count from the day of Today: first seen 2026-09-05, age 0; got %+v", f)
+	}
+}
+
+// With Now unset, the way cmd/rescan-status calls it, generated_at is the
+// wall clock of the build and not the midnight of Today (F27).
+func TestBuildStatus_GeneratedAtIsTheWallClockWhenNowIsUnset(t *testing.T) {
+	in := policyInputs("2020-01-15")
+	before := time.Now().UTC().Truncate(time.Second)
+	s := BuildStatus(in)
+	after := time.Now().UTC()
+	got, err := time.Parse("2006-01-02T15:04:05Z", s.GeneratedAt)
+	if err != nil {
+		t.Fatalf("generated_at is RFC 3339 in UTC to the second, got %q: %v", s.GeneratedAt, err)
+	}
+	if got.Before(before) || got.After(after) {
+		t.Errorf("generated_at is the time of the build: want between %s and %s, got %q",
+			before.Format(time.RFC3339), after.Format(time.RFC3339), s.GeneratedAt)
 	}
 }
