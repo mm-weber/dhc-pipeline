@@ -1023,6 +1023,117 @@ func TestBuildStatus_PublishedRowWithoutAPackageHandsItsClockOn(t *testing.T) {
 	})
 }
 
+// A row without a package is not always a row published before the rows
+// were split per package: a finding whose report gives no purl has the empty
+// package, and its row is that finding's own. So the published row without a
+// package is replaced only when it actually handed its clock to a package
+// row on this run, and it hands its clock on only when its id is not
+// reported today without a purl. Otherwise it is an ordinary row: continued
+// while its finding is present, fixed on the first day it is absent from a
+// fully scanned repository (Req 6.46). A row that disappears without a fix
+// date, or a package that starts with another finding's first seen, would be
+// a clock invented.
+func TestBuildStatus_ARowWithoutAPackageOfItsOwnIsNotMistakenForAPublishedOne(t *testing.T) {
+	const cve = "CVE-2026-00069"
+	const publishedFirstSeen = "2026-03-10T00:00:00Z"
+	const reportStamp = "2026-08-22T06:00:00Z"
+	on := func(p, status, ts string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: p}}
+		return s
+	}
+	// one fully scanned digest of the repository: the document and what the
+	// report lists as reported (open)
+	build := func(previous []FindingClock, document *VEXDocument, reported []TrivyVuln) StatusData {
+		in := policyInputs("2026-08-22")
+		in.Previous = previousWith(previous...)
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+			Document: document, Reports: []TrivyReport{present(reportStamp, reported, nil)}}}
+		return BuildStatus(in)
+	}
+	// the row of the finding whose report gave no purl, published undecided
+	withoutAPackage := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH", Digests: []string{grafanaIdx},
+		Status: "undecided", FirstSeen: publishedFirstSeen}
+
+	// The only package found today has a published row of its own, so the
+	// row without a package handed its clock to nobody: it is not replaced,
+	// its finding left.
+	t.Run("its finding is absent today, the package found has a published row of its own: fixed today, first seen kept", func(t *testing.T) {
+		const stdlib, stdlibSeen = "pkg:golang/stdlib", "2026-04-01T00:00:00Z"
+		s := build([]FindingClock{withoutAPackage,
+			{Repository: grafanaRepo, ID: cve, Package: stdlib, Severity: "HIGH", Digests: []string{grafanaIdx},
+				Status: "undecided", FirstSeen: stdlibSeen}},
+			doc(on(stdlib+"@v1.25.0", "under_investigation", stdlibSeen)),
+			[]TrivyVuln{highOn(cve, stdlib+"@v1.25.0")})
+		if len(s.Findings) != 2 {
+			t.Errorf("rows: want 2 (the row without a package fixed, stdlib open), got %d: %+v", len(s.Findings), s.Findings)
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, ""); !ok {
+			t.Errorf("the row without a package: want it kept and fixed, got none in %+v", s.Findings)
+		} else {
+			if f.Status != "fixed" || f.Fixed != "2026-08-22" {
+				t.Errorf("the row without a package: want fixed on 2026-08-22, got %q on %q", f.Status, f.Fixed)
+			}
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("the row without a package first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+			}
+			if f.DaysToFix == nil || *f.DaysToFix != 165 {
+				t.Errorf("the row without a package days to fix: want 165, got %s", intOrNA(f.DaysToFix))
+			}
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, stdlib); !ok {
+			t.Errorf("want a row for package %q, got %+v", stdlib, s.Findings)
+		} else if f.Status != "undecided" || f.FirstSeen != stdlibSeen {
+			t.Errorf("stdlib: want undecided with its own first seen %s, got %q with %s", stdlibSeen, f.Status, f.FirstSeen)
+		}
+		if s.Aggregates.Fixed != 1 || s.Aggregates.Undecided != 1 {
+			t.Errorf("aggregates count rows: want 1 fixed and 1 undecided, got %d and %d", s.Aggregates.Fixed, s.Aggregates.Undecided)
+		}
+	})
+
+	// The id is still reported today without a purl, so the published row
+	// is that finding's own and continues. A package reported today for the
+	// first time starts its own clock.
+	t.Run("its finding is still reported without a purl, a package arrives today: the package is first seen by its own statement", func(t *testing.T) {
+		const xnet, xnetSeen = "pkg:golang/golang.org/x/net", "2026-08-21T00:00:00Z"
+		s := build([]FindingClock{withoutAPackage},
+			doc(on(xnet+"@v0.30.0", "under_investigation", xnetSeen)),
+			[]TrivyVuln{high(cve), highOn(cve, xnet+"@v0.30.0")})
+		if len(s.Findings) != 2 {
+			t.Errorf("rows: want 2 (the row without a package and x/net, both open), got %d: %+v", len(s.Findings), s.Findings)
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, xnet); !ok {
+			t.Errorf("want a row for package %q, got %+v", xnet, s.Findings)
+		} else {
+			if f.Status != "undecided" {
+				t.Errorf("x/net status: want %q, got %q", "undecided", f.Status)
+			}
+			if f.FirstSeen != xnetSeen {
+				t.Errorf("x/net first seen: want its own statement's %s, got %s", xnetSeen, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 1 {
+				t.Errorf("x/net age: want 1, got %s", intOrNA(f.AgeDays))
+			}
+		}
+		if f, ok := packageClock(s, grafanaRepo, cve, ""); !ok {
+			t.Errorf("the row without a package: want it continued, got none in %+v", s.Findings)
+		} else {
+			if f.Status != "undecided" || f.Fixed != "" {
+				t.Errorf("the row without a package: want undecided and not fixed, got %q fixed %q", f.Status, f.Fixed)
+			}
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("the row without a package first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 165 {
+				t.Errorf("the row without a package age: want 165, got %s", intOrNA(f.AgeDays))
+			}
+		}
+		if s.Aggregates.Fixed != 0 || s.Aggregates.Undecided != 2 {
+			t.Errorf("aggregates count rows: want 0 fixed and 2 undecided, got %d and %d", s.Aggregates.Fixed, s.Aggregates.Undecided)
+		}
+	})
+}
+
 // One package of a CVE id is one row for all supported digests of a
 // repository that carry it, and while
 // any digest is undecided the row publishes one open statement beside its
