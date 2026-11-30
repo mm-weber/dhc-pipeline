@@ -117,6 +117,10 @@ for path in scan_reports:
 
 # The previously attested document, so a finding already stated keeps its first
 # seen timestamp instead of resetting on every rebuild (cluster B's clocks).
+# first_seen, the fallback keyed by finding and package, is filled only from
+# the statements the compiler itself wrote (affected, under_investigation): a
+# not_affected or fixed statement is a hand-written decision, its timestamp is
+# the time of that decision, and it may be about another package.
 previous = os.environ.get("COMPILE_VEX_PREVIOUS", "")
 first_seen = {}
 # Task 10.3. The open `cve` issues, finding -> issue URL, so a statement the
@@ -152,6 +156,16 @@ def first_subcomponent(st):
             if sub.get("@id"):
                 return sub["@id"]
     return ""
+def package_identity(purl):
+    """The package a purl names, for carrying first seen forward: the purl
+    without its qualifiers, subpath and version. A rebuild that moves a package
+    to another version, or a report from another architecture, is the same
+    finding on the same package. An "@" before the last "/" belongs to the
+    name (pkg:npm/@scope/name), not to a version."""
+    for sep in ("#", "?"):
+        purl = purl.split(sep)[0]
+    head, at, version = purl.rpartition("@")
+    return head if at and "/" not in version else purl
 if previous:
     if not os.path.isfile(previous):
         print(f"compile-vex: previously attested document '{previous}' does not exist", file=sys.stderr)
@@ -160,9 +174,9 @@ if previous:
         for st in (json.load(fh).get("statements") or []):
             name = vuln_name(st)
             ts = st.get("timestamp")
-            if name and ts and name not in first_seen:
-                first_seen[name] = ts
             if name and st.get("status") in ("affected", "under_investigation"):
+                if ts:
+                    first_seen.setdefault((name, package_identity(first_subcomponent(st))), ts)
                 previous_written.setdefault((name, st["status"], first_subcomponent(st)), st)
 def previous_for(cve, status, purl):
     """The statement this compiler wrote last time for the same finding and
@@ -171,15 +185,24 @@ def previous_for(cve, status, purl):
     (grafana 13.1.2, measured 2026-09-04), and paired across kinds the loser
     was re-stamped on every compile, so the document differed daily. Failing
     its own kind, the other kind for the same package (a decision made or
-    lapsed: first seen stands, the change is recorded); failing that, the
-    closest statement for the finding, since a previous document may predate
-    subcomponent scoping and first seen is a property of the finding."""
-    mine = [(key, st) for key, st in previous_written.items() if key[0] == cve]
+    lapsed: first seen stands, the change is recorded); failing that, a
+    statement for the finding that names no package, since a previous document
+    may predate subcomponent scoping and is then about the finding as such.
+    The same package is the purl without its version and qualifiers
+    (package_identity): a patch release that does not fix the finding, or a
+    report from another architecture, does not restart its clock. The exact
+    purl is preferred over the same package at another version, which is
+    preferred over a statement naming no package.
+    Never another package's statement: first seen belongs to the finding on
+    one package, and a package reported today is first seen today."""
+    package = package_identity(purl)
+    mine = [(key, st) for key, st in previous_written.items()
+            if key[0] == cve and package_identity(key[2]) in (package, "")]
     if not mine:
         return None
     def distance(item):
         (_, prev_status, sub), _ = item
-        return (sub != purl, prev_status != status, sub != "")
+        return (sub != purl, sub == "", prev_status != status)
     return min(mine, key=distance)[1]
 def carry_forward(st, purl, stamp):
     """Req 6.40: timestamp is first seen, for life; last_updated records a change
@@ -187,7 +210,7 @@ def carry_forward(st, purl, stamp):
     cve = vuln_name(st)
     prev = previous_for(cve, st.get("status"), purl)
     st["timestamp"] = (prev.get("timestamp") if prev and prev.get("timestamp") else
-                       first_seen.get(cve, stamp))
+                       first_seen.get((cve, package_identity(purl))) or first_seen.get((cve, "")) or stamp)
     if prev is None:
         return
     def shape(x):
@@ -229,7 +252,11 @@ def drop(kind, cve, pid, reason):
     dropped += 1
 
 merged = []          # every surviving source statement, in file then document order
-covered = set()       # CVEs a source statement answers, so 2.12 does not restate them
+# What the source statements answer, so 2.12 does not restate it: CVE id to the
+# package purls its not_affected and fixed statements name as subcomponents,
+# or to None once any surviving product of one of them names none: that
+# product excuses the id as it stands, so the statement answers for the whole id.
+covered = {}
 author = "dhc-pipeline triage"
 
 for path in sorted(glob.glob(os.path.join(src, "*.json"))):
@@ -270,7 +297,13 @@ for path in sorted(glob.glob(os.path.join(src, "*.json"))):
             statements.append(st)
             compiled += 1
             if st.get("status") in ("not_affected", "fixed"):
-                covered.add(cve)
+                per_product = [{sub["@id"] for sub in (product.get("subcomponents") or []) if sub.get("@id")}
+                               for product in products]
+                subs = set().union(*per_product)
+                if not all(per_product) or covered.get(cve, set()) is None:
+                    covered[cve] = None
+                else:
+                    covered.setdefault(cve, set()).update(subs)
 
     merged.extend(statements)
 
@@ -313,15 +346,25 @@ def expired(entry, today):
     """Trivy's rule and the lint's: an entry is live through its expiry day."""
     exp = as_date(entry.get("expired_at"))
     return exp is not None and today is not None and exp < today
+def names_package(p, purl):
+    """A purl written without a version names the package at every version."""
+    return purl == p or purl.startswith(p + "@") or purl.startswith(p + "?")
 def scoped_to(entry, target, purl):
     paths = entry.get("paths") or []
     if paths and not any(fnmatch.fnmatch(target, p) for p in paths):
         return False
     purls = entry.get("purls") or []
-    if purls and purl and not any(purl == p or purl.startswith(p + "@") or purl.startswith(p + "?")
-                                  for p in purls):
+    if purls and purl and not any(names_package(p, purl) for p in purls):
         return False
     return True
+def answered(cve, purl):
+    """Req 2.12 and 6.38. A source statement that names subcomponents answers for those
+    packages only; the same CVE id on another package is still an open
+    question. One that names none answers for the CVE id."""
+    if cve not in covered:
+        return False
+    subs = covered[cve]
+    return subs is None or any(names_package(p, purl) for p in subs)
 def action_statement(entry):
     treatment = entry.get("treatment", "accept")
     text = str(entry.get("statement", "")).strip()
@@ -361,10 +404,10 @@ for path in scan_reports:
         target = result.get("Target") or ""
         for v in result.get("Vulnerabilities") or []:
             cve = v.get("VulnerabilityID")
-            if not cve or cve in covered:
-                continue
             ident = v.get("PkgIdentifier") or {}
             purl = ident.get("PURL") or ""
+            if not cve or answered(cve, purl):
+                continue
             key = (cve, purl or v.get("PkgName") or "")
             if key in investigating:
                 continue
@@ -406,9 +449,9 @@ for path in scan_reports:
                 continue
             f = mod.get("Finding") or {}
             cve = f.get("VulnerabilityID")
-            if not cve or cve in covered:
-                continue
             purl = (f.get("PkgIdentifier") or {}).get("PURL") or ""
+            if not cve or answered(cve, purl):
+                continue
             key = (cve, purl or f.get("PkgName") or "")
             live = [e for e in exceptions if e.get("id") == cve and not expired(e, today)
                     and scoped_to(e, target, purl)]

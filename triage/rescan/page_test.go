@@ -130,3 +130,58 @@ func TestRenderCataloguePage_NoDefinitionsIsNamed(t *testing.T) {
 		t.Errorf("an empty definitions list is named on the page, not an empty grid")
 	}
 }
+
+// The package of each row (owner's decision of 2026-11-29: one row per
+// repository, finding id and package): both tables carry a Package column
+// directly after the finding id, showing the package identity without its
+// leading "pkg:" and "n/a" for a row whose report named no package. Two
+// packages of one id are two table rows, and the cards count rows, so the
+// same id under investigation on two packages counts twice.
+func TestRenderPage_ShowsThePackageOfEachRow(t *testing.T) {
+	s := StatusData{
+		SchemaVersion: 1, GeneratedAt: "2026-09-09",
+		Policy: StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14},
+		Repositories: []RepoStatus{
+			{Repository: grafanaRepo, Digests: []DigestStatus{{Digest: grafanaIdx, Tags: []string{"13-alpine3.23"}, Scanned: true, Document: true}}}},
+		Findings: []FindingClock{
+			{Repository: grafanaRepo, ID: "CVE-2026-7", Package: "pkg:golang/stdlib", Severity: "HIGH", Digests: []string{grafanaIdx}, Status: "undecided", FirstSeen: "2026-09-01T00:00:00Z", AgeDays: days(8), CeilingDays: days(90)},
+			{Repository: grafanaRepo, ID: "CVE-2026-7", Package: "pkg:apk/alpine/openssl", Severity: "HIGH", Digests: []string{grafanaIdx}, Status: "undecided", FirstSeen: "2026-09-05T00:00:00Z", AgeDays: days(4), CeilingDays: days(90)},
+			{Repository: grafanaRepo, ID: "CVE-2026-8", Severity: "HIGH", Digests: []string{grafanaIdx}, Status: "decided", Decision: "affected", FirstSeen: "2026-09-01T00:00:00Z", Decided: "2026-09-03T00:00:00Z", DaysToDecision: days(2)},
+			{Repository: grafanaRepo, ID: "CVE-2026-9", Package: "pkg:golang/github.com/getkin/kin-openapi", Severity: "HIGH", Status: "fixed", FirstSeen: "2026-08-01T00:00:00Z", Fixed: "2026-08-11", DaysToFix: days(10)},
+			{Repository: grafanaRepo, ID: "CVE-2026-10", Severity: "HIGH", Status: "fixed", FirstSeen: "2026-08-01T00:00:00Z", Fixed: "2026-08-11", DaysToFix: days(10)},
+		},
+	}
+	p := BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13-alpine3.23"}}}, nil)
+
+	// The control: counts are per row. One id on two packages, both
+	// undecided, is two findings on the card, beside the row without a package.
+	g := p.Cards[0]
+	if g.Severities[1].Severity != "HIGH" || g.Severities[1].Count != 3 || g.Severities[1].Undecided != 2 || g.Undecided != 2 || g.Fixed != 2 {
+		t.Errorf("the card counts rows, two packages of one id counting twice: %+v", g)
+	}
+
+	html := RenderCataloguePage(p)
+	if got := strings.Count(html, "<th>Finding</th><th>Package</th>"); got != 2 {
+		t.Errorf("the open and the fixed table each carry a Package column directly after the finding id: found %d of 2", got)
+	}
+	for _, want := range []string{
+		// Two packages of one id are two rows, each naming its package.
+		"<td>CVE-2026-7</td><td>golang/stdlib</td>",
+		"<td>CVE-2026-7</td><td>apk/alpine/openssl</td>",
+		// A row without a package says so.
+		"<td>CVE-2026-8</td><td>n/a</td>",
+		// The fixed table, the same two cases.
+		"<td>CVE-2026-9</td><td>golang/github.com/getkin/kin-openapi</td>",
+		"<td>CVE-2026-10</td><td>n/a</td>",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(html, "pkg:") {
+		t.Errorf("the package is shown without its leading \"pkg:\"")
+	}
+	if got := strings.Count(html, "<td>CVE-2026-7</td>"); got != 2 {
+		t.Errorf("two packages of one id render as two table rows: found %d", got)
+	}
+}

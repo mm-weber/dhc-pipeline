@@ -280,6 +280,48 @@ compiler wrote before keeps its `timestamp` as first seen and records a change
 in `last_updated` (Req 6.40). None of that is coverage: Trivy suppresses only
 `not_affected` and `fixed`, and the gate counts only those (Req 6.35).
 
+A statement answers for the packages it names and no further. A `not_affected`
+or `fixed` statement scoped by subcomponents to one package leaves the same
+CVE id on another package of the image an open question: the compiler still
+publishes that finding as `under_investigation`, or as `affected` where an
+unexpired exception names it (Req 2.12, 6.38). A statement answers for the
+whole CVE id only where one of its products names no subcomponent, and the
+lint refuses those in source (Req 6.19). First seen is carried forward per
+package as well: a package reported for the first time is first seen that
+day, whatever another package's statement under the same CVE id says, and a
+package that only moves to another version keeps its date. The one fallback
+is a previous statement that names no package: it is about the finding as
+such and hands its date on.
+
+The status has one row per repository, CVE id and package, so each package
+has its own clock and its own statement on the row (Req 6.46). The package
+is the purl without version, qualifiers and subpath, the same rule the
+compiler uses for first seen; `triage/rescan/testdata/package-identity.tsv`
+holds the cases both sides are tested against.
+
+- A second package found under a decided CVE id is a new row, open since its
+  own first day. The decided package's row is untouched.
+- A decision withdrawn turns that package's row undecided from its published
+  first seen: against the row published before, first seen is always the
+  earlier of the two dates.
+- First seen is the earliest timestamp among the package's statements, inside
+  a document and across the supported digests carrying the package.
+- Where statements for one package disagree (one entry per binary, or two
+  digests), any open statement makes the row undecided and publishes the
+  earliest open one; among decisions the weakest answer is shown: `affected`
+  over `not_affected` over `fixed`. Across digests the decided date is the
+  latest, because a row is decided once its last digest is.
+- A finding whose report names no package has a row without one, answered
+  only by a statement that names no subcomponent.
+
+Rows published before this rule carry no package. On the first run that
+finds its id on a package, such a row hands its first seen to every package
+found under that id that has no row of its own yet, and is replaced by them,
+so no clock restarts and no fix date is invented. Where an id sits on two
+packages that day, both take the old date. A row whose id is absent stays as
+it is, without a package. A finding the report itself gives no package keeps
+a row of its own: it hands nothing on, and reads fixed when it leaves.
+
 ## Authoring a statement
 
 Verified recipe — the product identifier is the usual silent failure, because
