@@ -10,6 +10,14 @@
 #   R3 the step with id reattest has an if: naming
 #      steps.issues_map.outcome == 'success', and the step with id report an
 #      if: naming steps.dedup.outcome == 'success'.
+# and holds the record of the failed scans (F9), which the same workflow
+# writes and reads back:
+#   R4 the run block of the step with id scan creates the record (a line
+#      truncating "$OUT/unscanned.tsv") and appends to it (a line with
+#      >> "$OUT/unscanned.tsv");
+#   R5 the LAST step of the job that holds the scan step runs
+#      scripts/check-unscanned.sh "$OUT/unscanned.tsv" with no "||" on that
+#      line, and its if: carries always().
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-rescan-reads.sh"
@@ -34,15 +42,34 @@ MAP_READ='scripts/open-cve-issues.sh map > "$OUT/issues.json"'
 IDS_READ='scripts/open-cve-issues.sh ids > "$OUT/existing.json"'
 REATTEST_IF="always() && steps.issues_map.outcome == 'success'"
 REPORT_IF="always() && steps.dedup.outcome == 'success'"
+# The unscanned record's parts (R4, R5). reads_wf writes them by default, so
+# every good workflow of this file carries them; a case overrides one of the
+# three variables for one variant and restores it.
+APPEND_GOOD='printf "%s\t%s\t%s\n" "$ref" "$p" "$digest" >> "$OUT/unscanned.tsv"'
+CHECK_GOOD='scripts/check-unscanned.sh "$OUT/unscanned.tsv"'
+UNSCANNED_APPEND="$APPEND_GOOD"  # the scan step's line recording a failed scan
+UNSCANNED_CHECK="$CHECK_GOOD"    # the check step's line reading the record back
+UNSCANNED_TAIL=last              # last | not-last | removed: where the check step sits
 reads_wf() { # map read line, ids read line, reattest if:, report if:
-  wf '      - name: scan' '        id: scan' '        run: true' \
+  local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
+               '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
+  local upload=('      - name: upload rescan artifacts' '        if: always()' '        run: true')
+  local tail=()
+  case "$UNSCANNED_TAIL" in
+    last)     tail=("${upload[@]}" "${check[@]}") ;;
+    not-last) tail=("${check[@]}" "${upload[@]}") ;;
+    removed)  tail=("${upload[@]}") ;;
+  esac
+  wf '      - name: scan' '        id: scan' '        run: |' '          set -uo pipefail' \
+     '          : > "$OUT/unscanned.tsv"' '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" \
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
      '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" '        run: true' \
      '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $2" \
-     '      - name: build issue set' '        id: report' "        if: $4" '        run: true'
+     '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
+     "${tail[@]}"
 }
 
 # 1: the two reads of the open cve issues fail closed in the workflow: the
@@ -65,6 +92,34 @@ expect "R3: report keyed on enrich fails naming report" 1 "$rc" "$out" "::error 
 fresh; reads_wf 'gh issue list --state open --label cve --json url,body > "$OUT/issues.json"' "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R1: the map read done inline with gh fails naming issues_map" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "issues_map" "scripts/open-cve-issues.sh map"
+
+# 2: the record of the failed scans is held too (F9): the scan step creates
+#    unscanned.tsv and appends to it, and the job's last step reads it back
+#    through scripts/check-unscanned.sh with no fallback; each part broken
+#    alone fails naming the step and the rule
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "the record created, appended to and read back by the last step: exit 0" 0 "$rc" "$out"
+UNSCANNED_APPEND='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+UNSCANNED_APPEND="$APPEND_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R4: the append to unscanned.tsv removed fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" '>> "$OUT/unscanned.tsv"' "R4"
+UNSCANNED_TAIL=not-last
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+UNSCANNED_TAIL=last
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R5: the check step present but not last fails naming the last step" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "upload rescan artifacts" "scripts/check-unscanned.sh" "R5"
+UNSCANNED_TAIL=removed
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+UNSCANNED_TAIL=last
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R5: the check step removed fails naming the last step" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "upload rescan artifacts" "scripts/check-unscanned.sh" "R5"
+UNSCANNED_CHECK="$CHECK_GOOD || true"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+UNSCANNED_CHECK="$CHECK_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R5: a fallback on the check line fails naming the step and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "every platform manifest was scanned" "||" "R5"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
