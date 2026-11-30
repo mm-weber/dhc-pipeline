@@ -217,5 +217,47 @@ for half in "no argument" "two arguments"; do
     || fail "$half: want exit 2, the usage line on stderr, empty stdout, no gh call" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)"
 done
 
+# 7: gh is asked with --limit <n>, and an answer holding as many issues as that
+#    limit may be a cut list: the status issue, or a second marked one, can sit
+#    past the cut. The lookup does not read such an answer: exit 1 at once
+#    (asking again returns the same list), one ::error::status-issue: line on
+#    stderr naming the count and the limit, nothing on stdout, the body file
+#    not written. The limit is read from the logged gh call.
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+run "$BODY"
+LIMIT=$(grep -oE -- ' --limit [0-9]+( |$)' "$SB/argv" | head -n 1 | tr -dc '0-9')
+[ -n "$LIMIT" ] && [ "$LIMIT" -gt 1 ] && pass "limit: gh is asked with --limit and a number" \
+  || fail "limit: gh is not asked with --limit <number>" "want: ' --limit <n>' (n > 1) in the gh call" "got: $(cat "$SB/argv")"
+if [ -n "$LIMIT" ] && [ "$LIMIT" -gt 1 ]; then
+  # one issue fewer than the limit, the marked one last: the list is whole and is read
+  fresh
+  jq -n --argjson l "$LIMIT" --arg m "$MARKED" \
+    '[range(1; $l - 1) | {number: (. + 100), body: "Quotes \"Catalogue status\" only."}] + [{number: 12, body: $m}]' > "$SB/issues.json"
+  run "$BODY"
+  [ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ "$(calls)" -eq 1 ] && pass "one issue fewer than the limit: the list is read, the marked issue's number on stdout" \
+    || fail "one issue fewer than the limit: the list is not read" "want: exit 0, 12 on stdout, one gh call" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)"
+  # as many issues as the limit, one of them marked: the list may be cut
+  fresh
+  jq -n --argjson l "$LIMIT" --arg m "$MARKED" \
+    '[{number: 12, body: $m}] + [range(1; $l) | {number: (. + 100), body: "Quotes \"Catalogue status\" only."}]' > "$SB/issues.json"
+  run "$BODY"
+  ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
+  ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
+  [ "$RC" -eq 1 ] && pass "answer as long as the limit: exit 1" || fail "answer as long as the limit: rc=$RC, want 1" "limit: $LIMIT" "stderr: $ERR"
+  [ "$ERRLINES" -eq 1 ] && pass "answer as long as the limit: one ::error::status-issue: line on stderr" \
+    || fail "answer as long as the limit: $ERRLINES ::error::status-issue: line(s) on stderr, want 1" "stderr: $ERR"
+  # the count equals the limit here, so the number stands on the line twice
+  [ "$(grep -oE "(^|[^0-9#])$LIMIT([^0-9]|$)" <<<"$ERRLINE" | grep -c .)" -ge 2 ] && grep -qi 'limit' <<<"$ERRLINE" \
+    && pass "answer as long as the limit: the error line names the count and the limit" \
+    || fail "answer as long as the limit: the error line does not name the count and the limit" "want: $LIMIT twice (the count, the limit) and the word 'limit' on the ::error::status-issue: line" "stderr: $ERR"
+  [ -z "$OUT" ] && pass "answer as long as the limit: nothing on stdout" \
+    || fail "answer as long as the limit: something on stdout" "want: (nothing)" "got: $OUT"
+  [ ! -e "$BODY" ] && pass "answer as long as the limit: the body file is not written" \
+    || fail "answer as long as the limit: the body file was written" "got: $(cat "$BODY" 2>&1)"
+  [ "$(calls)" -eq 1 ] && pass "answer as long as the limit: gh called once, no retry" \
+    || fail "answer as long as the limit: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
+fi
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
