@@ -5,11 +5,14 @@
 # daily rescan reads the clock history from that issue's body and updates the
 # issue in place.
 #
-# gh is asked for the open issues whose title holds "Catalogue status"
-# (--json number,body), at most LIMIT issues, once per attempt; the filter is
-# applied here, so the script sees how many issues came back. An issue counts only when
-# its body carries the marker <!-- catalogue-status -->: an issue that merely
-# quotes the title is not the status issue.
+# gh is asked for the open issues labelled status (--state open --label
+# status --json number,body), at most LIMIT issues, once per attempt. The
+# list is read by label, as open-cve-issues.sh reads its list, and not through
+# GitHub's issue search: a search answer can be stale or incomplete and still
+# be a valid array, which would read as "no status issue yet". The filter is
+# applied here, so the script sees how many issues came back. An issue counts
+# only when its body carries the marker <!-- catalogue-status -->: an issue
+# that merely carries the label is not the status issue.
 #
 # The marked issue's number is printed on stdout and its body is written to
 # <body-file>. When no open issue carries the marker there is no status issue
@@ -58,7 +61,7 @@ body_file=$1
 err=$(mktemp); trap 'rm -f "$err"' EXIT
 attempt=1; total=$(retry_total)
 while :; do
-  if out=$(gh issue list --state open --search '"Catalogue status" in:title' --limit "$LIMIT" --json number,body 2>"$err"); then
+  if out=$(gh issue list --state open --label status --limit "$LIMIT" --json number,body 2>"$err"); then
     jq -es 'length == 1 and (.[0] | type == "array")' <<<"$out" >/dev/null 2>&1 && break
     reason="gh's answer is not a JSON array"
   else
@@ -70,7 +73,7 @@ while :; do
     exit 1
   fi
   attempt=$((attempt + 1))
-  echo "retrying gh issue list (open, \"Catalogue status\" in title) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
+  echo "retrying gh issue list (open, label status) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
   sleep "${rest%%|*}"
 done
 listed=$(jq 'length' <<<"$out") || exit 1
