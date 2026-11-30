@@ -45,7 +45,8 @@ fi
 # issues.json may hold several JSON documents, one array per page, the way
 # 'gh api --paginate' prints them one after the other; jq prints (or filters,
 # with --jq) each document in turn. One document, as every case before 11
-# writes it, is answered as before.
+# writes it, is answered as before; a gh that joins the pages into one array
+# prints just that, and the script reads it the same way.
 expr="."
 while [ $# -gt 0 ]; do case "$1" in --jq|-q) expr="$2"; shift ;; esac; shift; done
 jq -c "$expr" "${STUB_DIR}/issues.json"
@@ -163,7 +164,8 @@ RETRIES=$(grep -c "(attempt [0-9]* of $TOTAL): " <<<"$ERR")
   || fail "lookup failed: the body file was written" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq "$TOTAL" ] && pass "lookup failed: gh called $TOTAL times" || fail "lookup failed: gh called $(calls) time(s), want $TOTAL" "$(cat "$SB/argv")"
 
-# 5: an answer from gh that is not one JSON array per page (gh exits 0, but
+# 5: an answer from gh that is not one JSON array per page, nor the pages
+#    joined into one array, which is read the same way (gh exits 0, but
 #    with nothing, an object, an object after an array or no JSON at all) is a failed
 #    attempt like a failed call: tried again, and the lookup fails by name when
 #    no attempt is left. Such an answer never reads as "no status issue yet".
@@ -328,7 +330,8 @@ NAMED="::error::status-issue: the status issue could not be read after $TOTAL at
 #     issue. The REST list is neither.
 # (a) the gh call is 'gh api --paginate' on a path holding
 #     'issues?state=open&per_page=100', with no 'issue list', '--label' or
-#     '--search'; (b) with --paginate gh prints one array per page, and the
+#     '--search'; (b) with --paginate gh prints one array per page (a gh that joins
+#     the pages into one array is read the same way), and the
 #     pages are read as one list: the marked issue on the second page is found,
 #     its number on stdout and its body in the file.
 fresh

@@ -43,11 +43,20 @@
 # R2, R5 and R6 is the whole command and a "||" counts wherever it sits in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
-# What this lint does not hold: it reads text, not shell. A fallback written
-# as 'if ! ...; then', a ';' followed by a second command, continue-on-error
-# on a step, or an if: that names the right step inside a larger expression
-# (one that is true without it) are not found. The always() of the last
-# step's if: is held by scripts/lint-rescan-steps.sh.
+# What this lint does not hold: it reads text, not shell.
+#   For R1 to R5: a fallback written as 'if ! ...; then', or a ';' followed
+#   by a second command, is not found. (R6's exact-command check does refuse
+#   both for the status read.)
+#   For every rule: continue-on-error on a step, a shell: override on the
+#   step, and an if: that names the right step inside a larger expression
+#   (one that is true without it) are not found.
+#   For R6 also: a 'set +e' between the set -e line and the call, the call
+#   inside a function that is invoked with a fallback, the variable
+#   overwritten after the call, a gh call of the step's own other than
+#   'gh issue list' and 'gh issue view' (gh api, for example), and the
+#   conditions of steps other than 'status' (inactive, status_publish) are
+#   not found.
+# The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
 # would notice a fallback put back or a consumer keyed on another step.

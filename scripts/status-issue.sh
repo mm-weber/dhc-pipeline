@@ -19,7 +19,8 @@
 # and still be a valid array, which would read as "no status issue yet"; it
 # would also hang on the label staying on the issue. The REST list depends on
 # neither. With --paginate gh follows every page and prints one JSON array per
-# page, one after the other; all of them are read as one list, so no limit
+# page, one after the other; all of them are read as one list (a gh that
+# joins the pages into one array is read the same way), so no limit
 # cuts the list (the former LIMIT and its at-limit refusal are gone:
 # pagination replaces them). The filter is applied here. An issue counts only
 # when its body carries the marker <!-- catalogue-status -->. The endpoint
@@ -38,7 +39,8 @@
 # cannot be done (the directory is missing or not writable, <body-file> is an
 # existing directory, the body cannot be extracted, the write or the move
 # fails) the lookup fails by name on stderr, naming the file, prints nothing
-# on stdout and leaves no temporary file and no body file behind, exit 1: a
+# on stdout and leaves no temporary file and no new body file behind, exit 1
+# (a body file that existed before stays as it was, with its old content): a
 # cut or missing body would read downstream as "no history", so the number is
 # never printed beside one.
 #
@@ -48,7 +50,7 @@
 # stdout and does not write <body-file>, exit 1.
 #
 # A gh call that fails, or whose answer is not one JSON array of objects per
-# page (nothing at all, an object among the documents, an array item that is
+# page, or one array joining the pages (nothing at all, an object among the documents, an array item that is
 # not an object, no JSON), is tried again,
 # resting between attempts as definition-lib.sh sets it (retry_total,
 # retry_rest; DHC_RETRY_RESTS), each retry one line on stderr. When no attempt

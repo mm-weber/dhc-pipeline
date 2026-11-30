@@ -1256,15 +1256,17 @@ succeeds; on a day the ids read fails no issue is filed, and the status and the 
 
 The lookup of the one open status issue fails closed the same way (cluster 3.4). It goes
 through `scripts/status-issue.sh`, which reads GitHub's plain list of the open issues, every page
-(`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100"`), and does
-not use `gh issue list`: with a label that call is sent as a search query, and a search
+(`gh api --paginate
+"repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc"`, oldest
+first), and does not use `gh issue list`: with a label that call is sent as a search query, and a search
 answer can be stale or incomplete and still look like "no status issue yet". The plain
 list is not the search and does not depend on the `status` label, which the workflow
 still puts on the issue it opens as a convenience for people; pagination reads every
 page, so no limit cuts the list. An issue counts only when its body carries the status
 marker (a pull request in the list never counts, an empty body carries no marker), a
 failed lookup is retried and then fails its step by name, and a body file that cannot
-be written is a failure too, leaving no file behind. A failed call is never "no status issue yet", which once
+be written is a failure too, leaving no temporary file and no new body file behind (a body
+file that existed before keeps its old content). A failed call is never "no status issue yet", which once
 lost the fix dates carried in the issue's JSON and opened a second status issue. More than
 one open issue carrying the marker is refused, naming each; the first is never picked. On
 such a day no status, no status artifact and no page are published and the check of the
