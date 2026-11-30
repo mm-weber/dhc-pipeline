@@ -366,5 +366,96 @@ run "$BODY"
   || fail "REST list, null body: an issue with body null beside the marked one breaks the lookup" "want: exit 0, 12 on stdout, its body in the file" \
        "rc=$RC" "stdout: $OUT" "stderr: $ERR"
 
+# 12: the body file is written through a temporary file beside it and moved
+#     into place (second review, M2, L1, L2): every step of that can fail, and
+#     each failure is a failed lookup that leaves nothing behind. mv, cat and
+#     jq are stubbed on PATH for this case; each stub runs the real command
+#     unless its variable is set.
+# (a) the move into place fails; (b) the write into the temporary file fails
+#     (cat), or the jq that extracts the body fails: exit 1, nothing on stdout,
+#     one ::error::status-issue: body file line, and the body file's directory
+#     is left empty (no temporary file, no body file); (c) the temporary file
+#     is made beside the target, not in TMPDIR: with TMPDIR read-only the
+#     lookup still succeeds; (d) <body-file> names an existing directory: exit
+#     1 with the body file line, nothing put inside that directory or beside it.
+write_stubs() { # mv, cat, jq in $SB/bin; inert unless STUB_MV_FAIL, STUB_CAT_FAIL, STUB_JQ_FAIL_BODY is set
+  local real
+  real=$(command -v mv)
+  cat > "$SB/bin/mv" <<STUB
+#!/usr/bin/env bash
+# Fails every call when STUB_MV_FAIL is set, and notes that it did.
+if [ -n "\${STUB_MV_FAIL:-}" ]; then echo fired >> "\${STUB_DIR}/mv-fired"; echo "mv: cannot move: Input/output error" >&2; exit 1; fi
+exec "$real" "\$@"
+STUB
+  real=$(command -v cat)
+  cat > "$SB/bin/cat" <<STUB
+#!/usr/bin/env bash
+# Fails a call without arguments (stdin copied to stdout, the way the body is
+# written) when STUB_CAT_FAIL is set.
+if [ -n "\${STUB_CAT_FAIL:-}" ] && [ \$# -eq 0 ]; then echo "cat: write error: No space left on device" >&2; exit 1; fi
+exec "$real" "\$@"
+STUB
+  real=$(command -v jq)
+  cat > "$SB/bin/jq" <<STUB
+#!/usr/bin/env bash
+# Fails the call that extracts the body (an argument holding .[0].body) when
+# STUB_JQ_FAIL_BODY is set, printing nothing, and notes that it did.
+if [ -n "\${STUB_JQ_FAIL_BODY:-}" ]; then
+  for a in "\$@"; do case "\$a" in *'.[0].body'*) echo fired >> "\${STUB_DIR}/jq-fired"; echo "jq: error: out of memory" >&2; exit 5 ;; esac; done
+fi
+exec "$real" "\$@"
+STUB
+  chmod +x "$SB/bin/mv" "$SB/bin/cat" "$SB/bin/jq"
+}
+for half in "move fails" "write fails" "body extraction fails"; do
+  fresh; write_stubs
+  issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+  mkdir "$SB/out"; BODY="$SB/out/body"
+  case "$half" in
+    "move fails") STUB_MV_FAIL=1 run "$BODY"
+      [ -e "$SB/mv-fired" ] && pass "body file, $half: the stub mv was called" || fail "body file, $half: the stub mv was not called" ;;
+    "write fails") STUB_CAT_FAIL=1 run "$BODY" ;;
+    "body extraction fails") STUB_JQ_FAIL_BODY=1 run "$BODY"
+      [ -e "$SB/jq-fired" ] && pass "body file, $half: the stub jq failed the body extraction" || fail "body file, $half: the stub jq did not see the body extraction call" ;;
+  esac
+  ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
+  ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
+  [ "$RC" -eq 1 ] && pass "body file, $half: exit 1" || fail "body file, $half: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
+  [ -z "$OUT" ] && pass "body file, $half: nothing on stdout" \
+    || fail "body file, $half: something on stdout" "want: (nothing)" "got: $OUT"
+  [ "$ERRLINES" -eq 1 ] && grep -q 'body file .*could not be written' <<<"$ERRLINE" && grep -qF -- "$BODY" <<<"$ERRLINE" \
+    && pass "body file, $half: one ::error::status-issue: line saying the body file could not be written, naming it" \
+    || fail "body file, $half: no one ::error::status-issue: line saying the body file could not be written" \
+         "want: one line '::error::status-issue: ... body file ... could not be written ...' holding $BODY" "stderr: $ERR"
+  [ -z "$(ls -A "$SB/out")" ] && pass "body file, $half: the body file's directory is left empty" \
+    || fail "body file, $half: the body file's directory is not left empty" "want: (nothing)" "got: $(ls -A "$SB/out" 2>&1)"
+done
+# (c) TMPDIR read-only
+fresh; write_stubs
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+mkdir "$SB/out" "$SB/ro-tmp"; chmod 500 "$SB/ro-tmp"; BODY="$SB/out/body"
+TMPDIR="$SB/ro-tmp" run "$BODY"
+chmod 700 "$SB/ro-tmp"
+[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && [ "$(ls -A "$SB/out")" = "body" ] \
+  && pass "body file, TMPDIR read-only: the lookup succeeds, the temporary file is made beside the target" \
+  || fail "body file, TMPDIR read-only: the lookup does not succeed" "want: exit 0, 12 on stdout, its body in the file, only 'body' in its directory" \
+       "rc=$RC" "stdout: $OUT" "stderr: $ERR" "directory: $(ls -A "$SB/out" 2>&1)"
+# (d) <body-file> names an existing directory
+fresh; write_stubs
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+mkdir -p "$SB/out/body"; BODY="$SB/out/body"
+run "$BODY"
+ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
+ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
+[ "$RC" -eq 1 ] && [ -z "$OUT" ] && pass "body file is a directory: exit 1, nothing on stdout" \
+  || fail "body file is a directory: want exit 1 and nothing on stdout" "rc=$RC" "stdout: $OUT" "stderr: $ERR"
+[ "$ERRLINES" -eq 1 ] && grep -q 'body file .*could not be written' <<<"$ERRLINE" && grep -qF -- "$BODY" <<<"$ERRLINE" \
+  && pass "body file is a directory: one ::error::status-issue: line saying the body file could not be written, naming it" \
+  || fail "body file is a directory: no one ::error::status-issue: line saying the body file could not be written" \
+       "want: one line '::error::status-issue: ... body file ... could not be written ...' holding $BODY" "stderr: $ERR"
+[ -d "$BODY" ] && [ -z "$(ls -A "$BODY")" ] && [ "$(ls -A "$SB/out")" = "body" ] \
+  && pass "body file is a directory: nothing is put inside it or beside it" \
+  || fail "body file is a directory: something was put inside it or beside it" "inside: $(ls -A "$BODY" 2>&1)" "its directory: $(ls -A "$SB/out" 2>&1)"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
