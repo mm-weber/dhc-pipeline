@@ -18,7 +18,10 @@
 # pagination replaces them). The filter is applied here. An issue counts only
 # when its body carries the marker <!-- catalogue-status -->. The endpoint
 # also returns pull requests, as entries with a pull_request key: those never
-# count. A body of null (an empty body) carries no marker.
+# count. A body of null (an empty body) carries no marker. The pages are
+# offset-based: an issue opened between two page requests pushes an entry
+# onto the next page, so the same issue can come back on two pages. Entries
+# with the same number and the same body are one issue and count once.
 #
 # The marked issue's number is printed on stdout and its body is written to
 # <body-file>. When no open issue carries the marker there is no status issue
@@ -100,7 +103,7 @@ while :; do
   sleep "${rest%%|*}"
 done
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
-marked=$(jq -cs --arg m "$MARKER" '[.[][] | select((has("pull_request") | not) and ((.body // "") | contains($m)))]' <<<"$out") || exit 1
+marked=$(jq -cs --arg m "$MARKER" '[.[][] | select((has("pull_request") | not) and ((.body // "") | contains($m)))] | unique_by([.number, .body])' <<<"$out") || exit 1
 count=$(jq 'length' <<<"$marked")
 if [ "$count" -eq 0 ]; then write_body :; exit 0; fi
 if [ "$count" -gt 1 ]; then
