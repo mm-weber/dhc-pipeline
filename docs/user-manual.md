@@ -577,6 +577,18 @@ tiers, the issue set and the status, because those are evaluations nobody
 made, and says so. Read the summary's annotations top to bottom; each
 failing step is one line.
 
+Three reads of the rescan fail by name where they once answered empty
+(cluster 3.3). The job's last step, "every platform manifest was scanned
+(Req 2.22, 6.3, 6.42)", runs after the summary and the artifact upload: the
+scan step skips and counts a platform manifest whose scan failed, and this
+step fails the run with one line per such manifest. A previous OpenVEX
+document that cannot be read through verification fails its digest in the
+re-attestation step, and a read of the open cve issues that still fails
+after its retries fails its own step ("open cve issues (finding -> issue)",
+or the dedup step). The summary's line "issues closed on
+evidence" ends with `withheld (re-attestation failed)`: the number of
+closes, reopens and relabels held back that day.
+
 ### Branch protection
 
 Matrix legs are named dynamically (`build grafana`, `e2e valkey`), so no leg
@@ -617,7 +629,7 @@ it needs criterion 9.9 amended, and the script's header says what else.
 |---------------------------|--------------------------|---------------------------------------------------|-------------|
 | Renovate (`renovate.yml`) | every 4h (`catalogue-policy.yaml`; Req 3.1: at most 6h) | Bump PRs; the Dependency Dashboard issue          | Actions tab · issue #5 |
 | Rebuild (`build.yml`)     | daily 04:47 UTC (Req 2.14)| Fresh digests for every definition whose package set changed; a discard line for the rest | Actions tab · the run summary per image |
-| Rescan (`rescan.yml`)     | daily 06:17 UTC (Req 2.22, which absorbed the retired Req 6.2)| Enumeration of every catalogue tag; the visibility invariant and the admission proof (Req 2.21, 2.24); every platform manifest scanned by digest; today's reports attested and the OpenVEX document re-attested on change, replacing (Req 6.42, 6.43); the cve issue lifecycle over the supported set, closing on evidence with graded labels and reopening on recurrence (Req 6.52 to 6.57); the clocks to the catalogue status issue (Req 6.46, 6.47) and the catalogue page to GitHub Pages (Req 6.61, 6.62); expiry warnings; VEX compile report | Actions tab · `cve`-labeled issues · the "Catalogue status" issue · the catalogue page |
+| Rescan (`rescan.yml`)     | daily 06:17 UTC (Req 2.22, which absorbed the retired Req 6.2)| Enumeration of every catalogue tag; the visibility invariant and the admission proof (Req 2.21, 2.24); every platform manifest scanned by digest, a failed scan failing the run by the manifest's name in the job's last step; today's reports attested and the OpenVEX document re-attested on change, replacing (Req 6.42, 6.43); the cve issue lifecycle over the supported set, closing on evidence with graded labels and reopening on recurrence (Req 6.52 to 6.57); the clocks to the catalogue status issue (Req 6.46, 6.47) and the catalogue page to GitHub Pages (Req 6.61, 6.62); expiry warnings; VEX compile report | Actions tab · `cve`-labeled issues · the "Catalogue status" issue · the catalogue page |
 
 Both are dispatchable on demand (Renovate with dry-run and debug knobs). The
 rescan's dispatch carries one more knob, `drill`, `none` by default:
@@ -801,14 +813,16 @@ The daily rescan files **one issue per new CVE** (Req 6.3), labeled `cve` /
 percentile, **CISA KEV** status, and the affected images; the package(s) with
 installed → fixed versions; and an embedded triage checklist. A hidden marker
 (`<!-- rescan-cve: <ID> -->`) makes the dedup exact — the next run skips any
-ID with an open issue. CRITICALs get a Grype corroboration in the run log
-before filing.
+ID with an open issue. When the read of the open issues still fails after
+its retries, no issue is filed that day and the run is red by name. CRITICALs
+get a Grype corroboration in the run log before filing.
 
 An issue is a triage decision waiting to happen. Work it exactly like a red
 gate (next section); you never close it by hand. The next rescan closes it
 on evidence (task 10.6; Req 6.52 to 6.57), and only on evidence it has
 attested: the closes and reopens are applied after the day's reports are
-attested, and on a day any digest's reports fail to attest they are
+attested, and on a day any digest's re-attestation fails (its reports are
+not attested, or its previous document cannot be read) they are
 withheld by the digest's name and re-decided the next day (review D2).
 When the finding is absent from
 every supported digest's attested report, the issue closes with the label
@@ -1685,7 +1699,9 @@ documentation — each states what it enforces and why it exists.
 | `check-revocations.sh` | `<revocations.yaml> <enumeration.tsv> <out.json>` | No catalogue tag references a revoked digest (Req 9.7) |
 | `check-inactive-digests.sh` | `<root> <enumeration.tsv> <previous-status.md> <out.json>` | No inactive definition gained a digest or a tag since the last published status (Req 1.15, the detective half) |
 | `fetch-sboms.sh` | `<root> <enumeration.tsv> <out-dir>` | The attested CycloneDX SBOMs of the supported set, read through verification against the declared identities (Req 6.58) |
-| `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests today's scan reports and re-attests each digest's OpenVEX document on change, replacing (Req 6.42, 6.43) |
+| `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests today's scan reports and re-attests each digest's OpenVEX document on change, replacing; a previous document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested (Req 6.40, 6.42, 6.43, 6.58) |
+| `open-cve-issues.sh` | `<map\|ids>` | The rescan's read of the open issues labelled cve: `map` prints finding id to issue URL for the compile, `ids` the ids for the dedup; a failed read is retried, then fails by name and prints nothing, never an empty answer (Req 6.3, 6.37) |
+| `check-unscanned.sh` | `<record file>` | The rescan's last step: fails the run naming each platform manifest whose scan failed today; a missing record fails by name too (Req 2.22, 6.3, 6.42) |
 | `vex-consumer.sh` | `<consumer> <out.jsonl> --root <dir> (--report <trivy.json> \| --scan <ref> …)` | One adapter per declared consumer, emitting the normalised suppression shape (Req 9.11) |
 | `vex-portability.sh` | `--root <dir> --label <l> --out <md> --json <auth.jsonl> [<other.jsonl>…]` | The portability block: agree, DIVERGENCE, absent per statement and consumer (Req 9.12) |
 | `consumer-smoke.sh` | `--root <dir> --readme <file> --ref <digest> --out <md> --json <f>` | The README's verify recipe run verbatim against one supported digest, the provenance step among its steps; the report names each step with its result (Req 9.13) |
@@ -1748,6 +1764,10 @@ three-day minimum release age first.
 | `rescan` warns *"cosign attest … failed (attempt 1 of 3)"* | A Sigstore blip. Measured 2026-09-04: Rekor said the upload already existed (cosign's client had retried it), then answered 404 for that entry from a lagging replica | None. The write is tried again with fresh keys, up to three attempts; three failures fail the run and name the digest |
 | VEX product lint fails after a version bump: *"pins version X, which the definition does not publish"* | A tag-scoped statement outlived its release — Req 6.20 firing correctly | Re-decide for the new release: append a superseding statement (keep the old one), or retire the document |
 | Scan gate red on a PR that changed nothing related | An accepted-risk exception expired — the finding decayed back to un-triaged | Make the fresh decision; the rescan had been warning for 14 days |
+| `rescan` fails with *"::error::rescan: … was not scanned today"* | The scan of that platform manifest failed (a registry or Trivy database outage, for one). Its digest keeps yesterday's attested report and OpenVEX document, gets no issue for a new finding and blocks every close when it is a supported digest | Read the scan step's group for that manifest for the cause; re-dispatch rescan, or let the next scheduled run scan it |
+| `rescan` fails with *"::error::rescan: the record of unscanned platform manifests … is missing"* | `rescan-out/unscanned.tsv`, which the scan step writes on every run, is not on disk, so nobody can say that every platform manifest was scanned | Read the scan step's log for why the record was not written; re-dispatch rescan |
+| `rescan` fails with *"::error::reattest: … could not be read through verification after 3 attempts"* | The registry shows an OpenVEX attestation on that digest, or could not say whether there is one, and no document verified against the declared identities (a registry or Sigstore outage, or an attestation by a signer the policy does not admit). The digest's document was not re-attested; closes, reopens and the status are withheld that day | Re-dispatch rescan. If it recurs, run `cosign verify-attestation --type openvex` against the digest with the README's identities and read the error |
+| `rescan` fails with *"::error::open-cve-issues: the open cve issues could not be read after … attempts"* | `gh issue list` failed on every attempt; the line ends with the last error. In the step "open cve issues (finding -> issue)" nothing is attested or re-attested, and no status or page is published that day; in the dedup step no issue is filed | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
 | Rescan summary: *"unresolved — no VEX applied"* for an image | The registry digest lookup failed; the scan ran unsuppressed (safe direction — may refile issues) | Check the image/tag exists on ghcr; re-dispatch rescan |
 | Kyverno gate fails `require-image-digest` on a new chart | Tag-only or placeholder image reference | Pin the real digest; if the image hasn't published yet, leave it unpinned and land the image first (never placeholder) |
 | e2e pods stuck `ImagePullBackOff` locally | Chart pins the index digest; a `kind load`-ed image can't match it | Let pods pull from ghcr (public), or mirror the workflow's kubelet-credential step |

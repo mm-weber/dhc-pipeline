@@ -211,9 +211,12 @@ The decisions are pure, unit-tested Go in **`triage/rescan/`**: `BuildIssues`,
 `Lifecycle`, `BuildStatus`, data in and data out, so the correctness of an
 unattended cron that opens, closes and reopens issues is covered by tests, not
 trust. The workflow is the I/O around them (scan, fetch feeds, verify
-attestations, list and edit issues). Scan and feed failures soft-fail (skip +
-warn) so a transient outage never turns the cron permanently red; a Sigstore
-blip on a write is tried again, three failures are a failure.
+attestations, list and edit issues). A failed scan is skipped and counted, so
+every other image still gets its run, and the job's last step then fails the
+run naming each platform manifest that was not scanned. A read that still
+fails after its retries (the previous OpenVEX document, the open issues) fails
+by name and is never taken for an empty answer. A Sigstore blip on a write is
+tried again, three failures are a failure.
 
 The cron also **reports every accepted-risk exception that has expired or expires
 within the policy's warning window** (Req 6.10; 14 days as declared), reusing `scripts/lint-accepted-risk.sh` so there is

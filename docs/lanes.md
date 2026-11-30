@@ -728,8 +728,12 @@ flowchart TB
     VEXR(["VEX compile report in the summary:<br/>every statement applied or dropped · Req 6.33"])
     ISS(["cve issues closed and reopened on evidence,<br/>each comment naming what it examined<br/>Req 6.54"])
     ENFAIL(["Run fails by name; nothing is scanned,<br/>only the checks that need no enumeration run"])
-    SKIP(["Manifest skipped, warned, counted; its digest<br/>is not re-attested, and blocks every close<br/>when it is a supported digest"])
-    HOLD(["Closes and reopens withheld today,<br/>the unattested digests named · Req 6.54"])
+    CHK["Last step of the job: every platform manifest<br/>was scanned, read from the scan step's record<br/>Req 2.22, 6.3, 6.42"]
+    SKIP(["Manifest skipped, warned, counted, recorded;<br/>its digest is not re-attested, and blocks<br/>every close when it is a supported digest"])
+    UNSC(["The run fails, each skipped<br/>platform manifest named · Req 2.22"])
+    NOMAP(["The step fails by name and leaves no map;<br/>nothing is attested or re-attested today,<br/>closes and reopens withheld, no status, no page"])
+    NOPREV(["That digest fails by name, its document<br/>not re-attested; the run fails · Req 6.40"])
+    HOLD(["Closes and reopens withheld today, the digests<br/>whose re-attestation failed named · Req 6.54"])
     NOLC(["The run fails by name; the lifecycle is neither<br/>decided nor applied, no issue closed<br/>or reopened today"])
     SCHED --> IN --> SW --> ENUM --> SCAN
     AP --> SCAN
@@ -743,10 +747,14 @@ flowchart TB
     TRI --> ATT
     DEC --> APPLY
     ATT --> APPLY --> ISS
+    SCAN --> CHK
     ENUM -.->|registry unreadable| ENFAIL
     SCAN -.->|one scan fails| SKIP
+    CHK -.->|a manifest was skipped| UNSC
     EV -.->|no supported SBOM verifies| NOLC
-    APPLY -.->|a digest's reports not attested| HOLD
+    MAP -.->|the read fails after its retries| NOMAP
+    ATT -.->|a previous document cannot be read| NOPREV
+    APPLY -.->|a digest's re-attestation failed| HOLD
 ```
 
 | Step | Runs in | Explained in | Rests on |
@@ -754,13 +762,14 @@ flowchart TB
 | The schedule | [`rescan.yml`](../.github/workflows/rescan.yml), `cron: "17 6 * * *"`, and the dispatch input `drill`; held equal to the declaration by `validate.yml`, step "workflow schedule + permissions vs policy file (Req 7.10)" | [crons and cadence](user-manual.md#crons-and-cadence) | Req 2.22 (at least once a day), 7.10 |
 | Release switches | `rescan.yml`, step "release switches (Req 7.7)"; [`release-policy.sh`](../scripts/release-policy.sh) | [the catalogue page](user-manual.md#the-catalogue-page) | Req 7.7. The intent (review D3) is that a malformed switch fails here by name; today it does not: `echo "page=$(release-policy.sh …)"` exits 0 whatever the reader returns, so a malformed switch turns the page off and the provenance check runs as `report`; recorded as an open item. On a pull request `validate.yml`, step "release switches well-formed (Req 2.13, 2.14, 2.17, 7.7)", refuses the malformed value |
 | Enumerate | `rescan.yml`, step "enumerate the catalogue (Req 2.22)"; [`enumerate-catalogue.sh`](../scripts/enumerate-catalogue.sh) | [crons and cadence](user-manual.md#crons-and-cadence) | Req 2.22; Decision 6: the one step that fails hard, a partial list would shrink what is watched |
-| Compile and scan | `rescan.yml`, step "scan every platform manifest of every tag-referenced digest"; [`compile-vex.sh`](../scripts/compile-vex.sh), [`scan-image.sh`](../scripts/scan-image.sh) with `--remote` | [what VEX means for you](user-manual.md#what-vex-means-for-you), [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.22, 6.28 to 6.30, 6.55; Decision 5; a failed scan skips one manifest and does not fail the step. A skipped manifest blocks closes only through a supported digest: the lifecycle reads the supported rows of the enumeration alone |
+| Compile and scan | `rescan.yml`, step "scan every platform manifest of every tag-referenced digest"; [`compile-vex.sh`](../scripts/compile-vex.sh), [`scan-image.sh`](../scripts/scan-image.sh) with `--remote` | [what VEX means for you](user-manual.md#what-vex-means-for-you), [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.22, 6.28 to 6.30, 6.55; Decision 5; a failed scan skips one manifest and does not fail the step; it is recorded in `rescan-out/unscanned.tsv`, and the last step of the job fails the run by its name. A skipped manifest blocks closes only through a supported digest: the lifecycle reads the supported rows of the enumeration alone |
 | Lifecycle evidence | `rescan.yml`, step "issue lifecycle, the evidence (Req 6.52 to 6.57)"; [`fetch-sboms.sh`](../scripts/fetch-sboms.sh), [`triage-policy.sh`](../scripts/triage-policy.sh) `resolved-labels` | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.52 to 6.58; Decision 7. When not one supported SBOM verifies, `fetch-sboms.sh` exits 1, this step fails, and the two lifecycle steps after it are skipped (an identity, registry or Sigstore problem, not evidence about the images) |
 | Lifecycle decided | `rescan.yml`, step "issue lifecycle, decided on evidence (tested)"; `cmd/rescan-lifecycle` in [`triage/rescan`](../triage/rescan/) | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.52 to 6.57; Decision 7 |
-| Issue map | `rescan.yml`, step "open cve issues (finding -> issue)" | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.37: the open issue map is the compiler's fifth input |
-| Attest and re-attest | `rescan.yml`, step "attest today's reports, re-attest OpenVEX on change (Req 6.42, 6.43)"; [`reattest.sh`](../scripts/reattest.sh), which re-attests when the statement set differs or when the digest or a platform manifest does not carry exactly one OpenVEX attestation | [triage README, the daily rescan](../triage/README.md#the-daily-rescan-req-222-63-642-to-657) | Req 6.42, 6.43, 6.58; [ADR 0003](decisions/0003-one-openvex-document-per-digest.md), [ADR 0004](decisions/0004-re-attestation-replaces.md): one document per digest, replaced, never appended |
+| Issue map | `rescan.yml`, step "open cve issues (finding -> issue)"; [`open-cve-issues.sh`](../scripts/open-cve-issues.sh) `map` | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.37: the open issue map is the compiler's fifth input. A read that still fails after its retries fails this step by name and leaves no map, never an empty one; the re-attestation runs only when this step succeeded |
+| Attest and re-attest | `rescan.yml`, step "attest today's reports, re-attest OpenVEX on change (Req 6.42, 6.43)"; [`reattest.sh`](../scripts/reattest.sh), which re-attests when the statement set differs or when the digest or a platform manifest does not carry exactly one OpenVEX attestation; a previous document the registry shows, or cannot rule out, is read up to three times, and when no attempt verifies one the digest fails by name and its document is not re-attested | [triage README, the daily rescan](../triage/README.md#the-daily-rescan-req-222-63-642-to-657) | Req 6.42, 6.43, 6.58; [ADR 0003](decisions/0003-one-openvex-document-per-digest.md), [ADR 0004](decisions/0004-re-attestation-replaces.md): one document per digest, replaced, never appended |
 | Lifecycle applied | `rescan.yml`, step "issue lifecycle, applied (Req 6.52, 6.53, 6.56, 6.57)" | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.52 to 6.57; Decision 7, review D2: it runs after re-attestation because closes rest on attested reports |
 | Compile report | `rescan.yml`, step "summary", the block "VEX compilation (Req 6.28-6.30)"; the step "upload rescan artifacts" keeps every file the run wrote | [reading job summaries](user-manual.md#reading-job-summaries) | Req 6.32, 6.33: "compiled nothing" and "never compiled" stay apart |
+| Every manifest scanned | `rescan.yml`, step "every platform manifest was scanned (Req 2.22, 6.3, 6.42)", the last step of the job, after the summary and the artifact upload; [`check-unscanned.sh`](../scripts/check-unscanned.sh) | [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.22, 6.3, 6.42: a failed scan is not an empty answer; the step fails the run naming each skipped platform manifest, and a missing record fails by name too |
 
 ### The daily checks
 
@@ -865,17 +874,19 @@ flowchart TB
     NEW(["New cve issues: a person decides<br/>by pull request, a statement,<br/>an exception or a fix · Req 6.4, 6.5, 6.7"])
     NONE(["Nothing filed"])
     NOSET(["No issue set today, named · Req 6.60"])
+    NOFILE(["The step fails by name;<br/>no issue filed today"])
     IN --> ENR --> DED --> REP --> ANY
     AP --> REP
     ANY -->|yes| GRY --> FILE --> NEW
     ANY -->|no| NONE
     ENR -.->|no KEV file| NOSET
+    DED -.->|the read fails after its retries| NOFILE
 ```
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Enrich | `rescan.yml`, step "enrich: EPSS + CISA KEV"; the EPSS API of FIRST.org, the KEV file the invariants step fetched | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3, 6.60: no issue set is built on a KEV status nobody evaluated |
-| Dedup | `rescan.yml`, step "dedup: already-open CVE issues" | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3; the marker carries the scanner's id, a CVE or a GHSA advisory, never the title |
+| Dedup | `rescan.yml`, step "dedup: already-open CVE issues"; [`open-cve-issues.sh`](../scripts/open-cve-issues.sh) `ids` | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3; the marker carries the scanner's id, a CVE or a GHSA advisory, never the title. A read that still fails after its retries fails this step by name and leaves no list, never an empty one, so no issue is filed that day |
 | Issue set | `rescan.yml`, step "build issue set (tested reporter)"; `cmd/rescan-report` in [`triage/rescan`](../triage/rescan/), reading the supported reports only | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3, 6.49; Decision 7: the supported set only |
 | Grype | `rescan.yml`, step "Grype second opinion on CRITICAL (convention; Req 9.11 to 9.13)" | [rescan CVE issues](user-manual.md#rescan-cve-issues) | A convention beside the declared consumers of Req 9.11 to 9.13: a second scanner's reading of what is about to be filed, never a gate |
 | File | `rescan.yml`, step "file new-CVE issues (Req 6.3)" | [rescan CVE issues](user-manual.md#rescan-cve-issues), [the four treatments](user-manual.md#clearing-a-red-gate--the-four-treatments) | Req 6.3; the decision after it is Req 6.4, 6.5, 6.7 |
@@ -907,7 +918,7 @@ flowchart TB
     PG --> PON
     PON -->|yes| UP --> DEP --> LIVE
     PON -->|no| OFF
-    PREV -.->|re-attestation failed above| NOSTAT
+    PREV -.->|re-attestation failed or did not run above| NOSTAT
     CLK -.->|an input missing| NOSTAT
     INACT -.->|a gain| GAIN
     DEP -.->|deploy fails, or old data still served| PFAIL
@@ -923,14 +934,14 @@ flowchart TB
 
 ## Posture: rulesets, reporting, revocations
 
-This lane keeps the catalogue's trust statement, [SECURITY.md](../SECURITY.md), true after it was written. Three promises in it can quietly stop being kept: the ruleset on `main` can be changed in GitHub's settings, private vulnerability reporting can be switched off, and a revoked digest can still sit under a tag. So the daily rescan checks all three in one step, "posture invariants", the last check of the run; it runs whatever failed above it, so a governance failure never keeps the day's issues and status from going out (Decision 6, review disposition D1). Its reads are anonymous, with no token, so it sees what any consumer sees. The revocation record itself is written by hand when the owner revokes a digest, and `validate` checks its shape on every pull request. The lane produces summary lines, entries in the status issue, and a failed run naming each promise not kept. It reads no value from `catalogue-policy.yaml`, so its graphs have no slanted boxes; its inputs are records committed in the repository, drawn as rounded boxes. Why this lane exists: Decision 10.
+This lane keeps the catalogue's trust statement, [SECURITY.md](../SECURITY.md), true after it was written. Three promises in it can quietly stop being kept: the ruleset on `main` can be changed in GitHub's settings, private vulnerability reporting can be switched off, and a revoked digest can still sit under a tag. So the daily rescan checks all three in one step, "posture invariants", the last check before the summary; it runs whatever failed above it, so a governance failure never keeps the day's issues and status from going out (Decision 6, review disposition D1). Its reads are anonymous, with no token, so it sees what any consumer sees. The revocation record itself is written by hand when the owner revokes a digest, and `validate` checks its shape on every pull request. The lane produces summary lines, entries in the status issue, and a failed run naming each promise not kept. It reads no value from `catalogue-policy.yaml`, so its graphs have no slanted boxes; its inputs are records committed in the repository, drawn as rounded boxes. Why this lane exists: Decision 10.
 
 ### Rulesets and private reporting
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
 flowchart TB
-    IN(["The daily rescan, 06:17 UTC or dispatched;<br/>this step runs last, whatever failed above"])
+    IN(["The daily rescan, 06:17 UTC or dispatched;<br/>this step runs last before the summary,<br/>whatever failed above"])
     RS(["The committed ruleset export<br/>.github/rulesets/main_sec.json · Req 9.8"])
     REP["Read whether private vulnerability<br/>reporting is on, anonymously;<br/>a rate-limited read waits for the reset<br/>Req 9.2, 9.3 · Decision 10"]
     ON{"Enabled?"}

@@ -76,7 +76,8 @@ track (`conductor/tracks.md`).
         lacks the KEV tiers step, its cron table names one publish reason
         of five, its tag line says a mismatch leaves tags untouched, its
         smoke summary claims exit codes; design.md's error table files an
-        issue on a Trivy outage (none is filed); triage/README.md says
+        issue on a Trivy outage (none is filed; the row reworded in cluster
+        3.3); triage/README.md says
         feed failures soft-fail (KEV fails the run), "one issue per CVE"
         (GHSA ids too) and that vex/ and accepted-risk/ start empty;
         SECURITY.md says no digest has been revoked (the drill entry,

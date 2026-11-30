@@ -427,7 +427,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      its evidence and applied its closes and reopens right after the scan, on the run's
      own scan reports, before the re-attestation step attested them (Req 6.52 to 6.54,
      6.57); the application now runs after re-attestation and applies nothing on a day the
-     reports of any digest failed to attest, naming the digests and failing by name (a
+     re-attestation of any digest failed (its reports were not attested or, since cluster
+     3.3, its previous document could not be read), naming the digests and failing by name (a
      digest whose scan failed needs no rule: the tool already treats it as unscanned and
      keeps its issues open). The cost is one day's lag in the compiler's open-issue map,
      read before the closes: a statement may name an issue that closes minutes later and
@@ -1224,10 +1225,23 @@ with its provenance check in [SLSA provenance, in the daily rescan](../../docs/l
 the consumer checks in [held true every day](../../docs/lanes.md#held-true-every-day) and the posture checks
 in [posture](../../docs/lanes.md#posture-rulesets-reporting-revocations). Two rules in it carry the design.
 The issue lifecycle is decided before the re-attestation and applied only after it, and
-withheld whole, by digest name, on a day any digest's reports failed to attest (6.54,
+withheld whole, by digest name, on a day any digest's re-attestation failed (6.54,
 review D2). Every step after the scan runs under `always()` with its producer's outcome as
 its only condition, refusing by name on a missing input (review D1); the run fails once,
 naming every promise not kept that day.
+
+Three reads fail closed rather than answer empty (cluster 3.3). A platform manifest whose
+scan failed is skipped, counted and recorded, and the last step of the job, after the
+summary and the artifact upload, fails the run naming each one (2.22, 6.3, 6.42). The
+previous OpenVEX document of a digest the registry shows an OpenVEX attestation on, or
+cannot say whether it carries one, is read up to three times; when no attempt verifies a
+document, that digest fails by name and its document is not re-attested, because compiling
+without it would stamp today as first seen for every statement (6.40). The two reads of the
+open cve issues, the map for the compile and the ids for the dedup, go through
+`scripts/open-cve-issues.sh`: retried, then the step fails by name and leaves no file. On
+a day the map read fails nothing is attested or re-attested, so the lifecycle withholds and
+no status and no page are published; on a day the ids read fails no issue is filed, and the
+status and the page still run.
 
 ### Upstream bump flow (the operating heart)
 
@@ -1694,7 +1708,9 @@ ports: [3000/tcp]
 | Upstream bump breaks build | PR stays red; failure is the triage/fix work, documented in CONVENTIONS | 2.5 |
 | Renovate mis-parses a pin | regex managers carry unit fixtures in repo; dashboard shows detection state | 3 |
 | kind flake / timeout | no automatic retry (matrix `fail-fast: false` isolates components; rerun is manual); diagnostic logs uploaded as artifacts | 5.7 |
-| Trivy DB outage | PR gate hard-fails (retryable); daily rescan soft-fails with issue | 6 |
+| Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed | 6, 2.22 |
+| A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
+| The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day; without the ids no issue is filed that day | 6.3, 6.37 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
 | Release-time scan yields no report for a platform manifest, or leaves one unscanned | release arm signs nothing, attests nothing, tags nothing; red run naming the scan | 2.26 |
 | Uncovered finding at release time | default: stated as `under_investigation` in the attested VEX, release completes; fail-closed setting on: nothing signed, attested or tagged, red run naming the finding | 2.12, 2.13 |
