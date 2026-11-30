@@ -6,7 +6,8 @@
 # issue in place.
 #
 # gh is asked for the open issues whose title holds "Catalogue status"
-# (--json number,body), once per attempt; the filter is applied here. An issue counts only when
+# (--json number,body), at most LIMIT issues, once per attempt; the filter is
+# applied here, so the script sees how many issues came back. An issue counts only when
 # its body carries the marker <!-- catalogue-status -->: an issue that merely
 # quotes the title is not the status issue.
 #
@@ -28,15 +29,25 @@
 # <body-file>, exit 1: a failed call or a wrong answer never reads as "no
 # status issue yet".
 #
+# A list that holds as many issues as LIMIT may be cut: gh returns no more
+# than the limit and does not say whether more exist, so the status issue, or
+# a second marked one, can sit past the cut. Such a list is not read. The
+# lookup fails by name on stderr at once, without a retry (asking again
+# returns the same list), prints nothing on stdout and does not write
+# <body-file>, exit 1.
+#
 # Exit codes: 0 the lookup answered (one status issue, or none yet); 1 the
-# lookup failed after every attempt, or more than one issue carries the
-# marker; 2 usage (not exactly one argument: gh is not asked).
+# lookup failed after every attempt, came back at the limit, or more than one
+# issue carries the marker; 2 usage (not exactly one argument: gh is not asked).
 #
 # Seams for the tests: a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
 
 # shellcheck source=scripts/definition-lib.sh
 . "$(cd "$(dirname "$0")" && pwd)/definition-lib.sh"
+
+# The most issues one lookup asks for; a list of this length is not read.
+LIMIT=100
 
 # The marker a status issue's body carries.
 MARKER='<!-- catalogue-status -->'
@@ -47,7 +58,7 @@ body_file=$1
 err=$(mktemp); trap 'rm -f "$err"' EXIT
 attempt=1; total=$(retry_total)
 while :; do
-  if out=$(gh issue list --state open --search '"Catalogue status" in:title' --json number,body 2>"$err"); then
+  if out=$(gh issue list --state open --search '"Catalogue status" in:title' --limit "$LIMIT" --json number,body 2>"$err"); then
     jq -es 'length == 1 and (.[0] | type == "array")' <<<"$out" >/dev/null 2>&1 && break
     reason="gh's answer is not a JSON array"
   else
@@ -62,6 +73,11 @@ while :; do
   echo "retrying gh issue list (open, \"Catalogue status\" in title) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
   sleep "${rest%%|*}"
 done
+listed=$(jq 'length' <<<"$out") || exit 1
+if [ "$listed" -ge "$LIMIT" ]; then
+  echo "::error::status-issue: ${listed} open issues came back for a limit of ${LIMIT}; the list may be cut, so it is not read (raise the limit in scripts/status-issue.sh)" >&2
+  exit 1
+fi
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
 marked=$(jq -c --arg m "$MARKER" '[.[] | select(.body | contains($m))]' <<<"$out") || exit 1
 count=$(jq 'length' <<<"$marked")
