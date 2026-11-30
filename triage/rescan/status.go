@@ -91,8 +91,9 @@ type SupportedDigest struct {
 }
 
 type StatusInputs struct {
-	Today string // YYYY-MM-DD, UTC
-	Run   string // the run's URL, informational
+	Today string    // YYYY-MM-DD, UTC
+	Now   time.Time // the build's time; zero means time.Now()
+	Run   string    // the run's URL, informational
 	// SourceURL is the base under which the repository's files are served
 	// ("<server>/<owner>/<repo>/blob/<ref>"); with it, the files a
 	// statement's notes name become links (task 15.9). Empty: no file links.

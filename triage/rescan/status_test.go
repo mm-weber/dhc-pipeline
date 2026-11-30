@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ---- builders for the status tests ----
@@ -2614,5 +2615,23 @@ func TestRenderStatusIssue_PublishesProvenanceOff(t *testing.T) {
 				t.Errorf("the data keeps the mode as given: want %+v, got %+v", p, back.Provenance)
 			}
 		})
+	}
+}
+
+// generated_at is the time of the status build, in UTC to the second, so two
+// runs of one day can be told apart (F27); the day the clocks count from
+// stays the date of Today, whatever the build's time and zone.
+func TestBuildStatus_GeneratedAtIsTheBuildTimeInUTCAndTheClocksKeepTheDay(t *testing.T) {
+	in := policyInputs("2026-09-05")
+	in.Now = time.Date(2026, 9, 6, 0, 0, 42, 0, time.FixedZone("CEST", 2*60*60))
+	in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(),
+		Reports: []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high("CVE-2026-00013")}, nil)}}}
+	s := BuildStatus(in)
+	if s.GeneratedAt != "2026-09-05T22:00:42Z" {
+		t.Errorf("generated_at is the build's time in UTC, RFC 3339 to the second: want %q, got %q", "2026-09-05T22:00:42Z", s.GeneratedAt)
+	}
+	f := clock(t, s, grafanaRepo, "CVE-2026-00013")
+	if day(f.FirstSeen) != "2026-09-05" || f.AgeDays == nil || *f.AgeDays != 0 {
+		t.Errorf("the clocks count from the day of Today: first seen 2026-09-05, age 0; got %+v", f)
 	}
 }
