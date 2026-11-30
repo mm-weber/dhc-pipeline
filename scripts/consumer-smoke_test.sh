@@ -166,24 +166,25 @@ out=$(cd "$SB/root" && PATH="$SB/bin:$PATH" "$SMOKE" --root . --readme README-em
 
 # 7: the provenance leg is asserted (slice 4.4.1; Req 9.13; finding 2.4 of the review of 2026-09-09:
 #    "the provenance leg is never asserted, an empty result passes"). The recipe's provenance step, the
-#    real renderer's shape, runs verbatim as step 4; jq and base64 are the real ones. What cosign
+#    real renderer's shape, runs verbatim as step 7, the last one; jq and base64 are the real ones. What cosign
 #    answers for --type slsaprovenance1 is the file STUB_PROV names (unset: nothing, exit 0).
 cat > "$SB/prov-step" <<'EOF'
 # SLSA provenance (Req 2.25): every digest released while the provenance mode is not off carries it. A digest
 # released before that carries none until its definition is released again; the catalogue status issue names
 # the supported digests that lack it.
+# For a digest that carries none, the recipe stops at this step, the last one.
 cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
   | jq -r '.payload | @base64d' \
   | jq -es 'any(.[]; .predicate.runDetails.builder.id == "https://github.com/acme/dhc/.github/workflows/build.yml@refs/heads/main" and .predicate.buildDefinition.buildType == "https://actions.github.io/buildtypes/workflow/v1" and .predicate.buildDefinition.externalParameters.workflow.repository == "https://github.com/acme/dhc" and .predicate.buildDefinition.externalParameters.workflow.path == ".github/workflows/build.yml" and .predicate.buildDefinition.externalParameters.workflow.ref == "refs/heads/main")'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref
 EOF
 echo '# Releases attest no SLSA provenance while release.provenance is off (Req 2.30); there is no step to run.' > "$SB/prov-off"
 cp "$SB/root/README.md" "$SB/README-plain.md"
-with_recipe_lines() { awk -v add="$1" '{print} /> openvex.json/ {while ((getline l < add) > 0) print l}' "$SB/README-plain.md" > "$SB/root/README.md"; }
+with_recipe_lines() { awk -v add="$1" '/^```$/ {while ((getline l < add) > 0) print l} {print}' "$SB/README-plain.md" > "$SB/root/README.md"; }
 statement() { printf '{"payload":"%s"}\n' "$(printf '{"_type":"https://in-toto.io/Statement/v1","predicateType":"https://slsa.dev/provenance/v1","predicate":{"buildDefinition":{"buildType":"https://actions.github.io/buildtypes/workflow/v1","externalParameters":{"workflow":{"repository":"https://github.com/acme/dhc","path":".github/workflows/build.yml","ref":"%s"}}},"runDetails":{"builder":{"id":"https://github.com/acme/dhc/.github/workflows/build.yml@refs/heads/main"}}}}' "$1" | base64 -w0)"; }
 PROV_NAME='cosign verify-attestation $ISSUER $BUILD --type slsaprovenan'
-prov_fails() { # <label>: the run fails naming step 4, the provenance step, and the reports say so
+prov_fails() { # <label>: the run fails naming step 7, the provenance step, and the reports say so
   out=$(run "$REF"); rc=$?
-  [ "$rc" -eq 1 ] && grep -qF "::error::consumer-smoke: recipe step 4 failed (exit 1): $PROV_NAME" <<<"$out" && grep -qF "recipe: 7 step(s) ran, 1 failed ($PROV_NAME)" "$SB/smoke.md" && jq -e '.recipe.ran == 7 and .recipe.failed == 1' "$SB/smoke.json" >/dev/null && pass "provenance: $1 fails the run naming the step" || fail "provenance: $1" "rc=$rc" "$out" "$(head -4 "$SB/smoke.md")"
+  [ "$rc" -eq 1 ] && grep -qF "::error::consumer-smoke: recipe step 7 failed (exit 1): $PROV_NAME" <<<"$out" && grep -qF "recipe: 7 step(s) ran, 1 failed ($PROV_NAME)" "$SB/smoke.md" && jq -e '.recipe.ran == 7 and .recipe.failed == 1' "$SB/smoke.json" >/dev/null && pass "provenance: $1 fails the run naming the step" || fail "provenance: $1" "rc=$rc" "$out" "$(head -4 "$SB/smoke.md")"
 }
 with_recipe_lines "$SB/prov-step"
 statement refs/heads/main > "$SB/prov-good"; statement refs/heads/other > "$SB/prov-other-ref"

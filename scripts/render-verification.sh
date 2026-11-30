@@ -212,33 +212,6 @@ else:
         'cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" \\',
         "  | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX, compiled per digest",
     ]
-# The provenance step (Req 2.25, 2.30): cosign holds the signer to the releaser,
-# jq holds one statement to all five declared values. `-s` with `any` so that
-# several statements pass on one that meets the five and no statement at all
-# fails; the values are JSON string literals, which jq reads as written.
-if provenance:
-    wanted = " and ".join(
-        f".predicate.{field} == {json.dumps(provenance['expectations'][name], ensure_ascii=False)}"
-        for name, field in EXPECTATIONS
-    )
-    snip.append("# SLSA provenance (Req 2.25): every digest released while the provenance mode is not off carries it. A digest")
-    if prov_mode == "required":
-        snip += [
-            "# released before that carries none until its definition is released again, and the verification policy above",
-            "# admits no image without it.",
-        ]
-    else:
-        snip += [
-            "# released before that carries none until its definition is released again; the catalogue status issue names",
-            "# the supported digests that lack it.",
-        ]
-    snip += [
-        'cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \\',
-        "  | jq -r '.payload | @base64d' \\",
-        f"  | jq -es 'any(.[]; {wanted})'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref",
-    ]
-else:
-    snip.append("# Releases attest no SLSA provenance while release.provenance is off (Req 2.30); there is no step to run.")
 # One scan step per declared consumer, the authoritative one first (Req 9.11).
 # The scanners suppress a not_affected or fixed statement and show it as such;
 # an affected statement (an accepted risk) suppresses nothing, by design.
@@ -259,8 +232,39 @@ snip += [
     "# BuildKit provenance is attached at build time as supplementary detail; no policy verifies it",
     "# (Req 2.25). Inspect it with the buildx CLI plugin:",
     "docker buildx imagetools inspect \"$REF\" --format '{{ json .Provenance }}'",
-    "```",
 ]
+# The provenance step (Req 2.25, 2.30): cosign holds the signer to the releaser,
+# jq holds one statement to all five declared values. `-s` with `any` so that
+# several statements pass on one that meets the five and no statement at all
+# fails; the values are JSON string literals, which jq reads as written. It is
+# the LAST thing in the block (finding F11): the recipe opens with set -euo
+# pipefail, and a digest released before provenance was attested fails here,
+# so anything rendered after this step would not run for such a digest.
+if provenance:
+    wanted = " and ".join(
+        f".predicate.{field} == {json.dumps(provenance['expectations'][name], ensure_ascii=False)}"
+        for name, field in EXPECTATIONS
+    )
+    snip.append("# SLSA provenance (Req 2.25): every digest released while the provenance mode is not off carries it. A digest")
+    if prov_mode == "required":
+        snip += [
+            "# released before that carries none until its definition is released again, and the verification policy above",
+            "# admits no image without it.",
+        ]
+    else:
+        snip += [
+            "# released before that carries none until its definition is released again; the catalogue status issue names",
+            "# the supported digests that lack it.",
+        ]
+    snip += [
+        "# For a digest that carries none, the recipe stops at this step, the last one.",
+        'cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \\',
+        "  | jq -r '.payload | @base64d' \\",
+        f"  | jq -es 'any(.[]; {wanted})'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref",
+    ]
+else:
+    snip.append("# Releases attest no SLSA provenance while release.provenance is off (Req 2.30); there is no step to run.")
+snip.append("```")
 snippet_lines = [line + "\n" for line in snip]
 
 failures = 0

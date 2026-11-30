@@ -489,9 +489,10 @@ rm -f "$PROV_GOLD"
 
 # 10 (task 18.5, slice 4.3.1; Req 2.25, 2.30, 7.9; spec FR-4; ADR 0005
 #    decision 2): the provenance mode decides what the instruction block holds.
-#    With report and required: directly after the VEX step and before the
-#    first scan step, the sentence saying which digests carry provenance and
-#    the consumer step, cosign and then jq over the five DECLARED values.
+#    With report and required: as the last thing in the block, after the scan
+#    steps and BuildKit's inspect line (case 10e), the sentence saying which
+#    digests carry provenance and the consumer step, cosign and then jq over
+#    the five DECLARED values.
 #    With off, and with no release.provenance key at all (the sandboxes of
 #    cases 1 to 8; read here as off), one sentence that releases attest none,
 #    and no step. BuildKit's inspect line stays in every mode, labelled
@@ -513,6 +514,13 @@ cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \
   || cosign verify-attestation $ISSUER $RESCAN --type openvex "$REF"; } \
   | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX: releaser or re-attester
 EOF
+  cat <<'EOF'
+trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH "$REF"   # authoritative consumer
+grype "$REF" --vex openvex.json                                                    # declared consumer, informational
+# BuildKit provenance is attached at build time as supplementary detail; no policy verifies it
+# (Req 2.25). Inspect it with the buildx CLI plugin:
+docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}'
+EOF
   if [ "$1" = off ]; then
     echo '# Releases attest no SLSA provenance while release.provenance is off (Req 2.30); there is no step to run.'
   else
@@ -525,19 +533,13 @@ EOF
       echo '# the supported digests that lack it.'
     fi
     cat <<'EOF'
+# For a digest that carries none, the recipe stops at this step, the last one.
 cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
   | jq -r '.payload | @base64d' \
   | jq -es 'any(.[]; .predicate.runDetails.builder.id == "https://github.com/acme/builders/.github/workflows/release.yml@refs/tags/v7" and .predicate.buildDefinition.buildType == "https://buildtypes.example/workflow/v9" and .predicate.buildDefinition.externalParameters.workflow.repository == "https://github.com/acme/source" and .predicate.buildDefinition.externalParameters.workflow.path == ".github/workflows/release.yml" and .predicate.buildDefinition.externalParameters.workflow.ref == "refs/heads/stable")'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref
 EOF
   fi
-  cat <<'EOF'
-trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH "$REF"   # authoritative consumer
-grype "$REF" --vex openvex.json                                                    # declared consumer, informational
-# BuildKit provenance is attached at build time as supplementary detail; no policy verifies it
-# (Req 2.25). Inspect it with the buildx CLI plugin:
-docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}'
-```
-EOF
+  echo '```'
 }
 
 prov_block_is() { # mode name: both documents hold exactly that mode's block between their markers
