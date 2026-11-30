@@ -20,6 +20,16 @@ fresh() {
   cat > "$SB/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf 'gh %s\n' "$*" >> "${STUB_ARGV}"
+n=$(wc -l < "${STUB_ARGV}")
+# The first STUB_GH_FAIL_FIRST calls fail the way a GitHub blip does, then gh
+# answers. Line <n> of STUB_GH_ERRORS, when that file is set, is call <n>'s
+# error line. Inert unless STUB_GH_FAIL_FIRST is set.
+if [ -n "${STUB_GH_FAIL_FIRST:-}" ] && [ "$n" -le "$STUB_GH_FAIL_FIRST" ]; then
+  msg=""
+  [ -n "${STUB_GH_ERRORS:-}" ] && msg=$(sed -n "${n}p" "$STUB_GH_ERRORS")
+  echo "${msg:-HTTP 502: Bad Gateway}" >&2
+  exit 1
+fi
 expr="."
 while [ $# -gt 0 ]; do case "$1" in --jq|-q) expr="$2"; shift ;; esac; shift; done
 jq -c "$expr" "${STUB_DIR}/issues.json"
@@ -102,6 +112,40 @@ grep -Eq '#12([^0-9]|$)' <<<"$ERRLINE" && grep -Eq '#15([^0-9]|$)' <<<"$ERRLINE"
 [ ! -e "$BODY" ] && pass "two marked issues: the body file is not written" \
   || fail "two marked issues: the body file was written" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq 1 ] && pass "two marked issues: gh called once" || fail "two marked issues: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
+
+# 4: a gh call that fails is tried again, each retry one line on stderr, and
+#    the lookup fails by name when no attempt is left: a failed call never
+#    reads as "no status issue yet".
+# (i) one failure, then the answer: the marked issue's number and body, gh called twice
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+TOTAL=$(DHC_RETRY_RESTS="0 0" bash -c 'source "$1"; retry_total' _ "$HERE/definition-lib.sh")
+STUB_GH_FAIL_FIRST=1 run "$BODY"
+[ "$RC" -eq 0 ] && pass "retried lookup: exit 0" || fail "retried lookup: rc=$RC, want 0" "$ERR"
+[ "$OUT" = "12" ] && pass "retried lookup: stdout is the marked issue's number" \
+  || fail "retried lookup: stdout is not the marked issue's number" "want: 12" "got: $OUT" "stderr: $ERR"
+[ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && pass "retried lookup: the body file holds the marked issue's body" \
+  || fail "retried lookup: the body file does not hold the marked issue's body" "want: $MARKED" "got: $(cat "$BODY" 2>&1)"
+[ "$(calls)" -eq 2 ] && pass "retried lookup: gh called twice" || fail "retried lookup: gh called $(calls) time(s), want 2" "$(cat "$SB/argv")"
+[ "$(grep -c . <<<"$ERR")" -eq 1 ] && grep -qF -- "(attempt 2 of $TOTAL): HTTP 502: Bad Gateway" <<<"$ERR" \
+  && pass "retried lookup: the retry is one line on stderr, with the attempt and gh's error" \
+  || fail "retried lookup: stderr is not one retry line" "want: one line holding '(attempt 2 of $TOTAL): HTTP 502: Bad Gateway'" "stderr: $ERR"
+# (ii) every attempt fails: the lookup fails by name, with gh's last error, says nothing on stdout and writes no body file
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+printf 'HTTP 502: Bad Gateway\nHTTP 502: Bad Gateway\nHTTP 503: Service Unavailable\n' > "$SB/errors"
+STUB_GH_FAIL_FIRST=99 STUB_GH_ERRORS="$SB/errors" run "$BODY"
+[ "$RC" -eq 1 ] && pass "lookup failed: exit 1" || fail "lookup failed: rc=$RC, want 1" "$ERR"
+NAMED="::error::status-issue: the status issue could not be read after $TOTAL attempts: HTTP 503: Service Unavailable"
+grep -qxF -- "$NAMED" <<<"$ERR" && pass "lookup failed: named on stderr with the attempts and gh's last error" \
+  || fail "lookup failed: no '$NAMED' on stderr" "$ERR"
+RETRIES=$(grep -c "(attempt [0-9]* of $TOTAL): " <<<"$ERR")
+[ "$RETRIES" -eq $((TOTAL - 1)) ] && pass "lookup failed: each retry is one line on stderr" \
+  || fail "lookup failed: $RETRIES retry line(s) on stderr, want $((TOTAL - 1))" "stderr: $ERR"
+[ -z "$OUT" ] && pass "lookup failed: nothing on stdout" || fail "lookup failed: something on stdout" "got: $OUT"
+[ ! -e "$BODY" ] && pass "lookup failed: the body file is not written" \
+  || fail "lookup failed: the body file was written" "got: $(cat "$BODY" 2>&1)"
+[ "$(calls)" -eq "$TOTAL" ] && pass "lookup failed: gh called $TOTAL times" || fail "lookup failed: gh called $(calls) time(s), want $TOTAL" "$(cat "$SB/argv")"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
