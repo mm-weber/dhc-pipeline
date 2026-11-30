@@ -29,6 +29,7 @@ cat > "$SB/root/README.md" <<'EOF'
 <!-- render-verification:begin -->
 ```sh
 # rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit
+set -euo pipefail
 REF=ghcr.io/acme/dhc/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
 ISSUER='--certificate-oidc-issuer https://token.actions.githubusercontent.com'
 BUILD='--certificate-identity https://github.com/acme/dhc/.github/workflows/build.yml@refs/heads/main'
@@ -64,6 +65,7 @@ case "$2" in
 esac
 if [ "$1" = verify-attestation ]; then
   type=""; while [ $# -gt 0 ]; do [ "$1" = --type ] && type="$2"; shift; done
+  [ -n "${STUB_COSIGN_FAIL_TYPE:-}" ] && [ "${STUB_COSIGN_FAIL_TYPE}" = "$type" ] && { echo "stub: verify-attestation --type $type refused" >&2; exit 1; }
   case "$type" in
     spdxjson) printf '{"payload":"%s"}\n' "$(printf '{"predicateType":"https://spdx.dev/Document","predicate":{"spdxVersion":"SPDX-2.3"}}' | base64 -w0)" ;;
     slsaprovenance1) [ -z "${STUB_PROV:-}" ] || cat "${STUB_PROV}"
@@ -212,25 +214,36 @@ cp "$SB/README-plain.md" "$SB/root/README.md"
 # 8: the recipe opens with 'set -euo pipefail' (finding F11 of the requirements check: without it a
 #    failed 'cosign verify-attestation ... | jq' exits 0 for a consumer). The smoke test runs the recipe
 #    as published: the opening line is carried into every step's shell with the assignments, it is not a
-#    step of its own, and its options are in force inside each step. Two recipes that differ in that one
-#    line, each with one more step that expands a variable nobody set: without the line the step passes
-#    (the baseline, and the count to meet); with it the same number of steps run and that step fails (-u).
+#    step of its own, and its options are in force inside each step. The published recipe (the fixture
+#    carries the line) with one more step that expands a variable nobody set: the seven steps run, none of
+#    them is the 'set' line, and that last step fails (-u).
 unset SMOKE_NEVER_SET
 echo 'echo "seen ${SMOKE_NEVER_SET}"   # expands a variable nobody set' > "$SB/unset-step"
-opening_recipe() { awk -v open="$1" -v add="$SB/unset-step" '/^```$/ {while ((getline l < add) > 0) print l} {print} open != "" && /^# rendered by/ {print open}' "$SB/README-plain.md" > "$SB/root/README.md"; }
-opening_recipe ""
-out=$(run "$REF"); rc=$?
-base_ran=$(jq '.recipe.ran' "$SB/smoke.json"); base_failed=$(jq '.recipe.failed' "$SB/smoke.json")
-opening_recipe "set -euo pipefail"
+awk -v add="$SB/unset-step" '/^```$/ {while ((getline l < add) > 0) print l} {print}' "$SB/README-plain.md" > "$SB/root/README.md"
 out=$(run "$REF"); rc8=$?
-[ "$rc" -eq 0 ] && [ "$base_ran" -eq 7 ] && [ "$base_failed" -eq 0 ] \
-  && grep -q "^set -euo pipefail$" "$SB/root/README.md" \
-  && jq -e --argjson n "$base_ran" '.recipe.ran == $n and (.recipe.steps | length) == $n and ([.recipe.steps[] | select(.name | startswith("set "))] | length) == 0' "$SB/smoke.json" >/dev/null \
-  && grep -q "recipe: ${base_ran} step(s) ran, 1 failed" "$SB/smoke.md" && ! grep -q 'step [0-9]*: `set -euo pipefail' "$SB/smoke.md" \
-  && [ "$rc8" -eq 1 ] && grep -qE "::error::consumer-smoke: recipe step ${base_ran} failed \(exit [0-9]+\): echo \"seen" <<<"$out" \
+[ "$(grep -c "^set -euo pipefail$" "$SB/root/README.md")" -eq 1 ] \
+  && jq -e '.recipe.ran == 7 and (.recipe.steps | length) == 7 and ([.recipe.steps[] | select(.name | startswith("set "))] | length) == 0' "$SB/smoke.json" >/dev/null \
+  && grep -q "recipe: 7 step(s) ran, 1 failed" "$SB/smoke.md" && ! grep -q 'step [0-9]*: `set -euo pipefail' "$SB/smoke.md" \
+  && [ "$rc8" -eq 1 ] && grep -qE "::error::consumer-smoke: recipe step 7 failed \(exit [0-9]+\): echo \"seen" <<<"$out" \
   && jq -e '.recipe.failed == 1 and .recipe.steps[-1].result == "failed" and (.recipe.steps[-1].name | startswith("echo \"seen"))' "$SB/smoke.json" >/dev/null \
   && pass "opening line: 'set -euo pipefail' is carried into every step, not run as a step, and a step expanding an unset variable fails" \
-  || fail "opening line: 'set -euo pipefail' carried into every step" "without the line: rc=$rc ran=$base_ran failed=$base_failed" "with the line: rc=$rc8" "$out" "$(grep -E '^- recipe|^  - step' "$SB/smoke.md")"
+  || fail "opening line: 'set -euo pipefail' carried into every step" "rc=$rc8" "$out" "$(grep -E '^- recipe|^  - step' "$SB/smoke.md")"
+cp "$SB/README-plain.md" "$SB/root/README.md"
+
+# 9: a published recipe that lost its opening 'set -euo pipefail' fails the run by name (finding F11: the
+#    daily test goes red when the flag is lost). The steps still run exactly as published, the smoke test
+#    adds no shell option of its own: cosign refuses the SBOM attestation only (STUB_COSIGN_FAIL_TYPE), and
+#    in a recipe that sets no pipefail the step 'cosign verify-attestation ... | jq ...' ends on jq's exit 0,
+#    so it is reported ok, as a consumer pasting this recipe would see it; the run fails for the missing line.
+sed '/^set -euo pipefail$/d' "$SB/README-plain.md" > "$SB/root/README.md"
+export STUB_COSIGN_FAIL_TYPE=spdxjson
+out=$(run "$REF"); rc=$?
+unset STUB_COSIGN_FAIL_TYPE
+! grep -q '^set ' "$SB/root/README.md" && grep -q -- "--type spdxjson $REF" "$STUB_ARGV" \
+  && [ "$rc" -eq 1 ] && grep -qF '::error::consumer-smoke: the published recipe does not open with set -euo pipefail' <<<"$out" \
+  && jq -e '.recipe.ran == 6 and .recipe.failed == 0 and ([.recipe.steps[] | select(.name | contains("--type spdxjson"))] | length == 1 and .[0].result == "ok")' "$SB/smoke.json" >/dev/null \
+  && pass "opening line lost: the run fails by name, and the steps ran as published (no pipefail added: the refused SBOM step is ok)" \
+  || fail "opening line lost: the run fails by name, the steps run as published" "rc=$rc" "$out" "$(jq -c .recipe "$SB/smoke.json")"
 cp "$SB/README-plain.md" "$SB/root/README.md"
 
 echo
