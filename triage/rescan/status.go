@@ -317,7 +317,44 @@ type digestClock struct {
 // those of the earliest statement carrying that weakest status:
 // action_statement_timestamp for affected (Req 6.46), the statement
 // timestamp for not_affected and fixed.
+//
+// Only the statements that answer for the package are read (answersFor):
+// a statement for another package of the same id is no statement here.
 func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
+	return readStatements(d, cve, pkg, false, reportStamp)
+}
+
+// readDigestEveryPackage reads every statement of the id, whatever package
+// it names: what BuildStatus asks while its rows are still one per id. It
+// goes away with the slice that keys the rows per package.
+func readDigestEveryPackage(d *VEXDocument, cve, reportStamp string) digestClock {
+	return readStatements(d, cve, "", true, reportStamp)
+}
+
+// answersFor says whether a statement answers for a package: one of its
+// subcomponents names the package (packageIdentity on both sides, so the
+// version does not matter), or one of its products names no subcomponent
+// and so answers every package of its id. The empty package is answered
+// only by the latter.
+func answersFor(st VEXStatement, pkg string) bool {
+	want := packageIdentity(pkg)
+	for _, p := range st.Products {
+		if len(p.Subcomponents) == 0 {
+			return true
+		}
+		if want == "" {
+			continue
+		}
+		for _, s := range p.Subcomponents {
+			if packageIdentity(s.ID) == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func readStatements(d *VEXDocument, cve, pkg string, everyPackage bool, reportStamp string) digestClock {
 	c := digestClock{undecided: true}
 	if d == nil {
 		c.firstSeen = reportStamp
@@ -328,6 +365,9 @@ func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 	weakest := 0           // the weakest decided status seen so far
 	for _, st := range d.Statements {
 		if st.Vulnerability.Name != cve {
+			continue
+		}
+		if !everyPackage && !answersFor(st, pkg) {
 			continue
 		}
 		found = true
@@ -491,7 +531,7 @@ func BuildStatus(in StatusInputs) StatusData {
 				a.rank, a.sev = presentRank[cve], presentSev[cve]
 			}
 			a.digests = append(a.digests, d.Digest)
-			dc := readDigest(d.Document, cve, "", stamp)
+			dc := readDigestEveryPackage(d.Document, cve, stamp)
 			// The clock of an open finding is its own: while any digest is
 			// undecided, first seen is the earliest among the undecided
 			// digests only. A decided digest's first seen counts only when

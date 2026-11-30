@@ -332,7 +332,8 @@ func TestReadDigest_NotAffectedAndUnderInvestigationUnderOneID(t *testing.T) {
 	)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := readDigest(doc(tc.statements...), cve, "", "2026-09-05T06:00:00Z")
+			// This test reads the id as a whole; it is rewritten per package with the slice that keys rows per package.
+			c := readDigestEveryPackage(doc(tc.statements...), cve, "2026-09-05T06:00:00Z")
 			if !c.undecided {
 				t.Errorf("an under_investigation statement means undecided; got %+v", c)
 			}
