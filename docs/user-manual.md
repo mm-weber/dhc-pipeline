@@ -156,7 +156,8 @@ by GitHub's provenance service and signed under the release workflow's
 identity (Req 2.27); the recipe below verifies it. BuildKit's own provenance
 is attached by the build itself (Req 2.2) as supplementary detail that no
 policy verifies. All signing is cosign keyless via GitHub OIDC:
-verification pins the workflow identity, not a key:
+verification pins the workflow identity, not a key. Save the recipe as a file
+and run it with bash:
 
 <!-- render-verification:begin -->
 ```sh
@@ -555,8 +556,9 @@ bottom:
   `module → not measured`.
 
 The daily rescan's summary adds the **consumer smoke test** (Req 9.13: the
-README's verify recipe run verbatim against one supported digest, every
-step's exit code, each suppressing statement counted as suppressed a
+README's verify recipe run verbatim against one supported digest, each
+step's result (ok or failed), a missing opening line named, each
+suppressing statement counted as suppressed a
 reported finding, nothing to suppress (the finding is not reported at
 all) or missing, and
 the `--vex oci` reading compared with the extracted document) and the **VEX

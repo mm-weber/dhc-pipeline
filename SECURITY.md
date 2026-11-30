@@ -131,8 +131,9 @@ be checked with the first step below. Build L2 and above are claimed only
 where the verification policy demands what the level requires. This
 repository's policy file declares `release.provenance: report`: provenance is attested and
 reported, and the policy under `policies/` admits an image without it. Digests
-released before that release carry none, and provenance cannot be attested
-after the fact, so demanding it here would refuse them. **Build L2 is claimed from
+released before that release carry no signed provenance statement, and
+provenance cannot be attested after the fact, so demanding it here would
+refuse them. **Build L2 is claimed from
 the successor repository's first release**, where the mode is `required` and
 the rendered policy admits no image without a statement that meets the
 expectations (Req 2.28).
@@ -140,7 +141,7 @@ expectations (Req 2.28).
 **How to verify it.** Two steps of the recipe in the README ("Verify an
 image").
 
-Build L1, the claim: the recipe's last line,
+Build L1, the claim: the recipe's line before the signed provenance step,
 `docker buildx imagetools inspect <ref> --format '{{ json .Provenance }}'`,
 prints the BuildKit provenance the digest carries. An output of `null` means
 the digest carries none. What to look for, measured on 2026-11-30 on

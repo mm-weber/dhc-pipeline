@@ -1071,7 +1071,7 @@ flowchart TB
 
 ### Two ways to verify
 
-The recipe asks the same questions as the policy, one command at a time, and adds the scans. Each `cosign` command checks two things: that the issuer is GitHub's, and that the signing identity is exactly the named workflow file on `main`.
+The recipe asks the same questions as the policy, one command at a time, and adds the scans. It is meant to be saved as a file and run with `bash`. Each `cosign` command checks two things: that the issuer is GitHub's, and that the signing identity is exactly the named workflow file on `main`.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
@@ -1081,17 +1081,17 @@ flowchart TB
     SIG["cosign verify: signed by build.yml on main<br/>Req 2.23, 2.25 · Decision 6"]
     SBOM["cosign verify-attestation: the SPDX SBOM,<br/>from build.yml · Req 2.25"]
     VEX["The OpenVEX document from build.yml,<br/>else from rescan.yml, saved as openvex.json<br/>Req 2.25, 6.44 · ADR 0004"]
-    PROV["The SLSA provenance step, drawn in<br/>SLSA provenance, for a consumer<br/>Req 2.25 · Decision 15"]
     TRV["trivy with openvex.json, the declared aperture:<br/>the authoritative consumer · Req 9.11 · Decision 10"]
     GRY["grype with openvex.json:<br/>a declared consumer, informational · Req 9.11"]
     BK["docker buildx imagetools inspect:<br/>BuildKit provenance, read only,<br/>no policy verifies it · Req 2.25"]
+    PROV["The SLSA provenance step, drawn in<br/>SLSA provenance, for a consumer<br/>Req 2.25 · Decision 15"]
     DONE(["Verified: the findings left after the<br/>published statements, read beside them"])
     KYV["Kyverno, the published policy installed<br/>by the consumer: signature, SPDX SBOM, OpenVEX<br/>from the declared identities · Req 2.23"]
     RUN(["The Pod runs"])
     STOP(["A command fails: do not trust this digest"])
     DENY(["The Pod is refused"])
     REF --> HOW
-    HOW -->|by hand| SIG --> SBOM --> VEX --> PROV --> TRV --> GRY --> BK --> DONE
+    HOW -->|by hand| SIG --> SBOM --> VEX --> TRV --> GRY --> BK --> PROV --> DONE
     HOW -->|in a cluster| KYV -->|all present| RUN
     SIG -.->|another signer, or none| STOP
     SBOM -.->|missing, or another signer| STOP
@@ -1105,9 +1105,9 @@ The scanners do not decide trust: `trivy` and `grype` exit 0 with findings, and 
 |---|---|---|---|
 | Signature, SBOM | the recipe, its first two commands | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.23, 2.25; Decision 6. The SBOM command pipes `cosign verify-attestation` into `jq`, and the recipe, as [`render-verification.sh`](../scripts/render-verification.sh) writes it, opens with `set -euo pipefail`, so a failed SBOM check fails the recipe for a person running it |
 | OpenVEX | the recipe, the braced command: the releaser first, the re-attester when that fails; the braces keep `\|\|` from swallowing the pipe (found by the smoke test's first run, 2026-09-08); the recipe opens with `set -euo pipefail`, so a check that fails under both roles fails the recipe | [what VEX means for you](user-manual.md#what-vex-means-for-you) | Req 2.25, 6.44; ADR 0004: exactly one OpenVEX attestation per digest, whichever role signed it |
-| Provenance | the recipe, present while `release.provenance` is not `off` | [SLSA provenance, for a consumer](#for-a-consumer) | Req 2.25; Decision 15, [ADR 0005](decisions/0005-slsa-provenance-verifier.md) |
 | The scans | the recipe, one line per entry of `consumers.list`, the authoritative one first; on the trivy line `--severity` is `triage.aperture`, the grype line has no `--severity` and shows every severity | [what VEX means for you](user-manual.md#what-vex-means-for-you) | Req 9.11; Decision 10 |
-| BuildKit provenance | the recipe, its last line | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.25: supplementary detail, stated as such |
+| BuildKit provenance | the recipe, the line after the scans | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.25: supplementary detail, stated as such |
+| Provenance | the recipe, its last step, present while `release.provenance` is not `off`; for a digest that carries no signed provenance the recipe stops at this step, after everything before it has run | [SLSA provenance, for a consumer](#for-a-consumer) | Req 2.25; Decision 15, [ADR 0005](decisions/0005-slsa-provenance-verifier.md) |
 | Kyverno | [`policies/verify-catalogue-images.yaml`](../policies/verify-catalogue-images.yaml) in the consumer's cluster; this repository applies it only through the CLI, below | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.23; Decision 6 |
 
 ### Held true every day
@@ -1139,7 +1139,7 @@ flowchart TB
 | The admission proof | [`rescan.yml`](../.github/workflows/rescan.yml), step "invariants (Req 2.21, 2.24, 6.44, 6.51)", run when the scan step succeeded; [`verify-catalogue.sh`](../scripts/verify-catalogue.sh), the verdicts in `verify-catalogue.json`; its tests: [`validate.yml`](../.github/workflows/validate.yml), step "admission proof unit tests (Req 2.24)" | [the catalogue page](user-manual.md#the-catalogue-page), [SECURITY.md, the promise](../SECURITY.md#the-promise) | Req 2.24; Decision 6: one `kyverno apply` per digest, because a batch verdict was measured wrong on 2026-09-03 |
 | The control | `catalogue-policy.yaml`, `verification.control` | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.24: a policy that admits everything looks like one that works, until the control gets through |
 
-The second runs the README recipe's commands as published: each step in its own plain `bash -c` shell that starts with the recipe's opening `set -euo pipefail` line and its assignments, `REF` set to the smoke digest. The script adds no shell option of its own. A recipe that does not open with `set -euo pipefail` fails the run by name.
+The second runs the README recipe's commands as published: each step in its own plain `bash -c` shell that starts with the recipe's opening `set -euo pipefail` line and its assignments, `REF` set to the smoke digest. The script adds no shell option of its own. A recipe that does not open with `set -euo pipefail` fails the run by name, and so does one that holds more than one `set` line.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
@@ -1159,6 +1159,7 @@ flowchart TB
     PICK -.->|no supported full-release digest| RED
     RUN -.->|any step exits non-zero,<br/>the grype line included| RED
     RUN -.->|the recipe does not open<br/>with set -euo pipefail| RED
+    RUN -.->|the recipe holds more<br/>than one set line| RED
     SUP -.->|a statement missing,<br/>or the consumer could not run| RED
     OCI -.->|fewer suppressions| RED
 ```
