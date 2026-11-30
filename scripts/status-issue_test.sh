@@ -23,8 +23,11 @@ printf 'gh %s\n' "$*" >> "${STUB_ARGV}"
 n=$(wc -l < "${STUB_ARGV}")
 # The first STUB_GH_FAIL_FIRST calls fail the way a GitHub blip does, then gh
 # answers. Line <n> of STUB_GH_ERRORS, when that file is set, is call <n>'s
-# error line. Inert unless STUB_GH_FAIL_FIRST is set.
+# error line. Inert unless STUB_GH_FAIL_FIRST is set. STUB_GH_ERROR_TEXT, when
+# set, is every failing call's whole stderr, printed as it stands (it may hold
+# several lines); inert unless set.
 if [ -n "${STUB_GH_FAIL_FIRST:-}" ] && [ "$n" -le "$STUB_GH_FAIL_FIRST" ]; then
+  if [ -n "${STUB_GH_ERROR_TEXT:-}" ]; then printf '%s\n' "$STUB_GH_ERROR_TEXT" >&2; exit 1; fi
   msg=""
   [ -n "${STUB_GH_ERRORS:-}" ] && msg=$(sed -n "${n}p" "$STUB_GH_ERRORS")
   echo "${msg:-HTTP 502: Bad Gateway}" >&2
@@ -316,6 +319,32 @@ for half in "one marked issue" "no marked issue"; do
     && pass "body file written, $half: nothing but the body file is left in its directory" \
     || fail "body file written, $half: the body file's directory does not hold the body file alone" "want: exit 0 and only 'body'" "rc=$RC" "got: $(ls -A "$SB/out" 2>&1)" "stderr: $ERR"
 done
+
+# 10: pins from the mutation review (lows L2, L3).
+# (a) an open issue whose body mentions catalogue-status in prose, without the
+#     comment brackets, is not the status issue; (b) an issue whose body
+#     carries the marker after other text, not at its start, is: its number on
+#     stdout; (d) the body file holds that body byte for byte, with no newline
+#     added at its end.
+fresh
+LATE=$'Maintained by the daily rescan, do not edit by hand.\n\n<!-- catalogue-status -->\n## Catalogue status\n\n| image | clock |\n|---|---|\n| grafana | 2026-11-01 |'
+{ issue 7 $'The catalogue-status marker is missing from the page footer.'
+  issue 12 "$LATE"; } | jq -s . > "$SB/issues.json"
+run "$BODY"
+[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] \
+  && pass "marker pins: the marker after other text counts, catalogue-status in prose does not" \
+  || fail "marker pins: the issue with the marker after other text is not the one status issue" "want: exit 0 and 12 on stdout" "rc=$RC" "stdout: $OUT" "stderr: $ERR"
+printf '%s' "$LATE" > "$SB/want-body"
+cmp -s "$SB/want-body" "$BODY" && pass "marker pins: the body file holds the body byte for byte, no newline added" \
+  || fail "marker pins: the body file is not the body byte for byte" "want: $(od -c "$SB/want-body" | tail -n 3)" "got: $(od -c "$BODY" 2>&1 | tail -n 3)"
+# (c) every attempt fails with an error of two lines (and an empty line after
+#     them): the named failure carries the last non-empty line, not the first
+fresh
+issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+STUB_GH_FAIL_FIRST=99 STUB_GH_ERROR_TEXT=$'Post "https://api.github.com/graphql": context deadline exceeded\nHTTP 504: Gateway Timeout\n' run "$BODY"
+NAMED="::error::status-issue: the status issue could not be read after $TOTAL attempts: HTTP 504: Gateway Timeout"
+[ "$RC" -eq 1 ] && grep -qxF -- "$NAMED" <<<"$ERR" && pass "two-line gh error: the named failure carries the last non-empty line" \
+  || fail "two-line gh error: no '$NAMED' on stderr" "rc=$RC" "stderr: $ERR"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
