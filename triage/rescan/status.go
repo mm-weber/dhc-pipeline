@@ -300,7 +300,6 @@ type digestClock struct {
 	decision  string
 	weak      int           // how weak the decision is: the higher, the weaker (affected 3, not_affected 2, fixed 1)
 	statement *VEXStatement // the statement the decision (or the under_investigation) was read from
-	ownDay    bool          // first seen is an open statement's own usable timestamp, not the report's
 }
 
 // readDigest reads one finding's statements from the digest's own document
@@ -322,14 +321,7 @@ type digestClock struct {
 // Only the statements that answer for the package are read (answersFor):
 // a statement for another package of the same id is no statement here.
 func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
-	return readStatements(d, cve, pkg, false, reportStamp)
-}
-
-// readDigestEveryPackage reads every statement of the id, whatever package
-// it names. BuildStatus no longer asks this, its rows are one per package;
-// only a test still does.
-func readDigestEveryPackage(d *VEXDocument, cve, reportStamp string) digestClock {
-	return readStatements(d, cve, "", true, reportStamp)
+	return readStatements(d, cve, pkg, reportStamp)
 }
 
 // answersFor says whether a statement answers for a package: one of its
@@ -355,7 +347,7 @@ func answersFor(st VEXStatement, pkg string) bool {
 	return false
 }
 
-func readStatements(d *VEXDocument, cve, pkg string, everyPackage bool, reportStamp string) digestClock {
+func readStatements(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 	c := digestClock{undecided: true}
 	if d == nil {
 		c.firstSeen = reportStamp
@@ -368,7 +360,7 @@ func readStatements(d *VEXDocument, cve, pkg string, everyPackage bool, reportSt
 		if st.Vulnerability.Name != cve {
 			continue
 		}
-		if !everyPackage && !answersFor(st, pkg) {
+		if !answersFor(st, pkg) {
 			continue
 		}
 		found = true
@@ -410,9 +402,9 @@ func readStatements(d *VEXDocument, cve, pkg string, everyPackage bool, reportSt
 		return c
 	}
 	if open != nil {
-		c = digestClock{firstSeen: open.Timestamp, undecided: true, statement: open, ownDay: true}
+		c = digestClock{firstSeen: open.Timestamp, undecided: true, statement: open}
 		if _, ok := parseTime(open.Timestamp); !ok {
-			c.firstSeen, c.ownDay = reportStamp, false
+			c.firstSeen = reportStamp
 		}
 		return c
 	}
@@ -458,15 +450,8 @@ func BuildStatus(in StatusInputs) StatusData {
 		weak      int // how weak that decision is, as readDigest ranks it
 		statement *VEXStatement
 		firstSeen string
-		ownDay    bool // first seen is an open statement's own usable timestamp
 	}
 	accs := map[findingKey]*acc{}
-	// standing: a decision (not_affected, fixed or affected) is stated for
-	// the id on some digest of the repository whose reports list the id
-	// today. A decision left in the document of a digest that no longer
-	// carries the finding does not count. It is asked per id, so its key
-	// carries the empty package.
-	standing := map[findingKey]bool{}
 	order := []findingKey{}
 	repoScanned := map[string]bool{}
 	repoOrder := []string{}
@@ -495,7 +480,6 @@ func BuildStatus(in StatusInputs) StatusData {
 		type present struct{ cve, pkg string }
 		presentSev := map[present]string{}
 		presentRank := map[present]int{}
-		presentID := map[string]bool{}
 		stamp := ""
 		for _, r := range d.Reports {
 			if stamp == "" || earlier(stamp, r.CreatedAt) == r.CreatedAt {
@@ -507,23 +491,11 @@ func BuildStatus(in StatusInputs) StatusData {
 					return
 				}
 				p := present{f.ID, packageIdentity(f.PURL)}
-				presentID[f.ID] = true
 				if rank > presentRank[p] {
 					presentRank[p] = rank
 					presentSev[p] = f.Severity
 				}
 			})
-		}
-		if d.Document != nil {
-			for _, st := range d.Document.Statements {
-				if !presentID[st.Vulnerability.Name] {
-					continue
-				}
-				switch st.Status {
-				case "not_affected", "fixed", "affected":
-					standing[findingKey{d.Repository, st.Vulnerability.Name, ""}] = true
-				}
-			}
 		}
 		found := make([]present, 0, len(presentSev))
 		for p := range presentSev {
@@ -564,13 +536,6 @@ func BuildStatus(in StatusInputs) StatusData {
 				}
 			}
 			if dc.undecided {
-				// Whether first seen is an open statement's own day follows
-				// the digest first seen was taken from.
-				if a.firstSeen != before || !a.undecided {
-					a.ownDay = dc.ownDay
-				} else if dc.firstSeen == a.firstSeen && dc.ownDay {
-					a.ownDay = true
-				}
 				a.undecided = true
 				// The statement of an undecided row is the open statement
 				// first seen is taken from: the earliest open one across
@@ -609,22 +574,10 @@ func BuildStatus(in StatusInputs) StatusData {
 		a := accs[k]
 		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
 		if p, ok := previous[k]; ok {
-			// A row that was decided and is open today is first seen on
-			// the open statement's own day, not the published one, only
-			// when both hold: first seen is read from an open statement's
-			// own usable timestamp, not from the report, and a decision
-			// still stands under the id in today's documents. The standing
-			// decision is what tells "another package opened" from "the
-			// decision is gone". Every other combination keeps the earlier
-			// of the two, so a digest without a document, a document
-			// without a statement for the id and a withdrawn decision never
-			// restart the clock; only a lapsed exception has its first seen
-			// carried forward by the compiler in the open statement's
-			// timestamp. An empty first seen of today's loses to the
-			// published one inside earlier().
-			if !(p.Status == "decided" && a.undecided && a.ownDay && standing[findingKey{k.repo, k.cve, ""}]) {
-				f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
-			}
+			// First seen of a package never moves later: it is the earlier
+			// of today's and the published one. An empty first seen of
+			// today's loses to the published one inside earlier().
+			f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 		}
 		if a.undecided {
 			f.Status = "undecided"
