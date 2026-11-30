@@ -332,7 +332,7 @@ func TestReadDigest_NotAffectedAndUnderInvestigationUnderOneID(t *testing.T) {
 	)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := readDigest(doc(tc.statements...), cve, "2026-09-05T06:00:00Z")
+			c := readDigest(doc(tc.statements...), cve, "", "2026-09-05T06:00:00Z")
 			if !c.undecided {
 				t.Errorf("an under_investigation statement means undecided; got %+v", c)
 			}
@@ -346,6 +346,73 @@ func TestReadDigest_NotAffectedAndUnderInvestigationUnderOneID(t *testing.T) {
 			}
 			if c.firstSeen != tc.wantFirstSeen {
 				t.Errorf("first seen is the earliest under_investigation timestamp: want %s, got %s", tc.wantFirstSeen, c.firstSeen)
+			}
+		})
+	}
+}
+
+// A digest's document is read for one package of a CVE id (the owner's
+// decision of 2026-11-29: one row per repository, CVE id and package). Only
+// the statements that answer for that package are considered: a statement
+// whose subcomponents name the package, compared by package identity (the
+// purl without version, qualifiers and subpath, so a hand statement without
+// a version and a compiler statement carrying another version both answer),
+// or a statement with a product naming no subcomponent, which answers every
+// package of its id. A finding whose report gives no purl has the empty
+// package, and only a statement with a product naming no subcomponent
+// answers it. A package no statement answers for is undecided from the
+// report's stamp, whatever the document says about the id's other packages.
+func TestReadDigest_ReadsTheStatementsOfOnePackage(t *testing.T) {
+	const cve = "CVE-2026-00019"
+	const dayA, dayB, dayAll, reportStamp = "2026-08-01T06:00:00Z", "2026-08-20T06:00:00Z", "2026-08-10T06:00:00Z", "2026-09-05T06:00:00Z"
+	const pkgA, pkgB, pkgC = "pkg:golang/example.com/a", "pkg:golang/example.com/b", "pkg:golang/example.com/c"
+	scoped := func(status, ts, pkg string) VEXStatement {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		return s
+	}
+	// package a decided by a hand statement without a version, package b
+	// under investigation by a compiler statement carrying its version
+	perPackage := []VEXStatement{
+		scoped("not_affected", dayA, pkgA),
+		scoped("under_investigation", dayB, pkgB+"@v1.0.0"),
+	}
+	// the same, plus a statement whose product names no subcomponent
+	withAll := append(append([]VEXStatement{}, perPackage...), stmt(cve, "fixed", dayAll))
+	for _, tc := range []struct {
+		name          string
+		statements    []VEXStatement
+		pkg           string // the package the document is read for
+		wantUndecided bool
+		wantDecision  string
+		wantDecided   string
+		wantFirstSeen string
+		wantStatement string // the timestamp of the statement read, empty for none
+	}{
+		{"package a reads its own decision", perPackage, pkgA + "@v1.0.0", false, "not_affected", dayA, dayA, dayA},
+		{"package b, asked with another version, reads its own open question", perPackage, pkgB + "@v1.1.0", true, "", "", dayB, dayB},
+		{"package c has no statement", perPackage, pkgC + "@v1.0.0", true, "", "", reportStamp, ""},
+		{"the empty package has no statement", perPackage, "", true, "", "", reportStamp, ""},
+		{"package c reads the statement naming no subcomponent", withAll, pkgC + "@v1.0.0", false, "fixed", dayAll, dayAll, dayAll},
+		{"the empty package reads the statement naming no subcomponent", withAll, "", false, "fixed", dayAll, dayAll, dayAll},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := readDigest(doc(tc.statements...), cve, tc.pkg, reportStamp)
+			if c.undecided != tc.wantUndecided {
+				t.Errorf("undecided: want %v, got %v", tc.wantUndecided, c.undecided)
+			}
+			if c.decision != tc.wantDecision || c.decided != tc.wantDecided {
+				t.Errorf("decision: want %q at %q, got %q at %q", tc.wantDecision, tc.wantDecided, c.decision, c.decided)
+			}
+			if c.firstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, c.firstSeen)
+			}
+			got := ""
+			if c.statement != nil {
+				got = c.statement.Timestamp
+			}
+			if got != tc.wantStatement {
+				t.Errorf("the statement read: want the one of %q, got %+v", tc.wantStatement, c.statement)
 			}
 		})
 	}

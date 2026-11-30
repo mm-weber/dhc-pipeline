@@ -317,7 +317,7 @@ type digestClock struct {
 // those of the earliest statement carrying that weakest status:
 // action_statement_timestamp for affected (Req 6.46), the statement
 // timestamp for not_affected and fixed.
-func readDigest(d *VEXDocument, cve, reportStamp string) digestClock {
+func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 	c := digestClock{undecided: true}
 	if d == nil {
 		c.firstSeen = reportStamp
@@ -491,7 +491,7 @@ func BuildStatus(in StatusInputs) StatusData {
 				a.rank, a.sev = presentRank[cve], presentSev[cve]
 			}
 			a.digests = append(a.digests, d.Digest)
-			dc := readDigest(d.Document, cve, stamp)
+			dc := readDigest(d.Document, cve, "", stamp)
 			// The clock of an open finding is its own: while any digest is
 			// undecided, first seen is the earliest among the undecided
 			// digests only. A decided digest's first seen counts only when
