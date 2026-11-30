@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Tests for scripts/status-issue.sh: the rescan's lookup of the one open
+# "Catalogue status" issue (finding F4). The issue counts only when its body
+# carries the marker <!-- catalogue-status -->; the lookup prints its number
+# and writes its body to the file it is given.
+#
+# gh is stubbed on PATH. The stub prints its canned JSON
+# ($STUB_DIR/issues.json), through real jq when it is given --jq, the way gh
+# does. Every call is logged to $STUB_ARGV, one line per call.
+# shellcheck disable=SC2015  # `test && pass || fail`: pass never fails, so the idiom is exact here
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+STATUS="$HERE/status-issue.sh"
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+
+fresh() {
+  SB=$(mktemp -d); mkdir -p "$SB/bin"
+  cat > "$SB/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+printf 'gh %s\n' "$*" >> "${STUB_ARGV}"
+expr="."
+while [ $# -gt 0 ]; do case "$1" in --jq|-q) expr="$2"; shift ;; esac; shift; done
+jq -c "$expr" "${STUB_DIR}/issues.json"
+STUB
+  chmod +x "$SB/bin/gh"
+  : > "$SB/argv"
+  BODY="$SB/body"
+}
+issue() { # <number> <body> -> one issue as gh issue list --json number,body returns it
+  jq -n --argjson n "$1" --arg b "$2" '{number: $n, body: $b}'
+}
+run() { # [body-file]; the caller's prefix assignments (STUB_GH_*) reach the stub
+  OUT=$(PATH="$SB/bin:$PATH" STUB_DIR="$SB" STUB_ARGV="$SB/argv" DHC_RETRY_RESTS="0 0" \
+    "$STATUS" "$@" 2>"$SB/stderr"); RC=$?
+  ERR=$(cat "$SB/stderr")
+}
+calls() { wc -l < "$SB/argv" | tr -d ' '; }
+
+# 1: of two open issues answering the search, the one whose body carries the
+#    marker is the status issue: its number on stdout, its body in the file,
+#    gh asked once. The other, listed first, only quotes the title.
+fresh
+MARKED=$'<!-- catalogue-status -->\n## Catalogue status\n\n| image | clock |\n|---|---|\n| grafana | 2026-11-01 |'
+{ issue 7 $'The "Catalogue status" issue shows a wrong clock for grafana.'
+  issue 12 "$MARKED"; } | jq -s . > "$SB/issues.json"
+run "$BODY"
+[ "$RC" -eq 0 ] && pass "one marked issue of two: exit 0" || fail "one marked issue of two: rc=$RC, want 0" "$ERR"
+[ "$OUT" = "12" ] && pass "one marked issue of two: stdout is the marked issue's number" \
+  || fail "one marked issue of two: stdout is not the marked issue's number" "want: 12" "got: $OUT" "stderr: $ERR"
+[ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && pass "one marked issue of two: the body file holds the marked issue's body" \
+  || fail "one marked issue of two: the body file does not hold the marked issue's body" "want: $MARKED" "got: $(cat "$BODY" 2>&1)"
+[ "$(calls)" -eq 1 ] && pass "one marked issue of two: gh called once" || fail "one marked issue of two: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
+
+echo
+if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
