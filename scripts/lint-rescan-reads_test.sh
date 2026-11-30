@@ -17,7 +17,8 @@
 #      >> "$OUT/unscanned.tsv");
 #   R5 the LAST step of the job that holds the scan step runs
 #      scripts/check-unscanned.sh "$OUT/unscanned.tsv" with no "||" on that
-#      line, and its if: carries always().
+#      line. The always() of that step's if: is held by
+#      scripts/lint-rescan-steps.sh, not here.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-rescan-reads.sh"
@@ -44,9 +45,11 @@ REATTEST_IF="always() && steps.issues_map.outcome == 'success'"
 REPORT_IF="always() && steps.dedup.outcome == 'success'"
 # The unscanned record's parts (R4, R5). reads_wf writes them by default, so
 # every good workflow of this file carries them; a case overrides one of the
-# three variables for one variant and restores it.
+# four variables for one variant and restores it.
+TRUNCATE_GOOD=': > "$OUT/unscanned.tsv"'
 APPEND_GOOD='printf "%s\t%s\t%s\n" "$ref" "$p" "$digest" >> "$OUT/unscanned.tsv"'
 CHECK_GOOD='scripts/check-unscanned.sh "$OUT/unscanned.tsv"'
+UNSCANNED_TRUNCATE="$TRUNCATE_GOOD"  # the scan step's line creating the record empty
 UNSCANNED_APPEND="$APPEND_GOOD"  # the scan step's line recording a failed scan
 UNSCANNED_CHECK="$CHECK_GOOD"    # the check step's line reading the record back
 UNSCANNED_TAIL=last              # last | not-last | removed: where the check step sits
@@ -61,7 +64,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
     removed)  tail=("${upload[@]}") ;;
   esac
   wf '      - name: scan' '        id: scan' '        run: |' '          set -uo pipefail' \
-     '          : > "$OUT/unscanned.tsv"' '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" \
+     "          $UNSCANNED_TRUNCATE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" \
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
@@ -100,6 +103,11 @@ expect "R1: the map read done inline with gh fails naming issues_map" 1 "$rc" "$
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "the record created, appended to and read back by the last step: exit 0" 0 "$rc" "$out"
+UNSCANNED_TRUNCATE='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+UNSCANNED_TRUNCATE="$TRUNCATE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R4: the truncate of unscanned.tsv removed fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" 'no line truncating "$OUT/unscanned.tsv"' "R4"
 UNSCANNED_APPEND='true'
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 UNSCANNED_APPEND="$APPEND_GOOD"

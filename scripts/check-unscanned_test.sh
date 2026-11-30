@@ -83,6 +83,37 @@ else
   fail "$name" "${WHY[@]}"
 fi
 
+# 4: a blank line is not a manifest (pin): a record with one blank line and
+#    one manifest counts 1, not 2, and the manifest's line carries the index
+#    digest it belongs to
+name="a blank line is not counted, and the manifest's line carries its index digest"
+fresh
+printf '\n%s@%s\t%s\t%s\n' "$REPO" "$ARM" linux/arm64 "$IDX" > "$SB/blank-line.tsv"
+WHY=()
+out=$("$CHECK" "$SB/blank-line.tsv" 2>&1); rc=$?
+if ! check "blank line" 1 "$rc" "$out" \
+     "::error::rescan: ${REPO}@${ARM} (linux/arm64) was not scanned today; its digest ${IDX} keeps yesterday's attested report" \
+     "1 platform manifest(s) not scanned"; then
+  fail "$name" "${WHY[@]}"
+elif [ "$(grep -c '^::error::' <<<"$out")" -ne 1 ]; then
+  fail "$name" "blank line: wanted exactly one ::error:: line" "$out"
+elif ! grep -qxF -- "1 platform manifest(s) not scanned" <<<"$out"; then
+  fail "$name" "blank line: the closing line is not exactly a count of 1" "$out"
+else
+  pass "$name"
+fi
+
+# 5: no argument is a usage error (pin): exit 2 with the usage line
+name="no argument: exit 2 with the usage line"
+WHY=()
+out=$("$CHECK" 2>&1); rc=$?
+if check "no argument" 2 "$rc" "$out" "usage: check-unscanned.sh <record file>" && [ "$out" = "usage: check-unscanned.sh <record file>" ]; then
+  pass "$name"
+else
+  [ "${#WHY[@]}" -gt 0 ] || WHY=("no argument: the output is not the usage line alone" "$out")
+  fail "$name" "${WHY[@]}"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-unscanned tests passed"

@@ -163,6 +163,9 @@ grep -q "certificate-identity ${RESCAN_ID}" "$STUB_ARGV" && pass "and re-atteste
 [ "$(calls "type openvex --replace --predicate .* ghcr.io/acme/dhc/grafana@${M1}")" -eq 1 ] && pass "and to the platform manifest (Req 6.43)" || fail "manifest attest" "$(cat "$STUB_ARGV")"
 [ "$(rec '.reattested')" = "true" ] && [ "$(rec '.previous_documents')" = "0" ] && pass "the record says why: no previous document" || fail "record" "$(cat "$SB/out/reattest.jsonl")"
 [ "$(rec '.compiled.under_investigation')" = "1" ] && pass "and what was compiled (one uncovered finding)" || fail "compiled counts" "$(cat "$SB/out/reattest.jsonl")"
+# the read is one attempt (pin): the registry shows no attestation, so nothing
+# is read again; one verify call per role identity, two in this policy
+[ "$(calls 'cosign verify-attestation --type openvex')" -eq 2 ] && pass "a digest the registry shows no attestation on is read once, one verify call per identity" || fail "a digest the registry shows no attestation on is read once: $(calls 'cosign verify-attestation --type openvex') verify call(s), want 2" "$(grep verify-attestation "$STUB_ARGV")"
 FIRST=$(mktemp); cp "$(compiled_doc)" "$FIRST"   # survives the next fresh sandbox
 
 # 2: unchanged: the previously attested document has the same statement set
@@ -174,6 +177,8 @@ out=$(run); rc=$?
 [ "$(calls 'type openvex --replace')" -eq 0 ] && pass "no OpenVEX write when the statement set is unchanged" || fail "unexpected openvex attest" "$(cat "$STUB_ARGV")"
 [ "$(rec '.differs')" = "false" ] && [ "$(rec '.reattested')" = "false" ] && [ "$(rec '.previous_documents')" = "1" ] && pass "recorded as unchanged with one previous document" || fail "record" "$(cat "$SB/out/reattest.jsonl")"
 [ "$(calls 'curl')" -eq 0 ] && pass "no Rekor lookup when nothing was replaced" || fail "curl called" "$(cat "$STUB_ARGV")"
+# the read is one attempt (pin): a document verified, so nothing is read again
+[ "$(calls 'cosign verify-attestation --type openvex')" -eq 2 ] && pass "a document that verified is read once, one verify call per identity" || fail "a document that verified is read once: $(calls 'cosign verify-attestation --type openvex') verify call(s), want 2" "$(grep verify-attestation "$STUB_ARGV")"
 
 # 3: differs: the attested document carries a statement today's compile does
 #    not (a decision retired), so the digest and manifest are replaced
@@ -282,6 +287,10 @@ out=$(REATTEST_READ_RETRY_DELAY=0 STUB_VERIFY_FAIL_FIRST=99 run); rc=$?
   && [ "$(calls 'type openvex --replace')" -eq 0 ] && [ "$(rec 'select(.digest == "'"$INDEX"'") | .failed // empty')" != "" ] \
   && pass "an attestation the registry shows but no attempt can read fails the digest, and nothing is replaced" \
   || fail "an attestation the registry shows but no attempt can read fails the digest, and nothing is replaced" "rc=$rc" "openvex --replace calls: $(calls 'type openvex --replace')" "record: $(cat "$SB/out/reattest.jsonl")" "$out"
+# the number of attempts (pins): exactly three, each one verify call per role
+# identity (two in this policy), and the error says how many were made
+[ "$(calls 'cosign verify-attestation --type openvex')" -eq 6 ] && pass "the unreadable document is read in exactly three attempts (six verify calls for two identities)" || fail "the unreadable document is read in exactly three attempts: $(calls 'cosign verify-attestation --type openvex') verify call(s), want 6" "$(grep verify-attestation "$STUB_ARGV")"
+grep -q "::error::reattest: ghcr.io/acme/dhc/grafana@${INDEX}: .*could not be read through verification after 3 attempts" <<<"$out" && pass "and the error names the three attempts" || fail "the error does not say 'after 3 attempts'" "$out"
 
 # 14: a failed read of the .att tag is not "no attestation" (cluster 3.3, fail
 #     closed). The count of OpenVEX attestations comes from crane manifest on
@@ -298,6 +307,7 @@ blip_ok=false
 [ "$rc" -eq 1 ] && grep -q "::error::reattest: ghcr.io/acme/dhc/grafana@${INDEX}: .*could not be read through verification" <<<"$out" \
   && [ "$(calls 'type openvex --replace')" -eq 0 ] && [ "$(rec 'select(.digest == "'"$INDEX"'") | .failed // empty')" != "" ] && blip_ok=true
 blip_detail="503 on the .att tag: rc=$rc, openvex --replace calls: $(calls 'type openvex --replace'), record: $(cat "$SB/out/reattest.jsonl")"; blip_out="$out"
+blip_verify=$(calls 'cosign verify-attestation --type openvex'); blip_argv=$(grep verify-attestation "$STUB_ARGV")
 fresh
 out=$(REATTEST_READ_RETRY_DELAY=0 STUB_CRANE_FAIL="MANIFEST_UNKNOWN: manifest unknown" run); rc=$?
 absent_ok=false
@@ -308,6 +318,28 @@ absent_ok=false
   || fail "a failed read of the .att tag other than MANIFEST_UNKNOWN fails the digest; MANIFEST_UNKNOWN is a new digest" \
        "503 fails the digest: $blip_ok; MANIFEST_UNKNOWN proceeds as new: $absent_ok" "$blip_detail" \
        "MANIFEST_UNKNOWN on the .att tag: rc=$rc, openvex --replace calls: $(calls 'type openvex --replace'), record: $(cat "$SB/out/reattest.jsonl")" "$blip_out"
+# an unknown count is read again like a shown attestation (pin): the 503 half
+# made three attempts, one verify call per role identity each
+[ "$blip_verify" -eq 6 ] && pass "an unknown count is read in three attempts, like a shown attestation (six verify calls)" || fail "an unknown count is read in three attempts: $blip_verify verify call(s), want 6" "$blip_argv"
+# only the code MANIFEST_UNKNOWN says the tag is not there (pins). Another
+# registry code that ends in UNKNOWN, and the words "manifest unknown" without
+# the code, are failed reads: the digest fails like the 503. The code alone,
+# without the words, is a new digest.
+att_read_fails() { # <what the crane stub says on stderr> <test name>
+  fresh
+  out=$(REATTEST_READ_RETRY_DELAY=0 STUB_VERIFY_FAIL_FIRST=99 STUB_CRANE_FAIL="$1" run); rc=$?
+  [ "$rc" -eq 1 ] && grep -q "::error::reattest: ghcr.io/acme/dhc/grafana@${INDEX}: .*could not be read through verification" <<<"$out" \
+    && [ "$(calls 'type openvex --replace')" -eq 0 ] && [ "$(rec 'select(.digest == "'"$INDEX"'") | .failed // empty')" = "previous document unreadable" ] \
+    && pass "$2" \
+    || fail "$2" "rc=$rc, openvex --replace calls: $(calls 'type openvex --replace'), record: $(cat "$SB/out/reattest.jsonl")" "$out"
+}
+att_read_fails "NAME_UNKNOWN: repository name not known" "NAME_UNKNOWN on the .att tag is not MANIFEST_UNKNOWN: the digest fails, nothing is replaced"
+att_read_fails "unexpected status code 404 Not Found: manifest unknown" "the words 'manifest unknown' without the code are not MANIFEST_UNKNOWN: the digest fails, nothing is replaced"
+fresh
+out=$(REATTEST_READ_RETRY_DELAY=0 STUB_CRANE_FAIL="MANIFEST_UNKNOWN" run); rc=$?
+[ "$rc" -eq 0 ] && [ "$(rec '.reattested')" = "true" ] && [ "$(rec '.previous_documents')" = "0" ] \
+  && pass "the code MANIFEST_UNKNOWN alone, without the words, is a new digest" \
+  || fail "the code MANIFEST_UNKNOWN alone, without the words, is a new digest" "rc=$rc, record: $(cat "$SB/out/reattest.jsonl")" "$out"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
