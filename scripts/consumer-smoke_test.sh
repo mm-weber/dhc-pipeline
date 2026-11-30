@@ -265,5 +265,24 @@ md_pub=$(cat "$SB/smoke.md"); json_pub=$(jq -c .recipe "$SB/smoke.json")
   || fail "opening line lost: the block and the JSON say so" "lost: rc=$rc" "$(grep -E '^- recipe' <<<"$md_lost")" "$json_lost" "published: rc=$rc_pub" "$(grep -E '^- recipe' <<<"$md_pub")" "$json_pub"
 cp "$SB/README-plain.md" "$SB/root/README.md"
 
+# 11: a published recipe that holds more than one 'set' line fails the run by name (review of the F11 fix:
+#     a second 'set' line can undo the opening one and the opening-line check still passes). Two placements,
+#     each in an otherwise good recipe that keeps its opening 'set -euo pipefail': 'set +e +o pipefail' after
+#     the assignments, which joins what every step's shell starts with; and 'set +e' between two steps, which
+#     the smoke test runs as a step of its own, while in a consumer's one shell it reaches every later step.
+SET_TWICE='::error::consumer-smoke: the published recipe holds more than one set line'
+awk '{print} /^RESCAN=/ {print "set +e +o pipefail"}' "$SB/README-plain.md" > "$SB/root/README.md"
+fx_a=$(grep '^set ' "$SB/root/README.md")
+out_a=$(run "$REF"); rc_a=$?
+awk '{print} /^cosign verify \$ISSUER \$BUILD "\$REF"/ {print "set +e"}' "$SB/README-plain.md" > "$SB/root/README.md"
+fx_b=$(grep '^set ' "$SB/root/README.md")
+out_b=$(run "$REF"); rc_b=$?
+cp "$SB/README-plain.md" "$SB/root/README.md"
+[ "$fx_a" = $'set -euo pipefail\nset +e +o pipefail' ] && [ "$fx_b" = $'set -euo pipefail\nset +e' ] \
+  && [ "$rc_a" -eq 1 ] && grep -qF "$SET_TWICE" <<<"$out_a" \
+  && [ "$rc_b" -eq 1 ] && grep -qF "$SET_TWICE" <<<"$out_b" \
+  && pass "second set line: a recipe holding more than one 'set' line fails the run by name (after the assignments, and between two steps)" \
+  || fail "second set line: a recipe holding more than one 'set' line fails the run by name" "after the assignments: rc=$rc_a (fixture: $(tr '\n' ';' <<<"$fx_a"))" "$out_a" "between two steps: rc=$rc_b (fixture: $(tr '\n' ';' <<<"$fx_b"))" "$out_b"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
