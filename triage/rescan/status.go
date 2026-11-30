@@ -302,28 +302,6 @@ type digestClock struct {
 	statement *VEXStatement // the statement the decision (or the under_investigation) was read from
 }
 
-// readDigest reads one finding's statements from the digest's own document
-// (the compiler already scoped every statement to this digest). No
-// statement means undecided with first seen from the report. Any
-// under_investigation statement means undecided, whatever the document
-// order, and the statement returned is the earliest under_investigation
-// one. First seen is the earliest usable timestamp among all the statements
-// that answer for the package, decided or open; when none of them has a
-// timestamp that parses, first seen is the report's.
-// When no statement is open and the
-// decided statements disagree, the weakest answer is the decision: affected
-// over not_affected over fixed, the order closeCovered grades by, whatever
-// the document order. The decision time and the statement returned are
-// those of the earliest statement carrying that weakest status:
-// action_statement_timestamp for affected (Req 6.46), the statement
-// timestamp for not_affected and fixed.
-//
-// Only the statements that answer for the package are read (answersFor):
-// a statement for another package of the same id is no statement here.
-func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
-	return readStatements(d, cve, pkg, reportStamp)
-}
-
 // answersFor says whether a statement answers for a package: one of its
 // subcomponents names the package (packageIdentity on both sides, so the
 // version does not matter), or one of its products names no subcomponent
@@ -347,7 +325,27 @@ func answersFor(st VEXStatement, pkg string) bool {
 	return false
 }
 
-func readStatements(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
+// readDigest reads one finding's statements from the digest's own document
+// (the compiler already scoped every statement to this digest). No
+// statement means undecided with first seen from the report. Any
+// under_investigation statement means undecided, whatever the document
+// order, and the statement returned is the earliest under_investigation
+// one. First seen is the earliest usable timestamp among all the statements
+// that answer for the package, decided or open. Where a statement is open
+// and none of the statements has a timestamp that parses, first seen is
+// the report's; a decided finding whose statements carry no usable
+// timestamp publishes an empty first seen.
+// When no statement is open and the
+// decided statements disagree, the weakest answer is the decision: affected
+// over not_affected over fixed, the order closeCovered grades by, whatever
+// the document order. The decision time and the statement returned are
+// those of the earliest statement carrying that weakest status:
+// action_statement_timestamp for affected (Req 6.46), the statement
+// timestamp for not_affected and fixed.
+//
+// Only the statements that answer for the package are read (answersFor):
+// a statement for another package of the same id is no statement here.
+func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 	c := digestClock{undecided: true}
 	if d == nil {
 		c.firstSeen = reportStamp
@@ -568,18 +566,25 @@ func BuildStatus(in StatusInputs) StatusData {
 	// rows: what is present today, then what the previous data knew and today does not list
 	rows := []FindingClock{}
 	seen := map[findingKey]bool{}
-	presentID := map[findingKey]bool{} // the ids present today per repository, on any package (the package left empty)
+	handedOn := map[findingKey]bool{} // the published rows without a package that served as a package's previous row in this run
 	for _, k := range order {
 		a := accs[k]
 		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
 		p, ok := previous[k]
 		if !ok {
 			// The migration from rows per CVE id: a published row without
-			// a package is about the finding as such, so it serves as the
-			// previous row of every package found today under its id that
-			// has no published row of its own. A published row with a
-			// package never serves another package.
-			p, ok = previous[findingKey{k.repo, k.cve, ""}]
+			// a package serves as the previous row of every package found
+			// today under its id that has no published row of its own,
+			// unless its id is reported today without a purl in the
+			// repository: then the published row is that finding's own
+			// and the package starts its own clock. A published row with
+			// a package never serves another package.
+			without := findingKey{k.repo, k.cve, ""}
+			if accs[without] == nil {
+				if p, ok = previous[without]; ok {
+					handedOn[without] = true
+				}
+			}
 		}
 		if ok {
 			// First seen of a package never moves later: it is the earlier
@@ -595,18 +600,17 @@ func BuildStatus(in StatusInputs) StatusData {
 		f.Attested = attestedDecision(a.statement, k.cve, in.SourceURL, in.HandStatements)
 		rows = append(rows, f)
 		seen[k] = true
-		presentID[findingKey{k.repo, k.cve, ""}] = true
 	}
 	for _, k := range previousOrder {
 		if seen[k] {
 			continue
 		}
 		// The migration from rows per CVE id, the other half: a published
-		// row without a package whose id is present today on any package
-		// of the repository is replaced by those rows. It is not carried
-		// forward and does not read as fixed. With its id absent today it
+		// row without a package that handed its clock to a package row in
+		// this run is replaced by those rows. It is not carried forward
+		// and does not read as fixed. One that handed its clock to nobody
 		// is carried forward like any other row.
-		if k.pkg == "" && presentID[k] {
+		if handedOn[k] {
 			continue
 		}
 		p := previous[k]
