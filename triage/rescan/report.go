@@ -69,6 +69,7 @@ type EPSSScore struct {
 
 // ---- CISA KEV catalog (subset) ----
 type KEVCatalog struct {
+	Count           *int      `json:"count"` // the feed's own tally of its list; a pointer so a missing field is told from 0
 	Vulnerabilities []KEVItem `json:"vulnerabilities"`
 }
 type KEVItem struct {
@@ -370,10 +371,23 @@ func ParseEPSS(data []byte) (map[string]EPSSScore, error) { // cve -> score (par
 	return out, nil
 }
 
-func ParseKEV(data []byte) (map[string]bool, error) { // cve -> true for every cveID
+// ParseKEV returns cve -> true for every cveID of a KEV catalogue. A file that
+// parses but holds no list ({} or an error body) must not read as "nothing is
+// KEV-listed" (F26), so the catalogue is refused unless 'vulnerabilities' is a
+// non-empty list and the feed's 'count' equals its length.
+func ParseKEV(data []byte) (map[string]bool, error) {
 	var cat KEVCatalog
 	if err := json.Unmarshal(data, &cat); err != nil {
 		return nil, err
+	}
+	if len(cat.Vulnerabilities) == 0 {
+		return nil, fmt.Errorf("KEV catalogue: 'vulnerabilities' is missing or empty")
+	}
+	if cat.Count == nil {
+		return nil, fmt.Errorf("KEV catalogue: 'count' is missing")
+	}
+	if *cat.Count != len(cat.Vulnerabilities) {
+		return nil, fmt.Errorf("KEV catalogue: 'count' is %d but 'vulnerabilities' holds %d entries", *cat.Count, len(cat.Vulnerabilities))
 	}
 	out := make(map[string]bool, len(cat.Vulnerabilities))
 	for _, v := range cat.Vulnerabilities {

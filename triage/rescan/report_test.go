@@ -403,7 +403,7 @@ func keys(m map[string]EPSSScore) []string {
 }
 
 func TestParseKEV(t *testing.T) {
-	data := []byte(`{"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`)
+	data := []byte(`{"count":2,"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`)
 
 	got, err := ParseKEV(data)
 	if err != nil {
