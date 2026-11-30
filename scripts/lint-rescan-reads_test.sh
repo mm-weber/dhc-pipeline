@@ -53,6 +53,13 @@ UNSCANNED_TRUNCATE="$TRUNCATE_GOOD"  # the scan step's line creating the record 
 UNSCANNED_APPEND="$APPEND_GOOD"  # the scan step's line recording a failed scan
 UNSCANNED_CHECK="$CHECK_GOOD"    # the check step's line reading the record back
 UNSCANNED_TAIL=last              # last | not-last | removed: where the check step sits
+# The status issue's parts (R6). reads_wf writes them by default, so every
+# good workflow of this file carries them; a case overrides one of the two
+# variables for one variant and restores it.
+STATUS_READ_GOOD='number=$(scripts/status-issue.sh "$OUT/status/previous.md")'
+STATUS_IF_GOOD="always() && steps.status_previous.outcome == 'success' && steps.enrich.outcome == 'success'"
+STATUS_READ="$STATUS_READ_GOOD"  # the status_previous step's line(s) reading the status issue
+STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -72,6 +79,9 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $2" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
+     '      - name: previous status issue' '        id: status_previous' "        if: always() && steps.reattest.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' '          mkdir -p "$OUT/status"' "          $STATUS_READ" '          echo "number=${number}" >> "$GITHUB_OUTPUT"' \
+     '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" '        run: true' \
      "${tail[@]}"
 }
 
@@ -166,6 +176,40 @@ expect "a workflow file that does not exist is refused" 1 "$rc" "$out" "::error:
 fresh; reads_wf "# was: scripts/open-cve-issues.sh map || x${NL}          $MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "a comment line naming the call with a fallback is not a call: exit 0" 0 "$rc" "$out"
+
+# 5: the read of the one open status issue fails closed too (F4, R6): step
+#    status_previous runs scripts/status-issue.sh "$OUT/status/previous.md"
+#    with no fallback and no 'gh issue list' or 'gh issue view' of its own,
+#    and step status runs only when that read succeeded; each part broken
+#    alone fails naming the step and the rule, a missing step id is refused
+IND='          '  # a run block line's indent
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the status issue read through the script, no fallback, status keyed on it: exit 0" 0 "$rc" "$out"
+STATUS_READ='number=$(gh issue list --state open --search '"'"'"Catalogue status" in:title'"'"' --limit 20 --json number,body \'"${NL}${CONT}"'--jq '"'"'first | .number // empty'"'"' || true)'"${NL}${IND}"'gh issue view "$number" --json body --jq .body > "$OUT/status/previous.md"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the status issue read inline with 'gh issue list ... || true' fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" 'scripts/status-issue.sh "$OUT/status/previous.md"' "R6"
+STATUS_READ="$STATUS_READ_GOOD${NL}${IND}"'gh issue view "$number" --json body --jq .body > "$OUT/status/previous.md"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a 'gh issue view' of the step's own beside the script call fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "gh issue view" "R6"
+STATUS_READ='number=$(scripts/status-issue.sh "$OUT/status/previous.md" || true)'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a fallback on the script call fails naming status_previous and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "||" "R6"
+STATUS_IF="always() && steps.reattest.outcome == 'success' && steps.enrich.outcome == 'success'"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_IF="$STATUS_IF_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: status keyed on reattest fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "steps.status_previous.outcome == 'success'" "R6"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: status_previous' "$SB/rescan.yml" > "$SB/no-status-previous.yml"
+out=$("$LINT" "$SB/no-status-previous.yml" 2>&1); rc=$?
+expect "R6: a workflow without the step id status_previous is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status-previous.yml::" 'no step with `id: status_previous`'
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
