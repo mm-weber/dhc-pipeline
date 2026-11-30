@@ -303,65 +303,69 @@ func TestBuildStatus_OpenStatementWithoutUsableTimestampFallsBackToTheReport(t *
 	}
 }
 
-// One document can hold, under one CVE id, a decision (not_affected, fixed or
-// affected) scoped to one package and an under_investigation statement for
-// another. The finding then reads as undecided from the under_investigation
-// statement, and first seen is the open question's own clock: the earliest
-// timestamp among the under_investigation statements. The decided statement's
-// timestamp is a decision time for another package and never enters it,
-// whatever the order of the statements in the document.
-func TestReadDigest_NotAffectedAndUnderInvestigationUnderOneID(t *testing.T) {
+// One document can hold, for one package of a CVE id, a decision
+// (not_affected, fixed or affected) and an under_investigation statement side
+// by side: the compiler writes one entry per binary, so one binary's copy of
+// the package can be decided while another's is still open. The package then
+// reads as undecided from the under_investigation statement, and first seen
+// is the open question's own clock: the earliest timestamp among the
+// package's under_investigation statements. The decided statement's
+// timestamp is a decision time and never enters it, whatever the order of
+// the statements in the document. Statements for another package of the id
+// are not read at all (TestReadDigest_ReadsTheStatementsOfOnePackage).
+func TestReadDigest_DecisionAndUnderInvestigationForOnePackage(t *testing.T) {
 	const cve = "CVE-2026-00014"
 	const early, late = "2026-08-01T06:00:00Z", "2026-08-20T06:00:00Z"
-	const pkgA, pkgB, pkgC = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0", "pkg:golang/example.com/c@v1.0.0"
-	scoped := func(status, ts, pkg string) VEXStatement {
+	const pkg = "pkg:golang/example.com/a@v1.0.0"
+	const binA, binB, binC = "usr/bin/a", "usr/bin/b", "usr/bin/c"
+	// inBinary is a statement for the one package as one binary carries it;
+	// its notes name the binary, so the statement read shows which one it is.
+	inBinary := func(status, ts, binary string) VEXStatement {
 		s := stmt(cve, status, ts)
 		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		s.StatusNotes = binary
 		return s
 	}
 	type testCase struct {
 		name          string
 		statements    []VEXStatement
 		wantFirstSeen string
-		wantPkg       string // the package of the under_investigation statement read
+		wantBinary    string // the binary of the under_investigation statement read
 	}
 	cases := []testCase{}
-	// a decided for package a, b under investigation: both orders, the
+	// decided in binary a, under investigation in binary b: both orders, the
 	// decision earlier and later than the open question
 	for _, decided := range []string{"not_affected", "fixed", "affected"} {
 		cases = append(cases,
 			testCase{decided + " first and earlier", []VEXStatement{
-				scoped(decided, early, pkgA), scoped("under_investigation", late, pkgB)}, late, pkgB},
+				inBinary(decided, early, binA), inBinary("under_investigation", late, binB)}, late, binB},
 			testCase{decided + " first and later", []VEXStatement{
-				scoped(decided, late, pkgA), scoped("under_investigation", early, pkgB)}, early, pkgB},
+				inBinary(decided, late, binA), inBinary("under_investigation", early, binB)}, early, binB},
 			testCase{"under_investigation first, " + decided + " earlier", []VEXStatement{
-				scoped("under_investigation", late, pkgB), scoped(decided, early, pkgA)}, late, pkgB},
+				inBinary("under_investigation", late, binB), inBinary(decided, early, binA)}, late, binB},
 			testCase{"under_investigation first, " + decided + " later", []VEXStatement{
-				scoped("under_investigation", early, pkgB), scoped(decided, late, pkgA)}, early, pkgB},
+				inBinary("under_investigation", early, binB), inBinary(decided, late, binA)}, early, binB},
 		)
 	}
-	// b and c both under investigation: the earlier of the two, in either
-	// order, and the statement read is the earlier one
+	// under investigation in binaries b and c: the earlier of the two, in
+	// either order, and the statement read is the earlier one
 	cases = append(cases,
 		testCase{"two under_investigation, the earlier first", []VEXStatement{
-			scoped("under_investigation", early, pkgB), scoped("under_investigation", late, pkgC)}, early, pkgB},
+			inBinary("under_investigation", early, binB), inBinary("under_investigation", late, binC)}, early, binB},
 		testCase{"two under_investigation, the later first", []VEXStatement{
-			scoped("under_investigation", late, pkgC), scoped("under_investigation", early, pkgB)}, early, pkgB},
+			inBinary("under_investigation", late, binC), inBinary("under_investigation", early, binB)}, early, binB},
 	)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// This test reads the id as a whole; it is rewritten per package with the slice that keys rows per package.
-			c := readDigestEveryPackage(doc(tc.statements...), cve, "2026-09-05T06:00:00Z")
+			c := readDigest(doc(tc.statements...), cve, pkg, "2026-09-05T06:00:00Z")
 			if !c.undecided {
-				t.Errorf("an under_investigation statement means undecided; got %+v", c)
+				t.Errorf("an under_investigation statement for the package means undecided; got %+v", c)
 			}
 			if c.decision != "" || c.decided != "" {
 				t.Errorf("undecided carries no decision: got decision %q, decided %q", c.decision, c.decided)
 			}
-			if c.statement == nil || c.statement.Status != "under_investigation" ||
-				len(c.statement.Products) != 1 || len(c.statement.Products[0].Subcomponents) != 1 ||
-				c.statement.Products[0].Subcomponents[0].ID != tc.wantPkg {
-				t.Errorf("the statement read is the under_investigation one for %s; got %+v", tc.wantPkg, c.statement)
+			if c.statement == nil || c.statement.Status != "under_investigation" || c.statement.StatusNotes != tc.wantBinary {
+				t.Errorf("the statement read is the under_investigation one of %s; got %+v", tc.wantBinary, c.statement)
 			}
 			if c.firstSeen != tc.wantFirstSeen {
 				t.Errorf("first seen is the earliest under_investigation timestamp: want %s, got %s", tc.wantFirstSeen, c.firstSeen)
@@ -437,44 +441,33 @@ func TestReadDigest_ReadsTheStatementsOfOnePackage(t *testing.T) {
 	}
 }
 
-// One CVE id can carry statements for different packages, so two supported
-// digests of one repository can read differently under it: one still has a
-// package under investigation, the other holds only a decision for another
-// package. The row is then undecided, and its first seen is the open
-// question's own clock: the earliest first seen among the undecided digests
-// only. A decided digest's first seen is a decision time for another package
-// and enters only when no digest is undecided, whatever the order of the
-// digests.
-func TestBuildStatus_FirstSeenAcrossDigestsIsTheUndecidedDigestsOwn(t *testing.T) {
+// One package of a CVE id is one row for every supported digest of a
+// repository that carries it. Where those digests agree on whether the
+// package is open, the row's first seen is the earliest across them, whatever
+// the order of the digests: the earlier of two open statements where both
+// digests have the package under investigation, the earlier of two decisions
+// where both have it decided.
+func TestBuildStatus_FirstSeenAcrossDigestsAgreeingOnOnePackageIsTheEarliest(t *testing.T) {
 	const cve = "CVE-2026-00016"
 	const decidedEarly, decidedLate = "2026-06-01T00:00:00Z", "2026-07-01T00:00:00Z"
 	const openEarly, openLate = "2026-08-10T00:00:00Z", "2026-08-20T00:00:00Z"
-	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
-	scoped := func(status, ts, pkg string) VEXStatement {
+	const pkg = "pkg:golang/example.com/a"
+	// on is a digest carrying the package, with one statement for it in its
+	// document. Under investigation the finding is reported, decided it is
+	// suppressed: present today either way.
+	on := func(idx, status, ts string) SupportedDigest {
 		s := stmt(cve, status, ts)
-		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
-		return s
-	}
-	// a digest with a package under investigation reports the finding, a
-	// digest with decisions only has it suppressed: present today either way
-	digest := func(idx string, sts ...VEXStatement) SupportedDigest {
-		d := SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(sts...)}
-		open := false
-		for _, s := range sts {
-			open = open || s.Status == "under_investigation"
-		}
-		if open {
-			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)}
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+		d := SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s)}
+		if status == "under_investigation" {
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)}
 		} else {
-			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}
+			d.Reports = []TrivyReport{present("2026-09-05T06:00:00Z", nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})}
 		}
 		return d
 	}
-	mixed := digest(valkeyIdx, scoped("not_affected", decidedEarly, pkgA), scoped("under_investigation", openLate, pkgB))
-	decidedOnly := digest(compatIdx, scoped("not_affected", decidedEarly, pkgA))
-	openEarlier := digest(compatIdx, scoped("under_investigation", openEarly, pkgB))
-	decidedLater := digest(compatIdx, scoped("not_affected", decidedLate, pkgA))
-	decidedFirst := digest(valkeyIdx, scoped("not_affected", decidedEarly, pkgA))
+	openLater, openEarlier := on(valkeyIdx, "under_investigation", openLate), on(compatIdx, "under_investigation", openEarly)
+	decidedFirst, decidedLater := on(valkeyIdx, "not_affected", decidedEarly), on(compatIdx, "not_affected", decidedLate)
 
 	for _, tc := range []struct {
 		name          string
@@ -483,23 +476,25 @@ func TestBuildStatus_FirstSeenAcrossDigestsIsTheUndecidedDigestsOwn(t *testing.T
 		wantFirstSeen string
 		wantAge       *int // undecided only
 	}{
-		{"one digest undecided, one decided earlier: the undecided digest first",
-			[]SupportedDigest{mixed, decidedOnly}, "undecided", openLate, days(16)},
-		{"one digest undecided, one decided earlier: the decided digest first",
-			[]SupportedDigest{decidedOnly, mixed}, "undecided", openLate, days(16)},
 		{"both digests undecided: the earliest of the two, the later first",
-			[]SupportedDigest{mixed, openEarlier}, "undecided", openEarly, days(26)},
+			[]SupportedDigest{openLater, openEarlier}, "undecided", openEarly, days(26)},
 		{"both digests undecided: the earliest of the two, the earlier first",
-			[]SupportedDigest{openEarlier, mixed}, "undecided", openEarly, days(26)},
-		{"no digest undecided: the earliest of all, the earlier first",
+			[]SupportedDigest{openEarlier, openLater}, "undecided", openEarly, days(26)},
+		{"both digests decided: the earliest of the two, the earlier first",
 			[]SupportedDigest{decidedFirst, decidedLater}, "decided", decidedEarly, nil},
-		{"no digest undecided: the earliest of all, the later first",
+		{"both digests decided: the earliest of the two, the later first",
 			[]SupportedDigest{decidedLater, decidedFirst}, "decided", decidedEarly, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := policyInputs("2026-09-05")
 			in.Digests = tc.digests
-			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if len(f.Digests) != 2 {
+				t.Errorf("both digests carry the package: want both on its row, got %v", f.Digests)
+			}
 			if f.Status != tc.wantStatus {
 				t.Errorf("status: want %q, got %q", tc.wantStatus, f.Status)
 			}
@@ -521,76 +516,65 @@ func TestBuildStatus_FirstSeenAcrossDigestsIsTheUndecidedDigestsOwn(t *testing.T
 	}
 }
 
-// A status row is keyed by repository and CVE id, and the statements under
-// one id are scoped per package. A row published as decided for package a
-// can therefore gain an open package b later, whose under_investigation
-// statement carries its own first seen. The row is then undecided and its
-// clock is the open question's own: first seen is the open statement's
-// (today's evidence), not the published one, so package b is not aged from
-// the day package a was first seen (the owner's decision of 2026-11-29; Req
-// 6.46). A decision that lapsed on the same package is safe under this rule:
-// the compiler carries that package's first seen forward in the open
-// statement's own timestamp, so the earlier date stands either way.
-// Everything else keeps the earlier of the two: a row published as undecided
-// that is still undecided, and a row published as decided that is still
-// decided, never move their first seen later.
-func TestBuildStatus_PublishedDecisionGainingAnOpenPackageIsAgedFromThePackagesOwnDay(t *testing.T) {
+// Against the row published before for the same package, first seen is
+// simply the earlier of the two (the owner's decision of 2026-11-29; Req
+// 6.46): today's evidence can move it earlier and never later, whether the
+// row was published as decided or undecided and whichever it is today. A
+// decision that lapsed keeps its date either way: the compiler carries the
+// package's first seen forward in the open statement's own timestamp. A
+// second package opening under a decided id is not a case of this rule, it
+// is a row of its own with its own clock (TestBuildStatus_OneRowPerPackage).
+func TestBuildStatus_FirstSeenIsTheEarlierOfTodaysAndThePublishedRowOfThePackage(t *testing.T) {
 	const cve = "CVE-2026-00034"
 	const publishedFirstSeen, publishedDecided = "2026-07-01T00:00:00Z", "2026-07-05T00:00:00Z"
 	const openEarlier, openLater = "2026-06-20T00:00:00Z", "2026-08-20T00:00:00Z"
-	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
-	scoped := func(status, ts, pkg string) VEXStatement {
+	const pkg = "pkg:golang/example.com/a"
+	scoped := func(status, ts string) VEXStatement {
 		s := stmt(cve, status, ts)
-		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
 		return s
 	}
-	publishedDecision := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+	publishedDecision := FindingClock{Repository: grafanaRepo, ID: cve, Package: pkg, Severity: "HIGH",
 		Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided}
-	publishedOpen := FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH",
+	publishedOpen := FindingClock{Repository: grafanaRepo, ID: cve, Package: pkg, Severity: "HIGH",
 		Status: "undecided", FirstSeen: publishedFirstSeen}
 
 	for _, tc := range []struct {
 		name          string
 		previous      FindingClock
-		statements    []VEXStatement
+		statement     VEXStatement
 		wantStatus    string
 		wantFirstSeen string
 		wantAge       *int // undecided only
 	}{
-		{"published decided, package b opens later: the open statement's own day",
-			publishedDecision,
-			[]VEXStatement{scoped("not_affected", publishedDecided, pkgA), scoped("under_investigation", openLater, pkgB)},
-			"undecided", openLater, days(2)},
-		// the controls: the earlier date stands
-		{"published decided, the decision lapsed on the same package: its first seen carried in the open statement",
-			publishedDecision,
-			[]VEXStatement{scoped("under_investigation", publishedFirstSeen, pkgA)},
+		{"published decided, the decision lapsed: the package's first seen carried in the open statement",
+			publishedDecision, scoped("under_investigation", publishedFirstSeen),
 			"undecided", publishedFirstSeen, days(52)},
-		{"published decided, the open statement is earlier than the published first seen",
-			publishedDecision,
-			[]VEXStatement{scoped("under_investigation", openEarlier, pkgA)},
+		{"published decided, the open statement is earlier than the published first seen: the statement's",
+			publishedDecision, scoped("under_investigation", openEarlier),
 			"undecided", openEarlier, days(63)},
 		{"published undecided, still undecided with a later statement: the published first seen stands",
-			publishedOpen,
-			[]VEXStatement{scoped("under_investigation", openLater, pkgA)},
+			publishedOpen, scoped("under_investigation", openLater),
 			"undecided", publishedFirstSeen, days(52)},
 		{"published decided, still decided with a later statement: the published first seen stands",
-			publishedDecision,
-			[]VEXStatement{scoped("not_affected", publishedDecided, pkgA)},
+			publishedDecision, scoped("not_affected", publishedDecided),
 			"decided", publishedFirstSeen, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := policyInputs("2026-08-22")
 			in.Previous = previousWith(tc.previous)
-			// an open package reports the finding, decisions only have it
-			// suppressed: present today either way
-			report := present("2026-08-22T06:00:00Z", nil, []TrivyVuln{high(cve)})
+			// an open package is reported, a decided one suppressed: present
+			// today either way
+			report := present("2026-08-22T06:00:00Z", nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})
 			if tc.wantStatus == "undecided" {
-				report = present("2026-08-22T06:00:00Z", []TrivyVuln{high(cve)}, nil)
+				report = present("2026-08-22T06:00:00Z", []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)
 			}
 			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
-				Document: doc(tc.statements...), Reports: []TrivyReport{report}}}
-			f := clock(t, BuildStatus(in), grafanaRepo, cve)
+				Document: doc(tc.statement), Reports: []TrivyReport{report}}}
+			f, ok := packageClock(BuildStatus(in), grafanaRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
 			if f.Status != tc.wantStatus {
 				t.Errorf("status: want %q, got %q", tc.wantStatus, f.Status)
 			}
@@ -609,32 +593,28 @@ func TestBuildStatus_PublishedDecisionGainingAnOpenPackageIsAgedFromThePackagesO
 	}
 }
 
-// The open statement's own day replaces a decided row's published first seen
-// only where a package really opened beside a standing decision. Two things
-// must both hold: first seen is read from an open statement's own usable
-// timestamp (not from the report-time fallback), and a decision still stands
-// under the id in today's documents (a not_affected, fixed or affected
-// statement for the id on a supported digest). The standing decision is what
-// tells "another package opened" from "the decision is gone". In every other
-// case the earlier of the two stands and first seen never moves later: a
-// digest without a document, a document without a statement for the id, and
-// a withdrawn decision whose open statement the compiler stamped today must
-// not restart the clock of an old finding at age 0 (Req 6.46).
-func TestBuildStatus_PublishedFirstSeenStandsWhereNoPackageOpened(t *testing.T) {
+// A package's row published as decided keeps its published first seen when
+// the decision is gone today and the package reads as undecided: a digest
+// without a document, a document without a statement for the package, a
+// second digest carrying the package without a document, and a withdrawn
+// decision whose open statement the compiler stamped today. First seen is
+// the earlier of today's and the published one, so none of them restarts
+// the clock of an old finding at age 0 (Req 6.46).
+func TestBuildStatus_PublishedFirstSeenStandsWhenThePackagesDecisionIsGone(t *testing.T) {
 	const cve = "CVE-2026-00041"
 	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
 	const reportStamp = "2026-08-22T06:00:00Z" // today's report: the fallback where no statement gives a first seen
 	const compiledToday = "2026-08-22T05:00:00Z"
-	const openLater = "2026-08-20T00:00:00Z"
-	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
-	scoped := func(status, ts, pkg string) VEXStatement {
+	const pkg = "pkg:golang/example.com/a"
+	scoped := func(status, ts string) VEXStatement {
 		s := stmt(cve, status, ts)
-		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
 		return s
 	}
 	// a digest whose document holds decisions only has the finding
-	// suppressed; any other digest (no document, no statement for the id, a
-	// package under investigation) reports it: present today either way
+	// suppressed; any other digest (no document, no statement for the
+	// package, the package under investigation) reports it: present today
+	// either way, on the one package
 	digest := func(idx string, document *VEXDocument) SupportedDigest {
 		d := SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: document}
 		decidedOnly := document != nil && len(document.Statements) > 0
@@ -644,60 +624,53 @@ func TestBuildStatus_PublishedFirstSeenStandsWhereNoPackageOpened(t *testing.T) 
 			}
 		}
 		if decidedOnly {
-			d.Reports = []TrivyReport{present(reportStamp, nil, []TrivyVuln{high(cve)})}
+			d.Reports = []TrivyReport{present(reportStamp, nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})}
 		} else {
-			d.Reports = []TrivyReport{present(reportStamp, []TrivyVuln{high(cve)}, nil)}
+			d.Reports = []TrivyReport{present(reportStamp, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)}
 		}
 		return d
 	}
-	decision := scoped("not_affected", publishedDecided, pkgA)
 
 	for _, tc := range []struct {
-		name          string
-		digests       []SupportedDigest
-		wantFirstSeen string
-		wantAge       int
+		name    string
+		digests []SupportedDigest
 	}{
-		{"the digest has no document today: the published first seen stands",
-			[]SupportedDigest{digest(valkeyIdx, nil)},
-			publishedFirstSeen, 174},
-		{"the document has no statement for the id: the published first seen stands",
-			[]SupportedDigest{digest(valkeyIdx, doc())},
-			publishedFirstSeen, 174},
-		{"one digest still decided, a second digest without a document: the published first seen stands",
-			[]SupportedDigest{digest(valkeyIdx, doc(decision)), digest(compatIdx, nil)},
-			publishedFirstSeen, 174},
-		{"the decision was withdrawn, only an open statement stamped today remains: the published first seen stands",
-			[]SupportedDigest{digest(valkeyIdx, doc(scoped("under_investigation", compiledToday, pkgA)))},
-			publishedFirstSeen, 174},
-		// the control: a package opened beside a standing decision
-		{"the decision stands on one digest, package b opens on the other: the open statement's own day",
-			[]SupportedDigest{digest(valkeyIdx, doc(decision)), digest(compatIdx, doc(scoped("under_investigation", openLater, pkgB)))},
-			openLater, 2},
+		{"the digest has no document today",
+			[]SupportedDigest{digest(valkeyIdx, nil)}},
+		{"the document has no statement for the package",
+			[]SupportedDigest{digest(valkeyIdx, doc())}},
+		{"one digest still decided, a second digest without a document",
+			[]SupportedDigest{digest(valkeyIdx, doc(scoped("not_affected", publishedDecided))), digest(compatIdx, nil)}},
+		{"the decision was withdrawn, only an open statement stamped today remains",
+			[]SupportedDigest{digest(valkeyIdx, doc(scoped("under_investigation", compiledToday)))}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := policyInputs("2026-08-22")
-			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH",
+			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Package: pkg, Severity: "HIGH",
 				Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
 			in.Digests = tc.digests
-			f := clock(t, BuildStatus(in), valkeyRepo, cve)
+			f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
 			if f.Status != "undecided" {
 				t.Errorf("status: want %q, got %q", "undecided", f.Status)
 			}
-			if f.FirstSeen != tc.wantFirstSeen {
-				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
+			if f.FirstSeen != publishedFirstSeen {
+				t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
 			}
 			switch {
 			case f.AgeDays == nil:
-				t.Errorf("age: want %d, got none", tc.wantAge)
-			case *f.AgeDays != tc.wantAge:
-				t.Errorf("age: want %d, got %d", tc.wantAge, *f.AgeDays)
+				t.Errorf("age: want 174, got none")
+			case *f.AgeDays != 174:
+				t.Errorf("age: want 174, got %d", *f.AgeDays)
 			}
 		})
 	}
 }
 
-// A CVE id is one row for all supported digests of a repository, and while
+// One package of a CVE id is one row for all supported digests of a
+// repository that carry it, and while
 // any digest is undecided the row publishes one open statement beside its
 // first seen. That statement is the one first seen is taken from: the
 // earliest under_investigation statement across the undecided digests,
@@ -764,33 +737,36 @@ func TestBuildStatus_UndecidedRowPublishesTheEarliestOpenStatementWhateverTheOrd
 	}
 }
 
-// One document can hold, under one CVE id, decided statements for different
-// packages that disagree: not_affected for package a and an accepted-risk
-// exception (affected) for package b. The finding's decision is then the
-// weakest answer, affected over not_affected over fixed (the order
-// closeCovered grades by), never the earliest one: a shipped accepted risk
-// must not disappear behind an earlier not_affected for another package. The
-// decision time and the statement published are those of the earliest
-// statement carrying that weakest status, whatever the order of the
-// statements in the document.
-func TestBuildStatus_DisagreeingDecisionsUnderOneIDReadAsTheWeakest(t *testing.T) {
+// One document can hold, for one package of a CVE id, decided statements
+// that disagree: the compiler writes one entry per binary, so the package can
+// be not_affected in one binary and carry an accepted-risk exception
+// (affected) in another. The package's decision is then the weakest answer,
+// affected over not_affected over fixed (the order closeCovered grades by),
+// never the earliest one: a shipped accepted risk must not disappear behind
+// an earlier not_affected for another binary. The decision time and the
+// statement published are those of the earliest statement carrying that
+// weakest status, whatever the order of the statements in the document.
+// Decisions for different packages of the id never meet: each package is a
+// row of its own (TestBuildStatus_OneRowPerPackage).
+func TestBuildStatus_DisagreeingDecisionsForOnePackageReadAsTheWeakest(t *testing.T) {
 	const cve = "CVE-2026-00015"
 	const early, mid, late = "2026-08-04T00:00:00Z", "2026-08-10T00:00:00Z", "2026-08-20T00:00:00Z"
 	const compiled = "2026-09-03T20:37:32Z" // an affected statement's own timestamp: the compile time, never its decision time
-	const pkgA, pkgB, pkgC = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0", "pkg:golang/example.com/c@v1.0.0"
-	// decidedFor is a statement of the given status for one package, decided
-	// at the given time; its text names the package, so the published
-	// decision shows which statement was read.
-	decidedFor := func(status, at, pkg string) VEXStatement {
+	const pkg = "pkg:golang/example.com/a"
+	const binA, binB, binC = "usr/bin/a", "usr/bin/b", "usr/bin/c"
+	// decidedIn is a statement of the given status for the one package as one
+	// binary carries it, decided at the given time; its text names the
+	// binary, so the published decision shows which statement was read.
+	decidedIn := func(status, at, binary string) VEXStatement {
 		var s VEXStatement
 		if status == "affected" {
 			s = affected(cve, compiled, at)
-			s.ActionStatement = "decision for " + pkg
+			s.ActionStatement = "decision for " + binary
 		} else {
 			s = stmt(cve, status, at)
-			s.ImpactStatement = "decision for " + pkg
+			s.ImpactStatement = "decision for " + binary
 		}
-		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
 		return s
 	}
 	type testCase struct {
@@ -798,12 +774,12 @@ func TestBuildStatus_DisagreeingDecisionsUnderOneIDReadAsTheWeakest(t *testing.T
 		statements   []VEXStatement
 		wantDecision string
 		wantDecided  string
-		wantPkg      string // the package of the statement the decision is read from
+		wantBinary   string // the binary of the statement the decision is read from
 	}
 	cases := []testCase{}
-	// two decisions that disagree, the stronger for package a and the weaker
-	// for package b: both document orders, the weaker earlier, later and at
-	// the same time
+	// two decisions that disagree, the stronger in binary a and the weaker in
+	// binary b: both document orders, the weaker earlier, later and at the
+	// same time
 	for _, pair := range [][2]string{{"affected", "not_affected"}, {"affected", "fixed"}, {"not_affected", "fixed"}} {
 		weaker, stronger := pair[0], pair[1]
 		for _, when := range []struct{ name, weakerAt, strongerAt string }{
@@ -811,29 +787,32 @@ func TestBuildStatus_DisagreeingDecisionsUnderOneIDReadAsTheWeakest(t *testing.T
 			{weaker + " later", mid, early},
 			{"both at the same time", mid, mid},
 		} {
-			w, s := decidedFor(weaker, when.weakerAt, pkgB), decidedFor(stronger, when.strongerAt, pkgA)
+			w, s := decidedIn(weaker, when.weakerAt, binB), decidedIn(stronger, when.strongerAt, binA)
 			cases = append(cases,
 				testCase{weaker + " and " + stronger + ": " + stronger + " first in the document, " + when.name,
-					[]VEXStatement{s, w}, weaker, when.weakerAt, pkgB},
+					[]VEXStatement{s, w}, weaker, when.weakerAt, binB},
 				testCase{weaker + " and " + stronger + ": " + weaker + " first in the document, " + when.name,
-					[]VEXStatement{w, s}, weaker, when.weakerAt, pkgB},
+					[]VEXStatement{w, s}, weaker, when.weakerAt, binB},
 			)
 		}
 	}
 	// two statements carry the weakest status: the earlier of the two counts,
 	// not the stronger statement before them and not the later weakest one
-	na, b, c := decidedFor("not_affected", early, pkgA), decidedFor("affected", mid, pkgB), decidedFor("affected", late, pkgC)
+	na, b, c := decidedIn("not_affected", early, binA), decidedIn("affected", mid, binB), decidedIn("affected", late, binC)
 	cases = append(cases,
-		testCase{"two affected and an earlier not_affected, in time order", []VEXStatement{na, b, c}, "affected", mid, pkgB},
-		testCase{"two affected and an earlier not_affected, in reverse time order", []VEXStatement{c, b, na}, "affected", mid, pkgB},
+		testCase{"two affected and an earlier not_affected, in time order", []VEXStatement{na, b, c}, "affected", mid, binB},
+		testCase{"two affected and an earlier not_affected, in reverse time order", []VEXStatement{c, b, na}, "affected", mid, binB},
 	)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			in := policyInputs("2026-09-05")
 			in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"},
 				Document: doc(tc.statements...),
-				Reports:  []TrivyReport{present("2026-09-05T06:20:00Z", nil, []TrivyVuln{high(cve)})}}}
-			f := clock(t, BuildStatus(in), grafanaRepo, cve)
+				Reports:  []TrivyReport{present("2026-09-05T06:20:00Z", nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})}}}
+			f, ok := packageClock(BuildStatus(in), grafanaRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
 			if f.Status != "decided" {
 				t.Errorf("decided statements only: the finding is decided; got status %q", f.Status)
 			}
@@ -843,10 +822,10 @@ func TestBuildStatus_DisagreeingDecisionsUnderOneIDReadAsTheWeakest(t *testing.T
 			if f.Decided != tc.wantDecided {
 				t.Errorf("decided at the earliest %s statement's decision time: want %s, got %s", tc.wantDecision, tc.wantDecided, f.Decided)
 			}
-			wantStatement := "decision for " + tc.wantPkg
+			wantStatement := "decision for " + tc.wantBinary
 			if f.Attested == nil || f.Attested.Status != tc.wantDecision || f.Attested.Statement != wantStatement {
 				t.Errorf("the statement published is the %s one for %s: want status %q, statement %q; got %+v",
-					tc.wantDecision, tc.wantPkg, tc.wantDecision, wantStatement, f.Attested)
+					tc.wantDecision, tc.wantBinary, tc.wantDecision, wantStatement, f.Attested)
 			}
 		})
 	}
@@ -854,8 +833,8 @@ func TestBuildStatus_DisagreeingDecisionsUnderOneIDReadAsTheWeakest(t *testing.T
 
 // The digests of one repository can each hold, under one CVE id, a decision
 // that disagrees with the other's: an accepted-risk exception (affected) on
-// one digest and not_affected on the other. The row is keyed by repository
-// and CVE id, so it shows one decision for both, and that is the weakest
+// one digest and not_affected on the other. The row is keyed by repository,
+// CVE id and package, so it shows one decision for both, and that is the weakest
 // answer, affected over not_affected over fixed (the order readDigest reads
 // one document by), never the latest one: a shipped accepted risk on one
 // digest must not disappear behind a later not_affected on another. The
@@ -1059,122 +1038,51 @@ func TestBuildStatus_UndecidedDigestWithoutAStatementKeepsTheOpenStatementPublis
 	}
 }
 
-// The standing decision that lets an open statement's own day replace a
-// decided row's published first seen counts only on a digest that carries
-// the finding today, reported or suppressed. A decided statement in the
-// document of a digest whose reports no longer list the finding says nothing
-// about today's finding: a fixed statement stays in such a document after
-// the package was upgraded, and a not_affected one after the package left
-// the image. Such a statement must not read as "another package opened
-// beside a standing decision", so the published first seen stands and the
-// open finding is not aged from the open statement's later day (Req 6.46).
-func TestBuildStatus_StandingDecisionCountsOnlyOnADigestCarryingTheFindingToday(t *testing.T) {
+// A decision left in the document of a digest whose reports no longer list
+// the package says nothing about today's finding: a fixed statement stays in
+// such a document after the package was upgraded, a not_affected one after
+// the package left the image. The package's row is built from the digests
+// carrying it today only: open on the one digest that still has it, the row
+// is undecided, lists that digest alone, and keeps the published first seen
+// of the package, the earlier of the two (Req 6.46).
+func TestBuildStatus_DecisionOnADigestNotCarryingThePackageTodayStaysOutOfTheRow(t *testing.T) {
 	const cve = "CVE-2026-00045"
 	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
 	const reportStamp = "2026-08-22T06:00:00Z"
 	const openLater = "2026-08-20T00:00:00Z"
-	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
-	scoped := func(status, ts, pkg string) VEXStatement {
+	const pkg = "pkg:golang/example.com/a"
+	scoped := func(status, ts string) VEXStatement {
 		s := stmt(cve, status, ts)
-		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
 		return s
 	}
-	// package b is open on the compat digest, which carries the finding today
-	open := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx, Document: doc(scoped("under_investigation", openLater, pkgB)),
-		Reports: []TrivyReport{present(reportStamp, []TrivyVuln{high(cve)}, nil)}}
-	// decided is the plain digest with the decision for package a in its
-	// document, and the given report beside it
-	decided := func(report TrivyReport) SupportedDigest {
-		return SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(scoped("not_affected", publishedDecided, pkgA)),
-			Reports: []TrivyReport{report}}
-	}
+	// the decision is still in the plain digest's document, its report lists
+	// the finding neither as reported nor as suppressed
+	left := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(scoped("not_affected", publishedDecided)),
+		Reports: []TrivyReport{present(reportStamp, nil, nil)}}
+	// the package is open on the compat digest, which carries it today
+	open := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx, Document: doc(scoped("under_investigation", openLater)),
+		Reports: []TrivyReport{present(reportStamp, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)}}
 
-	for _, tc := range []struct {
-		name          string
-		digests       []SupportedDigest
-		wantDigests   []string
-		wantFirstSeen string
-		wantAge       int
-	}{
-		// the decision is still in the plain digest's document, its reports
-		// list the finding neither as reported nor as suppressed
-		{"the decided statement is on a digest not carrying the finding today: the published first seen stands",
-			[]SupportedDigest{decided(present(reportStamp, nil, nil)), open},
-			[]string{compatIdx}, publishedFirstSeen, 174},
-		// the control: the plain digest has the finding suppressed by its
-		// decision, so the decision stands beside the open package b
-		{"the decided statement is on a digest carrying the finding today: the open statement's own day",
-			[]SupportedDigest{decided(present(reportStamp, nil, []TrivyVuln{high(cve)})), open},
-			[]string{valkeyIdx, compatIdx}, openLater, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			in := policyInputs("2026-08-22")
-			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH",
-				Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
-			in.Digests = tc.digests
-			f := clock(t, BuildStatus(in), valkeyRepo, cve)
-			if f.Status != "undecided" {
-				t.Errorf("status: want %q, got %q", "undecided", f.Status)
-			}
-			if !reflect.DeepEqual(f.Digests, tc.wantDigests) {
-				t.Errorf("the digests carrying the finding today: want %v, got %v", tc.wantDigests, f.Digests)
-			}
-			if f.FirstSeen != tc.wantFirstSeen {
-				t.Errorf("first seen: want %s, got %s", tc.wantFirstSeen, f.FirstSeen)
-			}
-			if f.AgeDays == nil || *f.AgeDays != tc.wantAge {
-				t.Errorf("age: want %d, got %s", tc.wantAge, intOrNA(f.AgeDays))
-			}
-		})
+	in := policyInputs("2026-08-22")
+	in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Package: pkg, Severity: "HIGH",
+		Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
+	in.Digests = []SupportedDigest{left, open}
+	f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+	if !ok {
+		t.Fatalf("want a row for package %q", pkg)
 	}
-}
-
-// Two undecided digests can give the same first seen from different sources:
-// one from an open statement's own timestamp, the other from its report
-// (no document today). The row's first seen then counts as the open
-// statement's own day, whatever the order of the digests, so a package that
-// opened beside a standing decision is aged from that day and not from the
-// decided row's published first seen (Req 6.46).
-func TestBuildStatus_OwnDayWinsATieWithAReportFallback(t *testing.T) {
-	const cve = "CVE-2026-00046"
-	const publishedFirstSeen, publishedDecided = "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z"
-	const tie = "2026-08-20T00:00:00Z" // the open statement's timestamp and the documentless digest's report time alike
-	const pkgA, pkgB = "pkg:golang/example.com/a@v1.0.0", "pkg:golang/example.com/b@v1.0.0"
-	scoped := func(status, ts, pkg string) VEXStatement {
-		s := stmt(cve, status, ts)
-		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg}}
-		return s
+	if f.Status != "undecided" {
+		t.Errorf("status: want %q, got %q", "undecided", f.Status)
 	}
-	// the decision for package a stands beside the open package b
-	ownDay := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx,
-		Document: doc(scoped("not_affected", publishedDecided, pkgA), scoped("under_investigation", tie, pkgB)),
-		Reports:  []TrivyReport{present("2026-08-22T06:00:00Z", []TrivyVuln{high(cve)}, nil)}}
-	reportFallback := SupportedDigest{Repository: valkeyRepo, Digest: compatIdx,
-		Reports: []TrivyReport{present(tie, []TrivyVuln{high(cve)}, nil)}}
-
-	for _, tc := range []struct {
-		name    string
-		digests []SupportedDigest
-	}{
-		{"the own-day digest first", []SupportedDigest{ownDay, reportFallback}},
-		{"the report-fallback digest first", []SupportedDigest{reportFallback, ownDay}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			in := policyInputs("2026-08-22")
-			in.Previous = previousWith(FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH",
-				Status: "decided", Decision: "not_affected", FirstSeen: publishedFirstSeen, Decided: publishedDecided})
-			in.Digests = tc.digests
-			f := clock(t, BuildStatus(in), valkeyRepo, cve)
-			if f.Status != "undecided" {
-				t.Errorf("status: want %q, got %q", "undecided", f.Status)
-			}
-			if f.FirstSeen != tie {
-				t.Errorf("first seen: want the open statement's own day %s, got %s", tie, f.FirstSeen)
-			}
-			if f.AgeDays == nil || *f.AgeDays != 2 {
-				t.Errorf("age: want 2, got %s", intOrNA(f.AgeDays))
-			}
-		})
+	if want := []string{compatIdx}; !reflect.DeepEqual(f.Digests, want) {
+		t.Errorf("the digests carrying the package today: want %v, got %v", want, f.Digests)
+	}
+	if f.FirstSeen != publishedFirstSeen {
+		t.Errorf("first seen: want the published %s, got %s", publishedFirstSeen, f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 174 {
+		t.Errorf("age: want 174, got %s", intOrNA(f.AgeDays))
 	}
 }
 
