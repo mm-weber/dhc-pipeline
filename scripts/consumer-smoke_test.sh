@@ -324,5 +324,24 @@ unset STUB_COSIGN_FAIL_TYPE
   || fail "opening line exact: (d) a 'set -euo pipefail' after the first step is a step of its own" "rc=$rc published steps=$pub_ran (fixture: line after the first step '$fx_d', set lines $fx_d_sets)" "$out" "$(jq -c .recipe "$SB/smoke.json")"
 cp "$SB/README-plain.md" "$SB/root/README.md"
 
+# 13: the reports say when the recipe holds more than one 'set' line (review of the F11 fix: a run that is
+#     red for this reason alone must not read 'N step(s) ran, 0 failed' with every step ok and nothing else).
+#     The block carries one line for it, and the JSON the number of 'set' lines counted under .recipe; for
+#     the published recipe (the fixture carries exactly one) the number is 1 and the block says nothing.
+awk '{print} /^cosign verify \$ISSUER \$BUILD "\$REF"/ {print "set +e"}' "$SB/README-plain.md" > "$SB/root/README.md"
+fx=$(grep '^set ' "$SB/root/README.md")
+out=$(run "$REF"); rc=$?
+md_twice=$(cat "$SB/smoke.md"); json_twice=$(jq -c .recipe "$SB/smoke.json")
+cp "$SB/README-plain.md" "$SB/root/README.md"
+out_pub=$(run "$REF"); rc_pub=$?
+md_pub=$(cat "$SB/smoke.md"); json_pub=$(jq -c .recipe "$SB/smoke.json")
+[ "$fx" = $'set -euo pipefail\nset +e' ] && [ "$rc" -eq 1 ] && grep -q '^- recipe set lines: more than one' <<<"$md_twice" \
+  && jq -e '.set_lines == 2' <<<"$json_twice" >/dev/null \
+  && [ "$rc_pub" -eq 0 ] && ! grep -q '^- recipe set lines' <<<"$md_pub" \
+  && jq -e '.set_lines == 1' <<<"$json_pub" >/dev/null \
+  && pass "second set line: the block says so in one line and the JSON carries .recipe.set_lines (2 when a second one stands in the recipe, 1 and no line when published)" \
+  || fail "second set line: the block and the JSON say so" "twice: rc=$rc (fixture: $(tr '\n' ';' <<<"$fx"))" "$(grep -E '^- recipe' <<<"$md_twice")" "$json_twice" "published: rc=$rc_pub" "$(grep -E '^- recipe' <<<"$md_pub")" "$json_pub"
+cp "$SB/README-plain.md" "$SB/root/README.md"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
