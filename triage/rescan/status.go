@@ -306,11 +306,11 @@ type digestClock struct {
 // (the compiler already scoped every statement to this digest). No
 // statement means undecided with first seen from the report. Any
 // under_investigation statement means undecided, whatever the document
-// order: first seen is then the earliest timestamp among the
-// under_investigation statements only (a decided statement's timestamp
-// never enters it), and the statement returned is that earliest one.
-// When that timestamp is empty or does not parse, first seen is the report's.
-// Otherwise first seen is the earliest of all statements and, when the
+// order, and the statement returned is the earliest under_investigation
+// one. First seen is the earliest usable timestamp among all the statements
+// that answer for the package, decided or open; when none of them has a
+// timestamp that parses, first seen is the report's.
+// When no statement is open and the
 // decided statements disagree, the weakest answer is the decision: affected
 // over not_affected over fixed, the order closeCovered grades by, whatever
 // the document order. The decision time and the statement returned are
@@ -402,8 +402,11 @@ func readStatements(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 		return c
 	}
 	if open != nil {
-		c = digestClock{firstSeen: open.Timestamp, undecided: true, statement: open}
-		if _, ok := parseTime(open.Timestamp); !ok {
+		// first seen stays the earliest usable timestamp of all the
+		// package's statements, decided or open; the report's stamp serves
+		// only when none of them has one
+		c = digestClock{firstSeen: c.firstSeen, undecided: true, statement: open}
+		if _, ok := parseTime(c.firstSeen); !ok {
 			c.firstSeen = reportStamp
 		}
 		return c
