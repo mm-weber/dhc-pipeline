@@ -25,12 +25,33 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
 
 ## Phase 2: the dispositions (task 20.2)
 
-- [ ] **2.1 Each finding put to the owner** with what it is, today's behaviour, who is affected, the options with cost and risk, and a recommendation; the owner's call recorded in `review.md` with its date
-- [ ] **2.2 The fix clusters**: the dispositions grouped into pull requests and ordered, consumer and release exposure first; this plan's phase 3 written out from them
+- [x] **2.1 Each finding put to the owner** with what it is, today's behaviour, who is affected, the options with cost and risk, and a recommendation; the owner's call recorded in `review.md` with its date
+  - Done for F1 to F38 (every high and medium finding), 2026-11-23 to 2026-11-29. The owner stopped there on 2026-11-29 to execute what is decided: F39 to F94 (the 56 low findings) are plan 2.4
+- [x] **2.2 The fix clusters**: the dispositions grouped into pull requests and ordered, consumer and release exposure first; this plan's phase 3 written out from them
+- [ ] **2.3 The pull request** with the dispositions, `kept-for-later.md` and this plan, after a read-only review; the owner merges
+- [ ] **2.4 The 56 low findings (F39 to F94)**: decided by the owner by hand from `low-findings.md`, a sheet with each finding's options written by a separate agent, its suggestions apart in `low-findings-suggestions.md`; the decisions recorded in `review.md`, their fixes clustered after phase 3's
 
 ## Phase 3: the fixes (task 20.3)
 
-- [ ] **3.x One cluster per pull request**, written out by 2.2: code test-first (one behaviour per slice, a failing test by one agent committed before the code by another), the documents and `docs/lanes.md` in the same pull request, the ledger rows whose mechanism changed brought up to date; each ends with a read-only review
+One cluster per pull request, in this order: consumer exposure first, then what the release and the rescan decide, then the supply chain, then the checks on the documents. Each: code test-first (one behaviour per slice, a failing test by one agent committed before the code by another), the documents and `docs/lanes.md` in the same pull request, the ledger rows whose mechanism changed brought up to date; each ends with a read-only review. The slice counts are the dispositions' estimates.
+
+- [ ] **3.1 VEX scoping** (F1): a statement naming subcomponents covers only those packages
+- [ ] **3.2 Consumer verification** (F11, F37): the rendered recipe under `set -euo pipefail`, the smoke test running it as published; Req 9.19 per level, the L1 step in "How to verify it", the claim following the provenance mode
+- [ ] **3.3 Rescan reads fail closed** (F3, F9, F24): the previous OpenVEX document, the open-issue map, an unscanned platform manifest; the reads retry and then fail by name, an unscanned manifest is counted and fails the run in a final step
+- [ ] **3.4 Status issue and page** (F4, F27): the lookup's retries and the duplicate check; generated_at a full UTC timestamp
+- [ ] **3.5 e2e coverage** (F2): TestMain fails on a selected component with no spec
+- [ ] **3.6 KEV and EPSS** (F18, F19, F26): the KEV shape rule and fatal unreadable file in both readers, the EPSS retry and "unavailable", the fill-in step for both cells
+- [ ] **3.7 Definition identity** (F25): one crane helper reading the provenance's definition directory, for rescan.yml and reattest.sh
+- [ ] **3.8 Base-branch diffs** (F8, F23): the shared base-diff step; the `removed:` list and its daily tag listing (every page); append-only VEX
+- [ ] **3.9 Scan evidence** (F21, F22, F33, F34): a tool that did not run or a block not written fails by name, on the PR leg, in the rescan and in the smoke test; govulncheck's findings never gate, a divergence gates only under `consumers.gating`; ELF candidates; the govulncheck JSON uploaded and the evidence kind on every not-in-execute-path entry
+- [ ] **3.10 Chart pins and pod security** (F15, F16): exact versions with the archive's sha256; `validate.podSecurity` restricted at a pinned version
+- [ ] **3.11 Review-by dates** (F17, F20): the 92-day ceiling and no future decided_at in lint-compat; lint-accepted-risk's exit 2 and the daily step without `|| true`. The valkey record's review_by is 2026-12-24, inside this phase
+- [ ] **3.12 Definition lints** (F5, F6, F7): definitions read as YAML, `uses:` and `vars:` references, source pin shapes per authenticity class, /main in either style
+- [ ] **3.13 Renovate** (F12, F13, F14): the refresh rule limited to `image/**`; golang-version under the release age, the exemptions written into Req 3.7; the alert-read check and the actions-alert issues. Unblocks #441, #442 and the other Actions bumps
+- [ ] **3.14 Pins and the trust table** (F29, F30, F36): the validator's lockfile and `npm audit signatures`; BuildKit, binfmt, Go and the bot image pinned and linted; the table's rows and the dependency-to-row lint
+- [ ] **3.15 Conventions checked** (F28): the mechanical conventions in CI, each rule marked checked or held at review
+- [ ] **3.16 The ledger and the ruleset** (F31, F32): the ledger lint's kinds and LOG citations, the backfill; `governance:` and lint-governance-policy.sh
+- [ ] **3.17 Documents** (F10, F35, F38): Req 2.5 reworded; the seven register rows and the template line; Req 9.21 narrowed
 
 ## Phase 4: the evidence (task 20.4)
 
