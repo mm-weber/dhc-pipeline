@@ -683,7 +683,7 @@ flowchart TB
     KYV{"Mode is required?"}
     RULE(["Kyverno admits no image without it<br/>Req 2.28 · the successor"])
     NORULE(["The policy asks for no provenance<br/>this repository, mode report"])
-    CLAIM(["SECURITY.md: Build L1 claimed here,<br/>Build L2 from the successor · Req 9.19"])
+    CLAIM(["SECURITY.md: Build L1 under off and report,<br/>Build L2 under required · Req 9.19"])
     MODE --> M3
     M3 -->|no| STEP
     M3 -->|yes| NOSTEP
@@ -700,7 +700,7 @@ flowchart TB
 | The recipe step | the README's block, rendered by [`render-verification.sh`](../scripts/render-verification.sh) from the declaration | [verify an image](../README.md#verify-an-image) | Req 2.25; ADR 0005, decision 2: a step without the jq half verifies the signer only |
 | The smoke test | `rescan.yml`, step "consumer smoke test (Req 9.13)"; [`consumer-smoke.sh`](../scripts/consumer-smoke.sh) | [reading job summaries](user-manual.md#reading-job-summaries) | Req 9.13; the review of 2026-09-09, finding 2.4: an empty result passed |
 | The Kyverno rule | [`policies/verify-catalogue-images.yaml`](../policies/verify-catalogue-images.yaml), rendered only under `required` | [what a provenance statement has to say](user-manual.md#what-a-provenance-statement-has-to-say) | Req 2.28; ADR 0005, amendment: one more attestation of the existing entry |
-| The claim | [SECURITY.md](../SECURITY.md#slsa-build-level) | the same | Req 9.19: no level above what the policy demands |
+| The claim | [SECURITY.md](../SECURITY.md#slsa-build-level) | the same | Req 9.19: Build L1 where provenance exists, is distributed with the digest and can be checked with a stated step; Build L2 and above only where the policy demands them |
 
 ## The daily rescan and triage
 
@@ -1089,14 +1089,13 @@ flowchart TB
     KYV["Kyverno, the published policy installed<br/>by the consumer: signature, SPDX SBOM, OpenVEX<br/>from the declared identities · Req 2.23"]
     RUN(["The Pod runs"])
     STOP(["A command fails: do not trust this digest"])
-    QUIET(["Today this command shows no failure:<br/>it ends in jq and the recipe sets no<br/>pipefail, so it exits 0 with empty output;<br/>recorded as an open item"])
     DENY(["The Pod is refused"])
     REF --> HOW
     HOW -->|by hand| SIG --> SBOM --> VEX --> PROV --> TRV --> GRY --> BK --> DONE
     HOW -->|in a cluster| KYV -->|all present| RUN
     SIG -.->|another signer, or none| STOP
-    SBOM -.->|missing, or another signer| QUIET
-    VEX -.->|neither role signed one| QUIET
+    SBOM -.->|missing, or another signer| STOP
+    VEX -.->|neither role signed one| STOP
     KYV -.->|any one missing or from another identity| DENY
 ```
 
@@ -1104,8 +1103,8 @@ The scanners do not decide trust: `trivy` and `grype` exit 0 with findings, and 
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
-| Signature, SBOM | the recipe, its first two commands | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.23, 2.25; Decision 6. The SBOM command pipes `cosign verify-attestation` into `jq`, and the recipe, as [`render-verification.sh`](../scripts/render-verification.sh) writes it, sets no `pipefail`, so today a failed SBOM check exits 0 with empty output for a person running it; recorded as an open item |
-| OpenVEX | the recipe, the braced command: the releaser first, the re-attester when that fails; the braces keep `\|\|` from swallowing the pipe (found by the smoke test's first run, 2026-09-08); with no `pipefail` in the recipe, a failed check today exits 0 and leaves an empty `openvex.json`, recorded as an open item | [what VEX means for you](user-manual.md#what-vex-means-for-you) | Req 2.25, 6.44; ADR 0004: exactly one OpenVEX attestation per digest, whichever role signed it |
+| Signature, SBOM | the recipe, its first two commands | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.23, 2.25; Decision 6. The SBOM command pipes `cosign verify-attestation` into `jq`, and the recipe, as [`render-verification.sh`](../scripts/render-verification.sh) writes it, opens with `set -euo pipefail`, so a failed SBOM check fails the recipe for a person running it |
+| OpenVEX | the recipe, the braced command: the releaser first, the re-attester when that fails; the braces keep `\|\|` from swallowing the pipe (found by the smoke test's first run, 2026-09-08); the recipe opens with `set -euo pipefail`, so a check that fails under both roles fails the recipe | [what VEX means for you](user-manual.md#what-vex-means-for-you) | Req 2.25, 6.44; ADR 0004: exactly one OpenVEX attestation per digest, whichever role signed it |
 | Provenance | the recipe, present while `release.provenance` is not `off` | [SLSA provenance, for a consumer](#for-a-consumer) | Req 2.25; Decision 15, [ADR 0005](decisions/0005-slsa-provenance-verifier.md) |
 | The scans | the recipe, one line per entry of `consumers.list`, the authoritative one first; on the trivy line `--severity` is `triage.aperture`, the grype line has no `--severity` and shows every severity | [what VEX means for you](user-manual.md#what-vex-means-for-you) | Req 9.11; Decision 10 |
 | BuildKit provenance | the recipe, its last line | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.25: supplementary detail, stated as such |
@@ -1140,7 +1139,7 @@ flowchart TB
 | The admission proof | [`rescan.yml`](../.github/workflows/rescan.yml), step "invariants (Req 2.21, 2.24, 6.44, 6.51)", run when the scan step succeeded; [`verify-catalogue.sh`](../scripts/verify-catalogue.sh), the verdicts in `verify-catalogue.json`; its tests: [`validate.yml`](../.github/workflows/validate.yml), step "admission proof unit tests (Req 2.24)" | [the catalogue page](user-manual.md#the-catalogue-page), [SECURITY.md, the promise](../SECURITY.md#the-promise) | Req 2.24; Decision 6: one `kyverno apply` per digest, because a batch verdict was measured wrong on 2026-09-03 |
 | The control | `catalogue-policy.yaml`, `verification.control` | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.24: a policy that admits everything looks like one that works, until the control gets through |
 
-The second runs the README recipe's commands, but not word for word: it runs each one under `bash -o pipefail`, which the recipe itself does not set. So the smoke test catches a failed SBOM or VEX check that a person running the recipe would not see (the open item above).
+The second runs the README recipe's commands as published: each step in its own plain `bash -c` shell that starts with the recipe's opening `set -euo pipefail` line and its assignments, `REF` set to the smoke digest. The script adds no shell option of its own. A recipe that does not open with `set -euo pipefail` fails the run by name.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
@@ -1148,7 +1147,7 @@ flowchart TB
     IN(["The daily rescan: today's enumeration · Req 2.22"])
     CON[/"consumers.list<br/>trivy authoritative, grype · Req 9.11"/]
     PICK["Pick the first supported full-release tag<br/>in the enumeration, as a digest · Req 9.13"]
-    RUN["Extract the README recipe, set REF<br/>to that digest, run each step under<br/>pipefail in a scratch directory<br/>Req 9.13 · Decision 10"]
+    RUN["Extract the README recipe, set REF<br/>to that digest, run each step as published,<br/>in a scratch directory<br/>Req 9.13 · Decision 10"]
     SUP["Count each not_affected or fixed statement<br/>in the authoritative consumer: suppressed,<br/>nothing to suppress, or missing · Req 9.13"]
     OCI["Trivy reading the attestation itself, --vex oci:<br/>at least the same suppressions · Req 6.44 · ADR 0004"]
     OTH(["Each other consumer's result in the<br/>portability block, never fails the run<br/>Req 9.12, 9.13 · Decision 10"])
@@ -1159,6 +1158,7 @@ flowchart TB
     SUP --> OTH
     PICK -.->|no supported full-release digest| RED
     RUN -.->|any step exits non-zero,<br/>the grype line included| RED
+    RUN -.->|the recipe does not open<br/>with set -euo pipefail| RED
     SUP -.->|a statement missing,<br/>or the consumer could not run| RED
     OCI -.->|fewer suppressions| RED
 ```
