@@ -129,6 +129,44 @@ UNSCANNED_CHECK="$CHECK_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R5: a fallback on the check line fails naming the step and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "every platform manifest was scanned" "||" "R5"
 
+# 3: a fallback on a backslash-continued line of a call is found: the call
+#    and its continuation lines are one command, so the '||' counts wherever
+#    it sits (the removed fallback of the map read had exactly this shape)
+NL=$'\n'
+CONT='            '  # a continuation line's indent inside the run block
+fresh; reads_wf "scripts/open-cve-issues.sh map \\${NL}${CONT}"'> "$OUT/issues.json" || echo "{}" > "$OUT/issues.json"' "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R2: a fallback on the continuation line of the map read fails naming issues_map" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "issues_map" "||"
+fresh; reads_wf "$MAP_READ" "scripts/open-cve-issues.sh ids \\${NL}${CONT}"'> "$OUT/existing.json" || echo "[]" > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R2: a fallback on the continuation line of the ids read fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "dedup" "||"
+UNSCANNED_CHECK="$CHECK_GOOD \\${NL}${CONT}|| true"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+UNSCANNED_CHECK="$CHECK_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R5: a fallback on the continuation line of the check call fails naming the last step" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "every platform manifest was scanned" "||" "R5"
+
+# 4: pins of what the lint already holds (each passes today and is proven to
+#    bite on a mutated copy of the lint): the ids read is held like the map
+#    read (R1, R2), a missing step id or a missing workflow file is a refusal
+#    and never a vacuous pass, and a comment line is not a call
+fresh; reads_wf "$MAP_READ" "$IDS_READ"' || echo "[]" > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R2: the fallback put back on the ids read fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "||" "R2"
+fresh; reads_wf "$MAP_READ" 'gh issue list --state open --label cve --json body > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R1: the ids read done inline with gh fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh ids" "R1"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: dedup' "$SB/rescan.yml" > "$SB/no-dedup.yml"
+out=$("$LINT" "$SB/no-dedup.yml" 2>&1); rc=$?
+expect "a workflow without the step id dedup is refused by name" 1 "$rc" "$out" "::error file=$SB/no-dedup.yml::" 'no step with `id: dedup`'
+fresh
+out=$("$LINT" "$SB/absent.yml" 2>&1); rc=$?
+expect "a workflow file that does not exist is refused" 1 "$rc" "$out" "::error::" "$SB/absent.yml does not exist"
+fresh; reads_wf "# was: scripts/open-cve-issues.sh map || x${NL}          $MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a comment line naming the call with a fallback is not a call: exit 0" 0 "$rc" "$out"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
