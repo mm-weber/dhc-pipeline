@@ -67,7 +67,8 @@ if not m:
     print("::error::consumer-smoke: no rendered recipe between the render-verification markers in " + readme, file=sys.stderr)
     sys.exit(2)
 lines = m.group(1).splitlines()
-# assignments stay as they are (with REF replaced); commands are grouped with their continuation lines
+# assignments stay as they are (with REF replaced), and so does a 'set ...' line that opens the recipe:
+# both are the prelude every step's shell starts with; commands are grouped with their continuation lines
 prelude, steps, cur = [], [], []
 for line in lines:
     if re.match(r"^\s*#", line) or not line.strip():
@@ -77,18 +78,21 @@ for line in lines:
         if line.startswith("REF="):
             line = f"REF={ref}"
         prelude.append(line); continue
+    if re.match(r"^set\s", line) and not cur and not steps:
+        prelude.append(line); continue
     cur.append(line)
     if not line.rstrip().endswith("\\"):
         steps.append("\n".join(cur)); cur = []
 if cur: steps.append("\n".join(cur))
-with open(out, "w") as f:
+with open(out + ".prelude", "w") as f:
     f.write("\n".join(prelude) + "\n")
+with open(out, "w") as f:
     f.write("\x1e".join(steps))
 print(len(steps))
 PY
 rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
-prelude=$(head -n "$(grep -c '^[A-Z_]*=' "$WORK/steps" | head -1)" "$WORK/steps")
-mapfile -d $'\x1e' -t STEPS < <(tail -n +"$(( $(grep -c '^[A-Z_]*=' "$WORK/steps") + 1 ))" "$WORK/steps")
+prelude=$(cat "$WORK/steps.prelude")
+mapfile -d $'\x1e' -t STEPS < "$WORK/steps"
 mkdir -p "$WORK/run"
 ran=0; failed=0; failed_names=(); step_names=(); step_results=()
 for step in "${STEPS[@]}"; do
