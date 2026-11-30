@@ -60,6 +60,10 @@ STATUS_READ_GOOD='number=$(scripts/status-issue.sh "$OUT/status/previous.md")'
 STATUS_IF_GOOD="always() && steps.status_previous.outcome == 'success' && steps.enrich.outcome == 'success'"
 STATUS_READ="$STATUS_READ_GOOD"  # the status_previous step's line(s) reading the status issue
 STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
+# The status_previous run block's 'set' line (case 6); inert unless a case
+# overrides it for one variant and restores it.
+STATUS_SET_GOOD='set -euo pipefail'
+STATUS_SET="$STATUS_SET_GOOD"    # the status_previous step's line before the read
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -80,7 +84,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '        run: |' '          set -euo pipefail' "          $2" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
      '      - name: previous status issue' '        id: status_previous' "        if: always() && steps.reattest.outcome == 'success'" \
-     '        run: |' '          set -euo pipefail' '          mkdir -p "$OUT/status"' "          $STATUS_READ" '          echo "number=${number}" >> "$GITHUB_OUTPUT"' \
+     '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" '          echo "number=${number}" >> "$GITHUB_OUTPUT"' \
      '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" '        run: true' \
      "${tail[@]}"
 }
@@ -210,6 +214,44 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 grep -vxF '        id: status_previous' "$SB/rescan.yml" > "$SB/no-status-previous.yml"
 out=$("$LINT" "$SB/no-status-previous.yml" 2>&1); rc=$?
 expect "R6: a workflow without the step id status_previous is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status-previous.yml::" 'no step with `id: status_previous`'
+
+# 6: the status issue read fails the step for real (review M2, L4; R6): the
+#    job's shell is 'bash {0}', so only the run block's own 'set -e...' line,
+#    before the call, makes a failed lookup fail the step, and a call inside a
+#    list or as an argument does not fail it either: the command holding the
+#    call, stripped, is exactly the assignment and nothing else. Two pins of
+#    what the lint already holds (each proven to bite on a mutated copy of the
+#    lint): a 'gh issue list' beside a correct call, and a missing step id
+#    status refused by name
+STATUS_SET='set -uo pipefail'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_SET="$STATUS_SET_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a run block whose set line has no -e fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "set -e" "R6"
+STATUS_SET='true'; STATUS_READ="$STATUS_READ_GOOD${NL}${IND}set -euo pipefail"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_SET="$STATUS_SET_GOOD"; STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a 'set -e' that only comes after the call fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "set -e" "R6"
+STATUS_READ="$STATUS_READ_GOOD && echo x"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the call inside a list ('&& echo x' appended) fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "$STATUS_READ_GOOD" "R6"
+STATUS_READ="echo $STATUS_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the call as an argument (prefixed by echo) fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "$STATUS_READ_GOOD" "R6"
+STATUS_READ="$STATUS_READ_GOOD${NL}${IND}"'gh issue list --state open --json number --jq length'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a 'gh issue list' of the step's own beside a correct call fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "gh issue list" "R6"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: status' "$SB/rescan.yml" > "$SB/no-status.yml"
+out=$("$LINT" "$SB/no-status.yml" 2>&1); rc=$?
+expect "R6: a workflow without the step id status is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status.yml::" 'no step with `id: status`'
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
