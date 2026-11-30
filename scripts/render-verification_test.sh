@@ -532,6 +532,8 @@ prov_block() { # mode: the block that mode renders for prov_root's sandbox, fenc
 ```sh
 # rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit
 set -euo pipefail
+# Save this block as a file and run it with bash: the line above stops the run at the first failed check.
+# Pasted into a terminal instead, a failed check would end that shell session.
 REF=ghcr.io/acme/imgs/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
 ISSUER='--certificate-oidc-issuer https://issuer.example/oidc'
 BUILD='--certificate-identity https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main'

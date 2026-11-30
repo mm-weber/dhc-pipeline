@@ -185,6 +185,8 @@ snip = [
     "```sh",
     "# rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit",
     "set -euo pipefail",
+    "# Save this block as a file and run it with bash: the line above stops the run at the first failed check.",
+    "# Pasted into a terminal instead, a failed check would end that shell session.",
     f"REF={registry}/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23",
     f"ISSUER='--certificate-oidc-issuer {issuer}'",
     f"BUILD='--certificate-identity {rel}'",
