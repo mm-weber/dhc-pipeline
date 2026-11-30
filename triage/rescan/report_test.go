@@ -582,3 +582,50 @@ func TestBuildIssues_LabelsFollowTheAperture(t *testing.T) {
 		t.Errorf("labels %v lack %q", issues[0].Labels, want)
 	}
 }
+
+// F26: a KEV file that parses but holds no list must not read as "nothing is
+// KEV-listed". ParseKEV refuses the catalogue unless 'vulnerabilities' is a
+// non-empty list and the feed's 'count' equals its length.
+func TestParseKEV_RefusesACatalogueWithoutAConsistentList(t *testing.T) {
+	refused := []struct {
+		name string
+		data string
+	}{
+		{"empty object", `{}`},
+		{"error body", `{"message":"rate limited"}`},
+		{"empty list with count 0", `{"count":0,"vulnerabilities":[]}`},
+		{"list of 2 with count 3", `{"count":3,"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`},
+		{"list without a count field", `{"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`},
+	}
+	for _, tc := range refused {
+		if got, err := ParseKEV([]byte(tc.data)); err == nil {
+			t.Errorf("%s: ParseKEV(%s) = %v, nil; want an error", tc.name, tc.data, got)
+		}
+	}
+
+	got, err := ParseKEV([]byte(`{"count":2,"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`))
+	if err != nil {
+		t.Fatalf("list of 2 with count 2: ParseKEV error: %v", err)
+	}
+	if len(got) != 2 || !got["CVE-2024-0003"] || !got["CVE-2024-1234"] {
+		t.Errorf("list of 2 with count 2: got %v, want both ids", got)
+	}
+
+	// The repository's own KEV files pass the rule.
+	for _, path := range []string{
+		filepath.Join("testdata", "kev.json"),
+		filepath.Join("..", "drills", "kev-synthetic.json"),
+	} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		set, err := ParseKEV(data)
+		if err != nil {
+			t.Errorf("%s: ParseKEV error: %v", path, err)
+		}
+		if len(set) == 0 {
+			t.Errorf("%s: ParseKEV returned no ids", path)
+		}
+	}
+}
