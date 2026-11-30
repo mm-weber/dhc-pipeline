@@ -587,7 +587,11 @@ re-attestation step, and a read of the open cve issues that still fails
 after its retries fails its own step ("open cve issues (finding -> issue)",
 or the dedup step). The summary's line "issues closed on
 evidence" ends with `withheld (re-attestation failed)`: the number of
-closes, reopens and relabels held back that day.
+closes, reopens and relabels held back on a day a digest's re-attestation
+failed. On a day the re-attestation did not run at all (the read of the open
+cve issues failed first), the number reads 0 although every close and reopen
+was withheld; the lifecycle step's error line "no re-attestation record on
+disk" says so.
 
 ### Branch protection
 
@@ -895,7 +899,11 @@ the transparency log recorded.
   stored one, the provenance statement. The next rescan finds no attestation,
   compiles without a previous document (every statement's first seen becomes
   that day) and attests the OpenVEX document anew; it writes back nothing
-  else.
+  else. Read from the code, not measured on the registry: the rendered
+  admission policy demands the SPDX SBOM from the releaser, and the daily
+  admission proof applies it to every tag-referenced digest, so that digest
+  would fail the proof every day until a new release of the definition
+  replaces it.
 
 Which of the two, if either, is the owner's decision.
 
