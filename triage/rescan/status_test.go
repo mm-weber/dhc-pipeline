@@ -516,6 +516,77 @@ func TestBuildStatus_FirstSeenAcrossDigestsAgreeingOnOnePackageIsTheEarliest(t *
 	}
 }
 
+// First seen of a row is the earliest across all digests carrying the
+// package today, decided or not (the owner's decision of 2026-11-29; Req
+// 6.46). With one row per package the same package was already there on the
+// decided digest, so an open statement on another digest does not start the
+// clock again: under investigation since 2026-08-20 on one digest and
+// not_affected since 2026-06-01 on another, the row is undecided and its
+// first seen is 2026-06-01, whatever the order of the digests and however
+// many decided digests stand beside the open one.
+func TestBuildStatus_FirstSeenIsTheEarliestAcrossAllDigestsCarryingThePackage(t *testing.T) {
+	const cve = "CVE-2026-00047"
+	const decidedEarly, decidedLate = "2026-06-01T00:00:00Z", "2026-07-01T00:00:00Z"
+	const openAt = "2026-08-20T00:00:00Z"
+	const pkg = "pkg:golang/example.com/a"
+	// on is a digest carrying the package, with one statement for it in its
+	// document. Under investigation the finding is reported, decided it is
+	// suppressed: present today either way.
+	on := func(idx, status, ts string) SupportedDigest {
+		s := stmt(cve, status, ts)
+		s.Products[0].Subcomponents = []VEXSubcomponent{{ID: pkg + "@v1.0.0"}}
+		d := SupportedDigest{Repository: valkeyRepo, Digest: idx, Document: doc(s)}
+		if status == "under_investigation" {
+			d.Reports = []TrivyReport{present("2026-08-22T06:00:00Z", []TrivyVuln{highOn(cve, pkg+"@v1.0.0")}, nil)}
+		} else {
+			d.Reports = []TrivyReport{present("2026-08-22T06:00:00Z", nil, []TrivyVuln{highOn(cve, pkg+"@v1.0.0")})}
+		}
+		return d
+	}
+	open := on(valkeyIdx, "under_investigation", openAt)
+	decided := on(compatIdx, "not_affected", decidedEarly)
+	// a third digest of the repository, decided later than the other one
+	decidedLater := on(grafanaIdx, "not_affected", decidedLate)
+
+	for _, tc := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		{"one digest undecided, one decided earlier: the undecided digest first",
+			[]SupportedDigest{open, decided}},
+		{"one digest undecided, one decided earlier: the decided digest first",
+			[]SupportedDigest{decided, open}},
+		{"three digests: the undecided one between two decided ones, the earliest last",
+			[]SupportedDigest{decidedLater, open, decided}},
+		{"three digests: the undecided one last, the earliest first",
+			[]SupportedDigest{decided, decidedLater, open}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := policyInputs("2026-08-22")
+			in.Digests = tc.digests
+			f, ok := packageClock(BuildStatus(in), valkeyRepo, cve, pkg)
+			if !ok {
+				t.Fatalf("want a row for package %q", pkg)
+			}
+			if len(f.Digests) != len(tc.digests) {
+				t.Errorf("every digest carries the package: want %d on its row, got %v", len(tc.digests), f.Digests)
+			}
+			if f.Status != "undecided" {
+				t.Errorf("a digest is undecided: the row is undecided; got status %q", f.Status)
+			}
+			if f.FirstSeen != decidedEarly {
+				t.Errorf("first seen: want %s, the earliest of all digests carrying the package; got %s", decidedEarly, f.FirstSeen)
+			}
+			if f.AgeDays == nil || *f.AgeDays != 82 {
+				t.Errorf("age: want 82, got %s", intOrNA(f.AgeDays))
+			}
+			if f.OverCeiling {
+				t.Errorf("an open finding of 82 days is under the HIGH ceiling of 90; got over ceiling")
+			}
+		})
+	}
+}
+
 // Against the row published before for the same package, first seen is
 // simply the earlier of the two (the owner's decision of 2026-11-29; Req
 // 6.46): today's evidence can move it earlier and never later, whether the
@@ -750,13 +821,15 @@ func TestBuildStatus_PublishedFirstSeenOfThePackageNeverMovesLater(t *testing.T)
 // One package of a CVE id is one row for all supported digests of a
 // repository that carry it, and while
 // any digest is undecided the row publishes one open statement beside its
-// first seen. That statement is the one first seen is taken from: the
-// earliest under_investigation statement across the undecided digests,
-// whatever the order of the digests, so the clock and the words beside it
-// are read from the same statement and a reordered input publishes the same
-// row. A decided digest's statement is never published on an undecided row,
-// before or after the undecided digest: the row is open, and a decision
-// beside an open clock would read as an answer nobody gave (Req 6.46, 6.47).
+// first seen. That statement is the earliest under_investigation statement
+// across the undecided digests, whatever the order of the digests, so a
+// reordered input publishes the same row. First seen is the earliest across
+// all digests carrying the package (the owner's decision of 2026-11-29):
+// where a decided digest's statement is the earlier one, first seen is that
+// statement's and the statement published is still the open one. A decided
+// digest's statement is never published on an undecided row, before or after
+// the undecided digest: the row is open, and a decision beside an open clock
+// would read as an answer nobody gave (Req 6.46, 6.47).
 func TestBuildStatus_UndecidedRowPublishesTheEarliestOpenStatementWhateverTheOrder(t *testing.T) {
 	const cve = "CVE-2026-00018"
 	const decidedAt = "2026-08-01T00:00:00Z"
@@ -792,9 +865,9 @@ func TestBuildStatus_UndecidedRowPublishesTheEarliestOpenStatementWhateverTheOrd
 		{"both digests undecided: the earlier open statement, its digest second",
 			[]SupportedDigest{later, earlier}, openEarly, compatIdx},
 		{"one digest undecided, one decided: the open statement, the undecided digest first",
-			[]SupportedDigest{earlier, decided}, openEarly, compatIdx},
+			[]SupportedDigest{earlier, decided}, decidedAt, compatIdx},
 		{"one digest undecided, one decided: the open statement, the decided digest first",
-			[]SupportedDigest{decided, earlier}, openEarly, compatIdx},
+			[]SupportedDigest{decided, earlier}, decidedAt, compatIdx},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := policyInputs("2026-09-05")
