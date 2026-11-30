@@ -209,5 +209,29 @@ out=$(run "$REF"); rc=$?
 [ "$rc" -eq 0 ] && grep -q "recipe: 6 step(s) ran, 0 failed" "$SB/smoke.md" && ! grep -q slsaprovenance1 "$STUB_ARGV" && grep -q -- '--type openvex' "$STUB_ARGV" && pass "provenance off: no slsaprovenance1 step is run, the run passes" || fail "provenance off" "rc=$rc" "$out" "$(cat "$STUB_ARGV")"
 cp "$SB/README-plain.md" "$SB/root/README.md"
 
+# 8: the recipe opens with 'set -euo pipefail' (finding F11 of the requirements check: without it a
+#    failed 'cosign verify-attestation ... | jq' exits 0 for a consumer). The smoke test runs the recipe
+#    as published: the opening line is carried into every step's shell with the assignments, it is not a
+#    step of its own, and its options are in force inside each step. Two recipes that differ in that one
+#    line, each with one more step that expands a variable nobody set: without the line the step passes
+#    (the baseline, and the count to meet); with it the same number of steps run and that step fails (-u).
+unset SMOKE_NEVER_SET
+echo 'echo "seen ${SMOKE_NEVER_SET}"   # expands a variable nobody set' > "$SB/unset-step"
+opening_recipe() { awk -v open="$1" -v add="$SB/unset-step" '/^```$/ {while ((getline l < add) > 0) print l} {print} open != "" && /^# rendered by/ {print open}' "$SB/README-plain.md" > "$SB/root/README.md"; }
+opening_recipe ""
+out=$(run "$REF"); rc=$?
+base_ran=$(jq '.recipe.ran' "$SB/smoke.json"); base_failed=$(jq '.recipe.failed' "$SB/smoke.json")
+opening_recipe "set -euo pipefail"
+out=$(run "$REF"); rc8=$?
+[ "$rc" -eq 0 ] && [ "$base_ran" -eq 7 ] && [ "$base_failed" -eq 0 ] \
+  && grep -q "^set -euo pipefail$" "$SB/root/README.md" \
+  && jq -e --argjson n "$base_ran" '.recipe.ran == $n and (.recipe.steps | length) == $n and ([.recipe.steps[] | select(.name | startswith("set "))] | length) == 0' "$SB/smoke.json" >/dev/null \
+  && grep -q "recipe: ${base_ran} step(s) ran, 1 failed" "$SB/smoke.md" && ! grep -q 'step [0-9]*: `set -euo pipefail' "$SB/smoke.md" \
+  && [ "$rc8" -eq 1 ] && grep -qE "::error::consumer-smoke: recipe step ${base_ran} failed \(exit [0-9]+\): echo \"seen" <<<"$out" \
+  && jq -e '.recipe.failed == 1 and .recipe.steps[-1].result == "failed" and (.recipe.steps[-1].name | startswith("echo \"seen"))' "$SB/smoke.json" >/dev/null \
+  && pass "opening line: 'set -euo pipefail' is carried into every step, not run as a step, and a step expanding an unset variable fails" \
+  || fail "opening line: 'set -euo pipefail' carried into every step" "without the line: rc=$rc ran=$base_ran failed=$base_failed" "with the line: rc=$rc8" "$out" "$(grep -E '^- recipe|^  - step' "$SB/smoke.md")"
+cp "$SB/README-plain.md" "$SB/root/README.md"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
