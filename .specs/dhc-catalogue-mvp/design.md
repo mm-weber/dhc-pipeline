@@ -1255,15 +1255,19 @@ no status and no page are published, while new issues are still filed when the i
 succeeds; on a day the ids read fails no issue is filed, and the status and the page still run.
 
 The lookup of the one open status issue fails closed the same way (cluster 3.4). It goes
-through `scripts/status-issue.sh`: an issue counts only when its body carries the status
-marker, a failed lookup is retried and then fails its step by name, and a list at the
-limit of the read is not read. A failed call is never "no status issue yet", which once
+through `scripts/status-issue.sh`, which lists the open issues labelled `status` and does
+not use GitHub's issue search, because a search answer can be stale or incomplete and
+still look like "no status issue yet". An issue counts only when its body carries the
+status marker, a failed lookup is retried and then fails its step by name, a list at the
+limit of the read is not read, and a body file that cannot be written is a failure too. A failed call is never "no status issue yet", which once
 lost the fix dates carried in the issue's JSON and opened a second status issue. More than
 one open issue carrying the marker is refused, naming each; the first is never picked. On
 such a day no status, no status artifact and no page are published and the check of the
 inactive definitions does not run; the scan, the re-attestation, the lifecycle and the
 filing of new issues do not depend on it. `scripts/lint-rescan-reads.sh` holds the shape
-of all these reads in the workflow.
+of all these reads in the workflow; for the status issue that is the exact command
+`number=$(scripts/status-issue.sh "$OUT/status/previous.md")` after a `set -e...` line,
+without which a failed lookup would not fail the step.
 
 ### Upstream bump flow (the operating heart)
 

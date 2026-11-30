@@ -116,7 +116,7 @@ jobs:
       # goes through scripts/status-issue.sh with no fallback and no gh call
       # of the step's own, and the status step runs only when it succeeded.
       # The workflow is not run by any test, so the shape is held here.
-      - name: rescan reads fail closed, the unscanned record is written and read back (F9, F24)
+      - name: rescan reads fail closed, the unscanned record is written and read back (F4, F9, F24)
         run: scripts/lint-rescan-reads.sh
 
       # The mirror rule for the release path (Req 2.26): every step after the
@@ -286,7 +286,7 @@ jobs:
       - name: rescan step-condition lint unit tests (D1)
         run: scripts/lint-rescan-steps_test.sh
 
-      - name: rescan reads lint unit tests (F9, F24)
+      - name: rescan reads lint unit tests (F4, F9, F24)
         run: scripts/lint-rescan-reads_test.sh
 
       - name: release step-condition lint unit tests (Req 2.26)

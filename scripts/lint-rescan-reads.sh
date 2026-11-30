@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # lint-rescan-reads.sh [workflow]
 #
-# Findings F9 and F24 of the requirements check (cluster 3.3, "rescan reads fail
-# closed") and F4 (cluster 3.4, "status issue and page"): the rescan workflow reads the open cve issues twice, once as the
-# finding to issue map before the re-attestation (step id issues_map) and
-# once as the id list before the reporter (step id dedup). Both reads used to
-# turn a failed read into an empty answer and carry on green, so an API
-# outage looked like "no open issues": the re-attestation ran without the
-# map and the reporter filed every finding again. The same workflow writes
-# the record of the failed scans (unscanned.tsv) in the scan step and reads
-# it back in its last step (F9); a record never written, or never read back,
-# is a failed scan that ends green. The rules this lint holds:
+# Findings F9 and F24 of the requirements check (cluster 3.3, "rescan reads
+# fail closed") and F4 (cluster 3.4, "status issue and page"): the rescan
+# workflow reads the open cve issues twice, once as the finding to issue map
+# before the re-attestation (step id issues_map) and once as the id list before
+# the reporter (step id dedup). Both reads used to turn a failed read into an
+# empty answer and carry on green, so an API outage looked like "no open
+# issues": the re-attestation ran without the map and the reporter filed every
+# finding again. The same workflow writes the record of the failed scans
+# (unscanned.tsv) in the scan step and reads it back in its last step (F9); a
+# record never written, or never read back, is a failed scan that ends green.
+# The rules this lint holds:
 #   R1 step issues_map runs scripts/open-cve-issues.sh map and step dedup
 #      runs scripts/open-cve-issues.sh ids (the script is the tested read
 #      that refuses on a failed read);
