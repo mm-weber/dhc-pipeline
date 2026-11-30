@@ -16,7 +16,8 @@
 #      non-zero fails the run naming the step. A recipe that does not open
 #      with exactly 'set -euo pipefail' fails the run too (its steps still
 #      run and are reported): without that line a failed check piped into
-#      jq exits 0 for a consumer.
+#      jq exits 0 for a consumer. A recipe that holds more than one 'set'
+#      line fails the run as well: a later one can undo the opening one.
 #      Both reports name every step that ran with its result (ok or failed),
 #      in run order: one line each in the markdown, `.recipe.steps` in the JSON.
 #   2. The authoritative consumer's suppressions, from the same extracted
@@ -41,7 +42,8 @@
 # grype and docker come from PATH; the tests stub them.
 #
 # Exit 0: recipe ran, suppressions landed. Exit 1: a failed step, a recipe
-# without its opening 'set -euo pipefail', or a missing suppression.
+# without its opening 'set -euo pipefail', a recipe with more than one 'set'
+# line, or a missing suppression.
 # Exit 2: no recipe to run.
 set -uo pipefail
 ROOT=. README="" REF="" OUT="" JSON=""
@@ -95,6 +97,8 @@ with open(out + ".prelude", "w") as f:
     f.write("\n".join(prelude) + "\n")
 with open(out, "w") as f:
     f.write("\x1e".join(steps))
+with open(out + ".sets", "w") as f:
+    f.write(str(sum(1 for l in lines if re.match(r"^set\s", l))) + "\n")
 print(len(steps))
 PY
 rc=$?; [ "$rc" -eq 0 ] || exit "$rc"
@@ -105,6 +109,11 @@ opening=1
 if [ "$(head -n 1 "$WORK/steps.prelude")" != 'set -euo pipefail' ]; then
   opening=0
   err "the published recipe does not open with set -euo pipefail: a failed SBOM or OpenVEX check would exit 0 for a consumer who runs it; scripts/render-verification.sh renders that line (Req 9.13)"
+fi
+one_set=1
+if [ "$(cat "$WORK/steps.sets")" -gt 1 ]; then
+  one_set=0
+  err "the published recipe holds more than one set line: a later set line can undo the opening one for a consumer who runs the block in one shell; scripts/render-verification.sh renders exactly one (Req 9.13)"
 fi
 ran=0; failed=0; failed_names=(); step_names=(); step_results=()
 for step in "${STEPS[@]}"; do
@@ -232,4 +241,4 @@ json.dump({"ref": ref, "recipe": {"ran": int(ran), "failed": int(failed), "opens
            "portability": p}, open(out, "w"), indent=1)
 PY
 echo "consumer-smoke: ${REF}: recipe ${ran} step(s) (${failed} failed), ${AUTH}: ${suppressing} suppressing statement(s), ${landed} suppressed, ${unneeded} nothing to suppress, ${missing} missing; ${oci_note}"
-[ "$failed" -eq 0 ] && [ "$opening" -eq 1 ] && [ "$missing" -eq 0 ] && [ -n "$measured" ] && [ "${#oci_missing[@]}" -eq 0 ] || exit 1
+[ "$failed" -eq 0 ] && [ "$opening" -eq 1 ] && [ "$one_set" -eq 1 ] && [ "$missing" -eq 0 ] && [ -n "$measured" ] && [ "${#oci_missing[@]}" -eq 0 ] || exit 1
