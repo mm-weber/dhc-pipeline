@@ -57,9 +57,15 @@
 # write <body-file>, exit 1: a failed call or a wrong answer never reads as
 # "no status issue yet".
 #
+# gh's stderr of an attempt is kept in a temporary file made by mktemp. When
+# that file cannot be created (TMPDIR missing or not writable) the lookup is
+# not started: it fails by name on stderr, gh is not asked, nothing is printed
+# on stdout and <body-file> is not written, exit 1.
+#
 # Exit codes: 0 the lookup answered (one status issue, or none yet); 1 the
 # lookup failed after every attempt, more than one issue carries the marker,
-# or <body-file> could not be written; 2 usage (not exactly one argument: gh
+# <body-file> could not be written, or the temporary file for gh's stderr
+# could not be created; 2 usage (not exactly one argument: gh
 # is not asked).
 #
 # Seams for the tests: a gh on PATH, DHC_RETRY_RESTS.
@@ -76,7 +82,12 @@ body_file=$1
 
 # err holds gh's stderr of the last attempt; tmp is the body's temporary file
 # while it is not yet moved into place. Neither outlives the lookup.
-tmp=; err=$(mktemp); trap 'rm -f "$err"; [ -z "$tmp" ] || rm -f "$tmp"' EXIT
+tmp=
+if ! err=$(mktemp 2>/dev/null); then
+  echo "::error::status-issue: a temporary file for gh's stderr could not be created (TMPDIR=${TMPDIR:-/tmp})" >&2
+  exit 1
+fi
+trap 'rm -f "$err"; [ -z "$tmp" ] || rm -f "$tmp"' EXIT
 
 # write_body <command...>: the command's stdout becomes <body-file>, through a
 # temporary file beside it that is moved into place. The command writes
