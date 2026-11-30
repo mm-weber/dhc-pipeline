@@ -147,6 +147,20 @@ for f in "$POL" "$SB/policies/restrict-registries.yaml" "$SB/README.md" "$SB/doc
   fi
 done
 
+# 3c (finding F11, Req 7.8): the recipe opens with 'set -euo pipefail', the
+# line directly after the 'rendered by' comment and so before REF=. Without it
+# 'cosign verify-attestation ... | jq ...' takes jq's exit status, and a failed
+# SBOM or OpenVEX check exits 0 for a consumer who runs the recipe as published.
+for doc in "$SB/README.md" "$SB/docs/user-manual.md"; do
+  body=$(snippet "render-verification:begin" "render-verification:end" "$doc")
+  opener=$(awk '/^# rendered by scripts\/render-verification\.sh .*; do not edit$/{getline; print; exit}' <<<"$body")
+  if [ "$opener" = "set -euo pipefail" ]; then
+    pass "$(basename "$doc") recipe opens with set -euo pipefail"
+  else
+    fail "$(basename "$doc") recipe opens with set -euo pipefail" "line after the 'rendered by' comment: $opener"
+  fi
+done
+
 # 4: idempotent: a second render changes nothing
 cp "$POL" "$POL.first"; cp "$SB/README.md" "$SB/README.md.first"
 "$RENDER" "$SB" >/dev/null 2>&1
