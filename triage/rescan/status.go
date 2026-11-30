@@ -449,6 +449,7 @@ func BuildStatus(in StatusInputs) StatusData {
 		decision  string
 		weak      int // how weak that decision is, as readDigest ranks it
 		statement *VEXStatement
+		openSeen  string // first seen of the digest that statement is from
 		firstSeen string
 	}
 	accs := map[findingKey]*acc{}
@@ -520,30 +521,24 @@ func BuildStatus(in StatusInputs) StatusData {
 			}
 			a.digests = append(a.digests, d.Digest)
 			dc := readDigest(d.Document, p.cve, p.pkg, stamp)
-			// The clock of an open finding is its own: while any digest is
-			// undecided, first seen is the earliest among the undecided
-			// digests only. A decided digest's first seen counts only when
-			// no digest is undecided.
-			before := a.firstSeen
-			switch {
-			case dc.undecided && !a.undecided:
+			// First seen of a package is the earliest across all digests
+			// carrying it, decided or not.
+			if a.firstSeen == "" {
 				a.firstSeen = dc.firstSeen
-			case dc.undecided == a.undecided:
-				if a.firstSeen == "" {
-					a.firstSeen = dc.firstSeen
-				} else {
-					a.firstSeen = earlier(a.firstSeen, dc.firstSeen)
-				}
+			} else {
+				a.firstSeen = earlier(a.firstSeen, dc.firstSeen)
 			}
 			if dc.undecided {
 				a.undecided = true
-				// The statement of an undecided row is the open statement
-				// first seen is taken from: the earliest open one across
-				// the undecided digests, whatever the digest order.
+				// The statement of an undecided row is the earliest open
+				// one across the undecided digests, whatever the digest
+				// order; on a tie the first digest's stays. Its date is
+				// kept apart from first seen, which a decided digest may
+				// have moved earlier.
 				open := dc.statement != nil && dc.statement.Status == "under_investigation"
 				if a.statement == nil || a.statement.Status != "under_investigation" ||
-					open && a.firstSeen == dc.firstSeen && before != dc.firstSeen {
-					a.statement = dc.statement
+					open && dc.firstSeen != a.openSeen && earlier(a.openSeen, dc.firstSeen) == dc.firstSeen {
+					a.statement, a.openSeen = dc.statement, dc.firstSeen
 				}
 				continue
 			}
