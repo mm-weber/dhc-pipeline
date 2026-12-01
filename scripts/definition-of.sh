@@ -46,16 +46,33 @@
 #   vcs:localdir:dockerfile is empty in the provenance statement <layer digest>
 # The first platform with an unreadable record ends the run.
 #
-# Not done yet (later slices of F25): the retries of a failed crane call and
-# the usage error. Until then either exits 1 without the named message.
+# A registry blip is not "this digest has no definition". A crane call that
+# fails, or exits 0 with an answer that is not JSON, is tried again, resting
+# between attempts as definition-lib.sh sets it (retry_total, retry_rest;
+# DHC_RETRY_RESTS). Each retry is one line on stderr, "retrying crane
+# <manifest|blob> <repository>@<digest> in <n>s (attempt <k> of <N>):
+# <reason>"; crane's own stderr is not passed through. When no attempt is
+# left the read fails by name, same shape as above:
+#   <what> could not be read after <N> attempts: <last error line>
+# where <what> is the index, attestation manifest <digest> or the provenance
+# statement <layer digest>, and the last error line is the last line crane
+# wrote on stderr in the last attempt ("the answer is not JSON" for an answer
+# that was not).
 #
-# Seams for the tests: a crane on PATH, the root argument.
+# Called with fewer than two arguments or more than three: exit 2, one usage
+# line on stderr, crane not called.
+#
+# Seams for the tests: a crane on PATH, DHC_RETRY_RESTS, the root argument.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/definition-lib.sh
 . "$HERE/definition-lib.sh"
 
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  echo "usage: definition-of.sh <repository> <index-digest> [root]" >&2
+  exit 2
+fi
 REPO="$1"; INDEX="$2"; ROOT="${3:-$(dirname "$HERE")}"
 PREDICATE="https://slsa.dev/provenance/v1"
 
@@ -64,16 +81,44 @@ refuse() { # reason: the one ::error line, exit 1
   exit 1
 }
 
-index=$(crane manifest "${REPO}@${INDEX}") || exit 1
+# registry_read <what, for the message> <manifest|blob> <digest> -> the JSON
+# answer on stdout; retried, then refused by name. Called in a command
+# substitution, so the caller ends the run: x=$(registry_read ...) || exit 1.
+registry_read() {
+  local what="$1" kind="$2" ref="${REPO}@$3" out err reason rest attempt=1 total
+  err=$(mktemp); total=$(retry_total)
+  while :; do
+    if out=$(crane "$kind" "$ref" 2>"$err"); then
+      if printf '%s' "$out" | jq -e . >/dev/null 2>&1; then
+        rm -f "$err"; printf '%s' "$out"; return 0
+      fi
+      reason="the answer is not JSON"
+    else
+      reason=$(grep . "$err" | tail -n 1)
+      [ -n "$reason" ] || reason="crane $kind failed without a message"
+    fi
+    if ! rest=$(retry_rest "$attempt"); then
+      rm -f "$err"
+      refuse "$what could not be read after $attempt attempts: $reason"
+    fi
+    attempt=$((attempt + 1))
+    echo "retrying crane $kind $ref in ${rest%%|*}s (attempt $attempt of $total): $reason" >&2
+    sleep "${rest%%|*}"
+  done
+}
+
+index=$(registry_read "the index" manifest "$INDEX") || exit 1
 dirs=(); seen=0
 while IFS= read -r att; do
   [ -n "$att" ] || continue
   seen=$((seen + 1))
-  layer=$(crane manifest "${REPO}@${att}" \
+  attman=$(registry_read "attestation manifest ${att}" manifest "$att") || exit 1
+  layer=$(printf '%s' "$attman" \
     | jq -r --arg p "$PREDICATE" '.layers[]? | select(.annotations["in-toto.io/predicate-type"] == $p) | .digest') || exit 1
   [ -n "$layer" ] || refuse "attestation manifest ${att} has no provenance layer (predicate type ${PREDICATE})"
   # "<json type> <value>", so an absent field (null) and an empty string differ
-  dir=$(crane blob "${REPO}@${layer}" \
+  statement=$(registry_read "the provenance statement ${layer}" blob "$layer") || exit 1
+  dir=$(printf '%s' "$statement" \
     | jq -r '.predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"] | "\(type) \(.)"') || exit 1
   case "$dir" in
     "null "*) refuse "the provenance statement ${layer} has no vcs:localdir:dockerfile field" ;;
