@@ -569,5 +569,45 @@ undigest "an attestation entry's digest of 63 hex digits" manifest "${ATT_AMD64%
 undigest "a layer digest holding a newline" attman "$(printf '%s\n::stop-commands::tok' "$STMT_AMD64")" 2 "${STMT_AMD64}"'\n::stop-commands::tok"'
 undigest "a layer digest that is other text (latest --insecure)" attman "latest --insecure" 2
 
+# 9: the two other digests of the index are text from the registry as well:
+#    the digest an attestation entry refers to (its annotation
+#    vnd.docker.reference.digest) and the digest of a platform entry. One that
+#    is not exactly sha256:<64 hex> (holding a newline and workflow-command
+#    text, or far too long) is refused in one line, shown as JSON and cut at
+#    200 characters, at once: the index alone is read, the value never
+#    reaches crane, and no line of stderr opens a workflow command of its
+#    own. Each index is the real two-platform one with one thing changed (jq,
+#    at test time); every record is served and both definitions exist and
+#    publish to the repository, so the value is the only thing wrong.
+INJECTED='\n::stop-commands::tok' # as jq and the JSON form write it: backslash, n
+unreferred() { # <label> <jq filter changing the real index> <fixed text the line must hold>
+  local label="$1" shown="$3"
+  both "$2"
+  run "$REPO" "$INDEX" "$ROOT"
+  unreadable "$label"
+  quiet "$label" 1
+  grep -q 'stop-commands\|TAIL-NEVER-SHOWN' "$SB/argv" \
+    && fail "$label: the value reached crane" "$(cat "$SB/argv")" || pass "$label: the value never reached crane"
+  printf '%s\n' "$ERR" | grep '^::' | grep -qv '^::error::definition-of: ' \
+    && fail "$label: a line of stderr opens a workflow command of its own" "stderr: $ERR" \
+    || pass "$label: no line of stderr opens a workflow command of its own"
+  printf '%s\n' "$ERR" | grep -qF -- "$shown" && pass "$label: the value is shown JSON-quoted" \
+    || fail "$label: the value is not shown JSON-quoted" "want: a line holding $shown" "got: $ERR"
+}
+unreferred "an attestation entry referring to a digest holding a newline" \
+  "(.manifests[] | select(.digest == \$att) | $ATT_REFERS) = \"${PLAT_ARM64}${INJECTED}\"" \
+  "\"${PLAT_ARM64}${INJECTED}\""
+unreferred "a platform entry's digest holding a newline" \
+  "(.manifests[] | select(.digest == \"${PLAT_ARM64}\") | .digest) = \"${PLAT_ARM64}${INJECTED}\"" \
+  "\"${PLAT_ARM64}${INJECTED}\""
+unreferred "an attestation entry referring to a digest of 324 characters" \
+  "(.manifests[] | select(.digest == \$att) | $ATT_REFERS) = \"sha256:\" + (\"a\" * 300) + \" TAIL-NEVER-SHOWN\"" \
+  '"sha256:aaaa'
+! printf '%s\n' "$ERR" | grep -qE 'a{201}|TAIL-NEVER-SHOWN' \
+  && printf '%s\n' "$ERR" | grep -qE 'a{100}[^a]*(\.\.\.|cut|truncated|longer|more)' \
+  && pass "an attestation entry referring to a digest of 324 characters: cut at 200 characters or fewer, with a mark" \
+  || fail "an attestation entry referring to a digest of 324 characters: not cut at 200 characters or fewer with a mark" \
+       "want: at most 200 characters of the value, then a mark (..., cut, truncated, longer or more), and no TAIL-NEVER-SHOWN" "got: $ERR"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
