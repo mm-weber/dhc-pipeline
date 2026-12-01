@@ -193,5 +193,62 @@ definition valkey "$REPO"
 run "$REPO" "$INDEX" "$ROOT"
 unreadable "a statement whose vcs:localdir:dockerfile is empty" 'vcs:localdir:dockerfile' 'empty'
 
+# 4: the directory the statement names must be a definition of this
+#    repository, and the value is a name, never a path to follow. Each refusal
+#    is by name: exit 1, nothing on stdout, one ::error line on stderr naming
+#    repository@digest and its own reason.
+# 4a: the statement names image/valkey-compat and the root has no
+#     image/valkey-compat/image.yaml (image/valkey, beside it, is there and
+#     publishes to the repository, and is not what was built).
+fresh
+serve manifest "$INDEX" "$DATA/index-compat-amd64.json"
+serve manifest "$ATT_AMD64" "$DATA/attman-compat-amd64.json"
+serve blob "$STMT_AMD64" "$DATA/statement-compat-amd64.json"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "a statement naming a definition the root does not hold" 'image/valkey-compat/image\.yaml' 'not exist|no such|missing'
+# 4b: image/valkey-compat/image.yaml is there and publishes to another
+#     repository: the line names both, the repository asked (after the
+#     repository@digest it opens with, so a second time) and the one the
+#     definition publishes to.
+OTHER=ghcr.io/mm-weber/dhc/redis
+fresh
+serve manifest "$INDEX" "$DATA/index-compat-amd64.json"
+serve manifest "$ATT_AMD64" "$DATA/attman-compat-amd64.json"
+serve blob "$STMT_AMD64" "$DATA/statement-compat-amd64.json"
+definition valkey-compat "$OTHER"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "a definition that publishes to another repository" 'image/valkey-compat' "$OTHER" "@sha256:[0-9a-f]{64}.*${REPO}([^@]|$)"
+# 4c: a value that is not exactly image/<one path segment of letters, digits,
+#     dot, underscore, hyphen> is refused naming the value, whatever lies
+#     where it points. A decoy image.yaml publishing to the repository is
+#     placed at every place the value could be followed to under the root
+#     (above image/ for the traversal, below it for the nested ones), so the
+#     file's absence cannot be what refuses: only the value's shape can. Both
+#     real definitions are there and publish to the repository.
+malformed() { # <label> <jq value for the field> <the value, an ERE the line must match> <decoy dir under image/>...
+  local label="$1" value="$2" re="$3" d; shift 3
+  fresh
+  serve manifest "$INDEX" "$DATA/index-compat-amd64.json"
+  serve manifest "$ATT_AMD64" "$DATA/attman-compat-amd64.json"
+  jq "$PROVENANCE_FIELD = $value" "$DATA/statement-compat-amd64.json" > "$SB/cut.json"
+  serve blob "$STMT_AMD64" "$SB/cut.json"
+  definition valkey-compat "$REPO"
+  definition valkey "$REPO"
+  for d in "$@"; do definition "$d" "$REPO"; done
+  run "$REPO" "$INDEX" "$ROOT"
+  unreadable "$label" 'vcs:localdir:dockerfile' "$re"
+}
+malformed "a value that climbs out of image/ (image/../secret)" '"image/../secret"' 'image/\.\./secret' ../secret
+malformed "an absolute path (/etc)" '"/etc"' '[^A-Za-z0-9._-]/etc([^A-Za-z0-9._/-]|$)' etc ../etc
+malformed "two path segments (image/a/b)" '"image/a/b"' 'image/a/b' a/b
+malformed "a directory outside image/ (chart/valkey)" '"chart/valkey"' 'chart/valkey' chart/valkey ../chart/valkey
+# image/ is named with nothing of a directory name (nor the <dir> of a
+# pattern shown in the message) after it.
+malformed "no path segment (image/)" '"image/"' 'image/([^A-Za-z0-9._<-]|$)' .
+malformed "a value with a space (image/valkey compat)" '"image/valkey compat"' 'image/valkey compat' 'valkey compat'
+malformed "a JSON number instead of a string (4242)" '4242' '4242' 4242
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
