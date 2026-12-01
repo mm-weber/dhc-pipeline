@@ -184,11 +184,12 @@ jobs:
       # with the commit main pointed at before it, so a merge over a red check
       # or a direct push is reported on main, after the fact, in that push's
       # own run: the next push starts from the tree without the pair.
-      # base-tree.sh extracts the merge base of the ref it is given and HEAD:
-      # for a fast-forward that is the commit before the push; a push that is
-      # not one is compared from the common ancestor, so what only the
-      # overwritten commits held is not compared. A push whose previous commit
-      # is not known fails by name. Any other event skips this step.
+      # base-tree.sh extracts the merge base of the ref it is given and HEAD,
+      # which is the commit before the push only when HEAD descends from it. A
+      # push that rewrote main is therefore refused by name before that: from
+      # the common ancestor, a pair only the overwritten commits held would not
+      # be compared. A push whose previous commit is not known, or cannot be
+      # fetched, fails by name too. Any other event skips this step.
       - name: no published pair leaves the tree unrecorded (F8)
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
@@ -205,7 +206,20 @@ jobs:
               echo "::error::validate: base unknown: the push event names no commit before it (before: '${BEFORE}'), so nothing can be compared (F8)" >&2
               exit 1
             fi
-            git fetch --no-tags origin "$BEFORE" # an overwritten commit is on no branch
+            # an overwritten commit is on no branch, so it is fetched by its id
+            if ! git fetch --no-tags origin "$BEFORE"; then
+              echo "::error::validate: base unknown: the commit main pointed at before the push, ${BEFORE}, cannot be fetched, so nothing can be compared (F8)" >&2
+              exit 1
+            fi
+            rc=0
+            git merge-base --is-ancestor "$BEFORE" HEAD || rc=$?
+            if [ "$rc" -eq 1 ]; then
+              echo "::error::validate: main was rewritten: ${BEFORE}, the commit it pointed at before the push, is not an ancestor of HEAD, so the removed pairs cannot be compared (F8)" >&2
+              exit 1
+            elif [ "$rc" -ne 0 ]; then
+              echo "::error::validate: base unknown: git cannot tell whether ${BEFORE}, the commit main pointed at before the push, is an ancestor of HEAD, so nothing can be compared (F8)" >&2
+              exit 1
+            fi
             base="$BEFORE"
           fi
           scripts/base-tree.sh "$base" "${RUNNER_TEMP}/base"

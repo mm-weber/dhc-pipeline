@@ -1417,15 +1417,19 @@ pull without credentials and the first rescan of the check is expected clean.
   gained since is not read as a removal. Without a merge base it fails; it never compares
   against nothing. Each file is the commit's blob byte for byte, so no git attribute and no
   line-end setting drops or changes one; a symlink or a submodule at or under the three
-  paths, or at `triage`, is refused by name.
+  paths, or at `triage`, is refused by name. `lint-removed.sh` refuses such a symlink in the
+  head too, before it compares, so the link fails its own pull request instead of blocking the
+  ones after it. A submodule is not seen in the head's files; only the base's extraction
+  refuses it.
 - **A push to `main`** is compared too, with the commit `main` pointed at before it
   (`github.event.before`), so a merge over a red check or a direct push is reported on
   `main`, after the fact. It is reported once, by that push's run: the next push starts from
-  the tree without the pair. The base is again a merge base, so a push that is not a
-  fast-forward is compared from the common ancestor, and what only the overwritten commits
-  held is not compared; the committed ruleset refuses such a push to everyone but its bypass
-  role. An empty or all-zero previous commit fails as base unknown, and one that cannot be
-  fetched fails with git's message.
+  the tree without the pair. The base is again a merge base, and from a common ancestor a pair
+  that only the overwritten commits held would not be compared. So a push whose previous
+  commit is not an ancestor of the new one fails by name, saying that `main` was rewritten,
+  and the comparison is made by hand; the committed ruleset refuses such a push to everyone
+  but its bypass role. An empty or all-zero previous commit, one that cannot be fetched and
+  one whose ancestry git cannot tell each fail as base unknown.
 - **A wrong entry stays.** No check knows whether a pair ever existed, so an entry for one
   that never did is accepted, and the rule that keeps entries then keeps it: it is checked
   before the merge.
@@ -2002,7 +2006,7 @@ ports: [3000/tcp]
 | A tool the publish-on-change comparator needs (docker, cosign, jq) is missing from PATH | the comparator refuses (exit 2) naming the tool, the rebuild leg fails, nothing is published or discarded; a missing tool never reads as a package-set difference | 2.15, 2.16 |
 | Repository or catalogue tag refuses an anonymous pull | daily invariants step fails the rescan run naming it | 2.21 |
 | A pull request, or a push to `main`, takes a published pair (definition directory, repository) out of the tree without an entry in the removed list, drops an entry whose pair is not published again, or keeps one for a pair the tree publishes | validate.yml fails naming the directory and the repository; a removed list that cannot be read fails naming the entry | 2.31 |
-| The base of a pull request or of a push is unknown, cannot be extracted (no merge base, a symlink or a submodule in it), has a removed list that cannot be read, or publishes no pair | the step fails by name, nothing is compared and nothing passes | 2.31 |
+| The base of a pull request or of a push is unknown, cannot be extracted (no merge base, a symlink or a submodule in it), has a removed list that cannot be read, or publishes no pair; or a push rewrote `main`, so the commit before it is not an ancestor; or the head has a symlink at or under the compared paths | the step fails by name, nothing is compared and nothing passes | 2.31 |
 | A repository of the removed list that no current definition publishes to still serves a tag to an anonymous consumer | the daily step "removed repositories serve no tag" fails the rescan run naming the repository, the count and the first five tags, every day until the tags are gone or it refuses anonymous pulls | 2.32 |
 | The tags of a removed repository cannot be read (a 401, 403 or 404 that is not the registry's own refusal included) | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
 | Tag-referenced digest rejected by the verification policy, or the control digest admitted | daily invariants step fails the rescan run | 2.24 |
