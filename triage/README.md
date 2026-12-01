@@ -200,7 +200,10 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    the build record the digest's index carries, per platform
    (`scripts/definition-of.sh`; finding F25, 2026-12-01), and applies
    `accepted-risk/<definition>.yaml` to that definition's digests only, in the
-   scan, in the compiled document and in the tier check. A digest whose
+   scan, in the compiled document and in the tier check. Every platform of
+   the index has to carry a record and all have to name the same directory.
+   The tier check fails by name when a day's scan report cannot be paired
+   with a definition through its compile report. A digest whose
    definition cannot be read is not scanned under a guessed name: it is named,
    counted as unscanned and fails the run
    ([the manual](../docs/user-manual.md#which-definition-a-digest-belongs-to)).
