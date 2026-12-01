@@ -7,6 +7,7 @@
 // Usage:
 //
 //	rescan-report --trivy <dir> --aperture <CRITICAL,HIGH,...> [--epss f | --epss-failed-on YYYY-MM-DD] [--kev f] [--existing f]
+//	rescan-report --refresh <file> --kev f [--epss f | --epss-failed-on YYYY-MM-DD]
 //
 // --trivy is a directory of Trivy image-scan JSON reports (one per image). The
 // enrichment/dedup inputs are optional. A missing or unreadable --epss or
@@ -21,6 +22,17 @@
 // (lookup failed on <date>)" in the EPSS cell instead of "n/a". A value that
 // is not a date of that shape is a usage error: the run ends with no issues
 // printed.
+//
+// --refresh <file> is the second mode, for issues that are already filed. The
+// file is a JSON array of the open cve issues, [{"number", "id", "body"}] (what
+// scripts/open-cve-issues.sh bodies prints). The output is the JSON array
+// [{"number", "body"}] of exactly those issues whose body RefreshIssueBody
+// changed, in input order, and [] when none did. --trivy and --aperture are not
+// needed there. --kev is required: a missing flag or an unusable file ends the
+// run with nothing printed. --epss and --epss-failed-on work as in the filing
+// mode; with neither, or with an --epss file that cannot be read or parsed (a
+// warning), the EPSS cells are left alone. A --refresh file that
+// cannot be read or parsed ends the run with nothing printed.
 package main
 
 import (
@@ -42,8 +54,13 @@ func main() {
 	kevFile := flag.String("kev", "", "CISA KEV catalog JSON — optional")
 	existingFile := flag.String("existing", "", "JSON array of already-open CVE IDs — optional")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (catalogue-policy.yaml triage.aperture) — required")
+	refreshFile := flag.String("refresh", "", "JSON array of open cve issues [{number, id, body}]: print the issues whose body needs an edit instead of filing; needs --kev")
 	flag.Parse()
 
+	if *refreshFile != "" {
+		refresh(*refreshFile, *kevFile, *epssFile, *epssFailedOn)
+		return
+	}
 	if *trivyDir == "" {
 		fatal("--trivy <dir> is required")
 	}
@@ -100,6 +117,68 @@ func main() {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(rescan.BuildIssues(in)); err != nil {
+		fatal(err.Error())
+	}
+}
+
+// refresh is the --refresh mode: it prints the open issues whose EPSS or KEV
+// cell RefreshIssueBody brought up to date, as [{"number", "body"}].
+func refresh(refreshFile, kevFile, epssFile, epssFailedOn string) {
+	if kevFile == "" {
+		fatal("--refresh needs --kev <file>: the KEV cell cannot be refreshed without the catalogue")
+	}
+	if epssFailedOn != "" {
+		if _, err := time.Parse("2006-01-02", epssFailedOn); err != nil {
+			fatal("--epss-failed-on " + epssFailedOn + ": not a YYYY-MM-DD date")
+		}
+	}
+	type openIssue struct {
+		Number int    `json:"number"`
+		ID     string `json:"id"`
+		Body   string `json:"body"`
+	}
+	open, err := readInto(refreshFile, func(data []byte) ([]openIssue, error) {
+		var v []openIssue
+		return v, json.Unmarshal(data, &v)
+	})
+	if err != nil {
+		fatal("refresh: " + err.Error())
+	}
+	in := rescan.Inputs{EPSSFailedOn: epssFailedOn}
+	if in.KEV, err = readInto(kevFile, rescan.ParseKEV); err != nil {
+		fatal("kev: " + err.Error())
+	}
+	if in.KEVListed, err = readInto(kevFile, rescan.ParseKEVDates); err != nil {
+		fatal("kev: " + err.Error())
+	}
+	// RefreshIssueBody fills an "unavailable" EPSS cell whenever EPSSFailedOn
+	// is empty, with "n/a" for an id the lookup has no score for. So without
+	// a readable EPSS answer the field must not stay empty, or every such
+	// cell would turn into "n/a" for good.
+	if epssFile != "" {
+		if m, err := readInto(epssFile, rescan.ParseEPSS); err != nil {
+			warn("epss: %v (leaving the EPSS cells alone)", err)
+			epssFile = ""
+		} else {
+			in.EPSS = m
+		}
+	}
+	if epssFile == "" && in.EPSSFailedOn == "" {
+		in.EPSSFailedOn = "no EPSS answer in this run"
+	}
+	type edit struct {
+		Number int    `json:"number"`
+		Body   string `json:"body"`
+	}
+	edits := []edit{}
+	for _, o := range open {
+		if body, changed := rescan.RefreshIssueBody(o.Body, o.ID, in); changed {
+			edits = append(edits, edit{o.Number, body})
+		}
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(edits); err != nil {
 		fatal(err.Error())
 	}
 }
