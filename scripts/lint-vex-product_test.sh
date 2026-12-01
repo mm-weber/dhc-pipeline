@@ -69,8 +69,9 @@ fresh() {
   NOTES=""
   SB=$(mktemp -d)
   mkdir -p "$SB/image/grafana" "$SB/image/valkey" "$SB/triage/vex"
-  # tags: is load-bearing since Req 6.20 — a product version has to be one of
-  # them, because compilation looks the tag up against the build (Req 6.30).
+  # The tags are what a definition publishes today. This lint does not compare
+  # a claim against them: a bump appends a claim, so an older one keeps a tag
+  # that is gone from here. lint-vex-append.sh holds new claims to this list.
   printf 'name: Grafana 13.1.x\nimage: ghcr.io/mm-weber/dhc/grafana\ntags:\n  - 13-alpine3.23\n  - 13.1-alpine3.23\n  - 13.1.1-alpine3.23\n' > "$SB/image/grafana/image.yaml"
   printf 'name: Valkey 9.0.x\nimage: ghcr.io/mm-weber/dhc/valkey\ntags:\n  - 9-alpine3.23\n' > "$SB/image/valkey/image.yaml"
 }
@@ -382,7 +383,7 @@ fresh; vex "$CVE1" "pkg:oci/grafana?repository_url=quay.io%2Fmm-weber%2Fdhc%2Fgr
 run_case "the product defect is reported" 1 "quay.io/mm-weber/dhc/grafana"
 run_case "the subcomponent defect is reported in the same run" 1 "$TEMPO@v1.5.1"
 
-# --- Req 6.20 / 6.21: a source version is a published tag --------------------
+# --- Req 6.20 / 6.21: a source version is a tag ------------------------------
 #
 # Source is not what a scanner sees. scripts/compile-vex.sh renders these
 # documents per build, replacing the product version with the digest of the
@@ -390,11 +391,17 @@ run_case "the subcomponent defect is reported in the same run" 1 "$TEMPO@v1.5.1"
 # of that build (6.30). So in source the version is a *scope*, not an
 # identifier, and only a published tag can be one:
 #
-#   a published tag  the claim is about that release. fixed must carry one
+#   a tag            the claim is about that release. fixed must carry one
 #                    (6.21), since a remedy is always about particular versions.
+#                    Any tag-shaped version passes here: VEX is additive, a bump
+#                    appends a claim and leaves the old one at its own tag, so
+#                    the tree alone cannot say whether a tag was published.
+#                    scripts/lint-vex-append.sh asks that of new claims, against
+#                    the base (owner's decision of 2026-12-01, finding F23).
 #   no version       the claim holds for every build of that image.
 #   a digest         rejected (6.20). It is unreviewable, and it goes stale at
 #                    the next rebuild of the same release.
+#   no possible tag  rejected (6.20). No release can ever be published under it.
 #
 # Measured, and the reason the rule changed: a tag-versioned product suppresses
 # nothing at all when handed to Trivy directly, because Trivy builds the product
@@ -430,7 +437,8 @@ fresh; vex_status '"fixed"' "$CVE1" "$GRAFANA_PINNED" "$TEMPO"
 run_case "fixed with a digest-shaped version fails" 1
 run_case "a digest in source is reported under Req 6.20" 1 "Req 6.20"
 run_case "the digest defect quotes the version found" 1 "$DIGEST"
-run_case "the digest defect says a published tag is expected" 1 "tag"
+run_case "the digest defect says a tag is expected" 1 "tag"
+run_case "the digest defect says where a digest belongs" 1 "A digest belongs in compiler output"
 
 # 35: the inverse of the old rule. Scoping a not_affected to the release it was
 # argued about is now the point — it is what stops the claim outliving that
@@ -439,20 +447,69 @@ fresh; vex "$CVE1" "$GRAFANA_TAGGED" "$TEMPO"
 run_case "not_affected scoped to a published tag passes" 0
 refute_case "a tag-scoped not_affected emits no annotation" 0 "::error"
 
-# 35b: a version that looks like a tag but is not one this definition publishes
-# would be dropped by the compiler on every build, so it suppresses nothing
-# and says nothing. That is the inert case this lint exists to catch.
-fresh; vex "$CVE1" "pkg:oci/grafana@99.9.9-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" "$TEMPO"
-run_case "a version that is not a published tag fails" 1 "Req 6.20"
-run_case "the unknown tag is quoted" 1 "99.9.9-alpine3.23"
-run_case "the definition's real tags are listed" 1 "13.1.1-alpine3.23"
+# 35b: a tag this definition no longer publishes. A published claim stays as it
+# is when the version moves on, and this lint sees only the tree, so it cannot
+# tell an old release from one that never was. lint-vex-append.sh refuses the
+# second on a new claim, against the base.
+GRAFANA_OLD="pkg:oci/grafana@13.0.4-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+fresh; vex "$CVE1" "$GRAFANA_OLD" "$TEMPO"
+run_case "a not_affected claim at a tag no longer published passes" 0
+refute_case "a tag no longer published emits no annotation" 0 "::error"
+run_case "the run still names the file with the older tag" 0 "triage/vex/$CVE1.openvex.json"
+fresh; vex_status '"fixed"' "$CVE1" "$GRAFANA_OLD" "$PROM"
+run_case "a fixed claim at a tag no longer published passes" 0
 
-# 35c: a definition that publishes no tags at all can scope nothing, so any
-# version on it is unmatchable rather than merely wrong.
+# 35c: the same for a definition that declares no tags at all
 fresh
 printf 'name: Grafana\nimage: ghcr.io/mm-weber/dhc/grafana\n' > "$SB/image/grafana/image.yaml"
 vex "$CVE1" "$GRAFANA_TAGGED" "$TEMPO"
-run_case "a version against a definition with no tags fails" 1 "Req 6.20"
+run_case "a tag against a definition with no tags passes" 0
+refute_case "a tag against a definition with no tags emits no annotation" 0 "::error"
+# a digest is no better for that, and gets the diagnosis of a digest
+vex "$CVE1" "$GRAFANA_PINNED" "$TEMPO"
+run_case "a digest against a definition with no tags still fails" 1 "Req 6.20"
+run_case "and is told where a digest belongs" 1 "A digest belongs in compiler output"
+
+# 35d: the shape a bump leaves behind: the old claim untouched, the new one
+# appended beside it, same CVE, same document.
+fresh
+write_doc "$SB/triage/vex/$CVE1.openvex.json" \
+  "$(stmt "$CVE1" "$(prod "$GRAFANA_OLD" "$TEMPO")")" \
+  "$(stmt "$CVE1" "$(prod "$GRAFANA_TAGGED" "$TEMPO")")"
+run_case "an old claim with the bump's claim appended passes" 0
+refute_case "the appended shape emits no annotation" 0 "::error"
+
+# 35e: an older tag excuses nothing but itself; the other rules still run
+fresh; vex "$CVE1" "pkg:oci/grafana@13.0.4-alpine3.23?repository_url=quay.io%2Fmm-weber%2Fdhc%2Fgrafana" "$TEMPO"
+run_case "an older tag's repository_url is still checked" 1 "quay.io/mm-weber/dhc/grafana"
+refute_case "an older tag with a wrong host is not a version defect" 1 "Req 6.20"
+fresh; vex "$CVE1" "$GRAFANA_OLD"
+run_case "an older tag with no subcomponents still fails" 1 "Req 6.19"
+refute_case "an older tag with no subcomponents is not a version defect" 1 "Req 6.20"
+fresh; vex_status '"affected"' "$CVE1" "$GRAFANA_OLD" "$TEMPO"
+run_case "an older tag on a hand-authored affected still fails" 1 "Req 6.39"
+refute_case "an older tag on an affected is not a version defect" 1 "Req 6.20"
+
+# 35f: the whole grammar of a tag passes: [A-Za-z0-9_][A-Za-z0-9_.-]{0,127}
+TAG128="$(printf 'a%.0s' {1..128})"
+for tag in 0 _ _13.0.4 V13.0.4_RC-1 13.0.4--alpine..3 "$TAG128"; do
+  fresh; vex "$CVE1" "pkg:oci/grafana@$tag?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" "$TEMPO"
+  run_case "a tag-shaped version passes (${tag:0:24}, ${#tag} characters)" 0
+done
+
+# 35g: a version no registry would take as a tag can never have been published,
+# and that much the tree alone does say. Req 6.20, and the message says what a
+# source version is.
+for tag in 13.1.1:alpine3.23 13.1.1/alpine3.23 13.1.1%3Aalpine3.23 13.1.1+alpine3.23 \
+           .13.1.1 -13.1.1 "13.1.1 alpine3.23" "${TAG128}a"; do
+  fresh; vex "$CVE1" "pkg:oci/grafana@$tag?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" "$TEMPO"
+  run_case "no possible tag fails (${tag:0:24}, ${#tag} characters)" 1 "Req 6.20"
+  run_case "it is quoted (${tag:0:24}, ${#tag} characters)" 1 "pins version '$tag'"
+  run_case "and told what a version is (${tag:0:24}, ${#tag} characters)" 1 "a source version is a tag"
+done
+# an encoded digest is a digest, whatever its spelling
+fresh; vex_status '"fixed"' "$CVE1" "pkg:oci/grafana@${DIGEST/:/%3A}?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana" "$PROM"
+run_case "a percent-encoded digest fails" 1 "Req 6.20"
 
 # 36: and versionless it is the shape this repo ships
 fresh; vex "$CVE1" "$GRAFANA_PRODUCT" "$TEMPO"
@@ -657,12 +714,16 @@ write_doc "$SB/triage/vex/$CVE1.openvex.json" \
   "$(stmt_status '"fixed"' "$CVE1" "$(prod "pkg:oci/valkey@9-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fvalkey" "$PROM")")"
 run_case "the runtime sibling's tag still passes" 0
 
-# 51: and a tag neither of them publishes is still caught, so the union widened
-# the scope rather than removing the rule.
+# 51: and a tag neither of them publishes today passes as well: whether it was
+# ever published is asked of new claims by lint-vex-append.sh, not here.
 fresh; compat
 write_doc "$SB/triage/vex/$CVE1.openvex.json" \
   "$(stmt_status '"fixed"' "$CVE1" "$(prod "pkg:oci/valkey@9.9.9-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fvalkey" "$PROM")")"
-run_case "a tag no definition publishes still fails" 1 "Req 6.20"
+run_case "a tag no definition publishes passes here" 0
+refute_case "a tag no definition publishes emits no annotation" 0 "::error"
+fresh; compat
+vex "$CVE1" "pkg:oci/valkey@$DIGEST?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fvalkey" "$PROM"
+run_case "a digest on a name two definitions publish still fails" 1 "Req 6.20"
 
 # 52: the directory name is not a product identifier. It names a real directory,
 # which is exactly why the old resolution accepted it, and Trivy never produces
