@@ -28,6 +28,15 @@
 # (definition-lib.sh, published_repository), exit 0. <root> defaults to the
 # repository root above scripts/.
 #
+# The value is a name, never a path to follow: it must be exactly
+# image/<one path segment of letters, digits, dot, underscore, hyphen>, and
+# the segment may not be . or .. (both would leave image/<dir>). Anything
+# else, a JSON value that is not a string included, is refused before any
+# file is looked at. Three more refusals by name, same shape as below:
+#   vcs:localdir:dockerfile is '<value>', not image/<one path segment ...>
+#   the definition image/<dir>/image.yaml does not exist
+#   the definition image/<dir>/image.yaml publishes to <other>, not to <repository>
+#
 # A digest without a readable build record has no definition. Four refusals
 # by name, each exit 1, nothing on stdout, one line on stderr,
 # "::error::definition-of: <repository>@<index-digest>: <reason>":
@@ -37,10 +46,8 @@
 #   vcs:localdir:dockerfile is empty in the provenance statement <layer digest>
 # The first platform with an unreadable record ends the run.
 #
-# Not done yet (later slices of F25): the refusals by name for a malformed
-# field and for a definition that is missing or publishes elsewhere, the
-# retries of a failed crane call, and the usage error. Until then any of these
-# exits 1 without the named message.
+# Not done yet (later slices of F25): the retries of a failed crane call and
+# the usage error. Until then either exits 1 without the named message.
 #
 # Seams for the tests: a crane on PATH, the root argument.
 set -uo pipefail
@@ -85,5 +92,11 @@ if [ "${#dirs[@]}" -gt 1 ]; then
 fi
 dir="${dirs[0]-}"
 name="${dir#image/}"
-[ "$(published_repository "$ROOT/image/$name/image.yaml")" = "$REPO" ] || exit 1
+# a name, never a path: refused on its shape before any file is looked at
+if ! [[ "$dir" =~ ^image/[A-Za-z0-9._-]+$ ]] || [ "$name" = . ] || [ "$name" = .. ]; then
+  refuse "vcs:localdir:dockerfile is '${dir}', not image/<one path segment of letters, digits, dot, underscore, hyphen>"
+fi
+[ -f "$ROOT/image/$name/image.yaml" ] || refuse "the definition image/${name}/image.yaml does not exist"
+published=$(published_repository "$ROOT/image/$name/image.yaml")
+[ "$published" = "$REPO" ] || refuse "the definition image/${name}/image.yaml publishes to ${published}, not to ${REPO}"
 printf '%s\n' "$name"
