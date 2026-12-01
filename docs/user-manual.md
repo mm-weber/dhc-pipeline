@@ -623,6 +623,13 @@ cve issues failed first), the number reads 0 although every close and reopen
 was withheld; the lifecycle step's error line "no re-attestation record on
 disk" says so.
 
+A digest whose definition cannot be read lands in the same record (cluster
+3.7): the scan step prints one error line naming the digest, compiles and
+scans nothing under a guessed name, records each of its platform manifests
+in `rescan-out/unscanned.tsv` and goes on with the next digest. How the
+definition is read, and why the repository's name is not enough:
+[which definition a digest belongs to](#which-definition-a-digest-belongs-to).
+
 The lookup of the status issue fails by name the same way (cluster 3.4). The
 step "catalogue status, the previously published data (Req 6.46)" reads the
 one open status issue through `scripts/status-issue.sh`. A lookup that still
@@ -964,6 +971,100 @@ statement, an exception, or a fix). The five labels are declared in
 `catalogue-policy.yaml` (`triage.resolved_labels`). EPSS and KEV order the
 queue; they never justify a status.
 
+### Which definition a digest belongs to
+
+The rescan reads which definition built a digest. It does not take it from
+the repository's name (cluster 3.7, finding F25 of the requirements check,
+the owner's decision of 2026-11-26).
+
+**Why the name is not enough.** Two definitions can publish to one
+repository: `image/valkey-compat` publishes to the valkey repository, so a
+digest there was built by `image/valkey` or by `image/valkey-compat`. The
+definition decides which accepted-risk file applies
+(`triage/accepted-risk/<definition>.yaml`) and which reports an exception is
+tiered against. Until 2026-12-01 the rescan cut the name off the repository,
+so a valkey-compat digest was compiled, scanned and tiered as `valkey`. No
+result was wrong on that day, because no exception file existed for either
+of the two; the first one would have been applied to the wrong digests.
+
+**Where it is read.** Every index the release path pushes carries the build
+record BuildKit writes, one per platform (its SLSA provenance statement;
+`build.yml` builds main with `provenance: mode=max`). The helper
+`scripts/definition-of.sh <repository> <index digest>` reads it with crane,
+in three steps:
+
+1. The index (`crane manifest`). Beside each platform manifest it lists an
+   attestation manifest: an entry whose annotation
+   `vnd.docker.reference.type` is `attestation-manifest`, with
+   `vnd.docker.reference.digest` naming the platform manifest it belongs to.
+2. Each attestation manifest (`crane manifest`). Its layer with the
+   annotation `in-toto.io/predicate-type` =
+   `https://slsa.dev/provenance/v1` is the build record.
+3. That layer (`crane blob`), an in-toto statement. The directory is its
+   field
+   `predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"]`,
+   for example `image/valkey-compat`.
+
+**What has to hold before the helper answers.**
+
+- Every build record the index lists names the same directory.
+- The value is `image/<one name>` and nothing else. It is used as a name,
+  never followed as a path.
+- `image/<name>/image.yaml` exists and publishes to the repository that was
+  asked.
+
+The statement is not signed. Two things bind it: the rescan addresses the
+index by its digest, and the index names the attestation manifest, which
+names the layer, each by digest; and a statement naming a definition that
+does not publish to that repository is refused. This is BuildKit's record,
+not the signed provenance of
+[what a provenance statement has to say](#what-a-provenance-statement-has-to-say),
+and no policy verifies it.
+
+**Who asks.** The scan step asks once per digest, before it compiles that
+digest's VEX, and hands the answer to `compile-vex.sh` and `scan-image.sh`.
+`reattest.sh` asks the same helper before it attests anything for a digest
+and compiles under the answer. Both must agree: the compiler keeps only the
+exceptions of the definition it is handed, so a second caller using another
+name would drop the accepted-risk statements from the re-attested document.
+The tier check reads the answer from the day's compile reports
+(`rescan-out/vex/*.report.json`, field `image`).
+
+**When it cannot be read.** Nothing is compiled or scanned under a guessed
+name.
+
+- A registry read that fails is tried again first: four attempts, resting
+  10, 30 and 90 seconds between them.
+- In the scan step: one error line from the helper names the reason, one
+  from the step names the digest. Each of the digest's platform manifests is
+  recorded in `rescan-out/unscanned.tsv` and counted as failed, the step
+  goes on with the next digest, and the job's last step fails the run naming
+  each manifest. For the rest of the run the digest is treated like one
+  whose scan failed: the re-attestation skips it (no report), it keeps
+  yesterday's attested report and OpenVEX document, and a supported digest
+  blocks every close.
+- In `reattest.sh`, which asks only for a digest that has all its reports:
+  the digest fails by name, nothing is attested for it, not even today's
+  scan reports, and the record says `definition unreadable`. `reattest.sh`
+  then exits 1, so the steps keyed on its success do not run, and the
+  lifecycle withholds the day's closes and reopens.
+
+A digest without a build record is refused every day, not once: a published
+digest is never rebuilt. Measured on 2026-12-01, all 30 tag-referenced
+digests of the six repositories carry the field and name a definition that
+publishes there. Every line and what to do: [Troubleshooting](#troubleshooting).
+
+**The files of a digest keep the repository's name.** Under `rescan-out/`
+they are `vex/<name>__<12 hex>/`, `vex/<name>__<12 hex>.report.json`,
+`trivy/<name>__<12 hex>__<platform>.json` and `reattest/<name>__<12 hex>/`,
+where `<name>` is the repository's short name and the 12 hex digits are the
+start of the index digest. A valkey-compat digest's files therefore start
+with `valkey__`. The key only tells digests apart; the re-attestation, the
+status and the lifecycle read the files back under it, which is why it did
+not change. The definition is the field `image` of the compile report, and
+the summary's VEX compilation table prints it, so the compat rows read
+`valkey-compat`.
+
 ### A previous OpenVEX document that no longer verifies
 
 The line *"::error::reattest: … could not be read through verification after
@@ -1279,7 +1380,12 @@ The decision is register row M3; a transfer's upstream filing is M12; the
 fix-forward hand-bump is M10.
 
 `triage/accepted-risk/<image>.yaml` is a native Trivy ignorefile plus the
-fields that make an entry reviewable. A live entry, each field
+fields that make an entry reviewable. `<image>` is the definition's
+directory name under `image/`, not the repository it publishes to: an
+exception for the compat variant goes into `valkey-compat.yaml`, and the
+gate, the release and the rescan apply it to the digests that definition
+built and to no other
+([which definition a digest belongs to](#which-definition-a-digest-belongs-to)). A live entry, each field
 explained: [triage/README.md, "Authoring an exception"](../triage/README.md#authoring-an-exception).
 
 The rules, all machine-enforced by `lint-accepted-risk.sh` (Req 6.7, 6.11,
@@ -1564,6 +1670,16 @@ repository; the variant is a tag suffix. Rules that follow, all enforced:
   two VEX lints, the compiler, and build.yml's affected-detection all read
   it. Add a new consumer there, never a local re-read: a reader that misses
   resolves to the directory name and *reports clean* while matching nothing.
+- **The repository does not say which definition built a digest**, because
+  the variant shares it with its sibling. The daily rescan reads that from
+  each digest's build record
+  ([which definition a digest belongs to](#which-definition-a-digest-belongs-to)).
+  Nothing has to be registered for a new variant, and two things follow: its
+  accepted-risk file is named after its own directory
+  (`triage/accepted-risk/<name>-<variant>.yaml`), never after the sibling's,
+  and a directory that is renamed later leaves every digest published under
+  the old name without a definition, which the rescan refuses by name every
+  day.
 - Justify the capability increase in the consuming chart's README (the compat
   decision protocol, below).
 
@@ -1972,7 +2088,7 @@ documentation — each states what it enforces and why it exists.
 | `lint-vex-product.sh` | `[root]` | VEX product identity + status/version rules (Req 6.17, 6.19, 6.20) |
 | `lint-accepted-risk.sh` | `[root]` | Exception fields incl. `decided_at`, the policy's largest ceiling from the decision date, per-binary paths, no stray ignore files; doubles as the expiry reporter (Req 6.7, 6.10–6.12). `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name. `expired_at` is the first day without coverage: the lint warns on the 14 days before it and fails from that day on. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
 | `triage-policy.sh` | `<root> <query>` | The one reader of the policy's `triage` section: aperture, ceilings, KEV ceiling, warning window, feed URL, the support statement; refuses a section with holes (Req 6.49) |
-| `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass: a missing or unparseable file, and a file that parses but is not the catalogue (its `vulnerabilities` must be a non-empty list and the feed's `count` must equal the list's length; the Go reader `ParseKEV` holds the same rule), exit 2 (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode means today is before `expired_at`, judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
+| `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json> <compile-reports-dir>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass: a missing or unparseable file, and a file that parses but is not the catalogue (its `vulnerabilities` must be a non-empty list and the feed's `count` must equal the list's length; the Go reader `ParseKEV` holds the same rule), exit 2 (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode means today is before `expired_at`, judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2. In rescan mode the reports read for an exception file `<definition>.yaml` are those of the digests compiled under that definition (finding F25): the report file name carries the repository's short name, which two definitions can share, so the script reads the field `image` of each compile report `<name>__<12 hex>.report.json` in the fourth argument's directory and takes that digest's `<name>__<12 hex>__<platform>.json` reports. A compile report it cannot read, and an exception file whose definition no compile report names, each get one warning line; the second leaves the file's exceptions at the largest applicable ceiling |
 | `compile-vex.sh` | `<src> <out> <definition> <digest> [tag…]` | Render VEX source per build: stamp digest, drop out-of-scope, record every drop via `COMPILE_VEX_REPORT` (Req 6.28 to 6.30, 6.32). With scan reports it measures exceptions against the UTC day of the newest report, found by time and not by text (an exception is expired when that day is its `expired_at` or later), and refuses a report without a `CreatedAt` that reads as a time instead of taking the wall clock; an exception whose `decided_at` or `expired_at` is not a plain `YYYY-MM-DD` date is refused before a document is written; the document's timestamp is the newest statement's, found by time and written in UTC to the second |
 | `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`); every consumer goes through it |
 | `refresh-definition.sh` | `<dir>` | postUpgradeTask, from-source archetype: recompute checksum/vars/tags/ldflags from the bumped ref |
@@ -1998,7 +2114,7 @@ documentation — each states what it enforces and why it exists.
 | `lint-live-evidence.sh` | `[root]` | Every criterion in `requirements.md` has exactly one row in `docs/live-evidence.md`, no row names a retired number, every row carries a status, a mechanism and evidence or a reason (Req 7.11, task 16.1) |
 | `lint-workflow-policy.sh` | `[root]` | Every workflow's cron and permissions equal the policy file's declarations, both directions (Req 7.10) |
 | `lint-rescan-steps.sh` | `[workflow]` | Every rescan step after the scan runs regardless of earlier failures (review D1) |
-| `lint-rescan-reads.sh` | `[workflow]` | The rescan's reads stay closed, rules R1 to R8: the three reads of the open cve issues (the map, the ids, and the bodies for the fill-in step) go through `open-cve-issues.sh` with no fallback, and the re-attestation and the reporter run only when their read succeeded; the scan step keeps the record of unscanned platform manifests and the job's last step checks it with `check-unscanned.sh`; the read of the one open status issue goes through `status-issue.sh` as the exact command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")`, with no fallback, after a `set -e...` line (without it a failed lookup would not fail the step) and with no `gh issue list` or `gh issue view` of the step's own, and the status step runs only when that read succeeded (rule R6); the fill-in step's `--asked "$OUT/cves.txt"` stays beside its `--epss`, and the enrich step's lookup reads the same list, so the ids the cells are filled in for are the ids that were asked (rule R7); the scan step calls `compile-vex.sh` with no fallback (no `||` anywhere in the command) and inside `if ! `, so a failed VEX compile is a branch the step takes by name and never an empty VEX directory the scan reads as "nothing to say" (rule R8, time rule review of 2026-12-01, finding 5; what the branch then does is not read by the lint) (findings F4, F9, F18, F19, F24) |
+| `lint-rescan-reads.sh` | `[workflow]` | The rescan's reads stay closed, rules R1 to R9: the three reads of the open cve issues (the map, the ids, and the bodies for the fill-in step) go through `open-cve-issues.sh` with no fallback, and the re-attestation and the reporter run only when their read succeeded; the scan step keeps the record of unscanned platform manifests and the job's last step checks it with `check-unscanned.sh`; the read of the one open status issue goes through `status-issue.sh` as the exact command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")`, with no fallback, after a `set -e...` line (without it a failed lookup would not fail the step) and with no `gh issue list` or `gh issue view` of the step's own, and the status step runs only when that read succeeded (rule R6); the fill-in step's `--asked "$OUT/cves.txt"` stays beside its `--epss`, and the enrich step's lookup reads the same list, so the ids the cells are filled in for are the ids that were asked (rule R7); the scan step calls `compile-vex.sh` with no fallback (no `||` anywhere in the command) and inside `if ! `, so a failed VEX compile is a branch the step takes by name and never an empty VEX directory the scan reads as "nothing to say" (rule R8, time rule review of 2026-12-01, finding 5; what the branch then does is not read by the lint); the scan step reads the definition of a digest through `definition-of.sh`, inside `if ! ` and with no fallback, its call of `compile-vex.sh` carries `"$definition" "$digest"` and its call of `scan-image.sh` carries `"$ref" "$definition"`, so neither script is handed the repository's name (rule R9, finding F25; not read by the lint: what the branch does, that the read comes before the two calls, and that nothing overwrites the variable between them) (findings F4, F9, F18, F19, F24, F25) |
 | `release-policy.sh` | `<root> <query>` | The one reader of the policy's `release` section, the page switch included; a misspelt switch is a refusal (Req 2.13, 2.14, 2.17, 6.61, 7.7) |
 | `unpack-provenance.sh` | `store <bundles> <repository> <digest>…` / `subjects <repository> <digest>…` | Names the provenance subjects for the action, and stores GitHub's signed provenance statement as one more layer of cosign's attestation manifest beside each digest; signs nothing (Req 2.27) |
 | `check-provenance.sh` | `verify <root> <image@sha256:digest>`; `report <root> <image@sha256:digest>...`; `require <root> <image@sha256:digest>...` | `verify` is the release's self-check: cosign under the declared issuer and build identity, then the statement's builder identity, build type, source repository, workflow path and ref; exit 1 for a statement that fails, exit 2 when the check could not be made (Req 2.9, 2.28). `report` and `require` ask the same of several references for the rescan and print one line each, `covered` or `uncovered` with the reason: `report` ends with 0 whatever the answers, `require` with 1 after the last reference when one is not covered; both end with 2, before any reference is asked, when the check cannot be made (Req 2.29) |
@@ -2010,11 +2126,12 @@ documentation — each states what it enforces and why it exists.
 | `check-revocations.sh` | `<revocations.yaml> <enumeration.tsv> <out.json>` | No catalogue tag references a revoked digest (Req 9.7) |
 | `check-inactive-digests.sh` | `<root> <enumeration.tsv> <previous-status.md> <out.json>` | No inactive definition gained a digest or a tag since the last published status (Req 1.15, the detective half) |
 | `fetch-sboms.sh` | `<root> <enumeration.tsv> <out-dir>` | The attested CycloneDX SBOMs of the supported set, read through verification against the declared identities (Req 6.58) |
-| `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests today's scan reports and re-attests each digest's OpenVEX document on change, replacing; a previous document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested (Req 6.40, 6.42, 6.43, 6.58) |
+| `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests today's scan reports and re-attests each digest's OpenVEX document on change, replacing; a previous document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested. The definition a digest is compiled under is asked of `definition-of.sh`, never cut from the repository's name, so the exception file is the one the scan step used; a digest whose definition cannot be read fails by name before anything is attested for it, recorded as `failed:"definition unreadable"`. The reports and the work directory `reattest/<name>__<12 hex>` stay keyed by the repository's short name. `REATTEST_DEFINITION_OF` names another helper (the test seam) (Req 6.40, 6.42, 6.43, 6.58; finding F25) |
 | `open-cve-issues.sh` | `<map\|ids\|bodies>` | The rescan's read of the open issues labelled cve: `map` prints finding id to issue URL for the compile, `ids` the ids for the dedup, `bodies` each marked issue's number, id and body for the step that fills in the EPSS and KEV cells; a failed read is retried, then fails by name and prints nothing, never an empty answer; a read that comes back with as many issues as its limit of 500 fails by name too, because the list may be cut (Req 6.3, 6.37) |
 | `status-issue.sh` | `<body-file>` | The rescan's lookup of the one open "Catalogue status" issue, found in GitHub's plain list of the open issues (every page, pull requests left out) by the marker in its body; no label and no search is involved: prints the issue's number and writes its body to the file; with no status issue yet it prints nothing and leaves the file empty; a failed lookup is retried, then fails by name and writes nothing, never "no status issue yet"; more than one open issue carrying the marker fails naming each, the first is never picked; a body file that cannot be written fails by name, no number is printed and no temporary file and no new body file is left behind, a body file that existed before keeps its old content (finding F4; Req 6.46, 6.47) |
 | `epss-lookup.sh` | `<cves-file> <out.json>` | The rescan's EPSS lookup: one request to FIRST.org for the lines of the file that start with `CVE-` (a GHSA id is never sent); curl follows redirects and retries every kind of failure (`--retry 3 --retry-all-errors`). The answer is kept only when it is a JSON object with a `data` list and its `total`, when it is a number, is not larger than the length of that list (a larger `total` means the API's page size cut the answer: incomplete). No CVE id: `{"data":[]}` without a request. A failed lookup leaves no output file, removes an earlier one, warns and exits 3, so the caller files the issues with the EPSS cell "unavailable". An ids file it cannot read: one error line naming it, exit 2, no request and no output file (finding F18; Req 6.3) |
-| `check-unscanned.sh` | `<record file>` | The rescan's last step: fails the run naming each platform manifest whose scan failed today or whose digest's VEX compile failed; a missing record fails by name too (Req 2.22, 6.3, 6.42) |
+| `definition-of.sh` | `<repository> <index-digest> [root]` | Which definition (the directory under `image/`) built the index a repository holds under a digest, read with crane from the BuildKit provenance statement each platform of the index carries (the field `vcs:localdir:dockerfile`); prints the directory's name. Two definitions can publish to one repository, so the repository's name does not say it. Refuses by name, exit 1 and nothing on stdout, when the index lists no attestation manifest, a manifest has no provenance layer, the field is missing or empty, the platforms disagree, the value is not `image/<one name>`, or `image/<name>/image.yaml` does not exist or publishes to another repository. A failed registry read is retried (rests of 10, 30 and 90 seconds, `DHC_RETRY_RESTS`) and then fails by name. Fewer than two or more than three arguments: exit 2 and `usage: definition-of.sh <repository> <index-digest> [root]`. Called by the rescan's scan step and by `reattest.sh` (finding F25; Req 6.38, 6.41, 6.51) |
+| `check-unscanned.sh` | `<record file>` | The rescan's last step: fails the run naming each platform manifest whose scan failed today, whose digest's VEX compile failed or whose digest's definition could not be read; a missing record fails by name too (Req 2.22, 6.3, 6.42) |
 | `vex-consumer.sh` | `<consumer> <out.jsonl> --root <dir> (--report <trivy.json> \| --scan <ref> …)` | One adapter per declared consumer, emitting the normalised suppression shape (Req 9.11) |
 | `vex-portability.sh` | `--root <dir> --label <l> --out <md> --json <auth.jsonl> [<other.jsonl>…]` | The portability block: agree, DIVERGENCE, absent per statement and consumer (Req 9.12) |
 | `consumer-smoke.sh` | `--root <dir> --readme <file> --ref <digest> --out <md> --json <f>` | The README's verify recipe run verbatim against one supported digest, the provenance step among its steps; the report names each step with its result (Req 9.13) |
@@ -2080,6 +2197,15 @@ three-day minimum release age first.
 | `validate` or the rescan's expiries step: *"::error file=triage/accepted-risk/…,line=…::risk treatment (Req 6.11): … has lapsed: expired_at … is the first day without coverage, Trivy already counts this finding again, so re-decide the risk or drop the entry"* | Today (UTC) is the entry's `expired_at` or later. `expired_at` is the first day without coverage, so the line appears on that day itself, not the day after. `validate` fails on every pull request until the entry is re-decided or removed; the rescan's step reports the line and does not fail the run | Re-decide (a new `decided_at` and `expired_at` with a LOG entry) or drop the entry. To cover a day, set `expired_at` to the day after it |
 | `rescan` fails with *"::error::rescan: … was not scanned today"* | The scan of that platform manifest failed (a registry or Trivy database outage, for one). Its digest keeps yesterday's attested report and OpenVEX document, gets no issue for a new finding and blocks every close when it is a supported digest | Read the scan step's group for that manifest for the cause; re-dispatch rescan, or let the next scheduled run scan it |
 | The rescan's scan step prints *"::error::rescan: the VEX compile failed for <repo>@<digest>; its N platform manifest(s) are not scanned without their VEX, each is recorded as unscanned"*, and the run then fails in its last step with one *"… was not scanned today"* line per platform manifest of that digest | `compile-vex.sh` failed for that digest, so there is no VEX to scan it with. Scanned without its VEX the image would show every decided finding as open again, so none of its platform manifests is scanned; each is recorded in `rescan-out/unscanned.tsv` and counted as failed. The digest is not re-attested that day, keeps yesterday's attested report and OpenVEX document, gets no issue for a new finding and blocks every close when it is a supported digest. The other digests are scanned as usual | Read the compile's own error above that line in the scan step's log. It is usually a malformed statement or exception file that `validate` should have refused; fix the file by pull request, then dispatch the rescan |
+| The rescan's scan step prints `::error::rescan: the definition of <repo>@<digest> could not be read; nothing is compiled or scanned under a guessed name, its N platform manifest(s) are each recorded as unscanned`, and the run then fails in its last step with one *"… was not scanned today"* line per platform manifest of that digest | `definition-of.sh` could not say which definition built that digest, and printed its own `::error::definition-of:` line just above (the next five rows). The digest is not compiled or scanned; each of its platform manifests is recorded in `rescan-out/unscanned.tsv` and counted as failed. It is not re-attested that day, keeps yesterday's attested report and OpenVEX document, gets no issue for a new finding and blocks every close when it is a supported digest. The other digests are scanned as usual | Read the helper's line above it and follow its row. [Which definition a digest belongs to](#which-definition-a-digest-belongs-to) explains the read |
+| Above that line: `::error::definition-of: <repository>@<index-digest>: the index could not be read after <N> attempts: <last error line>`, or the same with `attestation manifest <digest>` or `the provenance statement <layer digest>` in place of `the index`. Before it, one line per retry: `retrying crane manifest <repository>@<digest> in <n>s (attempt <k> of <N>): <reason>` (`crane blob` for the statement) | The registry did not answer, or answered with something that is not JSON, four times in a row (rests of 10, 30 and 90 seconds). The last error line is crane's own, or `the answer is not JSON`. This says nothing about the digest | Re-dispatch rescan, or let the next scheduled run read it |
+| Above that line, one of: `::error::definition-of: <repository>@<index-digest>: the index lists no attestation manifest`; `::error::definition-of: <repository>@<index-digest>: attestation manifest <digest> has no provenance layer (predicate type https://slsa.dev/provenance/v1)`; `::error::definition-of: <repository>@<index-digest>: the provenance statement <layer digest> has no vcs:localdir:dockerfile field`; `::error::definition-of: <repository>@<index-digest>: vcs:localdir:dockerfile is empty in the provenance statement <layer digest>` | The digest carries no build record the helper can read: its index was pushed without BuildKit's provenance (not by `build.yml` on main), or the record does not name the directory. This is a state, not an outage: the digest is never rebuilt, so the line comes back every day while a tag references it | There is no override, and none should be added by hand. Bring it to the owner with the digest and its tags: a new release of the definition moves its tags to a digest that carries the record; a tag that has to stay on the old digest is a decision of its own |
+| Above that line: `::error::definition-of: <repository>@<index-digest>: the platforms disagree on the definition: <value>, <value>` | The build records of one index name different directories. No index the release path builds does: every platform of a release comes from one definition | Treat it as a supply-chain signal, not as noise: read the index and each statement with crane (the three steps in [which definition a digest belongs to](#which-definition-a-digest-belongs-to)) and find out who pushed the index, before anything else |
+| Above that line: `::error::definition-of: <repository>@<index-digest>: vcs:localdir:dockerfile is '<value>', not image/<one path segment of letters, digits, dot, underscore, hyphen>` | The record names something that is not a directory directly under `image/` (a deeper path, `.` or `..`, a value that is no string). The helper refuses it before it looks at any file | As the row above: `build.yml` builds every definition from `image/<name>`, so an index with another value was not built by it |
+| Above that line: `::error::definition-of: <repository>@<index-digest>: the definition image/<dir>/image.yaml does not exist`, or `::error::definition-of: <repository>@<index-digest>: the definition image/<dir>/image.yaml publishes to <other>, not to <repository>` | The record names a definition this checkout does not have, or one that publishes elsewhere. Either the directory was renamed or deleted, or its `image:` was changed, after the digest was published, or the index was built from one definition and pushed to another's repository | A published digest keeps naming the directory it was built from. Restore the directory or its `image:` by pull request while tags still reference the digest (a deactivated definition keeps its directory: [Deactivate a definition](#deactivate-a-definition)). If nothing was renamed, treat it as the row on disagreeing platforms |
+| `rescan` fails with `::error::reattest: <repo>@<digest>: its definition could not be read (scripts/definition-of.sh refused); nothing was attested for it` | The scan step could read the digest's definition and scanned it, and the re-attestation's own read, some minutes later, failed; the helper's line above says why (usually the registry, after four attempts). Nothing was attested for that digest, not even today's scan reports, and `rescan-out/reattest.jsonl` records it as `failed:"definition unreadable"`. `reattest.sh` exits 1, so closes, reopens and the status are withheld that day | Re-dispatch rescan. A digest the scan step already refused never reaches this line: it has no reports and is skipped |
+| The invariants step warns `::warning::check-exceptions: <exception file>: no compile report in <dir> names the definition <name>, so no report is read for it and its exceptions get the largest applicable ceiling` | No digest was compiled under that definition today, so the tier check has no finding to rate the file's exceptions by and holds each to the largest applicable ceiling. That is expected for a definition with no published digest. It is not expected on a day the scan step refused or failed to compile every digest of that definition. The warning does not fail the run | Look for the scan step's error lines for that definition's digests and clear those; the next run tiers the file against real reports. Without such lines, nothing |
+| The invariants step warns `::warning::check-exceptions: compile report <file> cannot be read or names no definition in 'image'; its digest's reports are counted for no exception file` | A file `rescan-out/vex/<name>__<12 hex>.report.json` is not readable JSON or lacks the field `image`, so the tier check cannot say which definition that digest belongs to and leaves its reports out. `compile-vex.sh` writes the file in the scan step. The warning does not fail the run, and an exception whose finding is reported on that digest alone is rated as if it had no finding | Read the scan step's group for that digest and the file in the run's artifact; re-dispatch rescan |
 | `rescan` fails with *"::error::rescan: the record of unscanned platform manifests … is missing"* | `rescan-out/unscanned.tsv`, which the scan step writes on every run, is not on disk, so nobody can say that every platform manifest was scanned | Read the scan step's log for why the record was not written; re-dispatch rescan |
 | `rescan` fails with *"::error::reattest: … could not be read through verification after 3 attempts"* | The registry shows an OpenVEX attestation on that digest, or could not say whether there is one, and no document verified against the declared identities (a registry or Sigstore outage, or an attestation by a signer the policy does not admit). The digest's document was not re-attested; closes, reopens and the status are withheld that day | Re-dispatch rescan. If it recurs, run `cosign verify-attestation --type openvex` against the digest with the README's identities and read the error. When the cause is no outage, the line comes back every day until the owner acts: [a previous OpenVEX document that no longer verifies](#a-previous-openvex-document-that-no-longer-verifies) |
 | `rescan` fails with *"::error::open-cve-issues: the open cve issues could not be read after … attempts"* | `gh issue list` failed on every attempt; the line ends with the last error. In the step "open cve issues (finding -> issue)" nothing is attested or re-attested, the closes and reopens are withheld, and no status or page is published that day; new issues are still filed when the dedup step's own read succeeds. In the dedup step no issue is filed, and the status and the page still run. In the step "fill in the EPSS and KEV cells of open cve issues" no open issue is edited that day, and new issues are still filed | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |

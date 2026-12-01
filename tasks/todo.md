@@ -263,6 +263,15 @@ track (`conductor/tracks.md`).
 - [ ] The TL;DR rule's enforcement: `docs/CONVENTIONS.md` and the pull
       request template (#278) state it; no lint enforces it, and Renovate's
       pull requests would need an exemption first. The owner's call.
+- [ ] The pull request scan image's name against the VEX product (seen
+      2026-12-01 while taking the inventory of cluster 3.7, finding F25;
+      not verified, not fixed): `build.yml` tags the pull request scan image
+      as `localhost:5000/<namespace>/<definition>:scan`, while
+      `compile-vex.sh` stamps the product from the published repository
+      (`valkey` for valkey-compat). On a pull request the compiled VEX may
+      therefore not match the valkey-compat scan image, and the gate would
+      apply no statement to it. To verify first: one pull request build of
+      valkey-compat with a statement that should suppress.
 
 ## Calendar (owner-side)
 
