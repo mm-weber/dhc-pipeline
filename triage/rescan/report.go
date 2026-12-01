@@ -249,15 +249,17 @@ func BuildIssues(in Inputs) []Issue {
 
 	issues := make([]Issue, 0, len(items))
 	for _, it := range items {
-		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, it.kev))
+		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, in.EPSSFailedOn, it.kev))
 	}
 	return issues
 }
 
 // renderIssue turns an enriched Finding into the templated GitHub Issue. EPSS
 // scores CVE ids only, so the EPSS cell of any other id (a GHSA advisory, for
-// example) says so; a CVE id without a score reads "n/a".
-func renderIssue(f Finding, epss EPSSScore, hasEPSS, kev bool) Issue {
+// example) says so; a CVE id without a score reads "n/a", unless the lookup
+// failed (epssFailedOn is its day, empty when it answered): then the cell names
+// the failure and its day, since a failed lookup is not "no score" (F18).
+func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool) Issue {
 	names := shortNames(f.Images)
 
 	epssCell := "n/a"
@@ -265,6 +267,8 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS, kev bool) Issue {
 		epssCell = fmt.Sprintf("%.4f (%.1f pct)", epss.Score, epss.Percentile*100)
 	} else if !strings.HasPrefix(f.CVE, "CVE-") {
 		epssCell = "n/a (no CVE id; EPSS scores CVEs only)"
+	} else if epssFailedOn != "" {
+		epssCell = fmt.Sprintf("unavailable (lookup failed on %s)", epssFailedOn)
 	}
 	kevCell := "no"
 	if kev {
