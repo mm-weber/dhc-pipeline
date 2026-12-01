@@ -348,5 +348,58 @@ case "$out" in *"app"*"smoke"*"Req 5.10"*) check "proof_of: the refusal is the r
   *) check "proof_of: the refusal is the reader's, naming the entry" "names app, smoke and Req 5.10" "$out" ;; esac
 check "proof_of: a refused map prints no answer" "" "$(proof_of "$SB" app 2>/dev/null)"
 
+# --- the removed list (requirements check, finding F8) -----------------------
+# catalogue-policy.yaml's `removed:` list records each published pair
+# (definition directory, repository) that left the tree; removed_pairs is its
+# one reader. A list it cannot read is a refusal by name, never an empty
+# answer: an empty answer drops the repository out of the daily checks, which
+# is the finding itself.
+
+# 32: removed_pairs: two entries print definition and repository, tab-separated,
+#     in declared order (a date quoted or not; one definition may have left two
+#     repositories); no section, or an empty list, prints nothing; a malformed
+#     section is refused: exit 2, nothing on stdout (not even the well-formed
+#     first entry), one ::error line on stderr and no other, naming the entry's
+#     number and the problem
+REMOVED_1=('removed:' '  - definition: db' '    repository: ghcr.io/acme/imgs/zeta' '    date: 2026-11-24' '    reason: renamed')
+removed_refused() { # label, what the ::error line names (a regular expression), policy lines
+  local label="$1" names="$2" out err rc; shift 2
+  policy 'active_set: [app]' "$@"
+  out=$(removed_pairs "$SB" 2>"$SB/stderr"); rc=$?; err=$(cat "$SB/stderr")
+  check "removed_pairs: $label: exit 2, nothing on stdout, one line on stderr" "rc=2 stdout= lines=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ')"
+  if grep -qE "^::error.*($names)" <<<"$err"; then check "removed_pairs: $label: the ::error line names it" "ok" "ok"
+  else check "removed_pairs: $label: the ::error line names it" "::error naming $names" "$err"; fi
+}
+removed_second() { # label, what the line names after the entry's number, the second entry's lines
+  local label="$1" names="$2"; shift 2
+  removed_refused "$label" "entry #?2[^0-9].*($names)" "${REMOVED_1[@]}" "$@"
+}
+E_DEF='  - definition: app'; E_REPO='    repository: ghcr.io/acme/imgs/app'; E_DATE='    date: 2026-12-01'; E_REASON='    reason: retired'
+fresh
+def app 'image: ghcr.io/acme/imgs/app'
+policy 'active_set: [app]' "${REMOVED_1[@]}" '  - definition: db' '    repository: ghcr.io/acme/imgs/alpha' '    date: "2026-12-01"' '    reason: retired'
+check "removed_pairs: two entries in declared order, exit 0" "$(printf 'db\tghcr.io/acme/imgs/zeta\ndb\tghcr.io/acme/imgs/alpha\nrc=0')" "$(removed_pairs "$SB" 2>/dev/null; echo "rc=$?")"
+policy 'active_set: [app]'
+check "removed_pairs: no section prints nothing, exit 0" "rc=0" "$(removed_pairs "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [app]' 'removed: []'
+check "removed_pairs: an empty list prints nothing, exit 0" "rc=0" "$(removed_pairs "$SB" 2>&1; echo "rc=$?")"
+removed_refused "a section that is not a list" "removed.*list" 'removed:' '  db: ghcr.io/acme/imgs/db'
+removed_second "an entry that is not a map" "map" '  - ghcr.io/acme/imgs/app'
+removed_second "no definition" "definition" "  - repository: ghcr.io/acme/imgs/app" "$E_DATE" "$E_REASON"
+removed_second "no repository" "repository" "$E_DEF" "$E_DATE" "$E_REASON"
+removed_second "no date" "date" "$E_DEF" "$E_REPO" "$E_REASON"
+removed_second "no reason" "reason" "$E_DEF" "$E_REPO" "$E_DATE"
+removed_second "an extra key" "successor" "$E_DEF" "$E_REPO" "$E_DATE" "$E_REASON" '    successor: other'
+removed_second "a definition that is a path" "definition" '  - definition: image/app' "$E_REPO" "$E_DATE" "$E_REASON"
+removed_second "the definition .." "definition" '  - definition: ..' "$E_REPO" "$E_DATE" "$E_REASON"
+removed_second "a repository with a tag" "repository" "$E_DEF" '    repository: ghcr.io/acme/imgs/app:1.0.0' "$E_DATE" "$E_REASON"
+removed_second "a repository with a digest" "repository" "$E_DEF" "    repository: ghcr.io/acme/imgs/app@sha256:$A" "$E_DATE" "$E_REASON"
+removed_second "a repository without a host" "repository" "$E_DEF" '    repository: app' "$E_DATE" "$E_REASON"
+removed_second "a date with a time" "date" "$E_DEF" "$E_REPO" '    date: 2026-12-01T10:00:00Z' "$E_REASON"
+removed_second "a quoted date with a time" "date" "$E_DEF" "$E_REPO" '    date: "2026-12-01T10:00:00Z"' "$E_REASON"
+removed_second "an empty reason" "reason" "$E_DEF" "$E_REPO" "$E_DATE" '    reason: ""'
+removed_second "a blank reason" "reason" "$E_DEF" "$E_REPO" "$E_DATE" '    reason: "  "'
+removed_second "a duplicate pair" "twice|duplicate" '  - definition: db' '    repository: ghcr.io/acme/imgs/zeta' "$E_DATE" "$E_REASON"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
