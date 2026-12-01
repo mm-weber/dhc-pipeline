@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # lint-rescan-reads.sh [workflow]
 #
-# Findings F9 and F24 of the requirements check (cluster 3.3, "rescan reads fail
-# closed"): the rescan workflow reads the open cve issues, once as the
-# finding to issue map before the re-attestation (step id issues_map) and
-# once as the id list before the reporter (step id dedup). Both reads used to
+# Findings F9 and F24 of the requirements check (cluster 3.3, "rescan reads
+# fail closed") and F4 (cluster 3.4, "status issue and page"): the rescan
+# workflow reads the open cve issues, once as the finding to issue map before
+# the re-attestation (step id issues_map) and once as the id list before the
+# reporter (step id dedup). Both reads used to
 # turn a failed read into an empty answer and carry on green, so an API
 # outage looked like "no open issues": the re-attestation ran without the
 # map and the reporter filed every finding again. The same workflow writes
@@ -31,24 +32,57 @@
 #      scripts/check-unscanned.sh "$OUT/unscanned.tsv" with no fallback (no
 #      "||" on that line). The always() of that step's if: is held by
 #      scripts/lint-rescan-steps.sh, not here;
+#   R6 step status_previous runs
+#      scripts/status-issue.sh "$OUT/status/previous.md" (the tested lookup
+#      of the one open status issue, which retries, fails by name and
+#      refuses more than one marked issue; F4), that command carries no
+#      fallback (no "||" anywhere in it) and, stripped, is exactly
+#      number=$(scripts/status-issue.sh "$OUT/status/previous.md") (inside a
+#      list such as '... && echo x', or as an argument, a failed call does
+#      not fail the step), the run block has a line 'set -e...' (set -e or
+#      set -euo pipefail) before the call (the job's shell is 'bash {0}',
+#      so only that line makes a failed lookup fail the step), it holds no
+#      'gh issue list' and no 'gh issue view' of its own, and step status's
+#      if: names steps.status_previous.outcome == 'success';
 #   R7 the fill-in is handed the ids the EPSS lookup asked for (cluster
 #      3.6, second review): step enrich runs scripts/epss-lookup.sh
 #      "$OUT/cves.txt" "$OUT/epss.json", and in the run block of step
 #      refresh a command sets --epss "$OUT/epss.json" and every command
 #      that does carries --asked "$OUT/cves.txt" too. Without --asked no
-#      EPSS cell of an open issue is ever filled in. (There is no R6 in
-#      this lint.)
+#      EPSS cell of an open issue is ever filled in;
+#   R8 (time rule review of 2026-12-01, finding 5) the run block of step
+#      scan calls scripts/compile-vex.sh, that command carries no fallback
+#      (no "||" anywhere in it) and it starts with 'if ! ' (env assignments
+#      are allowed before the script path): a failed VEX compile is a branch
+#      the step takes by name, never an empty VEX directory that the scan
+#      reads as "nothing to say", which would show every finding decided
+#      not_affected as open again.
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2 and R5 is the whole command and a "||" counts wherever it sits in it.
+# R2, R5, R6, R7 and R8 is the whole command and a "||" counts wherever it sits
+# in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
-# What this lint does not hold: it reads text, not shell. A fallback written
-# as 'if ! ...; then', a ';' followed by a second command, continue-on-error
-# on a step, or an if: that names the right step inside a larger expression
-# (one that is true without it) are not found. The always() of the last
-# step's if: is held by scripts/lint-rescan-steps.sh. R7 holds that the two
-# file names sit on the lines named, not that the reporter is then called
-# with that argument.
+# What this lint does not hold: it reads text, not shell.
+#   For R1 to R5: a fallback written as 'if ! ...; then', or a ';' followed
+#   by a second command, is not found. (R6's exact-command check does refuse
+#   both for the status read.)
+#   For every rule: continue-on-error on a step, a shell: override on the
+#   step, and an if: that names the right step inside a larger expression
+#   (one that is true without it) are not found.
+#   For R6 also: a 'set +e' between the set -e line and the call, the call
+#   inside a function that is invoked with a fallback, the variable
+#   overwritten after the call, a gh call of the step's own other than
+#   'gh issue list' and 'gh issue view' (gh api, for example), and the
+#   conditions of steps other than 'status' (inactive, status_publish) are
+#   not found.
+#   For R7 also: it holds that the two file names sit on the lines named,
+#   not that the reporter is then called with that argument.
+#   For R8 also: what the 'if ! ' branch does (the ::error:: line, the
+#   append of each platform manifest to the record, the counter, the
+#   'continue') is not read, so a branch that names nothing and scans on is
+#   not found; neither is a ';' followed by a second command inside the
+#   condition.
+# The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
 # would notice a fallback put back or a consumer keyed on another step.
@@ -73,6 +107,13 @@ CHECK = "scripts/check-unscanned.sh"                   # the read back of the re
 ENRICH, FILL = "enrich", "refresh"                     # the EPSS lookup and the fill-in (R7)
 LOOKUP = 'scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json"'
 EPSS_ARG, ASKED_ARG = '--epss "$OUT/epss.json"', '--asked "$OUT/cves.txt"'
+STATUS_READ = "status_previous"                        # step id reading the status issue (R6)
+STATUS = "status"                                      # step id consuming that read (R6)
+STATUS_SCRIPT = "scripts/status-issue.sh"
+STATUS_CALL = 'number=$(scripts/status-issue.sh "$OUT/status/previous.md")'  # the whole command (R6)
+COMPILE = "scripts/compile-vex.sh"                     # the VEX compile of step scan (R8)
+# 'if ! ', then any env assignments, then the script path (R8)
+COMPILE_IF = re.compile(r'''\s*if ! (?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*''' + re.escape(COMPILE) + r'(?:\s|;|$)')
 try:
     wf = yaml.safe_load(open(path))
 except Exception as e:  # noqa: BLE001
@@ -106,7 +147,7 @@ def err(msg):
     global violations
     print(f"::error file={path}::lint-rescan-reads: {msg}")
     violations += 1
-for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH]:
+for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS]:
     if sid not in by_id:
         err(f"no step with `id: {sid}` in any job; the rules are measured on it")
 if violations:
@@ -131,6 +172,14 @@ if not any(re.search(r'(?<!>)>\s*' + re.escape(RECORD), l) for l in scan_lines):
     err(f"step '{SCAN}' has no line truncating {RECORD} ('> {RECORD}'); the record of the failed scans starts empty on every run (F9, R4)")
 if not any(f">> {RECORD}" in l for l in scan_lines):
     err(f"step '{SCAN}' has no line appending to the record ('>> {RECORD}'); a failed scan that is not recorded is not seen by the job's last step (F9, R4)")
+compiles = [l for l in scan_lines if COMPILE in l]
+if not compiles:
+    err(f"step '{SCAN}' does not call {COMPILE}; the VEX of each digest is compiled before its platform manifests are scanned (time rule review, finding 5, R8)")
+for l in compiles:
+    if "||" in l:
+        err(f"step '{SCAN}' calls {COMPILE} with a fallback ('||') in the command '{l.strip()}'; a failed compile is named and its platform manifests are not scanned, it is never an empty VEX directory (time rule review, finding 5, R8)")
+    elif not COMPILE_IF.match(l):
+        err(f"step '{SCAN}' calls {COMPILE} in the command '{l.strip()}', which does not start with 'if ! ' (env assignments allowed before the script path); a failed compile is a branch the step takes by name, the run block has no 'set -e' (time rule review, finding 5, R8)")
 last = steps_of[SCAN][-1]
 last_name = last.get("name") or last.get("id") or "(unnamed)"
 checks = [l for l in run_lines(last) if CHECK in l]
@@ -140,6 +189,27 @@ if not any(want in l for l in checks):
 for l in checks:
     if "||" in l:
         err(f"step '{last_name}' calls {CHECK} with a fallback ('||') on the line '{l.strip()}'; a recorded failed scan fails the run (F9, R5)")
+status_lines = run_lines(by_id[STATUS_READ])
+status_calls = [l for l in status_lines if STATUS_SCRIPT in l]
+want = f'{STATUS_SCRIPT} "$OUT/status/previous.md"'
+if not any(want in l for l in status_calls):
+    err(f"step '{STATUS_READ}' does not run '{want}'; the read of the one open status issue goes through the tested script, which retries, fails by name and refuses more than one marked issue (F4, R6)")
+for l in status_calls:
+    if "||" in l:
+        err(f"step '{STATUS_READ}' calls {STATUS_SCRIPT} with a fallback ('||') on the line '{l.strip()}'; a failed lookup fails the step, it is never \"no status issue yet\" (F4, R6)")
+    elif l.strip() != STATUS_CALL:
+        err(f"step '{STATUS_READ}' calls {STATUS_SCRIPT} in the command '{l.strip()}', which is not exactly '{STATUS_CALL}'; inside a list or as an argument a failed lookup does not fail the step (F4, R6)")
+first_call = next((i for i, l in enumerate(status_lines) if STATUS_SCRIPT in l), len(status_lines))
+if not any(re.match(r'\s*set\s+-[A-Za-z]*e', l) for l in status_lines[:first_call]):
+    err(f"step '{STATUS_READ}' has no line 'set -e...' (set -e or set -euo pipefail) before the call of {STATUS_SCRIPT}; the job's shell is 'bash {{0}}', so only that line makes a failed lookup fail the step (F4, R6)")
+for own in ("gh issue list", "gh issue view"):
+    if any(own in l for l in status_lines):
+        err(f"step '{STATUS_READ}' holds a '{own}' of its own; the status issue is read by {STATUS_SCRIPT} alone (F4, R6)")
+want = f"steps.{STATUS_READ}.outcome == 'success'"
+cond = str(by_id[STATUS].get("if") or "")
+if want not in cond:
+    what = "declares no if:" if not cond else f"has if: '{cond}'"
+    err(f"step '{STATUS}' {what}, which does not name {want}; it consumes the status issue read and runs only when the read succeeded (F4, R6)")
 if not any(LOOKUP in l for l in run_lines(by_id[ENRICH])):
     err(f"step '{ENRICH}' does not run '{LOOKUP}'; the list the EPSS lookup asks is the one step '{FILL}' hands the reporter as {ASKED_ARG} (F18, R7)")
 epss_lines = [l for l in run_lines(by_id[FILL]) if EPSS_ARG in l]
@@ -151,5 +221,5 @@ for l in epss_lines:
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), and step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG})")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! '")
 PY

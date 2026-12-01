@@ -306,7 +306,7 @@ func TestLoadExpiries(t *testing.T) {
 	path := filepath.Join(dir, "accepted-risk.txt")
 	report := "lint-accepted-risk: 13 entries\n" +
 		"::warning file=triage/accepted-risk/grafana.yaml,line=12::risk treatment: CVE-2026-1 expires in 9 days (2026-09-18) \u2014 owner mm-weber\n" +
-		"::error file=triage/accepted-risk/valkey.yaml,line=4::risk treatment (Req 6.11): CVE-2026-2 expired_at 2026-09-01 is in the past \u2014 Trivy already counts this finding again, so re-decide the risk or drop the entry\n" +
+		"::error file=triage/accepted-risk/valkey.yaml,line=4::risk treatment (Req 6.11): CVE-2026-2 has lapsed: expired_at 2026-09-01 is the first day without coverage, Trivy already counts this finding again, so re-decide the risk or drop the entry\n" +
 		"::error file=triage/accepted-risk/grafana.yaml,line=30::risk treatment (Req 6.7): decided_at is missing\n" +
 		"all good otherwise\n"
 	if err := os.WriteFile(path, []byte(report), 0o644); err != nil {
@@ -322,8 +322,8 @@ func TestLoadExpiries(t *testing.T) {
 	if ex[0].Definition != "grafana" || ex[0].Lapsed || ex[0].Message != "CVE-2026-1 expires in 9 days (2026-09-18) \u2014 owner mm-weber" {
 		t.Errorf("a warning is a lapsing exception with the lint's own words: %+v", ex[0])
 	}
-	if ex[1].Definition != "valkey" || !ex[1].Lapsed || ex[1].Message == "" {
-		t.Errorf("an expired_at in the past is a lapsed exception: %+v", ex[1])
+	if ex[1].Definition != "valkey" || !ex[1].Lapsed || !strings.HasPrefix(ex[1].Message, "CVE-2026-2 has lapsed: expired_at 2026-09-01 is the first day without coverage") {
+		t.Errorf("a line that says \"has lapsed\" is a lapsed exception with the lint's own words: %+v", ex[1])
 	}
 	if _, err := LoadExpiries(filepath.Join(dir, "absent.txt")); err == nil {
 		t.Errorf("an absent report is an error, not an empty list")

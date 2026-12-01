@@ -114,9 +114,29 @@ jobs:
       # The record of the failed scans is held too (F9): the scan step
       # creates unscanned.tsv and appends to it, and the job's last step
       # reads it back through scripts/check-unscanned.sh with no fallback.
+      # The read of the one open status issue is held the same way (F4): it
+      # goes through scripts/status-issue.sh with no fallback, the call being
+      # exactly the assignment number=$(scripts/status-issue.sh ...) after a
+      # 'set -e' line, with no 'gh issue list' and no 'gh issue view' of the
+      # step's own, and the status step runs only when it succeeded.
+      # The fill-in step is handed the ids the EPSS lookup asked for (F18):
+      # --asked "$OUT/cves.txt" beside --epss "$OUT/epss.json".
+      # The VEX compile call of the scan step is held as well (time rule
+      # review, finding 5): scripts/compile-vex.sh with no fallback, inside
+      # 'if ! ', so a failed compile is never an empty VEX directory.
       # The workflow is not run by any test, so the shape is held here.
-      - name: rescan reads fail closed, the unscanned record is written and read back (F9, F18, F19, F24)
+      - name: rescan reads fail closed, the unscanned record is written and read back (F4, F9, F18, F19, F24)
         run: scripts/lint-rescan-reads.sh
+
+      # The repository's time rule (spike of 2026-12-01): an instant is an RFC
+      # 3339 UTC timestamp to the second, a calendar day is a plain ISO date,
+      # every clock has a test seam (DHC_TODAY) and timestamps are compared
+      # after parsing. The lint reads the scripts, their suites and the
+      # workflows as text: every call of the date command carries -u, Python
+      # reads no naive clock, only scripts/days.py defines a day reader, and
+      # no script takes the newest of timestamps as text.
+      - name: time rule, clocks in UTC and one day reader (T1 to T4)
+        run: scripts/lint-time.sh
 
       # The mirror rule for the release path (Req 2.26): every step after the
       # release-time scan keeps GitHub's default success() condition, so a scan
@@ -252,6 +272,8 @@ jobs:
         run: scripts/open-cve-issues_test.sh
       - name: EPSS lookup unit tests (F18; Req 6.3)
         run: scripts/epss-lookup_test.sh
+      - name: status issue read unit tests (F4; Req 6.46, 6.47)
+        run: scripts/status-issue_test.sh
       - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
         run: scripts/check-unscanned_test.sh
       - name: fetch-sboms unit tests (Req 6.58)
@@ -285,8 +307,14 @@ jobs:
       - name: rescan step-condition lint unit tests (D1)
         run: scripts/lint-rescan-steps_test.sh
 
-      - name: rescan reads lint unit tests (F9, F18, F19, F24)
+      - name: rescan reads lint unit tests (F4, F9, F18, F19, F24)
         run: scripts/lint-rescan-reads_test.sh
+
+      - name: time rule lint unit tests (T1 to T4)
+        run: scripts/lint-time_test.sh
+
+      - name: day reader unit tests (the time rule's calendar days and DHC_TODAY)
+        run: scripts/days_test.sh
 
       - name: release step-condition lint unit tests (Req 2.26)
         run: scripts/lint-release-steps_test.sh
@@ -408,9 +436,12 @@ jobs:
         run: go build ./...
 
       # ./e2e/ runs cluster-free here (DHC_E2E unset: the Ginkgo specs skip)
-      # for its plain unit test, TestProbeDeclarations (task 14.3, Req 5.5,
-      # 5.8): every probe a chart declares is registered, every registration
-      # is declared. The YAML half of that contract is lint-probes.sh above.
+      # for its three plain unit tests. TestProbeDeclarations (task 14.3, Req
+      # 5.5, 5.8): every probe a chart declares is registered, every
+      # registration is declared. The YAML half of that contract is
+      # lint-probes.sh above. TestSpecCoverage pins the guard TestMain uses
+      # against a chart without specs, and TestEveryHarnessComponentHasSpecs
+      # holds that every entry in harness.Components has one in componentSpecs.
       # ./... rather than a hand-kept package list (review D7): a new package
       # would otherwise build but never test, and nothing would go red.
       - name: helper unit tests

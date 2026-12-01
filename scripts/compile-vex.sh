@@ -87,11 +87,16 @@ fi
 # report and the statements compiled from them come from one file. Absent is
 # the common case (most images carry no exceptions) and compiles as before.
 EXCEPTIONS="${COMPILE_VEX_EXCEPTIONS:-$ROOT/triage/accepted-risk/${DEFINITION}.yaml}"
-COMPILE_VEX_EXCEPTIONS="$EXCEPTIONS" python3 - "$SRC" "$OUT" "$IMAGE" "$DIGEST" "$DEFINITION" "$@" <<'PY'
+COMPILE_VEX_EXCEPTIONS="$EXCEPTIONS" python3 - "$HERE" "$SRC" "$OUT" "$IMAGE" "$DIGEST" "$DEFINITION" "$@" <<'PY'
 import datetime, fnmatch, glob, json, os, re, sys
 
-src, out, image, digest, definition = sys.argv[1:6]
-tags = set(sys.argv[6:])
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import days
+from days import as_day
+
+src, out, image, digest, definition = sys.argv[2:7]
+tags = set(sys.argv[7:])
 # `definition` is what built this, `image` what it publishes as. They differ for
 # a variant, and the report keeps both.
 
@@ -323,29 +328,43 @@ if exceptions_path and os.path.isfile(exceptions_path):
         if isinstance(e, dict) and e.get("id"):
             exceptions.append(e)
 exceptions_name = os.path.basename(exceptions_path) if exceptions_path else ""
-def report_date(stamp):
-    """The calendar date of a report timestamp, in UTC. Trivy writes RFC 3339
-    with nanoseconds and a zone offset, which fromisoformat cannot read raw."""
+# The time rule: a calendar day (expired_at, decided_at) is a plain ISO date.
+# Anything else is refused by name before a statement is written: a datetime
+# cut to its day would publish an "Expires:" nobody wrote.
+for e in exceptions:
+    for field in ("expired_at", "decided_at"):
+        if e.get(field) is not None and as_day(e[field]) is None:
+            print(f"compile-vex: {exceptions_name}: {e['id']} has {field} '{e[field]}', which is not "
+                  f"a plain YYYY-MM-DD date; refusing to compile a day nobody wrote", file=sys.stderr)
+            sys.exit(1)
+def instant(stamp):
+    """A timestamp as a point in time, in UTC, or None if it is not one. Trivy
+    writes RFC 3339 with nanoseconds and a zone offset, which fromisoformat
+    cannot read raw. The time rule: two instants are compared after this, never
+    as text, where an offset or a fraction decides the order by spelling. A
+    stamp written without a zone is read as UTC."""
     if not stamp:
         return None
-    text = re.sub(r"(\.\d{6})\d+", r"\1", stamp.strip()).replace("Z", "+00:00")
+    text = re.sub(r"(\.\d{6})\d+", r"\1", str(stamp).strip()).replace("Z", "+00:00")
     try:
-        return datetime.datetime.fromisoformat(text).astimezone(datetime.timezone.utc).date()
+        when = datetime.datetime.fromisoformat(text)
     except ValueError:
         return None
-def as_date(value):
-    if isinstance(value, datetime.datetime):
-        return value.date()
-    if isinstance(value, datetime.date):
-        return value
-    try:
-        return datetime.date.fromisoformat(str(value)[:10])
-    except ValueError:
-        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when.astimezone(datetime.timezone.utc)
+def written(when):
+    """The time rule: an instant is written in UTC to the second."""
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 def expired(entry, today):
-    """Trivy's rule and the lint's: an entry is live through its expiry day."""
-    exp = as_date(entry.get("expired_at"))
-    return exp is not None and today is not None and exp < today
+    """Trivy's reading, product wide (owner's decision of 2026-12-01):
+    expired_at is the first day without coverage. Trivy drops an entry at
+    midnight UTC at the start of expired_at (LOG, 2026-10-25 and 2026-10-26,
+    task 16.4), so an entry is live while today < expired_at and expired when
+    today >= expired_at. The comparison itself is days.expired, the one the
+    lint and check-exceptions.sh use."""
+    exp = as_day(entry.get("expired_at"))
+    return exp is not None and today is not None and days.expired(exp, today)
 def names_package(p, purl):
     """A purl written without a version names the package at every version."""
     return purl == p or purl.startswith(p + "@") or purl.startswith(p + "?")
@@ -376,17 +395,25 @@ def action_statement(entry):
     if entry.get("paths"):
         parts.append("Binaries: " + ", ".join(entry["paths"]) + ".")
     if entry.get("expired_at"):
-        parts.append(f"Expires: {as_date(entry['expired_at']) or entry['expired_at']}.")
+        parts.append(f"Expires: {as_day(entry['expired_at']) or entry['expired_at']}.")
     return " ".join(parts)
 # The clock an exception is measured against is the attested report's, not the
-# runner's wall clock, so a compile is reproducible from its named inputs.
-report_stamps = []
+# runner's wall clock, so a compile is reproducible from its named inputs: the
+# day of the newest report, in UTC. A report without a CreatedAt is refused by
+# name, never dated by the wall clock: against a day nobody attested nothing
+# would count as expired. With no report there is no finding to measure, and
+# today stays None.
+report_instants = []
 for path in scan_reports:
     with open(path) as fh:
-        report_stamps.append(json.load(fh).get("CreatedAt") or "")
-compile_stamp = max(report_stamps) if report_stamps else \
-    datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-today = report_date(compile_stamp)
+        created = instant(json.load(fh).get("CreatedAt"))
+    if created is None:
+        print(f"compile-vex: scan report '{path}' has no CreatedAt that reads as a time, so the "
+              f"day of the evidence is unknown; refusing to measure exceptions against the "
+              f"wall clock", file=sys.stderr)
+        sys.exit(1)
+    report_instants.append(created)
+today = max(report_instants).date() if report_instants else None
 # Req 2.12. Every finding the release-time scan still reports is uncovered by
 # construction (VEX and unexpired exceptions were applied to that scan), so it
 # is published as under_investigation, derived from the report and carrying its
@@ -421,8 +448,8 @@ for path in scan_reports:
             if lapses:
                 e = lapses[0]
                 note = (f"accepted-risk exception ({e.get('treatment', 'accept')}, decided "
-                        f"{as_date(e.get('decided_at')) or 'undated'}) expired on "
-                        f"{as_date(e.get('expired_at'))}; the finding is still listed in this "
+                        f"{as_day(e.get('decided_at')) or 'undated'}) expired on "
+                        f"{as_day(e.get('expired_at'))}; the finding is still listed in this "
                         f"digest's attested scan report ({basename}); awaiting a new decision")
                 lapsed += 1
             st = {
@@ -479,7 +506,7 @@ for path in scan_reports:
                 "status_notes": (f"accepted-risk exception in {exceptions_name}; real and shipped "
                                  f"for a bounded time, not coverage (Req 6.8)"),
             }
-            decided = as_date(entry.get("decided_at"))
+            decided = as_day(entry.get("decided_at"))
             if decided:
                 st["action_statement_timestamp"] = f"{decided.isoformat()}T00:00:00Z"
             if purl:
@@ -494,14 +521,16 @@ merged.extend(investigating[k] for k in sorted(investigating))
 # vexctl, Trivy, cosign and Kyverno all accept an empty statement list, and a
 # published digest that carries no OpenVEX attestation at all cannot tell
 # "compiled nothing" from "never compiled".
-stamps = [st.get("timestamp") for st in merged if st.get("timestamp")]
+# The document timestamp is the newest statement's, found by time and written
+# in UTC to the second. The wall clock is read only when no statement carries
+# a timestamp that reads as one.
+instants = [when for when in (instant(st.get("timestamp")) for st in merged) if when]
 document = {
     "@context": "https://openvex.dev/ns/v0.2.0",
     "@id": f"https://openvex.dev/docs/dhc/{image}@{digest}",
     "author": author,
     "version": 1,
-    "timestamp": max(stamps) if stamps else
-                 datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "timestamp": written(max(instants) if instants else datetime.datetime.now(datetime.timezone.utc)),
     "statements": merged,
 }
 with open(os.path.join(out, f"{image}.openvex.json"), "w") as fh:

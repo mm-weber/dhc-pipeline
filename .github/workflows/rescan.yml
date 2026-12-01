@@ -153,7 +153,8 @@ jobs:
           # hard-failed if the WORLD was unreadable; from here each miss is
           # one manifest, skipped, counted and recorded in unscanned.tsv, and
           # the run goes red by its name in the final step (F9; Req 2.22,
-          # 6.3, 6.42).
+          # 6.3, 6.42). A digest whose VEX compile fails misses with all of
+          # its manifests, in the same record.
           set -uo pipefail
           mkdir -p "$OUT/trivy" "$OUT/trivy-superseded" "$OUT/vex"
 
@@ -199,8 +200,25 @@ jobs:
             # digest, so a claim scoped to another release stays dropped
             # (Req 6.30). Req 6.32/6.33: every path writes a report, so
             # "compiled nothing" and "never compiled" stay distinguishable.
-            COMPILE_VEX_REPORT="$report" COMPILE_VEX_MANIFEST_DIGESTS="${manifests[*]}" \
-              scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}" || true
+            # A compile that fails is not scanned around (time rule review of
+            # 2026-12-01, finding 5): it leaves an empty VEX directory, which
+            # scripts/scan-image.sh takes for "nothing to say", so the scan
+            # would show every finding decided not_affected as open again.
+            # The failure is named, none of this digest's platform manifests
+            # is scanned, each one is recorded in unscanned.tsv and counted
+            # like a failed scan (the final step fails the run by their
+            # names, the lifecycle sees incomplete evidence), and the loop
+            # goes on with the next digest. scripts/lint-rescan-reads.sh
+            # holds the shape of the call (R8).
+            if ! COMPILE_VEX_REPORT="$report" COMPILE_VEX_MANIFEST_DIGESTS="${manifests[*]}" \
+              scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}"; then
+              echo "::error::rescan: the VEX compile failed for ${repo}@${digest}; its ${#manifests[@]} platform manifest(s) are not scanned without their VEX, each is recorded as unscanned"
+              for m in "${manifests[@]}"; do
+                printf '%s\t%s\t%s\n' "${repo}@${m}" "${platform_of[${repo}@${m}]}" "$digest" >> "$OUT/unscanned.tsv"
+                failed=$((failed + 1))
+              done
+              continue
+            fi
             outdir="$OUT/trivy"
             [ "${status_of[$key]}" = "superseded" ] && outdir="$OUT/trivy-superseded"
             for m in "${manifests[@]}"; do
@@ -595,7 +613,10 @@ jobs:
           # python package CI installs, even though only pyyaml is used here.
           pip install --quiet --require-hashes -r .github/requirements-ci.txt
           scripts/lint-accepted-risk.sh > "$OUT/accepted-risk.txt" 2>&1 || true
-          expiring=$(grep -E 'expires in|is in the past' "$OUT/accepted-risk.txt" || true)
+          # The lint's two lines: "expires in" is an entry lapsing within the
+          # warning window, "has lapsed" one whose expired_at (the first day
+          # without coverage) has come.
+          expiring=$(grep -E 'expires in|has lapsed' "$OUT/accepted-risk.txt" || true)
           {
             echo "### Accepted risk — expiring"
             echo
@@ -848,6 +869,13 @@ jobs:
       # block carries the fix dates forward, so a report replaced today does
       # not erase the day a finding first went absent. The computation is the
       # tested rescan Go package; these steps are its I/O.
+      # The read of the previous issue is scripts/status-issue.sh (F4): it
+      # retries, and a lookup that still fails fails this step by name, so a
+      # failed call never reads as "no status issue yet" and no second status
+      # issue is opened. More than one open issue carrying the marker is
+      # refused, naming them; the first is never picked silently. The steps
+      # below run only when this one succeeded. The shape is held by
+      # scripts/lint-rescan-reads.sh (R6).
       - name: catalogue status, the previously published data (Req 6.46)
         id: status_previous
         if: always() && steps.reattest.outcome == 'success'
@@ -857,14 +885,13 @@ jobs:
           set -euo pipefail
           mkdir -p "$OUT/status"
           # The marker identifies the issue, never the title alone (the cve
-          # issues' convention, the same here).
-          number=$(gh issue list --state open --search '"Catalogue status" in:title' --limit 20 --json number,body \
-                     --jq '[.[] | select(.body | contains("<!-- catalogue-status -->"))] | first | .number // empty' || true)
+          # issues' convention, the same here). The script prints the number
+          # and writes the body; with no status issue yet it prints nothing
+          # and leaves the body file empty.
+          number=$(scripts/status-issue.sh "$OUT/status/previous.md")
           if [ -n "$number" ]; then
-            gh issue view "$number" --json body --jq .body > "$OUT/status/previous.md"
             echo "previous status issue: #${number}"
           else
-            : > "$OUT/status/previous.md"
             echo "no status issue yet: the clocks start from today's evidence"
           fi
           echo "number=${number}" >> "$GITHUB_OUTPUT"
@@ -1165,7 +1192,7 @@ jobs:
   # the deployment API requires (the one environment: key in the repository,
   # no reviewers on it, register row M23). Keyed on the policy file's page
   # switch through the rescan job's output; runs whatever the rescan's own
-  # result once the status step produced the site (its generation date is
+  # result once the status step produced the site (its generation time is
   # the second key), so a failed status step is the one named failure and
   # a failed deployment or read-back is named here.
   page:
@@ -1186,14 +1213,15 @@ jobs:
 
       # Req 6.62: the served data is the run's. Pages serves through a CDN
       # that can lag the deployment by a minute; the read-back retries, and
-      # a page that never shows today's date fails the run by name.
+      # a page that never shows this run's generation time (generated_at, a
+      # full UTC timestamp to the second) fails the run by name.
       - name: the served status data is this run's (Req 6.62)
         env:
           PAGE_URL: ${{ steps.deploy.outputs.page_url }}
           GENERATED: ${{ needs.rescan.outputs.generated }}
         run: |
           set -euo pipefail
-          [ -n "$GENERATED" ] || { echo "::error::catalogue page: the rescan reported no generation date; nothing to read back against (Req 6.62)"; exit 1; }
+          [ -n "$GENERATED" ] || { echo "::error::catalogue page: the rescan reported no generation time; nothing to read back against (Req 6.62)"; exit 1; }
           url="${PAGE_URL%/}/metrics.json"
           for i in $(seq 1 12); do
             served=$(curl -fsS -H 'Cache-Control: no-cache' "$url" | jq -r '.generated_at // empty' 2>/dev/null || true)

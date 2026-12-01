@@ -159,7 +159,7 @@ run_case "transfer with issue passes" 0
 fresh
 { echo "vulnerabilities:"; valid_body "$PAST_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
 run_case "past expiry fails" 1 "$PAST_DATE"
-run_case "past expiry says so" 1 "past"
+run_case "past expiry says so" 1 "has lapsed: expired_at $PAST_DATE is the first day without coverage"
 
 # 10: more than the largest ceiling (90d here) after decided_at is an
 #     indefinite acceptance wearing a date (Req 6.11)
@@ -312,6 +312,103 @@ fresh
   valid_body "$OK_DATE" | sed 's/CVE-2026-33186/CVE-2026-99999/'; } \
   > "$SB/triage/accepted-risk/grafana.yaml"
 run_case "different ids, same path passes" 0
+
+# --- the time rule: decided_at and expired_at are calendar days -------------
+
+# 28: a calendar day is a plain ISO date (a YAML date or the string
+#     YYYY-MM-DD). A datetime in its place is refused by name, never truncated
+#     to its day: YAML reads '2027-02-20 00:00:00' as a datetime, the tier
+#     check (check-exceptions.sh) cannot read it, and the exception would
+#     pass here and be skipped there. One line names file, entry and field.
+calendar_day_case() { # name, field, sed expression applied to the valid entry
+  local name="$1" field="$2" expr="$3" out rc
+  fresh
+  { echo "vulnerabilities:"; valid_body "$OK_DATE" | sed "$expr"; } > "$SB/triage/accepted-risk/grafana.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL $name: exit $rc, expected 1"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  if ! grep -F "triage/accepted-risk/grafana.yaml" <<<"$out" | grep -F "CVE-2026-33186" | grep -qF "$field"; then
+    echo "FAIL $name: no line names the file, the entry and '$field'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  echo "ok   $name"
+}
+calendar_day_case "expired_at with a time of day fails by name" expired_at \
+  "s|^    expired_at: .*|    expired_at: $OK_DATE 00:00:00|"
+calendar_day_case "expired_at with a time and an offset fails by name" expired_at \
+  "s|^    expired_at: .*|    expired_at: ${OK_DATE}T23:30:00-05:00|"
+calendar_day_case "decided_at with a time of day fails by name" decided_at \
+  "s|^    decided_at: .*|    decided_at: $TODAY 10:00:00|"
+
+# --- the time rule: today comes from DHC_TODAY, the wall clock is the fallback -
+
+# 29: the lint judges by the day it is told (DHC_TODAY, a plain YYYY-MM-DD,
+#     the seam lint-compat.sh already has), so a run does not depend on which
+#     side of midnight UTC it started. The fixture dates are literals around
+#     a fixed day far from the real one: read by the wall clock, 2031-03-10
+#     is years away and nothing has lapsed. A DHC_TODAY that is not a plain
+#     ISO date is refused by name, never replaced by the wall clock.
+on_day_case() { # name, DHC_TODAY, expected_exit, expect_substring(optional)
+  local name="$1" day="$2" expected="$3" substr="${4:-}" out rc
+  out=$(DHC_TODAY="$day" "$LINT" "$SB" 2>&1); rc=$?
+  if [ "$expected" = nonzero ] && [ "$rc" -ne 0 ]; then expected="$rc"; fi
+  if [ "$rc" != "$expected" ]; then
+    echo "FAIL $name: exit $rc, expected $expected"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  if [ -n "$substr" ] && ! grep -qF "$substr" <<<"$out"; then
+    echo "FAIL $name: output missing '$substr'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  echo "ok   $name"
+}
+fresh
+{ echo "vulnerabilities:"; valid_body "2031-03-10" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
+on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-10 has lapsed" 2031-03-15 1 "has lapsed: expired_at 2031-03-10 is the first day without coverage"
+fresh
+{ echo "vulnerabilities:"; valid_body "2031-04-01" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
+on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-04-01 passes" 2031-03-15 0
+on_day_case "DHC_TODAY=tomorrow is refused by name" tomorrow nonzero "DHC_TODAY"
+
+# --- pins from the mutation review of the time rule ---------------------------
+
+# 30: the expiry-day boundary (owner's decision of 2026-12-01, Trivy's reading
+#     product wide). expired_at is the first day without coverage: Trivy drops
+#     the entry at midnight UTC at the start of expired_at, so an entry is
+#     live while today < expired_at and expired when today >= expired_at. One
+#     day before expired_at is the last covered day: the lint warns with 1 day
+#     left. On expired_at itself the entry is reported with its expired error
+#     and the lint fails, and so it does one day later.
+fresh
+{ echo "vulnerabilities:"; valid_body "2031-03-15" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
+on_day_case "on DHC_TODAY=2031-03-14 an entry expiring 2031-03-15 is on its last covered day" 2031-03-14 0 "expires in 1 days (2031-03-15)"
+on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-15 is expired" 2031-03-15 1 "has lapsed: expired_at 2031-03-15 is the first day without coverage"
+on_day_case "and one day later, on DHC_TODAY=2031-03-16, as well" 2031-03-16 1 "has lapsed: expired_at 2031-03-15 is the first day without coverage"
+
+# 32: the words of the lapsed line (owner's decision of 2026-12-01). On
+#     expired_at itself "is in the past" is not true, so the line says the
+#     exception has lapsed and names expired_at as the first day without
+#     coverage. "has lapsed" is the one token every reader matches (the grep
+#     in rescan.yml, LoadExpiries in triage/rescan), the old words are gone,
+#     the rest of the line's information stays (entry, file, line, what to
+#     do), and the line carries no long dash.
+lapsed_line=$(DHC_TODAY=2031-03-15 "$LINT" "$SB" 2>&1 | grep -F "expired_at 2031-03-15" || true)
+lapsed_want='::error file=triage/accepted-risk/grafana.yaml,line='
+if [[ "$lapsed_line" == "$lapsed_want"*"::risk treatment (Req 6.11): "*" has lapsed: expired_at 2031-03-15 is the first day without coverage"*"re-decide the risk or drop the entry" ]] \
+   && [[ "$lapsed_line" != *"is in the past"* ]] && [[ "$lapsed_line" != *$'\xe2\x80\x94'* ]]; then
+  echo "ok   the lapsed line says 'has lapsed', names the first day without coverage, and has no long dash"
+else
+  echo "FAIL the lapsed line says 'has lapsed', names the first day without coverage, and has no long dash"; echo "$lapsed_line" | sed 's/^/    /'
+  FAILURES=$((FAILURES+1))
+fi
+
+# 31: a DHC_TODAY that is not a plain ISO date ends the run with exit 2, the
+#     code of a run that judged nothing, and not with exit 1, the code of a
+#     lane that was read and holds a violation.
+on_day_case "DHC_TODAY=tomorrow is refused with exit 2" tomorrow 2 "DHC_TODAY"
+on_day_case "DHC_TODAY=20261224 is refused with exit 2" 20261224 2 "DHC_TODAY"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

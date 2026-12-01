@@ -91,8 +91,9 @@ type SupportedDigest struct {
 }
 
 type StatusInputs struct {
-	Today string // YYYY-MM-DD, UTC
-	Run   string // the run's URL, informational
+	Today string    // YYYY-MM-DD, UTC
+	Now   time.Time // the build's time; zero means time.Now()
+	Run   string    // the run's URL, informational
 	// SourceURL is the base under which the repository's files are served
 	// ("<server>/<owner>/<repo>/blob/<ref>"); with it, the files a
 	// statement's notes name become links (task 15.9). Empty: no file links.
@@ -426,6 +427,10 @@ func BuildStatus(in StatusInputs) StatusData {
 		today = time.Now().UTC()
 	}
 	todayStr := dateOf(today).Format("2006-01-02")
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
 
 	previous := map[findingKey]FindingClock{}
 	previousOrder := []findingKey{}
@@ -671,7 +676,7 @@ func BuildStatus(in StatusInputs) StatusData {
 	}
 	return StatusData{
 		SchemaVersion: StatusSchemaVersion,
-		GeneratedAt:   todayStr,
+		GeneratedAt:   now.UTC().Format("2006-01-02T15:04:05Z"),
 		Run:           in.Run,
 		Policy:        StatusPolicy{Aperture: in.Aperture, Ceilings: in.Ceilings, KEVCeiling: in.KEVCeiling},
 		Repositories:  repoList,

@@ -520,7 +520,7 @@ vulnerabilities:
     ref: "LOG.md#transfer-example"
     blocked: "avoidance declined; remediation closed to us"
     statement: "${3:-transfer: waiting on a release built with go1.26.7}"
-    decided_at: 2026-08-10
+    decided_at: ${EXC_DECIDED_AT:-2026-08-10}
     expired_at: $2
 YAML
 }
@@ -1047,6 +1047,164 @@ COMPILE_VEX_PREVIOUS="$SB/previous.json" run_x >/dev/null
 check "the decision keeps the finding's first seen" "2026-08-28T06:00:00Z" "$(doc -r '.statements[] | select(.vulnerability.name=="CVE-2026-39821" and .status=="affected") | .timestamp')"
 check "and is a recorded change"                    "2026-09-01T06:00:00Z" "$(doc -r '.statements[] | select(.vulnerability.name=="CVE-2026-39821" and .status=="affected") | .last_updated')"
 check "the uncovered binary's statement is unchanged" "2026-08-28T06:00:00Z null" "$(doc -r '.statements[] | select(.vulnerability.name=="CVE-2026-39821" and .status=="under_investigation") | "\(.timestamp) \(.last_updated)"')"
+
+# --- the time rule: a calendar day is a plain ISO date -----------------------
+#
+# One written time rule for the repository (spike of 2026-12-01): a calendar
+# day (decided_at, expired_at) is YYYY-MM-DD and nothing else. YAML reads
+# '2027-02-20 00:00:00' and '2027-02-20T23:30:00-05:00' as datetimes, and the
+# compiler's date reader cut both to a day without a word: the second one is
+# 2027-02-21 in UTC, so the published "Expires:" was a day nobody wrote.
+
+# 41: an accepted-risk entry whose expired_at or decided_at is not a plain ISO
+#     date is refused by name: non-zero exit, one line naming the file, the
+#     entry and the field, and no document written. A plain date compiles as
+#     before (the control, so a compiler that refuses everything cannot pass).
+refused_date() { # $1 = field, $2 = decided_at, $3 = expired_at, $4 = the form, for the case name
+  local out rc line
+  fresh
+  EXC_DECIDED_AT="$2" exceptions CVE-2026-56853 "$3" "transfer: waiting on a release built with go1.26.7"
+  report_suppressed scan.json CVE-2026-56853 "transfer: waiting on a release built with go1.26.7"
+  out=$(run_x); rc=$?
+  line=$(grep -F "grafana.yaml" <<<"$out" | grep -F "CVE-2026-56853" | grep -F "$1" | head -n 1)
+  if [ "$rc" -ne 0 ]; then echo "ok   $1 as $4 exits non-zero"
+  else echo "FAIL $1 as $4 exits non-zero: exit 0"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+  if [ -n "$line" ]; then echo "ok   $1 as $4 is refused naming the file, the entry and the field"
+  else echo "FAIL $1 as $4 is refused naming the file, the entry and the field: no line names grafana.yaml, CVE-2026-56853 and $1 in:"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+  check "$1 as $4 writes no document" "" "$(ls "$SB/out")"
+}
+refused_date expired_at 2026-08-10            "2027-02-20 00:00:00"       "a datetime with a space"
+refused_date expired_at 2026-08-10            "2027-02-20T23:30:00-05:00" "a datetime with an offset"
+refused_date decided_at "2026-08-10 00:00:00" 2027-02-20                  "a datetime with a space"
+refused_date decided_at "2026-08-10T23:30:00-05:00" 2027-02-20            "a datetime with an offset"
+fresh
+EXC_DECIDED_AT=2026-08-10 exceptions CVE-2026-56853 2027-02-20 "transfer: waiting on a release built with go1.26.7"
+report_suppressed scan.json CVE-2026-56853 "transfer: waiting on a release built with go1.26.7"
+out=$(run_x; echo "rc=$?")
+contains "plain ISO dates compile as before" "$out" "rc=0"
+check "and the entry is published as affected" "affected" "$(doc -r '.statements[0].status')"
+
+# --- the time rule: an instant is compared after parsing, and never guessed ---
+#
+# An instant is an RFC 3339 UTC timestamp to the second, and two instants are
+# compared after parsing, never as text. The compiler picked the newest of
+# several timestamps with a text max() in two places (the compile stamp from
+# the reports' CreatedAt, the document timestamp from the statements' stamps),
+# and took the wall clock when no report carried a CreatedAt.
+
+# 42: the newest of several report instants is the later instant, written in
+#     UTC to the second; a report without a CreatedAt is refused by name.
+report_at() { # $1 = filename, $2 = CVE, $3 = CreatedAt ("" = the report carries none)
+  local created=""
+  [ -n "$3" ] && created="\"CreatedAt\":\"$3\","
+  cat > "$SB/$1" <<JSON
+{"SchemaVersion":2,$created
+ "ArtifactName":"ghcr.io/mm-weber/dhc/grafana",
+ "Results":[{"Target":"grafana","Class":"os-pkgs","Vulnerabilities":[
+   {"VulnerabilityID":"$2","PkgName":"openssl","Severity":"HIGH",
+    "PkgIdentifier":{"PURL":"pkg:apk/alpine/openssl@3.5.0"}}]}]}
+JSON
+}
+# (a) an offset: 2026-12-02T00:30:00+02:00 is 22:30 UTC on the 1st, so the
+#     23:00Z report is the later instant although its text sorts lower.
+fresh
+report_at scan-amd64.json CVE-2026-11111 2026-12-02T00:30:00+02:00
+report_at scan-arm64.json CVE-2026-22222 2026-12-01T23:00:00Z
+out=$(COMPILE_VEX_SCAN_REPORTS="$SB/scan-amd64.json $SB/scan-arm64.json" run; echo "rc=$?")
+contains "two reports with different offsets compile" "$out" "rc=0"
+check "the document timestamp is the later instant, in UTC to the second" "2026-12-01T23:00:00Z" "$(doc -r '.timestamp')"
+# (b) mixed precision: the report with the fraction is the newer one, and it is
+#     written to the second, neither with its fraction nor rounded up.
+fresh
+report_at scan-amd64.json CVE-2026-11111 2026-12-01T10:00:01Z
+report_at scan-arm64.json CVE-2026-22222 2026-12-01T10:00:01.900000000Z
+out=$(COMPILE_VEX_SCAN_REPORTS="$SB/scan-amd64.json $SB/scan-arm64.json" run; echo "rc=$?")
+contains "two reports of mixed precision compile" "$out" "rc=0"
+check "the document timestamp is the newer instant, to the second" "2026-12-01T10:00:01Z" "$(doc -r '.timestamp')"
+# (c) no report carries a CreatedAt: the day of the evidence is unknown, and
+#     measured against the wall clock nothing would ever count as expired.
+fresh
+report_at scan.json CVE-2026-11111 ""
+out=$(COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run); rc=$?
+line=$(grep -F "scan.json" <<<"$out" | grep -F "CreatedAt" | head -n 1)
+if [ "$rc" -ne 0 ]; then echo "ok   a compile whose reports carry no CreatedAt exits non-zero"
+else echo "FAIL a compile whose reports carry no CreatedAt exits non-zero: exit 0"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+if [ -n "$line" ]; then echo "ok   and is refused naming the report and the missing CreatedAt"
+else echo "FAIL and is refused naming the report and the missing CreatedAt: no line names scan.json and CreatedAt in:"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+check "and writes no document" "" "$(ls "$SB/out")"
+
+# --- pins from the mutation review of the time rule ---------------------------
+
+ZIPKIN="usr/share/grafana/data/plugins-bundled/zipkin/gpx_grafana-zipkin-datasource_linux_amd64"
+stamped() { # $1 = a report under $SB that a helper above wrote, $2 = the CreatedAt it gets
+  sed -i "s|\"CreatedAt\":\"[^\"]*\"|\"CreatedAt\":\"$2\"|" "$SB/$1"
+}
+run_reports() { # the report files under $SB, in the order given
+  local list="" f
+  for f in "$@"; do list="$list$SB/$f "; done
+  COMPILE_VEX_EXCEPTIONS="$SB/accepted-risk/grafana.yaml" COMPILE_VEX_SCAN_REPORTS="$list" run
+}
+
+# 43: the expiry-day boundary (owner's decision of 2026-12-01, Trivy's reading
+#     product wide). expired_at is the first day without coverage: Trivy drops
+#     the entry at midnight UTC at the start of expired_at, so an entry is
+#     live while the report's UTC day < expired_at and expired from that day
+#     on. A report created on the day before, up to its last second in UTC,
+#     still publishes the entry as affected (covered, not lapsed); a report
+#     created on expired_at, from its first second in UTC, reads it as lapsed:
+#     the finding it still reports gets the lapse wording.
+fresh
+exceptions CVE-2026-56853 2026-08-28 "transfer: waiting on a release built with go1.26.7"
+report_suppressed scan.json CVE-2026-56853 "transfer: waiting on a release built with go1.26.7"
+stamped scan.json 2026-08-27T23:59:59Z
+run_x >/dev/null
+check "a report created the day before the expiry day publishes the entry as affected" "affected" "$(doc -r '[.statements[].status] | join(" ")')"
+fresh
+exceptions CVE-2026-56853 2026-08-28
+report scan.json CVE-2026-56853 "pkg:golang/stdlib@v1.26.4" "$ZIPKIN"
+stamped scan.json 2026-08-28T00:00:00Z
+run_x >/dev/null
+check "a report created on the expiry day publishes no affected statement" "under_investigation" "$(doc -r '[.statements[].status] | join(" ")')"
+contains "and names the lapse" "$(doc -r '.statements[0].status_notes')" "expired on 2026-08-28"
+
+# 44: the day exceptions are measured against is the UTC day of the NEWEST
+#     report, whatever the order the reports are given in. Two reports, of
+#     2026-08-27 and of 2026-08-29, and an exception that expired between
+#     them, on 2026-08-28: measured against the older report, or against the
+#     one that happens to be given last, the exception would still run.
+newest_report_case() { # the two report files, in the order they are given to the compiler
+  fresh
+  exceptions CVE-2026-56853 2026-08-28
+  report scan-old.json CVE-2026-56853 "pkg:golang/stdlib@v1.26.4" "$ZIPKIN"
+  stamped scan-old.json 2026-08-27T06:00:00Z
+  report scan-new.json CVE-2026-56853 "pkg:golang/stdlib@v1.26.4" "$ZIPKIN"
+  stamped scan-new.json 2026-08-29T06:00:00Z
+  run_reports "$@" >/dev/null
+  contains "given as $1 then $2, an exception expired between the two reports is lapsed" \
+    "$(doc -r '[.statements[].status_notes] | join(" ")')" "expired on 2026-08-28"
+}
+newest_report_case scan-new.json scan-old.json
+newest_report_case scan-old.json scan-new.json
+#     And it is that report's UTC day: 2026-08-29T01:30:00+02:00 is 23:30 UTC
+#     on the 28th, the last covered day of an entry with expired_at 2026-08-29,
+#     so the entry is still published as affected. Read by its local day, the
+#     29th, the report would fall on the expiry day and the entry would lapse.
+fresh
+exceptions CVE-2026-56853 2026-08-29 "transfer: waiting on a release built with go1.26.7"
+report_suppressed scan.json CVE-2026-56853 "transfer: waiting on a release built with go1.26.7"
+stamped scan.json 2026-08-29T01:30:00+02:00
+run_x >/dev/null
+check "a report stamped with an offset is measured on its UTC day" "affected" "$(doc -r '[.statements[].status] | join(" ")')"
+
+# 45: an offset stamp that wins is written as its UTC instant, not as its
+#     local reading with a Z behind it: 2026-12-02T02:30:00+02:00 is 00:30 UTC
+#     on the 2nd, later than 23:00 UTC on the 1st.
+fresh
+report_at scan-amd64.json CVE-2026-11111 2026-12-02T02:30:00+02:00
+report_at scan-arm64.json CVE-2026-22222 2026-12-01T23:00:00Z
+out=$(COMPILE_VEX_SCAN_REPORTS="$SB/scan-amd64.json $SB/scan-arm64.json" run; echo "rc=$?")
+contains "two reports, the newer one stamped with an offset, compile" "$out" "rc=0"
+check "the document timestamp is the offset stamp's UTC instant" "2026-12-02T00:30:00Z" "$(doc -r '.timestamp')"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

@@ -3,8 +3,11 @@
 #
 # triage/accepted-risk/<image>.yaml is a native Trivy ignorefile: the only place
 # in the repo where a real, reachable HIGH/CRITICAL is allowed to stop failing
-# the gate. Trivy itself enforces exactly one thing about it — that an entry past
-# its expired_at stops suppressing (verified, and silently: nothing is logged).
+# the gate. Trivy itself enforces exactly one thing about it: that an entry stops
+# suppressing at midnight UTC at the start of its expired_at (verified, and
+# silently: nothing is logged). expired_at is the first day without coverage
+# (owner's decision of 2026-12-01): this lint reads it the same way, through
+# expired() in scripts/days.py, so an entry is expired when today >= expired_at.
 # Everything that makes such an entry *reviewable* is ours to enforce:
 #
 #   Req 6.7, 6.11 — every entry names a treatment, an owner, the reasoning it
@@ -13,10 +16,17 @@
 #              date plus the policy file's largest ceiling (task 10.1: the
 #              clock starts at decided_at, not at whatever day the lint runs;
 #              the per-finding tier is check-exceptions.sh's job, Req 6.50).
+#              decided_at and expired_at are calendar days: a plain ISO date
+#              (YYYY-MM-DD); a datetime in their place is refused by name,
+#              never truncated to its day.
 #   Req 6.10 — entries lapsing within the policy's warning window are reported.
 #   Req 6.12 — no Trivy ignore file lives anywhere else, because Trivy picks up
 #              .trivyignore from the working directory by default and that path
 #              has no owner, no expiry and no review trail.
+#
+# "Today" for the expiry checks is DHC_TODAY (a plain YYYY-MM-DD, the test
+# seam) or, without it, the UTC day of the wall clock; a DHC_TODAY that is
+# not a plain ISO date is refused by name with exit 2.
 #
 # The reasoning stays in triage/LOG.md; this file carries only the fields the
 # gate and a reviewer need. See triage/README.md.
@@ -30,6 +40,21 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 MAX_DAYS=$("$HERE/triage-policy.sh" "$ROOT" largest-ceiling)
 NOTICE_DAYS=$("$HERE/triage-policy.sh" "$ROOT" expiry-warning)
 violations=0
+
+# Today is a calendar day: DHC_TODAY (a plain YYYY-MM-DD, the test seam) or,
+# without it, the UTC day of the wall clock. Anything else is refused by name.
+# The reading is scripts/days.py, the one place the time rule is implemented.
+TODAY=$(python3 - "$HERE" <<'PY'
+import os, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import days
+try:
+    print(days.today(os.environ))
+except ValueError as e:
+    sys.exit(f"::error::lint-accepted-risk: {e}")
+PY
+) || exit 2
 
 # --- Req 6.12: no suppression channel outside the lane ----------------------
 # Vendored trees are not ours to police; temp/ is gitignored scratch space.
@@ -48,6 +73,11 @@ import re
 import sys
 
 path, rel, max_days, notice_days = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[6])
+from days import as_day, expired
+
+today = as_day(sys.argv[5])
 
 try:
     import yaml
@@ -82,7 +112,6 @@ if not isinstance(doc, dict):
     sys.exit(1)
 
 entries = doc.get("vulnerabilities") or []
-today = datetime.datetime.now(datetime.timezone.utc).date()
 errors = 0
 
 
@@ -95,17 +124,6 @@ def line_of(ident):
                 return number
     return 1
 
-
-def as_date(value):
-    # PyYAML resolves an unquoted YYYY-MM-DD to a date; anything else is a string.
-    if isinstance(value, datetime.datetime):
-        return value.date()
-    if isinstance(value, datetime.date):
-        return value
-    try:
-        return datetime.date.fromisoformat(str(value).strip())
-    except ValueError:
-        return None
 
 
 # (id, path) already claimed, so Req 6.25 can name the entry that claimed it.
@@ -156,14 +174,14 @@ for index, entry in enumerate(entries):
     raw = entry.get("expired_at")
     if raw is None:
         continue
-    expiry = as_date(raw)
+    expiry = as_day(raw)
     if expiry is None:
         print(f"::error file={rel},line={line}::risk treatment (Req 6.11): {label} has expired_at '{raw}' — not a YYYY-MM-DD date, so Trivy will never expire it")
         errors += 1
         continue
 
     raw_decided = entry.get("decided_at")
-    decided = as_date(raw_decided) if raw_decided is not None else None
+    decided = as_day(raw_decided) if raw_decided is not None else None
     if raw_decided is not None and decided is None:
         print(f"::error file={rel},line={line}::risk treatment (Req 6.7): {label} has decided_at '{raw_decided}' — not a YYYY-MM-DD date, so its ceiling cannot be measured")
         errors += 1
@@ -178,8 +196,8 @@ for index, entry in enumerate(entries):
             errors += 1
 
     days = (expiry - today).days
-    if days < 0:
-        print(f"::error file={rel},line={line}::risk treatment (Req 6.11): {label} expired_at {expiry} is in the past — Trivy already counts this finding again, so re-decide the risk or drop the entry")
+    if expired(expiry, today):
+        print(f"::error file={rel},line={line}::risk treatment (Req 6.11): {label} has lapsed: expired_at {expiry} is the first day without coverage, Trivy already counts this finding again, so re-decide the risk or drop the entry")
         errors += 1
     elif days <= notice_days:
         owner = entry.get("owner", "?")
@@ -204,7 +222,7 @@ if [ -d "$ROOT/$LANE" ]; then
       continue
     fi
 
-    if out=$(python3 -c "$PYSRC" "$f" "$rel" "$MAX_DAYS" "$NOTICE_DAYS" 2>&1); then
+    if out=$(python3 -c "$PYSRC" "$f" "$rel" "$MAX_DAYS" "$NOTICE_DAYS" "$TODAY" "$HERE" 2>&1); then
       :
     else
       violations=$((violations + 1))
