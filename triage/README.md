@@ -208,7 +208,11 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    Before the day's issues are built, the cells of the issues already open
    are brought up to date in place: the KEV cell of every open `cve` issue
    from the day's catalogue, and an EPSS cell that says `unavailable` once a
-   lookup answers. A scored EPSS cell is never rewritten.
+   lookup answers that asked for its id (`cmd/rescan-report --refresh` with
+   `--asked`, the ids sent that day). An open issue whose finding was not in
+   the day's supported reports was not asked, so its cell stays as it is
+   until its id is asked again: turning it into `n/a` would claim a "no
+   score" nobody looked up. A scored EPSS cell is never rewritten.
 5. **The clocks.** For every finding on a supported digest, first seen and
    decided from the attested statements and fixed as the first day absent from
    every supported digest of its repository, carried forward from the
@@ -231,9 +235,12 @@ by name and is never taken for an empty answer. The two feeds fail
 differently. Without a usable KEV catalogue (an outage, or a file without its
 list) the run fails: no tier is evaluated, no issue is filed or edited and no
 status is published, because "not listed" would be a claim nobody checked.
-An EPSS lookup that still fails after its retries degrades by name: the
-issues are filed with the cell `unavailable (lookup failed on <date>)`, the
-run warns, and a later run fills the cell in. A Sigstore blip on a write is
+An EPSS lookup that still fails after its retries degrades by name
+(`scripts/epss-lookup.sh` follows redirects and retries every kind of
+failure; an answer whose `total` is larger than the rows it holds, cut by
+the API's page size, is incomplete and counts as failed): the issues are
+filed with the cell `unavailable (lookup failed on <date>)`, the run warns,
+and a later run whose lookup asks for the id fills the cell in. A Sigstore blip on a write is
 tried again, three failures are a failure.
 
 The cron also **reports every accepted-risk exception that has expired or expires

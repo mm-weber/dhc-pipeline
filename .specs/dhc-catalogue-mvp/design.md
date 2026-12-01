@@ -1256,15 +1256,22 @@ feed's own `count` equals the list's length. `scripts/check-exceptions.sh` and t
 (`ParseKEV`, `ParseKEVDates`) refuse any other file by name, so `{}` or an API message never
 reads as "nothing is listed", and `cmd/rescan-report` ends on a KEV file it cannot use, as
 `cmd/rescan-status` does, where it once warned and filed issues saying "no" (6.59, 6.60).
-The EPSS lookup goes through `scripts/epss-lookup.sh`, one request that curl retries. When
-it still fails the day's issues are filed with the EPSS cell `unavailable (lookup failed on
+The EPSS lookup goes through `scripts/epss-lookup.sh`, one request for the day's CVE ids;
+curl follows redirects and retries every kind of failure, and an answer whose `total` is
+larger than the rows it holds (cut by the API's page size) is refused as incomplete, the
+same as no answer. When it still fails the day's issues are filed with the EPSS cell `unavailable (lookup failed on
 <date>)` and the run warns: a failed lookup is not "no score", and it is no reason to hold
 back a finding (6.3). An id that is no CVE reads `n/a (no CVE id; EPSS scores CVEs only)`.
 A third read of the open cve issues, their bodies, feeds the step that brings those cells up
 to date on a later run, before the reporter: an `unavailable` EPSS cell gets its score, or
-`n/a`, once a lookup answers, and the KEV cell of every open issue is rewritten from the
+`n/a`, once a lookup answers that asked for its id, and the KEV cell of every open issue is rewritten from the
 day's catalogue, so a CVE listed after filing reads `yes (listed <date>)`. A scored EPSS
-cell is never touched. A failed read or edit fails that step by name; the reporter does not
+cell is never touched. The step hands the reporter the ids the lookup asked for (`--asked`,
+the workflow's `cves.txt`), because an answer says nothing about an id that was not sent: an
+open issue whose finding was not in the day's supported reports keeps its `unavailable`
+cell until its id is asked again, where it would otherwise turn into `n/a`, a "no score"
+nobody looked up. The step's count reaches the job summary through its outputs, printed by
+the summary step under its heading. A failed read or edit fails that step by name; the reporter does not
 depend on it, so the day's new issues are still filed.
 
 ### Upstream bump flow (the operating heart)
@@ -1735,7 +1742,8 @@ ports: [3000/tcp]
 | Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
 | The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
-| The EPSS lookup still fails after its retries | the day's new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)` and the run warns, not red; the first later run whose lookup answers fills the cell in on the open issue | 6.3 |
+| The EPSS lookup still fails after its retries (every kind of failure is retried), or its answer is cut by the API's page size (`total` larger than the rows it holds) | the day's new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)` and the run warns, not red; the first later run whose lookup answers and asks for the id fills the cell in on the open issue | 6.3 |
+| The ids the EPSS lookup asked for (`cves.txt`) are missing or unreadable | the lookup script ends with exit 2 naming the file and the enrich step fails, so no issue set is built; on a day the lookup answered, the step that fills in the cells refuses by name without the list and edits no open issue | 6.3 |
 | The KEV file downloads but holds no list, or its `count` differs from the list's length | refused by name like an outage by every reader: the pull request gate fails, the rescan's tiers are not evaluated, the reporter and the status end without output, so no open issue is edited and no issue set or status is built that day | 6.59, 6.60 |
 | The bodies of the open cve issues cannot be read, or an edit of one fails | the step that fills in the EPSS and KEV cells fails by name and edits no further issue; the day's new issues are still filed | 6.3 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
