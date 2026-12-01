@@ -48,12 +48,14 @@
 #
 # A digest without a readable build record has no definition. The platforms
 # are walked, not the attestation manifests found, so a platform without a
-# record never passes on its neighbour's. Ten refusals by name, each exit 1,
+# record never passes on its neighbour's. Twelve refusals by name, each exit 1,
 # nothing on stdout, one line on stderr,
 # "::error::definition-of: <repository>@<index-digest>: <reason>":
 #   the index is not an image index of the expected shape (its manifests
 #     list holds an entry that is not an object, for one)
 #   the index lists no attestation manifest
+#   the index lists an attestation manifest under the digest <value>, not
+#     sha256:<64 hex>
 #   attestation manifest <digest> refers to <digest>, which the index does
 #     not list as a platform manifest
 #   platform manifest <digest> has no build record (no attestation manifest
@@ -62,12 +64,17 @@
 #   attestation manifest <digest> has no provenance layer (predicate type ...)
 #   attestation manifest <digest> has <n> provenance layers (predicate type
 #     ...), want one (which one speaks for the platform is not ours to pick)
+#   attestation manifest <digest> names its provenance layer by the digest
+#     <value>, not sha256:<64 hex>
 #   the provenance statement <layer digest> is not a provenance statement of
 #     the expected shape (a JSON array, or a request.root that is a string)
 #   the provenance statement <layer digest> has no vcs:localdir:dockerfile field
 #   vcs:localdir:dockerfile is empty in the provenance statement <layer digest>
+# A digest is text from the registry too: one that is not exactly
+# sha256:<64 lowercase hex digits> is shown as JSON, like the field's value
+# above, and never handed to crane.
 # The index is checked whole before any record is read (its shape, then the
-# next three, each in the order the index lists its entries), so it is never
+# next four, each in the order the index lists its entries), so it is never
 # answered from the part read so far; after that the first platform with an
 # unreadable record ends the run. None of these is retried: the answer was
 # read, and it is the answer that is wrong.
@@ -154,11 +161,15 @@ records=$(printf '%s' "$index" | jq -r '
   # a list entry that is not an object fails here, before anything is answered
   def is_att: .annotations["vnd.docker.reference.type"] == "attestation-manifest";
   def refers: .annotations["vnd.docker.reference.digest"];
+  def is_digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
+  def shown: tojson | if length > 200 then "\(.[0:200])... (cut, \(length) characters)" else . end;
   [.manifests[]? | select(is_att)] as $atts
   | [.manifests[]? | select(is_att | not)] as $platforms
   | if ($atts | length) == 0 then "refuse the index lists no attestation manifest"
     else
-      (first($atts[] | select(refers as $r | $platforms | all(.digest != $r))
+      (first($atts[] | select(.digest | is_digest | not)
+        | "refuse the index lists an attestation manifest under the digest \(.digest | shown), not sha256:<64 hex>")
+      // first($atts[] | select(refers as $r | $platforms | all(.digest != $r))
         | "refuse attestation manifest \(.digest) refers to \(refers // "no digest"), which the index does not list as a platform manifest")
       // first($platforms[] | select(.digest as $d | $atts | all(refers != $d))
         | "refuse platform manifest \(.digest) has no build record (no attestation manifest refers to it)")
@@ -169,13 +180,16 @@ dirs=()
 while IFS= read -r att; do
   [ -n "$att" ] || continue
   attman=$(registry_read "attestation manifest ${att}" manifest "$att") || exit 1
-  # "<how many provenance layers> <the first one's digest>"
+  # "<how many provenance layers> <the first one's digest, as one line of JSON>"
   layer=$(printf '%s' "$attman" \
-    | jq -r --arg p "$PREDICATE" '[.layers[]? | select(.annotations["in-toto.io/predicate-type"] == $p) | .digest] | "\(length) \(.[0])"' 2>/dev/null) \
+    | jq -r --arg p "$PREDICATE" '[.layers[]? | select(.annotations["in-toto.io/predicate-type"] == $p) | .digest] | "\(length) \(.[0] | tojson)"' 2>/dev/null) \
     || refuse "attestation manifest ${att} is not a manifest of the expected shape"
   case "${layer%% *}" in
     0) refuse "attestation manifest ${att} has no provenance layer (predicate type ${PREDICATE})" ;;
-    1) layer="${layer#* }" ;;
+    1) layer="${layer#* }"
+       [[ "$layer" =~ ^\"sha256:[0-9a-f]{64}\"$ ]] \
+         || refuse "attestation manifest ${att} names its provenance layer by the digest $(shown "$layer"), not sha256:<64 hex>"
+       layer="${layer#\"}"; layer="${layer%\"}" ;;
     *) refuse "attestation manifest ${att} has ${layer%% *} provenance layers (predicate type ${PREDICATE}), want one" ;;
   esac
   statement=$(registry_read "the provenance statement ${layer}" blob "$layer") || exit 1

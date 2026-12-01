@@ -60,12 +60,18 @@
 #   R9 (finding F25, cluster 3.7) the definition of a digest is read, never
 #      taken from the repository's name (two definitions can publish to one
 #      repository): in the run block of step scan a command calls
-#      scripts/definition-of.sh, each such command starts with 'if ! ' and
-#      carries no fallback (no "||" anywhere in it); every command calling
+#      scripts/definition-of.sh, each such command starts with 'if ! ',
+#      carries no fallback (no "||" anywhere in it) and, stripped, is exactly
+#      if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then
+#      (the two arguments and no third, nothing appended inside the command
+#      substitution); every command calling
 #      scripts/compile-vex.sh carries "$definition" "$digest" and not
-#      "$name" "$digest"; every command calling scripts/scan-image.sh
-#      carries "$ref" "$definition" and not "$ref" "$name". The repository's
-#      short name stays the key of the files only.
+#      "$name" "$digest"; a command calls scripts/scan-image.sh and every
+#      such command carries "$ref" "$definition" and not "$ref" "$name". The
+#      repository's short name stays the key of the files only. And the
+#      workflow file never holds the text REATTEST_DEFINITION_OF, in a
+#      comment either: scripts/reattest.sh asks the same helper as step
+#      scan, and a replaced helper there would make the two disagree.
 # A call and its backslash-continued lines are one command, so "that line" in
 # R2, R5, R6, R7, R8 and R9 is the whole command and a "||" counts wherever it sits
 # in it.
@@ -92,11 +98,8 @@
 #   not found; neither is a ';' followed by a second command inside the
 #   condition.
 #   For R9 also: what the 'if ! ' branch of the definition read does is not
-#   read, as for R8; that the variable is named 'definition' in the read
-#   itself, that the read comes before the compile and the scan, and that
-#   nothing overwrites the variable between them are not found; a run block
-#   with no call of scripts/scan-image.sh at all passes the scan part of the
-#   rule (the compile part cannot be empty, R8 demands the call).
+#   read, as for R8; that the read comes before the compile and the scan,
+#   and that nothing overwrites the variable between them are not found.
 # The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
@@ -132,6 +135,8 @@ DEFINITION = "scripts/definition-of.sh"                # the definition of a dig
 IMAGE_SCAN = "scripts/scan-image.sh"
 COMPILE_ARGS, COMPILE_GUESS = '"$definition" "$digest"', '"$name" "$digest"'
 SCAN_ARGS, SCAN_GUESS = '"$ref" "$definition"', '"$ref" "$name"'
+DEFINITION_CALL = 'if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then'  # the whole command (R9)
+OVERRIDE = "REATTEST_DEFINITION_OF"                    # the re-attestation's helper seam, the tests' only (R9)
 COMPILE_IF = re.compile(r'''\s*if ! (?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*''' + re.escape(COMPILE) + r'(?:\s|;|$)')
 try:
     wf = yaml.safe_load(open(path))
@@ -207,6 +212,12 @@ for l in definitions:
         err(f"step '{SCAN}' calls {DEFINITION} with a fallback ('||') in the command '{l.strip()}'; a definition that cannot be read is named and the digest is not compiled or scanned, it is never a guessed name (F25, R9)")
     elif not l.lstrip().startswith("if ! "):
         err(f"step '{SCAN}' calls {DEFINITION} in the command '{l.strip()}', which does not start with 'if ! '; a failed read is a branch the step takes by name, the run block has no 'set -e' (F25, R9)")
+    elif l.strip() != DEFINITION_CALL:
+        err(f"step '{SCAN}' calls {DEFINITION} in the command '{l.strip()}', which is not exactly '{DEFINITION_CALL}'; the helper is asked with \"$repo\" \"$digest\" and nothing else, and nothing is appended inside the command substitution (F25, R9)")
+if not any(IMAGE_SCAN in l for l in scan_lines):
+    err(f"step '{SCAN}' does not call {IMAGE_SCAN}; the scan of each platform manifest is handed the definition {DEFINITION} read ({SCAN_ARGS}) (F25, R9)")
+if OVERRIDE in open(path).read():
+    err(f"the workflow names {OVERRIDE}; it replaces the helper of scripts/reattest.sh, which then no longer asks {DEFINITION} as step '{SCAN}' does, so the two could compile for different definitions (F25, R9)")
 for script, want, guess in ((COMPILE, COMPILE_ARGS, COMPILE_GUESS), (IMAGE_SCAN, SCAN_ARGS, SCAN_GUESS)):
     for l in (l for l in scan_lines if script in l):
         if want not in l or guess in l:
@@ -252,5 +263,5 @@ for l in epss_lines:
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} inside 'if ! ' with no fallback and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS})")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), and the workflow never names {OVERRIDE}")
 PY

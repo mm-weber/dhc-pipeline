@@ -34,7 +34,11 @@
 # one the scan step used. When the helper refuses, the digest fails before
 # step 1: nothing is attested for it, the record says
 # failed:"definition unreadable", and the run goes on to the next digest.
-# REATTEST_DEFINITION_OF names another helper to run (the tests set it).
+# The helper is asked only for a digest that has every platform report (see
+# the next paragraph). REATTEST_DEFINITION_OF names another helper to run
+# (the tests set it; the workflow never does, scripts/lint-rescan-reads.sh
+# R9): a replaced helper is said once per run, one line on stderr,
+# "::notice::reattest: REATTEST_DEFINITION_OF is set: ... replaced by <it>".
 #
 # A digest with a report missing (a scan that failed today) is skipped whole:
 # a document compiled from incomplete inputs would state as uncovered what
@@ -81,6 +85,7 @@ REKOR="${REATTEST_REKOR:-https://rekor.sigstore.dev}"
 [ -f "$ROOT/catalogue-policy.yaml" ] || { echo "::error::reattest: no catalogue-policy.yaml under '$ROOT'" >&2; exit 2; }
 mkdir -p "$OUT/reattest"
 RECORD="$OUT/reattest.jsonl"; : > "$RECORD"
+[ -z "${REATTEST_DEFINITION_OF:-}" ] || echo "::notice::reattest: REATTEST_DEFINITION_OF is set: the definition of each digest is not read by scripts/definition-of.sh, the helper is replaced by ${DEFINITION_OF}" >&2
 
 # The identities allowed to have attested what we read (Req 2.23, 6.58): the
 # policy file's roles whose `attests` lists the type. Read once.
