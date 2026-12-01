@@ -146,12 +146,14 @@ track (`conductor/tracks.md`).
       now reads "has lapsed: expired_at DATE is the first day without
       coverage" and the status reads "accepted risk, expires DATE";
       requirements 6.9 and 6.41 and the Terms say "reached its expiry date".
-- [ ] `review_by` keeps its own reading (2026-12-01): a chart's compat
+- [x] `review_by` keeps its own reading (2026-12-01): a chart's compat
       `review_by` is a deadline, it still passes on its own day and fails
       the day after (`lint-compat.sh`, Req 4.8), so it was left out of the
       expiry decision above. That is the session's recommendation: no
       outside tool reads the date, and flipping it would cost valkey one day
       (2026-12-24) for uniformity alone. It awaits the owner's confirmation.
+      CONFIRMED by the owner on 2026-12-01: review_by stays a deadline that
+      passes on its own day.
 - [ ] `check-authenticity.sh` outside the time rule (spike of 2026-12-01): it
       reads `DHC_TODAY` unvalidated and compares `review_by` to today as
       text (line 161), not through `scripts/days.py`.
