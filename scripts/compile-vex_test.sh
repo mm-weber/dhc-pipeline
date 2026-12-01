@@ -520,7 +520,7 @@ vulnerabilities:
     ref: "LOG.md#transfer-example"
     blocked: "avoidance declined; remediation closed to us"
     statement: "${3:-transfer: waiting on a release built with go1.26.7}"
-    decided_at: 2026-08-10
+    decided_at: ${EXC_DECIDED_AT:-2026-08-10}
     expired_at: $2
 YAML
 }
@@ -1047,6 +1047,42 @@ COMPILE_VEX_PREVIOUS="$SB/previous.json" run_x >/dev/null
 check "the decision keeps the finding's first seen" "2026-08-28T06:00:00Z" "$(doc -r '.statements[] | select(.vulnerability.name=="CVE-2026-39821" and .status=="affected") | .timestamp')"
 check "and is a recorded change"                    "2026-09-01T06:00:00Z" "$(doc -r '.statements[] | select(.vulnerability.name=="CVE-2026-39821" and .status=="affected") | .last_updated')"
 check "the uncovered binary's statement is unchanged" "2026-08-28T06:00:00Z null" "$(doc -r '.statements[] | select(.vulnerability.name=="CVE-2026-39821" and .status=="under_investigation") | "\(.timestamp) \(.last_updated)"')"
+
+# --- the time rule: a calendar day is a plain ISO date -----------------------
+#
+# One written time rule for the repository (spike of 2026-12-01): a calendar
+# day (decided_at, expired_at) is YYYY-MM-DD and nothing else. YAML reads
+# '2027-02-20 00:00:00' and '2027-02-20T23:30:00-05:00' as datetimes, and the
+# compiler's date reader cut both to a day without a word: the second one is
+# 2027-02-21 in UTC, so the published "Expires:" was a day nobody wrote.
+
+# 41: an accepted-risk entry whose expired_at or decided_at is not a plain ISO
+#     date is refused by name: non-zero exit, one line naming the file, the
+#     entry and the field, and no document written. A plain date compiles as
+#     before (the control, so a compiler that refuses everything cannot pass).
+refused_date() { # $1 = field, $2 = decided_at, $3 = expired_at, $4 = the form, for the case name
+  local out rc line
+  fresh
+  EXC_DECIDED_AT="$2" exceptions CVE-2026-56853 "$3" "transfer: waiting on a release built with go1.26.7"
+  report_suppressed scan.json CVE-2026-56853 "transfer: waiting on a release built with go1.26.7"
+  out=$(run_x); rc=$?
+  line=$(grep -F "grafana.yaml" <<<"$out" | grep -F "CVE-2026-56853" | grep -F "$1" | head -n 1)
+  if [ "$rc" -ne 0 ]; then echo "ok   $1 as $4 exits non-zero"
+  else echo "FAIL $1 as $4 exits non-zero: exit 0"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+  if [ -n "$line" ]; then echo "ok   $1 as $4 is refused naming the file, the entry and the field"
+  else echo "FAIL $1 as $4 is refused naming the file, the entry and the field: no line names grafana.yaml, CVE-2026-56853 and $1 in:"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+  check "$1 as $4 writes no document" "" "$(ls "$SB/out")"
+}
+refused_date expired_at 2026-08-10            "2027-02-20 00:00:00"       "a datetime with a space"
+refused_date expired_at 2026-08-10            "2027-02-20T23:30:00-05:00" "a datetime with an offset"
+refused_date decided_at "2026-08-10 00:00:00" 2027-02-20                  "a datetime with a space"
+refused_date decided_at "2026-08-10T23:30:00-05:00" 2027-02-20            "a datetime with an offset"
+fresh
+EXC_DECIDED_AT=2026-08-10 exceptions CVE-2026-56853 2027-02-20 "transfer: waiting on a release built with go1.26.7"
+report_suppressed scan.json CVE-2026-56853 "transfer: waiting on a release built with go1.26.7"
+out=$(run_x; echo "rc=$?")
+contains "plain ISO dates compile as before" "$out" "rc=0"
+check "and the entry is published as affected" "affected" "$(doc -r '.statements[0].status')"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

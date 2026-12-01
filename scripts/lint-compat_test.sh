@@ -64,5 +64,20 @@ run_case "deploys: naming a definition with no image.yaml fails by name" 1 "comp
 fresh; compat 2026-11-24
 run_case "a deployed compat variant with its decision passes and is counted" 0 "1 compat decision(s), every review-by date ahead, every deployed compat variant decided"
 
+# 8: a calendar day is a plain ISO date and nothing else (the time rule, spike
+# of 2026-12-01). YAML reads '2026-12-24 08:00:00' and '2026-12-24T08:00:00Z'
+# as datetimes; the lint cut both to their day and passed them. Each is refused
+# by name; the plain date beside it passes (the control).
+fresh; compat "2026-12-24 08:00:00"
+run_case "a review_by datetime with a space is refused by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): review_by is missing or not a YYYY-MM-DD date"
+fresh; compat 2026-12-24T08:00:00Z
+run_case "a review_by datetime with a zone is refused by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): review_by is missing or not a YYYY-MM-DD date"
+fresh; compat 2026-12-24 "2026-08-25 08:00:00"
+run_case "a decided_at datetime with a space is refused by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.5): decided_at is missing or not a YYYY-MM-DD date"
+fresh; compat 2026-12-24 2026-08-25T08:00:00Z
+run_case "a decided_at datetime with a zone is refused by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.5): decided_at is missing or not a YYYY-MM-DD date"
+fresh; compat 2026-12-24 2026-08-25
+run_case "plain ISO dates for both pass" 0 "decided 2026-08-25, review by 2026-12-24"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all lint-compat tests passed"
