@@ -287,6 +287,13 @@ track (`conductor/tracks.md`).
       request and on a push to `main`, Req 2.31), and
       the daily `check-removed.sh` fails the rescan while a removed
       repository serves tags (Req 2.32).
+- [ ] Grype reads a VEX history the other way round (2026-12-01, owner: note it,
+  build no wrapper now). Trivy 0.76.1 takes the newest matching statement,
+  Grype 0.120.1 the oldest (`findMatchingStatement`, `stmts[0]`; the same line
+  in 0.122.1), so after `not_affected` then `under_investigation` or
+  `affected` in one document a Grype user still sees the finding hidden.
+  Read in code, not run. Options later: report it upstream, or keep only the
+  newest statement before Grype reads the document.
 - [ ] `build.yml` and `e2e.yml` fetch the base with `--depth=1` (found
       2026-12-01 in cluster 3.8; `validate.yml` had it too and now fetches
       the base whole). It marks the base's tip as a commit without parents
