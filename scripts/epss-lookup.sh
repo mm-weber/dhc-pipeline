@@ -8,6 +8,11 @@
 # time (--max-time). The answer is written to <out.json> through a temporary
 # file moved into place.
 #
+# When curl fails (its retries are used up): no <out.json> is left, an earlier
+# one is removed (a stale score file must not be read as today's), one
+# '::warning::epss-lookup: ...' line goes to stderr and the exit code is 3, so
+# the caller files the issues with the EPSS cell "unavailable".
+#
 # The behaviour arrives test first, see scripts/epss-lookup_test.sh.
 set -euo pipefail
 
@@ -19,5 +24,9 @@ ids=$(grep '^CVE-' "$CVES_FILE" | paste -sd, -)
 
 tmp=$(mktemp "$OUT.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
-curl -sSf --retry 3 --max-time 30 -o "$tmp" "$EPSS_URL?cve=$ids"
+if ! curl -sSf --retry 3 --max-time 30 -o "$tmp" "$EPSS_URL?cve=$ids"; then
+  rm -f "$OUT"
+  echo "::warning::epss-lookup: the EPSS lookup failed (curl), no scores for this run" >&2
+  exit 3
+fi
 mv "$tmp" "$OUT"
