@@ -15,10 +15,10 @@
 #
 # Exit codes: 0 the paths are written and the id printed; 1 there is no base
 # tree (no checkout, no merge base, none of the three paths in it, a symlink
-# or a submodule under them, or a failed extraction): one ::error:: line, no
-# id, and <out-dir> is left absent or empty; 2 wrong usage, or an <out-dir>
-# that is not a new or empty directory, which is not touched. git's or another
-# command's own message may stand beside the ::error:: line.
+# or a submodule at or under them or at triage, or a failed extraction): one
+# ::error:: line, no id, and <out-dir> is left absent or empty; 2 wrong usage,
+# or an <out-dir> that is not a new or empty directory, which is not touched.
+# git's or another command's own message may stand beside the ::error:: line.
 set -euo pipefail
 
 die() { echo "::error::base-tree: $2" >&2; exit "$1"; } # <exit code> <message>
@@ -40,6 +40,11 @@ id=$(git merge-base -- "$ref" HEAD) \
   || die 1 "no merge base of $ref and HEAD: an unknown ref, unrelated histories, or a shallow clone without it"
 mapfile -d '' -t entries < <(git ls-tree -r -z --full-tree "$id" image catalogue-policy.yaml triage/vex)
 wait $! || die 1 "the tree of the merge base $id cannot be read"
+# triage/vex lists nothing when triage itself is not a directory
+triage=$(git ls-tree --full-tree "$id" triage) || die 1 "the tree of the merge base $id cannot be read"
+case "$triage" in "120000 "*|"160000 "*)
+  die 1 "the merge base $id holds a symlink or a submodule at 'triage': triage/vex cannot be read from it" ;;
+esac
 [ "${#entries[@]}" -gt 0 ] || die 1 "the merge base $id holds none of image/, catalogue-policy.yaml and triage/vex/"
 for entry in "${entries[@]}"; do # each '<mode> <type> <id><tab><path>'
   path=${entry#*$'\t'}
