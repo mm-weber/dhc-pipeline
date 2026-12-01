@@ -29,8 +29,11 @@
 # compile reports directory, and its field 'image' is the definition the digest
 # was compiled under. For <def>.yaml the Trivy reports read are
 # '<key>__<12 hex>__<platform>.json' in the reports directory, for exactly the
-# compile reports whose 'image' is <def>. A compile report that cannot be read
-# or names no definition is warned about by name and counts for none. A
+# compile reports whose 'image' is <def>. The pairing fails closed: a compile
+# report that cannot be read or names no definition is an error by name, and so
+# is any '*.json' in the reports directory that no compile report claims by
+# its '<key>__<12 hex>' stem, because its findings would be tiered against
+# nothing. Either one ends the run with exit 1 after the tiers are printed. A
 # definition with an exception file and no compile report naming it is said so
 # in one warning line, and its entries get the largest applicable ceiling
 # (the "no finding" tier above).
@@ -150,6 +153,7 @@ def severities(paths):
     return best
 
 today = as_day(sys.argv[10])
+unpaired = []  # rescan mode: compile reports and Trivy reports that cannot be paired
 lane = os.path.join(root, "triage", "accepted-risk")
 if mode == "gate":
     files = [os.path.join(lane, f"{image}.yaml")]
@@ -163,18 +167,23 @@ else:
     # the compile report '<key>__<12 hex>.report.json' names the definition in
     # 'image'; the digest's Trivy reports are '<key>__<12 hex>__<platform>.json'.
     report_paths = {}
+    claimed = set()
     suffix = ".report.json"
     for c in sorted(glob.glob(os.path.join(glob.escape(compiled_dir), "*" + suffix))):
         try:
             definition = json.load(open(c)).get("image")
         except Exception as e:
             definition = None
-        if not isinstance(definition, str) or not definition:
-            warn(f"compile report {c} cannot be read or names no definition in 'image'; its digest's reports are counted for no exception file")
-            continue
         stem = os.path.basename(c)[:-len(suffix)]
-        report_paths.setdefault(definition, []).extend(
-            sorted(glob.glob(os.path.join(glob.escape(reports), glob.escape(stem) + "__*.json"))))
+        mine = sorted(glob.glob(os.path.join(glob.escape(reports), glob.escape(stem) + "__*.json")))
+        claimed.update(mine)
+        if not isinstance(definition, str) or not definition:
+            unpaired.append(f"compile report {c} cannot be read or names no definition in 'image', so its digest's reports cannot be tiered against any exception file")
+            continue
+        report_paths.setdefault(definition, []).extend(mine)
+    for p in sorted(glob.glob(os.path.join(glob.escape(reports), "*.json"))):
+        if p not in claimed:
+            unpaired.append(f"report {p} is claimed by no compile report in {compiled_dir}, so its findings cannot be tiered against any exception file")
     for f in files:
         name = os.path.splitext(os.path.basename(f))[0]
         if name not in report_paths:
@@ -217,6 +226,11 @@ for b in breaches:
     err(b)
 if breaches:
     err(f"{len(breaches)} exception(s) over their tier across {checked} checked (Req 6.50/6.51)")
+    sys.exit(1)
+for u in unpaired:
+    err(u)
+if unpaired:
+    err(f"{len(unpaired)} report(s) could not be paired with a definition, so the tiers are not fully evaluated (Req 6.51)")
     sys.exit(1)
 print(f"check-exceptions: {checked} exception(s) within their tiers")
 PY
