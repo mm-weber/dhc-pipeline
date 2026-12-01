@@ -413,5 +413,98 @@ run "$REPO" "$INDEX" "$ROOT"
   && pass "the real two-platform index, every platform with its build record: the definition's name, exit 0" \
   || fail "the real two-platform index, every platform with its build record: not the definition's name with exit 0" "rc=$RC" "want: valkey-compat" "got: $OUT" "stderr: $ERR"
 
+# 7: a malformed registry answer is refused by name, in one line, and at once
+#    (review L1 to L5). Each refusal: exit 1, nothing on stdout, one ::error
+#    line on stderr naming repository@digest and its own reason; never a bare
+#    jq error, never raw text of the answer on a line of its own, never a
+#    retry of something a retry cannot mend. Each answer is one of the real
+#    fixtures with one thing changed (jq, at test time). Both definitions
+#    exist and publish to the repository, so the answer is the only thing
+#    wrong.
+quiet() { # <label> <crane calls wanted>: asserts on the last run: no retry, crane called that often
+  printf '%s\n' "$ERR" | grep -q 'retrying\|(attempt [0-9]* of ' \
+    && fail "$1: retried, want the refusal at once" "stderr: $ERR" || pass "$1: not retried"
+  [ "$(calls)" -eq "$2" ] && pass "$1: crane called $2 time(s)" \
+    || fail "$1: crane called $(calls) time(s), want $2" "$(cat "$SB/argv")"
+}
+# 7a: a statement that is not an in-toto statement of the shape BuildKit
+#     writes: a JSON array, and the real statement with request.root a string.
+whole
+echo '[]' > "$SB/cut.json"
+serve blob "$STMT_AMD64" "$SB/cut.json"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "a statement that is a JSON array" "${STMT_AMD64}" 'not a provenance statement of the expected shape'
+whole
+jq '.predicate.buildDefinition.externalParameters.request.root = "image/valkey-compat"' \
+  "$DATA/statement-compat-amd64.json" > "$SB/cut.json"
+serve blob "$STMT_AMD64" "$SB/cut.json"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "a statement whose request.root is a string" "${STMT_AMD64}" 'not a provenance statement of the expected shape'
+# 7b: the index's manifests list holds an entry that is not an object, after
+#     the platform manifest and its attestation entry: the index is refused,
+#     never answered from the part read so far.
+whole
+jq '.manifests += ["sha256:not-an-entry"]' "$DATA/index-compat-amd64.json" > "$SB/cut.json"
+serve manifest "$INDEX" "$SB/cut.json"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an index whose manifests list holds a non-object entry" 'index'
+quiet "an index whose manifests list holds a non-object entry" 1
+# 7c: the attestation manifest has two provenance layers (the real one, and a
+#     second naming the arm64 statement, both served): which one speaks for
+#     the platform is not ours to pick. Refused at once: the index and the
+#     attestation manifest are read, no blob is asked for.
+whole
+jq --arg d "$STMT_ARM64" '.layers += [.layers[0] | .digest = $d]' "$DATA/attman-compat-amd64.json" > "$SB/cut.json"
+serve manifest "$ATT_AMD64" "$SB/cut.json"
+serve blob "$STMT_ARM64" "$DATA/statement-compat-arm64.json"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an attestation manifest with two provenance layers" "${ATT_AMD64}" 'provenance layer'
+quiet "an attestation manifest with two provenance layers" 2
+# 7d: the field's value is text from the registry and goes into a workflow
+#     log: it is shown JSON-quoted, so its newlines stay inside the one line
+#     and no line of stderr opens a workflow command of its own; a value
+#     longer than 200 characters is cut, with a mark saying so.
+whole
+jq --arg v "$(printf 'image/x\n::stop-commands::tok')" "$PROVENANCE_FIELD = \$v" "$DATA/statement-compat-amd64.json" > "$SB/cut.json"
+serve blob "$STMT_AMD64" "$SB/cut.json"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "a value holding a newline and a workflow command" 'vcs:localdir:dockerfile'
+printf '%s\n' "$ERR" | grep '^::' | grep -qv '^::error::definition-of: ' \
+  && fail "a value holding a newline and a workflow command: a line of stderr opens a workflow command of its own" "stderr: $ERR" \
+  || pass "a value holding a newline and a workflow command: no line of stderr opens a workflow command of its own"
+printf '%s\n' "$ERR" | grep -qF -- '"image/x\n::stop-commands::tok"' \
+  && pass "a value holding a newline and a workflow command: the value is shown JSON-quoted" \
+  || fail "a value holding a newline and a workflow command: the value is not shown JSON-quoted" \
+       'want: a line holding "image/x\n::stop-commands::tok" (quotes and backslash-n as written here)' "got: $ERR"
+whole
+LONG="image/$(printf 'a%.0s' $(seq 300)) TAIL-NEVER-SHOWN"
+jq --arg v "$LONG" "$PROVENANCE_FIELD = \$v" "$DATA/statement-compat-amd64.json" > "$SB/cut.json"
+serve blob "$STMT_AMD64" "$SB/cut.json"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "a value of 323 characters" 'vcs:localdir:dockerfile' '"image/a{100}'
+! printf '%s\n' "$ERR" | grep -qE 'a{201}|TAIL-NEVER-SHOWN' \
+  && printf '%s\n' "$ERR" | grep -qE 'a{100}[^a]*(\.\.\.|cut|truncated|longer|more)' \
+  && pass "a value of 323 characters: cut at 200 characters or fewer, with a mark" \
+  || fail "a value of 323 characters: not cut at 200 characters or fewer with a mark" \
+       "want: at most 200 characters of the value, then a mark (..., cut, truncated, longer or more), and no TAIL-NEVER-SHOWN" "got: $ERR"
+# 7e: a reference the registry says it does not hold (crane's error line
+#     holds MANIFEST_UNKNOWN, which the stub writes for a digest it has no
+#     file for) will not be there on the next attempt either: one crane call,
+#     the named failure at once, saying it does not exist. The index, then
+#     the attestation manifest. (Every other failure is retried: case 5.)
+fresh
+definition valkey-compat "$REPO"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an index the registry does not hold" 'index' 'does not exist'
+quiet "an index the registry does not hold" 1
+fresh
+serve manifest "$INDEX" "$DATA/index-compat-amd64.json"
+definition valkey-compat "$REPO"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an attestation manifest the registry does not hold" "attestation manifest ${ATT_AMD64}" 'does not exist'
+quiet "an attestation manifest the registry does not hold" 2
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
