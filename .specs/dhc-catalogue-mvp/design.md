@@ -454,7 +454,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      shape, citation and scope of a statement being what CI holds (lint-vex-product,
      lint-log-anchors, compile-vex); nothing in CI compares a govulncheck result to a
      statement or checks that a superseded statement was retained, and the criteria do not
-     ask it to. Req 5.2 says the published images are installed (a definition change is
+     ask it to (6.22's half changed on 2026-12-01: `lint-vex-append.sh` holds it, finding
+     F23). Req 5.2 says the published images are installed (a definition change is
      exercised after its release, through the chart-pin bump, Req 5.6); Req 5.5 and 5.8 say
      the probe is the chart's declaration standing for every definition it deploys (task
      14.3). Req 6.1 names Trivy as the authoritative consumer, the coupling Decision 10
@@ -1431,10 +1432,19 @@ pull without credentials and the first rescan of the check is expected clean.
   and the comparison is made by hand; the committed ruleset refuses such a push to everyone
   but its bypass role. An empty or all-zero previous commit, one that cannot be fetched and
   one whose ancestry git cannot tell each fail as base unknown.
+- **The same base holds published VEX claims** (finding F23, Req 6.22). The step that
+  extracts it runs `scripts/lint-removed.sh` and then `scripts/lint-vex-append.sh` on it, on
+  a pull request and on a push to `main`. Both run and report when the first fails, and the
+  step fails if either does. Without a base neither runs and the step has already failed.
 - **A wrong entry stays.** No check knows whether a pair ever existed, so an entry for one
   that never did is accepted, and the rule that keeps entries then keeps it: it is checked
   before the merge.
-- **One reader of the list**, `removed_pairs` in `scripts/definition-lib.sh`, refuses
+- **An entry may be marked `served_by: upstream`** (2026-12-01), the key's one value, for a
+  fork: the repository is upstream's. The daily check skips a repository of which every entry
+  is marked, in one plain line; one unmarked entry and it is asked. `lint-removed.sh` reads a
+  marked entry like any other. Nothing checks the mark, so on a repository of the fork's own
+  it hides tags still served there.
+- **One reader of the list**, `removed_pairs` and `removed_upstream` with one validation in `scripts/definition-lib.sh`, refuses
   anything it cannot read (a missing, unknown or repeated key, a pair declared twice), because
   an empty answer would drop the repository again. `published_repository` stays the one
   reader of an `image:` line.
@@ -1452,8 +1462,8 @@ pull without credentials and the first rescan of the check is expected clean.
   among 530.
 - **Trade-offs.** The run stays red until the tags are gone or anonymous pulls are refused,
   and the check cannot remove a tag. A fork that moves its `image:` lines records the
-  upstream pairs and its daily check then asks upstream's repositories, red while they serve
-  tags. Not taken: listing the whole registry namespace (kept for later, I1), and documenting
+  upstream pairs, each marked `served_by: upstream`, or its daily check asks upstream's
+  repositories, red while they serve tags. Not taken: listing the whole registry namespace (kept for later, I1), and documenting
   the limit with a manual step.
 
 `scripts/lint-rescan-reads.sh` holds the shape of all these reads in the workflow (rules R1
@@ -1837,6 +1847,24 @@ carries what we argued, when, and what replaced it. Compilation is also what
 makes that work, because both statements now compile to the *same* product
 identity — the build's digest — so the later timestamp actually supersedes.
 Under the old split they named different products and superseded nothing.
+
+**How Req 6.22 is held (finding F23, 2026-12-01).** `scripts/lint-vex-append.sh`
+compares `triage/vex/` with the base of a pull request or of a push to `main`:
+
+- **The claim is frozen, the version may move** (owner, option A). Everything a
+  statement says about a product stays, its timestamp included, except the value
+  of the version, `status_notes` and `impact_statement`. Whether there is a
+  version at all is frozen: dropping it would widen the claim to every build. The
+  strict rule, every base statement unchanged, failed 4 of the 10 commits to
+  `triage/vex/`, version bumps that Req 6.20 demands.
+- **A new claim is later** than every published claim about the same
+  vulnerability and product, in any file, however the purl is spelled.
+- **A claim about a removed repository may go** once the removed list names it
+  and no definition of the head publishes to it. This follows from Req 6.17,
+  which refuses a statement about an image no definition publishes.
+- **Open:** a published claim that is wrong because the image is affected cannot
+  be withdrawn. It may not change or go, and Req 6.39 admits only
+  `not_affected` and `fixed` in source, so no superseding statement can say it.
 
 That ordering is measured, not assumed, against the published image with one
 real finding:

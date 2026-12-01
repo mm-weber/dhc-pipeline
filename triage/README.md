@@ -467,16 +467,38 @@ vexctl create \
 - **No version in the subcomponent purl** either — Go module versions move on
   every rebuild, and a versionless subcomponent still scopes the suppression to
   that one package rather than the whole image.
-- **A superseded statement is kept, not deleted** (Req 6.22). OpenVEX documents
-  hold several timestamped statements and consumers take the latest per
-  (vulnerability, product), so when a bump resolves a finding the `not_affected`
-  claim stays in the document and a `fixed` statement is appended with a later
-  timestamp and the document `version` bumped. The artifact then carries what we
-  argued, when, and what replaced it — deleting it would leave only the outcome.
-- Every behaviour above was confirmed against Trivy before being written down
-  here, not inferred from documentation.
+- **A published claim is kept, not changed and not deleted** (Req 6.22).
+  OpenVEX documents hold several timestamped statements and consumers take the
+  latest per (vulnerability, product), so when a bump resolves a finding the
+  `not_affected` claim stays in the document and a `fixed` statement is appended
+  with a later timestamp. The artifact then carries what we argued, when, and
+  what replaced it; deleting the claim would leave only the outcome. Since
+  2026-12-01 validate enforces it (`scripts/lint-vex-append.sh`, finding F23), on
+  a pull request and on a push to `main`, against the base:
+  - **Frozen:** for each statement and product, the vulnerability, the status,
+    the justification, the timestamp, the product without its version, whether
+    there is a version at all, the subcomponents, and every other field. The
+    file keeps its name.
+  - **May move:** the value of the version, `status_notes` and
+    `impact_statement`. So a version bump moves the version, keeps the
+    timestamp, and the texts may follow.
+  - **New:** a claim the base does not have carries a timestamp later than every
+    published claim about the same vulnerability and the same product, in any
+    file and whatever the version.
+  - **May go:** the claims about a repository that is in the `removed:` list of
+    `catalogue-policy.yaml` and that no current definition publishes to, and the
+    file with its last claim.
+- **A mistake is corrected by appending**, never in place: leave the wrong
+  statement, add one that says what is right, with a later timestamp. The texts
+  alone may be corrected in place. The appended status is `not_affected` or
+  `fixed`, because the source lane admits no other (Req 6.39). So a claim that is
+  wrong because the image is affected cannot be withdrawn by appending: that is
+  an open decision, for the owner (the statement keeps suppressing until then).
+- Every behaviour above, the lints aside, was confirmed against Trivy before being
+  written down here, not inferred from documentation.
 
-The product-identifier rules, all lint-enforced:
+The product-identifier rules, all lint-enforced (6.17, 6.19 and 6.20 by
+`lint-vex-product.sh`, 6.22 by `lint-vex-append.sh`):
 
 | Rule | Why | Req |
 |------|-----|-----|
@@ -485,7 +507,7 @@ The product-identifier rules, all lint-enforced:
 | `fixed` must carry a version | A remedy is always about particular releases; stated versionless it would claim every published tag carries the fix | 6.20 |
 | A **versionless** product requires a `version-independent:` note in `status_notes` saying why the claim survives a version change | Versionless claims every build ever, including releases nobody examined: that scope must be argued, not defaulted into | 6.20 |
 | Subcomponent purls carry **no version** | Go module versions move every rebuild; versionless still scopes to the one package | 6.19 |
-| A superseded statement is **kept**; the new one is appended with a later timestamp and a bumped document version | Consumers take the latest per (vuln, product); the document then carries what was argued, when, and what replaced it. Trivy orders by timestamp, so supersession is load-bearing | 6.22 |
+| A published claim is **kept** as it is, version and texts aside; a new one is appended with a timestamp later than every published claim about the same vulnerability and product | Consumers take the latest per (vuln, product); the document then carries what was argued, when, and what replaced it. Trivy orders by timestamp, so supersession is load-bearing | 6.22 |
 
 Statements are attached to the images they name as `openvex` attestations by
 `build.yml` on the main branch (Req 6.4) and re-attested by the rescan when the

@@ -105,11 +105,16 @@ active_set:
 # daily scripts/check-removed.sh asks every repository listed here for its
 # tags as an anonymous consumer and fails the rescan naming any still served
 # (a repository a current definition publishes to is the rescan's own). An
+# entry may carry served_by: upstream, its one value: the repository is
+# upstream's, in a fork that moved its image: lines. The daily check does not
+# ask a repository of which every entry is marked. Nothing checks the mark: on
+# a repository of the fork's own it hides the tags still served there. An
 # entry is never dropped, with one exception: publishing the same pair again
 # removes it, and the lint refuses an entry for a pair the tree publishes. No
 # check knows whether a pair ever existed, and a wrong entry cannot be dropped
 # once merged, so a new entry is checked before the merge.
-# scripts/definition-lib.sh's removed_pairs is the one reader.
+# scripts/definition-lib.sh's removed_pairs and removed_upstream read the list
+# through one validation.
 removed:
   - definition: drill-app
     repository: ghcr.io/mm-weber/dhc/drill-app

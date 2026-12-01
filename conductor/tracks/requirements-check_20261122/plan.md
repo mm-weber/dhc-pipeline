@@ -42,7 +42,7 @@ One cluster per pull request, in this order: consumer exposure first, then what 
 - [x] **3.5 e2e coverage** (F2): TestMain fails on a selected component with no spec (merged, #455)
 - [x] **3.6 KEV and EPSS** (F18, F19, F26): the KEV shape rule and fatal unreadable file in both readers, the EPSS retry and "unavailable", the fill-in step for both cells (merged, #457)
 - [x] **3.7 Definition identity** (F25): one crane helper reading the provenance's definition directory, for rescan.yml and reattest.sh (merged, #458)
-- [ ] **3.8 Base-branch diffs** (F8, F23): the shared base-diff step; the `removed:` list and its daily tag listing (every page); append-only VEX
+- [ ] **3.8 Base-branch diffs** (F8, F23): the shared base-diff step; the `removed:` list, its daily tag listing (every page) and the `served_by: upstream` mark for a fork; published VEX claims kept, the version may move
 - [ ] **3.9 Scan evidence** (F21, F22, F33, F34): a tool that did not run or a block not written fails by name, on the PR leg, in the rescan and in the smoke test; govulncheck's findings never gate, a divergence gates only under `consumers.gating`; ELF candidates; the govulncheck JSON uploaded and the evidence kind on every not-in-execute-path entry; the tier check's gate mode refuses an unreadable report by name (owner, 2026-12-01: 1A)
 - [ ] **3.10 Chart pins and pod security** (F15, F16): exact versions with the archive's sha256; `validate.podSecurity` restricted at a pinned version
 - [ ] **3.11 Review-by dates** (F17, F20): the 92-day ceiling and no future decided_at in lint-compat; lint-accepted-risk's exit 2 and the daily step without `|| true`. The valkey record's review_by is 2026-12-24, inside this phase

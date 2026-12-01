@@ -563,8 +563,9 @@
     - _Requirements: Req 7.11_
   - [ ] 20.2 The dispositions: each finding the owner's decision, the fix clusters ordered
   - [ ] 20.3 The fixes, one pull request per cluster, code test-first
-    - Cluster 3.8 (finding F8) adds 2.31 and 2.32: the removed list, the comparison with the base of a pull request or of a push to main, the daily listing of removed repositories
-    - _Requirements: Req 2.31, Req 2.32_
+    - Cluster 3.8 (finding F8) adds 2.31 and 2.32: the removed list, the comparison with the base of a pull request or of a push to main, the daily listing of removed repositories, the served_by mark for a fork
+    - Cluster 3.8 (finding F23) rewords 6.22 and holds it in validate: a published VEX claim stays, the version may move
+    - _Requirements: Req 2.31, Req 2.32, Req 6.22_
   - [ ] 20.4 Evidence: the LOG entry, the ledger rows whose mechanism changed
     - _Requirements: Req 7.11_
 
@@ -577,7 +578,7 @@
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
-| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7 |
+| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3 |
 | Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7 |
 
@@ -592,7 +593,7 @@ Task group 18 (SLSA Build L2) amends 2.9, 2.10, 2.23, 2.25 and 7.7 and adds 2.27
 
 Task group 19 (the documentation) adds 9.20 and 9.21 and changes no behaviour of a script or workflow beyond the one validate step of 19.3.
 
-Task group 20 (the requirements checked against the code) reads every criterion; its fixes add 2.31 and 2.32 (20.3, cluster 3.8, finding F8), and the criteria they touch are named in each cluster's pull request.
+Task group 20 (the requirements checked against the code) reads every criterion; its fixes add 2.31 and 2.32 (20.3, cluster 3.8, finding F8) and reword 6.22 (the same cluster, finding F23), and the criteria they touch are named in each cluster's pull request.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than

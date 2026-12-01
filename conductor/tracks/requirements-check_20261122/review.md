@@ -155,6 +155,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Disposition (owner, 2026-11-24):** fix. A `removed:` list in catalogue-policy.yaml; validate compares the definition directories with the base branch and fails on a removal without an entry; the daily checks list the tags of every removed repository anonymously and report any tag still there. Listing the whole registry namespace is kept as further improvement I1 (kept-for-later.md). Rejected: documenting the limit with a manual step. Measured 2026-11-24 (anonymous pull): ghcr.io/mm-weber/dhc/drill-app still public, tags 0-alpine3.23, 0.1-alpine3.23 and 0.1.0-alpine3.23 on sha256:daeef9400b838e3e2ffbdea8c8973beb012f92c498101f72a57f69cb33beb633, a later drill build, not the revoked digest; so the gap is live, not latent. The owner deletes the drill-app package. Added 2026-11-26 (seen measuring F25): the daily listing must read every page of tags (`crane ls` does; a bare `/v2/<repo>/tags/list` returns one page, which hid the newest valkey tags among 530).
 - **Extended (owner, 2026-12-01: 2A):** what is compared is the published pair (definition directory, repository), not the directory alone, so a changed `image:` line needs an entry too: it takes its old repository out of the daily checks the same way.
 - **Measured 2026-12-01:** the registry answers DENIED to an anonymous token request for ghcr.io/mm-weber/dhc/drill-app, so the first rescan is expected clean.
+- **Added 2026-12-01 (served_by):** an entry may be marked `served_by: upstream`, for a fork's record of upstream's repositories; the daily check skips a repository of which every entry is marked. Nothing checks the mark.
 
 #### F9. A failed scan of a platform manifest leaves the daily rescan green
 
@@ -321,6 +322,8 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Severity:** medium.
 - **Sources:** r6a.9, r6a.13; re-check: confirmed (both).
 - **Disposition (owner, 2026-11-26):** option 1. validate compares triage/vex/ against the PR base: every base statement must still be present unchanged, no VEX file may be deleted, and every new statement for a (CVE, product) carries a timestamp later than the existing ones; a mistake in an old statement is corrected by appending. Shares the base-diff step F8 adds. triage/README.md:361, :370 and user-manual.md:1004 then hold. About two slices. Not taken: option 2 (docs only, saying the rule is held at review).
+- **Amended (owner, 2026-12-01: option A):** the claim is frozen, the version may move: a published statement keeps everything it says about a product except the value of the version, status_notes and impact_statement. Why: the strict rule failed 4 of the 10 commits to triage/vex/, version bumps.
+- **Decided in the work, 2026-12-01 (A3):** a claim about a removed repository may go once the removed list names it and no current definition publishes to it. A consequence of Req 6.17, which refuses a statement about an image no definition publishes; not a decision of the owner's.
 
 #### F24. A failed read of the open-issue map is replaced by an empty map
 
