@@ -228,7 +228,11 @@ unattended cron that opens, closes and reopens issues is covered by tests, not
 trust. The workflow is the I/O around them (scan, fetch feeds, verify
 attestations, list and edit issues). A failed scan is skipped and counted, so
 every other image still gets its run, and the job's last step then fails the
-run naming each platform manifest that was not scanned. A read that still
+run naming each platform manifest that was not scanned. A VEX compile that
+fails is treated the same way for its whole digest: the failure is named,
+none of the digest's platform manifests is scanned (without its VEX the scan
+would show every decided finding as open again), and each is recorded and
+counted like a failed scan. A read that still
 fails after its retries (the previous OpenVEX document, the open issues, the
 status issue) fails
 by name and is never taken for an empty answer. A Sigstore blip on a write is

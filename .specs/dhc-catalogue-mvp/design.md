@@ -1243,7 +1243,15 @@ naming every promise not kept that day.
 
 Three reads fail closed rather than answer empty (cluster 3.3). A platform manifest whose
 scan failed is skipped, counted and recorded, and the last step of the job, after the
-summary and the artifact upload, fails the run naming each one (2.22, 6.3, 6.42). The
+summary and the artifact upload, fails the run naming each one (2.22, 6.3, 6.42). A
+digest whose VEX compile fails is held to the same record (time rule review of 2026-12-01,
+finding 5): the failure is printed as one error line naming the digest, none of its
+platform manifests is scanned, each is recorded and counted as failed, and the loop goes on
+with the next digest. A failed compile leaves an empty VEX directory, and a scan without
+the VEX would show every finding decided `not_affected` as open again; before that date
+the compile's failure was ignored and the scan went ahead. Downstream such a digest is a
+digest with missing reports: the re-attestation skips it that day and the lifecycle sees
+incomplete evidence. The
 previous OpenVEX document of a digest the registry shows an OpenVEX attestation on, or
 cannot say whether it carries one, is read up to three times; when no attempt verifies a
 document, that digest fails by name and its document is not re-attested, because compiling
@@ -1274,7 +1282,9 @@ inactive definitions does not run; the scan, the re-attestation, the lifecycle a
 filing of new issues do not depend on it. `scripts/lint-rescan-reads.sh` holds the shape
 of all these reads in the workflow; for the status issue that is the exact command
 `number=$(scripts/status-issue.sh "$OUT/status/previous.md")` after a `set -e...` line,
-without which a failed lookup would not fail the step.
+without which a failed lookup would not fail the step. The same lint holds the scan step's
+call of `scripts/compile-vex.sh` (rule R8): no fallback anywhere in the command, and
+inside `if ! `, so a failed compile is a branch the step takes by name.
 
 ### Upstream bump flow (the operating heart)
 
@@ -1764,6 +1774,7 @@ ports: [3000/tcp]
 | Renovate mis-parses a pin | regex managers carry unit fixtures in repo; dashboard shows detection state | 3 |
 | kind flake / timeout | no automatic retry (matrix `fail-fast: false` isolates components; rerun is manual); diagnostic logs uploaded as artifacts | 5.7 |
 | Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
+| The VEX compile of a digest fails in the daily rescan | one error line names the digest; none of its platform manifests is scanned without its VEX, each is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan | 2.22, 6.3, 6.42 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
 | The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
 | The open status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47 |

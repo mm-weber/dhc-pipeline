@@ -149,9 +149,17 @@ track (`conductor/tracks.md`).
       statements; the owner's call.
 - [ ] The compiler's wall-clock fallback has no seam (spike of 2026-12-01): a
       document without dated statements takes its `timestamp` from now.
-- [ ] The rescan's compile ends in `|| true` (rescan.yml:198, spike of
+- [x] The rescan's compile ends in `|| true` (rescan.yml:198, spike of
       2026-12-01): a compile refused for a malformed day (validate blocks it
       before merge) would leave an image scanned without its VEX.
+      FIXED on branch `fix-status-issue` (2026-12-01, time rule review,
+      finding 5; the owner chose option A): the compile runs inside
+      `if ! ` with no fallback. A failed compile prints one error line
+      naming the digest, none of that digest's platform manifests is
+      scanned, each is recorded in `unscanned.tsv` and counted as failed,
+      and the job's last step (`check-unscanned.sh`) fails the run by
+      their names. `lint-rescan-reads.sh` holds the shape of the call as
+      rule R8.
 - [ ] Req 7.4 messages in the log only (found by 16.15, 2026-10-26): the
       revocation record's schema check (yamale) and the chart gate (kyverno
       apply) fail their step and print what they refused to the log, with no
