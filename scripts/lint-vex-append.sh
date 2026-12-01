@@ -13,8 +13,8 @@
 #     the statement and of the product, except status_notes and
 #     impact_statement (free text, which may follow a version bump);
 #   - the statement's own timestamp, present or absent, compared as an instant
-#     (A1 compares one that is not RFC 3339 as it is written). The document's
-#     never counts, because compile-vex.sh discards it;
+#     (RFC 3339 with an upper-case T and Z; A1 compares any other as it is
+#     written). The document's never counts, because compile-vex.sh discards it;
 #   - the product's purl without its version. Whether there is a version is
 #     part of the claim, because dropping it widens the claim to every build;
 #     which version is not (lint-vex-product.sh holds it to a published tag,
@@ -25,17 +25,17 @@
 #       often as in the base.
 #   A2. Every other claim of the head is new (a further copy of a base claim
 #       too) and carries its own timestamp, later than every base claim, in any
-#       file, about the same vulnerability name and the same product
-#       without version, however the purl is spelled: the type in any case,
-#       the name (the last path segment, as lint-vex-product.sh reads it), the
-#       qualifiers decoded and as a set (a key in any case, an empty one is
-#       none), the subpath ignored. A1 compares the text. A new claim whose
-#       timestamp is missing or not RFC 3339 is refused; a base claim with such
-#       a timestamp has no place in time, so nothing is compared with it. A new
-#       claim whose UTC day is later than tomorrow is refused too, because it
-#       would lock its subject until that day; a base claim dated so stays as
-#       it is. Today is DHC_TODAY (a plain YYYY-MM-DD, the test seam) or,
-#       without it, the UTC day of the wall clock (scripts/days.py). A head
+#       file, about the same CVE (the vulnerability's name trimmed, else its
+#       @id, in any case) and the same product, however the purl is spelled:
+#       the type in any case and the name (the last path segment, as
+#       lint-vex-product.sh reads it), without version, qualifiers or subpath,
+#       because compile-vex.sh drops them. A1 compares the text. A new claim
+#       whose timestamp is missing or not RFC 3339 is refused; a base claim
+#       with such a timestamp has no place in time, so nothing is compared with
+#       it. A new claim whose UTC day is later than tomorrow is refused too,
+#       because it would lock its subject until that day; a base claim dated so
+#       stays as it is. Today is DHC_TODAY (a plain YYYY-MM-DD, the test seam)
+#       or, without it, the UTC day of the wall clock (scripts/days.py). A head
 #       claim reported as changed under A1 is not reported again.
 #   A3. A base claim about a removed repository may go, and a file with its last
 #       claim: the product's repository_url (decoded; given once) is in the
@@ -46,14 +46,16 @@
 # Each violation is one '::error file=<path>::lint-vex-append: ...' line naming
 # the CVE, the product and what changed, is missing or is not later. A deleted
 # file is one line naming every claim it lost that A3 does not let go. Exit 0
-# with one summary line (a base without triage/vex/ has no claim to lose); 1 on
-# any violation, on a head file that cannot be read as an OpenVEX document with
-# a statements list (a duplicate key or a statement without products included),
-# or, with nothing else checked, on a head removed list removed_pairs refuses
-# (its refusal is printed) or a head image.yaml that is there and cannot be
-# read; 2 when there is nothing to compare: a usage error, a base-root or root
-# that is not a directory, a DHC_TODAY that is not a plain ISO date, or a base
-# triage/vex/ or a base file that cannot be read.
+# with one summary line (a base where triage or triage/vex is absent has no
+# claim to lose); 1 on any violation, on a head triage or triage/vex that is
+# there but is no readable directory, on a head file that cannot be read as an
+# OpenVEX document with a statements list (a duplicate key or a statement
+# without products included), or, with nothing else checked, on a head removed
+# list removed_pairs refuses (its refusal is printed) or a head image.yaml that
+# is there and cannot be read; 2 when there is nothing to compare: a usage error, a base-root or root
+# that is not a directory, a DHC_TODAY that is not a plain ISO date, a base
+# file that cannot be read, or a base triage or triage/vex that is there but is
+# no readable directory.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -104,7 +106,7 @@ GONE = {line.split("\t")[1] for line in removed.splitlines()} - set(published_no
 LANE = "triage/vex"
 FREE = ("status_notes", "impact_statement")
 ADVICE = "a published claim stays as it is; append a new statement with a later timestamp instead"
-RFC3339 = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?([Zz]|[+-][0-9]{2}:[0-9]{2})")
+RFC3339 = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})")
 
 
 def shown(value):
@@ -130,7 +132,7 @@ def instant(stamp):
     if m:
         day, clock, fraction, zone = m.groups()
         try:
-            when = datetime.datetime.fromisoformat(f"{day}T{clock}{'+00:00' if zone in 'Zz' else zone}")
+            when = datetime.datetime.fromisoformat(f"{day}T{clock}{'+00:00' if zone == 'Z' else zone}")
             return when.astimezone(datetime.timezone.utc), decimal.Decimal(f"0.{fraction or 0}")
         except (ValueError, OverflowError):
             pass
@@ -165,38 +167,48 @@ def repository(pid):
 
 
 def same_product(purl):
-    """What every spelling of a versionless purl has in common: the type, the
-    name and the qualifiers."""
+    """What every spelling of a versionless purl has in common: the type and
+    the name."""
     if not purl.startswith("pkg:"):  # without_version's text for no purl
         return purl
     path = re.split(r"[?#]", purl[len("pkg:"):], maxsplit=1)[0]
-    return path.split("/")[0].lower(), path.split("/")[-1], frozenset((k, v) for k, v in qualifiers(purl) if v)
+    return path.split("/")[0].lower(), path.split("/")[-1]
+
+
+def cve_of(vuln):
+    """The vulnerability's name, else its @id, trimmed; without either, the
+    vulnerability as it is."""
+    for text in (vuln.get("name"), vuln.get("@id")) if isinstance(vuln, dict) else (vuln,):
+        if isinstance(text, str) and text.strip():
+            return text.strip()
+    return canonical(vuln)
 
 
 class Claim:
     def __init__(self, st, product):
-        vuln = st.get("vulnerability")
-        self.cve = vuln.get("name") if isinstance(vuln, dict) else vuln
+        self.cve = cve_of(st.get("vulnerability"))
         self.product = product.get("@id")
         purl, versioned = without_version(self.product)
         self.name = purl.split("?")[0]
         self.may_go = repository(self.product) in GONE  # A3
         self.stamp = st.get("timestamp")  # the document's never counts
         self.instant = instant(self.stamp)
-        self.subject = (canonical(self.cve), same_product(purl))  # what A2 compares claims about
-        self.parts = {k: canonical(v) for k, v in st.items() if k != "products" and k not in FREE}
-        self.parts["timestamp"] = self.instant or canonical(self.stamp)
-        self.parts.update({f"product {k}": canonical(v) for k, v in product.items()
+        self.subject = (self.cve.casefold(), same_product(purl))  # what A2 compares claims about
+        # keyed by (where, name), so a field never takes the place of a part named here
+        self.parts = {("", k): canonical(v) for k, v in st.items() if k != "products" and k not in FREE}
+        self.parts["", "timestamp"] = self.instant or canonical(self.stamp)
+        self.parts.update({("product ", k): canonical(v) for k, v in product.items()
                            if k not in ("@id", "subcomponents") and k not in FREE})
-        self.parts["product @id"] = purl
-        self.parts["product version, present or absent"] = str(versioned)
-        self.parts["subcomponents"] = canonical(sorted({canonical(s) for s in product.get("subcomponents") or []}))
+        self.parts["lint", "product @id"] = purl
+        self.parts["lint", "product version, present or absent"] = str(versioned)
+        self.parts["lint", "subcomponents"] = canonical(sorted({canonical(s) for s in product.get("subcomponents") or []}))
 
     def __str__(self):
         return f"{shown(self.cve)} about {shown(self.product)}"
 
     def changes(self, other):
-        return sorted(k for k in self.parts.keys() | other.parts.keys() if self.parts.get(k) != other.parts.get(k))
+        return sorted(name if where == "lint" else where + name for where, name in self.parts.keys() | other.parts.keys()
+                      if self.parts.get((where, name)) != other.parts.get((where, name)))
 
 
 def unique(pairs):
@@ -234,11 +246,15 @@ def claims(path):
 
 
 def read(root):
-    """File name to its claims, and file name to why it cannot be read."""
-    lane = os.path.join(root, LANE)
+    """File name to its claims, and file name to why it cannot be read. Only an
+    absent directory is empty; one that is there and cannot be listed raises."""
+    lane = root
     good, bad = {}, {}
-    names = sorted(os.listdir(lane)) if os.path.lexists(lane) else []
-    for name in names:
+    for part in LANE.split("/"):
+        if part not in os.listdir(lane):
+            return good, bad
+        lane = os.path.join(lane, part)
+    for name in sorted(os.listdir(lane)):
         if name.startswith(".") or not name.endswith(".json"):
             continue
         try:
@@ -303,7 +319,7 @@ for name, published in base.items():
         else:
             lost.append(claim)
     for claim in lost:
-        near = [h for h in left if h.cve == claim.cve and h.name == claim.name]
+        near = [h for h in left if h.subject[0] == claim.subject[0] and h.name == claim.name]
         if not near:
             err(path, f"the claim {claim} is missing; {ADVICE}")
             continue
