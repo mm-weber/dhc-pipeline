@@ -35,6 +35,9 @@ for a in "$@"; do
   case "$a" in --output=*) out="${a#--output=}" ;; esac
   prev="$a"
 done
+# knob, inert unless set: STUB_CURL_RC makes the call fail with that exit
+# code and no body, as curl -f does once its retries are used up
+if [ -n "${STUB_CURL_RC:-}" ]; then echo "curl: (22) The requested URL returned error: 503" >&2; exit "$STUB_CURL_RC"; fi
 if [ -n "$out" ]; then cat "${STUB_DIR}/answer.json" > "$out"; else cat "${STUB_DIR}/answer.json"; fi
 exit 0
 STUB
@@ -68,6 +71,20 @@ if grep -Eq -- " ${EPSS_URL//./\\.}\\?cve=CVE-2026-1111,CVE-2026-2222( |\$)" "$S
 else
   fail "the URL asks for exactly the CVE ids, comma-joined" "$(cat "$STUB_ARGV")"
 fi
+
+# 2: curl fails (its retries are used up): exit 3, so the caller files the
+#    issues with the EPSS cell "unavailable" instead of "n/a"; no output file
+#    is left, not even the one from an earlier run (a stale score file must
+#    not be read as today's); the run says so in ONE warning line.
+fresh
+echo '{"data":[{"cve":"CVE-2026-1111","epss":"0.5","percentile":"0.5","date":"2026-11-29"}]}' > "$SB/epss.json"
+out=$(STUB_CURL_RC=22 run); rc=$?
+[ "$rc" -eq 3 ] && pass "a failed curl exits 3" || fail "a failed curl exits 3" "rc=$rc" "out: $out"
+[ ! -e "$SB/epss.json" ] && pass "a failed curl leaves no output file, an earlier one is removed" \
+  || fail "a failed curl leaves no output file, an earlier one is removed" "epss.json: $(cat "$SB/epss.json" 2>&1)"
+n=$(printf '%s\n' "$out" | grep -c '^::warning::epss-lookup: ')
+[ "$n" = "1" ] && pass "a failed curl is one ::warning::epss-lookup: line" \
+  || fail "a failed curl is one ::warning::epss-lookup: line" "got $n" "out: $out"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all epss-lookup tests passed"
