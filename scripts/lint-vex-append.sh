@@ -13,7 +13,7 @@
 #     the statement and of the product, except status_notes and
 #     impact_statement (free text, which may follow a version bump);
 #   - the effective timestamp: the statement's, else the document's, compared
-#     as an instant (one that is not RFC 3339 is compared as it is written);
+#     as an instant (A1 compares one that is not RFC 3339 as it is written);
 #   - the product's purl without its version. Whether there is a version is
 #     part of the claim, because dropping it widens the claim to every build;
 #     which version is not (lint-vex-product.sh holds it to a published tag,
@@ -22,10 +22,17 @@
 #
 #   A1. Every claim of the base is in the head's file of the same name, as
 #       often as in the base.
+#   A2. Every other claim of the head is new (a further copy of a base claim
+#       too) and carries an effective timestamp later than every base claim, in
+#       any file, about the same vulnerability name and the same product
+#       without version. A new claim whose timestamp is missing or not RFC 3339
+#       is refused; a base claim with such a timestamp has no place in time, so
+#       nothing is compared with it. A head claim reported as changed under A1
+#       is not reported again.
 #
 # Each violation is one '::error file=<path>::lint-vex-append: ...' line naming
-# the CVE, the product and what changed or is missing. A deleted file is one
-# line naming every claim it lost. Exit 0 with one summary line (a base without
+# the CVE, the product and what changed, is missing or is not later. A deleted
+# file is one line naming every claim it lost. Exit 0 with one summary line (a base without
 # triage/vex/ has no claim to lose); 1 on any violation, or on a head file that
 # cannot be read as an OpenVEX document with a statements list (a duplicate key
 # included); 2 when there is nothing to compare: a usage error, or a base
@@ -44,7 +51,7 @@ if [ ! -d "$1" ]; then
 fi
 
 python3 - "$1" "${2:-$HERE/..}" <<'PY'
-import datetime, json, os, re, sys
+import datetime, decimal, json, os, re, sys
 
 base_root, head_root = sys.argv[1:3]
 LANE = "triage/vex"
@@ -63,17 +70,17 @@ def canonical(value):
 
 
 def instant(stamp):
-    """A timestamp as a comparable text: the point in time to its last digit,
-    or, if it is not RFC 3339, the value as written."""
+    """An RFC 3339 timestamp as a comparable point in time, to its last digit:
+    (the second in UTC, the fraction of it). None for anything else."""
     m = RFC3339.fullmatch(stamp) if isinstance(stamp, str) else None
     if m:
         day, clock, fraction, zone = m.groups()
         try:
             when = datetime.datetime.fromisoformat(f"{day}T{clock}{'+00:00' if zone in 'Zz' else zone}")
-            return f"{when.astimezone(datetime.timezone.utc).isoformat()} .{(fraction or '').rstrip('0')}"
+            return when.astimezone(datetime.timezone.utc), decimal.Decimal(f"0.{fraction or 0}")
         except (ValueError, OverflowError):
             pass
-    return canonical(stamp)
+    return None
 
 
 def without_version(pid):
@@ -96,8 +103,11 @@ class Claim:
         purl, versioned = without_version(self.product)
         self.name = purl.split("?")[0]
         own = st.get("timestamp")
+        self.stamp = doc.get("timestamp") if own is None else own
+        self.instant = instant(self.stamp)
+        self.subject = (canonical(self.cve), purl)  # what A2 compares claims about
         self.parts = {k: canonical(v) for k, v in st.items() if k != "products" and k not in FREE}
-        self.parts["timestamp"] = instant(doc.get("timestamp") if own is None else own)
+        self.parts["timestamp"] = self.instant or canonical(self.stamp)
         self.parts.update({f"product {k}": canonical(v) for k, v in product.items()
                            if k not in ("@id", "subcomponents") and k not in FREE})
         self.parts["product @id"] = purl
@@ -185,6 +195,7 @@ for name, why in unreadable.items():
     err(f"{LANE}/{name}", why)
 
 # A1
+new = {name: list(found) for name, found in head.items()}  # the claims no base claim takes
 for name, published in base.items():
     path = f"{LANE}/{name}"
     if name in unreadable:
@@ -194,7 +205,7 @@ for name, published in base.items():
             err(path, f"the file is gone and with it {len(published)} published claim(s): "
                       f"{'; '.join(map(str, published))}; {ADVICE}")
         continue
-    left = list(head[name])  # the head's claims no base claim has taken yet
+    left = new[name]
     lost = []
     for claim in published:
         same = next((h for h in left if h.parts == claim.parts), None)
@@ -211,11 +222,28 @@ for name, published in base.items():
         left.remove(nearest)
         err(path, f"the claim {claim} is changed ({', '.join(map(shown, claim.changes(nearest)))}); {ADVICE}")
 
+# A2
+latest = {}  # vulnerability and product to the latest base claim about them
+for claim in (c for published in base.values() for c in published if c.instant):
+    if claim.subject not in latest or latest[claim.subject].instant < claim.instant:
+        latest[claim.subject] = claim
+for name, added in new.items():
+    for claim in added:
+        before = latest.get(claim.subject)
+        if claim.stamp is None:
+            err(f"{LANE}/{name}", f"the new claim {claim} has no timestamp; {ADVICE}")
+        elif claim.instant is None:
+            err(f"{LANE}/{name}", f"the new claim {claim} has the timestamp {shown(claim.stamp)}, which is not RFC 3339; {ADVICE}")
+        elif before and claim.instant <= before.instant:
+            err(f"{LANE}/{name}", f"the new claim {claim} has the timestamp {shown(claim.stamp)}, not later than the "
+                                  f"published {shown(before.stamp)} of {before}; {ADVICE}")
+
 if violations:
     print(f"lint-vex-append: {violations} violation(s)")
     sys.exit(1)
 if not os.path.lexists(os.path.join(base_root, LANE)):
     print(f"lint-vex-append: the base has no {LANE}, so there is no published claim to keep")
 else:
-    print(f"lint-vex-append: {sum(map(len, base.values()))} published claim(s) in {len(base)} file(s) of the base, each still in the head")
+    print(f"lint-vex-append: {sum(map(len, base.values()))} published claim(s) in {len(base)} file(s) of the base, each still in the head; "
+          f"{sum(map(len, new.values()))} new claim(s), each later than those it follows")
 PY
