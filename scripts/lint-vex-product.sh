@@ -4,6 +4,9 @@
 #
 #   Req 6.17 — the product is an OCI purl naming an image this repo defines
 #   Req 6.17 — its repository_url is that definition's published repository
+#   Req 6.17: no vulnerability, product or subcomponent identifier holds a control
+#              character (code points 0 to 31, or 127). Such a document is refused
+#              whole, on one line, and nothing else in it is judged
 #   Req 6.19 — the suppression is scoped by versionless subcomponent purls
 #   Req 6.20: a product version is tag-shaped. Whether the tag was published is
 #              not asked here: VEX is additive, so a claim keeps its tag when a
@@ -203,6 +206,9 @@ check_subcomponent() { # rel, cve, product purl, subcomponent purl
 
 # One \x1f-separated record per thing worth checking, so bash never parses JSON
 # and an empty field stays an empty field (tab would collapse). Kinds:
+#   C: an identifier holds a control character, with what holds it and its JSON
+#      text (escaped); the only record of its document, because the separator or a
+#      newline in an identifier would shift the fields and bash drops a NUL
 #   D — the document declares no statements
 #   N — a statement declares no products
 #   P — a product, with its subcomponent count and its statement's status
@@ -221,7 +227,18 @@ def ident: if type == "object" then (.["@id"] // "") else tostring end;
 def statuslabel: if type == "string" then . elif . == null then "" else tojson end;
 def rec: map(tostring) | join("\u001f");
 
-if (.statements | type) != "array" or (.statements | length) == 0 then
+def control: type == "string" and any(explode[]; . < 32 or . == 127);
+def identifiers:
+  .statements[]? | objects
+  | (.vulnerability | strings, (objects | .name, .["@id"]) | ["vulnerability", .]),
+    (.products[]?
+     | ["product", ident],
+       (objects | .subcomponents[]? | ["subcomponent", ident]));
+
+([identifiers | select(.[1] | control)] | first) as $held
+| if $held then
+  ["C", $held[0], ($held[1] | tojson)] | rec
+elif (.statements | type) != "array" or (.statements | length) == 0 then
   ["D", "", "", ""] | rec
 else
   (.statements | to_entries[]) as $e
@@ -262,6 +279,7 @@ if [ -d "$ROOT/$LANE" ]; then
     file_subs=0
     while IFS=$'\x1f' read -r kind cve pid sub status notes; do
       case "$kind" in
+        C) report "$rel" 6.17 "$cve identifier $pid holds a control character, which no CVE name and no purl does. The document is refused whole and nothing else in it was checked" ;;
         D) report "$rel" 6.17 "document declares no 'statements' — committed weight that excuses nothing" ;;
         N) report "$rel" 6.17 "$cve declares no products — it names nothing, so it suppresses nothing" ;;
         P) file_products=$((file_products + 1)); check_product "$rel" "$cve" "$pid" "$sub" "$status" "$notes" ;;
