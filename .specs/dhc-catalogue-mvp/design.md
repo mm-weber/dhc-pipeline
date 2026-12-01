@@ -1852,19 +1852,40 @@ Under the old split they named different products and superseded nothing.
 compares `triage/vex/` with the base of a pull request or of a push to `main`:
 
 - **The claim is frozen, the version may move** (owner, option A). Everything a
-  statement says about a product stays, its timestamp included, except the value
+  statement says about a product stays, its own timestamp included, except the value
   of the version, `status_notes` and `impact_statement`. Whether there is a
   version at all is frozen: dropping it would widen the claim to every build. The
   strict rule, every base statement unchanged, failed 4 of the 10 commits to
   `triage/vex/`, version bumps that Req 6.20 demands.
-- **A new claim is later** than every published claim about the same
-  vulnerability and product, in any file, however the purl is spelled.
+- **A new claim is later**, by the statement's own timestamp, than every published
+  claim about the same vulnerability and product, in any file. The document's
+  timestamp never counts, because `compile-vex.sh` discards it. The product is the
+  purl's type and name: version, qualifiers and subpath are ignored, because the
+  compiler drops them. A new claim of a UTC day later than tomorrow is refused,
+  because it would lock its subject until that day.
+- **A base that cannot be read fails** with exit 2: a file that is no OpenVEX
+  document, or a `triage` or `triage/vex` that is there and is no readable
+  directory. An absent one has no claim to lose.
 - **A claim about a removed repository may go** once the removed list names it
   and no definition of the head publishes to it. This follows from Req 6.17,
   which refuses a statement about an image no definition publishes.
 - **Open:** a published claim that is wrong because the image is affected cannot
-  be withdrawn. It may not change or go, and Req 6.39 admits only
+  be withdrawn, whether it was wrong from the start or no longer holds on a new
+  version. It may not change or go, and Req 6.39 admits only
   `not_affected` and `fixed` in source, so no superseding statement can say it.
+  Nor can a claim go that names a tag only the retired one of two definitions of
+  a repository published (valkey, valkey-compat): the repository is still
+  published, and Req 6.20 refuses the tag.
+- **Limits.** Four things pass this lint:
+  - two pull requests can drop a claim through the removed exemption: the first
+    moves the `image:` line with its entry and deletes the claim, the second
+    moves the line back;
+  - two new claims that contradict each other at one time, because a new claim
+    is compared with the base alone;
+  - two claims that differ only in their version may end on one version,
+    because the version may move;
+  - aliases are not compared: a vulnerability under another of its names is
+    another subject.
 
 That ordering is measured, not assumed, against the published image with one
 real finding:

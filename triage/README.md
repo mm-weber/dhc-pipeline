@@ -476,15 +476,21 @@ vexctl create \
   2026-12-01 validate enforces it (`scripts/lint-vex-append.sh`, finding F23), on
   a pull request and on a push to `main`, against the base:
   - **Frozen:** for each statement and product, the vulnerability, the status,
-    the justification, the timestamp, the product without its version, whether
-    there is a version at all, the subcomponents, and every other field. The
-    file keeps its name.
+    the justification, the statement's own timestamp (whether there is one, too;
+    the document's never counts, because the compiler discards it), the product
+    without its version, whether there is a version at all, the subcomponents,
+    and every other field. The file keeps its name.
   - **May move:** the value of the version, `status_notes` and
     `impact_statement`. So a version bump moves the version, keeps the
     timestamp, and the texts may follow.
-  - **New:** a claim the base does not have carries a timestamp later than every
-    published claim about the same vulnerability and the same product, in any
-    file and whatever the version.
+  - **New:** a claim the base does not have carries a timestamp of its own, in
+    the statement: RFC 3339 with an upper-case `T` and `Z` (or a numeric
+    offset), later than every published claim about the same vulnerability and
+    the same product, and of a UTC day no later than tomorrow. The same
+    vulnerability is the same name in any case (the `@id` where there is no
+    name; aliases are not compared). The same product is the same purl type and
+    name, in any file, whatever the version and the qualifiers
+    (`repository_url` included).
   - **May go:** the claims about a repository that is in the `removed:` list of
     `catalogue-policy.yaml` and that no current definition publishes to, and the
     file with its last claim.
@@ -492,8 +498,11 @@ vexctl create \
   statement, add one that says what is right, with a later timestamp. The texts
   alone may be corrected in place. The appended status is `not_affected` or
   `fixed`, because the source lane admits no other (Req 6.39). So a claim that is
-  wrong because the image is affected cannot be withdrawn by appending: that is
+  wrong because the image is affected cannot be withdrawn by appending, whether
+  it was wrong from the start or stopped holding on a new version: that is
   an open decision, for the owner (the statement keeps suppressing until then).
+  The cases are listed in
+  [the manual](../docs/user-manual.md#carrying-a-statement-over-a-version-bump).
 - Every behaviour above, the lints aside, was confirmed against Trivy before being
   written down here, not inferred from documentation.
 
@@ -507,7 +516,7 @@ The product-identifier rules, all lint-enforced (6.17, 6.19 and 6.20 by
 | `fixed` must carry a version | A remedy is always about particular releases; stated versionless it would claim every published tag carries the fix | 6.20 |
 | A **versionless** product requires a `version-independent:` note in `status_notes` saying why the claim survives a version change | Versionless claims every build ever, including releases nobody examined: that scope must be argued, not defaulted into | 6.20 |
 | Subcomponent purls carry **no version** | Go module versions move every rebuild; versionless still scopes to the one package | 6.19 |
-| A published claim is **kept** as it is, version and texts aside; a new one is appended with a timestamp later than every published claim about the same vulnerability and product | Consumers take the latest per (vuln, product); the document then carries what was argued, when, and what replaced it. Trivy orders by timestamp, so supersession is load-bearing | 6.22 |
+| A published claim is **kept** as it is, version and texts aside; a new one is appended with a timestamp of its own, later than every published claim about the same vulnerability and product and no later than tomorrow | Consumers take the latest per (vuln, product); the document then carries what was argued, when, and what replaced it. Trivy orders by timestamp, so supersession is load-bearing | 6.22 |
 
 Statements are attached to the images they name as `openvex` attestations by
 `build.yml` on the main branch (Req 6.4) and re-attested by the rescan when the
