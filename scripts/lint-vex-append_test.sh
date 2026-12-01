@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+# Tests for scripts/lint-vex-append.sh <base-root> [root]: a published VEX
+# claim is never changed or dropped (Req 6.22, finding F23 as the owner amended
+# it on 2026-12-01: the claim is frozen, the version may move). The base-root
+# holds triage/vex/ as the base of a pull request has it; root is the head.
+# Both are built in a sandbox here.
+#   A1 every claim of the base is in the head's file of the same name, as often
+#      as in the base. A claim is one (statement, product): the vulnerability,
+#      status, justification and effective timestamp (as an instant), the
+#      product without its version, its subcomponents as a set, and every other
+#      field except status_notes and impact_statement.
+# shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+LINT="$HERE/lint-vex-append.sh"
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+
+VEX=triage/vex
+ONE=one.openvex.json # two statements with their own timestamps, the first about two products
+TWO=two.openvex.json # one statement about a versionless product, dated by its document
+doc() { # <tree>: both files, the definitions and the policy
+  local n
+  mkdir -p "$SB/$1/$VEX"
+  for n in app web; do
+    mkdir -p "$SB/$1/image/$n"
+    printf 'name: %s\nimage: ghcr.io/acme/imgs/%s\ntags:\n  - "1.0"\n  - "1.1"\n' "$n" "$n" > "$SB/$1/image/$n/image.yaml"
+  done
+  printf 'active_set:\n  - app\n  - web\n' > "$SB/$1/catalogue-policy.yaml"
+  cat > "$SB/$1/$VEX/$ONE" <<'JSON'
+{
+  "@context": "https://openvex.dev/ns/v0.2.0", "@id": "https://openvex.dev/docs/one",
+  "author": "triage", "version": 1, "timestamp": "2026-10-21T00:00:00Z",
+  "statements": [
+    {"vulnerability": {"name": "CVE-2026-1001"}, "status": "not_affected",
+     "justification": "vulnerable_code_not_in_execute_path",
+     "impact_statement": "not called", "status_notes": "measured on 1.0",
+     "timestamp": "2026-10-21T00:00:00Z",
+     "products": [
+       {"@id": "pkg:oci/app@1.0?repository_url=ghcr.io%2Facme%2Fimgs%2Fapp",
+        "subcomponents": [{"@id": "pkg:golang/example.com/a"}, {"@id": "pkg:golang/example.com/b"}]},
+       {"@id": "pkg:oci/web@1.0?repository_url=ghcr.io%2Facme%2Fimgs%2Fweb",
+        "subcomponents": [{"@id": "pkg:golang/example.com/a"}]}]},
+    {"vulnerability": {"name": "CVE-2026-1002"}, "status": "fixed",
+     "status_notes": "fixed in 1.0", "timestamp": "2026-11-02T00:00:00Z",
+     "products": [
+       {"@id": "pkg:oci/app@1.0?repository_url=ghcr.io%2Facme%2Fimgs%2Fapp",
+        "subcomponents": [{"@id": "pkg:golang/example.com/a"}]}]}
+  ]
+}
+JSON
+  cat > "$SB/$1/$VEX/$TWO" <<'JSON'
+{
+  "@context": "https://openvex.dev/ns/v0.2.0", "@id": "https://openvex.dev/docs/two",
+  "author": "triage", "version": 1, "timestamp": "2026-09-18T00:00:00Z",
+  "statements": [
+    {"vulnerability": {"name": "CVE-2026-2001"}, "status": "not_affected",
+     "justification": "vulnerable_code_not_present", "status_notes": "holds at every version",
+     "products": [
+       {"@id": "pkg:oci/app?repository_url=ghcr.io%2Facme%2Fimgs%2Fapp",
+        "subcomponents": [{"@id": "pkg:golang/example.com/c"}]}]}
+  ]
+}
+JSON
+}
+fresh() { SB=$(mktemp -d); doc base; doc head; }
+change() { # <tree> <file> <python>: run on the document d, its statements s and the first statement's first product p
+  python3 - "$SB/$1/$VEX/$2" "$3" <<'PY'
+import copy, json, sys
+with open(sys.argv[1]) as f:
+    d = json.load(f)
+s = d["statements"]
+p = s[0]["products"][0]
+exec(sys.argv[2])
+with open(sys.argv[1], "w") as f:
+    json.dump(d, f, indent=1)
+PY
+}
+run() { OUT=$("$LINT" "$SB/base" "$SB/head" 2>&1); RC=$?; }
+passes() { # label; exit 0 and one summary line that is no error
+  run
+  [ "$RC" -eq 0 ] && [ -n "$OUT" ] && [ "$(wc -l <<<"$OUT")" -eq 1 ] && grep -q '^lint-vex-append: ' <<<"$OUT" && pass "$1" \
+    || fail "$1" "want: exit 0 and one summary line of lint-vex-append" "exit=$RC" "got: $OUT"
+}
+refused() { # label, file, what, <CVE>=<product name>...
+  # Exit 1; every ::error line is about the file and one of the claims, every
+  # claim has a line naming its CVE, its product and what changed, and that
+  # line says to append with a later timestamp. An empty <what> is a claim
+  # that left: exactly one line per claim.
+  # Names are looked for in the message, never in the file= part.
+  local label="$1" file="$2" what="$3" c re all="" errors msgs mine; shift 3
+  run
+  if [ "$RC" -ne 1 ]; then fail "$label" "exit=$RC, want 1" "got: $OUT"; return; fi
+  errors=$(grep '::error' <<<"$OUT")
+  msgs=$(sed -n "s|^::error file=$VEX/$file::lint-vex-append: ||p" <<<"$errors")
+  if [ -z "$msgs" ] || [ "$(wc -l <<<"$msgs")" -ne "$(wc -l <<<"$errors")" ]; then
+    fail "$label" "want: every ::error line '::error file=$VEX/$file::lint-vex-append: ...'" "got: $OUT"; return
+  fi
+  if [ -z "$what" ] && [ "$(wc -l <<<"$msgs")" -ne $# ]; then fail "$label" "want: $# ::error line(s)" "got: $OUT"; return; fi
+  for c in "$@"; do
+    re="(^|[^0-9A-Z-])${c%%=*}([^0-9].*)?pkg:oci/${c#*=}([^a-z0-9-]|$)"
+    all="$all${all:+|}$re"
+    mine=$(grep -E -- "$re" <<<"$msgs" | grep -i 'append' | grep -i 'later timestamp')
+    # the advice itself says timestamp, so it does not count as the named change
+    if [ -z "$mine" ] || ! sed 's/later timestamp//g' <<<"$mine" | grep -qF -- "$what"; then
+      fail "$label" "want: a line naming ${c%%=*}, pkg:oci/${c#*=} and '$what', saying to append a statement with a later timestamp" "got: $OUT"; return
+    fi
+  done
+  if grep -qvE -- "$all" <<<"$msgs"; then fail "$label" "want: no line about another claim than $*" "got: $OUT"; return; fi
+  pass "$label"
+}
+
+# 1: A1, an unchanged tree passes, and so does one that only gained claims
+#    with a later timestamp.
+fresh; passes "unchanged tree"
+fresh
+change head "$ONE" 'n = copy.deepcopy(s[0]); n["status"] = "affected"; n.pop("justification"); n["timestamp"] = "2026-12-01T00:00:00Z"; s.append(n)'
+passes "a statement appended with a later timestamp"
+fresh; cp "$SB/head/$VEX/$ONE" "$SB/head/$VEX/three.openvex.json"
+change head three.openvex.json 's[:] = s[:1]; s[0]["vulnerability"]["name"] = "CVE-2026-3001"; s[0]["timestamp"] = "2026-12-01T00:00:00Z"'
+passes "a file added"
+
+# 2: A1, the version value, status_notes and impact_statement may move.
+fresh
+change head "$ONE" 'p["@id"] = p["@id"].replace("@1.0", "@1.1"); s[0]["status_notes"] = "measured on 1.1"; s[0]["impact_statement"] = "still not called"'
+passes "version moved, status_notes and impact_statement changed"
+fresh; change head "$ONE" 'del s[0]["status_notes"], s[0]["impact_statement"]'; passes "status_notes and impact_statement dropped"
+
+# 3: A1, reordering, whitespace and another spelling of the same instant are
+#    no change; neither is the same instant moved to the document.
+fresh
+change head "$ONE" 's.reverse(); s[1]["products"].reverse(); s[1]["products"][1]["subcomponents"].reverse(); s[0] = dict(reversed(list(s[0].items())))'
+passes "statements, products, subcomponents and keys reordered"
+fresh; python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); open(sys.argv[1], "w").write(json.dumps(d, indent=7) + "\n\n")' "$SB/head/$VEX/$ONE"
+passes "whitespace"
+for T in 2026-10-21T02:00:00+02:00 2026-10-21T00:00:00.000000000Z 2026-10-21T00:00:00+00:00 2026-10-20T19:30:00-04:30; do
+  fresh; change head "$ONE" "s[0]['timestamp'] = '$T'"; passes "the same instant written $T"
+done
+fresh; change head "$TWO" 's[0]["timestamp"] = d["timestamp"]; d["timestamp"] = "2026-12-01T00:00:00Z"'
+passes "the document's timestamp written into its statement"
+fresh; change head "$ONE" 'd["version"] = 2; d["last_updated"] = "2026-12-01T00:00:00Z"; d["timestamp"] = "2026-12-01T00:00:00Z"'
+passes "the document's version and dates moved over statements with their own"
+
+# 4: A1, a claim that leaves: a deleted file is one line naming every claim it
+#    lost; a statement, or one product of two, is one line.
+fresh; rm "$SB/head/$VEX/$ONE"; run
+LINES=$(grep '::error' <<<"$OUT"); MSG="${LINES#"::error file=$VEX/$ONE::lint-vex-append: "}"
+[ "$RC" -eq 1 ] && [ "$(wc -l <<<"$LINES")" -eq 1 ] && [ "$MSG" != "$LINES" ] \
+  && grep -qE 'CVE-2026-1001([^0-9]|$)' <<<"$MSG" && grep -qE 'CVE-2026-1002([^0-9]|$)' <<<"$MSG" \
+  && grep -qE 'pkg:oci/app([^a-z0-9-]|$)' <<<"$MSG" && grep -qE 'pkg:oci/web([^a-z0-9-]|$)' <<<"$MSG" \
+  && pass "file deleted" \
+  || fail "file deleted" "want: exit 1 and one line '::error file=$VEX/$ONE::lint-vex-append: ...' naming CVE-2026-1001, CVE-2026-1002, pkg:oci/app and pkg:oci/web" "exit=$RC" "got: $OUT"
+fresh; rm -r "$SB/head/triage"; run
+[ "$RC" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq 2 ] \
+  && grep -q "^::error file=$VEX/$ONE::lint-vex-append: " <<<"$OUT" && grep -q "^::error file=$VEX/$TWO::lint-vex-append: " <<<"$OUT" \
+  && pass "the head has no triage/vex" \
+  || fail "the head has no triage/vex" "want: exit 1 and one ::error line per file" "exit=$RC" "got: $OUT"
+fresh; mv "$SB/head/$VEX/$TWO" "$SB/head/$VEX/renamed.openvex.json"; run
+[ "$RC" -eq 1 ] && grep "^::error file=$VEX/$TWO::lint-vex-append: " <<<"$OUT" | grep -q 'CVE-2026-2001' && pass "file renamed" \
+  || fail "file renamed" "want: exit 1 and a line for $VEX/$TWO naming CVE-2026-2001" "exit=$RC" "got: $OUT"
+# compile-vex.sh compiles every *.json of the directory, whatever its ending
+fresh; cp "$SB/base/$VEX/$TWO" "$SB/base/$VEX/plain.json"; run
+[ "$RC" -eq 1 ] && grep "^::error file=$VEX/plain.json::lint-vex-append: " <<<"$OUT" | grep -q 'CVE-2026-2001' && pass "a plain .json file the compiler reads, deleted" \
+  || fail "a plain .json file the compiler reads, deleted" "want: exit 1 and a line for $VEX/plain.json naming CVE-2026-2001" "exit=$RC" "got: $OUT"
+fresh; change head "$ONE" 'del s[1]'; refused "statement removed" "$ONE" "" "CVE-2026-1002=app"
+fresh; change head "$ONE" 'del s[0]'; refused "statement about two products removed" "$ONE" "" "CVE-2026-1001=app" "CVE-2026-1001=web"
+fresh; change head "$ONE" 'del s[0]["products"][1]'; refused "one product of two removed" "$ONE" "" "CVE-2026-1001=web"
+
+# 5: A1, a claim changed in place. The change is named.
+fresh; change head "$ONE" 's[1]["status"] = "affected"'; refused "status flipped" "$ONE" status "CVE-2026-1002=app"
+fresh; change head "$ONE" 's[0]["justification"] = "component_not_present"'
+refused "justification changed" "$ONE" justification "CVE-2026-1001=app" "CVE-2026-1001=web"
+fresh; change head "$ONE" 's[1]["timestamp"] = "2026-11-01T00:00:00Z"'; refused "timestamp changed" "$ONE" timestamp "CVE-2026-1002=app"
+fresh; change head "$ONE" 's[1]["timestamp"] = "2026-11-02T00:00:00+02:00"'
+refused "timestamp changed in its offset alone" "$ONE" timestamp "CVE-2026-1002=app"
+fresh; change head "$TWO" 'd["timestamp"] = "2026-09-17T00:00:00Z"'
+refused "document timestamp changed under a statement without its own" "$TWO" timestamp "CVE-2026-2001=app"
+fresh; change head "$ONE" 's[1]["vulnerability"]["name"] = "CVE-2026-9009"'; refused "vulnerability changed" "$ONE" "" "CVE-2026-1002=app"
+fresh; change head "$ONE" 's[1]["vulnerability"]["aliases"] = ["GHSA-1"]'
+refused "vulnerability alias added" "$ONE" vulnerability "CVE-2026-1002=app"
+fresh; change head "$ONE" 'p["subcomponents"].append({"@id": "pkg:golang/example.com/z"})'
+refused "subcomponent added" "$ONE" subcomponent "CVE-2026-1001=app"
+fresh; change head "$ONE" 'del p["subcomponents"][1]'; refused "subcomponent removed" "$ONE" subcomponent "CVE-2026-1001=app"
+fresh; change head "$ONE" 'p["@id"] = p["@id"].replace("@1.0", "")'; refused "version dropped" "$ONE" version "CVE-2026-1001=app"
+fresh; change head "$TWO" 'p["@id"] = p["@id"].replace("app?", "app@1.0?")'; refused "version added" "$TWO" version "CVE-2026-2001=app"
+fresh; change head "$ONE" 'p["@id"] = p["@id"].replace("imgs%2Fapp", "other%2Fapp")'; run
+[ "$RC" -eq 1 ] && grep "^::error file=$VEX/$ONE::lint-vex-append: " <<<"$OUT" | grep 'CVE-2026-1001' | grep -qE 'imgs(%2F|/)app' && pass "repository_url changed" \
+  || fail "repository_url changed" "want: exit 1 and a line for $VEX/$ONE naming CVE-2026-1001 and the product of imgs/app" "exit=$RC" "got: $OUT"
+fresh; change head "$ONE" 's[1]["action_statement"] = "wait"'; refused "a statement field added" "$ONE" action_statement "CVE-2026-1002=app"
+fresh; change head "$ONE" 'p["identifiers"] = {"cpe23": "cpe:2.3:a:x"}'; refused "a product field added" "$ONE" identifiers "CVE-2026-1001=app"
+
+# 6: A1, as often as in the base: of two claims that differ in the version
+#    alone, or in nothing, one may not go.
+for V in 1.0 1.1; do
+  fresh
+  for T in base head; do change "$T" "$ONE" "n = copy.deepcopy(s[1]); n['products'][0]['@id'] = n['products'][0]['@id'].replace('@1.0', '@$V'); s.append(n)"; done
+  passes "two identical claims kept, the second at $V"
+  change head "$ONE" 'del s[2]'; refused "two identical claims, the second at $V, one gone" "$ONE" "" "CVE-2026-1002=app"
+done
+
+# 7: a file that cannot be read as an OpenVEX document with a statements list
+#    is never an empty one: exit 2 by name in the base, exit 1 by name in the
+#    head, a new file included.
+broken() { # <path> <kind>
+  rm -f "$1"
+  case "$2" in
+    "not JSON") echo '{"statements": [' > "$1" ;;
+    "a list") echo '[]' > "$1" ;;
+    "no statements") echo '{"@id": "x"}' > "$1" ;;
+    "statements no list") echo '{"statements": {}}' > "$1" ;;
+    "a statement no map") echo '{"statements": ["x"]}' > "$1" ;;
+    "a duplicate key") printf '{"statements": [%s], "statements": []}\n' '{"status": "fixed"}' > "$1" ;;
+    "not UTF-8") printf '{"statements": [], "author": "\377"}\n' > "$1" ;;
+    "a dangling symlink") ln -s nowhere.json "$1" ;;
+  esac
+}
+for KIND in "not JSON" "a list" "no statements" "statements no list" "a statement no map" "a duplicate key" "not UTF-8" "a dangling symlink"; do
+  fresh; broken "$SB/base/$VEX/$TWO" "$KIND"; run
+  [ "$RC" -eq 2 ] && grep '^::error.*lint-vex-append' <<<"$OUT" | grep -qF "$VEX/$TWO" && ! grep -q Traceback <<<"$OUT" && pass "base file, $KIND: exit 2 by name" \
+    || fail "base file, $KIND: exit 2 by name" "want: exit 2 and an ::error line of lint-vex-append naming $VEX/$TWO" "exit=$RC" "got: $OUT"
+  for F in "$TWO" new.openvex.json; do
+    fresh; broken "$SB/head/$VEX/$F" "$KIND"; run
+    [ "$RC" -eq 1 ] && grep -q "^::error file=$VEX/$F::lint-vex-append: " <<<"$OUT" && ! grep -q Traceback <<<"$OUT" && pass "head file $F, $KIND: exit 1 by name" \
+      || fail "head file $F, $KIND: exit 1 by name" "want: exit 1 and a line '::error file=$VEX/$F::lint-vex-append: ...'" "exit=$RC" "got: $OUT"
+  done
+done
+
+# 8: the command line: no base-root, an empty one, one that does not exist and
+#    a third argument are exit 2 by name; a base without triage/vex has no
+#    claim to lose, which is one plain line and exit 0.
+usage() { # label, arguments...
+  local label="$1"; shift
+  OUT=$("$LINT" "$@" 2>&1); RC=$?
+  [ "$RC" -eq 2 ] && grep '^::error.*lint-vex-append' <<<"$OUT" | grep -q 'base-root' && pass "$label: exit 2 by name" \
+    || fail "$label: exit 2 by name" "want: exit 2 and an ::error line of lint-vex-append naming base-root" "exit=$RC" "got: $OUT"
+}
+fresh
+usage "no base-root argument"
+usage "an empty base-root" ""
+usage "three arguments" "$SB/base" "$SB/head" "$SB/head"
+usage "a base-root that does not exist" "$SB/nowhere" "$SB/head"
+fresh; rm -r "$SB/base/triage"; passes "a base without triage/vex"
+
+# 9: root is the repository the script lies in by default, whatever the
+#    current directory.
+own_root() { mkdir "$SB/head/scripts"; cp "$HERE/lint-vex-append.sh" "$HERE/definition-lib.sh" "$HERE/days.py" "$SB/head/scripts/"; }
+fresh; own_root; change head "$ONE" 'del s[1]'
+OUT=$(cd "$SB/base" && "$SB/head/scripts/lint-vex-append.sh" "$SB/base" 2>&1); RC=$?
+[ "$RC" -eq 1 ] && grep "^::error file=$VEX/$ONE::lint-vex-append: " <<<"$OUT" | grep -q 'CVE-2026-1002' && pass "no root argument: the script's repository, not the current directory" \
+  || fail "no root argument: the script's repository, not the current directory" "want: exit 1 and the line for CVE-2026-1002" "exit=$RC" "got: $OUT"
+fresh; own_root
+OUT=$(cd "$SB/base" && "$SB/head/scripts/lint-vex-append.sh" "$SB/base" 2>&1); RC=$?
+[ "$RC" -eq 0 ] && grep -q '^lint-vex-append: ' <<<"$OUT" && pass "no root argument: the script's repository, unchanged" \
+  || fail "no root argument: the script's repository, unchanged" "want: exit 0 and the summary line" "exit=$RC" "got: $OUT"
+
+echo
+if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-append tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
