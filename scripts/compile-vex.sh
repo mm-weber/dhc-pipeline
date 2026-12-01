@@ -92,6 +92,7 @@ import datetime, fnmatch, glob, json, os, re, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
+import days
 from days import as_day
 
 src, out, image, digest, definition = sys.argv[2:7]
@@ -356,13 +357,14 @@ def written(when):
     """The time rule: an instant is written in UTC to the second."""
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 def expired(entry, today):
-    """The lint's reading (lint-accepted-risk.sh): an entry is live through its
-    expiry day and expired from the day after. Trivy's differs by that one
-    day: it drops an entry at midnight UTC at the start of expired_at (LOG,
-    2026-10-25 and 2026-10-26, task 16.4). Which of the two holds is an open
-    decision, recorded in tasks/todo.md ("The two expiry clocks")."""
+    """Trivy's reading, product wide (owner's decision of 2026-12-01):
+    expired_at is the first day without coverage. Trivy drops an entry at
+    midnight UTC at the start of expired_at (LOG, 2026-10-25 and 2026-10-26,
+    task 16.4), so an entry is live while today < expired_at and expired when
+    today >= expired_at. The comparison itself is days.expired, the one the
+    lint and check-exceptions.sh use."""
     exp = as_day(entry.get("expired_at"))
-    return exp is not None and today is not None and exp < today
+    return exp is not None and today is not None and days.expired(exp, today)
 def names_package(p, purl):
     """A purl written without a version names the package at every version."""
     return purl == p or purl.startswith(p + "@") or purl.startswith(p + "?")

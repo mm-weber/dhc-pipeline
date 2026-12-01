@@ -30,7 +30,10 @@
 #
 # "Unexpired" in rescan mode is judged against DHC_TODAY (a plain YYYY-MM-DD,
 # the test seam) or, without it, the UTC day of the wall clock; a DHC_TODAY
-# that is not a plain ISO date is refused by name with exit 2.
+# that is not a plain ISO date is refused by name with exit 2. expired_at is
+# the first day without coverage (owner's decision of 2026-12-01, Trivy's
+# reading): an entry is unexpired while today < expired_at, read through
+# expired() in scripts/days.py.
 #
 # The KEV set is an input, never fetched here; a missing or unparseable file
 # is a NON-EVALUATION and refuses with exit 2. The callers turn that into
@@ -76,7 +79,7 @@ python3 - "$MODE" "$ROOT" "$IMAGE" "$REPORTS" "$KEV" "$APERTURE" "$KEV_DAYS" "$L
 import datetime, glob, json, os, re, sys, yaml
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[11])
-from days import as_day
+from days import as_day, expired
 mode, root, image, reports, kev_path, aperture, kev_days, largest, ceilings = sys.argv[1:10]
 aperture = aperture.split(",")
 kev_days, largest = int(kev_days), int(largest)
@@ -138,8 +141,8 @@ for f in files:
             checked += 1
             breaches.append(f"{rel}: {cve} has expired_at '{e.get('expired_at')}', not a plain YYYY-MM-DD date, so its ceiling cannot be measured")
             continue
-        if mode == "rescan" and expiry < today:
-            continue  # lapsed: Req 6.10 reports it, Req 6.51 is about the unexpired
+        if mode == "rescan" and expired(expiry, today):
+            continue  # lapsed (today >= expired_at): Req 6.10 reports it, Req 6.51 is about the unexpired
         checked += 1
         if decided is None:
             breaches.append(f"{rel}: {cve} has no usable decided_at, so its ceiling cannot be measured")

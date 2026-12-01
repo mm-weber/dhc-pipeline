@@ -3,8 +3,11 @@
 #
 # triage/accepted-risk/<image>.yaml is a native Trivy ignorefile: the only place
 # in the repo where a real, reachable HIGH/CRITICAL is allowed to stop failing
-# the gate. Trivy itself enforces exactly one thing about it — that an entry past
-# its expired_at stops suppressing (verified, and silently: nothing is logged).
+# the gate. Trivy itself enforces exactly one thing about it: that an entry stops
+# suppressing at midnight UTC at the start of its expired_at (verified, and
+# silently: nothing is logged). expired_at is the first day without coverage
+# (owner's decision of 2026-12-01): this lint reads it the same way, through
+# expired() in scripts/days.py, so an entry is expired when today >= expired_at.
 # Everything that makes such an entry *reviewable* is ours to enforce:
 #
 #   Req 6.7, 6.11 — every entry names a treatment, an owner, the reasoning it
@@ -72,7 +75,7 @@ import sys
 path, rel, max_days, notice_days = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[6])
-from days import as_day
+from days import as_day, expired
 
 today = as_day(sys.argv[5])
 
@@ -193,7 +196,7 @@ for index, entry in enumerate(entries):
             errors += 1
 
     days = (expiry - today).days
-    if days < 0:
+    if expired(expiry, today):
         print(f"::error file={rel},line={line}::risk treatment (Req 6.11): {label} expired_at {expiry} is in the past — Trivy already counts this finding again, so re-decide the risk or drop the entry")
         errors += 1
     elif days <= notice_days:

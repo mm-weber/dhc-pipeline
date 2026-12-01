@@ -7,9 +7,14 @@
 - Every clock has a test seam: DHC_TODAY, a plain ISO date, stands in for the
   UTC day of the wall clock.
 - Timestamps are compared after parsing, never as text.
+- expired_at is the first day without coverage (owner's decision of
+  2026-12-01, Trivy's reading product wide): Trivy drops the entry at midnight
+  UTC at the start of expired_at, so an exception is live while
+  today < expired_at and expired when today >= expired_at.
 
 This module holds the calendar-day half: the one reader of a written day and
-the one reader of today. Standard library only.
+the one reader of today and the one comparison of an expiry day with today.
+Standard library only.
 """
 import datetime
 import re
@@ -54,3 +59,12 @@ def today(environ):
             "refusing rather than reading the wall clock instead"
         )
     return day
+
+
+def expired(day, today):
+    """Whether an expiry day has been reached: true when today >= day.
+
+    expired_at is the first day without coverage, so the day before it is the
+    last covered day and the expiry day itself is already expired.
+    """
+    return today >= day
