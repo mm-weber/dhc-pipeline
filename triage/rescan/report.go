@@ -269,21 +269,15 @@ func BuildIssues(in Inputs) []Issue {
 func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string) Issue {
 	names := shortNames(f.Images)
 
-	epssCell := "n/a"
+	epssCell := epssNoScoreCell
 	if hasEPSS {
-		epssCell = fmt.Sprintf("%.4f (%.1f pct)", epss.Score, epss.Percentile*100)
+		epssCell = epssScoreCell(epss)
 	} else if !strings.HasPrefix(f.CVE, "CVE-") {
 		epssCell = "n/a (no CVE id; EPSS scores CVEs only)"
 	} else if epssFailedOn != "" {
-		epssCell = fmt.Sprintf("unavailable (lookup failed on %s)", epssFailedOn)
+		epssCell = fmt.Sprintf("%s (lookup failed on %s)", epssUnavailable, epssFailedOn)
 	}
-	kevCell := "no"
-	if kev {
-		kevCell = "yes"
-		if kevListed != "" {
-			kevCell = fmt.Sprintf("yes (listed %s)", kevListed)
-		}
-	}
+	kevCell := kevCellFor(kev, kevListed)
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "## %s — %s\n\n", f.CVE, f.Severity)
@@ -292,8 +286,8 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 	b.WriteString("| Field | Value |\n")
 	b.WriteString("|---|---|\n")
 	fmt.Fprintf(&b, "| Severity | %s |\n", f.Severity)
-	fmt.Fprintf(&b, "| EPSS | %s |\n", epssCell)
-	fmt.Fprintf(&b, "| CISA KEV | %s |\n", kevCell)
+	fmt.Fprintf(&b, "%s%s%s\n", epssRowStart, epssCell, rowEnd)
+	fmt.Fprintf(&b, "%s%s%s\n", kevRowStart, kevCell, rowEnd)
 	fmt.Fprintf(&b, "| Affected images | %s |\n\n", strings.Join(f.Images, ", "))
 
 	b.WriteString("### Package(s)\n\n")
@@ -329,10 +323,62 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 	}
 }
 
+// The EPSS and CISA KEV rows of the issue table, and the cell wordings that
+// renderIssue writes and RefreshIssueBody reads back or rewrites.
+const (
+	epssRowStart    = "| EPSS | "
+	kevRowStart     = "| CISA KEV | "
+	rowEnd          = " |"
+	epssNoScoreCell = "n/a"
+	epssUnavailable = "unavailable" // how the cell of a failed lookup starts
+)
+
+// epssScoreCell is the EPSS cell of an id the lookup scored.
+func epssScoreCell(s EPSSScore) string {
+	return fmt.Sprintf("%.4f (%.1f pct)", s.Score, s.Percentile*100)
+}
+
+// kevCellFor is the CISA KEV cell: "no", or for a listed id "yes (listed
+// <day>)", plain "yes" where the catalogue entry carries no day.
+func kevCellFor(kev bool, listed string) string {
+	if !kev {
+		return "no"
+	}
+	if listed == "" {
+		return "yes"
+	}
+	return fmt.Sprintf("yes (listed %s)", listed)
+}
+
 // RefreshIssueBody brings the EPSS and CISA KEV rows of a filed issue's body
-// up to today's inputs for the id (F18, F19). Stub: not implemented yet.
+// up to today's inputs for the id (F18, F19). The CISA KEV row is rewritten to
+// the cell today's inputs give, whatever it said. The EPSS row is rewritten
+// only when its cell starts with "unavailable" and today's lookup answered
+// (in.EPSSFailedOn empty): to the score, or to "n/a" when the lookup has none
+// for the id; a scored or n/a cell is never touched. Rows are matched at line
+// start and must end with the table's closing " |"; every other byte of the
+// body is kept, and changed is true only when the text differs.
 func RefreshIssueBody(body, id string, in Inputs) (newBody string, changed bool) {
-	return body, false
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		row := strings.TrimSuffix(line, "\r")
+		cr := line[len(row):]
+		if !strings.HasSuffix(row, rowEnd) {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(row, kevRowStart):
+			lines[i] = kevRowStart + kevCellFor(in.KEV[id], in.KEVListed[id]) + rowEnd + cr
+		case strings.HasPrefix(row, epssRowStart+epssUnavailable) && in.EPSSFailedOn == "":
+			cell := epssNoScoreCell
+			if s, ok := in.EPSS[id]; ok {
+				cell = epssScoreCell(s)
+			}
+			lines[i] = epssRowStart + cell + rowEnd + cr
+		}
+	}
+	newBody = strings.Join(lines, "\n")
+	return newBody, newBody != body
 }
 
 // shortName reduces a full image ref to its bare name: the last path segment
