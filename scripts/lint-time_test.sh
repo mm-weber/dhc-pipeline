@@ -157,6 +157,52 @@ expect "T4: max over a name ending in 'stamps' (timestamps) fails naming its lin
 out=$("$LINT" "$REAL" 2>&1); rc=$?
 expect "the real repository passes" 0 "$rc" "$out" "lint-time: "
 
+# 6: T1 finds the call in its common shapes and reads the flag as a flag
+#    (review of the time rule, finding 4): a call without -u fails naming its
+#    line as a workflow step written on one line, with an ISO flag that has an
+#    attached value, with -u only inside its format string or only in a
+#    trailing comment, after an environment assignment, after 'if' and after
+#    'while', inside a subshell parenthesis, by absolute path and directly in
+#    front of a pipe character; -u before or after other flags, --utc,
+#    --universal and -u in a cluster of single-letter flags pass
+fresh
+put scripts/good.sh '#!/usr/bin/env bash' \
+  'date -u -d "2026-12-01" +%s' \
+  'date -d "2026-12-01" -u +%s' \
+  'date -R -u' \
+  'date --utc +%F' \
+  'date --universal +%F' \
+  'date -Ru' \
+  'date -uR'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+expect "T1: -u before or after other flags, --utc, --universal, -u in a cluster of flags: exit 0" 0 "$rc" "$out" "lint-time: "
+fresh
+put scripts/bad.sh '#!/usr/bin/env bash' \
+  "$D -Iminutes" \
+  "$D \"+%Y -u %m\"" \
+  "$D +%F # -u is what this call lacks" \
+  "now=\$(LC_ALL=C $D +%F)" \
+  "if $D +%F >/dev/null; then :; fi" \
+  "while $D +%s >/dev/null; do break; done" \
+  "( $D +%F )" \
+  "/bin/$D +%F" \
+  "$D|cat" \
+  'ok=$(date -u +%F)'
+put .github/workflows/bad.yml 'name: bad' 'on: push' 'jobs:' '  j:' '    runs-on: ubuntu-latest' '    steps:' \
+  "      - run: $D +%F"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+expect "T1: a workflow step on one line ('- run: ' and the call without -u) fails naming its line" 1 "$rc" "$out" "$(at .github/workflows/bad.yml 7 T1)"
+expect "T1: an ISO flag with an attached value (-Iminutes) is not -u: the call fails naming its line" 1 "$rc" "$out" "$(at scripts/bad.sh 2 T1)"
+expect "T1: -u only inside the format string is not the flag: the call fails naming its line" 1 "$rc" "$out" "$(at scripts/bad.sh 3 T1)"
+expect "T1: -u only in a trailing comment is not the flag: the call fails naming its line" 1 "$rc" "$out" "$(at scripts/bad.sh 4 T1)"
+expect "T1: the call without -u after an environment assignment inside \$( ) fails naming its line" 1 "$rc" "$out" "$(at scripts/bad.sh 5 T1)"
+expect "T1: the call without -u after 'if' fails naming its line" 1 "$rc" "$out" "$(at scripts/bad.sh 6 T1)"
+expect "T1: the call without -u after 'while' fails naming its line" 1 "$rc" "$out" "$(at scripts/bad.sh 7 T1)"
+expect "T1: the call without -u inside a subshell parenthesis fails naming its line" 1 "$rc" "$out" "$(at scripts/bad.sh 8 T1)"
+expect "T1: the call without -u by absolute path fails naming its line" 1 "$rc" "$out" "$(at scripts/bad.sh 9 T1)"
+expect "T1: the call without -u directly in front of a pipe character fails naming its line" 1 "$rc" "$out" "$(at scripts/bad.sh 10 T1)"
+absent "T1: the call with -u beside those shapes is not named" "$out" "$(at scripts/bad.sh 11 T1)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-time tests passed"
