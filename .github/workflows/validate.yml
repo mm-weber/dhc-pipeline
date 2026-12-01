@@ -304,6 +304,9 @@ jobs:
       - name: time rule lint unit tests (T1 to T4)
         run: scripts/lint-time_test.sh
 
+      - name: day reader unit tests (the time rule's calendar days and DHC_TODAY)
+        run: scripts/days_test.sh
+
       - name: release step-condition lint unit tests (Req 2.26)
         run: scripts/lint-release-steps_test.sh
 

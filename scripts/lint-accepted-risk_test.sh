@@ -372,5 +372,24 @@ fresh
 on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-04-01 passes" 2031-03-15 0
 on_day_case "DHC_TODAY=tomorrow is refused by name" tomorrow nonzero "DHC_TODAY"
 
+# --- pins from the mutation review of the time rule ---------------------------
+
+# 30: the expiry-day boundary as it is today. With today equal to expired_at
+#     the entry is not reported as in the past: it is inside the warning
+#     window with 0 days left. One day later it is in the past. Which day
+#     counts as expired (expired_at as the last day with coverage, or as the
+#     first day without it) is an open decision of the owner: this case holds
+#     today's behaviour until that is decided, it does not say it is right.
+fresh
+{ echo "vulnerabilities:"; valid_body "2031-03-15" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
+on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-15 is not in the past (today's behaviour)" 2031-03-15 0 "expires in 0 days (2031-03-15)"
+on_day_case "and one day later, on DHC_TODAY=2031-03-16, it is" 2031-03-16 1 "expired_at 2031-03-15 is in the past"
+
+# 31: a DHC_TODAY that is not a plain ISO date ends the run with exit 2, the
+#     code of a run that judged nothing, and not with exit 1, the code of a
+#     lane that was read and holds a violation.
+on_day_case "DHC_TODAY=tomorrow is refused with exit 2" tomorrow 2 "DHC_TODAY"
+on_day_case "DHC_TODAY=20261224 is refused with exit 2" 20261224 2 "DHC_TODAY"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
