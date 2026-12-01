@@ -64,6 +64,12 @@ STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
 # overrides it for one variant and restores it.
 STATUS_SET_GOOD='set -euo pipefail'
 STATUS_SET="$STATUS_SET_GOOD"    # the status_previous step's line before the read
+# The scan step's VEX compile (R8). reads_wf writes it by default, so every
+# good workflow of this file carries it; a case overrides the variable for
+# one variant and restores it.
+VEX_COMPILE_CALL='COMPILE_VEX_REPORT="$report" scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}"'
+VEX_COMPILE_GOOD="if ! $VEX_COMPILE_CALL; then"
+VEX_COMPILE="$VEX_COMPILE_GOOD"  # the scan step's line calling scripts/compile-vex.sh
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -75,7 +81,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
     removed)  tail=("${upload[@]}") ;;
   esac
   wf '      - name: scan' '        id: scan' '        run: |' '          set -uo pipefail' \
-     "          $UNSCANNED_TRUNCATE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" \
+     "          $UNSCANNED_TRUNCATE" "          $VEX_COMPILE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" \
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
@@ -262,6 +268,33 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 STATUS_SET="$STATUS_SET_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6: a line that only mentions set -e inside another command (echo \"set -e\") fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "set -e" "R6"
+
+# 8: a failed VEX compile is never scanned around (time rule review, finding
+#    5; R8): in the run block of step scan the command calling
+#    scripts/compile-vex.sh carries no fallback (no '||' anywhere in it) and
+#    sits on a line starting with 'if ! ' (env assignments allowed before the
+#    script path), so a failed compile is a branch the step takes by name and
+#    not an empty VEX directory; the good shape passes, a '|| true' on the
+#    call, a bare call and a scan step with no compile call each fail naming
+#    the step, the script and the rule
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R8: the compile call inside 'if ! ...; then', no fallback: exit 0" 0 "$rc" "$out"
+VEX_COMPILE="if ! $VEX_COMPILE_CALL || true; then"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R8: a '|| true' on the compile call fails naming scan and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" "||" "R8"
+VEX_COMPILE="$VEX_COMPILE_CALL"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R8: a bare compile call (not inside 'if ! ') fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" "if ! " "R8"
+VEX_COMPILE='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R8: a scan step with no compile call fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" "R8"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
