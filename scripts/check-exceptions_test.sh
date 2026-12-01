@@ -22,7 +22,7 @@ d() { date -u -d "$1" +%F; }   # relative dates: the rules are about durations
 
 fresh() {
   SB=$(mktemp -d)
-  mkdir -p "$SB/root/triage/accepted-risk" "$SB/reports"
+  mkdir -p "$SB/root/triage/accepted-risk" "$SB/reports" "$SB/vex"
   cat > "$SB/root/catalogue-policy.yaml" <<'EOF'
 triage:
   aperture: [CRITICAL, HIGH]
@@ -64,7 +64,19 @@ json.dump({"Results": [{"Vulnerabilities": vulns, "ExperimentalModifiedFindings"
 PY
 }
 gate()   { "$CE" gate   "$SB/root" grafana "$SB/report.json" "${1:-$SB/kev.json}" 2>&1; }
-rescan() { "$CE" rescan "$SB/root" "$SB/reports" "${1:-$SB/kev.json}" 2>&1; }
+rescan() { "$CE" rescan "$SB/root" "$SB/reports" "${1:-$SB/kev.json}" "$SB/vex" 2>&1; }
+# The compile report of one digest, as scripts/compile-vex.sh writes it through
+# COMPILE_VEX_REPORT into the rescan's vex directory: '<key>__<hex>.report.json',
+# where <key> is the repository's short name and 'image' is the DEFINITION the
+# digest was compiled under. The rescan mode reads it to know which Trivy
+# reports ('<key>__<hex>__<platform>.json') belong to which exception file.
+compiled() { # key, hex, definition
+  python3 - "$SB/vex/$1__$2.report.json" "$1" "$2" "$3" <<'PY'
+import json, sys
+path, key, d12, definition = sys.argv[1:5]
+json.dump({"image": definition, "product": key, "digest": "sha256:" + d12.ljust(64, "0")}, open(path, "w"), indent=2)
+PY
+}
 
 # 1: a HIGH finding's exception within the HIGH ceiling passes.
 fresh
@@ -147,7 +159,9 @@ mkdir -p "$SB/root/image/grafana" "$SB/root/image/valkey"
 } > "$SB/root/triage/accepted-risk/grafana.yaml"
 { echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+30 days')"; } > "$SB/root/triage/accepted-risk/valkey.yaml"   # KEV-listed, 30 > 14
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0001:HIGH:suppressed" "CVE-2026-0005:HIGH:uncovered"
+compiled grafana abc123 grafana
 report "$SB/reports/valkey__def456__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+compiled valkey def456 valkey
 out=$(rescan); rc=$?
 [ "$rc" -eq 1 ] && pass "rescan mode fails on a breach" || fail "rescan mode fails on a breach" "rc=$rc" "$out"
 grep -q "CVE-2026-0003" <<<"$out" && grep -q "valkey" <<<"$out" && pass "naming the file and exception" || fail "naming the file and exception" "$out"
@@ -158,6 +172,7 @@ grep -qE "ok grafana CVE-2026-0001" <<<"$out" && pass "and the healthy one is li
 fresh
 { echo "vulnerabilities:"; entry CVE-2026-0001 "$TODAY" "$(d '+60 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0001:HIGH:suppressed"
+compiled grafana abc123 grafana
 out=$(rescan); rc=$?
 [ "$rc" -eq 0 ] && grep -q "1 exception" <<<"$out" && pass "rescan mode passes and counts" || fail "rescan mode passes and counts" "rc=$rc" "$out"
 
@@ -171,6 +186,7 @@ fresh
 { echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+20 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/report.json" "CVE-2026-0003:HIGH:suppressed"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+compiled grafana abc123 grafana
 kev_shape() { # label, body, the word the message must carry
   local label="$1" body="$2" word="$3" f="$SB/kev-shape.json" mode out rc line bad=""
   printf '%s\n' "$body" > "$f"
@@ -203,6 +219,7 @@ fresh
 { echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+20 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/report.json" "CVE-2026-0003:HIGH:suppressed"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+compiled grafana abc123 grafana
 kev_shape "a string where the list belongs"   '{"vulnerabilities":"CVE-2026-0003","count":13}'                 "'vulnerabilities' list"
 kev_shape "an object where the list belongs"  '{"vulnerabilities":{"CVE-2026-0003":{}},"count":1}'             "'vulnerabilities' list"
 kev_shape "a count smaller than its length"   '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}],"count":1}' "'count' says 1"
@@ -218,6 +235,7 @@ fresh
 { echo "vulnerabilities:"; entry CVE-2026-0006 "$TODAY" "$(d '+82 days') 00:00:00"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/report.json" "CVE-2026-0006:CRITICAL:suppressed"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0006:CRITICAL:suppressed"
+compiled grafana abc123 grafana
 names_the_field() { grep -F "::error::check-exceptions:" <<<"$1" | grep -F "triage/accepted-risk/grafana.yaml" | grep -F "CVE-2026-0006" | grep -qF "expired_at"; }
 out=$(gate); rc=$?
 [ "$rc" -ne 0 ] && names_the_field "$out" \
@@ -239,6 +257,7 @@ fresh
   entry CVE-2026-0008 2031-03-05 2031-04-01                             # HIGH, 27 days, still running
 } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0007:HIGH:uncovered" "CVE-2026-0008:HIGH:suppressed"
+compiled grafana abc123 grafana
 out=$(DHC_TODAY=2031-03-15 rescan); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q "CVE-2026-0007" <<<"$out" \
   && pass "on DHC_TODAY=2031-03-15 an exception expired 2031-03-10 is outside the rescan" || fail "on DHC_TODAY=2031-03-15 an exception expired 2031-03-10 is outside the rescan" "rc=$rc" "$out"
@@ -260,6 +279,7 @@ out=$(DHC_TODAY=tomorrow rescan); rc=$?
 fresh
 { echo "vulnerabilities:"; entry CVE-2026-0010 2031-03-01 2031-03-15; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0010:HIGH:suppressed"
+compiled grafana abc123 grafana
 out=$(DHC_TODAY=2031-03-14 rescan); rc=$?
 [ "$rc" -eq 0 ] && grep -q "ok grafana CVE-2026-0010" <<<"$out" && grep -qF "1 exception(s) within their tiers" <<<"$out" \
   && pass "on DHC_TODAY=2031-03-14 an exception expiring 2031-03-15 is still measured (its last covered day)" || fail "on DHC_TODAY=2031-03-14 an exception expiring 2031-03-15 is still measured (its last covered day)" "rc=$rc" "$out"
@@ -289,6 +309,7 @@ fresh
 { echo "vulnerabilities:"; entry CVE-2026-0011 "2031-03-01 10:00:00" 2031-03-20; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/report.json" "CVE-2026-0011:HIGH:suppressed"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0011:HIGH:suppressed"
+compiled grafana abc123 grafana
 names_decided_at() { grep -F "::error::check-exceptions:" <<<"$1" | grep -F "triage/accepted-risk/grafana.yaml" | grep -F "CVE-2026-0011" | grep -qF "decided_at"; }
 out=$(DHC_TODAY=2031-03-05 gate); rc=$?
 [ "$rc" -eq 1 ] && names_decided_at "$out" \
@@ -296,6 +317,38 @@ out=$(DHC_TODAY=2031-03-05 gate); rc=$?
 out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
 [ "$rc" -eq 1 ] && names_decided_at "$out" \
   && pass "rescan mode refuses a decided_at with a time of day by name" || fail "rescan mode refuses a decided_at with a time of day by name" "rc=$rc" "$out"
+
+# --- F25: a report belongs to the definition its digest was compiled under ----
+
+# 18: two definitions publish to one repository (image/valkey-compat publishes
+#     to .../valkey), so the report file key, the repository's short name, does
+#     not say whose report it is. The compile report of the digest does: its
+#     'image' is the definition. Two digests of the valkey repository, one
+#     compiled as valkey and one as valkey-compat; the same finding is CRITICAL
+#     in the compat digest's report and HIGH in the valkey digest's. A 60-day
+#     exception in valkey-compat.yaml is held to the 30-day CRITICAL ceiling
+#     (by file name it finds no report and passes on the largest ceiling), and
+#     the same exception in valkey.yaml instead passes on the 90-day HIGH
+#     ceiling (by file name the compat report is read too and refuses it).
+two_valkey_digests() { # the exception file's definition
+  fresh
+  mkdir -p "$SB/root/image/valkey" "$SB/root/image/valkey-compat"
+  { echo "vulnerabilities:"; entry CVE-2026-0012 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/$1.yaml"
+  report "$SB/reports/valkey__3f9c1d7ab204__linux-amd64.json" "CVE-2026-0012:HIGH:suppressed"
+  compiled valkey 3f9c1d7ab204 valkey
+  report "$SB/reports/valkey__6e080491a512__linux-amd64.json" "CVE-2026-0012:CRITICAL:suppressed"
+  compiled valkey 6e080491a512 valkey-compat
+}
+two_valkey_digests valkey-compat
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && grep -F "::error::check-exceptions: triage/accepted-risk/valkey-compat.yaml: CVE-2026-0012 runs 60 days" <<<"$out" | grep -qF "over its 30-day ceiling (CRITICAL in the scan report)" \
+  && pass "an exception in valkey-compat.yaml is tiered by the digest compiled as valkey-compat (CRITICAL, 30 days)" \
+  || fail "an exception in valkey-compat.yaml is tiered by the digest compiled as valkey-compat (CRITICAL, 30 days)" "rc=$rc" "$out"
+two_valkey_digests valkey
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 0 ] && grep -qF "check-exceptions: ok valkey CVE-2026-0012: 60 days within the 90-day ceiling (HIGH in the scan report)" <<<"$out" \
+  && pass "and the same exception in valkey.yaml is tiered by the digest compiled as valkey only (HIGH, 90 days)" \
+  || fail "and the same exception in valkey.yaml is tiered by the digest compiled as valkey only (HIGH, 90 days)" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
