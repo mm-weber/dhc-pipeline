@@ -16,7 +16,9 @@ statement, **never** as `not_affected` or `fixed` (Req 6.8, 6.38); it suppresses
 nothing. Every entry carries `decided_at`, the clock the policy file's ceilings
 run from (`catalogue-policy.yaml` `triage`: 30 days for a CRITICAL, 90 for a
 HIGH, 14 for a finding CISA lists as exploited), and `expired_at` within that
-ceiling; a lapsed entry publishes as `under_investigation` naming the lapse
+ceiling. `expired_at` is the first day without coverage: the entry covers through
+the day before, and from midnight UTC at the start of `expired_at` Trivy counts
+the finding again and the lint fails. A lapsed entry publishes as `under_investigation` naming the lapse
 (Req 6.41). Exceptions matter over the supported set: a superseded digest keeps
 its attested document and holds no issues. Full rationale, schema and authoring
 notes: [`../README.md`](../README.md).

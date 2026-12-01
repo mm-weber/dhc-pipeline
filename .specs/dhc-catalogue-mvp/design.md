@@ -860,7 +860,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      `environment:` key in the repository: it is GitHub's, created with the setting,
      carries no reviewers, and a reviewer added to it would show as a rescan waiting for
      approval, not as silence. After deploying, the job reads the served status data back
-     and fails by name unless its generation date is the run's (Req 6.62). The page is a
+     and fails by name unless its generation time is the run's (Req 6.62): `generated_at`,
+     the time of the status build as a UTC timestamp to the second (RFC 3339), compared
+     whole. Until cluster 3.4 it was the day alone, so a second run of one day could pass
+     on the page the earlier run had deployed. The day the clocks count from stays a
+     separate date. The page is a
      fork switch, `release.page` in the policy file read through `release-policy.sh`: a
      fork without Pages turns it off and the rescan stays green. Enabling Pages (source:
      GitHub Actions) is an owner setting, register row M23. No arithmetic happens in the
@@ -1241,7 +1245,15 @@ naming every promise not kept that day.
 
 Three reads fail closed rather than answer empty (cluster 3.3). A platform manifest whose
 scan failed is skipped, counted and recorded, and the last step of the job, after the
-summary and the artifact upload, fails the run naming each one (2.22, 6.3, 6.42). The
+summary and the artifact upload, fails the run naming each one (2.22, 6.3, 6.42). A
+digest whose VEX compile fails is held to the same record (time rule review of 2026-12-01,
+finding 5): the failure is printed as one error line naming the digest, none of its
+platform manifests is scanned, each is recorded and counted as failed, and the loop goes on
+with the next digest. A failed compile leaves an empty VEX directory, and a scan without
+the VEX would show every finding decided `not_affected` as open again; before that date
+the compile's failure was ignored and the scan went ahead. Downstream such a digest is a
+digest with missing reports: the re-attestation skips it that day and the lifecycle sees
+incomplete evidence. The
 previous OpenVEX document of a digest the registry shows an OpenVEX attestation on, or
 cannot say whether it carries one, is read up to three times; when no attempt verifies a
 document, that digest fails by name and its document is not re-attested, because compiling
@@ -1251,6 +1263,30 @@ open cve issues, the map for the compile and the ids for the dedup, go through
 a day the map read fails nothing is attested or re-attested, so the lifecycle withholds and
 no status and no page are published, while new issues are still filed when the ids read
 succeeds; on a day the ids read fails no issue is filed, and the status and the page still run.
+
+The lookup of the one open status issue fails closed the same way (cluster 3.4). It goes
+through `scripts/status-issue.sh`, which reads GitHub's plain list of the open issues, every page
+(`gh api --paginate
+"repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc"`, oldest
+first), and does not use `gh issue list`: with a label that call is sent as a search query, and a search
+answer can be stale or incomplete and still look like "no status issue yet". The plain
+list is not the search and does not depend on the `status` label, which the workflow
+still puts on the issue it opens as a convenience for people; pagination reads every
+page, so no limit cuts the list. An issue counts only when its body carries the status
+marker (a pull request in the list never counts, an empty body carries no marker), a
+failed lookup is retried and then fails its step by name, and a body file that cannot
+be written is a failure too, leaving no temporary file and no new body file behind (a body
+file that existed before keeps its old content). A failed call is never "no status issue yet", which once
+lost the fix dates carried in the issue's JSON and opened a second status issue. More than
+one open issue carrying the marker is refused, naming each; the first is never picked. On
+such a day no status, no status artifact and no page are published and the check of the
+inactive definitions does not run; the scan, the re-attestation, the lifecycle and the
+filing of new issues do not depend on it. `scripts/lint-rescan-reads.sh` holds the shape
+of all these reads in the workflow; for the status issue that is the exact command
+`number=$(scripts/status-issue.sh "$OUT/status/previous.md")` after a `set -e...` line,
+without which a failed lookup would not fail the step. The same lint holds the scan step's
+call of `scripts/compile-vex.sh` (rule R8): no fallback anywhere in the command, and
+inside `if ! `, so a failed compile is a branch the step takes by name.
 
 ### Upstream bump flow (the operating heart)
 
@@ -1355,7 +1391,9 @@ is an acceptance with an external owner.
 Mechanically these are native Trivy ignorefiles (`--ignorefile`, one per image so
 an acceptance for grafana never silently covers cert-manager), composed with
 `--vex` in the same scan. Verified against Trivy 0.72.0: a future `expired_at`
-suppresses, a past one is silently counted again, versionless `purls:` scope to
+suppresses, a past one is silently counted again (and so is one of today: Trivy
+drops the entry at midnight UTC at the start of its `expired_at`, seen live on
+2026-10-26, LOG 2026-10-25 and 2026-10-26), versionless `purls:` scope to
 one package, and suppressions surface in `ExperimentalModifiedFindings` with a
 `Source` that distinguishes VEX from acceptance. So **acceptance decays back to
 un-triaged on its own** (Req 6.9) — the property that makes it safe. Our glue is
@@ -1363,6 +1401,45 @@ only what Trivy lacks: `scripts/lint-accepted-risk.sh` enforcing required fields
 the policy file's per-severity ceilings (Req 6.49; formerly a flat 90 days),
 and that no ignorefile lives anywhere else (Req 6.11–6.12),
 plus expiry reporting (Req 6.10), since Trivy logs nothing when an entry lapses.
+
+**The time rule (2026-12-01).** One rule for every time the repository writes or
+reads. An instant is an RFC 3339 UTC timestamp to the second. A calendar day
+(`decided_at`, `expired_at`, `review_by`, a revocation date) is a plain ISO date,
+`YYYY-MM-DD`; the exception lane's three scripts and the compat lint read it through
+one reader, `scripts/days.py`, and refuse a value with a time of day by name instead
+of cutting it to its day. Every clock has a test seam, `DHC_TODAY`, and timestamps are
+compared after parsing, never as text. What prompted it: each of the four scripts
+carried its own date reader, and they disagreed. An `expired_at` written with a time
+(`2027-02-20 00:00:00`, which YAML reads as a datetime) passed the lint, and the tier
+check could not measure it and skipped the entry, reporting a CRITICAL over its
+ceiling as nothing to tier. Unix time everywhere was considered and not chosen, for
+three reasons: the formats we publish and sign in, OpenVEX and Trivy's report, are
+fixed and write RFC 3339; most of our own values are calendar days, which a count of
+seconds cannot state without inventing an hour; and records are matched by run id,
+not by time. Unix time stays where an outside party hands it to us (GitHub's
+rate-limit header, the transparency log's entry time). `scripts/lint-time.sh` holds
+the part a text lint can check (UTC on every `date` call, no naive Python clock, one
+day reader, no newest timestamp taken as text); the formats and the seams are held by
+the suites.
+
+**Which day counts as expired (decided 2026-12-01).** The time rule as first written
+left this open; the owner decided it the same day. `expired_at` is the first day
+without coverage: Trivy stops suppressing the entry at midnight UTC at the start of
+that day, so the day before is the last covered day. An exception is live while
+today < `expired_at` and expired when today >= `expired_at`. The reason is one
+reading for the lint, the tier check, the compiler and Trivy. Before, the three
+scripts kept an entry live through its `expired_at` while Trivy had already dropped
+it, so for one day the gate counted the finding while the lint warned `0 days`, the
+page said lapsing and the attested document carried the generic uncovered note
+instead of the lapse note (LOG 2026-10-25 and 2026-10-26); with one reading that
+day of mismatched notes cannot recur. The comparison is written once, `expired()`
+in `scripts/days.py`, and the three scripts call it. On the expiry day the lint
+now fails with a "has lapsed" line, the rescan's tier check leaves the entry out as
+lapsed, and the compiler publishes `under_investigation` naming the lapse. A span
+equal to its ceiling still passes: the covered days run from `decided_at` through
+the day before `expired_at`, exactly `expired_at` minus `decided_at` days. A
+chart's compat `review_by` is not part of this: it is a deadline that still passes
+on its own day and fails the day after (Req 4.8).
 
 Each entry carries a `blocked:` field stating why avoid and mitigate were
 unavailable — presence machine-enforced, content judged at review. It is what
@@ -1721,8 +1798,12 @@ ports: [3000/tcp]
 | Renovate mis-parses a pin | regex managers carry unit fixtures in repo; dashboard shows detection state | 3 |
 | kind flake / timeout | no automatic retry (matrix `fail-fast: false` isolates components; rerun is manual); diagnostic logs uploaded as artifacts | 5.7 |
 | Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
+| The VEX compile of a digest fails in the daily rescan | one error line names the digest; none of its platform manifests is scanned without its VEX, each is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan | 2.22, 6.3, 6.42 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
 | The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
+| The open status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47 |
+| More than one open issue carries the status marker | the lookup step fails naming each and picks none; no status or page that day, every day until the owner has closed all but the one holding the clock history | 6.46, 6.47 |
+| The served status data is not this run's after the page deployment | the read-back compares `generated_at`, a UTC timestamp to the second, twelve times ten seconds apart; then the page job fails by name. An earlier run of the same day does not pass | 6.62 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
 | Release-time scan yields no report for a platform manifest, or leaves one unscanned | release arm signs nothing, attests nothing, tags nothing; red run naming the scan | 2.26 |
 | Uncovered finding at release time | default: stated as `under_investigation` in the attested VEX, release completes; fail-closed setting on: nothing signed, attested or tagged, red run naming the finding | 2.12, 2.13 |
@@ -1735,8 +1816,10 @@ ports: [3000/tcp]
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A tag-referenced digest carries more than one OpenVEX attestation | daily invariants step fails the rescan run naming it; the next re-attestation replaces | 6.44, 6.45 |
 | Exception expiry exceeds its ceiling for the finding's severity or KEV status | validate.yml fails (outer ceiling), the scan gate fails naming the exception (tier), the rescan reports it daily (KEV status moved) | 6.11, 6.50, 6.51 |
+| An exception's `decided_at` or `expired_at`, or a compat decision's `decided_at` or `review_by`, carries a time of day or is otherwise not a plain `YYYY-MM-DD` date | refused by name, never cut to its day and never skipped: validate.yml fails (the accepted-risk lint, the compat lint), the tier check counts the entry as a breach in the gate and the rescan, and the VEX compiler writes no document | 6.7, 6.11, 6.50, 6.51, 4.5, 4.8 |
+| A scan report handed to the VEX compiler carries no creation time that reads as a time | the compiler refuses naming the report and writes no document; exceptions are never measured against the wall clock | 6.38, 6.41 |
 | A VEX source statement records a status the lane does not author | validate.yml fails naming the statement | 6.39 |
-| An exception lapses | its `affected` statement is replaced by `under_investigation` with the original first-seen timestamp; the finding re-reds the gate | 6.9, 6.41 |
+| An exception lapses (today reaches its `expired_at`, the first day without coverage) | its `affected` statement is replaced by `under_investigation` with the original first-seen timestamp; the finding re-reds the gate | 6.9, 6.41 |
 | A `cve` issue's finding is gone or covered on every supported digest | the rescan closes it, evidence named, label graded (`resolved:fixed` only on SBOM proof; `resolved:absent` names scanner and database versions), never with a judgement | 6.52 to 6.56 |
 | A closed issue's finding returns as a reported finding on a supported digest | the rescan reopens that issue, history intact | 6.57 |
 | Authenticity signal fails at bump time | refresh task writes no field and names the signal; Renovate may still open its own one-line edit, which the version-coherence lint turns red | 3.8, 7.4 |

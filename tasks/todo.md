@@ -114,7 +114,7 @@ track (`conductor/tracks.md`).
       severity for the status, or accept the coupling and say so in the
       policy file's comment; a requirements amendment either way, the owner's
       call.
-- [ ] The two expiry clocks (found by 16.3, seen live by 16.4 on
+- [x] The two expiry clocks (found by 16.3, seen live by 16.4 on
       2026-10-26): Trivy drops an ignore entry at midnight UTC of its
       `expired_at`; `lint-accepted-risk.sh`, `check-exceptions.sh` and
       `compile-vex.sh` keep the entry live through that day. For one day the
@@ -125,6 +125,58 @@ track (`conductor/tracks.md`).
       day without coverage) or document the expiry day as such in the
       exception lane's notes; test-first, its own pull request, the owner's
       call.
+      STILL OPEN after the time rule of 2026-12-01 (branch
+      `fix-status-issue`): that rule fixed how a day is written and read
+      (a plain `YYYY-MM-DD` through `scripts/days.py`, a time of day
+      refused by name, the `DHC_TODAY` seam) and did not decide which day
+      counts as expired; the three scripts still keep an entry live through
+      its `expired_at`. The comment on `expired()` in `compile-vex.sh`
+      called that reading "Trivy's rule and the lint's" and was corrected
+      on that branch. It is the lint's, not Trivy's: the LOG entries of
+      2026-10-25 and 2026-10-26 (task 16.4, "The two clocks, as observed")
+      record that Trivy drops an entry once midnight UTC of its `expired_at`
+      is before now (`pkg/result/ignore.go`, `Prune`), so for Trivy the
+      date is the first day without coverage.
+      DECIDED by the owner on 2026-12-01, done on branch `fix-status-issue`:
+      Trivy's reading holds product wide. `expired_at` is the first day
+      without coverage; an exception is live while today < `expired_at` and
+      expired when today >= `expired_at`. The comparison is written once,
+      `expired()` in `scripts/days.py`, and `lint-accepted-risk.sh`,
+      `check-exceptions.sh` and `compile-vex.sh` call it. The lint's error
+      now reads "has lapsed: expired_at DATE is the first day without
+      coverage" and the status reads "accepted risk, expires DATE";
+      requirements 6.9 and 6.41 and the Terms say "reached its expiry date".
+- [x] `review_by` keeps its own reading (2026-12-01): a chart's compat
+      `review_by` is a deadline, it still passes on its own day and fails
+      the day after (`lint-compat.sh`, Req 4.8), so it was left out of the
+      expiry decision above. That is the session's recommendation: no
+      outside tool reads the date, and flipping it would cost valkey one day
+      (2026-12-24) for uniformity alone. It awaits the owner's confirmation.
+      CONFIRMED by the owner on 2026-12-01: review_by stays a deadline that
+      passes on its own day.
+- [ ] `check-authenticity.sh` outside the time rule (spike of 2026-12-01): it
+      reads `DHC_TODAY` unvalidated and compares `review_by` to today as
+      text (line 161), not through `scripts/days.py`.
+- [ ] A second seam name (spike of 2026-12-01): `refresh-definition.sh` and
+      `refresh-grafana.sh` set their day with `REFRESH_TODAY`, not `DHC_TODAY`.
+- [ ] Statement instants are Trivy's raw `CreatedAt` (spike of 2026-12-01):
+      `compile-vex.sh` copies it into each statement's `timestamp` and
+      `last_updated` (nanoseconds, possibly an offset); only the document
+      `timestamp` is written to the second. Changing it touches published
+      statements; the owner's call.
+- [ ] The compiler's wall-clock fallback has no seam (spike of 2026-12-01): a
+      document without dated statements takes its `timestamp` from now.
+- [x] The rescan's compile ends in `|| true` (rescan.yml:198, spike of
+      2026-12-01): a compile refused for a malformed day (validate blocks it
+      before merge) would leave an image scanned without its VEX.
+      FIXED on branch `fix-status-issue` (2026-12-01, time rule review,
+      finding 5; the owner chose option A): the compile runs inside
+      `if ! ` with no fallback. A failed compile prints one error line
+      naming the digest, none of that digest's platform manifests is
+      scanned, each is recorded in `unscanned.tsv` and counted as failed,
+      and the job's last step (`check-unscanned.sh`) fails the run by
+      their names. `lint-rescan-reads.sh` holds the shape of the call as
+      rule R8.
 - [ ] Req 7.4 messages in the log only (found by 16.15, 2026-10-26): the
       revocation record's schema check (yamale) and the chart gate (kyverno
       apply) fail their step and print what they refused to the log, with no
@@ -225,6 +277,12 @@ track (`conductor/tracks.md`).
   chart 1.0; 4.8 lapses the day after unless renewed).
 - 2026-12-05: the hardened-app clone's PAT expires
   (`/workspace/repos/hardened-app/.keys/90d_hardened_app.pat`).
+- 2026-12-11: the last covered day of the 16 grafana exceptions (nine
+  decided 2026-10-13, seven decided 2026-11-10; all with `expired_at`
+  2026-12-12). Noted 2026-12-01 with the expiry decision: `expired_at` is
+  the first day without coverage, so validate fails on every pull request
+  from 2026-12-12 (one day earlier than before that change, when it
+  failed from 2026-12-13) until they are re-decided or removed.
 - 2026-12-12: the nine grafana transfers of 2026-10-13 re-decided; grafana
   inactive, no 13.1.8 build will fix them: accept, or level two.
 - 2027-01-13: the drill-app clone's PAT expires

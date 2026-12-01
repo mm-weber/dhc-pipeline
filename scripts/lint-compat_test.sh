@@ -64,5 +64,36 @@ run_case "deploys: naming a definition with no image.yaml fails by name" 1 "comp
 fresh; compat 2026-11-24
 run_case "a deployed compat variant with its decision passes and is counted" 0 "1 compat decision(s), every review-by date ahead, every deployed compat variant decided"
 
+# 8: a calendar day is a plain ISO date and nothing else (the time rule, spike
+# of 2026-12-01). YAML reads '2026-12-24 08:00:00' and '2026-12-24T08:00:00Z'
+# as datetimes; the lint cut both to their day and passed them. Each is refused
+# by name; the plain date beside it passes (the control).
+fresh; compat "2026-12-24 08:00:00"
+run_case "a review_by datetime with a space is refused by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): review_by is missing or not a YYYY-MM-DD date"
+fresh; compat 2026-12-24T08:00:00Z
+run_case "a review_by datetime with a zone is refused by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): review_by is missing or not a YYYY-MM-DD date"
+fresh; compat 2026-12-24 "2026-08-25 08:00:00"
+run_case "a decided_at datetime with a space is refused by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.5): decided_at is missing or not a YYYY-MM-DD date"
+fresh; compat 2026-12-24 2026-08-25T08:00:00Z
+run_case "a decided_at datetime with a zone is refused by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.5): decided_at is missing or not a YYYY-MM-DD date"
+fresh; compat 2026-12-24 2026-08-25
+run_case "plain ISO dates for both pass" 0 "decided 2026-08-25, review by 2026-12-24"
+
+# 9: the seam itself is held to the time rule (spike of 2026-12-01): a
+# DHC_TODAY that is not a plain ISO date is refused by name with exit 2 and
+# one ::error line, the way the other two day checks refuse it, never with a
+# Python traceback and never by reading the wall clock instead.
+today_refused() { # DHC_TODAY
+  local day="$1" name="DHC_TODAY=$1 is refused by name, exit 2, no traceback" out rc
+  out=$(DHC_TODAY="$day" "$LINT" "$SB" 2>&1); rc=$?
+  if [ "$rc" -ne 2 ]; then echo "FAIL $name: exit $rc, expected 2"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); return; fi
+  if grep -q "Traceback" <<<"$out"; then echo "FAIL $name: output carries a traceback"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); return; fi
+  if [ "$(grep -c '^::error::lint-compat: DHC_TODAY .*is not a plain ISO date' <<<"$out")" -ne 1 ]; then echo "FAIL $name: expected exactly one line '::error::lint-compat: DHC_TODAY ... is not a plain ISO date'"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); return; fi
+  echo "ok   $name"
+}
+fresh; compat 2026-12-24
+today_refused tomorrow
+today_refused 20261224
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all lint-compat tests passed"

@@ -84,7 +84,7 @@ func summarise(d *AttestedDecision) string {
 			t = "accepted"
 		}
 		if d.Expires != "" {
-			return t + ", accepted risk until " + d.Expires
+			return t + ", accepted risk, expires " + d.Expires
 		}
 		return t + ", accepted risk"
 	case "not_affected":

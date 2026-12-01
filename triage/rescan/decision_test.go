@@ -67,7 +67,7 @@ func TestBuildStatus_CarriesTheAttestedDecision(t *testing.T) {
 	if a == nil || a.Status != "affected" || a.Treatment != "transfer" || a.Expires != "2026-11-02" || !strings.HasPrefix(a.Statement, "transfer: waiting") || !strings.Contains(a.Notes, "exception in grafana.yaml") {
 		t.Fatalf("an accepted risk: status, treatment, expiry, the action statement and the notes; got %+v", a)
 	}
-	if a.Summary != "transfer, accepted risk until 2026-11-02" {
+	if a.Summary != "transfer, accepted risk, expires 2026-11-02" {
 		t.Errorf("the short form of an accepted risk: %q", a.Summary)
 	}
 	if len(a.Links) != 1 || a.Links[0].Label != "grafana-zipkin-datasource#94" || a.Links[0].URL != "https://github.com/grafana/grafana-zipkin-datasource/issues/94" {
@@ -154,7 +154,7 @@ func TestRenderStatusIssue_DecisionColumn(t *testing.T) {
 	body := RenderStatusIssue(BuildStatus(in))
 	for _, want := range []string{
 		"| Age / ceiling | Decision |",
-		"| transfer, accepted risk until 2026-11-02 ([grafana-zipkin-datasource#94](https://github.com/grafana/grafana-zipkin-datasource/issues/94)) |",
+		"| transfer, accepted risk, expires 2026-11-02 ([grafana-zipkin-datasource#94](https://github.com/grafana/grafana-zipkin-datasource/issues/94)) |",
 		"| undecided, awaiting a triage decision ([dhc-pipeline#186](https://github.com/mm-weber/dhc-pipeline/issues/186)) |",
 	} {
 		if !strings.Contains(body, want) {
@@ -175,7 +175,7 @@ func TestRenderCataloguePage_DecisionColumn(t *testing.T) {
 	html := RenderCataloguePage(BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}}}, nil))
 	for _, want := range []string{
 		"<th>Decision</th>",
-		"transfer, accepted risk until 2026-11-02",
+		"transfer, accepted risk, expires 2026-11-02",
 		`<a href="https://github.com/grafana/grafana-zipkin-datasource/issues/94">grafana-zipkin-datasource#94</a>`,
 		`<a href="https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml">exception file</a>`,
 		"<details><summary>the statement</summary>",

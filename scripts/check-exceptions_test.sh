@@ -161,6 +161,94 @@ report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0001:HIGH:suppr
 out=$(rescan); rc=$?
 [ "$rc" -eq 0 ] && grep -q "1 exception" <<<"$out" && pass "rescan mode passes and counts" || fail "rescan mode passes and counts" "rc=$rc" "$out"
 
+# 11: expired_at is a calendar day (the time rule). An entry whose expired_at
+#     is a datetime ('YYYY-MM-DD 00:00:00', which YAML reads as a datetime)
+#     is refused by name in both modes, never skipped: skipped, a CRITICAL
+#     whose exception runs 82 days against a 30-day ceiling is reported as
+#     "0 exception(s) within their tiers".
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0006 "$TODAY" "$(d '+82 days') 00:00:00"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/report.json" "CVE-2026-0006:CRITICAL:suppressed"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0006:CRITICAL:suppressed"
+names_the_field() { grep -F "::error::check-exceptions:" <<<"$1" | grep -F "triage/accepted-risk/grafana.yaml" | grep -F "CVE-2026-0006" | grep -qF "expired_at"; }
+out=$(gate); rc=$?
+[ "$rc" -ne 0 ] && names_the_field "$out" \
+  && pass "gate mode refuses a datetime expired_at by name" || fail "gate mode refuses a datetime expired_at by name" "rc=$rc" "$out"
+out=$(rescan); rc=$?
+[ "$rc" -ne 0 ] && names_the_field "$out" \
+  && pass "rescan mode refuses a datetime expired_at by name" || fail "rescan mode refuses a datetime expired_at by name" "rc=$rc" "$out"
+
+# 12: today comes from DHC_TODAY (a plain YYYY-MM-DD, the seam lint-compat.sh
+#     already has), the wall clock is only the fallback: a rescan judges
+#     "unexpired" by the day it is told, so a run does not depend on which
+#     side of midnight UTC it started. The dates are literals around a fixed
+#     day far from the real one: read by the wall clock, the exception that
+#     expired 2031-03-10 is still running and its 129 days are measured. A
+#     DHC_TODAY that is not a plain ISO date is refused by name.
+fresh
+{ echo "vulnerabilities:"
+  entry CVE-2026-0007 2030-11-01 2031-03-10                             # expired five days before the fixed day
+  entry CVE-2026-0008 2031-03-05 2031-04-01                             # HIGH, 27 days, still running
+} > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0007:HIGH:uncovered" "CVE-2026-0008:HIGH:suppressed"
+out=$(DHC_TODAY=2031-03-15 rescan); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q "CVE-2026-0007" <<<"$out" \
+  && pass "on DHC_TODAY=2031-03-15 an exception expired 2031-03-10 is outside the rescan" || fail "on DHC_TODAY=2031-03-15 an exception expired 2031-03-10 is outside the rescan" "rc=$rc" "$out"
+grep -q "ok grafana CVE-2026-0008" <<<"$out" && grep -qF "1 exception(s) within their tiers" <<<"$out" \
+  && pass "and the one running to 2031-04-01 is measured" || fail "and the one running to 2031-04-01 is measured" "rc=$rc" "$out"
+out=$(DHC_TODAY=tomorrow rescan); rc=$?
+[ "$rc" -ne 0 ] && grep -q "DHC_TODAY" <<<"$out" \
+  && pass "DHC_TODAY=tomorrow is refused by name" || fail "DHC_TODAY=tomorrow is refused by name" "rc=$rc" "$out"
+
+# --- pins from the mutation review of the time rule ---------------------------
+
+# 13: the expiry-day boundary (owner's decision of 2026-12-01, Trivy's reading
+#     product wide). expired_at is the first day without coverage: Trivy drops
+#     the entry at midnight UTC at the start of expired_at, so an exception is
+#     live while today < expired_at and expired when today >= expired_at. One
+#     day before expired_at is the last covered day and the rescan still
+#     measures the exception; on expired_at itself it is outside the rescan,
+#     and so it is one day later.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0010 2031-03-01 2031-03-15; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0010:HIGH:suppressed"
+out=$(DHC_TODAY=2031-03-14 rescan); rc=$?
+[ "$rc" -eq 0 ] && grep -q "ok grafana CVE-2026-0010" <<<"$out" && grep -qF "1 exception(s) within their tiers" <<<"$out" \
+  && pass "on DHC_TODAY=2031-03-14 an exception expiring 2031-03-15 is still measured (its last covered day)" || fail "on DHC_TODAY=2031-03-14 an exception expiring 2031-03-15 is still measured (its last covered day)" "rc=$rc" "$out"
+out=$(DHC_TODAY=2031-03-15 rescan); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q "CVE-2026-0010" <<<"$out" && grep -qF "0 exception(s) within their tiers" <<<"$out" \
+  && pass "on DHC_TODAY=2031-03-15 an exception expiring 2031-03-15 is outside the rescan" || fail "on DHC_TODAY=2031-03-15 an exception expiring 2031-03-15 is outside the rescan" "rc=$rc" "$out"
+out=$(DHC_TODAY=2031-03-16 rescan); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q "CVE-2026-0010" <<<"$out" && grep -qF "0 exception(s) within their tiers" <<<"$out" \
+  && pass "and one day later, on DHC_TODAY=2031-03-16, as well" || fail "and one day later, on DHC_TODAY=2031-03-16, as well" "rc=$rc" "$out"
+
+# 14: a DHC_TODAY that is not a plain ISO date ends the run with exit 2, the
+#     code of a non-evaluation (the one a missing KEV set has), and not with
+#     exit 1, the code of a breach that was measured. In both modes.
+out=$(DHC_TODAY=tomorrow rescan); rc=$?
+[ "$rc" -eq 2 ] && grep -q "DHC_TODAY" <<<"$out" \
+  && pass "rescan mode refuses DHC_TODAY=tomorrow with exit 2" || fail "rescan mode refuses DHC_TODAY=tomorrow with exit 2" "rc=$rc" "$out"
+report "$SB/report.json" "CVE-2026-0010:HIGH:suppressed"
+out=$(DHC_TODAY=20261224 gate); rc=$?
+[ "$rc" -eq 2 ] && grep -q "DHC_TODAY" <<<"$out" \
+  && pass "gate mode refuses DHC_TODAY=20261224 with exit 2" || fail "gate mode refuses DHC_TODAY=20261224 with exit 2" "rc=$rc" "$out"
+
+# 15: decided_at is a calendar day as well. Written with a time of day (YAML
+#     reads '2031-03-01 10:00:00' as a datetime) it is refused by name in both
+#     modes, never cut to its day: cut, the 19 days would be measured from a
+#     day nobody wrote and reported as within the ceiling.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0011 "2031-03-01 10:00:00" 2031-03-20; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/report.json" "CVE-2026-0011:HIGH:suppressed"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0011:HIGH:suppressed"
+names_decided_at() { grep -F "::error::check-exceptions:" <<<"$1" | grep -F "triage/accepted-risk/grafana.yaml" | grep -F "CVE-2026-0011" | grep -qF "decided_at"; }
+out=$(DHC_TODAY=2031-03-05 gate); rc=$?
+[ "$rc" -eq 1 ] && names_decided_at "$out" \
+  && pass "gate mode refuses a decided_at with a time of day by name" || fail "gate mode refuses a decided_at with a time of day by name" "rc=$rc" "$out"
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && names_decided_at "$out" \
+  && pass "rescan mode refuses a decided_at with a time of day by name" || fail "rescan mode refuses a decided_at with a time of day by name" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-exceptions tests passed"

@@ -224,8 +224,9 @@ func LoadProvenance(mode, file string) (*rescan.ProvenanceStatus, error) {
 
 // LoadExpiries reads scripts/lint-accepted-risk.sh's report as the rescan's
 // expiries step keeps it: every workflow-command line about an exception file
-// that says an entry "expires in" (lapsing within the warning window) or "is
-// in the past" (lapsed), attributed to the definition the file is named for.
+// that says an entry "expires in" (lapsing within the warning window) or "has
+// lapsed" (expired_at, the first day without coverage, has come), attributed
+// to the definition the file is named for.
 // Other findings of the lint are not the page's to show.
 func LoadExpiries(path string) ([]rescan.Expiry, error) {
 	data, err := os.ReadFile(path)
@@ -239,7 +240,7 @@ func LoadExpiries(path string) ([]rescan.Expiry, error) {
 			continue
 		}
 		msg := m[2]
-		lapsed := strings.Contains(msg, "is in the past")
+		lapsed := strings.Contains(msg, "has lapsed")
 		if !lapsed && !strings.Contains(msg, "expires in") {
 			continue
 		}

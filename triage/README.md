@@ -54,9 +54,12 @@ scans and its attested document and holds no issues.
 
 ### Why the expiry is load-bearing
 
-An acceptance without one is indistinguishable from an unfixed bug. Trivy stops
-honouring an entry the moment `expired_at` passes, silently, with nothing logged,
-so the finding reappears, the gate goes red (Req 6.9), the compiled document carries it
+An acceptance without one is indistinguishable from an unfixed bug. `expired_at`
+is the first day without coverage: Trivy stops honouring an entry at midnight UTC
+at the start of that day, silently, with nothing logged, and the day before is the
+last covered day (the owner's decision of 2026-12-01: the lint, the tier check and
+the compiler read the day as Trivy does, through `expired()` in `scripts/days.py`).
+From that day the finding reappears, the gate goes red (Req 6.9), the compiled document carries it
 as `under_investigation` naming the lapse with its original first-seen time
 (Req 6.41), and somebody has to decide again.
 **Risk acceptance decays back to un-triaged on its own.** That is why the ceiling
@@ -89,7 +92,7 @@ vulnerabilities:
               upstream on release-13.1.8 (Go 1.26.9, #134622), not released"
     statement: "transfer: waiting on grafana 13.1.8, whose release branch carries Go 1.26.9 (grafana/grafana#134622)"
     decided_at: 2026-10-13                        # the clock starts here (Req 6.7)
-    expired_at: 2026-12-12                        # at most decided_at + the tier's ceiling, enforced
+    expired_at: 2026-12-12                        # the first day without coverage; at most decided_at + the tier's ceiling, enforced
 ```
 
 - **The filename is the scope.** One file per image, so accepting a finding for
@@ -101,6 +104,14 @@ vulnerabilities:
   Globs work and are needed (the arch suffix differs per build); a path
   matching nothing is silent, which is why the gate reports dead entries
   (Req 6.26).
+- **`decided_at` and `expired_at` are plain dates,** `YYYY-MM-DD` and nothing
+  more (the time rule of 2026-12-01). A value with a time of day, such as
+  `expired_at: 2027-02-20 00:00:00`, is read by YAML as a datetime and is
+  refused by name by the lint, the tier check and the compiler; none of them
+  cuts it to its day. Before that date the tier check could not measure such
+  an entry and skipped it silently. The same holds for a compat decision's
+  `decided_at` and `review_by` in `chart/<name>/chart.yaml`, held by
+  `scripts/lint-compat.sh`.
 - **`blocked:` is the honesty field**: why *avoid* and *mitigate* were
   unavailable. Its presence is machine-enforced, its content is judged at review.
   It is what keeps this file from becoming the path of least resistance.
@@ -202,7 +213,14 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    every supported digest of its repository, carried forward from the
    previously published data (Req 6.46; `cmd/rescan-status`), rewritten into
    the one "Catalogue status" issue and uploaded as the `catalogue-status`
-   artifact (Req 6.47).
+   artifact (Req 6.47). The issue is looked up through
+   `scripts/status-issue.sh`, in GitHub's plain list of the open issues
+   (every page, oldest first, no label and no search involved), by the
+   marker in its body: a lookup that still fails after its retries
+   fails the step, it is never "no status issue yet", and more than one open
+   issue carrying the marker is refused by name. The data's `generated_at`
+   is the time of the build in UTC to the second; the day the clocks count
+   from is a separate date.
 6. **Invariants** (Req 2.21, 2.24, 6.44, 6.45, 6.51): visibility, the admission
    proof, exactly one OpenVEX attestation everywhere, exceptions against
    current severity and KEV. Any failure fails the run.
@@ -213,14 +231,21 @@ unattended cron that opens, closes and reopens issues is covered by tests, not
 trust. The workflow is the I/O around them (scan, fetch feeds, verify
 attestations, list and edit issues). A failed scan is skipped and counted, so
 every other image still gets its run, and the job's last step then fails the
-run naming each platform manifest that was not scanned. A read that still
-fails after its retries (the previous OpenVEX document, the open issues) fails
+run naming each platform manifest that was not scanned. A VEX compile that
+fails is treated the same way for its whole digest: the failure is named,
+none of the digest's platform manifests is scanned (without its VEX the scan
+would show every decided finding as open again), and each is recorded and
+counted like a failed scan. A read that still
+fails after its retries (the previous OpenVEX document, the open issues, the
+status issue) fails
 by name and is never taken for an empty answer. A Sigstore blip on a write is
 tried again, three failures are a failure.
 
 The cron also **reports every accepted-risk exception that has expired or expires
-within the policy's warning window** (Req 6.10; 14 days as declared), reusing `scripts/lint-accepted-risk.sh` so there is
-one implementation of "expired" and the notice can never disagree with the gate.
+within the policy's warning window** (Req 6.10; 14 days as declared), reusing `scripts/lint-accepted-risk.sh`. The lint
+reads `expired_at` as Trivy does, as the first day without coverage, so the notice lists an entry as lapsed on the same
+day the gate counts its finding; the warnings before it count down from 14 to 1, and "1" is the last covered day. Until
+2026-12-01 the lint kept an entry live through its `expired_at` and the two disagreed for that one day.
 Expiry happens with *time*, not with a commit, so the cron is the right place to
 raise it — reddening whichever PR happens to run that day would blame the wrong
 change.
@@ -277,7 +302,7 @@ exception file and adds, for each unexpired exception the report lists as
 suppressed, an `affected` statement whose action statement carries the
 treatment, the statement text, the upstream issue, the binaries and the expiry,
 with `action_statement_timestamp` from `decided_at` (Req 6.38). An expired
-exception compiles to nothing, and the finding it named, reported again, is
+exception (the newest report's UTC day is its `expired_at` or later) compiles to nothing, and the finding it named, reported again, is
 `under_investigation` with a note naming the lapse (Req 6.41). A statement the
 compiler wrote before keeps its `timestamp` as first seen and records a change
 in `last_updated` (Req 6.40). None of that is coverage: Trivy suppresses only

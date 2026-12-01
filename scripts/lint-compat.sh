@@ -17,28 +17,30 @@
 #   expired_at (lint-accepted-risk.sh): a decision without a date it must be
 #   revisited by is indistinguishable from a decision nobody is making. A
 #   review_by before decided_at is a clock running backwards (Req 4.8).
-# DHC_TODAY is the test seam.
+# "Today" is DHC_TODAY (a plain YYYY-MM-DD, the test seam) or, without it,
+# the UTC day of the wall clock; a DHC_TODAY that is not a plain ISO date is
+# refused by name with exit 2.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
-today="${DHC_TODAY:-$(date -u +%F)}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 
-python3 - "$ROOT" "$today" <<'PY'
-import datetime, glob, os, sys, yaml
+python3 - "$ROOT" "$HERE" <<'PY'
+import datetime, glob, os, re, sys, yaml
 
-root, today = sys.argv[1], datetime.date.fromisoformat(sys.argv[2])
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[2])
+import days
+from days import as_day
+
+root = sys.argv[1]
+try:
+    today = days.today(os.environ)
+except ValueError as e:
+    print(f"::error::lint-compat: {e}", file=sys.stderr)
+    sys.exit(2)
 errors = 0
 charts = 0
-
-def as_date(v):
-    if isinstance(v, datetime.datetime):
-        return v.date()
-    if isinstance(v, datetime.date):
-        return v
-    try:
-        return datetime.date.fromisoformat(str(v)[:10])
-    except ValueError:
-        return None
 
 for path in sorted(glob.glob(os.path.join(root, "chart", "*", "chart.yaml"))):
     rel = os.path.relpath(path, root)
@@ -88,8 +90,8 @@ for path in sorted(glob.glob(os.path.join(root, "chart", "*", "chart.yaml"))):
         if name != named:
             print(f"::error file={rel}::compat decision (Req 4.5): deploys: names the compat variant {name} but the decision is about {named}; one block decides one variant")
             errors += 1
-    review = as_date(compat.get("review_by")) if compat.get("review_by") is not None else None
-    decided = as_date(compat.get("decided_at")) if compat.get("decided_at") is not None else None
+    review = as_day(compat.get("review_by")) if compat.get("review_by") is not None else None
+    decided = as_day(compat.get("decided_at")) if compat.get("decided_at") is not None else None
     if review is None:
         print(f"::error file={rel}::compat decision (Req 4.8): review_by is missing or not a YYYY-MM-DD date, so the decision can never be revisited")
         errors += 1

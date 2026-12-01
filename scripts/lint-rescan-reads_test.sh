@@ -53,6 +53,23 @@ UNSCANNED_TRUNCATE="$TRUNCATE_GOOD"  # the scan step's line creating the record 
 UNSCANNED_APPEND="$APPEND_GOOD"  # the scan step's line recording a failed scan
 UNSCANNED_CHECK="$CHECK_GOOD"    # the check step's line reading the record back
 UNSCANNED_TAIL=last              # last | not-last | removed: where the check step sits
+# The status issue's parts (R6). reads_wf writes them by default, so every
+# good workflow of this file carries them; a case overrides one of the two
+# variables for one variant and restores it.
+STATUS_READ_GOOD='number=$(scripts/status-issue.sh "$OUT/status/previous.md")'
+STATUS_IF_GOOD="always() && steps.status_previous.outcome == 'success' && steps.enrich.outcome == 'success'"
+STATUS_READ="$STATUS_READ_GOOD"  # the status_previous step's line(s) reading the status issue
+STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
+# The status_previous run block's 'set' line (case 6); inert unless a case
+# overrides it for one variant and restores it.
+STATUS_SET_GOOD='set -euo pipefail'
+STATUS_SET="$STATUS_SET_GOOD"    # the status_previous step's line before the read
+# The scan step's VEX compile (R8). reads_wf writes it by default, so every
+# good workflow of this file carries it; a case overrides the variable for
+# one variant and restores it.
+VEX_COMPILE_CALL='COMPILE_VEX_REPORT="$report" scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}"'
+VEX_COMPILE_GOOD="if ! $VEX_COMPILE_CALL; then"
+VEX_COMPILE="$VEX_COMPILE_GOOD"  # the scan step's line calling scripts/compile-vex.sh
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -64,7 +81,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
     removed)  tail=("${upload[@]}") ;;
   esac
   wf '      - name: scan' '        id: scan' '        run: |' '          set -uo pipefail' \
-     "          $UNSCANNED_TRUNCATE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" \
+     "          $UNSCANNED_TRUNCATE" "          $VEX_COMPILE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" \
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
@@ -72,6 +89,9 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $2" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
+     '      - name: previous status issue' '        id: status_previous' "        if: always() && steps.reattest.outcome == 'success'" \
+     '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" '          echo "number=${number}" >> "$GITHUB_OUTPUT"' \
+     '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" '        run: true' \
      "${tail[@]}"
 }
 
@@ -166,6 +186,115 @@ expect "a workflow file that does not exist is refused" 1 "$rc" "$out" "::error:
 fresh; reads_wf "# was: scripts/open-cve-issues.sh map || x${NL}          $MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "a comment line naming the call with a fallback is not a call: exit 0" 0 "$rc" "$out"
+
+# 5: the read of the one open status issue fails closed too (F4, R6): step
+#    status_previous runs scripts/status-issue.sh "$OUT/status/previous.md"
+#    with no fallback and no 'gh issue list' or 'gh issue view' of its own,
+#    and step status runs only when that read succeeded; each part broken
+#    alone fails naming the step and the rule, a missing step id is refused
+IND='          '  # a run block line's indent
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the status issue read through the script, no fallback, status keyed on it: exit 0" 0 "$rc" "$out"
+STATUS_READ='number=$(gh issue list --state open --search '"'"'"Catalogue status" in:title'"'"' --limit 20 --json number,body \'"${NL}${CONT}"'--jq '"'"'first | .number // empty'"'"' || true)'"${NL}${IND}"'gh issue view "$number" --json body --jq .body > "$OUT/status/previous.md"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the status issue read inline with 'gh issue list ... || true' fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" 'scripts/status-issue.sh "$OUT/status/previous.md"' "R6"
+STATUS_READ="$STATUS_READ_GOOD${NL}${IND}"'gh issue view "$number" --json body --jq .body > "$OUT/status/previous.md"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a 'gh issue view' of the step's own beside the script call fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "gh issue view" "R6"
+STATUS_READ='number=$(scripts/status-issue.sh "$OUT/status/previous.md" || true)'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a fallback on the script call fails naming status_previous and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "||" "R6"
+STATUS_IF="always() && steps.reattest.outcome == 'success' && steps.enrich.outcome == 'success'"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_IF="$STATUS_IF_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: status keyed on reattest fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "steps.status_previous.outcome == 'success'" "R6"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: status_previous' "$SB/rescan.yml" > "$SB/no-status-previous.yml"
+out=$("$LINT" "$SB/no-status-previous.yml" 2>&1); rc=$?
+expect "R6: a workflow without the step id status_previous is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status-previous.yml::" 'no step with `id: status_previous`'
+
+# 6: the status issue read fails the step for real (review M2, L4; R6): the
+#    job's shell is 'bash {0}', so only the run block's own 'set -e...' line,
+#    before the call, makes a failed lookup fail the step, and a call inside a
+#    list or as an argument does not fail it either: the command holding the
+#    call, stripped, is exactly the assignment and nothing else. Two pins of
+#    what the lint already holds (each proven to bite on a mutated copy of the
+#    lint): a 'gh issue list' beside a correct call, and a missing step id
+#    status refused by name
+STATUS_SET='set -uo pipefail'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_SET="$STATUS_SET_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a run block whose set line has no -e fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "set -e" "R6"
+STATUS_SET='true'; STATUS_READ="$STATUS_READ_GOOD${NL}${IND}set -euo pipefail"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_SET="$STATUS_SET_GOOD"; STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a 'set -e' that only comes after the call fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "set -e" "R6"
+STATUS_READ="$STATUS_READ_GOOD && echo x"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the call inside a list ('&& echo x' appended) fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "$STATUS_READ_GOOD" "R6"
+STATUS_READ="echo $STATUS_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the call as an argument (prefixed by echo) fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "$STATUS_READ_GOOD" "R6"
+STATUS_READ="$STATUS_READ_GOOD${NL}${IND}"'gh issue list --state open --json number --jq length'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a 'gh issue list' of the step's own beside a correct call fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "gh issue list" "R6"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: status' "$SB/rescan.yml" > "$SB/no-status.yml"
+out=$("$LINT" "$SB/no-status.yml" 2>&1); rc=$?
+expect "R6: a workflow without the step id status is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status.yml::" 'no step with `id: status`'
+
+# 7: pin from the second review (L6; passes today and is proven to bite on a
+#    mutated copy of the lint): the 'set -e...' line of R6 is a command of its
+#    own. A line that merely mentions set -e inside another command
+#    (echo "set -e") before the call sets nothing, so it does not satisfy R6
+STATUS_SET='echo "set -e"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_SET="$STATUS_SET_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: a line that only mentions set -e inside another command (echo \"set -e\") fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "set -e" "R6"
+
+# 8: a failed VEX compile is never scanned around (time rule review, finding
+#    5; R8): in the run block of step scan the command calling
+#    scripts/compile-vex.sh carries no fallback (no '||' anywhere in it) and
+#    sits on a line starting with 'if ! ' (env assignments allowed before the
+#    script path), so a failed compile is a branch the step takes by name and
+#    not an empty VEX directory; the good shape passes, a '|| true' on the
+#    call, a bare call and a scan step with no compile call each fail naming
+#    the step, the script and the rule
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R8: the compile call inside 'if ! ...; then', no fallback: exit 0" 0 "$rc" "$out"
+VEX_COMPILE="if ! $VEX_COMPILE_CALL || true; then"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R8: a '|| true' on the compile call fails naming scan and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" "||" "R8"
+VEX_COMPILE="$VEX_COMPILE_CALL"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R8: a bare compile call (not inside 'if ! ') fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" "if ! " "R8"
+VEX_COMPILE='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R8: a scan step with no compile call fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" "R8"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
