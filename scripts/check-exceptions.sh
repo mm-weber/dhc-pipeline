@@ -26,6 +26,7 @@
 # An entry whose expired_at is present but is anything else (a datetime, for
 # one) is refused by name in both modes, never skipped: skipped, its finding
 # would be counted as nothing to tier.
+# A refused entry is counted with the breaches in the closing "over their tier" line.
 #
 # "Unexpired" in rescan mode is judged against DHC_TODAY (a plain YYYY-MM-DD,
 # the test seam) or, without it, the UTC day of the wall clock; a DHC_TODAY

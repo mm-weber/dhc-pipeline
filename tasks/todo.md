@@ -130,13 +130,28 @@ track (`conductor/tracks.md`).
       (a plain `YYYY-MM-DD` through `scripts/days.py`, a time of day
       refused by name, the `DHC_TODAY` seam) and did not decide which day
       counts as expired; the three scripts still keep an entry live through
-      its `expired_at`. To correct with this item: the comment on
-      `expired()` in `compile-vex.sh` calls that reading "Trivy's rule and
-      the lint's". It is the lint's, not Trivy's: the LOG entries of
+      its `expired_at`. The comment on `expired()` in `compile-vex.sh`
+      called that reading "Trivy's rule and the lint's" and was corrected
+      on that branch. It is the lint's, not Trivy's: the LOG entries of
       2026-10-25 and 2026-10-26 (task 16.4, "The two clocks, as observed")
       record that Trivy drops an entry once midnight UTC of its `expired_at`
       is before now (`pkg/result/ignore.go`, `Prune`), so for Trivy the
       date is the first day without coverage.
+- [ ] `check-authenticity.sh` outside the time rule (spike of 2026-12-01): it
+      reads `DHC_TODAY` unvalidated and compares `review_by` to today as
+      text (line 161), not through `scripts/days.py`.
+- [ ] A second seam name (spike of 2026-12-01): `refresh-definition.sh` and
+      `refresh-grafana.sh` set their day with `REFRESH_TODAY`, not `DHC_TODAY`.
+- [ ] Statement instants are Trivy's raw `CreatedAt` (spike of 2026-12-01):
+      `compile-vex.sh` copies it into each statement's `timestamp` and
+      `last_updated` (nanoseconds, possibly an offset); only the document
+      `timestamp` is written to the second. Changing it touches published
+      statements; the owner's call.
+- [ ] The compiler's wall-clock fallback has no seam (spike of 2026-12-01): a
+      document without dated statements takes its `timestamp` from now.
+- [ ] The rescan's compile ends in `|| true` (rescan.yml:198, spike of
+      2026-12-01): a compile refused for a malformed day (validate blocks it
+      before merge) would leave an image scanned without its VEX.
 - [ ] Req 7.4 messages in the log only (found by 16.15, 2026-10-26): the
       revocation record's schema check (yamale) and the chart gate (kyverno
       apply) fail their step and print what they refused to the log, with no

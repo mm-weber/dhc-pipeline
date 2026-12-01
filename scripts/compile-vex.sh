@@ -356,7 +356,11 @@ def written(when):
     """The time rule: an instant is written in UTC to the second."""
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 def expired(entry, today):
-    """Trivy's rule and the lint's: an entry is live through its expiry day."""
+    """The lint's reading (lint-accepted-risk.sh): an entry is live through its
+    expiry day and expired from the day after. Trivy's differs by that one
+    day: it drops an entry at midnight UTC at the start of expired_at (LOG,
+    2026-10-25 and 2026-10-26, task 16.4). Which of the two holds is an open
+    decision, recorded in tasks/todo.md ("The two expiry clocks")."""
     exp = as_day(entry.get("expired_at"))
     return exp is not None and today is not None and exp < today
 def names_package(p, purl):
