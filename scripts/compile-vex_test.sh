@@ -1084,5 +1084,54 @@ out=$(run_x; echo "rc=$?")
 contains "plain ISO dates compile as before" "$out" "rc=0"
 check "and the entry is published as affected" "affected" "$(doc -r '.statements[0].status')"
 
+# --- the time rule: an instant is compared after parsing, and never guessed ---
+#
+# An instant is an RFC 3339 UTC timestamp to the second, and two instants are
+# compared after parsing, never as text. The compiler picked the newest of
+# several timestamps with a text max() in two places (the compile stamp from
+# the reports' CreatedAt, the document timestamp from the statements' stamps),
+# and took the wall clock when no report carried a CreatedAt.
+
+# 42: the newest of several report instants is the later instant, written in
+#     UTC to the second; a report without a CreatedAt is refused by name.
+report_at() { # $1 = filename, $2 = CVE, $3 = CreatedAt ("" = the report carries none)
+  local created=""
+  [ -n "$3" ] && created="\"CreatedAt\":\"$3\","
+  cat > "$SB/$1" <<JSON
+{"SchemaVersion":2,$created
+ "ArtifactName":"ghcr.io/mm-weber/dhc/grafana",
+ "Results":[{"Target":"grafana","Class":"os-pkgs","Vulnerabilities":[
+   {"VulnerabilityID":"$2","PkgName":"openssl","Severity":"HIGH",
+    "PkgIdentifier":{"PURL":"pkg:apk/alpine/openssl@3.5.0"}}]}]}
+JSON
+}
+# (a) an offset: 2026-12-02T00:30:00+02:00 is 22:30 UTC on the 1st, so the
+#     23:00Z report is the later instant although its text sorts lower.
+fresh
+report_at scan-amd64.json CVE-2026-11111 2026-12-02T00:30:00+02:00
+report_at scan-arm64.json CVE-2026-22222 2026-12-01T23:00:00Z
+out=$(COMPILE_VEX_SCAN_REPORTS="$SB/scan-amd64.json $SB/scan-arm64.json" run; echo "rc=$?")
+contains "two reports with different offsets compile" "$out" "rc=0"
+check "the document timestamp is the later instant, in UTC to the second" "2026-12-01T23:00:00Z" "$(doc -r '.timestamp')"
+# (b) mixed precision: the report with the fraction is the newer one, and it is
+#     written to the second, neither with its fraction nor rounded up.
+fresh
+report_at scan-amd64.json CVE-2026-11111 2026-12-01T10:00:01Z
+report_at scan-arm64.json CVE-2026-22222 2026-12-01T10:00:01.900000000Z
+out=$(COMPILE_VEX_SCAN_REPORTS="$SB/scan-amd64.json $SB/scan-arm64.json" run; echo "rc=$?")
+contains "two reports of mixed precision compile" "$out" "rc=0"
+check "the document timestamp is the newer instant, to the second" "2026-12-01T10:00:01Z" "$(doc -r '.timestamp')"
+# (c) no report carries a CreatedAt: the day of the evidence is unknown, and
+#     measured against the wall clock nothing would ever count as expired.
+fresh
+report_at scan.json CVE-2026-11111 ""
+out=$(COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run); rc=$?
+line=$(grep -F "scan.json" <<<"$out" | grep -F "CreatedAt" | head -n 1)
+if [ "$rc" -ne 0 ]; then echo "ok   a compile whose reports carry no CreatedAt exits non-zero"
+else echo "FAIL a compile whose reports carry no CreatedAt exits non-zero: exit 0"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+if [ -n "$line" ]; then echo "ok   and is refused naming the report and the missing CreatedAt"
+else echo "FAIL and is refused naming the report and the missing CreatedAt: no line names scan.json and CreatedAt in:"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+check "and writes no document" "" "$(ls "$SB/out")"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
