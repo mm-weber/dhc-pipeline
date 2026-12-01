@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Tests for scripts/definition-of.sh: which definition (the directory under
+# image/) built the index a repository holds under a digest (finding F25). Two
+# definitions can publish to one repository (image/valkey-compat publishes to
+# .../valkey), so the repository name does not say it; the BuildKit SLSA
+# provenance statement each platform of the index carries does.
+#
+# crane is stubbed on PATH. The stub answers 'crane manifest <repo>@sha256:<hex>'
+# with the file $STUB_DIR/manifest/<hex> and 'crane blob <repo>@sha256:<hex>'
+# with the file $STUB_DIR/blob/<hex>; a reference it holds no file for fails
+# the way crane does on an unknown manifest. Every call is logged to
+# $STUB_ARGV, one line per call.
+#
+# The canned answers are scripts/testdata/definition-of/: real registry
+# answers of 2026-12-01, cut down (its README.txt says how).
+# shellcheck disable=SC2015  # `test && pass || fail`: pass never fails, so the idiom is exact here
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DEFINITION_OF="$HERE/definition-of.sh"
+DATA="$HERE/testdata/definition-of"
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+
+# The repository both valkey definitions publish to, and the real digests of
+# the 9-alpine3.23-compat samples: the linux/amd64 attestation manifest and
+# its provenance layer. INDEX stands for the index digest the rescan
+# addresses; the stub serves the cut-down index under it.
+REPO=ghcr.io/mm-weber/dhc/valkey
+INDEX=sha256:536a2567091dfd251e9c476994d6223e514cd807a9d798da4880989b076e5d18
+ATT_AMD64=sha256:fd2a5032f81dfb5838cde5fb5f1f3afec24686975b27210206c508dfbdb9baa1
+STMT_AMD64=sha256:cd43127161cd8b2a5232f6536670fa6ac1fc1b5c4bdaff2c4adc05760fd1fddf
+
+fresh() {
+  SB=$(mktemp -d); mkdir -p "$SB/bin" "$SB/manifest" "$SB/blob" "$SB/root"
+  cat > "$SB/bin/crane" <<'STUB'
+#!/usr/bin/env bash
+printf 'crane %s\n' "$*" >> "${STUB_ARGV}"
+case "${1:-}" in
+  manifest|blob) f="${STUB_DIR}/$1/${2##*@sha256:}" ;;
+  *) echo "Error: unknown command \"${1:-}\" for \"crane\"" >&2; exit 1 ;;
+esac
+if [ ! -f "$f" ]; then echo "Error: fetching $1 $2: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1; fi
+cat "$f"
+STUB
+  chmod +x "$SB/bin/crane"
+  : > "$SB/argv"
+  ROOT="$SB/root"
+}
+serve() { # <manifest|blob> <sha256:hex> <file>: the stub answers that digest with the file
+  cp "$3" "$SB/$1/${2#sha256:}"
+}
+definition() { # <dir> <repository>: <root>/image/<dir>/image.yaml publishing to the repository
+  mkdir -p "$ROOT/image/$1"
+  printf 'name: %s\nimage: %s\n' "$1" "$2" > "$ROOT/image/$1/image.yaml"
+}
+run() { # <repository> <index-digest> [root]
+  OUT=$(PATH="$SB/bin:$PATH" STUB_DIR="$SB" STUB_ARGV="$SB/argv" DHC_RETRY_RESTS="0 0" \
+    "$DEFINITION_OF" "$@" 2>"$SB/stderr"); RC=$?
+  ERR=$(cat "$SB/stderr")
+}
+calls() { wc -l < "$SB/argv" | tr -d ' '; }
+
+# 1: an index of one platform whose provenance statement names
+#    image/valkey-compat, and a root whose image/valkey-compat/image.yaml
+#    publishes to the repository asked (image/valkey, beside it, publishes
+#    there too): the definition's name on stdout, exit 0. crane is asked
+#    three times: the index, the platform's attestation manifest, and the
+#    provenance layer as a blob.
+fresh
+serve manifest "$INDEX" "$DATA/index-compat-amd64.json"
+serve manifest "$ATT_AMD64" "$DATA/attman-compat-amd64.json"
+serve blob "$STMT_AMD64" "$DATA/statement-compat-amd64.json"
+definition valkey-compat "$REPO"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+WANT_CALLS="crane manifest ${REPO}@${INDEX}
+crane manifest ${REPO}@${ATT_AMD64}
+crane blob ${REPO}@${STMT_AMD64}"
+[ "$RC" -eq 0 ] && pass "one platform naming valkey-compat: exit 0" || fail "one platform naming valkey-compat: rc=$RC, want 0" "$ERR"
+[ "$OUT" = "valkey-compat" ] && pass "one platform naming valkey-compat: stdout is the definition's name" \
+  || fail "one platform naming valkey-compat: stdout is not the definition's name" "want: valkey-compat" "got: $OUT" "stderr: $ERR"
+[ "$(cat "$SB/argv")" = "$WANT_CALLS" ] \
+  && pass "one platform naming valkey-compat: crane asked for the index, the attestation manifest and the provenance blob, once each" \
+  || fail "one platform naming valkey-compat: crane not asked for the index, the attestation manifest and the provenance blob, once each" \
+       "want (3 calls):" "$WANT_CALLS" "got ($(calls) calls):" "$(cat "$SB/argv")"
+
+echo
+if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
