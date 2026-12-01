@@ -281,6 +281,11 @@ track (`conductor/tracks.md`).
       its digests are neither scanned nor refused, with no error line. A
       changed `image:` line does the same. The manual says to keep the
       directory ("Deactivate a definition"); nothing enforces it.
+- [ ] The tier check's gate mode skips a scan report that is not readable
+  JSON (`scripts/check-exceptions.sh`, `severities()`): the exception is
+  tiered by the largest ceiling, exit 0. Older than cluster 3.7, which
+  closed the same hole in rescan mode (2026-12-01); cluster 3.9 (scan
+  evidence fails by name) is the place for it.
 
 ## Calendar (owner-side)
 
