@@ -112,6 +112,19 @@ for t in (yaml.safe_load(open(sys.argv[1])) or {}).get("tags") or []:
 PY
 }
 
+# published_tags <image.yaml> -> the same list as text: an unquoted 2.10 stays
+# 2.10, where definition_tags reads a YAML number (2.1). For comparing a tag by
+# its spelling. Block style only; lint-pins.sh refuses a flow-style tags:.
+published_tags() { # definition path
+  awk '/^tags:[[:space:]]*$/ { intags = 1; next }
+       intags && sub(/^[[:space:]]*-[[:space:]]*/, "") {
+         sub(/[[:space:]]*#.*$/, ""); sub(/[[:space:]]+$/, "")
+         gsub(/^["'\'']|["'\'']$/, "")
+         print; next
+       }
+       intags && /^[^[:space:]]/ { intags = 0 }' "$1"
+}
+
 # chart_deploys <chart.yaml> -> the definition directories the chart declares
 # it deploys (task 14.2's `deploys:` list), one per line, declared order;
 # nothing when the list is absent. The e2e matrix and 14.3's probe lint map

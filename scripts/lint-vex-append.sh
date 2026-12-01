@@ -41,9 +41,16 @@
 #       head's removed list (definition-lib's removed_pairs) and no image: line
 #       of the head (published_repository) names it. It may go, not change: a
 #       claim in its place is new (A2).
+#   A4. A new claim (A2) at a version names a published tag (Req 6.20): one, as
+#       text, that the tags: list (published_tags) of some head definition has
+#       whose image: ends in the product's name, variants included. A name no
+#       definition of the head publishes is not A4's (lint-vex-product.sh
+#       refuses it), nor is a claim without a version. A claim of the base
+#       stays, whatever is published now.
 #
 # Each violation is one '::error file=<path>::lint-vex-append: ...' line naming
-# the CVE, the product and what changed, is missing or is not later. A deleted
+# the CVE, the product and what changed, is missing, is not later or is not
+# published (A2 and A4 each have their line). A deleted
 # file is one line naming every claim it lost that A3 does not let go. Exit 0
 # with one summary line (a base where triage or triage/vex is absent has no
 # claim to lose); 1 on any violation, on a head triage or triage/vex that is
@@ -76,7 +83,8 @@ if [ ! -d "$ROOT" ]; then
   exit 2
 fi
 
-# A3's two lists. A list that cannot be read is judged below, after the base
+# A3's two lists, and A4's tags: per definition its repository, its path and its
+# tags, tab-separated. A list that cannot be read is judged below, after the base
 # (exit 2 goes before exit 1).
 unread=""
 removed=$(removed_pairs "$ROOT") || unread="the removed list is malformed"
@@ -84,12 +92,12 @@ published=""
 for f in "$ROOT"/image/*/image.yaml; do
   [ -e "$f" ] || [ -L "$f" ] || continue # absent; a dangling symlink is not
   # -f first: awk may skip a directory with only a warning
-  if [ ! -f "$f" ] || ! repo=$(published_repository "$f"); then
+  if [ ! -f "$f" ] || ! repo=$(published_repository "$f") || ! tags=$(published_tags "$f" | paste -sd '\t' -); then
     echo "::error::lint-vex-append: $f cannot be read" >&2
     unread="${unread:-a definition cannot be read}"
     continue
   fi
-  published+="$repo"$'\n'
+  published+="$repo"$'\t'"${f#"$ROOT"/}"$'\t'"$tags"$'\n'
 done
 
 python3 - "$1" "$ROOT" "$removed" "$published" "$unread" "$HERE" <<'PY'
@@ -101,7 +109,8 @@ sys.path.insert(0, sys.argv[6])
 import days
 
 base_root, head_root, removed, published_now, unread = sys.argv[1:6]
-GONE = {line.split("\t")[1] for line in removed.splitlines()} - set(published_now.splitlines())  # A3
+definitions = [line.split("\t") for line in published_now.split("\n") if line]  # repository, path, tag...
+GONE = {line.split("\t")[1] for line in removed.splitlines()} - {repo for repo, *_ in definitions}  # A3
 LANE = "triage/vex"
 ADVICE = "a published claim stays as it is; append a new statement with a later timestamp instead"
 RFC3339 = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})")
@@ -186,7 +195,7 @@ class Claim:
     def __init__(self, st, product):
         self.cve = cve_of(st.get("vulnerability"))
         self.product = product.get("@id")
-        purl, version = split_version(self.product)
+        purl, self.version = split_version(self.product)
         self.name = purl.split("?")[0]
         self.may_go = repository(self.product) in GONE  # A3
         self.stamp = st.get("timestamp")  # the document's never counts
@@ -198,7 +207,7 @@ class Claim:
         self.parts.update({("product ", k): canonical(v) for k, v in product.items()
                            if k not in ("@id", "subcomponents")})
         self.parts["lint", "product @id"] = purl
-        self.parts["lint", "product version"] = version
+        self.parts["lint", "product version"] = self.version
         self.parts["lint", "subcomponents"] = canonical(sorted({canonical(s) for s in product.get("subcomponents") or []}))
 
     def __str__(self):
@@ -343,6 +352,20 @@ for name, added in new.items():
         elif (claim.instant[0].date() - today).days > 1:
             err(f"{LANE}/{name}", f"the new claim {claim} has the timestamp {shown(claim.stamp)}, a UTC day later than "
                                   f"tomorrow (today is {today}); {ADVICE}")
+
+# A4
+for name, added in new.items():
+    for claim in added:
+        if not claim.version:
+            continue
+        image = claim.subject[1][1]  # a version comes with a purl's (type, name)
+        publishers = [d for d in definitions if d[0] and d[0].split("/")[-1] == image]
+        tags = list(dict.fromkeys(t for _, _, *listed in publishers for t in listed if t))
+        if publishers and claim.version not in tags:
+            paths = ", ".join(shown(path) for _, path, *_ in publishers)
+            err(f"{LANE}/{name}", f"the new claim {claim} is at the version {shown(claim.version)}, not a tag published by {paths} "
+                                  f"({'tags: ' + ', '.join(map(shown, tags)) if tags else 'no tags there'}); "
+                                  f"a new claim names a published tag (Req 6.20)")
 
 if violations:
     print(f"lint-vex-append: {violations} violation(s)")
