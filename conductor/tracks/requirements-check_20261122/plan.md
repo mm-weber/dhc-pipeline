@@ -35,15 +35,15 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
 
 One cluster per pull request, in this order: consumer exposure first, then what the release and the rescan decide, then the supply chain, then the checks on the documents. Each: code test-first (one behaviour per slice, a failing test by one agent committed before the code by another), the documents and `docs/lanes.md` in the same pull request, the ledger rows whose mechanism changed brought up to date; each ends with a read-only review. The slice counts are the dispositions' estimates.
 
-- [ ] **3.1 VEX scoping** (F1): a statement naming subcomponents covers only those packages
-- [ ] **3.2 Consumer verification** (F11, F37): the rendered recipe under `set -euo pipefail`, the smoke test running it as published; Req 9.19 per level, the L1 step in "How to verify it", the claim following the provenance mode
-- [ ] **3.3 Rescan reads fail closed** (F3, F9, F24): the previous OpenVEX document, the open-issue map, an unscanned platform manifest; the reads retry and then fail by name, an unscanned manifest is counted and fails the run in a final step
-- [ ] **3.4 Status issue and page** (F4, F27): the lookup's retries and the duplicate check; generated_at a full UTC timestamp
-- [ ] **3.5 e2e coverage** (F2): TestMain fails on a selected component with no spec
-- [ ] **3.6 KEV and EPSS** (F18, F19, F26): the KEV shape rule and fatal unreadable file in both readers, the EPSS retry and "unavailable", the fill-in step for both cells
-- [ ] **3.7 Definition identity** (F25): one crane helper reading the provenance's definition directory, for rescan.yml and reattest.sh
+- [x] **3.1 VEX scoping** (F1): a statement naming subcomponents covers only those packages (merged, #452)
+- [x] **3.2 Consumer verification** (F11, F37): the rendered recipe under `set -euo pipefail`, the smoke test running it as published; Req 9.19 per level, the L1 step in "How to verify it", the claim following the provenance mode (merged, #453)
+- [x] **3.3 Rescan reads fail closed** (F3, F9, F24): the previous OpenVEX document, the open-issue map, an unscanned platform manifest; the reads retry and then fail by name, an unscanned manifest is counted and fails the run in a final step (merged, #454)
+- [x] **3.4 Status issue and page** (F4, F27): the lookup's retries and the duplicate check; generated_at a full UTC timestamp (merged, #456)
+- [x] **3.5 e2e coverage** (F2): TestMain fails on a selected component with no spec (merged, #455)
+- [x] **3.6 KEV and EPSS** (F18, F19, F26): the KEV shape rule and fatal unreadable file in both readers, the EPSS retry and "unavailable", the fill-in step for both cells (merged, #457)
+- [x] **3.7 Definition identity** (F25): one crane helper reading the provenance's definition directory, for rescan.yml and reattest.sh (merged, #458)
 - [ ] **3.8 Base-branch diffs** (F8, F23): the shared base-diff step; the `removed:` list and its daily tag listing (every page); append-only VEX
-- [ ] **3.9 Scan evidence** (F21, F22, F33, F34): a tool that did not run or a block not written fails by name, on the PR leg, in the rescan and in the smoke test; govulncheck's findings never gate, a divergence gates only under `consumers.gating`; ELF candidates; the govulncheck JSON uploaded and the evidence kind on every not-in-execute-path entry
+- [ ] **3.9 Scan evidence** (F21, F22, F33, F34): a tool that did not run or a block not written fails by name, on the PR leg, in the rescan and in the smoke test; govulncheck's findings never gate, a divergence gates only under `consumers.gating`; ELF candidates; the govulncheck JSON uploaded and the evidence kind on every not-in-execute-path entry; the tier check's gate mode refuses an unreadable report by name (owner, 2026-12-01: 1A)
 - [ ] **3.10 Chart pins and pod security** (F15, F16): exact versions with the archive's sha256; `validate.podSecurity` restricted at a pinned version
 - [ ] **3.11 Review-by dates** (F17, F20): the 92-day ceiling and no future decided_at in lint-compat; lint-accepted-risk's exit 2 and the daily step without `|| true`. The valkey record's review_by is 2026-12-24, inside this phase
 - [ ] **3.12 Definition lints** (F5, F6, F7): definitions read as YAML, `uses:` and `vars:` references, source pin shapes per authenticity class, /main in either style

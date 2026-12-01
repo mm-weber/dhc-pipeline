@@ -315,7 +315,7 @@ tells you how portable the statements have proven to be so far, and
 | `chart.yml`    | every PR + main            | Render *every* chart, evaluate with the Kyverno policies; `ct lint` on owned charts |
 | `e2e.yml`      | PR + dispatch              | Per affected component: kind cluster, install the hardened chart, run the Ginkgo suite |
 | `renovate.yml` | cron every 4h (Req 3.1: at most 6h) + dispatch | Self-hosted Renovate over the custom managers; postUpgradeTasks recompute derived fields |
-| `rescan.yml`   | daily 06:17 UTC + dispatch (`drill` input: `none`, `kev-outage`, `kev-synthetic`; task 16.8) | Enumerate every catalogue tag; visibility invariant and admission proof; scan every platform manifest by digest; attest today's reports and re-attest the OpenVEX document on change, replacing (exactly one per digest, proven daily); file new-CVE issues for the supported set, close them on evidence with graded labels and reopen them on recurrence; the clocks over the supported set to the catalogue status issue and the catalogue page to GitHub Pages; expiry warnings; the VEX portability block over the supported set and the consumer smoke test (the README recipe run verbatim against one digest) |
+| `rescan.yml`   | daily 06:17 UTC + dispatch (`drill` input: `none`, `kev-outage`, `kev-synthetic`; task 16.8) | Enumerate every catalogue tag; visibility invariant, the tags left in removed repositories and admission proof; scan every platform manifest by digest; attest today's reports and re-attest the OpenVEX document on change, replacing (exactly one per digest, proven daily); file new-CVE issues for the supported set, close them on evidence with graded labels and reopen them on recurrence; the clocks over the supported set to the catalogue status issue and the catalogue page to GitHub Pages; expiry warnings; the VEX portability block over the supported set and the consumer smoke test (the README recipe run verbatim against one digest) |
 
 Every GitHub Action is pinned to a full commit SHA, and every third-party
 executable a workflow installs is exact-version-pinned and checksum-verified
@@ -335,7 +335,8 @@ fails naming the file, the line and the link when a relative link or a
 heading anchor leads nowhere (remote addresses are not fetched); the Kyverno
 policy self-tests;
 `lint-accepted-risk.sh` (Req 6.11, 6.12); `lint-vex-product.sh`
-(Req 6.17, 6.19, 6.20); `lint-time.sh`, the time rule (clocks in UTC, one
+(Req 6.17, 6.19, 6.20); on a pull request `lint-removed.sh`, which compares
+the published pairs with the merge base (Req 2.31); `lint-time.sh`, the time rule (clocks in UTC, one
 reader for calendar days; see [Scripts](#scripts)); and the unit tests of every script in `scripts/`. Then
 `renovate-config-validator --strict` plus the manager fixtures
 (`test/renovate/managers.test.mjs`), which prove each regex manager still
@@ -701,7 +702,7 @@ it needs criterion 9.9 amended, and the script's header says what else.
 |---------------------------|--------------------------|---------------------------------------------------|-------------|
 | Renovate (`renovate.yml`) | every 4h (`catalogue-policy.yaml`; Req 3.1: at most 6h) | Bump PRs; the Dependency Dashboard issue          | Actions tab · issue #5 |
 | Rebuild (`build.yml`)     | daily 04:47 UTC (Req 2.14)| Fresh digests for every definition whose package set changed; a discard line for the rest | Actions tab · the run summary per image |
-| Rescan (`rescan.yml`)     | daily 06:17 UTC (Req 2.22, which absorbed the retired Req 6.2)| Enumeration of every catalogue tag; the visibility invariant and the admission proof (Req 2.21, 2.24); every platform manifest scanned by digest, a failed scan or a failed VEX compile of its digest failing the run by the manifest's name in the job's last step; today's reports attested and the OpenVEX document re-attested on change, replacing (Req 6.42, 6.43); the cve issue lifecycle over the supported set, closing on evidence with graded labels and reopening on recurrence (Req 6.52 to 6.57); the clocks to the catalogue status issue (Req 6.46, 6.47) and the catalogue page to GitHub Pages (Req 6.61, 6.62); expiry warnings; VEX compile report | Actions tab · `cve`-labeled issues · the "Catalogue status" issue · the catalogue page |
+| Rescan (`rescan.yml`)     | daily 06:17 UTC (Req 2.22, which absorbed the retired Req 6.2)| Enumeration of every catalogue tag; the visibility invariant, the tags left in removed repositories and the admission proof (Req 2.21, 2.32, 2.24); every platform manifest scanned by digest, a failed scan or a failed VEX compile of its digest failing the run by the manifest's name in the job's last step; today's reports attested and the OpenVEX document re-attested on change, replacing (Req 6.42, 6.43); the cve issue lifecycle over the supported set, closing on evidence with graded labels and reopening on recurrence (Req 6.52 to 6.57); the clocks to the catalogue status issue (Req 6.46, 6.47) and the catalogue page to GitHub Pages (Req 6.61, 6.62); expiry warnings; VEX compile report | Actions tab · `cve`-labeled issues · the "Catalogue status" issue · the catalogue page |
 
 Both are dispatchable on demand (Renovate with dry-run and debug knobs). The
 rescan's dispatch carries one more knob, `drill`, `none` by default:
@@ -1706,7 +1707,9 @@ repository; the variant is a tag suffix. Rules that follow, all enforced:
   (`triage/accepted-risk/<name>-<variant>.yaml`), never after the sibling's,
   and a directory that is renamed later leaves every digest published under
   the old name without a definition, which the rescan refuses by name every
-  day.
+  day. A rename also takes the old pair out of the tree, so it needs an entry
+  in the removed list
+  ([a published pair that leaves the tree](#a-published-pair-that-leaves-the-tree)).
 - Justify the capability increase in the consuming chart's README (the compat
   decision protocol, below).
 
@@ -1715,8 +1718,10 @@ repository; the variant is a tag suffix. Rules that follow, all enforced:
 The reference set is every directory under `image/`; the active set is the
 list in `catalogue-policy.yaml` naming the ones the catalogue builds,
 tracks, tests and publishes (Req 1.13). Deactivating a definition is
-removing its line, nothing else: the directory stays (a fork may delete it;
-the reference keeps it to demonstrate the switch).
+removing its line, nothing else: the directory stays (the reference keeps
+it to demonstrate the switch). Deleting the directory is another step, with
+a record of its own: [a published pair that leaves the
+tree](#a-published-pair-that-leaves-the-tree), below.
 
 What changes the same day, all of it mechanical (Req 1.14 to 1.16):
 
@@ -1764,10 +1769,60 @@ from the `image:` lines under `image/` (`scripts/enumerate-catalogue.sh`):
   *"publishes to <other>, not to <repository>"*. Either way the digest is
   not scanned and the run fails, every day.
 - **None does any more** (the only publisher deleted, or its `image:` line
-  changed). The repository is no longer enumerated, and its digests drop out
-  of the rescan with no error line: they are neither scanned nor refused.
+  changed). The repository is no longer enumerated, so its digests are
+  neither scanned nor refused. The removed list, below, is what still
+  names it: the daily check reports every tag left there and fails the run.
 
 Either way: delete the directory only after the tags are gone.
+
+#### A published pair that leaves the tree
+
+A published pair is a definition directory and the repository its `image:`
+line names. Deleting the directory, renaming it and changing the `image:`
+line each take a pair out of the tree. Each needs an entry in the
+`removed:` list of `catalogue-policy.yaml`, in the same pull request
+(finding F8 of the requirements check, Req 2.31):
+
+```yaml
+removed:
+  - definition: drill-app                    # the directory's name
+    repository: ghcr.io/mm-weber/dhc/drill-app  # host and path, no tag, no digest
+    date: 2026-11-08                         # the day it left, YYYY-MM-DD
+    reason: the live-drill fixture, retired with pull request 378 (task 16.16)
+```
+
+- **On a pull request** validate compares the tree with the merge base
+  (`base-tree.sh` extracts it, `lint-removed.sh` compares) and fails naming
+  the directory and the repository when a pair is gone without an entry.
+  The variant whose sibling still publishes to the repository needs its
+  entry too: the pair is what left. A push to `main` is not compared, its
+  pull request was.
+- **An entry is never dropped**, with one exception: when the same pair is
+  published again, the entry leaves in that pull request, and validate
+  refuses one that stays.
+- **Every day** the rescan's invariants step (`check-removed.sh`, Req 2.32)
+  asks each repository on the list for its tags as an anonymous consumer
+  would, every page of the list. Tags starting `sha256-` (signatures and
+  attestations) do not count. Any other tag is an error line naming the
+  repository, the definitions that published there, how many tags are left
+  and the first five, and the run fails, every day, until the tags are gone
+  or the repository refuses anonymous pulls (a 401, 403 or 404). A
+  repository a current definition still publishes to is not asked: its
+  digests are the rescan's. A tag list that cannot be read after its retries
+  fails by name too, it never counts as "no tags".
+- **What the check cannot do** is remove a tag. GHCR deletes versions, not
+  tags, and not every version
+  ([what GHCR can and cannot do](#what-ghcr-can-and-cannot-do)); that is the
+  owner's step, register row M27.
+
+**A fork that moves every `image:` line to its own registry** takes every
+upstream pair out of its tree, so the pull request that does it records each
+of them: one entry per definition directory, with the upstream repository
+the line named before. From then on the fork's daily check asks those
+upstream repositories. While upstream serves their tags, the check reports
+each of them and the fork's rescan is red in the invariants step; the list
+has no field that says a repository is somebody else's. The `drill-app`
+entry the fork inherits is asked the same way.
 
 ### Adapt a chart
 
@@ -1925,7 +1980,10 @@ docker buildx build -f image/hardened-app/image.yaml image/hardened-app/
   `scripts/render-verification.sh` and `scripts/render-tracking.sh`. Two
   files carry the namespace as literals a fork edits once by hand:
   `renovate.json5`'s manager match strings and rules, and the Kyverno
-  fixture `policies/tests/resources.yaml` (register rows M21, M22).
+  fixture `policies/tests/resources.yaml` (register rows M21, M22). Moving
+  the `image:` lines to the fork's registry needs an entry in the removed
+  list for every upstream pair
+  ([a published pair that leaves the tree](#a-published-pair-that-leaves-the-tree)).
 
 ## Part VI: Reference
 
@@ -2139,7 +2197,7 @@ documentation — each states what it enforces and why it exists.
 | `triage-policy.sh` | `<root> <query>` | The one reader of the policy's `triage` section: aperture, ceilings, KEV ceiling, warning window, feed URL, the support statement; refuses a section with holes (Req 6.49) |
 | `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json> <compile-reports-dir>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass: a missing or unparseable file, and a file that parses but is not the catalogue (its `vulnerabilities` must be a non-empty list and the feed's `count` must equal the list's length; the Go reader `ParseKEV` holds the same rule), exit 2 (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode means today is before `expired_at`, judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2. In rescan mode the reports read for an exception file `<definition>.yaml` are those of the digests compiled under that definition (finding F25): the report file name carries the repository's short name, which two definitions can share, so the script reads the field `image` of each compile report `<name>__<12 hex>.report.json` in the fourth argument's directory and takes that digest's `<name>__<12 hex>__<platform>.json` reports. The pairing fails closed: a compile report it cannot read or that names no definition in `image`, and a `*.json` in the reports directory that no compile report claims by its `<name>__<12 hex>` stem, are each an error by name and end the run with exit 1 after the tiers are printed, because those findings would be tiered against nothing. A scan report of an exception file's definition that cannot be read, or is JSON but not an object, ends the run the same way, by name and with a count line of its own, because its findings would be missing from the tiers (rescan mode only: the gate skips a report that is not readable JSON, and stops with an uncaught error on one that is not an object). An exception file whose definition no compile report names gets one warning line and its exceptions are held to the largest applicable ceiling |
 | `compile-vex.sh` | `<src> <out> <definition> <digest> [tag…]` | Render VEX source per build: stamp digest, drop out-of-scope, record every drop via `COMPILE_VEX_REPORT` (Req 6.28 to 6.30, 6.32). With scan reports it measures exceptions against the UTC day of the newest report, found by time and not by text (an exception is expired when that day is its `expired_at` or later), and refuses a report without a `CreatedAt` that reads as a time instead of taking the wall clock; an exception whose `decided_at` or `expired_at` is not a plain `YYYY-MM-DD` date is refused before a document is written; the document's timestamp is the newest statement's, found by time and written in UTC to the second |
-| `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`); every consumer goes through it |
+| `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`) and the removed list (`removed_pairs`); every consumer goes through it |
 | `refresh-definition.sh` | `<dir>` | postUpgradeTask, from-source archetype: recompute checksum/vars/tags/ldflags from the bumped ref |
 | `refresh-grafana.sh` | `<dir>` | postUpgradeTask, repackage archetype: three-source build-id resolution, per-arch sha re-pin, existence-gated (ADR 0002) |
 | `verify-arch-pins.sh` | `<dir>` | Fetch + verify every per-arch pin against upstream's actual bytes (Req 1.3) |
@@ -2149,12 +2207,15 @@ documentation — each states what it enforces and why it exists.
 | `package-set-diff.sh` | `<definition> <published-ref> <local-index-digest\|-> <verdict-out> <platform>=<cdx.json>…` | Publish-on-change comparator: canonical package set (purl + pull checksum) of the local build vs the attested CycloneDX; `equal` or `different` with a named reason, never raw bytes (Req 2.15–2.17) |
 | `enumerate-catalogue.sh` | `<root> <out.tsv>` | Every catalogue tag in every repository via crane, resolved to platform manifests, classified supported or superseded; refuses a partial world (Req 2.22) |
 | `check-visibility.sh` | `<root> <enumeration.tsv>` | Daily invariant: anonymous pull token per repository and anonymous manifest GET per tag, bare curl, every failure named (Req 2.21) |
+| `check-removed.sh` | `<root>` | Daily invariant: every repository of the removed list that no current definition publishes to is asked for its tags anonymously, bare curl, every page; a tag left, or a list that cannot be read after its retries, fails by name; 401, 403 or 404 means no anonymous consumer can pull (Req 2.32). Exit 2 on a list `removed_pairs` refuses |
 | `verify-catalogue.sh` | `<root> <enumeration.tsv> <report.json>` | Daily admission proof: the rendered policy through the kyverno CLI against the live registry over every tag-referenced digest (must admit) and the declared control (must reject) (Req 2.24) |
 | `render-chart.sh` | `<chart-dir>` | Render either chart shape to stdout for the policy gate |
 | `accepted-risk-report.sh` | `<trivy.json> <file>` | Per-binary suppression table + dead-entry report (Req 6.26, 6.27) |
 | `govulncheck-report.sh` | `label=file …` | Reachability table; module-level collapses to "not measured" (Req 6.16) |
 | `lint-accounts.sh` | `[root]` | Every definition runs as a non-root account with uid 65532 (Req 1.4) |
 | `lint-active-set.sh` | `[--changed <file>] [root]` | The active set is well-formed, splits no group, every chart names existing definitions; on a PR, a change under a frozen definition or chart fails (Req 1.16, 1.18, 1.19) |
+| `base-tree.sh` | `<base-ref> <out-dir>` | The base of a pull request as files: `image/`, `catalogue-policy.yaml` and `triage/vex/` of the merge base of the ref and HEAD, written to a new or empty directory, the commit id printed; without a merge base it fails by name and writes nothing |
+| `lint-removed.sh` | `<base-root> [root]` | No published pair (definition directory, repository) of the base leaves the tree without an entry in the policy file's removed list, no entry of the base's list is dropped unless its pair is published again, no entry names a pair the tree publishes (Req 2.31) |
 | `lint-probes.sh` | `[root]` | Every active definition is deployed by a chart declaring a functional probe, or declares a none proof with a reason in the policy file: printed by name on every run, a violation when a chart deploys it too, a refusal when malformed (Req 5.8 to 5.10) |
 | `lint-compat.sh` | `[root]` | A chart deploying a compat variant records the decision for it, and every decision's review-by date is in the future (Req 4.5, 4.8). `decided_at` and `review_by` are plain `YYYY-MM-DD` dates: a value with a time of day is refused as not a date. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
 | `days.py` | *imported* | The shared reader of calendar days, the one place the time rule is implemented: `as_day` reads a written day (a plain `YYYY-MM-DD` date, anything else is no day) and `today` reads `DHC_TODAY` or the UTC wall clock. Imported by `lint-accepted-risk.sh`, `check-exceptions.sh`, `compile-vex.sh` and `lint-compat.sh`; its cases run in those four suites, it has no suite of its own |
@@ -2223,13 +2284,13 @@ three-day minimum release age first.
 | Requirement | Enforced / implemented by |
 |-------------|---------------------------|
 | **Req 1** — Image definition catalogue | `image/*/image.yaml` · `lint-pins.sh` · frontend compile in build.yml · `verify-arch-pins.sh` · ADR 0001 |
-| **Req 2** — Build & release | build.yml release arm: push + cosign + Syft SBOM + provenance; tags from definitions; fail publishes nothing |
+| **Req 2**: Build & release | build.yml release arm: push + cosign + Syft SBOM + provenance; tags from definitions; fail publishes nothing · `lint-removed.sh` and `check-removed.sh` for a published pair that leaves the tree (Req 2.31, 2.32) |
 | **Req 3**: Upstream tracking | renovate.yml (4h cron; Req 3.1: at most 6h) · renovate.json5 managers · refresh tasks · manager fixtures · Dependency Dashboard · three-day quarantine · declared authenticity signals (bump, PR, daily) · chart-version manager |
 | **Req 4** — Chart adaptation | `chart/*/` overlays + READMEs · chart.yml render + Kyverno gate · compat decision protocol |
 | **Req 5** — Integration tests | `test/` Ginkgo suite · e2e.yml kind matrix · upgrade path on both bump shapes · diagnostics artifacts |
 | **Req 6** — CVE triage | Scan gate + rescan cron · `triage/` two lanes, three published verbs · compile-vex (affected from exceptions, carry-forward) + both lints · govulncheck evidence · re-attestation replacing, exactly one OpenVEX per digest · issue filing, closing and reopening on evidence · the catalogue status issue · the catalogue page on GitHub Pages (Req 6.61, 6.62) |
 | **Req 7** — Conventions & enforcement | `docs/CONVENTIONS.md` · validate.yml battery · PR template · pinned + verified tool installs with managers over the pins |
-| **Req 9** — Catalogue posture | `SECURITY.md` · `check-governance.sh`, `check-revocations.sh`, `check-visibility.sh`, `verify-catalogue.sh` in the rescan · the declared consumers, the portability block and the smoke test · the manual-controls register · the trust-boundary table · `lint-log-anchors.sh` |
+| **Req 9**: Catalogue posture | `SECURITY.md` · `check-governance.sh`, `check-revocations.sh`, `check-visibility.sh`, `check-removed.sh`, `verify-catalogue.sh` in the rescan · the declared consumers, the portability block and the smoke test · the manual-controls register · the trust-boundary table · `lint-log-anchors.sh` |
 | Req 8 | Retired 2026-08-26: the operating-environment guidance lives in CLAUDE.md and the design's Development Process section |
 
 ### Troubleshooting
@@ -2260,6 +2321,14 @@ three-day minimum release age first.
 | The invariants step fails with `::error::check-exceptions: compile report <file> cannot be read or names no definition in 'image', so its digest's reports cannot be tiered against any exception file`, followed by `::error::check-exceptions: <n> report(s) could not be paired with a definition, so the tiers are not fully evaluated (Req 6.51)` | A file `rescan-out/vex/<name>__<12 hex>.report.json` is not readable JSON or lacks the field `image`, so the tier check cannot say which definition that digest belongs to. `compile-vex.sh` writes the file in the scan step. Until the review of 2026-12-01 this was a warning and the digest's reports were left out, which rated an exception whose finding is reported on that digest alone as if it had no finding. Now it is an error: `check-exceptions.sh` exits 1 and the invariants step fails. The lines are printed after the tier results, and a tier breach does not hide them: on a day with a breach the breach lines and the pairing errors are printed in the same run | Read the scan step's group for that digest and the file in the run's artifact; re-dispatch rescan. If it recurs for the same digest, the compile is writing a broken report: bring the file to the owner |
 | The invariants step fails with `::error::check-exceptions: report <file> is claimed by no compile report in <dir>, so its findings cannot be tiered against any exception file`, followed by the same `… could not be paired with a definition …` line | A Trivy report `rescan-out/trivy/<name>__<12 hex>__<platform>.json` has no compile report `rescan-out/vex/<name>__<12 hex>.report.json` beside it, so nothing says which definition its digest belongs to and its findings would be tiered against no exception file. The scan step writes the compile report before it scans, so this means the compile report was lost or a file of another name sits in the reports directory. `check-exceptions.sh` exits 1 and the invariants step fails, with the same order as the row above: after the tier results, and in the same run as any breach lines | Compare `rescan-out/trivy/` and `rescan-out/vex/` in the run's artifact and read the scan step's group for that digest; re-dispatch rescan |
 | The invariants step fails with `::error::check-exceptions: report <file> cannot be read, so its findings are missing from the tiers`, followed by `::error::check-exceptions: <n> report(s) could not be read, so the tiers are not fully evaluated (Req 6.51)` | A Trivy report `rescan-out/trivy/<name>__<12 hex>__<platform>.json` is paired with the definition of an exception file, but it is not readable JSON (cut short, for one) or is JSON and not an object. Until the review of 2026-12-01 such a report was skipped without a line when it was not readable JSON, so an exception whose finding is in that report alone was held to the largest applicable ceiling. Now `check-exceptions.sh` exits 1 and the invariants step fails. The lines come last, after the tier results, any breach lines and any pairing errors, all in the same run. Only the reports of a definition with an exception file are read here | Read the file in the run's artifact and the scan step's group for that digest; re-dispatch rescan. If it recurs for the same digest, bring the file to the owner |
+| `validate`, step "no published pair leaves the tree unrecorded (F8)": `::error file=catalogue-policy.yaml::lint-removed: image/<dir>/ published <repository> in the base and no longer does; add an entry with that definition and repository to the removed list` | The pull request deletes or renames a definition directory, or changes its `image:` line | Add the entry in the same pull request ([a published pair that leaves the tree](#a-published-pair-that-leaves-the-tree)), or put the directory and its line back |
+| The same step: `::error file=catalogue-policy.yaml::lint-removed: the base's entry for image/<dir>/ and <repository> is gone from the removed list; an entry leaves only when the pair is published again` | An entry was dropped or its definition or repository edited | Put it back as it was |
+| The same step: `::error file=catalogue-policy.yaml::lint-removed: the removed list has an entry for image/<dir>/ and <repository>, a pair the tree publishes; drop the entry` | The pair is published again, or an entry names one that never left | Drop the entry; the rescan covers the repository |
+| The same step, or the rescan's invariants step: `::error file=catalogue-policy.yaml::removed_pairs: removed entry <n> has no <key>`, or another line of `removed_pairs:` naming the entry and the problem | The removed list cannot be read: a missing, unknown, repeated or malformed key, a pair declared twice, a section that is not a list. Nothing else of the check ran | Correct the entry; entries are counted from 1 |
+| The same step: `::error::lint-removed: base-root <dir> publishes no pair, so there is nothing to compare against`, or another line of it ending in `so there is nothing to compare against` | The extracted base has no `image/`, no published pair or a removed list that cannot be read. The check ends with exit 2, it does not pass | Read the base's own state; a base list that cannot be read is repaired on `main` first |
+| The same step: `::error::base-tree: no merge base of <ref> and HEAD: an unknown ref, unrelated histories, or a shallow clone without it` | The base branch was not fetched whole, or the branch shares no history with it | Keep `fetch-depth: 0` and the fetch without `--depth`; rebase the branch |
+| The rescan's invariants step: `::error::check-removed: <repository> (<definitions>) is no longer published but still serves <n> tag(s) to an anonymous consumer, unscanned; the first: <tags>` | A repository on the removed list can still be pulled from by tag, and nothing scans it | Delete the versions behind the tags, or the package (the owner's, register row M27). The run is red every day until the tags are gone or the repository refuses anonymous pulls. In a fork the repository may be upstream's: [a published pair that leaves the tree](#a-published-pair-that-leaves-the-tree) |
+| The rescan's invariants step: `::error::check-removed: <repository> (<definitions>): the anonymous pull-token request got no usable answer, so its tags are not known: <reason>`, or the same with `tag list request`. Before it, one line per retry: `retrying <url> in <n>s (attempt <m> of <total>): <reason>` | The registry did not answer, answered with another status than 200, 401, 403 or 404, refused a later page, or answered with something that is no token or no tag list | Re-dispatch rescan when the registry answers again; the list is never read as "no tags" |
 | `rescan` fails with *"::error::rescan: the record of unscanned platform manifests … is missing"* | `rescan-out/unscanned.tsv`, which the scan step writes on every run, is not on disk, so nobody can say that every platform manifest was scanned | Read the scan step's log for why the record was not written; re-dispatch rescan |
 | `rescan` fails with *"::error::reattest: … could not be read through verification after 3 attempts"* | The registry shows an OpenVEX attestation on that digest, or could not say whether there is one, and no document verified against the declared identities (a registry or Sigstore outage, or an attestation by a signer the policy does not admit). The digest's document was not re-attested; closes, reopens and the status are withheld that day | Re-dispatch rescan. If it recurs, run `cosign verify-attestation --type openvex` against the digest with the README's identities and read the error. When the cause is no outage, the line comes back every day until the owner acts: [a previous OpenVEX document that no longer verifies](#a-previous-openvex-document-that-no-longer-verifies) |
 | `rescan` fails with *"::error::open-cve-issues: the open cve issues could not be read after … attempts"* | `gh issue list` failed on every attempt; the line ends with the last error. In the step "open cve issues (finding -> issue)" nothing is attested or re-attested, the closes and reopens are withheld, and no status or page is published that day; new issues are still filed when the dedup step's own read succeeds. In the dedup step no issue is filed, and the status and the page still run. In the step "fill in the EPSS and KEV cells of open cve issues" no open issue is edited that day, and new issues are still filed | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |

@@ -179,12 +179,14 @@ These steps hold the repository to what `catalogue-policy.yaml` declares. Each f
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
 flowchart LR
     SET[/"active_set<br/>Req 1.13"/]
+    RMV[/"removed<br/>Req 2.31"/]
     PRF[/"proofs<br/>Req 5.9"/]
     VER[/"verification<br/>Req 7.8"/]
     WFS[/"workflows<br/>Req 7.10"/]
     REL[/"release<br/>Req 7.7"/]
     TRI[/"triage<br/>Req 6.49"/]
     AS["Active set well formed, no group split;<br/>the pull request touches no inactive definition<br/>and no chart deploying none<br/>Req 1.16, 1.18, 1.19 · Decision 11"]
+    RP["No published pair (directory, repository)<br/>of the base left without an entry<br/>Req 2.31"]
     TS["Renovate's rendered tracking scope<br/>equals a fresh render<br/>Req 1.14 · Decision 11"]
     PB["Every active definition has a chart probe<br/>or a proof of kind none with a reason<br/>Req 5.8 to 5.10 · Decision 14"]
     VR["The Kyverno policies and README block<br/>equal a fresh render<br/>Req 7.8, 7.9 · Decision 6"]
@@ -193,6 +195,7 @@ flowchart LR
     AR["Accepted-risk files complete, no expiry<br/>past the largest ceiling, no ignore file elsewhere<br/>Req 6.11, 6.12 · Decision 7"]
     FAIL(["validate fails, naming the value or entry"])
     SET --> AS
+    RMV --> RP
     SET --> TS
     SET --> PB
     PRF --> PB
@@ -201,6 +204,7 @@ flowchart LR
     REL --> RW
     TRI --> AR
     AS -.->|refused| FAIL
+    RP -.->|refused| FAIL
     TS -.->|differs| FAIL
     PB -.->|differs| FAIL
     VR -.->|differs| FAIL
@@ -212,6 +216,7 @@ flowchart LR
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Active set | `validate.yml`, step "active-set coherence and scope (Req 1.16, 1.18, 1.19)"; [`lint-active-set.sh`](../scripts/lint-active-set.sh) with `--changed`, the files the pull request changes against its base | [deactivate a definition](user-manual.md#deactivate-a-definition) | Req 1.16, 1.18, 1.19; Decision 11 |
+| Removed pairs | `validate.yml`, step "no published pair leaves the tree unrecorded (F8)", on a pull request only; [`base-tree.sh`](../scripts/base-tree.sh) extracts the merge base, [`lint-removed.sh`](../scripts/lint-removed.sh) compares | [a published pair that leaves the tree](user-manual.md#a-published-pair-that-leaves-the-tree) | Req 2.31; finding F8 of the requirements check: the daily checks take their repositories from the definitions, so a pair that leaves without an entry leaves its repository unwatched. Without a base to compare with the step fails, it does not pass |
 | Tracking scope | `validate.yml`, step "tracking scope rendering drift check (Req 1.14)"; [`render-tracking.sh --check`](../scripts/render-tracking.sh) | [Renovate managers](user-manual.md#renovate-managers) | Req 1.14; Decision 11 |
 | Functional proofs | `validate.yml`, step "every active definition declares a functional proof (Req 5.8 to 5.10)"; [`lint-probes.sh`](../scripts/lint-probes.sh), which also prints each kind none entry by name | [e2e, the kind suite](user-manual.md#e2e--the-kind-suite) | Req 5.8 to 5.10; Decision 14 |
 | Verification renderings | `validate.yml`, step "verification renderings drift check (Req 7.8, 7.9)"; [`render-verification.sh --check`](../scripts/render-verification.sh) | [policies](user-manual.md#policies) | Req 7.8, 7.9; Decision 6 |
@@ -788,6 +793,8 @@ flowchart TB
     FEED[/"triage.kev_feed, triage.drills<br/>Req 6.60, 7.7"/]
     TIERS[/"triage.ceilings, triage.kev_ceiling<br/>Req 6.49, 6.51"/]
     VIS["Every repository and tag pulls anonymously<br/>Req 2.21 · Decision 6"]
+    REMV[/"removed<br/>Req 2.31, 2.32"/]
+    LEFT["No removed repository serves<br/>a tag to an anonymous consumer<br/>Req 2.32"]
     ADM["The admission policy admits every<br/>tagged digest, rejects the unsigned control<br/>Req 2.24 · Decision 6"]
     DR{"Drill input?"}
     KEV["Fetch the KEV feed, or the drill's substitute<br/>Req 6.60 · Decision 13"]
@@ -795,7 +802,8 @@ flowchart TB
     CNT["Exactly one OpenVEX attestation on every<br/>digest and platform manifest · Req 6.44, 6.45<br/>ADR 0004"]
     NOEVAL(["Not evaluated: the run fails by name;<br/>no issue set, status or page today · Req 6.60"])
     RED(["The run fails, naming each check<br/>that did not hold"])
-    IN --> VIS & ADM & DR & CNT
+    IN --> VIS & LEFT & ADM & DR & CNT
+    REMV --> LEFT
     FEED --> DR
     DR -->|none: the declared feed| KEV
     DR -->|kev-outage or kev-synthetic| KEV
@@ -803,6 +811,7 @@ flowchart TB
     TIERS --> TIER
     KEV -.->|unreachable, or a file<br/>without its list| NOEVAL
     VIS -.-> RED
+    LEFT -.->|a tag left, or a list<br/>that cannot be read| RED
     ADM -.-> RED
     TIER -.->|over its tier| RED
     CNT -.-> RED
@@ -810,7 +819,7 @@ flowchart TB
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
-| Visibility, admission, tiers, count | `rescan.yml`, step "invariants (Req 2.21, 2.24, 6.44, 6.51)"; [`check-visibility.sh`](../scripts/check-visibility.sh), [`verify-catalogue.sh`](../scripts/verify-catalogue.sh), [`check-exceptions.sh`](../scripts/check-exceptions.sh) `rescan`, [`check-attestation-count.sh`](../scripts/check-attestation-count.sh); the four run independently and fail the step together | [reading job summaries](user-manual.md#reading-job-summaries), [policies](user-manual.md#policies) | Req 2.21, 2.24, 6.44, 6.45, 6.51; Decision 6, review D1. The tier check refuses an `expired_at` that is not a plain `YYYY-MM-DD` date as a breach by name; before 2026-12-01 it skipped such an entry. An entry whose `expired_at` is today or earlier is lapsed and is left to the expiries step. Since finding F25 the tier check takes the day's compile reports (`rescan-out/vex`) as a fourth argument: the reports read for an exception file `<definition>.yaml` are those of the digests whose compile report names that definition, because the report file name carries the repository's name and `valkey-compat` publishes to the valkey repository. A file whose definition no compile report names gets one warning line and the largest applicable ceiling. The pairing fails closed (review of 2026-12-01): a compile report that cannot be read or names no definition, and a scan report no compile report claims, are each an error by name and fail the check. So does a paired scan report that cannot be read or is not an object, by name and with its own count line, because its findings would be missing from the tiers |
+| Visibility, removed, admission, tiers, count | `rescan.yml`, step "invariants (Req 2.21, 2.24, 6.44, 6.51)"; [`check-visibility.sh`](../scripts/check-visibility.sh), [`check-removed.sh`](../scripts/check-removed.sh), [`verify-catalogue.sh`](../scripts/verify-catalogue.sh), [`check-exceptions.sh`](../scripts/check-exceptions.sh) `rescan`, [`check-attestation-count.sh`](../scripts/check-attestation-count.sh); the five run independently and fail the step together | [reading job summaries](user-manual.md#reading-job-summaries), [policies](user-manual.md#policies), [a published pair that leaves the tree](user-manual.md#a-published-pair-that-leaves-the-tree) | Req 2.21, 2.24, 2.32, 6.44, 6.45, 6.51; Decision 6, review D1. Finding F8 (2026-12-01): the removed list's repositories that no current definition publishes to are asked for every page of their tags with no credentials; a tag left, or a list that cannot be read after its retries, fails by name every day, a 401, 403 or 404 means nobody can pull. The tier check refuses an `expired_at` that is not a plain `YYYY-MM-DD` date as a breach by name; before 2026-12-01 it skipped such an entry. An entry whose `expired_at` is today or earlier is lapsed and is left to the expiries step. Since finding F25 the tier check takes the day's compile reports (`rescan-out/vex`) as a fourth argument: the reports read for an exception file `<definition>.yaml` are those of the digests whose compile report names that definition, because the report file name carries the repository's name and `valkey-compat` publishes to the valkey repository. A file whose definition no compile report names gets one warning line and the largest applicable ceiling. The pairing fails closed (review of 2026-12-01): a compile report that cannot be read or names no definition, and a scan report no compile report claims, are each an error by name and fail the check. So does a paired scan report that cannot be read or is not an object, by name and with its own count line, because its findings would be missing from the tiers |
 | The KEV feed and drills | the same step; `triage-policy.sh kev-feed` is always read, and when the dispatch's `drill` input is not `none`, `triage-policy.sh drill-feed` replaces its address | [crons and cadence](user-manual.md#crons-and-cadence) | Req 6.60: an outage is a failure, not a pass, and so is a file that parses but holds no `vulnerabilities` list, an empty one, or a `count` that differs from the list's length: `check-exceptions.sh` refuses it here, the reporter and the status refuse it in their own steps; Decision 13 (live drills, task 16.8) |
 
 #### What a consumer is given

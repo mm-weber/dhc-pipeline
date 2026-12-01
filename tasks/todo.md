@@ -272,7 +272,7 @@ track (`conductor/tracks.md`).
       therefore not match the valkey-compat scan image, and the gate would
       apply no statement to it. To verify first: one pull request build of
       valkey-compat with a statement that should suppress.
-- [ ] A definition deleted while it is the only publisher of its repository
+- [x] A definition deleted while it is the only publisher of its repository
       makes the repository vanish from the rescan silently (found
       2026-12-01 by the second review of cluster 3.7, finding F25, by reading;
       it was so before that cluster, not fixed):
@@ -281,6 +281,18 @@ track (`conductor/tracks.md`).
       its digests are neither scanned nor refused, with no error line. A
       changed `image:` line does the same. The manual says to keep the
       directory ("Deactivate a definition"); nothing enforces it.
+      Closed 2026-12-01 (cluster 3.8, finding F8): a published pair leaves
+      the tree only with an entry in the `removed:` list of
+      `catalogue-policy.yaml` (`lint-removed.sh` in validate, Req 2.31), and
+      the daily `check-removed.sh` fails the rescan while a removed
+      repository serves tags (Req 2.32).
+- [ ] `build.yml` and `e2e.yml` fetch the base with `--depth=1` (found
+      2026-12-01 in cluster 3.8; `validate.yml` had it too and now fetches
+      the base whole). It marks the base's tip as a commit without parents
+      in the full clone, so once the base has moved past the commit the
+      pull request was merged onto, the merge base can be unresolvable and
+      `git diff origin/<base>...HEAD` fails. The job then fails, it does
+      not pass. The fix is to drop `--depth=1` in each.
 - [ ] The tier check's gate mode skips a scan report that is not readable
   JSON (`scripts/check-exceptions.sh`, `severities()`): the exception is
   tiered by the largest ceiling, exit 0. Older than cluster 3.7, which
