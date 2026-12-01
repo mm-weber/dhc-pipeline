@@ -8,7 +8,12 @@
 # ($STUB_DIR/routes/<token|list>.<path, / as _>.<last parameter, or first>):
 # line <n> answers call <n>, the last line every later call; a line is the
 # status (or "network"), the Link header's target (or -) and the body,
-# tab-separated. A request without a route is answered 599. Every call is
+# tab-separated. The target "noheaders" writes no header file and the body
+# "nobody" no body file. A headers file beside the routes
+# ($STUB_DIR/headers/<the route's name>, the same line per call, - for none)
+# holds further raw header lines, \r\n between them. With $STUB_CURLRC set the
+# stub reads $HOME/.curlrc as curl does: unless -q or --disable comes first.
+# A request without a route is answered 599. Every call is
 # logged to $STUB_ARGV, and to $STUB_DIR/auth with its kind and the
 # credentials it carried.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
@@ -27,6 +32,9 @@ fresh() { # a root whose one definition, app, publishes ghcr.io/acme/dhc/app
 #!/usr/bin/env bash
 printf 'curl %s\n' "$*" >> "${STUB_ARGV}"
 out="" hdr="" fmt="" url="" auth="" cred="" include="" failflag=""
+if [ -n "${STUB_CURLRC:-}" ]; then
+  case "${1:-}" in -q* | --disable) ;; *) cred=" curlrc $(tr '\n' ' ' < "$HOME/.curlrc")" ;; esac
+fi
 header() {
   case "$1" in @*) local l; while IFS= read -r l; do header "$l"; done < "${1#@}"; return ;; esac
   case "${1,,}" in authorization:*) auth="${auth:+$auth,}${1#*: }" ;; cookie:*) cred="$cred $1" ;; esac
@@ -81,12 +89,18 @@ written() { [ -n "$fmt" ] || return 0; local f="${fmt//'%{http_code}'/$1}"; f="$
 if [ "$status" = network ]; then
   echo "curl: (6) Could not resolve host: ghcr.io" >&2; written 000; exit 6
 fi
-headers=$(printf 'HTTP/2 %s \r\n' "$status"; [ "$link" = - ] || printf 'link: <%s>; rel="next"\r\n' "$link"; printf '\r\nx')
+more=-
+if [ -e "${STUB_DIR}/headers/$key" ]; then
+  more=$(sed -n "${n}p" "${STUB_DIR}/headers/$key"); [ -n "$more" ] || more=$(tail -n 1 "${STUB_DIR}/headers/$key")
+fi
+nohdr=""; [ "$link" = noheaders ] && { nohdr=1; link=-; }
+headers=$(printf 'HTTP/2 %s \r\n' "$status"; [ "$link" = - ] || printf 'link: <%s>; rel="next"\r\n' "$link"; [ "$more" = - ] || printf '%b\r\n' "$more"; printf '\r\nx')
 headers="${headers%x}"
-[ -n "$hdr" ] && { if [ "$hdr" = - ]; then printf '%s' "$headers"; else printf '%s' "$headers" > "$hdr"; fi; }
+[ -z "$nohdr" ] && [ -n "$hdr" ] && { if [ "$hdr" = - ]; then printf '%s' "$headers"; else printf '%s' "$headers" > "$hdr"; fi; }
 if [ -n "$failflag" ] && [ "$status" -ge 400 ]; then
   echo "curl: (22) The requested URL returned error: $status" >&2; written "$status"; exit 22
 fi
+[ "$body" = nobody ] && { written "$status"; exit 0; }
 text=$body; [ -n "$include" ] && text="$headers$body"
 if [ -n "$out" ] && [ "$out" != - ]; then printf '%s' "$text" > "$out"; else printf '%s' "$text"; fi
 written "$status"
@@ -107,6 +121,9 @@ removed() { # ["<definition> <repository name>"...] -> the policy, one removed e
 }
 route() { # <token|list> <repository name> <first|last tag> <status> <link or -> <body>: one more answer
   printf '%s\t%s\t%s\n' "$4" "$5" "$6" >> "$SB/routes/$1.acme_dhc_$2.$3"
+}
+header() { # <token|list> <repository name> <first|last tag> <header lines, \r\n between them, or ->: one more answer's further headers
+  mkdir -p "$SB/headers"; printf '%s\n' "$4" >> "$SB/headers/$1.acme_dhc_$2.$3"
 }
 token() { route token "$1" first 200 - "{\"token\":\"anon-$1\"}"; } # <repository name>: its anonymous token
 tags() { # <repository name> <tag>... -> the body of one list page
@@ -327,6 +344,271 @@ for half in "an entry without a reason" "two removed sections"; do
     || fail "$half: no refusal of the reader is shown" "removed_pairs: $REFUSAL" "output: $OUT"
   [ "$(calls)" -eq 0 ] && pass "$half: no curl call" || fail "$half: curl called $(calls) time(s), want 0" "$(cat "$SB/argv")"
 done
+# (k) a 401, 403 or 404 is a refusal only when the registry itself says so: no
+#     Retry-After, no x-ratelimit-remaining: 0, and a JSON body whose errors
+#     are each DENIED, UNAUTHORIZED or NAME_UNKNOWN. Anything else (a rate
+#     limit, a proxy's page) is retried and then fails by name with the status
+DENIED='{"errors":[{"code":"DENIED","message":"requested access to the resource is denied"}]}'
+for code in 401 403 404; do
+  for kind in token list; do
+    while IFS='|' read -r label headers body; do
+      fresh
+      removed "olddb gone"
+      [ "$kind" = list ] && token gone
+      route "$kind" gone first "$code" - "$body"
+      header "$kind" gone first "$headers"
+      DHC_RETRY_AFTER_CAP=0 unreadable "$kind answered $code, $label" "$kind" "$TOTAL"
+      expect_reported "$kind answered $code, $label" gone "(^|[^0-9])$code([^0-9]|$)"
+    done <<ANSWERS
+Retry-After in seconds|Retry-After: 7|$DENIED
+retry-after as a day|retry-after: Wed, 02 Dec 2026 07:28:00 GMT|$DENIED
+x-ratelimit-remaining: 0|x-ratelimit-remaining: 0|$DENIED
+X-RateLimit-Remaining: 0|X-RateLimit-Remaining: 0|$DENIED
+an HTML body|-|<html>DENIED</html>
+no body|-|nobody
+TOOMANYREQUESTS|-|{"errors":[{"code":"TOOMANYREQUESTS"}]}
+an empty errors list|-|{"errors":[]}
+DENIED and another code|-|{"errors":[{"code":"DENIED"},{"code":"TOOMANYREQUESTS"}]}
+another code and DENIED|-|{"errors":[{"code":"TOOMANYREQUESTS"},{"code":"DENIED"}]}
+DENIED and an error without a code|-|{"errors":[{"code":"DENIED"},{"message":"try later"}]}
+errors that are no list|-|{"errors":{"code":"DENIED"}}
+errors that are text|-|{"errors":["DENIED"]}
+a code that is no text|-|{"errors":[{"code":["DENIED"]}]}
+JSON without errors|-|{"message":"DENIED"}
+JSON that is no object|-|[{"code":"DENIED"}]
+ANSWERS
+  done
+done
+#     the registry's own refusals as measured, with quota left: clean at once
+while IFS='|' read -r label kind code headers body; do
+  fresh
+  removed "olddb gone"
+  [ "$kind" = list ] && token gone
+  route "$kind" gone first "$code" - "$body"
+  header "$kind" gone first "$headers"
+  run
+  expect_rc "refusal, $label" 0
+  expect_plain "refusal, $label" gone 'anonymous|unauthenticated|without credentials'
+  expect_asked "refusal, $label" "$kind" gone 1
+done <<ANSWERS
+DENIED|token|403|-|$DENIED
+UNAUTHORIZED|list|401|-|{"errors":[{"code":"UNAUTHORIZED","message":"authentication required"}]}
+NAME_UNKNOWN|list|404|-|{"errors":[{"code":"NAME_UNKNOWN","message":"repository name not known to registry"}]}
+two codes of the three|list|403|-|{"errors":[{"code":"DENIED"},{"code":"UNAUTHORIZED"}]}
+quota left|token|403|x-ratelimit-remaining: 40|$DENIED
+ANSWERS
+#     a rate limit that passes: the list behind it is read
+for kind in token list; do
+  fresh
+  removed "olddb gone"
+  route "$kind" gone first 403 - '{"errors":[{"code":"TOOMANYREQUESTS"}]}'
+  token gone
+  route list gone first 200 - "$(tags gone edge-a)"
+  run
+  expect_rc "$kind rate limited once" 1
+  expect_reported "$kind rate limited once" gone edge-a
+  expect_asked "$kind rate limited once" "$kind" gone 2
+done
+#     429, 400 and 500 are no refusals, whatever their body says
+for code in 429 400 500; do
+  for kind in token list; do
+    fresh
+    removed "olddb gone"
+    [ "$kind" = list ] && token gone
+    route "$kind" gone first "$code" - "$DENIED"
+    unreadable "$kind answered $code" "$kind" "$TOTAL"
+    expect_reported "$kind answered $code" gone "(^|[^0-9])$code([^0-9]|$)"
+  done
+done
+# (l) the Retry-After of a retried answer sets its rest, for that retry only
+for code in 429 403; do
+  for kind in token list; do
+    fresh
+    # shellcheck disable=SC2016  # the stub's own expansion
+    printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$SB/bin/sleep"; chmod +x "$SB/bin/sleep"
+    removed "olddb gone"
+    route "$kind" gone first "$code" - "$DENIED"
+    header "$kind" gone first 'Retry-After: 7'
+    route "$kind" gone first network - none
+    header "$kind" gone first -
+    token gone
+    route list gone first 200 - "$(tags gone "$SIG1")"
+    run
+    expect_rc "$kind answered $code with Retry-After" 0
+    grep -qE "in 7s, as Retry-After asks \(attempt 2 of $TOTAL\): .*$code" <<<"$OUT" && pass "$kind answered $code with Retry-After: the retry line names the rest" \
+      || fail "$kind answered $code with Retry-After: no retry line naming the rest" "output: $OUT"
+    SLEPT=$(paste -sd' ' "$SB/slept" 2>/dev/null)
+    [ "$SLEPT" = "7 0" ] && pass "$kind answered $code with Retry-After: rests 7s, then as set" \
+      || fail "$kind answered $code with Retry-After: rested '$SLEPT', want '7 0'" "output: $OUT"
+  done
+done
+# (m) a list answer that is not this repository's list of tags is unusable
+LONG=$(printf '%0129d' 0)
+while IFS='|' read -r label body; do
+  fresh
+  removed "olddb gone"
+  token gone
+  route list gone first 200 - "$body"
+  unreadable "list, $label" list "$TOTAL"
+done <<ANSWERS
+another repository's name|$(tags other "$SIG1")
+another repository's name, null tags|{"name":"acme/dhc/other","tags":null}
+a longer name|$(tags gone-x "$SIG1")
+the name with the host|{"name":"ghcr.io/acme/dhc/gone","tags":[]}
+no name|{"tags":[]}
+no tags key|{"name":"acme/dhc/gone"}
+tags that are text|{"name":"acme/dhc/gone","tags":""}
+tags that are a map|{"name":"acme/dhc/gone","tags":{}}
+tags that are false|{"name":"acme/dhc/gone","tags":false}
+a tag with a space|$(tags gone 'edge a')
+a tag ending in a newline|$(tags gone 'edge\n')
+a tag starting with a dash|$(tags gone -edge)
+a tag of 129 characters|$(tags gone "$LONG")
+an empty tag|$(tags gone '')
+a sha256- tag outside the grammar|$(tags gone 'sha256-a/b')
+ANSWERS
+#     the second page is held to the same name
+fresh
+removed "olddb gone"
+token gone
+route list gone first 200 "$(next gone "$SIG1")" "$(tags gone "$SIG1")"
+route list gone "$SIG1" 200 - "$(tags other "$SIG2")"
+unreadable "second page of another repository" list $((TOTAL + 1))
+#     null tags with the right name: the empty list
+fresh
+removed "olddb gone"
+token gone
+route list gone first 200 - '{"name":"acme/dhc/gone","tags":null}'
+run
+expect_rc "null tags" 0
+expect_plain "null tags" gone .
+expect_asked "null tags" list gone 1
+#     an unusable token: the list is not asked with it
+while IFS='|' read -r label body; do
+  fresh
+  removed "olddb gone"
+  route token gone first 200 - "$body"
+  unreadable "token, $label" token "$TOTAL"
+  expect_asked "token, $label" list gone 0
+done <<'ANSWERS'
+empty|{"token":""}
+null|{"token":null}
+a number|{"token":5}
+a space|{"token":" "}
+ANSWERS
+# (n) the Link header, read by name in any case and by rel
+while IFS='|' read -r label headers; do
+  fresh
+  removed "olddb gone"
+  token gone
+  route list gone first 200 - "$(tags gone "$SIG1")"
+  header list gone first "$headers"
+  route list gone "$SIG1" 200 - "$(tags gone edge-a)"
+  run
+  expect_rc "$label" 1
+  expect_reported "$label" gone edge-a
+  expect_asked "$label" list gone 2
+done <<LINKS
+Link:|Link: <$(next gone "$SIG1")>; rel="next"
+link:|link: <$(next gone "$SIG1")>; rel="next"
+LINK:|LINK: <$(next gone "$SIG1")>; rel="next"
+rel prev, then rel next|Link: <$(next gone "$SIG2")>; rel="prev", <$(next gone "$SIG1")>; rel="next"
+LINKS
+fresh
+removed "olddb gone"
+token gone
+route list gone first 200 - "$(tags gone "$SIG1")"
+header list gone first "Link: <$(next gone "$SIG1")>; rel=\"prev\""
+route list gone "$SIG1" 200 - "$(tags gone edge-a)"
+run
+expect_rc "rel prev alone" 0
+expect_plain "rel prev alone" gone .
+expect_asked "rel prev alone" list gone 1
+while IFS='|' read -r label headers; do
+  fresh
+  removed "olddb gone"
+  token gone
+  route list gone first 200 - "$(tags gone "$SIG1")"
+  header list gone first "$headers"
+  unreadable "$label" list "$TOTAL"
+done <<LINKS
+rel next without angle brackets|Link: $(next gone "$SIG1"); rel="next"
+rel next with an open angle bracket|Link: <$(next gone "$SIG1"); rel="next"
+LINKS
+# (o) two failing repositories fail the run as one does
+fresh
+removed "olddb gone" "oldcache cache"
+token gone; token cache
+route list gone first 200 - "$(tags gone edge-a)"
+route list cache first 200 - "$(tags cache edge-b)"
+run
+expect_rc "two with tags" 1
+expect_reported "two with tags" gone edge-a
+expect_reported "two with tags" cache edge-b
+# (p) a repository another's name merely contains, or matches as a pattern, is
+#     not still published
+for pair in "app app-x" "a.p app"; do
+  fresh
+  printf 'image: ghcr.io/acme/dhc/%s\n' "${pair#* }" > "$SB/root/image/app/image.yaml"
+  removed "oldapp ${pair% *}"
+  token "${pair% *}"
+  route list "${pair% *}" first 200 - "$(tags "${pair% *}" edge-a)"
+  run
+  expect_rc "removed ${pair% *}, published ${pair#* }" 1
+  expect_reported "removed ${pair% *}, published ${pair#* }" "${pair% *}" edge-a
+done
+#     an image.yaml that cannot be read (a link to a file every reader, root
+#     too, gets an I/O error from): exit 2 by name, no curl call
+fresh
+removed "olddb gone"
+token gone
+route list gone first 200 - "$(tags gone "$SIG1")"
+ln -sf /proc/self/mem "$SB/root/image/app/image.yaml"
+run
+expect_rc "unreadable image.yaml" 2
+grep -q '^::error::check-removed: .*image/app/image.yaml' <<<"$OUT" && pass "unreadable image.yaml: named" || fail "unreadable image.yaml: not named" "output: $OUT"
+[ "$(calls)" -eq 0 ] && pass "unreadable image.yaml: no curl call" || fail "unreadable image.yaml: curl called $(calls) time(s), want 0" "$(cat "$SB/argv")"
+# (q) nothing is reused from an earlier request or repository.
+#     A body: a retried answer's token, an earlier repository's refusal
+fresh
+removed "olddb gone"
+route token gone first 503 - '{"token":"anon-gone"}'
+route token gone first 200 - nobody
+unreadable "a token answer without a body after one with" token "$TOTAL"
+expect_asked "a token answer without a body after one with" list gone 0
+fresh
+removed "oldcache cache" "olddb gone"
+route token cache first 403 - "$DENIED"
+route token gone first 403 - nobody
+unreadable "a refusal without a body after another repository's" token "$TOTAL"
+#     headers: without its own, a page is not known to be the last
+fresh
+removed "olddb gone"
+token gone
+route list gone first 200 noheaders "$(tags gone "$SIG1")"
+unreadable "a page without headers after a token answer with" list "$TOTAL"
+#     pages seen and tags: the second repository's refusal is of its first page
+fresh
+removed "oldcache cache" "olddb gone"
+token cache; token gone
+route list cache first 200 - "$(tags cache edge-b)"
+route list gone first 403 - "$DENIED"
+run
+expect_rc "a refusal after another repository's pages" 1
+expect_reported "a refusal after another repository's pages" cache edge-b
+[ "$(lines "$(naming gone)")" -eq 1 ] && [ -z "$(errors gone)" ] && pass "a refusal after another repository's pages: one plain line" \
+  || fail "a refusal after another repository's pages: no one plain line naming ghcr.io/acme/dhc/gone" "output: $OUT"
+expect_asked "a refusal after another repository's pages" list gone 1
+# (r) a curlrc in HOME adds no credentials (PYTHONUSERBASE: PyYAML may live in the real HOME)
+fresh
+removed "olddb gone"
+token gone
+route list gone first 200 - "$(tags gone "$SIG1")"
+mkdir "$SB/home"; echo 'user = "ambient:secret"' > "$SB/home/.curlrc"
+PYTHONUSERBASE="${PYTHONUSERBASE:-$HOME/.local}" HOME="$SB/home" STUB_CURLRC=1 run
+expect_rc "a curlrc in HOME" 0
+expect_asked "a curlrc in HOME" list gone 1
+! grep -q curlrc "$SB/auth" && pass "a curlrc in HOME: not read" || fail "a curlrc in HOME: its credentials are sent" "$(cat "$SB/auth")"
 # (i) over every run above: a token request carries no Authorization, a list
 #     request only the anonymous token of its repository, and no call carries
 #     any other credential
