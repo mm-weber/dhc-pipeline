@@ -161,6 +161,23 @@ report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0001:HIGH:suppr
 out=$(rescan); rc=$?
 [ "$rc" -eq 0 ] && grep -q "1 exception" <<<"$out" && pass "rescan mode passes and counts" || fail "rescan mode passes and counts" "rc=$rc" "$out"
 
+# 11: expired_at is a calendar day (the time rule). An entry whose expired_at
+#     is a datetime ('YYYY-MM-DD 00:00:00', which YAML reads as a datetime)
+#     is refused by name in both modes, never skipped: skipped, a CRITICAL
+#     whose exception runs 82 days against a 30-day ceiling is reported as
+#     "0 exception(s) within their tiers".
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0006 "$TODAY" "$(d '+82 days') 00:00:00"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/report.json" "CVE-2026-0006:CRITICAL:suppressed"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0006:CRITICAL:suppressed"
+names_the_field() { grep -F "::error::check-exceptions:" <<<"$1" | grep -F "triage/accepted-risk/grafana.yaml" | grep -F "CVE-2026-0006" | grep -qF "expired_at"; }
+out=$(gate); rc=$?
+[ "$rc" -ne 0 ] && names_the_field "$out" \
+  && pass "gate mode refuses a datetime expired_at by name" || fail "gate mode refuses a datetime expired_at by name" "rc=$rc" "$out"
+out=$(rescan); rc=$?
+[ "$rc" -ne 0 ] && names_the_field "$out" \
+  && pass "rescan mode refuses a datetime expired_at by name" || fail "rescan mode refuses a datetime expired_at by name" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-exceptions tests passed"

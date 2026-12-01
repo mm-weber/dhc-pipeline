@@ -313,5 +313,34 @@ fresh
   > "$SB/triage/accepted-risk/grafana.yaml"
 run_case "different ids, same path passes" 0
 
+# --- the time rule: decided_at and expired_at are calendar days -------------
+
+# 28: a calendar day is a plain ISO date (a YAML date or the string
+#     YYYY-MM-DD). A datetime in its place is refused by name, never truncated
+#     to its day: YAML reads '2027-02-20 00:00:00' as a datetime, the tier
+#     check (check-exceptions.sh) cannot read it, and the exception would
+#     pass here and be skipped there. One line names file, entry and field.
+calendar_day_case() { # name, field, sed expression applied to the valid entry
+  local name="$1" field="$2" expr="$3" out rc
+  fresh
+  { echo "vulnerabilities:"; valid_body "$OK_DATE" | sed "$expr"; } > "$SB/triage/accepted-risk/grafana.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL $name: exit $rc, expected 1"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  if ! grep -F "triage/accepted-risk/grafana.yaml" <<<"$out" | grep -F "CVE-2026-33186" | grep -qF "$field"; then
+    echo "FAIL $name: no line names the file, the entry and '$field'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  echo "ok   $name"
+}
+calendar_day_case "expired_at with a time of day fails by name" expired_at \
+  "s|^    expired_at: .*|    expired_at: $OK_DATE 00:00:00|"
+calendar_day_case "expired_at with a time and an offset fails by name" expired_at \
+  "s|^    expired_at: .*|    expired_at: ${OK_DATE}T23:30:00-05:00|"
+calendar_day_case "decided_at with a time of day fails by name" decided_at \
+  "s|^    decided_at: .*|    decided_at: $TODAY 10:00:00|"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
