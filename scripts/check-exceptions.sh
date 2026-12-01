@@ -33,9 +33,12 @@
 # report that cannot be read or names no definition is an error by name, and so
 # is any '*.json' in the reports directory that no compile report claims by
 # its '<key>__<12 hex>' stem, because its findings would be tiered against
-# nothing. Either one ends the run with exit 1 after the tiers are printed, and
-# a tier breach does not hide it: breaches and pairing errors of one run are
-# all printed before the exit. A
+# nothing. A report that is paired with an exception file's definition but is
+# not readable JSON is an error by name too: skipped, its findings would be
+# unseen and the exceptions tiered without them. Any of these ends the run with
+# exit 1 after the tiers are printed, and a tier breach does not hide it:
+# breaches, pairing errors and unreadable reports of one run are all printed
+# before the exit. A
 # definition with an exception file and no compile report naming it is said so
 # in one warning line, and its entries get the largest applicable ceiling
 # (the "no finding" tier above).
@@ -137,13 +140,16 @@ if wrong:
 
 def severities(paths):
     """cve -> highest severity (by aperture rank) across reports, from both uncovered
-    and ignorefile-suppressed findings."""
+    and ignorefile-suppressed findings. A report that is not readable JSON is
+    collected in 'unreadable' in rescan mode; gate mode skips it."""
     rank = {s: len(aperture) - i for i, s in enumerate(aperture)}
     best = {}
     for p in paths:
         try:
             doc = json.load(open(p))
         except Exception:
+            if mode == "rescan" and p not in unreadable:
+                unreadable.append(p)
             continue
         for r in doc.get("Results") or []:
             found = [(v.get("VulnerabilityID"), v.get("Severity")) for v in r.get("Vulnerabilities") or []]
@@ -156,6 +162,7 @@ def severities(paths):
 
 today = as_day(sys.argv[10])
 unpaired = []  # rescan mode: compile reports and Trivy reports that cannot be paired
+unreadable = []  # rescan mode: paired Trivy reports that are not readable JSON
 lane = os.path.join(root, "triage", "accepted-risk")
 if mode == "gate":
     files = [os.path.join(lane, f"{image}.yaml")]
@@ -232,7 +239,11 @@ for u in unpaired:
     err(u)
 if unpaired:
     err(f"{len(unpaired)} report(s) could not be paired with a definition, so the tiers are not fully evaluated (Req 6.51)")
-if breaches or unpaired:
+for p in unreadable:
+    err(f"report {p} cannot be read, so its findings are missing from the tiers")
+if unreadable:
+    err(f"{len(unreadable)} report(s) could not be read, so the tiers are not fully evaluated (Req 6.51)")
+if breaches or unpaired or unreadable:
     sys.exit(1)
 print(f"check-exceptions: {checked} exception(s) within their tiers")
 PY
