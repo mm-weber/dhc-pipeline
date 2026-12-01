@@ -40,11 +40,18 @@ violations=0
 
 # Today is a calendar day: DHC_TODAY (a plain YYYY-MM-DD, the test seam) or,
 # without it, the UTC day of the wall clock. Anything else is refused by name.
-TODAY="${DHC_TODAY:-$(date -u +%F)}"
-if [[ ! "$TODAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [ "$(date -u -d "$TODAY" +%F 2>/dev/null)" != "$TODAY" ]; then
-  echo "::error::lint-accepted-risk: DHC_TODAY '$TODAY' is not a plain ISO date (YYYY-MM-DD), refusing rather than reading the wall clock instead" >&2
-  exit 2
-fi
+# The reading is scripts/days.py, the one place the time rule is implemented.
+TODAY=$(python3 - "$HERE" <<'PY'
+import os, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import days
+try:
+    print(days.today(os.environ))
+except ValueError as e:
+    sys.exit(f"::error::lint-accepted-risk: {e}")
+PY
+) || exit 2
 
 # --- Req 6.12: no suppression channel outside the lane ----------------------
 # Vendored trees are not ours to police; temp/ is gitignored scratch space.
@@ -63,7 +70,11 @@ import re
 import sys
 
 path, rel, max_days, notice_days = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
-today = datetime.date.fromisoformat(sys.argv[5])
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[6])
+from days import as_day
+
+today = as_day(sys.argv[5])
 
 try:
     import yaml
@@ -110,22 +121,6 @@ def line_of(ident):
                 return number
     return 1
 
-
-def as_date(value):
-    # A calendar day: PyYAML resolves an unquoted YYYY-MM-DD to a date, and the
-    # quoted string YYYY-MM-DD is read the same. A datetime (PyYAML resolves
-    # 'YYYY-MM-DD hh:mm:ss' to one) is refused, never truncated to its day.
-    if isinstance(value, datetime.datetime):
-        return None
-    if isinstance(value, datetime.date):
-        return value
-    text = str(value).strip()
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        return None
-    try:
-        return datetime.date.fromisoformat(text)
-    except ValueError:
-        return None
 
 
 # (id, path) already claimed, so Req 6.25 can name the entry that claimed it.
@@ -176,14 +171,14 @@ for index, entry in enumerate(entries):
     raw = entry.get("expired_at")
     if raw is None:
         continue
-    expiry = as_date(raw)
+    expiry = as_day(raw)
     if expiry is None:
         print(f"::error file={rel},line={line}::risk treatment (Req 6.11): {label} has expired_at '{raw}' — not a YYYY-MM-DD date, so Trivy will never expire it")
         errors += 1
         continue
 
     raw_decided = entry.get("decided_at")
-    decided = as_date(raw_decided) if raw_decided is not None else None
+    decided = as_day(raw_decided) if raw_decided is not None else None
     if raw_decided is not None and decided is None:
         print(f"::error file={rel},line={line}::risk treatment (Req 6.7): {label} has decided_at '{raw_decided}' — not a YYYY-MM-DD date, so its ceiling cannot be measured")
         errors += 1
@@ -224,7 +219,7 @@ if [ -d "$ROOT/$LANE" ]; then
       continue
     fi
 
-    if out=$(python3 -c "$PYSRC" "$f" "$rel" "$MAX_DAYS" "$NOTICE_DAYS" "$TODAY" 2>&1); then
+    if out=$(python3 -c "$PYSRC" "$f" "$rel" "$MAX_DAYS" "$NOTICE_DAYS" "$TODAY" "$HERE" 2>&1); then
       :
     else
       violations=$((violations + 1))

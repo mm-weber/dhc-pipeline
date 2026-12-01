@@ -87,11 +87,15 @@ fi
 # report and the statements compiled from them come from one file. Absent is
 # the common case (most images carry no exceptions) and compiles as before.
 EXCEPTIONS="${COMPILE_VEX_EXCEPTIONS:-$ROOT/triage/accepted-risk/${DEFINITION}.yaml}"
-COMPILE_VEX_EXCEPTIONS="$EXCEPTIONS" python3 - "$SRC" "$OUT" "$IMAGE" "$DIGEST" "$DEFINITION" "$@" <<'PY'
+COMPILE_VEX_EXCEPTIONS="$EXCEPTIONS" python3 - "$HERE" "$SRC" "$OUT" "$IMAGE" "$DIGEST" "$DEFINITION" "$@" <<'PY'
 import datetime, fnmatch, glob, json, os, re, sys
 
-src, out, image, digest, definition = sys.argv[1:6]
-tags = set(sys.argv[6:])
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from days import as_day
+
+src, out, image, digest, definition = sys.argv[2:7]
+tags = set(sys.argv[7:])
 # `definition` is what built this, `image` what it publishes as. They differ for
 # a variant, and the report keeps both.
 
@@ -323,27 +327,12 @@ if exceptions_path and os.path.isfile(exceptions_path):
         if isinstance(e, dict) and e.get("id"):
             exceptions.append(e)
 exceptions_name = os.path.basename(exceptions_path) if exceptions_path else ""
-def as_date(value):
-    """A calendar day: PyYAML resolves an unquoted YYYY-MM-DD to a date, and the
-    quoted string YYYY-MM-DD is read the same. A datetime (PyYAML resolves
-    'YYYY-MM-DD hh:mm:ss' to one) is refused, never cut to its day."""
-    if isinstance(value, datetime.datetime):
-        return None
-    if isinstance(value, datetime.date):
-        return value
-    text = str(value).strip()
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        return None
-    try:
-        return datetime.date.fromisoformat(text)
-    except ValueError:
-        return None
 # The time rule: a calendar day (expired_at, decided_at) is a plain ISO date.
 # Anything else is refused by name before a statement is written: a datetime
 # cut to its day would publish an "Expires:" nobody wrote.
 for e in exceptions:
     for field in ("expired_at", "decided_at"):
-        if e.get(field) is not None and as_date(e[field]) is None:
+        if e.get(field) is not None and as_day(e[field]) is None:
             print(f"compile-vex: {exceptions_name}: {e['id']} has {field} '{e[field]}', which is not "
                   f"a plain YYYY-MM-DD date; refusing to compile a day nobody wrote", file=sys.stderr)
             sys.exit(1)
@@ -368,7 +357,7 @@ def written(when):
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 def expired(entry, today):
     """Trivy's rule and the lint's: an entry is live through its expiry day."""
-    exp = as_date(entry.get("expired_at"))
+    exp = as_day(entry.get("expired_at"))
     return exp is not None and today is not None and exp < today
 def names_package(p, purl):
     """A purl written without a version names the package at every version."""
@@ -400,7 +389,7 @@ def action_statement(entry):
     if entry.get("paths"):
         parts.append("Binaries: " + ", ".join(entry["paths"]) + ".")
     if entry.get("expired_at"):
-        parts.append(f"Expires: {as_date(entry['expired_at']) or entry['expired_at']}.")
+        parts.append(f"Expires: {as_day(entry['expired_at']) or entry['expired_at']}.")
     return " ".join(parts)
 # The clock an exception is measured against is the attested report's, not the
 # runner's wall clock, so a compile is reproducible from its named inputs: the
@@ -453,8 +442,8 @@ for path in scan_reports:
             if lapses:
                 e = lapses[0]
                 note = (f"accepted-risk exception ({e.get('treatment', 'accept')}, decided "
-                        f"{as_date(e.get('decided_at')) or 'undated'}) expired on "
-                        f"{as_date(e.get('expired_at'))}; the finding is still listed in this "
+                        f"{as_day(e.get('decided_at')) or 'undated'}) expired on "
+                        f"{as_day(e.get('expired_at'))}; the finding is still listed in this "
                         f"digest's attested scan report ({basename}); awaiting a new decision")
                 lapsed += 1
             st = {
@@ -511,7 +500,7 @@ for path in scan_reports:
                 "status_notes": (f"accepted-risk exception in {exceptions_name}; real and shipped "
                                  f"for a bounded time, not coverage (Req 6.8)"),
             }
-            decided = as_date(entry.get("decided_at"))
+            decided = as_day(entry.get("decided_at"))
             if decided:
                 st["action_statement_timestamp"] = f"{decided.isoformat()}T00:00:00Z"
             if purl:

@@ -47,15 +47,23 @@ case "$MODE" in
   *) err "usage: check-exceptions.sh gate|rescan ..."; exit 2 ;;
 esac
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
 # Today is a calendar day: DHC_TODAY (a plain YYYY-MM-DD, the test seam) or,
 # without it, the UTC day of the wall clock. Anything else is refused by name.
-TODAY="${DHC_TODAY:-$(date -u +%F)}"
-if [[ ! "$TODAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [ "$(date -u -d "$TODAY" +%F 2>/dev/null)" != "$TODAY" ]; then
-  echo "::error::check-exceptions: DHC_TODAY '$TODAY' is not a plain ISO date (YYYY-MM-DD), refusing rather than reading the wall clock instead" >&2
-  exit 2
-fi
+# The reading is scripts/days.py, the one place the time rule is implemented.
+TODAY=$(python3 - "$HERE" <<'PY'
+import os, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import days
+try:
+    print(days.today(os.environ))
+except ValueError as e:
+    sys.exit(f"::error::check-exceptions: {e}")
+PY
+) || exit 2
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
 APERTURE=$("$HERE/triage-policy.sh" "$ROOT" aperture)
 KEV_DAYS=$("$HERE/triage-policy.sh" "$ROOT" kev-ceiling)
 LARGEST=$("$HERE/triage-policy.sh" "$ROOT" largest-ceiling)
@@ -63,8 +71,11 @@ CEILINGS=""
 IFS=',' read -r -a sevs <<< "$APERTURE"
 for s in "${sevs[@]}"; do CEILINGS="${CEILINGS}${s}=$("$HERE/triage-policy.sh" "$ROOT" ceiling "$s") "; done
 
-python3 - "$MODE" "$ROOT" "$IMAGE" "$REPORTS" "$KEV" "$APERTURE" "$KEV_DAYS" "$LARGEST" "$CEILINGS" "$TODAY" <<'PY'
+python3 - "$MODE" "$ROOT" "$IMAGE" "$REPORTS" "$KEV" "$APERTURE" "$KEV_DAYS" "$LARGEST" "$CEILINGS" "$TODAY" "$HERE" <<'PY'
 import datetime, glob, json, os, re, sys, yaml
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[11])
+from days import as_day
 mode, root, image, reports, kev_path, aperture, kev_days, largest, ceilings = sys.argv[1:10]
 aperture = aperture.split(",")
 kev_days, largest = int(kev_days), int(largest)
@@ -96,21 +107,7 @@ def severities(paths):
                     best[cve] = sev
     return best
 
-def as_date(v):
-    """A calendar day: a YAML date or the string YYYY-MM-DD. A datetime is
-    not one and is not truncated to its day."""
-    if isinstance(v, datetime.datetime):
-        return None
-    if isinstance(v, datetime.date):
-        return v
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(v).strip()):
-        return None
-    try:
-        return datetime.date.fromisoformat(str(v).strip())
-    except ValueError:
-        return None
-
-today = datetime.date.fromisoformat(sys.argv[10])
+today = as_day(sys.argv[10])
 lane = os.path.join(root, "triage", "accepted-risk")
 if mode == "gate":
     files = [os.path.join(lane, f"{image}.yaml")]
@@ -133,7 +130,7 @@ for f in files:
     doc = yaml.safe_load(open(f)) or {}
     for e in doc.get("vulnerabilities") or []:
         cve = e.get("id", "?")
-        expiry, decided = as_date(e.get("expired_at")), as_date(e.get("decided_at"))
+        expiry, decided = as_day(e.get("expired_at")), as_day(e.get("decided_at"))
         if e.get("expired_at") is None:
             continue  # a missing field is the lint's problem, not a tier
         if expiry is None:
