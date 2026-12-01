@@ -190,6 +190,12 @@ jobs:
       # the common ancestor, a pair only the overwritten commits held would not
       # be compared. A push whose previous commit is not known, or cannot be
       # fetched, fails by name too. Any other event skips this step.
+      # Before that, on both events, base-tree.sh extracts HEAD itself (the merge
+      # base of HEAD with itself is HEAD). The one extraction that will later
+      # read this commit as a base refuses it now when it holds a symlink or a
+      # submodule under the compared paths, so such a commit cannot reach main
+      # over a green check and then block its own repair. Nothing else uses
+      # that directory; lint-removed.sh reads the checkout.
       - name: no published pair leaves the tree unrecorded (F8)
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
@@ -222,6 +228,7 @@ jobs:
             fi
             base="$BEFORE"
           fi
+          scripts/base-tree.sh HEAD "${RUNNER_TEMP}/head"
           scripts/base-tree.sh "$base" "${RUNNER_TEMP}/base"
           scripts/lint-removed.sh "${RUNNER_TEMP}/base" .
 

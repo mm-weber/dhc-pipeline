@@ -4,8 +4,8 @@
 # tree needs an entry in the removed list of catalogue-policy.yaml (finding
 # F8). The daily checks build their repository list from the tree, so a pair
 # that leaves without an entry leaves its old repository unscanned and
-# unreported. The base-root holds image/ and catalogue-policy.yaml as the pull
-# request's base has them; root is the head. Both are built in a sandbox here.
+# unreported. The base-root holds image/ and catalogue-policy.yaml as the base
+# has them; root is the head. Both are built in a sandbox here.
 #   V1 a pair of the base the head neither publishes nor lists as removed;
 #   V2 an entry of the base's removed list that the head's list lost, unless
 #      the head publishes that pair again;
@@ -227,42 +227,6 @@ fresh; own_root; rm -r "$SB/head/image/db"; run_default
 fresh; own_root; run_default
 [ "$RC" -eq 0 ] && ! grep -q '::error' <<<"$OUT" && pass "no root argument: the script's repository, unchanged" \
   || fail "no root argument: the script's repository, unchanged" "want: exit 0" "exit=$RC" "got: $OUT"
-
-# 16: base-tree.sh refuses a merge base with a symlink at or under image/,
-#     catalogue-policy.yaml or triage/vex, or at triage, so a head holding one
-#     would block its own repair once on main. It is refused here: exit 1 and
-#     one ::error line naming the path below root, shell-quoted as base-tree.sh
-#     quotes it, whether the link's target is there or not. A dangling
-#     image.yaml stays exit 2 (case 12). A plain tree is unaffected, and so is
-#     a link base-tree.sh does not read.
-linkable() { # fresh, with every place of this case a plain file or directory in the head
-  fresh
-  mkdir -p "$SB/head/image/db/rootfs/etc" "$SB/head/triage/vex/app" "$SB/head/docs"
-  local f
-  for f in image/README.md image/.hidden image/db/rootfs/etc/conf "$ODD" triage/LOG.md triage/vex/a.json triage/vex/app/b.json docs/page.md; do
-    echo plain > "$SB/head/$f"
-  done
-}
-ODD=$'image/db/it\'s\nodd'
-linked() { # label, path; exit 1 and one error line naming the path
-  run
-  [ "$RC" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq 1 ] && grep '^::error::lint-removed: ' <<<"$OUT" | grep -qF -- "${2@Q}" && pass "$1" \
-    || fail "$1" "want: exit 1 and one ::error::lint-removed: line naming ${2@Q}" "exit=$RC" "got: $OUT"
-}
-linkable; passes "a plain tree with triage/vex and files beside every image.yaml"
-for P in image image/README.md image/.hidden image/db image/db/image.yaml image/db/rootfs image/db/rootfs/etc/conf "$ODD" \
-         catalogue-policy.yaml triage triage/vex triage/vex/a.json triage/vex/app triage/vex/app/b.json; do
-  linkable; mv "$SB/head/$P" "$SB/moved"; ln -s "$SB/moved" "$SB/head/$P"
-  linked "a live symlink in the head at ${P@Q}: exit 1 by name" "$P"
-  [ "$P" != image/db/image.yaml ] || continue # case 12
-  linkable; rm -r "${SB:?}/head/$P"; ln -s nowhere "$SB/head/$P"
-  linked "a dangling symlink in the head at ${P@Q}: exit 1 by name" "$P"
-done
-for P in triage/LOG.md docs/page.md docs; do
-  linkable; mv "$SB/head/$P" "$SB/moved"; ln -s "$SB/moved" "$SB/head/$P"
-  passes "a symlink base-tree.sh does not read, $P: unaffected"
-done
-linkable; mv "$SB/head" "$SB/moved"; ln -s moved "$SB/head"; passes "root itself reached through a symlink: unaffected"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-removed tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

@@ -17,19 +17,13 @@
 #       publishes that pair again.
 #   V3. No entry of the head's removed list names a pair the head publishes.
 #
-# Before the rules, a head with a symlink at or under image/,
-# catalogue-policy.yaml or triage/vex, or at triage, is refused, one ::error
-# line per link naming its path below root: base-tree.sh refuses a base that
-# holds one, so on main it would block its own repair.
-#
 # Image: lines are read through definition-lib's published_repository, the
 # removed list through its removed_pairs. Exit 0 with one summary line; 1 on
-# any violation, on such a symlink, or on a head list removed_pairs refuses (its
-# refusal is printed); 2 when there is nothing to compare: a usage error, a base
+# any violation, or on a head list removed_pairs refuses (its refusal is
+# printed); 2 when there is nothing to compare: a usage error, a base
 # without image/ or without a published pair, a base list removed_pairs
-# refuses, an image.yaml that is there and cannot be read (a dangling symlink
-# and a directory of that name included), or a head that cannot be searched for
-# symlinks.
+# refuses, or an image.yaml that is there and cannot be read (a dangling
+# symlink and a directory of that name included).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -74,24 +68,6 @@ if ! base_removed=$(removed_pairs "$BASE"); then
   exit 2
 fi
 head_pairs=$(published_pairs "$ROOT") || exit 2
-
-places=()
-vex=triage/vex
-[ ! -L "$ROOT/triage" ] || vex=triage # the link itself, not what lies behind it
-for p in image catalogue-policy.yaml "$vex"; do
-  if [ -e "$ROOT/$p" ] || [ -L "$ROOT/$p" ]; then places+=("$ROOT/$p"); fi
-done
-links=()
-if [ "${#places[@]}" -gt 0 ]; then
-  mapfile -d '' -t links < <(find "${places[@]}" -type l -print0)
-  wait $! || { echo "::error::lint-removed: $ROOT cannot be searched for symlinks" >&2; exit 2; }
-fi
-for f in "${links[@]}"; do
-  p=${f#"$ROOT"/}
-  echo "::error::lint-removed: the head holds a symlink at ${p@Q}: base-tree.sh refuses a base that holds one" >&2
-done
-[ "${#links[@]}" -eq 0 ] || exit 1
-
 if ! head_removed=$(removed_pairs "$ROOT"); then
   echo "lint-removed: the removed list is malformed; nothing else checked"
   exit 1
