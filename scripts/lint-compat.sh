@@ -17,7 +17,9 @@
 #   expired_at (lint-accepted-risk.sh): a decision without a date it must be
 #   revisited by is indistinguishable from a decision nobody is making. A
 #   review_by before decided_at is a clock running backwards (Req 4.8).
-# DHC_TODAY is the test seam.
+# "Today" is DHC_TODAY (a plain YYYY-MM-DD, the test seam) or, without it,
+# the UTC day of the wall clock; a DHC_TODAY that is not a plain ISO date is
+# refused by name with exit 2.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -31,7 +33,12 @@ sys.path.insert(0, sys.argv[2])
 import days
 from days import as_day
 
-root, today = sys.argv[1], days.today(os.environ)
+root = sys.argv[1]
+try:
+    today = days.today(os.environ)
+except ValueError as e:
+    print(f"::error::lint-compat: {e}", file=sys.stderr)
+    sys.exit(2)
 errors = 0
 charts = 0
 
