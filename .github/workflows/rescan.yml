@@ -153,8 +153,9 @@ jobs:
           # hard-failed if the WORLD was unreadable; from here each miss is
           # one manifest, skipped, counted and recorded in unscanned.tsv, and
           # the run goes red by its name in the final step (F9; Req 2.22,
-          # 6.3, 6.42). A digest whose VEX compile fails misses with all of
-          # its manifests, in the same record.
+          # 6.3, 6.42). A digest whose definition cannot be read, or whose
+          # VEX compile fails, misses with all of its manifests, in the same
+          # record.
           set -uo pipefail
           mkdir -p "$OUT/trivy" "$OUT/trivy-superseded" "$OUT/vex"
 
@@ -185,6 +186,10 @@ jobs:
           scanned=0; failed=0
           for key in "${!tags_of[@]}"; do
             repo="${key%@*}"; digest="${key#*@}"
+            # The repository's short name is the KEY of this digest's files
+            # only (VEX directory, compile report, scan reports): the
+            # re-attestation, the status and the lifecycle read them back
+            # under it. It is not the definition.
             name="${repo##*/}"
             read -r -a tags <<< "${tags_of[$key]}"
             read -r -a manifests <<< "${manifests_of[$key]}"
@@ -210,8 +215,28 @@ jobs:
             # names, the lifecycle sees incomplete evidence), and the loop
             # goes on with the next digest. scripts/lint-rescan-reads.sh
             # holds the shape of the call (R8).
+            # The definition (the directory under image/) is read from the
+            # digest's build record, never taken from the repository's name
+            # (F25): two definitions can publish to one repository
+            # (image/valkey-compat publishes to .../valkey), and the compile
+            # and the scan pick the accepted-risk file by definition. A
+            # digest whose definition cannot be read is not compiled or
+            # scanned under a guessed name: the failure is named, each of its
+            # platform manifests is recorded in unscanned.tsv and counted
+            # like a failed scan, and the loop goes on with the next digest.
+            # scripts/reattest.sh asks the same helper, so both compile for
+            # the same definition. scripts/lint-rescan-reads.sh holds the
+            # shape of the call and the two arguments (R9).
+            if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then
+              echo "::error::rescan: the definition of ${repo}@${digest} could not be read; nothing is compiled or scanned under a guessed name, its ${#manifests[@]} platform manifest(s) are each recorded as unscanned"
+              for m in "${manifests[@]}"; do
+                printf '%s\t%s\t%s\n' "${repo}@${m}" "${platform_of[${repo}@${m}]}" "$digest" >> "$OUT/unscanned.tsv"
+                failed=$((failed + 1))
+              done
+              continue
+            fi
             if ! COMPILE_VEX_REPORT="$report" COMPILE_VEX_MANIFEST_DIGESTS="${manifests[*]}" \
-              scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}"; then
+              scripts/compile-vex.sh triage/vex "$vexdir" "$definition" "$digest" "${tags[@]}"; then
               echo "::error::rescan: the VEX compile failed for ${repo}@${digest}; its ${#manifests[@]} platform manifest(s) are not scanned without their VEX, each is recorded as unscanned"
               for m in "${manifests[@]}"; do
                 printf '%s\t%s\t%s\n' "${repo}@${m}" "${platform_of[${repo}@${m}]}" "$digest" >> "$OUT/unscanned.tsv"
@@ -226,7 +251,7 @@ jobs:
               p="${platform_of[${repo}@${m}]}"
               out="${outdir}/${name}__${d7}__${p//\//-}.json"
               echo "::group::scan ${ref} (${p}, ${status_of[$key]}, tags:${tags_of[$key]})"
-              if scripts/scan-image.sh "$ref" "$name" "$vexdir" "$out" --remote; then
+              if scripts/scan-image.sh "$ref" "$definition" "$vexdir" "$out" --remote; then
                 scanned=$((scanned + 1))
               else
                 echo "::warning::scan failed for ${ref} (${p}) — skipped, counted"

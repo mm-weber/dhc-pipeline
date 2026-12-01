@@ -56,9 +56,18 @@
 #      are allowed before the script path): a failed VEX compile is a branch
 #      the step takes by name, never an empty VEX directory that the scan
 #      reads as "nothing to say", which would show every finding decided
-#      not_affected as open again.
+#      not_affected as open again;
+#   R9 (finding F25, cluster 3.7) the definition of a digest is read, never
+#      taken from the repository's name (two definitions can publish to one
+#      repository): in the run block of step scan a command calls
+#      scripts/definition-of.sh, each such command starts with 'if ! ' and
+#      carries no fallback (no "||" anywhere in it); every command calling
+#      scripts/compile-vex.sh carries "$definition" "$digest" and not
+#      "$name" "$digest"; every command calling scripts/scan-image.sh
+#      carries "$ref" "$definition" and not "$ref" "$name". The repository's
+#      short name stays the key of the files only.
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2, R5, R6, R7 and R8 is the whole command and a "||" counts wherever it sits
+# R2, R5, R6, R7, R8 and R9 is the whole command and a "||" counts wherever it sits
 # in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
@@ -82,6 +91,12 @@
 #   'continue') is not read, so a branch that names nothing and scans on is
 #   not found; neither is a ';' followed by a second command inside the
 #   condition.
+#   For R9 also: what the 'if ! ' branch of the definition read does is not
+#   read, as for R8; that the variable is named 'definition' in the read
+#   itself, that the read comes before the compile and the scan, and that
+#   nothing overwrites the variable between them are not found; a run block
+#   with no call of scripts/scan-image.sh at all passes the scan part of the
+#   rule (the compile part cannot be empty, R8 demands the call).
 # The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
@@ -113,6 +128,10 @@ STATUS_SCRIPT = "scripts/status-issue.sh"
 STATUS_CALL = 'number=$(scripts/status-issue.sh "$OUT/status/previous.md")'  # the whole command (R6)
 COMPILE = "scripts/compile-vex.sh"                     # the VEX compile of step scan (R8)
 # 'if ! ', then any env assignments, then the script path (R8)
+DEFINITION = "scripts/definition-of.sh"                # the definition of a digest in step scan (R9)
+IMAGE_SCAN = "scripts/scan-image.sh"
+COMPILE_ARGS, COMPILE_GUESS = '"$definition" "$digest"', '"$name" "$digest"'
+SCAN_ARGS, SCAN_GUESS = '"$ref" "$definition"', '"$ref" "$name"'
 COMPILE_IF = re.compile(r'''\s*if ! (?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*''' + re.escape(COMPILE) + r'(?:\s|;|$)')
 try:
     wf = yaml.safe_load(open(path))
@@ -180,6 +199,18 @@ for l in compiles:
         err(f"step '{SCAN}' calls {COMPILE} with a fallback ('||') in the command '{l.strip()}'; a failed compile is named and its platform manifests are not scanned, it is never an empty VEX directory (time rule review, finding 5, R8)")
     elif not COMPILE_IF.match(l):
         err(f"step '{SCAN}' calls {COMPILE} in the command '{l.strip()}', which does not start with 'if ! ' (env assignments allowed before the script path); a failed compile is a branch the step takes by name, the run block has no 'set -e' (time rule review, finding 5, R8)")
+definitions = [l for l in scan_lines if DEFINITION in l]
+if not definitions:
+    err(f"step '{SCAN}' does not call {DEFINITION}; the definition of a digest is read from its build record, never taken from the repository's name (F25, R9)")
+for l in definitions:
+    if "||" in l:
+        err(f"step '{SCAN}' calls {DEFINITION} with a fallback ('||') in the command '{l.strip()}'; a definition that cannot be read is named and the digest is not compiled or scanned, it is never a guessed name (F25, R9)")
+    elif not l.lstrip().startswith("if ! "):
+        err(f"step '{SCAN}' calls {DEFINITION} in the command '{l.strip()}', which does not start with 'if ! '; a failed read is a branch the step takes by name, the run block has no 'set -e' (F25, R9)")
+for script, want, guess in ((COMPILE, COMPILE_ARGS, COMPILE_GUESS), (IMAGE_SCAN, SCAN_ARGS, SCAN_GUESS)):
+    for l in (l for l in scan_lines if script in l):
+        if want not in l or guess in l:
+            err(f"step '{SCAN}' calls {script} in the command '{l.strip()}', which does not carry {want} (or carries {guess}); the script is handed the definition {DEFINITION} read, the repository's name is the key of the files only (F25, R9)")
 last = steps_of[SCAN][-1]
 last_name = last.get("name") or last.get("id") or "(unnamed)"
 checks = [l for l in run_lines(last) if CHECK in l]
@@ -221,5 +252,5 @@ for l in epss_lines:
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! '")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} inside 'if ! ' with no fallback and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS})")
 PY
