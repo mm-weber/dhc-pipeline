@@ -45,8 +45,15 @@
 #       text, that the tags: list (published_tags) of some head definition has
 #       whose image: ends in the product's name, variants included. A name no
 #       definition of the head publishes is not A4's (lint-vex-product.sh
-#       refuses it), nor is a claim without a version. A claim of the base
-#       stays, whatever is published now.
+#       refuses it), nor is a claim without a version. A new claim may also be
+#       at the version, as text, of any base claim, in any file, about the same
+#       CVE and product (as A2 reads them), so a claim at an old tag can be
+#       followed at that tag. A claim of the base stays, whatever is published
+#       now.
+#
+# A vulnerability name or @id, a product @id or a subcomponent @id of the head
+# holds no control character (0 to 31, or 127): its file is refused whole, in
+# one line, published claims included. The base is read as it is.
 #
 # Each violation is one '::error file=<path>::lint-vex-append: ...' line naming
 # the CVE, the product and what changed, is missing, is not later or is not
@@ -55,8 +62,8 @@
 # with one summary line (a base where triage or triage/vex is absent has no
 # claim to lose); 1 on any violation, on a head triage or triage/vex that is
 # there but is no readable directory, on a head file that cannot be read as an
-# OpenVEX document with a statements list (a duplicate key or a statement
-# without products included), or, with nothing else checked, on a head removed
+# OpenVEX document with a statements list (a duplicate key, a statement
+# without products or a control character in an identifier included), or, with nothing else checked, on a head removed
 # list removed_pairs refuses (its refusal is printed) or a head image.yaml that
 # is there and cannot be read; 2 when there is nothing to compare: a usage error, a base-root or root
 # that is not a directory, a DHC_TODAY that is not a plain ISO date, a base
@@ -118,7 +125,7 @@ RFC3339 = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}:[0-9]{2})
 
 def shown(value):
     """Text for one output line: control and non-ASCII characters escaped."""
-    return json.dumps(str(value))[1:-1]
+    return json.dumps(str(value))[1:-1].replace(chr(127), "\\u007f")  # json.dumps leaves 127
 
 
 try:
@@ -236,7 +243,19 @@ def maps(value, what):
     return value
 
 
-def claims(path):
+def refuse_control(st, products):
+    """Raises on a control character in an identifier of a statement."""
+    vuln = st.get("vulnerability")
+    texts = [("vulnerability", k, vuln.get(k)) for k in ("name", "@id")] if isinstance(vuln, dict) else [("vulnerability", "name", vuln)]
+    for product in products:
+        texts.append(("product", "@id", product.get("@id")))
+        texts += [("subcomponent", "@id", s.get("@id")) for s in product.get("subcomponents") or []]
+    for what, key, text in texts:
+        if isinstance(text, str) and re.search(r"[\x00-\x1f\x7f]", text):
+            raise ValueError(f"a control character in the {what} {key} {text}")
+
+
+def claims(path, strict):
     with open(path, encoding="utf-8") as fh:
         doc = json.load(fh, object_pairs_hook=unique)
     if not isinstance(doc, dict) or doc.get("statements") is None:
@@ -249,12 +268,15 @@ def claims(path):
         for product in products:
             maps(product.get("subcomponents"), "subcomponents")
             found.append(Claim(st, product))
+        if strict:
+            refuse_control(st, products)
     return found
 
 
-def read(root):
-    """File name to its claims, and file name to why it cannot be read. Only an
-    absent directory is empty; one that is there and cannot be listed raises."""
+def read(root, strict=False):
+    """File name to its claims, and file name to why it cannot be read; strict
+    refuses a control character in an identifier. Only an absent directory is
+    empty; one that is there and cannot be listed raises."""
     lane = root
     good, bad = {}, {}
     for part in LANE.split("/"):
@@ -265,7 +287,7 @@ def read(root):
         if name.startswith(".") or not name.endswith(".json"):
             continue
         try:
-            good[name] = claims(os.path.join(lane, name))
+            good[name] = claims(os.path.join(lane, name), strict)
         except (OSError, ValueError, RecursionError) as e:
             bad[name] = f"cannot be read as an OpenVEX document with a statements list: {shown(e)}"
     return good, bad
@@ -294,7 +316,7 @@ def err(path, msg):
 
 
 try:
-    head, unreadable = read(head_root)
+    head, unreadable = read(head_root, strict=True)
 except OSError as e:
     err(LANE, f"the directory cannot be read: {shown(e)}")
     sys.exit(1)
@@ -354,9 +376,10 @@ for name, added in new.items():
                                   f"tomorrow (today is {today}); {ADVICE}")
 
 # A4
+followed = {(c.subject, c.version) for published in base.values() for c in published}
 for name, added in new.items():
     for claim in added:
-        if not claim.version:
+        if not claim.version or (claim.subject, claim.version) in followed:
             continue
         image = claim.subject[1][1]  # a version comes with a purl's (type, name)
         publishers = [d for d in definitions if d[0] and d[0].split("/")[-1] == image]
@@ -365,7 +388,8 @@ for name, added in new.items():
             paths = ", ".join(shown(path) for _, path, *_ in publishers)
             err(f"{LANE}/{name}", f"the new claim {claim} is at the version {shown(claim.version)}, not a tag published by {paths} "
                                   f"({'tags: ' + ', '.join(map(shown, tags)) if tags else 'no tags there'}); "
-                                  f"a new claim names a published tag (Req 6.20)")
+                                  f"a new claim names a published tag (Req 6.20) "
+                                  f"or the version of a published claim about the same CVE and product")
 
 if violations:
     print(f"lint-vex-append: {violations} violation(s)")
