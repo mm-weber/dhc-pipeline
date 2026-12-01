@@ -716,3 +716,62 @@ func TestBuildIssues_EPSSCellNamesAFailedLookupAndItsDay(t *testing.T) {
 		t.Errorf("answered lookup, CVE-2024-0002: EPSS row = %q, want %q", got, want)
 	}
 }
+
+// F19: the KEV row of an issue carries the day the catalogue listed the id.
+// ParseKEVDates reads cve id to dateAdded under the same shape rule as
+// ParseKEV; a listed id reads "yes (listed <dateAdded>)", a listed entry
+// without a dateAdded reads "yes", and an unlisted id reads "no".
+func TestBuildIssues_KEVCellNamesTheDayTheIdWasListed(t *testing.T) {
+	const catalogue = `{"count":2,"vulnerabilities":[{"cveID":"CVE-2024-0001","dateAdded":"2026-10-01"},{"cveID":"CVE-2024-0002"}]}`
+
+	dates, err := ParseKEVDates([]byte(catalogue))
+	if err != nil {
+		t.Fatalf("ParseKEVDates error: %v", err)
+	}
+	if want := map[string]string{"CVE-2024-0001": "2026-10-01", "CVE-2024-0002": ""}; !reflect.DeepEqual(dates, want) {
+		t.Errorf("ParseKEVDates = %v, want %v", dates, want)
+	}
+	if got, err := ParseKEVDates([]byte(`{}`)); err == nil {
+		t.Errorf("ParseKEVDates({}) = %v, nil; want an error", got)
+	}
+
+	in := Inputs{
+		Aperture: defaultAperture,
+		Reports: []TrivyReport{
+			rep(grafanaRef,
+				vuln("CVE-2024-0001", "openssl", "3.1.4-r0", "3.1.4-r1", "HIGH", "listed with a date", "https://x/1"),
+				vuln("CVE-2024-0002", "libxml2", "2.11.5-r0", "", "HIGH", "listed without a date", "https://x/2"),
+				vuln("CVE-2024-0003", "zlib", "1.3-r0", "", "HIGH", "not listed", "https://x/3"),
+			),
+		},
+		EPSS:      map[string]EPSSScore{},
+		KEV:       map[string]bool{"CVE-2024-0001": true, "CVE-2024-0002": true},
+		KEVListed: map[string]string{"CVE-2024-0001": "2026-10-01", "CVE-2024-0002": ""},
+		Existing:  map[string]bool{},
+	}
+	kevRow := func(is []Issue, id string) string {
+		t.Helper()
+		iss, ok := findIssue(is, id)
+		if !ok {
+			t.Fatalf("expected issue for %s, got %v", id, issueCVEs(is))
+		}
+		for _, line := range strings.Split(iss.Body, "\n") {
+			if strings.HasPrefix(line, "| CISA KEV |") {
+				return line
+			}
+		}
+		t.Fatalf("%s body has no CISA KEV row\n---body---\n%s", id, iss.Body)
+		return ""
+	}
+
+	got := BuildIssues(in)
+	for _, tc := range []struct{ id, want string }{
+		{"CVE-2024-0001", "| CISA KEV | yes (listed 2026-10-01) |"},
+		{"CVE-2024-0002", "| CISA KEV | yes |"},
+		{"CVE-2024-0003", "| CISA KEV | no |"},
+	} {
+		if row := kevRow(got, tc.id); row != tc.want {
+			t.Errorf("%s: KEV row = %q, want %q", tc.id, row, tc.want)
+		}
+	}
+}

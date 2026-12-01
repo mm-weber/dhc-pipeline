@@ -113,7 +113,9 @@ type Inputs struct {
 	// empty means the lookup answered (F18).
 	EPSSFailedOn string
 	KEV          map[string]bool
-	Existing     map[string]bool
+	// KEVListed is cve id to the catalogue entry's dateAdded (ParseKEVDates).
+	KEVListed map[string]string
+	Existing  map[string]bool
 }
 
 // Aggregate collapses all HIGH/CRITICAL vulns across reports into one Finding
@@ -405,6 +407,12 @@ func ParseKEV(data []byte) (map[string]bool, error) {
 		out[v.CveID] = true
 	}
 	return out, nil
+}
+
+// ParseKEVDates returns cve id -> dateAdded for every entry of a KEV
+// catalogue, under the same shape rule as ParseKEV. Stub: not implemented yet.
+func ParseKEVDates(data []byte) (map[string]string, error) {
+	return nil, nil
 }
 
 func ParseExisting(data []byte) (map[string]bool, error) { // input is a JSON array of CVE strings -> set{cve:true}
