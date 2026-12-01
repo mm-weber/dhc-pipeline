@@ -64,7 +64,8 @@
 #     not list as a platform manifest
 #   platform manifest <digest> has no build record (no attestation manifest
 #     refers to it)
-#   attestation manifest <digest> is not a manifest of the expected shape
+#   attestation manifest <digest> is not a manifest of the expected shape (a
+#     JSON array, or its layers is there and is not a list)
 #   attestation manifest <digest> has no provenance layer (predicate type ...)
 #   attestation manifest <digest> has <n> provenance layers (predicate type
 #     ...), want one (which one speaks for the platform is not ours to pick)
@@ -197,9 +198,10 @@ dirs=()
 while IFS= read -r att; do
   [ -n "$att" ] || continue
   attman=$(registry_read "attestation manifest ${att}" manifest "$att") || exit 1
-  # "<how many provenance layers> <the first one's digest, as one line of JSON>"
+  # "<how many provenance layers> <the first one's digest, as one line of JSON>";
+  # a layers that is there and is not a list fails here
   layer=$(printf '%s' "$attman" \
-    | jq -r --arg p "$PREDICATE" '[.layers[]? | select(.annotations["in-toto.io/predicate-type"] == $p) | .digest] | "\(length) \(.[0] | tojson)"' 2>/dev/null) \
+    | jq -r --arg p "$PREDICATE" '(.layers | if . == null or type == "array" then . else error("not a list") end) | [.[]? | select(.annotations["in-toto.io/predicate-type"] == $p) | .digest] | "\(length) \(.[0] | tojson)"' 2>/dev/null) \
     || refuse "attestation manifest ${att} is not a manifest of the expected shape"
   case "${layer%% *}" in
     0) refuse "attestation manifest ${att} has no provenance layer (predicate type ${PREDICATE})" ;;

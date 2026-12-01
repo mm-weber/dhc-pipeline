@@ -34,8 +34,9 @@
 # is any '*.json' in the reports directory that no compile report claims by
 # its '<key>__<12 hex>' stem, because its findings would be tiered against
 # nothing. A report that is paired with an exception file's definition but is
-# not readable JSON is an error by name too: skipped, its findings would be
-# unseen and the exceptions tiered without them. Any of these ends the run with
+# not readable JSON, or is JSON but not an object, is an error by name too:
+# skipped, its findings would be unseen and the exceptions tiered without
+# them. Any of these ends the run with
 # exit 1 after the tiers are printed, and a tier breach does not hide it:
 # breaches, pairing errors and unreadable reports of one run are all printed
 # before the exit. A
@@ -141,7 +142,9 @@ if wrong:
 def severities(paths):
     """cve -> highest severity (by aperture rank) across reports, from both uncovered
     and ignorefile-suppressed findings. A report that is not readable JSON is
-    collected in 'unreadable' in rescan mode; gate mode skips it."""
+    collected in 'unreadable' in rescan mode; gate mode skips it. One that is JSON
+    but not an object is collected too in rescan mode; gate mode does not skip
+    that one, it crashes on it, so the gate stays closed."""
     rank = {s: len(aperture) - i for i, s in enumerate(aperture)}
     best = {}
     for p in paths:
@@ -149,6 +152,10 @@ def severities(paths):
             doc = json.load(open(p))
         except Exception:
             if mode == "rescan" and p not in unreadable:
+                unreadable.append(p)
+            continue
+        if mode == "rescan" and not isinstance(doc, dict):
+            if p not in unreadable:
                 unreadable.append(p)
             continue
         for r in doc.get("Results") or []:
@@ -162,7 +169,7 @@ def severities(paths):
 
 today = as_day(sys.argv[10])
 unpaired = []  # rescan mode: compile reports and Trivy reports that cannot be paired
-unreadable = []  # rescan mode: paired Trivy reports that are not readable JSON
+unreadable = []  # rescan mode: paired Trivy reports that are not a readable JSON object
 lane = os.path.join(root, "triage", "accepted-risk")
 if mode == "gate":
     files = [os.path.join(lane, f"{image}.yaml")]
