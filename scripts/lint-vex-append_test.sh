@@ -586,6 +586,9 @@ IDS
 fresh; both "s[1]['products'][0]['@id'] = 'pkg:oci/@acme/app@1.0?$QUAL'"
 change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1")'
 passes "15 (a) a version moved behind an '@' in the namespace"
+# a purl with neither '/' nor '@' keeps its last character
+fresh; both 's[1]["products"][0]["@id"] = "pkg:apple"'; change head "$ONE" 's[1]["products"][0]["@id"] = "pkg:applf"'
+only "15 (a) pkg:apple become pkg:applf" "the claim CVE-2026-1002 about pkg:apple is missing;"
 # (b) A3 needs repository_url given once
 for Q in "repository_url=$APP&repository_url=ghcr.io/acme/imgs/web" "repository_url=ghcr.io/acme/imgs/web&repository_url=$APP" "repository_url=$APP&repository_url=$APP"; do
   retired "$GONE"; change base "$TWO" "p['@id'] = 'pkg:oci/app?$Q'"; rm "$SB/head/$VEX/$TWO"
