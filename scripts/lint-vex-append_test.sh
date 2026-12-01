@@ -9,6 +9,8 @@
 #      status, justification and effective timestamp (as an instant), the
 #      product without its version, its subcomponents as a set, and every other
 #      field except status_notes and impact_statement.
+#   A2 a claim the base does not have carries a later timestamp than those it
+#      follows.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -253,6 +255,68 @@ fresh; own_root
 OUT=$(cd "$SB/base" && "$SB/head/scripts/lint-vex-append.sh" "$SB/base" 2>&1); RC=$?
 [ "$RC" -eq 0 ] && grep -q '^lint-vex-append: ' <<<"$OUT" && pass "no root argument: the script's repository, unchanged" \
   || fail "no root argument: the script's repository, unchanged" "want: exit 0 and the summary line" "exit=$RC" "got: $OUT"
+
+# 10: A2, a claim the base does not have carries a timestamp later than every
+#    base claim about the same vulnerability name and the same product without
+#    version, in any file. One that is missing or not RFC 3339 is refused.
+add() { # <python>: run on n, a copy of the statement on CVE-2026-1002 (2026-11-02T00:00:00Z) with another status, appended to the head
+  change head "$ONE" "n = copy.deepcopy(s[1]); n['status'] = 'affected'; $1; s.append(n)"
+}
+file_of() { # <python>: run on that statement as the only one of a new head file
+  cp "$SB/base/$VEX/$ONE" "$SB/head/$VEX/three.openvex.json"
+  change head three.openvex.json "s[:] = [s[1]]; n = s[0]; n['status'] = 'affected'; $1"
+}
+for T in 2026-11-02T00:00:01Z 2026-11-02T00:00:00.0000000001Z 2026-11-01T23:00:00-04:30; do
+  fresh; add "n['timestamp'] = '$T'"; passes "a claim appended at the later $T"
+done
+for T in 2026-11-02T00:00:00Z 2026-11-02T00:00:00.000Z 2026-11-02T02:00:00+02:00 2026-11-01T23:59:59.9999999999Z 2026-11-02T01:00:00+02:00; do
+  fresh; add "n['timestamp'] = '$T'"; refused "a claim appended at $T, not later" "$ONE" timestamp "CVE-2026-1002=app"
+done
+for T in '""' '"yesterday"' '"2026-12-01"' '"2026-12-01T00:00:00"' '"2026-13-01T00:00:00Z"' 1796083200; do
+  fresh; add "n['timestamp'] = $T"; refused "a claim appended with the unparsable timestamp $T" "$ONE" timestamp "CVE-2026-1002=app"
+done
+fresh; add "del n['timestamp'], d['timestamp']"; refused "a claim appended without a timestamp" "$ONE" timestamp "CVE-2026-1002=app"
+fresh; file_of "n['vulnerability']['name'] = 'CVE-2026-3001'; del n['timestamp'], d['timestamp']"
+refused "a claim on a new CVE without a timestamp" three.openvex.json timestamp "CVE-2026-3001=app"
+# the document dates a statement without its own timestamp
+fresh; add "del n['timestamp']; d['timestamp'] = '2026-11-02T00:00:00Z'"
+refused "a claim appended under a document timestamp not later" "$ONE" timestamp "CVE-2026-1002=app"
+fresh; add "del n['timestamp']; d['timestamp'] = '2026-11-03T00:00:00Z'"; passes "a claim appended under a later document timestamp"
+# any file
+fresh; file_of "pass"; refused "a claim in another file, not later" three.openvex.json timestamp "CVE-2026-1002=app"
+fresh; file_of "n['timestamp'] = '2026-11-03T00:00:00Z'"; passes "a claim in another file, later"
+# the same vulnerability is the same name, the same product is the one without
+# its version, whether it has one or not
+fresh; add "n['vulnerability']['aliases'] = ['GHSA-1']"
+refused "a claim appended with an alias, not later" "$ONE" timestamp "CVE-2026-1002=app"
+for V in "" @1.1; do
+  fresh; add "n['products'][0]['@id'] = n['products'][0]['@id'].replace('@1.0', '$V')"
+  refused "a claim appended about app$V, not later" "$ONE" timestamp "CVE-2026-1002=app"
+done
+# what is not compared
+fresh; add "n['vulnerability']['name'] = 'CVE-2026-3001'; n['timestamp'] = '2026-01-01T00:00:00Z'"; passes "a claim on a new CVE, earlier"
+fresh; add "n['products'] = copy.deepcopy(s[0]['products'][1:]); n['timestamp'] = '2026-01-01T00:00:00Z'"
+passes "a claim on the same CVE and another product, earlier"
+fresh; add "n['products'] = copy.deepcopy(s[0]['products']); n['timestamp'] = '2026-01-01T00:00:00Z'"
+refused "a claim on two products, one of them claimed later in the base" "$ONE" timestamp "CVE-2026-1002=app"
+fresh; change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1")'; passes "a version-only move is no new claim"
+# of two base claims the later one counts, whichever comes first and in
+# whichever file
+for WHERE in "s.insert(0, n)" "s.append(n)"; do
+  for T in base head; do
+    [ "$T" = base ] && fresh
+    change "$T" "$ONE" "n = copy.deepcopy(s[1]); n['status'] = 'under_investigation'; n['timestamp'] = '2026-11-20T00:00:00Z'; $WHERE"
+  done
+  OLD="n = copy.deepcopy(next(x for x in s if x['status'] == 'fixed')); n['status'] = 'affected'; s.append(n)"
+  change head "$ONE" "$OLD; n['timestamp'] = '2026-11-10T00:00:00Z'"
+  refused "a claim between two of the base ($WHERE)" "$ONE" timestamp "CVE-2026-1002=app"
+  change head "$ONE" "s[-1]['timestamp'] = '2026-11-21T00:00:00Z'"; passes "a claim later than both of the base ($WHERE)"
+done
+for NAME in a z; do
+  fresh; file_of "n['status'] = 'under_investigation'; n['timestamp'] = '2026-11-20T00:00:00Z'"
+  mv "$SB/head/$VEX/three.openvex.json" "$SB/head/$VEX/$NAME.openvex.json"; cp "$SB/head/$VEX/$NAME.openvex.json" "$SB/base/$VEX/"
+  add "n['timestamp'] = '2026-11-10T00:00:00Z'"; refused "a claim between two of the base, the later one in $NAME.openvex.json" "$ONE" timestamp "CVE-2026-1002=app"
+done
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-append tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
