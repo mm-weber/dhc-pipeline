@@ -129,5 +129,69 @@ run "$REPO" "$INDEX" "$ROOT"
   || fail "platforms naming valkey and valkey-compat: stderr is not one ::error line naming repository@digest, that the platforms disagree, and both values" \
        "want: one line '::error::definition-of: ...' with ${REPO}@${INDEX}, 'disagree', image/valkey and image/valkey-compat" "got: $ERR"
 
+# 3: a digest without a readable build record has no definition. Four ways
+#    the record can be unreadable, each refused by name: exit 1, nothing on
+#    stdout, one ::error line on stderr naming repository@digest and its own
+#    reason. Each answer is one of the real fixtures with one thing cut out of
+#    it (jq, at test time), so the shapes stay the real ones. Both definitions
+#    exist and publish to the repository, so the record is the only thing
+#    wrong.
+PROVENANCE_FIELD='.predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"]'
+unreadable() { # <label> <reason, an ERE the ::error line must match>...: asserts on the last run
+  local label="$1" re ok=true; shift
+  [ "$RC" -eq 1 ] && pass "$label: exit 1" || fail "$label: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
+  [ -z "$OUT" ] && pass "$label: nothing on stdout" || fail "$label: stdout is not empty" "got: $OUT"
+  [ "$(printf '%s\n' "$ERR" | grep -c .)" -eq 1 ] || ok=false
+  printf '%s\n' "$ERR" | grep -q '^::error::definition-of: ' || ok=false
+  printf '%s\n' "$ERR" | grep -qF -- "${REPO}@${INDEX}" || ok=false
+  for re in "$@"; do printf '%s\n' "$ERR" | grep -qE -- "$re" || ok=false; done
+  [ "$ok" = true ] && pass "$label: one ::error line naming repository@digest and the reason" \
+    || fail "$label: stderr is not one ::error line naming repository@digest and the reason" \
+         "want: one line '::error::definition-of: ...' with ${REPO}@${INDEX} and matching: $*" "got: $ERR"
+}
+# 3a: the index lists no attestation manifest (the image manifest alone is left).
+fresh
+jq 'del(.manifests[] | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest"))' \
+  "$DATA/index-compat-amd64.json" > "$SB/cut.json"
+serve manifest "$INDEX" "$SB/cut.json"
+definition valkey-compat "$REPO"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an index without an attestation manifest" 'no attestation manifest'
+# 3b: the attestation manifest has no layer whose predicate type is the SLSA
+#     provenance: its one layer is relabelled to the predicate type BuildKit
+#     gives an SBOM layer, so a layer is there and it is not the provenance.
+fresh
+serve manifest "$INDEX" "$DATA/index-compat-amd64.json"
+jq '.layers[].annotations["in-toto.io/predicate-type"] = "https://spdx.dev/Document"' \
+  "$DATA/attman-compat-amd64.json" > "$SB/cut.json"
+serve manifest "$ATT_AMD64" "$SB/cut.json"
+serve blob "$STMT_AMD64" "$DATA/statement-compat-amd64.json"
+definition valkey-compat "$REPO"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an attestation manifest without a provenance layer" 'no provenance' "${ATT_AMD64}"
+# 3c: the statement has no vcs:localdir:dockerfile at the decided path (its
+#     neighbours, vcs:localdir:context among them, stay).
+fresh
+serve manifest "$INDEX" "$DATA/index-compat-amd64.json"
+serve manifest "$ATT_AMD64" "$DATA/attman-compat-amd64.json"
+jq "del($PROVENANCE_FIELD)" "$DATA/statement-compat-amd64.json" > "$SB/cut.json"
+serve blob "$STMT_AMD64" "$SB/cut.json"
+definition valkey-compat "$REPO"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "a statement without the vcs:localdir:dockerfile field" 'vcs:localdir:dockerfile' 'no |missing'
+# 3d: the field is there and is an empty string.
+fresh
+serve manifest "$INDEX" "$DATA/index-compat-amd64.json"
+serve manifest "$ATT_AMD64" "$DATA/attman-compat-amd64.json"
+jq "$PROVENANCE_FIELD = \"\"" "$DATA/statement-compat-amd64.json" > "$SB/cut.json"
+serve blob "$STMT_AMD64" "$SB/cut.json"
+definition valkey-compat "$REPO"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "a statement whose vcs:localdir:dockerfile is empty" 'vcs:localdir:dockerfile' 'empty'
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
