@@ -101,6 +101,14 @@ vulnerabilities:
   Globs work and are needed (the arch suffix differs per build); a path
   matching nothing is silent, which is why the gate reports dead entries
   (Req 6.26).
+- **`decided_at` and `expired_at` are plain dates,** `YYYY-MM-DD` and nothing
+  more (the time rule of 2026-12-01). A value with a time of day, such as
+  `expired_at: 2027-02-20 00:00:00`, is read by YAML as a datetime and is
+  refused by name by the lint, the tier check and the compiler; none of them
+  cuts it to its day. Before that date the tier check could not measure such
+  an entry and skipped it silently. The same holds for a compat decision's
+  `decided_at` and `review_by` in `chart/<name>/chart.yaml`, held by
+  `scripts/lint-compat.sh`.
 - **`blocked:` is the honesty field**: why *avoid* and *mitigate* were
   unavailable. Its presence is machine-enforced, its content is judged at review.
   It is what keeps this file from becoming the path of least resistance.

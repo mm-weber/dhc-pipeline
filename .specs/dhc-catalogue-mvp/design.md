@@ -1385,6 +1385,28 @@ the policy file's per-severity ceilings (Req 6.49; formerly a flat 90 days),
 and that no ignorefile lives anywhere else (Req 6.11–6.12),
 plus expiry reporting (Req 6.10), since Trivy logs nothing when an entry lapses.
 
+**The time rule (2026-12-01).** One rule for every time the repository writes or
+reads. An instant is an RFC 3339 UTC timestamp to the second. A calendar day
+(`decided_at`, `expired_at`, `review_by`, a revocation date) is a plain ISO date,
+`YYYY-MM-DD`; the exception lane's three scripts and the compat lint read it through
+one reader, `scripts/days.py`, and refuse a value with a time of day by name instead
+of cutting it to its day. Every clock has a test seam, `DHC_TODAY`, and timestamps are
+compared after parsing, never as text. What prompted it: each of the four scripts
+carried its own date reader, and they disagreed. An `expired_at` written with a time
+(`2027-02-20 00:00:00`, which YAML reads as a datetime) passed the lint, and the tier
+check could not measure it and skipped the entry, reporting a CRITICAL over its
+ceiling as nothing to tier. Unix time everywhere was considered and not chosen, for
+three reasons: the formats we publish and sign in, OpenVEX and Trivy's report, are
+fixed and write RFC 3339; most of our own values are calendar days, which a count of
+seconds cannot state without inventing an hour; and records are matched by run id,
+not by time. Unix time stays where an outside party hands it to us (GitHub's
+rate-limit header, the transparency log's entry time). `scripts/lint-time.sh` holds
+the part a text lint can check (UTC on every `date` call, no naive Python clock, one
+day reader, no newest timestamp taken as text); the formats and the seams are held by
+the suites. The rule does not decide which day counts as expired: whether
+`expired_at` is the last day with coverage or the first day without it stays the
+owner's open call (`tasks/todo.md`, "The two expiry clocks").
+
 Each entry carries a `blocked:` field stating why avoid and mitigate were
 unavailable — presence machine-enforced, content judged at review. It is what
 keeps the file from becoming the path of least resistance.
@@ -1759,6 +1781,8 @@ ports: [3000/tcp]
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A tag-referenced digest carries more than one OpenVEX attestation | daily invariants step fails the rescan run naming it; the next re-attestation replaces | 6.44, 6.45 |
 | Exception expiry exceeds its ceiling for the finding's severity or KEV status | validate.yml fails (outer ceiling), the scan gate fails naming the exception (tier), the rescan reports it daily (KEV status moved) | 6.11, 6.50, 6.51 |
+| An exception's `decided_at` or `expired_at`, or a compat decision's `decided_at` or `review_by`, carries a time of day or is otherwise not a plain `YYYY-MM-DD` date | refused by name, never cut to its day and never skipped: validate.yml fails (the accepted-risk lint, the compat lint), the tier check counts the entry as a breach in the gate and the rescan, and the VEX compiler writes no document | 6.7, 6.11, 6.50, 6.51, 4.5, 4.8 |
+| A scan report handed to the VEX compiler carries no creation time that reads as a time | the compiler refuses naming the report and writes no document; exceptions are never measured against the wall clock | 6.38, 6.41 |
 | A VEX source statement records a status the lane does not author | validate.yml fails naming the statement | 6.39 |
 | An exception lapses | its `affected` statement is replaced by `under_investigation` with the original first-seen timestamp; the finding re-reds the gate | 6.9, 6.41 |
 | A `cve` issue's finding is gone or covered on every supported digest | the rescan closes it, evidence named, label graded (`resolved:fixed` only on SBOM proof; `resolved:absent` names scanner and database versions), never with a judgement | 6.52 to 6.56 |

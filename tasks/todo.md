@@ -125,6 +125,18 @@ track (`conductor/tracks.md`).
       day without coverage) or document the expiry day as such in the
       exception lane's notes; test-first, its own pull request, the owner's
       call.
+      STILL OPEN after the time rule of 2026-12-01 (branch
+      `fix-status-issue`): that rule fixed how a day is written and read
+      (a plain `YYYY-MM-DD` through `scripts/days.py`, a time of day
+      refused by name, the `DHC_TODAY` seam) and did not decide which day
+      counts as expired; the three scripts still keep an entry live through
+      its `expired_at`. To correct with this item: the comment on
+      `expired()` in `compile-vex.sh` calls that reading "Trivy's rule and
+      the lint's". It is the lint's, not Trivy's: the LOG entries of
+      2026-10-25 and 2026-10-26 (task 16.4, "The two clocks, as observed")
+      record that Trivy drops an entry once midnight UTC of its `expired_at`
+      is before now (`pkg/result/ignore.go`, `Prune`), so for Trivy the
+      date is the first day without coverage.
 - [ ] Req 7.4 messages in the log only (found by 16.15, 2026-10-26): the
       revocation record's schema check (yamale) and the chart gate (kyverno
       apply) fail their step and print what they refused to the log, with no
