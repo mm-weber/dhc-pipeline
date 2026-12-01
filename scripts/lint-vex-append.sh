@@ -25,7 +25,10 @@
 #   A2. Every other claim of the head is new (a further copy of a base claim
 #       too) and carries an effective timestamp later than every base claim, in
 #       any file, about the same vulnerability name and the same product
-#       without version. A new claim whose timestamp is missing or not RFC 3339
+#       without version, however the purl is spelled: the type in any case,
+#       the name (the last path segment, as lint-vex-product.sh reads it), the
+#       qualifiers decoded and as a set (a key in any case, an empty one is
+#       none), the subpath ignored. A1 compares the text. A new claim whose timestamp is missing or not RFC 3339
 #       is refused; a base claim with such a timestamp has no place in time, so
 #       nothing is compared with it. A head claim reported as changed under A1
 #       is not reported again.
@@ -40,10 +43,12 @@
 # file is one line naming every claim it lost that A3 does not let go. Exit 0
 # with one summary line (a base without triage/vex/ has no claim to lose); 1 on
 # any violation, on a head file that cannot be read as an OpenVEX document with
-# a statements list (a duplicate key included), or, with nothing else checked,
-# on a head removed list removed_pairs refuses (its refusal is printed) or a
-# head image.yaml that is there and cannot be read; 2 when there is nothing to compare: a usage error, or a base
-# triage/vex/ or a base file that cannot be read.
+# a statements list (a duplicate key or a statement without products included),
+# or, with nothing else checked, on a head removed list removed_pairs refuses
+# (its refusal is printed) or a head image.yaml that is there and cannot be
+# read; 2 when there is nothing to compare: a usage error, a base-root or root
+# that is not a directory, or a base triage/vex/ or a base file that cannot be
+# read.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -60,6 +65,10 @@ if [ ! -d "$1" ]; then
 fi
 
 ROOT="${2:-$HERE/..}"
+if [ ! -d "$ROOT" ]; then
+  echo "::error::lint-vex-append: root $ROOT is not a directory, so there is nothing to compare" >&2
+  exit 2
+fi
 
 # A3's two lists. A list that cannot be read is judged below, after the base
 # (exit 2 goes before exit 1).
@@ -124,14 +133,28 @@ def without_version(pid):
     return path[:cut] + pid[len(path):], cut + 1 < len(path)
 
 
+def qualifiers(purl):
+    """The (key, value) pairs of a purl, the key lower case, the value decoded."""
+    pairs = [q.partition("=") for q in purl.split("#")[0].partition("?")[2].split("&")]
+    return [(k.lower(), unquote(v)) for k, _, v in pairs]
+
+
 def repository(pid):
     """The repository_url of a purl, decoded, as lint-vex-product.sh reads it;
     None without exactly one."""
     if not isinstance(pid, str) or not pid.startswith("pkg:"):
         return None
-    pairs = [q.partition("=") for q in pid.split("#")[0].partition("?")[2].split("&")]
-    found = [unquote(v) for k, _, v in pairs if k.lower() == "repository_url"]
+    found = [v for k, v in qualifiers(pid) if k == "repository_url"]
     return found[0] if len(found) == 1 else None
+
+
+def same_product(purl):
+    """What every spelling of a versionless purl has in common: the type, the
+    name and the qualifiers."""
+    if not purl.startswith("pkg:"):  # without_version's text for no purl
+        return purl
+    path = re.split(r"[?#]", purl[len("pkg:"):], maxsplit=1)[0]
+    return path.split("/")[0].lower(), path.split("/")[-1], frozenset((k, v) for k, v in qualifiers(purl) if v)
 
 
 class Claim:
@@ -145,7 +168,7 @@ class Claim:
         own = st.get("timestamp")
         self.stamp = doc.get("timestamp") if own is None else own
         self.instant = instant(self.stamp)
-        self.subject = (canonical(self.cve), purl)  # what A2 compares claims about
+        self.subject = (canonical(self.cve), same_product(purl))  # what A2 compares claims about
         self.parts = {k: canonical(v) for k, v in st.items() if k != "products" and k not in FREE}
         self.parts["timestamp"] = self.instant or canonical(self.stamp)
         self.parts.update({f"product {k}": canonical(v) for k, v in product.items()
@@ -186,7 +209,10 @@ def claims(path):
         raise ValueError("no statements list")
     found = []
     for st in maps(doc["statements"], "statements"):
-        for product in maps(st.get("products"), "products"):
+        products = maps(st.get("products"), "products")
+        if not products:  # no claim to hold it by
+            raise ValueError("a statement without products")
+        for product in products:
             maps(product.get("subcomponents"), "subcomponents")
             found.append(Claim(doc, st, product))
     return found
