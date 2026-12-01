@@ -73,7 +73,8 @@ type KEVCatalog struct {
 	Vulnerabilities []KEVItem `json:"vulnerabilities"`
 }
 type KEVItem struct {
-	CveID string `json:"cveID"`
+	CveID     string `json:"cveID"`
+	DateAdded string `json:"dateAdded"` // the day the catalogue listed the id (YYYY-MM-DD)
 }
 
 // ---- aggregated finding ----
@@ -214,7 +215,7 @@ func sevRank(s string, aperture []string) int {
 }
 
 // BuildIssues aggregates, drops CVEs already tracked (in.Existing[cve]==true),
-// enriches with EPSS + KEV, renders title/body/labels, and returns issues sorted
+// enriches with EPSS + KEV (and the day of the KEV listing, in.KEVListed), renders title/body/labels, and returns issues sorted
 // CRITICAL-first, then EPSS score descending, then CVE id ascending.
 func BuildIssues(in Inputs) []Issue {
 	type enriched struct {
@@ -222,6 +223,7 @@ func BuildIssues(in Inputs) []Issue {
 		epss    EPSSScore
 		hasEPSS bool
 		kev     bool
+		kevDate string
 	}
 
 	var items []enriched
@@ -235,6 +237,7 @@ func BuildIssues(in Inputs) []Issue {
 			epss:    s,
 			hasEPSS: ok,
 			kev:     in.KEV[f.CVE],
+			kevDate: in.KEVListed[f.CVE],
 		})
 	}
 
@@ -251,7 +254,7 @@ func BuildIssues(in Inputs) []Issue {
 
 	issues := make([]Issue, 0, len(items))
 	for _, it := range items {
-		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, in.EPSSFailedOn, it.kev))
+		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, in.EPSSFailedOn, it.kev, it.kevDate))
 	}
 	return issues
 }
@@ -260,8 +263,10 @@ func BuildIssues(in Inputs) []Issue {
 // scores CVE ids only, so the EPSS cell of any other id (a GHSA advisory, for
 // example) says so; a CVE id without a score reads "n/a", unless the lookup
 // failed (epssFailedOn is its day, empty when it answered): then the cell names
-// the failure and its day, since a failed lookup is not "no score" (F18).
-func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool) Issue {
+// the failure and its day, since a failed lookup is not "no score" (F18). The
+// KEV cell of a listed id reads "yes (listed <kevListed>)", kevListed being the
+// catalogue entry's dateAdded, or plain "yes" where the entry carries none (F19).
+func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string) Issue {
 	names := shortNames(f.Images)
 
 	epssCell := "n/a"
@@ -275,6 +280,9 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 	kevCell := "no"
 	if kev {
 		kevCell = "yes"
+		if kevListed != "" {
+			kevCell = fmt.Sprintf("yes (listed %s)", kevListed)
+		}
 	}
 
 	var b strings.Builder
@@ -389,6 +397,36 @@ func ParseEPSS(data []byte) (map[string]EPSSScore, error) { // cve -> score (par
 // KEV-listed" (F26), so the catalogue is refused unless 'vulnerabilities' is a
 // non-empty list and the feed's 'count' equals its length.
 func ParseKEV(data []byte) (map[string]bool, error) {
+	items, err := parseKEVItems(data)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(items))
+	for _, v := range items {
+		out[v.CveID] = true
+	}
+	return out, nil
+}
+
+// ParseKEVDates returns cve id -> dateAdded for every entry of a KEV
+// catalogue, under the same shape rule as ParseKEV. An entry without a
+// dateAdded is still returned, with an empty date.
+func ParseKEVDates(data []byte) (map[string]string, error) {
+	items, err := parseKEVItems(data)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(items))
+	for _, v := range items {
+		out[v.CveID] = v.DateAdded
+	}
+	return out, nil
+}
+
+// parseKEVItems is the shape rule ParseKEV and ParseKEVDates share: the
+// entries of a catalogue, or an error unless 'vulnerabilities' is a non-empty
+// list and the feed's 'count' equals its length.
+func parseKEVItems(data []byte) ([]KEVItem, error) {
 	var cat KEVCatalog
 	if err := json.Unmarshal(data, &cat); err != nil {
 		return nil, err
@@ -402,17 +440,7 @@ func ParseKEV(data []byte) (map[string]bool, error) {
 	if *cat.Count != len(cat.Vulnerabilities) {
 		return nil, fmt.Errorf("KEV catalogue: 'count' is %d but 'vulnerabilities' holds %d entries", *cat.Count, len(cat.Vulnerabilities))
 	}
-	out := make(map[string]bool, len(cat.Vulnerabilities))
-	for _, v := range cat.Vulnerabilities {
-		out[v.CveID] = true
-	}
-	return out, nil
-}
-
-// ParseKEVDates returns cve id -> dateAdded for every entry of a KEV
-// catalogue, under the same shape rule as ParseKEV. Stub: not implemented yet.
-func ParseKEVDates(data []byte) (map[string]string, error) {
-	return nil, nil
+	return cat.Vulnerabilities, nil
 }
 
 func ParseExisting(data []byte) (map[string]bool, error) { // input is a JSON array of CVE strings -> set{cve:true}

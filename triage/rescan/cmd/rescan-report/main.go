@@ -14,6 +14,7 @@
 // failing the run. A --kev file that cannot be read, or that ParseKEV refuses,
 // ends the run with no issues printed, as rescan-status does: the KEV cell of
 // a filed issue is a claim about the catalogue, never a guess from an empty set.
+// A listed id reads "yes (listed <date>)" there, with the entry's dateAdded.
 //
 // --epss-failed-on is the day (YYYY-MM-DD) the EPSS lookup failed on; the
 // workflow passes it instead of --epss, and the issues then say "unavailable
@@ -82,6 +83,11 @@ func main() {
 			fatal("kev: " + err.Error())
 		}
 		in.KEV = m
+		dates, err := readInto(*kevFile, rescan.ParseKEVDates)
+		if err != nil {
+			fatal("kev: " + err.Error())
+		}
+		in.KEVListed = dates
 	}
 	if *existingFile != "" {
 		if m, err := readInto(*existingFile, rescan.ParseExisting); err != nil {
