@@ -10,7 +10,15 @@
 #   2. read the previously attested OpenVEX document(s) only through
 #      `cosign verify-attestation` against the role identities the policy file
 #      admits for openvex (Req 6.58); several are merged with vexctl into the
-#      one carry-forward input (Req 6.43);
+#      one carry-forward input (Req 6.43); an attestation the registry
+#      shows on the digest that no attempt can read this way fails the digest
+#      and nothing is replaced, because compiling without it would stamp today
+#      as first seen for every statement (Req 6.40). Whether the digest
+#      carries one is read from its .att tag with crane manifest: only the
+#      registry's error code MANIFEST_UNKNOWN says the tag is not there (no
+#      attestation, a new digest); any other failure of that read leaves the
+#      count unknown, named with a warning, and an unknown count is treated
+#      like a shown attestation: nothing verified, the digest fails;
 #   3. compile this digest's document from source, exceptions, today's reports,
 #      the previous document and the open-issue map (Req 6.37);
 #   4. when its statement set differs from the attested one, or the digest or
@@ -41,6 +49,12 @@
 # a new entry, so trying again is the mitigation; the first entry stays in the
 # log unused. REATTEST_RETRY_DELAY is the pause between attempts in seconds
 # (default 15; the tests set 0).
+#
+# Exit codes: 0 when no digest failed (skips are named, not failures); 1 when
+# any digest failed, which includes a previous document the registry shows,
+# or could not say whether there is one, that could not be read through
+# verification; 2 on unusable inputs (no
+# enumeration, no policy file, no issuer or openvex role).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${1:?usage: reattest.sh <root> <enumeration.tsv> <out-dir> [--dry-run]}"
@@ -70,11 +84,25 @@ ISSUER=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) o
 mapfile -t OPENVEX_IDS < <(ids_for openvex)
 [ -n "$ISSUER" ] && [ "${#OPENVEX_IDS[@]}" -gt 0 ] || { echo "::error::reattest: catalogue-policy.yaml names no issuer or no role that attests openvex — the previous document cannot be read through verification (Req 6.58)" >&2; exit 2; }
 
-att_layers() { # <repo> <digest> -> JSON: {"openvex": n, "rekor": [logIndex...]} read from the .att tag
-  local repo="$1" digest="$2" manifest
-  if ! manifest=$(crane manifest "${repo}:sha256-${digest#sha256:}.att" 2>/dev/null); then
-    echo '{"openvex":0,"rekor":[]}'; return
+# <repo> <digest> -> JSON: {"openvex": n, "rekor": [logIndex...]} read from the
+# .att tag. n is 0 only when the registry answers the read with its error code
+# MANIFEST_UNKNOWN (the tag is not there: no attestation; the code decides, as
+# in unpack-provenance.sh). Any other failure of the read, and a manifest that
+# is not readable JSON, is -1: the count is unknown, said with one warning
+# line on stderr, and never "no attestation".
+att_layers() {
+  local repo="$1" digest="$2" manifest err
+  err=$(mktemp)
+  if ! manifest=$(crane manifest "${repo}:sha256-${digest#sha256:}.att" 2> "$err"); then
+    if grep -Fq -- MANIFEST_UNKNOWN "$err"; then
+      echo '{"openvex":0,"rekor":[]}'
+    else
+      echo "::warning::reattest: the .att tag of ${repo}@${digest} could not be read, its attestations are counted as unknown: $(grep . "$err" | tail -n 1)" >&2
+      echo '{"openvex":-1,"rekor":[]}'
+    fi
+    rm -f "$err"; return
   fi
+  rm -f "$err"
   # A manifest that does not parse is not "one attestation": it is unknown,
   # which the caller treats as a wrong count (a replace is idempotent and
   # repairs it) and names.
@@ -90,6 +118,7 @@ registry_write() { # the one seam between "decided" and "pushed"
   "$@"
 }
 ATTEMPTS=3; RETRY_DELAY="${REATTEST_RETRY_DELAY:-15}"
+READ_ATTEMPTS=3; READ_RETRY_DELAY="${REATTEST_READ_RETRY_DELAY:-10}"
 attest() { # <vuln|openvex> <ref> <cosign attest args...>: up to ATTEMPTS attempts, each failure named
   local what="$1" ref="$2" attempt; shift 2
   for attempt in $(seq 1 "$ATTEMPTS"); do
@@ -174,14 +203,29 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
   for m in "${manifests[@]}"; do
     before_manifests=$(jq -c --arg m "$m" --argjson v "$(att_layers "$repo" "$m")" '. + {($m): $v}' <<<"$before_manifests")
   done
-  : > "$work/envelopes.jsonl"
-  for id in "${OPENVEX_IDS[@]}"; do
-    cosign verify-attestation --type openvex --certificate-oidc-issuer "$ISSUER" --certificate-identity "$id" \
-      "${repo}@${digest}" 2>/dev/null >> "$work/envelopes.jsonl" || true
+  #    The read is tried again, up to READ_ATTEMPTS attempts, only where it can
+  #    matter: the registry shows an OpenVEX attestation on the digest, or
+  #    could not say whether there is one (the count is -1), and no document
+  #    verified. A digest that carries none is read once, no pause.
+  for read_attempt in $(seq 1 "$READ_ATTEMPTS"); do
+    : > "$work/envelopes.jsonl"
+    for id in "${OPENVEX_IDS[@]}"; do
+      cosign verify-attestation --type openvex --certificate-oidc-issuer "$ISSUER" --certificate-identity "$id" \
+        "${repo}@${digest}" 2>/dev/null >> "$work/envelopes.jsonl" || true
+    done
+    jq -c '.payload | @base64d | fromjson | select(.predicateType == "https://openvex.dev/ns") | .predicate' \
+      "$work/envelopes.jsonl" 2>/dev/null > "$work/previous-docs.jsonl" || : > "$work/previous-docs.jsonl"
+    previous_n=$(grep -c . "$work/previous-docs.jsonl" || true)
+    [ "$previous_n" -eq 0 ] && [ "$(jq '.openvex' <<<"$before_index")" -ne 0 ] && [ "$read_attempt" -lt "$READ_ATTEMPTS" ] || break
+    echo "reattest: ${repo}@${digest}: the registry shows an OpenVEX attestation, or could not say whether there is one, and no document verified (attempt ${read_attempt} of ${READ_ATTEMPTS}); reading again in ${READ_RETRY_DELAY}s"
+    sleep "$READ_RETRY_DELAY"
   done
-  jq -c '.payload | @base64d | fromjson | select(.predicateType == "https://openvex.dev/ns") | .predicate' \
-    "$work/envelopes.jsonl" 2>/dev/null > "$work/previous-docs.jsonl" || : > "$work/previous-docs.jsonl"
-  previous_n=$(grep -c . "$work/previous-docs.jsonl" || true)
+  if [ "$previous_n" -eq 0 ] && [ "$(jq '.openvex' <<<"$before_index")" -ne 0 ]; then
+    echo "::error::reattest: ${repo}@${digest}: an OpenVEX attestation that the registry shows, or could not say whether there is one, could not be read through verification after ${READ_ATTEMPTS} attempts; the document was not re-attested, because compiling without it would stamp today as first seen for every statement (Req 6.40)"
+    failed=$((failed + 1))
+    jq -cn --arg repo "$repo" --arg digest "$digest" --argjson retries "$retries" '{repository:$repo, digest:$digest, failed:"previous document unreadable", retries:$retries}' >> "$RECORD"
+    echo "::endgroup::"; continue
+  fi
   previous=""
   if [ "$previous_n" -eq 1 ]; then
     previous="$work/previous.json"; jq . "$work/previous-docs.jsonl" > "$previous"

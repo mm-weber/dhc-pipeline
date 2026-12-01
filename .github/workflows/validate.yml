@@ -106,6 +106,16 @@ jobs:
       - name: rescan steps run regardless of earlier failures (D1)
         run: scripts/lint-rescan-steps.sh
 
+      # The rescan's two reads of the open cve issues fail closed (F24): both
+      # go through scripts/open-cve-issues.sh with no fallback, and the
+      # re-attestation and the reporter run only when their read succeeded.
+      # The record of the failed scans is held too (F9): the scan step
+      # creates unscanned.tsv and appends to it, and the job's last step
+      # reads it back through scripts/check-unscanned.sh with no fallback.
+      # The workflow is not run by any test, so the shape is held here.
+      - name: rescan reads fail closed, the unscanned record is written and read back (F9, F24)
+        run: scripts/lint-rescan-reads.sh
+
       # The mirror rule for the release path (Req 2.26): every step after the
       # release-time scan keeps GitHub's default success() condition, so a scan
       # that produced no report signs nothing, attests nothing and tags
@@ -236,6 +246,10 @@ jobs:
         run: scripts/check-exceptions_test.sh
       - name: re-attestation, replacing (task 10.3, Req 6.42, 6.43, 6.58)
         run: scripts/reattest_test.sh
+      - name: open cve issues read unit tests (F24; Req 6.3, 6.40, 6.57)
+        run: scripts/open-cve-issues_test.sh
+      - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
+        run: scripts/check-unscanned_test.sh
       - name: fetch-sboms unit tests (Req 6.58)
         run: scripts/fetch-sboms_test.sh
       - name: check-authenticity unit tests (Req 3.10, 4.9)
@@ -266,6 +280,9 @@ jobs:
 
       - name: rescan step-condition lint unit tests (D1)
         run: scripts/lint-rescan-steps_test.sh
+
+      - name: rescan reads lint unit tests (F9, F24)
+        run: scripts/lint-rescan-reads_test.sh
 
       - name: release step-condition lint unit tests (Req 2.26)
         run: scripts/lint-release-steps_test.sh

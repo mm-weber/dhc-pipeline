@@ -427,7 +427,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      its evidence and applied its closes and reopens right after the scan, on the run's
      own scan reports, before the re-attestation step attested them (Req 6.52 to 6.54,
      6.57); the application now runs after re-attestation and applies nothing on a day the
-     reports of any digest failed to attest, naming the digests and failing by name (a
+     re-attestation of any digest failed (its reports were not attested or, since cluster
+     3.3, its previous document could not be read), naming the digests and failing by name (a
      digest whose scan failed needs no rule: the tool already treats it as unscanned and
      keeps its issues open). The cost is one day's lag in the compiler's open-issue map,
      read before the closes: a statement may name an issue that closes minutes later and
@@ -1066,7 +1067,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
     - **Decision**: **B**, the owner's call of 2026-10-28, with BuildKit's provenance left
       attached as supplementary detail: v1.2 lets resolved dependencies be tenant-generated
       at L2, and its materials stay the richest record of what the frontend resolved, but
-      no policy reads it and no claim rests on it. Provenance joins the release-time set
+      no policy reads it and no claim rests on it (read since 2026-11-30 with the
+      cross-reference at the end of this decision: the Build L1 claim rests on it).
+      Provenance joins the release-time set
       (2.9) before the tags, generated from the token's claims only (2.27); the policy file's
       verification section declares the expectations (builder identity, build type, source
       repository, workflow path, ref; 7.7) and whether provenance is required; the rendered
@@ -1165,6 +1168,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
       moving every signature and attestation to bundles is the path, behind ADR 0003's
       gate. ADR 0005 is amended the same day: no second `verifyImages` entry; the existing
       one gains the provenance attestation where the mode is `required`.
+    - **Cross-reference (2026-11-30, finding F37 of the requirements check, the owner's
+      decision of 2026-11-29):** "never claims above what the policy demands" above is
+      read per level since Req 9.19 was reworded: Build L1 rests on provenance that
+      exists, is distributed with the digest and is checkable by the stated step; Build L2
+      and above follow the policy, the mode `required`.
 
 16. **The documentation map: each topic explained once, every lane drawn with its decisions, the working notes archived (Req 9.20, 9.21; decided 2026-11-20, the owner's four calls)**
     - **Context**: on 2026-11-20 the repository explained itself in about 30 reader documents
@@ -1226,10 +1234,23 @@ with its provenance check in [SLSA provenance, in the daily rescan](../../docs/l
 the consumer checks in [held true every day](../../docs/lanes.md#held-true-every-day) and the posture checks
 in [posture](../../docs/lanes.md#posture-rulesets-reporting-revocations). Two rules in it carry the design.
 The issue lifecycle is decided before the re-attestation and applied only after it, and
-withheld whole, by digest name, on a day any digest's reports failed to attest (6.54,
+withheld whole, by digest name, on a day any digest's re-attestation failed (6.54,
 review D2). Every step after the scan runs under `always()` with its producer's outcome as
 its only condition, refusing by name on a missing input (review D1); the run fails once,
 naming every promise not kept that day.
+
+Three reads fail closed rather than answer empty (cluster 3.3). A platform manifest whose
+scan failed is skipped, counted and recorded, and the last step of the job, after the
+summary and the artifact upload, fails the run naming each one (2.22, 6.3, 6.42). The
+previous OpenVEX document of a digest the registry shows an OpenVEX attestation on, or
+cannot say whether it carries one, is read up to three times; when no attempt verifies a
+document, that digest fails by name and its document is not re-attested, because compiling
+without it would stamp today as first seen for every statement (6.40). The two reads of the
+open cve issues, the map for the compile and the ids for the dedup, go through
+`scripts/open-cve-issues.sh`: retried, then the step fails by name and leaves no file. On
+a day the map read fails nothing is attested or re-attested, so the lifecycle withholds and
+no status and no page are published, while new issues are still filed when the ids read
+succeeds; on a day the ids read fails no issue is filed, and the status and the page still run.
 
 ### Upstream bump flow (the operating heart)
 
@@ -1699,7 +1720,9 @@ ports: [3000/tcp]
 | Upstream bump breaks build | PR stays red; failure is the triage/fix work, documented in CONVENTIONS | 2.5 |
 | Renovate mis-parses a pin | regex managers carry unit fixtures in repo; dashboard shows detection state | 3 |
 | kind flake / timeout | no automatic retry (matrix `fail-fast: false` isolates components; rerun is manual); diagnostic logs uploaded as artifacts | 5.7 |
-| Trivy DB outage | PR gate hard-fails (retryable); daily rescan soft-fails with issue | 6 |
+| Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
+| A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
+| The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
 | Release-time scan yields no report for a platform manifest, or leaves one unscanned | release arm signs nothing, attests nothing, tags nothing; red run naming the scan | 2.26 |
 | Uncovered finding at release time | default: stated as `under_investigation` in the attested VEX, release completes; fail-closed setting on: nothing signed, attested or tagged, red run naming the finding | 2.12, 2.13 |
@@ -1764,8 +1787,10 @@ ports: [3000/tcp]
   provenance mode is not `off` also attests
   provenance of L2 grade (generated by GitHub's provenance service from the job's signed
   identity token, signed under the release workflow's identity, verified by the release before
-  the tags, coverage reported daily). The claim follows the verification policy and no level is
-  claimed that the policy does not demand: this repository's mode is `report`; the successor is
+  the tags, coverage reported daily). The claim follows the provenance mode, per level: Build L1
+  where provenance exists, is distributed with the digest and is checkable by a stated step,
+  Build L2 and above only where the verification policy demands them (Req 9.19 as reworded
+  2026-11-30). This repository's mode is `report`; the successor is
   to declare `required` from its first release and claims Build L2 from then (task 12.1).
   `SECURITY.md` is the statement of record
 - The published set is defined, not implied (Req 2.10, 2.11): tagged, signed, attested. A digest

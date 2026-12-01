@@ -147,6 +147,50 @@ for f in "$POL" "$SB/policies/restrict-registries.yaml" "$SB/README.md" "$SB/doc
   fi
 done
 
+# 3c (finding F11, Req 7.8): the recipe opens with 'set -euo pipefail', the
+# line directly after the 'rendered by' comment and so before REF=. Without it
+# 'cosign verify-attestation ... | jq ...' takes jq's exit status, and a failed
+# SBOM or OpenVEX check exits 0 for a consumer who runs the recipe as published.
+for doc in "$SB/README.md" "$SB/docs/user-manual.md"; do
+  body=$(snippet "render-verification:begin" "render-verification:end" "$doc")
+  opener=$(awk '/^# rendered by scripts\/render-verification\.sh .*; do not edit$/{getline; print; exit}' <<<"$body")
+  if [ "$opener" = "set -euo pipefail" ]; then
+    pass "$(basename "$doc") recipe opens with set -euo pipefail"
+  else
+    fail "$(basename "$doc") recipe opens with set -euo pipefail" "line after the 'rendered by' comment: $opener"
+  fi
+done
+
+# 3d (finding F11, review of the opening line): the recipe says how to run it.
+# Directly after 'set -euo pipefail' stands a comment, an unbroken run of '#'
+# lines, telling the reader to save the block as a file and run it with bash,
+# and that pasted into a terminal a failed check would end that shell session
+# (the opening line stays in force there; and sh on Debian or Ubuntu, dash,
+# refuses '-o pipefail'). The first line after that comment is REF=.
+for doc in "$SB/README.md" "$SB/docs/user-manual.md"; do
+  body=$(snippet "render-verification:begin" "render-verification:end" "$doc")
+  after=$(awk 'f{print} /^set -euo pipefail$/{f=1}' <<<"$body")
+  first=$(head -n 1 <<<"$after")
+  howto=$(awk '!/^#/{exit} {print}' <<<"$after")
+  next=$(awk '!/^#/{print; exit}' <<<"$after")
+  wrong=()
+  case "$first" in
+    '# '*) ;;
+    *) wrong+=("the line directly after 'set -euo pipefail' is not a comment: $first") ;;
+  esac
+  grep -qF 'run it with bash' <<<"$howto" || wrong+=("the comment after 'set -euo pipefail' does not say 'run it with bash'")
+  grep -qF 'terminal' <<<"$howto" || wrong+=("the comment after 'set -euo pipefail' does not name the terminal")
+  case "$next" in
+    'REF='*) ;;
+    *) wrong+=("the first line after that comment is not the REF= assignment: $next") ;;
+  esac
+  if [ "${#wrong[@]}" -eq 0 ]; then
+    pass "$(basename "$doc") recipe says after set -euo pipefail how to run it: saved as a file, with bash, not pasted into a terminal"
+  else
+    fail "$(basename "$doc") recipe says after set -euo pipefail how to run it: saved as a file, with bash, not pasted into a terminal" "${wrong[@]}"
+  fi
+done
+
 # 4: idempotent: a second render changes nothing
 cp "$POL" "$POL.first"; cp "$SB/README.md" "$SB/README.md.first"
 "$RENDER" "$SB" >/dev/null 2>&1
@@ -475,9 +519,10 @@ rm -f "$PROV_GOLD"
 
 # 10 (task 18.5, slice 4.3.1; Req 2.25, 2.30, 7.9; spec FR-4; ADR 0005
 #    decision 2): the provenance mode decides what the instruction block holds.
-#    With report and required: directly after the VEX step and before the
-#    first scan step, the sentence saying which digests carry provenance and
-#    the consumer step, cosign and then jq over the five DECLARED values.
+#    With report and required: as the last thing in the block, after the scan
+#    steps and BuildKit's inspect line (case 10e), the sentence saying which
+#    digests carry provenance and the consumer step, cosign and then jq over
+#    the five DECLARED values.
 #    With off, and with no release.provenance key at all (the sandboxes of
 #    cases 1 to 8; read here as off), one sentence that releases attest none,
 #    and no step. BuildKit's inspect line stays in every mode, labelled
@@ -486,6 +531,9 @@ prov_block() { # mode: the block that mode renders for prov_root's sandbox, fenc
   cat <<'EOF'
 ```sh
 # rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit
+set -euo pipefail
+# Save this block as a file and run it with bash: the line above stops the run at the first failed check.
+# Pasted into a terminal instead, a failed check would end that shell session.
 REF=ghcr.io/acme/imgs/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
 ISSUER='--certificate-oidc-issuer https://issuer.example/oidc'
 BUILD='--certificate-identity https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main'
@@ -497,6 +545,13 @@ cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \
 { cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" 2>/dev/null \
   || cosign verify-attestation $ISSUER $RESCAN --type openvex "$REF"; } \
   | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX: releaser or re-attester
+EOF
+  cat <<'EOF'
+trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH "$REF"   # authoritative consumer
+grype "$REF" --vex openvex.json                                                    # declared consumer, informational
+# BuildKit provenance is attached at build time as supplementary detail; no policy verifies it
+# (Req 2.25). Inspect it with the buildx CLI plugin:
+docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}'
 EOF
   if [ "$1" = off ]; then
     echo '# Releases attest no SLSA provenance while release.provenance is off (Req 2.30); there is no step to run.'
@@ -510,19 +565,13 @@ EOF
       echo '# the supported digests that lack it.'
     fi
     cat <<'EOF'
+# For a digest that carries none, the recipe stops at this step, the last one.
 cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
   | jq -r '.payload | @base64d' \
   | jq -es 'any(.[]; .predicate.runDetails.builder.id == "https://github.com/acme/builders/.github/workflows/release.yml@refs/tags/v7" and .predicate.buildDefinition.buildType == "https://buildtypes.example/workflow/v9" and .predicate.buildDefinition.externalParameters.workflow.repository == "https://github.com/acme/source" and .predicate.buildDefinition.externalParameters.workflow.path == ".github/workflows/release.yml" and .predicate.buildDefinition.externalParameters.workflow.ref == "refs/heads/stable")'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref
 EOF
   fi
-  cat <<'EOF'
-trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH "$REF"   # authoritative consumer
-grype "$REF" --vex openvex.json                                                    # declared consumer, informational
-# BuildKit provenance is attached at build time as supplementary detail; no policy verifies it
-# (Req 2.25). Inspect it with the buildx CLI plugin:
-docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}'
-```
-EOF
+  echo '```'
 }
 
 prov_block_is() { # mode name: both documents hold exactly that mode's block between their markers
@@ -666,6 +715,54 @@ sed -i 's#^      ref: refs/heads/stable$#      ref: refs/heads/sta"b\\le#' "$SB/
 prov_step_of "$SB/README.md"
 prov_envelope "$PROV_B" "$PROV_T" "$PROV_R" "$PROV_P" 'refs/heads/sta"b\le' | prov_want zero "provenance report: the step exits 0 on a declared ref holding a double quote and a backslash"
 prov_envelope "$PROV_B" "$PROV_T" "$PROV_R" "$PROV_P" "$PROV_F" | prov_want nonzero "provenance report: the step refuses another ref than the declared one holding a double quote and a backslash"
+rm -rf "$STEPDIR"
+
+# 10e (finding F11): the signed-provenance step is the LAST command of the
+#      block. The block opens with set -euo pipefail, and under report a digest
+#      released before provenance was attested carries no signed statement, so
+#      the step exits 1 there: it has to come after the scan lines and after
+#      BuildKit's inspect line, or the recipe ends before them. Its comment
+#      lines stay directly above it and say that the recipe stops at this
+#      step. With off the one sentence that releases attest none is the last
+#      line. Held by line number inside the block, in both documents.
+prov_line() { # fixed-text: the number of the first line of $STEPDIR/block holding it, 0 when none does
+  local n
+  n=$(grep -nF -- "$1" "$STEPDIR/block" | head -n 1 | cut -d: -f1)
+  echo "${n:-0}"
+}
+STEPDIR=$(mktemp -d)
+for m in report required off; do
+  prov_root "$m"
+  "$RENDER" "$SB" >/dev/null 2>&1
+  wrong=()
+  for doc in README.md docs/user-manual.md; do
+    snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d' | sed '1d;$d' > "$STEPDIR/block"
+    last=$(grep -v '^[[:space:]]*$' "$STEPDIR/block" | tail -n 1)
+    if [ "$m" = off ]; then
+      case "$last" in
+        '# Releases attest no SLSA provenance'*) ;;
+        *) wrong+=("$doc: the last line of the block is not the sentence that releases attest none: $last") ;;
+      esac
+      continue
+    fi
+    trivy_n=$(prov_line 'trivy image '); grype_n=$(prov_line 'grype "$REF"')
+    inspect_n=$(prov_line 'docker buildx imagetools inspect'); step_n=$(prov_line '--type slsaprovenance1')
+    if [ "$trivy_n" -gt 0 ] && [ "$trivy_n" -lt "$grype_n" ] && [ "$grype_n" -lt "$inspect_n" ] && [ "$inspect_n" -lt "$step_n" ]; then :; else
+      wrong+=("$doc: wanted trivy < grype < imagetools inspect < slsaprovenance1 step, got lines $trivy_n, $grype_n, $inspect_n, $step_n")
+    fi
+    case "$last" in
+      "  | jq -es 'any(.[]; "*) ;;
+      *) wrong+=("$doc: the last line of the block is not the step's jq -es line: $last") ;;
+    esac
+    # the comment lines directly above the step: the unbroken run of # lines ending on the line before it
+    above=$(head -n "$((step_n > 0 ? step_n - 1 : 0))" "$STEPDIR/block" | tac | awk '!/^#/{exit} {print}')
+    grep -qF 'SLSA provenance (Req 2.25)' <<<"$above" || wrong+=("$doc: the comment lines directly above the step do not open with the SLSA provenance sentence")
+    grep -qF 'the recipe stops at this step' <<<"$above" || wrong+=("$doc: no comment line directly above the step says 'the recipe stops at this step'")
+  done
+  if [ "$m" = off ]; then name="provenance off: the sentence that releases attest none is the last line of the block"
+  else name="provenance $m: the provenance step is the last command of the block, after the scans and the inspect line, its comment saying the recipe stops there"; fi
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+done
 rm -rf "$STEPDIR"
 
 echo

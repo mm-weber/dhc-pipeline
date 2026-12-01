@@ -235,7 +235,7 @@ flowchart TB
     KT["Kyverno policy self-tests · Req 4.6"]
     VX["VEX product identity and LOG citations<br/>Req 6.17, 6.19, 6.20, 9.18"]
     RC["Records: revocations schema, links and<br/>anchors, live-evidence ledger<br/>Req 9.6, 9.20, 7.11"]
-    SL["Workflow step conditions: rescan steps<br/>always run, release steps stop on a failed scan<br/>Req 2.26 · review D1"]
+    SL["Workflow step conditions: rescan steps<br/>always run, release steps stop on a failed scan;<br/>the rescan's reads of the open issues and<br/>its record of unscanned manifests stay closed<br/>Req 2.26 · review D1"]
     UT["Every script's unit tests, the provenance<br/>scripts against the real tools, and every<br/>script has a suite that runs · Req 7.4"]
     RN["Renovate config and manager fixtures<br/>Req 3.2 · Decision 2"]
     J2["job: go modules (e2e + rescan tool)<br/>a required check · Req 9.8"]
@@ -259,7 +259,7 @@ The boxes group the job's steps by subject; in the workflow they run in a slight
 | Kyverno self-tests | `validate.yml`, step "kyverno policy tests (Req 4.6 gate self-test)" | [policies](user-manual.md#policies) | Req 4.6 |
 | VEX lints | `validate.yml`, steps "VEX product identity lint (Req 6.17, 6.19, 6.20)" and "VEX statement LOG citations (Req 9.18)"; [`lint-vex-product.sh`](../scripts/lint-vex-product.sh), [`lint-log-anchors.sh`](../scripts/lint-log-anchors.sh) | [writing a VEX statement](user-manual.md#writing-a-vex-statement) | Req 6.17, 6.19, 6.20, 9.18 |
 | Records | `validate.yml`, steps "revocation record (Req 9.6)", "relative links and heading anchors resolve (Req 9.20)", "live-evidence ledger covers every criterion (Req 7.11)" | [revoke a digest](user-manual.md#revoke-a-digest), [validate, the lint battery](user-manual.md#validate--the-lint-battery), [live-evidence.md](live-evidence.md) | Req 9.6, 9.20, 7.11 |
-| Step conditions | `validate.yml`, steps "rescan steps run regardless of earlier failures (D1)" and "release steps stay stopped by a failed scan (Req 2.26)" | [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.26; review D1 of 2026-09-09 |
+| Step conditions | `validate.yml`, steps "rescan steps run regardless of earlier failures (D1)", "rescan reads fail closed, the unscanned record is written and read back (F9, F24)" and "release steps stay stopped by a failed scan (Req 2.26)"; [`lint-rescan-steps.sh`](../scripts/lint-rescan-steps.sh), [`lint-rescan-reads.sh`](../scripts/lint-rescan-reads.sh), [`lint-release-steps.sh`](../scripts/lint-release-steps.sh) | [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.26; review D1 of 2026-09-09; findings F9 and F24 of the requirements check: `lint-rescan-reads.sh` holds the two reads of the open cve issues to `open-cve-issues.sh` with no fallback and their consumers to the read's success, and holds the record of unscanned platform manifests, written by the scan step and checked by the job's last step |
 | Suites | `validate.yml`, one step per `scripts/*_test.sh`, then "install the pinned crane and cosign for the real-tool suite (Req 7.5)", "provenance scripts against the real crane and cosign (Req 2.27, 2.28)" and "every script has a test suite, and every suite runs here" | [scripts](user-manual.md#scripts) | Req 7.4; review D7: a suite that never runs in CI proves nothing |
 | Renovate fixtures | `validate.yml`, step "renovate config + manager fixtures" | [Renovate managers](user-manual.md#renovate-managers) | Req 3.2; Decision 2 |
 | Go modules | `validate.yml`, job "go modules (e2e + rescan tool)": steps "gofmt", "go.mod and go.sum are what go mod tidy would write", "go vet", "go build (compiles suite + helpers)", "helper unit tests", and the four "rescan tool" steps | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Req 5.1; Req 5.5 and 5.8 through `TestProbeDeclarations`, every declared probe registered |
@@ -683,7 +683,7 @@ flowchart TB
     KYV{"Mode is required?"}
     RULE(["Kyverno admits no image without it<br/>Req 2.28 · the successor"])
     NORULE(["The policy asks for no provenance<br/>this repository, mode report"])
-    CLAIM(["SECURITY.md: Build L1 claimed here,<br/>Build L2 from the successor · Req 9.19"])
+    CLAIM(["SECURITY.md: Build L1 under off and report,<br/>Build L2 under required · Req 9.19"])
     MODE --> M3
     M3 -->|no| STEP
     M3 -->|yes| NOSTEP
@@ -700,7 +700,7 @@ flowchart TB
 | The recipe step | the README's block, rendered by [`render-verification.sh`](../scripts/render-verification.sh) from the declaration | [verify an image](../README.md#verify-an-image) | Req 2.25; ADR 0005, decision 2: a step without the jq half verifies the signer only |
 | The smoke test | `rescan.yml`, step "consumer smoke test (Req 9.13)"; [`consumer-smoke.sh`](../scripts/consumer-smoke.sh) | [reading job summaries](user-manual.md#reading-job-summaries) | Req 9.13; the review of 2026-09-09, finding 2.4: an empty result passed |
 | The Kyverno rule | [`policies/verify-catalogue-images.yaml`](../policies/verify-catalogue-images.yaml), rendered only under `required` | [what a provenance statement has to say](user-manual.md#what-a-provenance-statement-has-to-say) | Req 2.28; ADR 0005, amendment: one more attestation of the existing entry |
-| The claim | [SECURITY.md](../SECURITY.md#slsa-build-level) | the same | Req 9.19: no level above what the policy demands |
+| The claim | [SECURITY.md](../SECURITY.md#slsa-build-level) | the same | Req 9.19: Build L1 where provenance exists, is distributed with the digest and can be checked with a stated step; Build L2 and above only where the policy demands them |
 
 ## The daily rescan and triage
 
@@ -728,8 +728,12 @@ flowchart TB
     VEXR(["VEX compile report in the summary:<br/>every statement applied or dropped · Req 6.33"])
     ISS(["cve issues closed and reopened on evidence,<br/>each comment naming what it examined<br/>Req 6.54"])
     ENFAIL(["Run fails by name; nothing is scanned,<br/>only the checks that need no enumeration run"])
-    SKIP(["Manifest skipped, warned, counted; its digest<br/>is not re-attested, and blocks every close<br/>when it is a supported digest"])
-    HOLD(["Closes and reopens withheld today,<br/>the unattested digests named · Req 6.54"])
+    CHK["Last step of the job: every platform manifest<br/>was scanned, read from the scan step's record<br/>Req 2.22, 6.3, 6.42"]
+    SKIP(["Manifest skipped, warned, counted, recorded;<br/>its digest is not re-attested, and blocks<br/>every close when it is a supported digest"])
+    UNSC(["The run fails, each skipped<br/>platform manifest named · Req 2.22"])
+    NOMAP(["The step fails by name and leaves no map;<br/>nothing is attested or re-attested today,<br/>closes and reopens withheld, no status, no page"])
+    NOPREV(["That digest fails by name, its document<br/>not re-attested; the run fails · Req 6.40"])
+    HOLD(["Closes and reopens withheld today, the digests<br/>whose re-attestation failed named · Req 6.54"])
     NOLC(["The run fails by name; the lifecycle is neither<br/>decided nor applied, no issue closed<br/>or reopened today"])
     SCHED --> IN --> SW --> ENUM --> SCAN
     AP --> SCAN
@@ -743,10 +747,14 @@ flowchart TB
     TRI --> ATT
     DEC --> APPLY
     ATT --> APPLY --> ISS
+    SCAN --> CHK
     ENUM -.->|registry unreadable| ENFAIL
     SCAN -.->|one scan fails| SKIP
+    CHK -.->|a manifest was skipped| UNSC
     EV -.->|no supported SBOM verifies| NOLC
-    APPLY -.->|a digest's reports not attested| HOLD
+    MAP -.->|the read fails after its retries| NOMAP
+    ATT -.->|a previous document cannot be read| NOPREV
+    APPLY -.->|a digest's re-attestation failed| HOLD
 ```
 
 | Step | Runs in | Explained in | Rests on |
@@ -754,13 +762,14 @@ flowchart TB
 | The schedule | [`rescan.yml`](../.github/workflows/rescan.yml), `cron: "17 6 * * *"`, and the dispatch input `drill`; held equal to the declaration by `validate.yml`, step "workflow schedule + permissions vs policy file (Req 7.10)" | [crons and cadence](user-manual.md#crons-and-cadence) | Req 2.22 (at least once a day), 7.10 |
 | Release switches | `rescan.yml`, step "release switches (Req 7.7)"; [`release-policy.sh`](../scripts/release-policy.sh) | [the catalogue page](user-manual.md#the-catalogue-page) | Req 7.7. The intent (review D3) is that a malformed switch fails here by name; today it does not: `echo "page=$(release-policy.sh …)"` exits 0 whatever the reader returns, so a malformed switch turns the page off and the provenance check runs as `report`; recorded as an open item. On a pull request `validate.yml`, step "release switches well-formed (Req 2.13, 2.14, 2.17, 7.7)", refuses the malformed value |
 | Enumerate | `rescan.yml`, step "enumerate the catalogue (Req 2.22)"; [`enumerate-catalogue.sh`](../scripts/enumerate-catalogue.sh) | [crons and cadence](user-manual.md#crons-and-cadence) | Req 2.22; Decision 6: the one step that fails hard, a partial list would shrink what is watched |
-| Compile and scan | `rescan.yml`, step "scan every platform manifest of every tag-referenced digest"; [`compile-vex.sh`](../scripts/compile-vex.sh), [`scan-image.sh`](../scripts/scan-image.sh) with `--remote` | [what VEX means for you](user-manual.md#what-vex-means-for-you), [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.22, 6.28 to 6.30, 6.55; Decision 5; a failed scan skips one manifest and does not fail the step. A skipped manifest blocks closes only through a supported digest: the lifecycle reads the supported rows of the enumeration alone |
+| Compile and scan | `rescan.yml`, step "scan every platform manifest of every tag-referenced digest"; [`compile-vex.sh`](../scripts/compile-vex.sh), [`scan-image.sh`](../scripts/scan-image.sh) with `--remote` | [what VEX means for you](user-manual.md#what-vex-means-for-you), [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.22, 6.28 to 6.30, 6.55; Decision 5; a failed scan skips one manifest and does not fail the step; it is recorded in `rescan-out/unscanned.tsv`, and the last step of the job fails the run by its name. A skipped manifest blocks closes only through a supported digest: the lifecycle reads the supported rows of the enumeration alone |
 | Lifecycle evidence | `rescan.yml`, step "issue lifecycle, the evidence (Req 6.52 to 6.57)"; [`fetch-sboms.sh`](../scripts/fetch-sboms.sh), [`triage-policy.sh`](../scripts/triage-policy.sh) `resolved-labels` | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.52 to 6.58; Decision 7. When not one supported SBOM verifies, `fetch-sboms.sh` exits 1, this step fails, and the two lifecycle steps after it are skipped (an identity, registry or Sigstore problem, not evidence about the images) |
 | Lifecycle decided | `rescan.yml`, step "issue lifecycle, decided on evidence (tested)"; `cmd/rescan-lifecycle` in [`triage/rescan`](../triage/rescan/) | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.52 to 6.57; Decision 7 |
-| Issue map | `rescan.yml`, step "open cve issues (finding -> issue)" | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.37: the open issue map is the compiler's fifth input |
-| Attest and re-attest | `rescan.yml`, step "attest today's reports, re-attest OpenVEX on change (Req 6.42, 6.43)"; [`reattest.sh`](../scripts/reattest.sh), which re-attests when the statement set differs or when the digest or a platform manifest does not carry exactly one OpenVEX attestation | [triage README, the daily rescan](../triage/README.md#the-daily-rescan-req-222-63-642-to-657) | Req 6.42, 6.43, 6.58; [ADR 0003](decisions/0003-one-openvex-document-per-digest.md), [ADR 0004](decisions/0004-re-attestation-replaces.md): one document per digest, replaced, never appended |
+| Issue map | `rescan.yml`, step "open cve issues (finding -> issue)"; [`open-cve-issues.sh`](../scripts/open-cve-issues.sh) `map` | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.37: the open issue map is the compiler's fifth input. A read that still fails after its retries fails this step by name and leaves no map, never an empty one; the re-attestation runs only when this step succeeded. The dedup makes its own read, so new issues are still filed that day when that read succeeds |
+| Attest and re-attest | `rescan.yml`, step "attest today's reports, re-attest OpenVEX on change (Req 6.42, 6.43)"; [`reattest.sh`](../scripts/reattest.sh), which re-attests when the statement set differs or when the digest or a platform manifest does not carry exactly one OpenVEX attestation; a previous document the registry shows, or cannot rule out, is read up to three times, and when no attempt verifies one the digest fails by name and its document is not re-attested | [triage README, the daily rescan](../triage/README.md#the-daily-rescan-req-222-63-642-to-657) | Req 6.42, 6.43, 6.58; [ADR 0003](decisions/0003-one-openvex-document-per-digest.md), [ADR 0004](decisions/0004-re-attestation-replaces.md): one document per digest, replaced, never appended |
 | Lifecycle applied | `rescan.yml`, step "issue lifecycle, applied (Req 6.52, 6.53, 6.56, 6.57)" | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.52 to 6.57; Decision 7, review D2: it runs after re-attestation because closes rest on attested reports |
 | Compile report | `rescan.yml`, step "summary", the block "VEX compilation (Req 6.28-6.30)"; the step "upload rescan artifacts" keeps every file the run wrote | [reading job summaries](user-manual.md#reading-job-summaries) | Req 6.32, 6.33: "compiled nothing" and "never compiled" stay apart |
+| Every manifest scanned | `rescan.yml`, step "every platform manifest was scanned (Req 2.22, 6.3, 6.42)", the last step of the job, after the summary and the artifact upload; [`check-unscanned.sh`](../scripts/check-unscanned.sh) | [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.22, 6.3, 6.42: a failed scan is not an empty answer; the step fails the run naming each skipped platform manifest, and a missing record fails by name too |
 
 ### The daily checks
 
@@ -865,17 +874,19 @@ flowchart TB
     NEW(["New cve issues: a person decides<br/>by pull request, a statement,<br/>an exception or a fix · Req 6.4, 6.5, 6.7"])
     NONE(["Nothing filed"])
     NOSET(["No issue set today, named · Req 6.60"])
+    NOFILE(["The step fails by name;<br/>no issue filed today"])
     IN --> ENR --> DED --> REP --> ANY
     AP --> REP
     ANY -->|yes| GRY --> FILE --> NEW
     ANY -->|no| NONE
     ENR -.->|no KEV file| NOSET
+    DED -.->|the read fails after its retries| NOFILE
 ```
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Enrich | `rescan.yml`, step "enrich: EPSS + CISA KEV"; the EPSS API of FIRST.org, the KEV file the invariants step fetched | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3, 6.60: no issue set is built on a KEV status nobody evaluated |
-| Dedup | `rescan.yml`, step "dedup: already-open CVE issues" | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3; the marker carries the scanner's id, a CVE or a GHSA advisory, never the title |
+| Dedup | `rescan.yml`, step "dedup: already-open CVE issues"; [`open-cve-issues.sh`](../scripts/open-cve-issues.sh) `ids` | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3; the marker carries the scanner's id, a CVE or a GHSA advisory, never the title. A read that still fails after its retries fails this step by name and leaves no list, never an empty one, so no issue is filed that day |
 | Issue set | `rescan.yml`, step "build issue set (tested reporter)"; `cmd/rescan-report` in [`triage/rescan`](../triage/rescan/), reading the supported reports only | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3, 6.49; Decision 7: the supported set only |
 | Grype | `rescan.yml`, step "Grype second opinion on CRITICAL (convention; Req 9.11 to 9.13)" | [rescan CVE issues](user-manual.md#rescan-cve-issues) | A convention beside the declared consumers of Req 9.11 to 9.13: a second scanner's reading of what is about to be filed, never a gate |
 | File | `rescan.yml`, step "file new-CVE issues (Req 6.3)" | [rescan CVE issues](user-manual.md#rescan-cve-issues), [the four treatments](user-manual.md#clearing-a-red-gate--the-four-treatments) | Req 6.3; the decision after it is Req 6.4, 6.5, 6.7 |
@@ -907,7 +918,7 @@ flowchart TB
     PG --> PON
     PON -->|yes| UP --> DEP --> LIVE
     PON -->|no| OFF
-    PREV -.->|re-attestation failed above| NOSTAT
+    PREV -.->|re-attestation failed or did not run above| NOSTAT
     CLK -.->|an input missing| NOSTAT
     INACT -.->|a gain| GAIN
     DEP -.->|deploy fails, or old data still served| PFAIL
@@ -923,14 +934,14 @@ flowchart TB
 
 ## Posture: rulesets, reporting, revocations
 
-This lane keeps the catalogue's trust statement, [SECURITY.md](../SECURITY.md), true after it was written. Three promises in it can quietly stop being kept: the ruleset on `main` can be changed in GitHub's settings, private vulnerability reporting can be switched off, and a revoked digest can still sit under a tag. So the daily rescan checks all three in one step, "posture invariants", the last check of the run; it runs whatever failed above it, so a governance failure never keeps the day's issues and status from going out (Decision 6, review disposition D1). Its reads are anonymous, with no token, so it sees what any consumer sees. The revocation record itself is written by hand when the owner revokes a digest, and `validate` checks its shape on every pull request. The lane produces summary lines, entries in the status issue, and a failed run naming each promise not kept. It reads no value from `catalogue-policy.yaml`, so its graphs have no slanted boxes; its inputs are records committed in the repository, drawn as rounded boxes. Why this lane exists: Decision 10.
+This lane keeps the catalogue's trust statement, [SECURITY.md](../SECURITY.md), true after it was written. Three promises in it can quietly stop being kept: the ruleset on `main` can be changed in GitHub's settings, private vulnerability reporting can be switched off, and a revoked digest can still sit under a tag. So the daily rescan checks all three in one step, "posture invariants", the last check before the summary; it runs whatever failed above it, so a governance failure never keeps the day's issues and status from going out (Decision 6, review disposition D1). Its reads are anonymous, with no token, so it sees what any consumer sees. The revocation record itself is written by hand when the owner revokes a digest, and `validate` checks its shape on every pull request. The lane produces summary lines, entries in the status issue, and a failed run naming each promise not kept. It reads no value from `catalogue-policy.yaml`, so its graphs have no slanted boxes; its inputs are records committed in the repository, drawn as rounded boxes. Why this lane exists: Decision 10.
 
 ### Rulesets and private reporting
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
 flowchart TB
-    IN(["The daily rescan, 06:17 UTC or dispatched;<br/>this step runs last, whatever failed above"])
+    IN(["The daily rescan, 06:17 UTC or dispatched;<br/>this step runs last before the summary,<br/>whatever failed above"])
     RS(["The committed ruleset export<br/>.github/rulesets/main_sec.json · Req 9.8"])
     REP["Read whether private vulnerability<br/>reporting is on, anonymously;<br/>a rate-limited read waits for the reset<br/>Req 9.2, 9.3 · Decision 10"]
     ON{"Enabled?"}
@@ -1071,7 +1082,7 @@ flowchart TB
 
 ### Two ways to verify
 
-The recipe asks the same questions as the policy, one command at a time, and adds the scans. Each `cosign` command checks two things: that the issuer is GitHub's, and that the signing identity is exactly the named workflow file on `main`.
+The recipe asks the same questions as the policy, one command at a time, and adds the scans. It is meant to be saved as a file and run with `bash`. Each `cosign` command checks two things: that the issuer is GitHub's, and that the signing identity is exactly the named workflow file on `main`.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
@@ -1081,22 +1092,21 @@ flowchart TB
     SIG["cosign verify: signed by build.yml on main<br/>Req 2.23, 2.25 · Decision 6"]
     SBOM["cosign verify-attestation: the SPDX SBOM,<br/>from build.yml · Req 2.25"]
     VEX["The OpenVEX document from build.yml,<br/>else from rescan.yml, saved as openvex.json<br/>Req 2.25, 6.44 · ADR 0004"]
-    PROV["The SLSA provenance step, drawn in<br/>SLSA provenance, for a consumer<br/>Req 2.25 · Decision 15"]
     TRV["trivy with openvex.json, the declared aperture:<br/>the authoritative consumer · Req 9.11 · Decision 10"]
     GRY["grype with openvex.json:<br/>a declared consumer, informational · Req 9.11"]
     BK["docker buildx imagetools inspect:<br/>BuildKit provenance, read only,<br/>no policy verifies it · Req 2.25"]
+    PROV["The SLSA provenance step, drawn in<br/>SLSA provenance, for a consumer<br/>Req 2.25 · Decision 15"]
     DONE(["Verified: the findings left after the<br/>published statements, read beside them"])
     KYV["Kyverno, the published policy installed<br/>by the consumer: signature, SPDX SBOM, OpenVEX<br/>from the declared identities · Req 2.23"]
     RUN(["The Pod runs"])
     STOP(["A command fails: do not trust this digest"])
-    QUIET(["Today this command shows no failure:<br/>it ends in jq and the recipe sets no<br/>pipefail, so it exits 0 with empty output;<br/>recorded as an open item"])
     DENY(["The Pod is refused"])
     REF --> HOW
-    HOW -->|by hand| SIG --> SBOM --> VEX --> PROV --> TRV --> GRY --> BK --> DONE
+    HOW -->|by hand| SIG --> SBOM --> VEX --> TRV --> GRY --> BK --> PROV --> DONE
     HOW -->|in a cluster| KYV -->|all present| RUN
     SIG -.->|another signer, or none| STOP
-    SBOM -.->|missing, or another signer| QUIET
-    VEX -.->|neither role signed one| QUIET
+    SBOM -.->|missing, or another signer| STOP
+    VEX -.->|neither role signed one| STOP
     KYV -.->|any one missing or from another identity| DENY
 ```
 
@@ -1104,11 +1114,11 @@ The scanners do not decide trust: `trivy` and `grype` exit 0 with findings, and 
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
-| Signature, SBOM | the recipe, its first two commands | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.23, 2.25; Decision 6. The SBOM command pipes `cosign verify-attestation` into `jq`, and the recipe, as [`render-verification.sh`](../scripts/render-verification.sh) writes it, sets no `pipefail`, so today a failed SBOM check exits 0 with empty output for a person running it; recorded as an open item |
-| OpenVEX | the recipe, the braced command: the releaser first, the re-attester when that fails; the braces keep `\|\|` from swallowing the pipe (found by the smoke test's first run, 2026-09-08); with no `pipefail` in the recipe, a failed check today exits 0 and leaves an empty `openvex.json`, recorded as an open item | [what VEX means for you](user-manual.md#what-vex-means-for-you) | Req 2.25, 6.44; ADR 0004: exactly one OpenVEX attestation per digest, whichever role signed it |
-| Provenance | the recipe, present while `release.provenance` is not `off` | [SLSA provenance, for a consumer](#for-a-consumer) | Req 2.25; Decision 15, [ADR 0005](decisions/0005-slsa-provenance-verifier.md) |
+| Signature, SBOM | the recipe, its first two commands | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.23, 2.25; Decision 6. The SBOM command pipes `cosign verify-attestation` into `jq`, and the recipe, as [`render-verification.sh`](../scripts/render-verification.sh) writes it, opens with `set -euo pipefail`, so a failed SBOM check fails the recipe for a person running it |
+| OpenVEX | the recipe, the braced command: the releaser first, the re-attester when that fails; the braces keep `\|\|` from swallowing the pipe (found by the smoke test's first run, 2026-09-08); the recipe opens with `set -euo pipefail`, so a check that fails under both roles fails the recipe | [what VEX means for you](user-manual.md#what-vex-means-for-you) | Req 2.25, 6.44; ADR 0004: exactly one OpenVEX attestation per digest, whichever role signed it |
 | The scans | the recipe, one line per entry of `consumers.list`, the authoritative one first; on the trivy line `--severity` is `triage.aperture`, the grype line has no `--severity` and shows every severity | [what VEX means for you](user-manual.md#what-vex-means-for-you) | Req 9.11; Decision 10 |
-| BuildKit provenance | the recipe, its last line | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.25: supplementary detail, stated as such |
+| BuildKit provenance | the recipe, the line after the scans | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.25: supplementary detail, stated as such |
+| Provenance | the recipe, its last step, present while `release.provenance` is not `off`; for a digest that carries no signed provenance the recipe stops at this step, after everything before it has run | [SLSA provenance, for a consumer](#for-a-consumer) | Req 2.25; Decision 15, [ADR 0005](decisions/0005-slsa-provenance-verifier.md) |
 | Kyverno | [`policies/verify-catalogue-images.yaml`](../policies/verify-catalogue-images.yaml) in the consumer's cluster; this repository applies it only through the CLI, below | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.23; Decision 6 |
 
 ### Held true every day
@@ -1140,7 +1150,7 @@ flowchart TB
 | The admission proof | [`rescan.yml`](../.github/workflows/rescan.yml), step "invariants (Req 2.21, 2.24, 6.44, 6.51)", run when the scan step succeeded; [`verify-catalogue.sh`](../scripts/verify-catalogue.sh), the verdicts in `verify-catalogue.json`; its tests: [`validate.yml`](../.github/workflows/validate.yml), step "admission proof unit tests (Req 2.24)" | [the catalogue page](user-manual.md#the-catalogue-page), [SECURITY.md, the promise](../SECURITY.md#the-promise) | Req 2.24; Decision 6: one `kyverno apply` per digest, because a batch verdict was measured wrong on 2026-09-03 |
 | The control | `catalogue-policy.yaml`, `verification.control` | [verify what you pull](user-manual.md#verify-what-you-pull) | Req 2.24: a policy that admits everything looks like one that works, until the control gets through |
 
-The second runs the README recipe's commands, but not word for word: it runs each one under `bash -o pipefail`, which the recipe itself does not set. So the smoke test catches a failed SBOM or VEX check that a person running the recipe would not see (the open item above).
+The second runs the README recipe's commands as published: each step in its own plain `bash -c` shell that starts with the recipe's opening `set -euo pipefail` line and its assignments, `REF` set to the smoke digest. The script adds no shell option of its own. A recipe that does not open with `set -euo pipefail` fails the run by name, and so does one that holds more than one `set` line.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
@@ -1148,7 +1158,7 @@ flowchart TB
     IN(["The daily rescan: today's enumeration · Req 2.22"])
     CON[/"consumers.list<br/>trivy authoritative, grype · Req 9.11"/]
     PICK["Pick the first supported full-release tag<br/>in the enumeration, as a digest · Req 9.13"]
-    RUN["Extract the README recipe, set REF<br/>to that digest, run each step under<br/>pipefail in a scratch directory<br/>Req 9.13 · Decision 10"]
+    RUN["Extract the README recipe, set REF<br/>to that digest, run each step as published,<br/>in a scratch directory<br/>Req 9.13 · Decision 10"]
     SUP["Count each not_affected or fixed statement<br/>in the authoritative consumer: suppressed,<br/>nothing to suppress, or missing · Req 9.13"]
     OCI["Trivy reading the attestation itself, --vex oci:<br/>at least the same suppressions · Req 6.44 · ADR 0004"]
     OTH(["Each other consumer's result in the<br/>portability block, never fails the run<br/>Req 9.12, 9.13 · Decision 10"])
@@ -1159,6 +1169,8 @@ flowchart TB
     SUP --> OTH
     PICK -.->|no supported full-release digest| RED
     RUN -.->|any step exits non-zero,<br/>the grype line included| RED
+    RUN -.->|the recipe does not open<br/>with set -euo pipefail| RED
+    RUN -.->|the recipe holds more<br/>than one set line| RED
     SUP -.->|a statement missing,<br/>or the consumer could not run| RED
     OCI -.->|fewer suppressions| RED
 ```
