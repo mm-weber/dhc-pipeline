@@ -48,7 +48,7 @@
 #
 # A digest without a readable build record has no definition. The platforms
 # are walked, not the attestation manifests found, so a platform without a
-# record never passes on its neighbour's. Twelve refusals by name, each exit 1,
+# record never passes on its neighbour's. Fourteen refusals by name, each exit 1,
 # nothing on stdout, one line on stderr,
 # "::error::definition-of: <repository>@<index-digest>: <reason>":
 #   the index is not an image index of the expected shape (its manifests
@@ -56,6 +56,10 @@
 #   the index lists no attestation manifest
 #   the index lists an attestation manifest under the digest <value>, not
 #     sha256:<64 hex>
+#   the index lists a platform manifest under the digest <value>, not
+#     sha256:<64 hex>
+#   attestation manifest <digest> refers to the digest <value>, not
+#     sha256:<64 hex> (null when the entry names none)
 #   attestation manifest <digest> refers to <digest>, which the index does
 #     not list as a platform manifest
 #   platform manifest <digest> has no build record (no attestation manifest
@@ -74,7 +78,7 @@
 # sha256:<64 lowercase hex digits> is shown as JSON, like the field's value
 # above, and never handed to crane.
 # The index is checked whole before any record is read (its shape, then the
-# next four, each in the order the index lists its entries), so it is never
+# next six, each in the order the index lists its entries), so it is never
 # answered from the part read so far; after that the first platform with an
 # unreadable record ends the run. None of these is retried: the answer was
 # read, and it is the answer that is wrong.
@@ -169,8 +173,12 @@ records=$(printf '%s' "$index" | jq -r '
     else
       (first($atts[] | select(.digest | is_digest | not)
         | "refuse the index lists an attestation manifest under the digest \(.digest | shown), not sha256:<64 hex>")
+      // first($platforms[] | select(.digest | is_digest | not)
+        | "refuse the index lists a platform manifest under the digest \(.digest | shown), not sha256:<64 hex>")
+      // first($atts[] | select(refers | is_digest | not)
+        | "refuse attestation manifest \(.digest) refers to the digest \(refers | shown), not sha256:<64 hex>")
       // first($atts[] | select(refers as $r | $platforms | all(.digest != $r))
-        | "refuse attestation manifest \(.digest) refers to \(refers // "no digest"), which the index does not list as a platform manifest")
+        | "refuse attestation manifest \(.digest) refers to \(refers), which the index does not list as a platform manifest")
       // first($platforms[] | select(.digest as $d | $atts | all(refers != $d))
         | "refuse platform manifest \(.digest) has no build record (no attestation manifest refers to it)")
       // ($platforms[] | .digest as $d | $atts[] | select(refers == $d) | .digest))
