@@ -53,6 +53,11 @@ UNSCANNED_TRUNCATE="$TRUNCATE_GOOD"  # the scan step's line creating the record 
 UNSCANNED_APPEND="$APPEND_GOOD"  # the scan step's line recording a failed scan
 UNSCANNED_CHECK="$CHECK_GOOD"    # the check step's line reading the record back
 UNSCANNED_TAIL=last              # last | not-last | removed: where the check step sits
+# The third read (cluster 3.6, F18 and F19): step refresh reads the bodies of
+# the open cve issues. reads_wf writes it by default; case 5 overrides it for
+# one variant and restores it.
+BODIES_GOOD='scripts/open-cve-issues.sh bodies > "$RUNNER_TEMP/open-bodies.json"'
+REFRESH_READ="$BODIES_GOOD"      # the refresh step's line reading the open issue bodies
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -71,6 +76,8 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" '        run: true' \
      '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $2" \
+     '      - name: fill in the EPSS and KEV cells of open cve issues' '        id: refresh' "        if: always() && steps.dedup.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' "          $REFRESH_READ" '          mv "$RUNNER_TEMP/open-bodies.json" "$OUT/open-bodies.json"' \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
      "${tail[@]}"
 }
@@ -166,6 +173,33 @@ expect "a workflow file that does not exist is refused" 1 "$rc" "$out" "::error:
 fresh; reads_wf "# was: scripts/open-cve-issues.sh map || x${NL}          $MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "a comment line naming the call with a fallback is not a call: exit 0" 0 "$rc" "$out"
+
+# 5: the third read of the open cve issues is held like the other two (cluster
+#    3.6, F18 and F19): step refresh, which fills in the EPSS and KEV cells of
+#    the open issues, runs scripts/open-cve-issues.sh bodies with no fallback;
+#    a fallback, another mode or a missing step id each fails naming the step
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "the bodies read through the script in step refresh, no fallback: exit 0" 0 "$rc" "$out"
+REFRESH_READ="$BODIES_GOOD || true"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_READ="$BODIES_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R2: a fallback on the bodies read fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" "||" "R2"
+REFRESH_READ="$BODIES_GOOD || echo '[]' > \"\$RUNNER_TEMP/open-bodies.json\""
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_READ="$BODIES_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R2: an empty list as the fallback of the bodies read fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" "||" "R2"
+REFRESH_READ='scripts/open-cve-issues.sh ids > "$RUNNER_TEMP/open-bodies.json"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_READ="$BODIES_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R1: step refresh reading with mode ids fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" "scripts/open-cve-issues.sh bodies" "R1"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: refresh' "$SB/rescan.yml" > "$SB/no-refresh.yml"
+out=$("$LINT" "$SB/no-refresh.yml" 2>&1); rc=$?
+expect "a workflow without the step id refresh is refused by name" 1 "$rc" "$out" "::error file=$SB/no-refresh.yml::" 'no step with `id: refresh`'
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
