@@ -8,8 +8,10 @@
 # of the index carries does.
 #
 # crane is asked for the index (crane manifest <repository>@<index-digest>),
-# then for each attestation manifest the index lists (an entry whose
-# annotation vnd.docker.reference.type is attestation-manifest; crane manifest
+# then, for each platform manifest the index lists, for the attestation
+# manifest that is its build record (an entry whose annotation
+# vnd.docker.reference.type is attestation-manifest and whose
+# vnd.docker.reference.digest is the platform manifest's digest; crane manifest
 # <repository>@<digest>), then for that manifest's provenance layer (the layer
 # whose annotation in-toto.io/predicate-type is
 # https://slsa.dev/provenance/v1; crane blob <repository>@<layer digest>).
@@ -37,14 +39,22 @@
 #   the definition image/<dir>/image.yaml does not exist
 #   the definition image/<dir>/image.yaml publishes to <other>, not to <repository>
 #
-# A digest without a readable build record has no definition. Four refusals
-# by name, each exit 1, nothing on stdout, one line on stderr,
+# A digest without a readable build record has no definition. The platforms
+# are walked, not the attestation manifests found, so a platform without a
+# record never passes on its neighbour's. Six refusals by name, each exit 1,
+# nothing on stdout, one line on stderr,
 # "::error::definition-of: <repository>@<index-digest>: <reason>":
 #   the index lists no attestation manifest
+#   attestation manifest <digest> refers to <digest>, which the index does
+#     not list as a platform manifest
+#   platform manifest <digest> has no build record (no attestation manifest
+#     refers to it)
 #   attestation manifest <digest> has no provenance layer (predicate type ...)
 #   the provenance statement <layer digest> has no vcs:localdir:dockerfile field
 #   vcs:localdir:dockerfile is empty in the provenance statement <layer digest>
-# The first platform with an unreadable record ends the run.
+# The index is checked whole before any record is read (the first two, then
+# the third, each in the order the index lists its entries); after that the
+# first platform with an unreadable record ends the run.
 #
 # A registry blip is not "this digest has no definition". A crane call that
 # fails, or exits 0 with an answer that is not JSON, is tried again, resting
@@ -108,10 +118,26 @@ registry_read() {
 }
 
 index=$(registry_read "the index" manifest "$INDEX") || exit 1
-dirs=(); seen=0
+# One line: "refuse <reason>" for the first thing wrong with the index, or
+# else one line per platform's build record, "<attestation manifest digest>",
+# in the order the index lists the platforms.
+records=$(printf '%s' "$index" | jq -r '
+  def is_att: .annotations["vnd.docker.reference.type"] == "attestation-manifest";
+  def refers: .annotations["vnd.docker.reference.digest"];
+  [.manifests[]? | select(is_att)] as $atts
+  | [.manifests[]? | select(is_att | not)] as $platforms
+  | if ($atts | length) == 0 then "refuse the index lists no attestation manifest"
+    else
+      (first($atts[] | select(refers as $r | $platforms | all(.digest != $r))
+        | "refuse attestation manifest \(.digest) refers to \(refers // "no digest"), which the index does not list as a platform manifest")
+      // first($platforms[] | select(.digest as $d | $atts | all(refers != $d))
+        | "refuse platform manifest \(.digest) has no build record (no attestation manifest refers to it)")
+      // ($platforms[] | .digest as $d | $atts[] | select(refers == $d) | .digest))
+    end') || exit 1
+case "$records" in "refuse "*) refuse "${records#refuse }" ;; esac
+dirs=()
 while IFS= read -r att; do
   [ -n "$att" ] || continue
-  seen=$((seen + 1))
   attman=$(registry_read "attestation manifest ${att}" manifest "$att") || exit 1
   layer=$(printf '%s' "$attman" \
     | jq -r --arg p "$PREDICATE" '.layers[]? | select(.annotations["in-toto.io/predicate-type"] == $p) | .digest') || exit 1
@@ -127,10 +153,8 @@ while IFS= read -r att; do
   dir="${dir#* }"
   # each distinct value once, in the order the index lists the platforms
   [[ " ${dirs[*]-} " == *" $dir "* ]] || dirs+=("$dir")
-done < <(printf '%s' "$index" \
-  | jq -r '.manifests[]? | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest") | .digest')
+done <<< "$records"
 
-[ "$seen" -gt 0 ] || refuse "the index lists no attestation manifest"
 if [ "${#dirs[@]}" -gt 1 ]; then
   list=$(printf '%s, ' "${dirs[@]}")
   refuse "the platforms disagree on the definition: ${list%, }"
