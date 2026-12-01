@@ -401,5 +401,20 @@ removed_second "an empty reason" "reason" "$E_DEF" "$E_REPO" "$E_DATE" '    reas
 removed_second "a blank reason" "reason" "$E_DEF" "$E_REPO" "$E_DATE" '    reason: "  "'
 removed_second "a duplicate pair" "twice|duplicate" '  - definition: db' '    repository: ghcr.io/acme/imgs/zeta' "$E_DATE" "$E_REASON"
 
+# 33: removed_pairs: a key written twice is refused, for PyYAML keeps the last
+#     value silently: a second top-level section hides the first one's entries,
+#     a repeated key in an entry hides the repository it names. Nor is a missing
+#     policy file, a section without a value or the definition . an empty answer
+TWICE='twice|duplicate|repeat|more than once'
+removed_refused "two removed sections, the second empty" "removed_pairs: .*removed.*($TWICE)|removed_pairs: .*($TWICE).*removed" "${REMOVED_1[@]}" 'removed: []'
+removed_refused "two removed sections, the first empty" "removed_pairs: .*removed.*($TWICE)|removed_pairs: .*($TWICE).*removed" 'removed: []' "${REMOVED_1[@]}"
+removed_second "an entry with two repositories" "repository.*($TWICE)|($TWICE).*repository" "$E_DEF" "$E_REPO" '    repository: ghcr.io/acme/imgs/other' "$E_DATE" "$E_REASON"
+removed_second "an entry with two definitions" "definition.*($TWICE)|($TWICE).*definition" "$E_DEF" '    definition: other' "$E_REPO" "$E_DATE" "$E_REASON"
+removed_refused "a section without a value" "removed_pairs: .*removed.*list" 'removed:'
+removed_second "the definition ." "definition" '  - definition: .' "$E_REPO" "$E_DATE" "$E_REASON"
+rm "$SB/catalogue-policy.yaml"
+out=$(removed_pairs "$SB" 2>"$SB/stderr"); rc=$?
+check "removed_pairs: no policy file: exit 2, nothing on stdout, one ::error line naming it" "rc=2 stdout= lines=1 named=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ') named=$(grep -c '^::error.*catalogue-policy\.yaml' "$SB/stderr")"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

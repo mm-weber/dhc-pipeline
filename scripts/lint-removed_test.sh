@@ -150,5 +150,28 @@ run
 [ "$RC" -eq 1 ] && [ -n "$REFUSAL" ] && grep '^::error' <<<"$OUT" | grep -qF -- "$REFUSAL" && pass "malformed removed section: exit 1, its refusal shown" \
   || fail "malformed removed section: exit 1, its refusal shown" "want: exit 1 and an ::error line holding: $REFUSAL" "exit=$RC" "got: $OUT"
 
+# 11: a base that cannot be compared against is exit 2 by name, never a pass:
+#     no catalogue-policy.yaml, a removed list the reader refuses (an entry
+#     without a reason; a second section, which hides the first one's entry
+#     from V2), an image/ that publishes no pair. In the head, a definition
+#     whose image.yaml has no image: line publishes no pair, so the base's pair
+#     left (V1).
+for BROKEN in "no policy" "an entry without a reason" "two removed sections" "image/ empty" "no image: line anywhere"; do
+  fresh
+  case "$BROKEN" in
+    "no policy") rm "$SB/base/catalogue-policy.yaml" ;;
+    "an entry without a reason") policy base "old=$REPOS/old"; sed -i '/reason:/d' "$SB/base/catalogue-policy.yaml" ;;
+    "two removed sections") policy base "old=$REPOS/old"; echo 'removed: []' >> "$SB/base/catalogue-policy.yaml" ;;
+    "image/ empty") rm -r "$SB"/base/image/* ;;
+    "no image: line anywhere") sed -i '/^image:/d' "$SB"/base/image/*/image.yaml ;;
+  esac
+  run
+  [ "$RC" -eq 2 ] && grep '^::error.*lint-removed' <<<"$OUT" | grep -qF "$SB/base" && pass "unusable base, $BROKEN: exit 2 by name" \
+    || fail "unusable base, $BROKEN: exit 2 by name" "want: exit 2 and an ::error line of lint-removed naming $SB/base" "exit=$RC" "got: $OUT"
+done
+fresh; sed -i '/^image:/d' "$SB/head/image/db/image.yaml"
+refused "V1 image: line dropped, no entry" "db=$REPOS/db"
+policy head "db=$REPOS/db"; passes "V1 image: line dropped, its entry"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-removed tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

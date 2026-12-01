@@ -277,6 +277,56 @@ expect_rc "one with tags, one clean" 1
 expect_reported "one with tags, one clean" gone edge-a
 [ "$(lines "$(naming quiet)")" -eq 1 ] && [ -z "$(errors quiet)" ] && pass "one with tags, one clean: the clean one has its plain line" \
   || fail "one with tags, one clean: no one plain line naming ghcr.io/acme/dhc/quiet" "output: $OUT"
+# (j) answers that must not read as clean, before the credentials check of (i)
+#     so that it covers them. A later page refused: the first page was served,
+#     so this is no answer; retried, then failed by name with the status
+for code in 401 403 404; do
+  fresh
+  removed "olddb gone"
+  token gone
+  route list gone first 200 "$(next gone "$SIG1")" "$(tags gone "$SIG1")"
+  route list gone "$SIG1" "$code" - '{"errors":[{"code":"DENIED"}]}'
+  unreadable "second page answered $code" list $((TOTAL + 1))
+  expect_reported "second page answered $code" gone "(^|[^0-9])$code([^0-9]|$)"
+done
+#     a Link to another host or another repository: unusable, never followed,
+#     so the token stays with the repository it was issued for
+while IFS='|' read -r label target; do
+  fresh
+  removed "olddb gone"
+  token gone
+  route list gone first 200 "$target" "$(tags gone "$SIG1")"
+  route list other "$SIG1" 200 - "$(tags other "$SIG2")"
+  unreadable "Link to $label" list "$TOTAL"
+  STRAY=$(grep -vE 'https://ghcr\.io/(token\?[^ ]*repository:acme/dhc/gone:pull[^ ]*|v2/acme/dhc/gone/tags/list\?n=1000)( |$)' "$SB/argv")
+  [ -z "$STRAY" ] && pass "Link to $label: no request leaves the repository" || fail "Link to $label: a request leaves the repository" "$STRAY"
+done <<LINKS
+another host|https://registry.example/v2/acme/dhc/gone/tags/list?last=$SIG1&n=1000
+another host without a scheme|//registry.example/v2/acme/dhc/gone/tags/list?last=$SIG1&n=1000
+another host behind a user name|https://ghcr.io@registry.example/v2/acme/dhc/gone/tags/list?last=$SIG1&n=1000
+the host without TLS|http://ghcr.io/v2/acme/dhc/gone/tags/list?last=$SIG1&n=1000
+another repository|$(next other "$SIG1")
+another repository by dot segments|/v2/acme/dhc/gone/../other/tags/list?last=$SIG1&n=1000
+LINKS
+#     a removed list the reader refuses: exit 2, its refusal, no curl call. A
+#     second, empty section must not stand for "no entries"
+for half in "an entry without a reason" "two removed sections"; do
+  fresh
+  removed "olddb gone"
+  token gone
+  route list gone first 200 - "$(tags gone edge-a)"
+  case "$half" in
+    "an entry without a reason") sed -i '/reason:/d' "$SB/root/catalogue-policy.yaml" ;;
+    "two removed sections") echo 'removed: []' >> "$SB/root/catalogue-policy.yaml" ;;
+  esac
+  # shellcheck source=scripts/definition-lib.sh
+  REFUSAL=$(. "$HERE/definition-lib.sh"; removed_pairs "$SB/root" 2>&1)
+  run
+  expect_rc "$half" 2
+  grep -q '^::error.*removed_pairs: ' <<<"$REFUSAL" && grep -qxF -- "$REFUSAL" <<<"$OUT" && pass "$half: the reader's refusal is shown" \
+    || fail "$half: no refusal of the reader is shown" "removed_pairs: $REFUSAL" "output: $OUT"
+  [ "$(calls)" -eq 0 ] && pass "$half: no curl call" || fail "$half: curl called $(calls) time(s), want 0" "$(cat "$SB/argv")"
+done
 # (i) over every run above: a token request carries no Authorization, a list
 #     request only the anonymous token of its repository, and no call carries
 #     any other credential
