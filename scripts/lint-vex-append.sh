@@ -29,17 +29,26 @@
 #       is refused; a base claim with such a timestamp has no place in time, so
 #       nothing is compared with it. A head claim reported as changed under A1
 #       is not reported again.
+#   A3. A base claim about a removed repository may go, and a file with its last
+#       claim: the product's repository_url (decoded; given once) is in the
+#       head's removed list (definition-lib's removed_pairs) and no image: line
+#       of the head (published_repository) names it. It may go, not change: a
+#       claim in its place is new (A2).
 #
 # Each violation is one '::error file=<path>::lint-vex-append: ...' line naming
 # the CVE, the product and what changed, is missing or is not later. A deleted
-# file is one line naming every claim it lost. Exit 0 with one summary line (a base without
-# triage/vex/ has no claim to lose); 1 on any violation, or on a head file that
-# cannot be read as an OpenVEX document with a statements list (a duplicate key
-# included); 2 when there is nothing to compare: a usage error, or a base
+# file is one line naming every claim it lost that A3 does not let go. Exit 0
+# with one summary line (a base without triage/vex/ has no claim to lose); 1 on
+# any violation, on a head file that cannot be read as an OpenVEX document with
+# a statements list (a duplicate key included), or, with nothing else checked,
+# on a head removed list removed_pairs refuses (its refusal is printed) or a
+# head image.yaml that is there and cannot be read; 2 when there is nothing to compare: a usage error, or a base
 # triage/vex/ or a base file that cannot be read.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=scripts/definition-lib.sh
+. "$HERE/definition-lib.sh"
 
 if [ $# -lt 1 ] || [ $# -gt 2 ] || [ -z "$1" ]; then
   echo "::error::lint-vex-append: usage: lint-vex-append.sh <base-root> [root]" >&2
@@ -50,10 +59,30 @@ if [ ! -d "$1" ]; then
   exit 2
 fi
 
-python3 - "$1" "${2:-$HERE/..}" <<'PY'
-import datetime, decimal, json, os, re, sys
+ROOT="${2:-$HERE/..}"
 
-base_root, head_root = sys.argv[1:3]
+# A3's two lists. A list that cannot be read is judged below, after the base
+# (exit 2 goes before exit 1).
+unread=""
+removed=$(removed_pairs "$ROOT") || unread="the removed list is malformed"
+published=""
+for f in "$ROOT"/image/*/image.yaml; do
+  [ -e "$f" ] || [ -L "$f" ] || continue # absent; a dangling symlink is not
+  # -f first: awk may skip a directory with only a warning
+  if [ ! -f "$f" ] || ! repo=$(published_repository "$f"); then
+    echo "::error::lint-vex-append: $f cannot be read" >&2
+    unread="${unread:-a definition cannot be read}"
+    continue
+  fi
+  published+="$repo"$'\n'
+done
+
+python3 - "$1" "$ROOT" "$removed" "$published" "$unread" <<'PY'
+import datetime, decimal, json, os, re, sys
+from urllib.parse import unquote
+
+base_root, head_root, removed, published_now, unread = sys.argv[1:]
+GONE = {line.split("\t")[1] for line in removed.splitlines()} - set(published_now.splitlines())  # A3
 LANE = "triage/vex"
 FREE = ("status_notes", "impact_statement")
 ADVICE = "a published claim stays as it is; append a new statement with a later timestamp instead"
@@ -95,6 +124,16 @@ def without_version(pid):
     return path[:cut] + pid[len(path):], cut + 1 < len(path)
 
 
+def repository(pid):
+    """The repository_url of a purl, decoded, as lint-vex-product.sh reads it;
+    None without exactly one."""
+    if not isinstance(pid, str) or not pid.startswith("pkg:"):
+        return None
+    pairs = [q.partition("=") for q in pid.split("#")[0].partition("?")[2].split("&")]
+    found = [unquote(v) for k, _, v in pairs if k.lower() == "repository_url"]
+    return found[0] if len(found) == 1 else None
+
+
 class Claim:
     def __init__(self, doc, st, product):
         vuln = st.get("vulnerability")
@@ -102,6 +141,7 @@ class Claim:
         self.product = product.get("@id")
         purl, versioned = without_version(self.product)
         self.name = purl.split("?")[0]
+        self.may_go = repository(self.product) in GONE  # A3
         own = st.get("timestamp")
         self.stamp = doc.get("timestamp") if own is None else own
         self.instant = instant(self.stamp)
@@ -176,6 +216,9 @@ for name, why in unreadable.items():
     print(f"::error::lint-vex-append: base-root {shown(base_root)}: {LANE}/{shown(name)} {why}", file=sys.stderr)
 if unreadable:
     sys.exit(2)
+if unread:
+    print(f"lint-vex-append: {unread}; nothing else checked")
+    sys.exit(1)
 
 violations = 0
 
@@ -194,25 +237,30 @@ except OSError as e:
 for name, why in unreadable.items():
     err(f"{LANE}/{name}", why)
 
-# A1
+# A1 and A3
+gone = 0  # the claims A3 let go
 new = {name: list(found) for name, found in head.items()}  # the claims no base claim takes
 for name, published in base.items():
     path = f"{LANE}/{name}"
     if name in unreadable:
         continue
     if name not in head:
-        if published:
-            err(path, f"the file is gone and with it {len(published)} published claim(s): "
-                      f"{'; '.join(map(str, published))}; {ADVICE}")
+        kept = [c for c in published if not c.may_go]
+        gone += len(published) - len(kept)
+        if kept:
+            err(path, f"the file is gone and with it {len(kept)} published claim(s): "
+                      f"{'; '.join(map(str, kept))}; {ADVICE}")
         continue
     left = new[name]
     lost = []
     for claim in published:
         same = next((h for h in left if h.parts == claim.parts), None)
-        if same is None:
-            lost.append(claim)
-        else:
+        if same is not None:
             left.remove(same)
+        elif claim.may_go:
+            gone += 1
+        else:
+            lost.append(claim)
     for claim in lost:
         near = [h for h in left if h.cve == claim.cve and h.name == claim.name]
         if not near:
@@ -244,6 +292,7 @@ if violations:
 if not os.path.lexists(os.path.join(base_root, LANE)):
     print(f"lint-vex-append: the base has no {LANE}, so there is no published claim to keep")
 else:
-    print(f"lint-vex-append: {sum(map(len, base.values()))} published claim(s) in {len(base)} file(s) of the base, each still in the head; "
+    print(f"lint-vex-append: {sum(map(len, base.values()))} published claim(s) in {len(base)} file(s) of the base, each still in the head"
+          f"{f' but {gone} about a removed repository' if gone else ''}; "
           f"{sum(map(len, new.values()))} new claim(s), each later than those it follows")
 PY
