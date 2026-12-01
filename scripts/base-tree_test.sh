@@ -31,8 +31,8 @@ commit() { # <message> -> everything in the checkout committed
   git -C "$REPO" add -A && git -C "$REPO" commit -q -m "$1"
 }
 id() { git -C "$REPO" rev-parse "$1"; } # <ref> -> its commit id
-run() { # <args...>: base-tree.sh in the repository, or in RUN_DIR when the caller sets it
-  OUT=$(cd "${RUN_DIR:-$REPO}" && "$BASETREE" "$@" 2>"$SB/stderr"); RC=$?
+run() { # <args...>: base-tree.sh in the repository, or in RUN_DIR when the caller sets it; FSIZE, when set, is the largest file it may write, in KiB
+  OUT=$(cd "${RUN_DIR:-$REPO}" && { [ -z "${FSIZE:-}" ] || ulimit -c 0 -f "$FSIZE"; } && "$BASETREE" "$@" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
 }
 tree() { # <dir> -> every file under it, one line '<path>: <content>' each, sorted
@@ -58,6 +58,21 @@ refused() { # <label> [text]: the run just made was refused by name: exit 1, one
 }
 stub() { # <name>: stdin is a stub of that command in $SB/bin; @REAL@ in it is the real command's path
   mkdir -p "$SB/bin"; sed "s|@REAL@|$(command -v "$1")|g" > "$SB/bin/$1"; chmod +x "$SB/bin/$1"
+}
+
+blobs() { # <commit> -> every file of the three paths in it, NUL-terminated '<blob id> <path>', sorted
+  git -C "$REPO" ls-tree -r -z "$1" image catalogue-policy.yaml triage/vex | sed -zE 's/^[0-7]+ [a-z]+ ([0-9a-f]+)\t/\1 /' | LC_ALL=C sort -z
+}
+written() { # -> every file or link under the out-dir, NUL-terminated '<blob id of its bytes> <path>', sorted
+  [ -d "$OUTDIR" ] || return 0
+  find "$OUTDIR" -mindepth 1 ! -type d -printf '%P\0' \
+    | while IFS= read -r -d '' f; do printf '%s %s\0' "$(git -C "$REPO" hash-object --no-filters --stdin < "$OUTDIR/$f")" "$f"; done | LC_ALL=C sort -z
+}
+exact() { # <label> <commit>: the run just made gave exit 0, the commit's id, and the three paths byte for byte, nothing beside them
+  blobs "$2" > "$SB/want"; written > "$SB/got"
+  [ -s "$SB/want" ] && [ "$RC" -eq 0 ] && [ "$OUT" = "$(id "$2")" ] && cmp -s "$SB/want" "$SB/got" \
+    && pass "$1: exit 0, the id, every blob byte for byte" \
+    || fail "$1: want exit 0, the id, every blob of $2 byte for byte" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "want:" "$(tr '\0' '\n' < "$SB/want")" "got:" "$(tr '\0' '\n' < "$SB/got")"
 }
 
 # 1: the base branch moved on after the pull request branched off, and the
@@ -186,37 +201,52 @@ commit "the head"
 run main "$OUTDIR"
 refused "none of the three paths"
 
-# 7: the archive fails part way: refused by name, and what was extracted
-#    before the failure is gone. A git that prints a whole archive and then
-#    fails, a git that prints half of one, a tar that extracts and then fails;
-#    each with an absent and with an empty out-dir.
-for half in "git fails at the end" "git fails half way" "tar fails"; do
+# 7: the extraction fails part way: refused by name, and what was extracted
+#    before the failure is gone. A git that gives everything and then fails, a
+#    git that gives half and fails, and a file that cannot be written whole (a
+#    file size limit of 1 KiB, whatever command writes); each with an absent
+#    and with an empty out-dir. The git that fails is the one that reads the
+#    contents out: archive, cat-file or checkout-index. An out-dir that was
+#    there before stays, one the run created goes.
+for half in "git fails at the end" "git fails half way" "a write fails"; do
   for before in absent empty; do
     fresh; base_and_head
     [ "$before" = absent ] || mkdir "$OUTDIR"
+    LIMIT=
     case "$half" in
       "git fails at the end") stub git <<'STUB'
 #!/usr/bin/env bash
-for a in "$@"; do [ "$a" != archive ] || { "@REAL@" "$@"; echo "fatal: stubbed archive failure" >&2; exit 128; }; done
+for a in "$@"; do case "$a" in archive|cat-file|checkout-index) "@REAL@" "$@"; echo "fatal: stubbed read failure" >&2; exit 128 ;; esac; done
 exec "@REAL@" "$@"
 STUB
       ;;
       "git fails half way") stub git <<'STUB'
 #!/usr/bin/env bash
-for a in "$@"; do [ "$a" != archive ] || { "@REAL@" "$@" | head -c 2560; echo "fatal: stubbed archive failure" >&2; exit 128; }; done
+for a in "$@"; do
+  case "$a" in archive|cat-file|checkout-index)
+    all=$(mktemp -p "$HALF_SB"); "@REAL@" "$@" > "$all"
+    head -c $(( $(stat -c %s "$all") / 2 )) "$all"
+    [ "$a" != checkout-index ] || rm -rf "$HALF_SB/out/image"
+    echo "fatal: stubbed read failure" >&2; exit 128 ;;
+  esac
+done
 exec "@REAL@" "$@"
 STUB
       ;;
-      "tar fails") stub tar <<'STUB'
-#!/usr/bin/env bash
-"@REAL@" "$@"
-echo "tar: stubbed extraction failure" >&2
-exit 2
-STUB
-      ;;
+      "a write fails")
+        git -C "$REPO" checkout -q main
+        put triage/vex/app.json "$(printf '%4000s' vex)"
+        commit "a vex file over the limit"
+        git -C "$REPO" checkout -q feature; git -C "$REPO" merge -q -m "the base merged" main
+        LIMIT=1 ;;
     esac
-    PATH="$SB/bin:$PATH" run main "$OUTDIR"
+    HALF_SB="$SB" FSIZE="$LIMIT" PATH="$SB/bin:$PATH" run main "$OUTDIR"
     refused "$half, $before out-dir"
+    if [ "$before" = empty ]; then
+      [ -d "$OUTDIR" ] && pass "$half: the empty out-dir that was there still exists" || fail "$half: the empty out-dir that was there is gone"
+    else
+      [ ! -e "$OUTDIR" ] && pass "$half: the out-dir the run created is gone" || fail "$half: the out-dir the run created is left"
+    fi
   done
 done
 
@@ -249,6 +279,142 @@ for half in "no argument" "one argument" "three arguments"; do
   [ "$RC" -eq 2 ] && [ "$ERR" = "usage: base-tree.sh <base-ref> <out-dir>" ] && [ -z "$OUT" ] && [ ! -e "$OUTDIR" ] && [ ! -e "$SB/other" ] \
     && pass "$half: exit 2 with the usage line, nothing written" \
     || fail "$half: want exit 2, the usage line on stderr, empty stdout, nothing written" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "out-dir:" "$(tree "$OUTDIR")"
+done
+
+# 10: the base tree is what the commit holds, byte for byte: no git attribute
+#     and no line-end setting changes or drops a file, wherever it is set (in
+#     the merge base, inside image/, in the head's work tree, in the clone's
+#     own info/attributes, in core.attributesFile).
+attributes() { # <where>: stdin is the attribute file there; main's is committed, the head branches off after it
+  case "$1" in
+    "the merge base") cat > "$REPO/.gitattributes"; git -C "$REPO" add .gitattributes; git -C "$REPO" commit -q -m "attributes" ;;
+    "image/") cat > "$REPO/image/.gitattributes"; git -C "$REPO" add image/.gitattributes; git -C "$REPO" commit -q -m "attributes" ;;
+  esac
+  git -C "$REPO" checkout -q -b feature
+  git -C "$REPO" commit -q --allow-empty -m "the head"
+  case "$1" in
+    "the head's work tree") cat > "$REPO/.gitattributes" ;;
+    "info/attributes") mkdir -p "$REPO/.git/info"; cat > "$REPO/.git/info/attributes" ;;
+    "core.attributesFile") cat > "$SB/attributes"; git -C "$REPO" config core.attributesFile "$SB/attributes" ;;
+  esac
+}
+for where in "the merge base" "image/" "the head's work tree" "info/attributes" "core.attributesFile"; do
+  for what in export-ignore export-subst "text eol=crlf" filter=loud ident working-tree-encoding=UTF-16; do
+    fresh
+    put image/app/image.yaml $'app\n$Format:%H$\n$Id$'; put image/gone/image.yaml "app"
+    put catalogue-policy.yaml "app policy"; put triage/vex/app.json "app vex"
+    commit "the merge base"
+    git -C "$REPO" config filter.loud.smudge "sed s/app/smudged/"
+    attributes "$where" <<< "*.yaml $what" 2> "$SB/attributes.err" # git remarks that the files are no UTF-16
+    run main "$OUTDIR"
+    exact "$what in $where" main
+  done
+done
+# a directory pattern drops a whole definition from an archive
+fresh
+put image/app/image.yaml "app"; put image/gone/image.yaml "gone"
+commit "the merge base"
+attributes "the merge base" <<< "image/gone export-ignore"
+run main "$OUTDIR"
+exact "export-ignore on a definition directory" main
+# the line-end settings of the clone
+for setting in core.autocrlf=true core.eol=crlf; do
+  fresh; put .gitattributes "* text=auto"; base_and_head
+  git -C "$REPO" config "${setting%=*}" "${setting#*=}"
+  run main "$OUTDIR"
+  exact "$setting" main
+done
+# names and contents that a line-wise or text-wise reading breaks
+fresh
+put image/app/image.yaml "app"
+mkdir -p "$REPO/image/a b"
+for name in 'a b/image.yaml' $'\303\274.yaml' '-n.yaml' 'back\slash.yaml' $'new\nline.yaml' 'quo"te.yaml'; do printf 'app %s\n' "$name" > "$REPO/image/$name"; done
+printf 'no line end' > "$REPO/image/app/no-line-end"
+: > "$REPO/image/app/empty"
+printf 'crlf\r\nand lf\n\n\n' > "$REPO/image/app/line-ends"
+printf 'nul\0 and \377' > "$REPO/image/app/binary"
+commit "the merge base"
+attributes none < /dev/null
+run main "$OUTDIR"
+exact "odd names and contents" main
+
+# 11: a symlink or a submodule under the three paths in the merge base has no
+#     content there to extract: refused by the name of its path, wherever it
+#     points; one of the three paths may itself be it.
+for path in image/app image/app/image.yaml image catalogue-policy.yaml triage/vex triage/vex/app.json; do
+  for kind in "symlink out of the paths" "symlink within the paths" "dangling symlink" submodule; do
+    fresh
+    put image/kept/image.yaml "kept"; put catalogue-policy.yaml "policy"; put triage/vex/kept.json "vex"
+    put elsewhere/image.yaml "elsewhere"
+    rm -rf "$REPO/${path:?}"; mkdir -p "$(dirname "$REPO/$path")"
+    up=$(dirname "$path" | sed 's|^\.$||; s|[^/][^/]*|..|g')
+    case "$kind" in
+      "symlink out of the paths") ln -s "${up:+$up/}elsewhere" "$REPO/$path" ;;
+      "symlink within the paths") ln -s "${up:+$up/}image/kept" "$REPO/$path" ;;
+      "dangling symlink") ln -s nowhere "$REPO/$path" ;;
+    esac
+    git -C "$REPO" add -A
+    [ "$kind" != submodule ] || git -C "$REPO" update-index --add --cacheinfo "160000,$(git -C "$REPO" hash-object elsewhere/image.yaml),$path"
+    git -C "$REPO" commit -q -m "the merge base"
+    MODE=$(git -C "$REPO" ls-tree HEAD "$path" | cut -d' ' -f1)
+    case "$kind:$MODE" in submodule:160000|*symlink*:120000) ;; *) fail "$kind at $path: the sandbox is not the one the case needs" "mode: $MODE" ;; esac
+    git -C "$REPO" commit -q --allow-empty -m "the head" && git -C "$REPO" branch -q -f feature HEAD && git -C "$REPO" reset -q --soft HEAD~1 && git -C "$REPO" symbolic-ref HEAD refs/heads/feature
+    run main "$OUTDIR"
+    refused "$kind at $path" "$path"
+  done
+done
+# a symlink outside the three paths, or one only the head has, is none of the base's
+fresh
+put image/app/image.yaml "app"; put triage/LOG.md "log"
+ln -s image/app/image.yaml "$REPO/README.md"; ln -s LOG.md "$REPO/triage/latest"
+commit "the merge base"
+git -C "$REPO" checkout -q -b feature
+ln -s app "$REPO/image/alias"
+commit "the head adds a symlink"
+run main "$OUTDIR"
+exact "symlinks outside the paths and at the head only" main
+
+# 12: the checkout is only read: its index, its work tree and everything in
+#     .git are the same bytes after a run, with staged, unstaged and untracked
+#     changes in it; after a success and after a refusal.
+for half in success refusal; do
+  fresh
+  put image/app/image.yaml "app"; put catalogue-policy.yaml "policy"; put triage/vex/app.json "vex"
+  [ "$half" = success ] || ln -s app "$REPO/image/alias"
+  commit "the merge base"
+  git -C "$REPO" checkout -q -b feature
+  git -C "$REPO" rm -q triage/vex/app.json
+  commit "the head"
+  put catalogue-policy.yaml "staged"; git -C "$REPO" add catalogue-policy.yaml
+  put image/app/image.yaml "unstaged"; put image/new/image.yaml "untracked"
+  cp -a "$REPO" "$SB/before"
+  run main "$OUTDIR"
+  if [ "$half" = success ]; then exact "dirty checkout" main; else refused "dirty checkout" image/alias; fi
+  DIFF=$(diff -r --no-dereference "$SB/before" "$REPO" 2>&1) && pass "$half: the index and the work tree are untouched" || fail "$half: the checkout changed" "$DIFF"
+done
+
+# 13: an out-dir that is a dangling symlink, or a symlink to a directory that
+#     holds something, is not written to or through: exit 2, as in case 8.
+for half in "dangling symlink as out-dir" "out-dir is a symlink to a non-empty directory"; do
+  fresh; base_and_head
+  ln -s target "$OUTDIR"
+  [ "$half" = "dangling symlink as out-dir" ] || { mkdir "$SB/target"; echo mine > "$SB/target/mine"; }
+  WANT_TREE=$(tree "$SB/target")
+  run main "$OUTDIR"
+  [ "$RC" -eq 2 ] && [ "$(errors)" -eq 1 ] && grep '^::error::base-tree: ' <<<"$ERR" | grep -qF -- "$OUTDIR" && [ -z "$OUT" ] \
+    && pass "$half: exit 2, one ::error::base-tree: line naming it, nothing on stdout" \
+    || fail "$half: want exit 2, one ::error::base-tree: line naming $OUTDIR, nothing on stdout" "rc=$RC" "stdout: $OUT" "stderr: $ERR"
+  [ "$(readlink "$OUTDIR")" = target ] && [ "$(tree "$SB/target")" = "$WANT_TREE" ] \
+    && pass "$half: the link and its target are untouched" || fail "$half: the link or its target changed" "got:" "$(tree "$SB/target")"
+done
+
+# 14: a base-ref that begins with a dash is a ref that does not exist, not an
+#     option of git's: each of these options with HEAD alone would print HEAD.
+for option in --octopus --independent; do
+  fresh; base_and_head
+  [ "$(git -C "$REPO" merge-base "$option" HEAD)" = "$(id HEAD)" ] || fail "base-ref $option: git does not take it as the case needs"
+  run "$option" "$OUTDIR"
+  refused "base-ref $option" "$option"
 done
 
 echo
