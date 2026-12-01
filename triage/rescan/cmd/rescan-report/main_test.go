@@ -137,3 +137,95 @@ func TestRescanReport_EPSSFailedOnFlagNamesTheFailedLookupInTheIssues(t *testing
 		t.Errorf("--epss-failed-on tomorrow: stdout must stay empty; got %d bytes", len(stdout))
 	}
 }
+
+// F18, F19 (requirements check, cluster 3.6): the second mode. --refresh <file>
+// reads the open cve issues as [{"number", "id", "body"}] and prints the JSON
+// array [{"number", "body"}] of exactly those whose body RefreshIssueBody
+// changed, in input order. --trivy and --aperture are not needed there; --kev
+// is required, since the KEV cell cannot be refreshed without the catalogue:
+// without it the run ends non-zero with nothing on stdout.
+func TestRescanReport_RefreshModePrintsTheIssuesWhoseBodyChanged(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "rescan-report")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	kev := filepath.Join(dir, "kev.json")
+	must(os.WriteFile(kev, []byte(`{"count": 2, "vulnerabilities": [
+		{"cveID": "CVE-2026-1111", "dateAdded": "2026-11-28"},
+		{"cveID": "CVE-2026-3333", "dateAdded": "2026-11-30"}]}`), 0o644))
+	epss := filepath.Join(dir, "epss.json")
+	must(os.WriteFile(epss, []byte(`{"data": [
+		{"cve": "CVE-2026-1111", "epss": "0.500000000", "percentile": "0.900000000"},
+		{"cve": "CVE-2026-2222", "epss": "0.008450000", "percentile": "0.512300000"}]}`), 0o644))
+
+	body := func(id, epssCell, kevCell string) string {
+		return "## " + id + " \u2014 HIGH\n\n<!-- rescan-cve: " + id + " -->\n\n" +
+			"| Field | Value |\n|---|---|\n| Severity | HIGH |\n" +
+			"| EPSS | " + epssCell + " |\n| CISA KEV | " + kevCell + " |\n" +
+			"| Affected images | ghcr.io/mm-weber/dhc/grafana:0.1.0 |\n\n### Triage\n\n- [ ] Assess.\n"
+	}
+	type openIssue struct {
+		Number int    `json:"number"`
+		ID     string `json:"id"`
+		Body   string `json:"body"`
+	}
+	open, err := json.Marshal([]openIssue{
+		{41, "CVE-2026-1111", body("CVE-2026-1111", "unavailable (lookup failed on 2026-11-29)", "no")},
+		{42, "CVE-2026-2222", body("CVE-2026-2222", "0.0085 (51.2 pct)", "no")},
+		{43, "CVE-2026-3333", body("CVE-2026-3333", "0.1234 (56.7 pct)", "no")},
+	})
+	must(err)
+	refresh := filepath.Join(dir, "open-issues.json")
+	must(os.WriteFile(refresh, open, 0o644))
+
+	run := func(args ...string) (stdout, stderr string, err error) {
+		cmd := exec.Command(bin, args...)
+		var so, se bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &so, &se
+		err = cmd.Run()
+		return so.String(), se.String(), err
+	}
+
+	stdout, stderr, err := run("--refresh", refresh, "--kev", kev, "--epss", epss)
+	if err != nil {
+		t.Errorf("--refresh with --kev and --epss: %v; want exit 0 (stderr: %q)", err, stderr)
+	}
+	type edit struct {
+		Number int    `json:"number"`
+		Body   string `json:"body"`
+	}
+	var got []edit
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Errorf("--refresh: stdout is not a JSON array of {number, body}: %v\n%s", err, stdout)
+	}
+	want := []edit{
+		{41, body("CVE-2026-1111", "0.5000 (90.0 pct)", "yes (listed 2026-11-28)")},
+		{43, body("CVE-2026-3333", "0.1234 (56.7 pct)", "yes (listed 2026-11-30)")},
+	}
+	if len(got) != len(want) {
+		t.Errorf("--refresh: %d issues on stdout; want %d (#41 and #43, #42 is up to date)\n%s", len(got), len(want), stdout)
+	}
+	for i := range want {
+		if i >= len(got) {
+			break
+		}
+		if got[i] != want[i] {
+			t.Errorf("--refresh: entry %d is\n%+v\nwant\n%+v", i, got[i], want[i])
+		}
+	}
+
+	stdout, stderr, err = run("--refresh", refresh, "--epss", epss)
+	if err == nil {
+		t.Errorf("--refresh without --kev: exit 0; want a non-zero exit (stderr: %q)", stderr)
+	}
+	if stdout != "" {
+		t.Errorf("--refresh without --kev: stdout must stay empty; got %d bytes", len(stdout))
+	}
+}
