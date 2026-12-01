@@ -58,6 +58,14 @@ UNSCANNED_TAIL=last              # last | not-last | removed: where the check st
 # one variant and restores it.
 BODIES_GOOD='scripts/open-cve-issues.sh bodies > "$RUNNER_TEMP/open-bodies.json"'
 REFRESH_READ="$BODIES_GOOD"      # the refresh step's line reading the open issue bodies
+# The ids the EPSS lookup asked for (cluster 3.6, second review M-A): step
+# enrich looks up cves.txt and step refresh hands the reporter the same list
+# as --asked on the command that sets --epss. reads_wf writes both by default;
+# case 6 overrides one for one variant and restores it.
+LOOKUP_GOOD='scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json" || rc=$?'
+ASKED_GOOD='epss=(--epss "$OUT/epss.json" --asked "$OUT/cves.txt")'
+ENRICH_LOOKUP="$LOOKUP_GOOD"     # the enrich step's line running the EPSS lookup
+REFRESH_EPSS="$ASKED_GOOD"       # the refresh step's line setting the reporter's EPSS argument
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -73,11 +81,12 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
-     '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" '        run: true' \
+     '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' '          rc=0' "          $ENRICH_LOOKUP" \
      '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $2" \
      '      - name: fill in the EPSS and KEV cells of open cve issues' '        id: refresh' "        if: always() && steps.dedup.outcome == 'success'" \
-     '        run: |' '          set -euo pipefail' "          $REFRESH_READ" '          mv "$RUNNER_TEMP/open-bodies.json" "$OUT/open-bodies.json"' \
+     '        run: |' '          set -euo pipefail' "          $REFRESH_READ" '          mv "$RUNNER_TEMP/open-bodies.json" "$OUT/open-bodies.json"' "          $REFRESH_EPSS" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
      "${tail[@]}"
 }
@@ -200,6 +209,30 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 grep -vxF '        id: refresh' "$SB/rescan.yml" > "$SB/no-refresh.yml"
 out=$("$LINT" "$SB/no-refresh.yml" 2>&1); rc=$?
 expect "a workflow without the step id refresh is refused by name" 1 "$rc" "$out" "::error file=$SB/no-refresh.yml::" 'no step with `id: refresh`'
+
+# 6: the fill-in step hands the reporter the ids the EPSS lookup asked for
+#    (cluster 3.6, second review M-A; R7): step refresh sets --asked
+#    "$OUT/cves.txt" on the same command as --epss "$OUT/epss.json", and step
+#    enrich looks up that same list; without --asked no EPSS cell is ever
+#    filled in, and with another list the wrong cells are
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "the lookup asks cves.txt and refresh passes it as --asked beside --epss: exit 0" 0 "$rc" "$out"
+REFRESH_EPSS='epss=(--epss "$OUT/epss.json")'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_EPSS="$ASKED_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R7: --epss without --asked in step refresh fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" '--asked "$OUT/cves.txt"' "R7"
+REFRESH_EPSS='epss=(--epss "$OUT/epss.json" --asked "$OUT/existing-ids.txt")'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_EPSS="$ASKED_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R7: --asked with another file than cves.txt fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" '--asked "$OUT/cves.txt"' "R7"
+ENRICH_LOOKUP='scripts/epss-lookup.sh "$OUT/all-ids.txt" "$OUT/epss.json" || rc=$?'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+ENRICH_LOOKUP="$LOOKUP_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R7: step enrich looking up another list than cves.txt fails naming enrich" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'enrich'" 'scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json"' "R7"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
