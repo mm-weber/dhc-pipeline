@@ -148,7 +148,8 @@ jobs:
           # hard-failed if the WORLD was unreadable; from here each miss is
           # one manifest, skipped, counted and recorded in unscanned.tsv, and
           # the run goes red by its name in the final step (F9; Req 2.22,
-          # 6.3, 6.42).
+          # 6.3, 6.42). A digest whose VEX compile fails misses with all of
+          # its manifests, in the same record.
           set -uo pipefail
           mkdir -p "$OUT/trivy" "$OUT/trivy-superseded" "$OUT/vex"
 
@@ -194,8 +195,25 @@ jobs:
             # digest, so a claim scoped to another release stays dropped
             # (Req 6.30). Req 6.32/6.33: every path writes a report, so
             # "compiled nothing" and "never compiled" stay distinguishable.
-            COMPILE_VEX_REPORT="$report" COMPILE_VEX_MANIFEST_DIGESTS="${manifests[*]}" \
-              scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}" || true
+            # A compile that fails is not scanned around (time rule review of
+            # 2026-12-01, finding 5): it leaves an empty VEX directory, which
+            # scripts/scan-image.sh takes for "nothing to say", so the scan
+            # would show every finding decided not_affected as open again.
+            # The failure is named, none of this digest's platform manifests
+            # is scanned, each one is recorded in unscanned.tsv and counted
+            # like a failed scan (the final step fails the run by their
+            # names, the lifecycle sees incomplete evidence), and the loop
+            # goes on with the next digest. scripts/lint-rescan-reads.sh
+            # holds the shape of the call (R8).
+            if ! COMPILE_VEX_REPORT="$report" COMPILE_VEX_MANIFEST_DIGESTS="${manifests[*]}" \
+              scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}"; then
+              echo "::error::rescan: the VEX compile failed for ${repo}@${digest}; its ${#manifests[@]} platform manifest(s) are not scanned without their VEX, each is recorded as unscanned"
+              for m in "${manifests[@]}"; do
+                printf '%s\t%s\t%s\n' "${repo}@${m}" "${platform_of[${repo}@${m}]}" "$digest" >> "$OUT/unscanned.tsv"
+                failed=$((failed + 1))
+              done
+              continue
+            fi
             outdir="$OUT/trivy"
             [ "${status_of[$key]}" = "superseded" ] && outdir="$OUT/trivy-superseded"
             for m in "${manifests[@]}"; do

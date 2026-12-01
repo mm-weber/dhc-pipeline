@@ -38,9 +38,18 @@
 #      set -euo pipefail) before the call (the job's shell is 'bash {0}',
 #      so only that line makes a failed lookup fail the step), it holds no
 #      'gh issue list' and no 'gh issue view' of its own, and step status's
-#      if: names steps.status_previous.outcome == 'success'.
+#      if: names steps.status_previous.outcome == 'success';
+#   R8 (time rule review of 2026-12-01, finding 5) the run block of step
+#      scan calls scripts/compile-vex.sh, that command carries no fallback
+#      (no "||" anywhere in it) and it starts with 'if ! ' (env assignments
+#      are allowed before the script path): a failed VEX compile is a branch
+#      the step takes by name, never an empty VEX directory that the scan
+#      reads as "nothing to say", which would show every finding decided
+#      not_affected as open again.
+# There is no R7 here: that number is taken by a rule in another open change.
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2, R5 and R6 is the whole command and a "||" counts wherever it sits in it.
+# R2, R5, R6 and R8 is the whole command and a "||" counts wherever it sits
+# in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
 # What this lint does not hold: it reads text, not shell.
@@ -56,6 +65,11 @@
 #   'gh issue list' and 'gh issue view' (gh api, for example), and the
 #   conditions of steps other than 'status' (inactive, status_publish) are
 #   not found.
+#   For R8 also: what the 'if ! ' branch does (the ::error:: line, the
+#   append of each platform manifest to the record, the counter, the
+#   'continue') is not read, so a branch that names nothing and scans on is
+#   not found; neither is a ';' followed by a second command inside the
+#   condition.
 # The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
@@ -82,6 +96,9 @@ STATUS_READ = "status_previous"                        # step id reading the sta
 STATUS = "status"                                      # step id consuming that read (R6)
 STATUS_SCRIPT = "scripts/status-issue.sh"
 STATUS_CALL = 'number=$(scripts/status-issue.sh "$OUT/status/previous.md")'  # the whole command (R6)
+COMPILE = "scripts/compile-vex.sh"                     # the VEX compile of step scan (R8)
+# 'if ! ', then any env assignments, then the script path (R8)
+COMPILE_IF = re.compile(r'''\s*if ! (?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*''' + re.escape(COMPILE) + r'(?:\s|;|$)')
 try:
     wf = yaml.safe_load(open(path))
 except Exception as e:  # noqa: BLE001
@@ -140,6 +157,14 @@ if not any(re.search(r'(?<!>)>\s*' + re.escape(RECORD), l) for l in scan_lines):
     err(f"step '{SCAN}' has no line truncating {RECORD} ('> {RECORD}'); the record of the failed scans starts empty on every run (F9, R4)")
 if not any(f">> {RECORD}" in l for l in scan_lines):
     err(f"step '{SCAN}' has no line appending to the record ('>> {RECORD}'); a failed scan that is not recorded is not seen by the job's last step (F9, R4)")
+compiles = [l for l in scan_lines if COMPILE in l]
+if not compiles:
+    err(f"step '{SCAN}' does not call {COMPILE}; the VEX of each digest is compiled before its platform manifests are scanned (time rule review, finding 5, R8)")
+for l in compiles:
+    if "||" in l:
+        err(f"step '{SCAN}' calls {COMPILE} with a fallback ('||') in the command '{l.strip()}'; a failed compile is named and its platform manifests are not scanned, it is never an empty VEX directory (time rule review, finding 5, R8)")
+    elif not COMPILE_IF.match(l):
+        err(f"step '{SCAN}' calls {COMPILE} in the command '{l.strip()}', which does not start with 'if ! ' (env assignments allowed before the script path); a failed compile is a branch the step takes by name, the run block has no 'set -e' (time rule review, finding 5, R8)")
 last = steps_of[SCAN][-1]
 last_name = last.get("name") or last.get("id") or "(unnamed)"
 checks = [l for l in run_lines(last) if CHECK in l]
@@ -173,5 +198,5 @@ if want not in cond:
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), and the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), and the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! '")
 PY
