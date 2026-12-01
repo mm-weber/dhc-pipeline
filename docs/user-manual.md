@@ -954,7 +954,7 @@ absent, reported and suppressed alike, from every supported digest of its
 repository). An undecided finding shows its age against the policy file's
 ceiling for its severity, the KEV ceiling when CISA lists it. Beside each
 clock stands the decision as attested (Req 6.47): the short form of the
-statement the clock was read from ("transfer, accepted risk until
+statement the clock was read from ("transfer, accepted risk, expires
 2026-11-02", "not affected: vulnerable code not in execute path", "fixed:
 Grafana 13.1.5 pins tempo at ...", "undecided, awaiting a triage decision")
 with the links it carries, the upstream issue and the tracking issue, and

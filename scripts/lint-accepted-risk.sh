@@ -197,7 +197,7 @@ for index, entry in enumerate(entries):
 
     days = (expiry - today).days
     if expired(expiry, today):
-        print(f"::error file={rel},line={line}::risk treatment (Req 6.11): {label} expired_at {expiry} is in the past — Trivy already counts this finding again, so re-decide the risk or drop the entry")
+        print(f"::error file={rel},line={line}::risk treatment (Req 6.11): {label} has lapsed: expired_at {expiry} is the first day without coverage, Trivy already counts this finding again, so re-decide the risk or drop the entry")
         errors += 1
     elif days <= notice_days:
         owner = entry.get("owner", "?")

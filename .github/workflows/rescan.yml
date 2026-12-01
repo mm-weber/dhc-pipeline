@@ -608,7 +608,10 @@ jobs:
           # python package CI installs, even though only pyyaml is used here.
           pip install --quiet --require-hashes -r .github/requirements-ci.txt
           scripts/lint-accepted-risk.sh > "$OUT/accepted-risk.txt" 2>&1 || true
-          expiring=$(grep -E 'expires in|is in the past' "$OUT/accepted-risk.txt" || true)
+          # The lint's two lines: "expires in" is an entry lapsing within the
+          # warning window, "has lapsed" one whose expired_at (the first day
+          # without coverage) has come.
+          expiring=$(grep -E 'expires in|has lapsed' "$OUT/accepted-risk.txt" || true)
           {
             echo "### Accepted risk — expiring"
             echo
