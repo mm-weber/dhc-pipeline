@@ -384,8 +384,7 @@ for FILE in kept gone; do
 done
 
 # 12: A2, the same product is the product, not its spelling: the type in any
-#    case, the decoded qualifiers as a set (a key in any case, purl's rule), no
-#    subpath. A1 stays exact. The published claim is on CVE-2026-1002 about
+#    case, no qualifiers (14), no subpath. A1 stays exact. The published claim is on CVE-2026-1002 about
 #    app@1.0 (2026-11-02T00:00:00Z); in the second round the base is the one
 #    spelled that way and the new claim is written plainly.
 QUAL=repository_url=ghcr.io%2Facme%2Fimgs%2Fapp
@@ -409,11 +408,8 @@ done
 # the spellings meet in another file as well
 fresh; file_of "n['products'][0]['@id'] = 'pkg:OCI/app?repository_url=$APP'"
 refused "A2 another spelling in another file, not later" three.openvex.json timestamp "CVE-2026-1002=app"
-# another product stays one: another repository or image name, a value encoded
-# twice (decoded once, it is another text), other qualifiers, another type
-for ID in "oci/app@1.0?repository_url=ghcr.io%2Fother%2Fimgs%2Fapp" "oci/app@1.0?repository_url=ghcr.io/acme/imgs/app2" \
-    "oci/app2@1.0?$QUAL" "OCI/my-app@1.0?repository_url=$APP" "oci/app@1.0?repository_url=ghcr.io%252Facme%252Fimgs%252Fapp" \
-    "oci/app@1.0?$QUAL&arch=amd64" "docker/app@1.0?$QUAL"; do
+# another product stays one: another image name, another type
+for ID in "oci/app2@1.0?$QUAL" "OCI/my-app@1.0?repository_url=$APP" "docker/app@1.0?$QUAL"; do
   fresh; add "n['products'][0]['@id'] = 'pkg:$ID'; n['timestamp'] = '2026-01-01T00:00:00Z'"; passes "A2 pkg:$ID is another product, earlier"
 done
 # A1 is exact: a published claim respelled in place is changed
@@ -492,6 +488,76 @@ for P in absent null '[]' '{}' '"pkg:oci/app"' '["pkg:oci/app"]' '[None]' '[p, "
 done
 fresh; mv "$SB/head" "$SB/elsewhere"; named "a root that does not exist" 2 "$SB/head"
 rm -r "$SB/base/triage"; named "a root that does not exist, a base without triage/vex" 2 "$SB/head"
+
+# 14: what counts as the same subject and the same claim.
+one_subject() { # label, <python>: run on a claim x on CVE-2026-1002 about app@1.0, its vulnerability v and its product q
+  local t set="v = x['vulnerability']; q = x['products'][0]; $2"
+  fresh; add "x = n; $set"; refused "A2 a new claim $1, not later" "$ONE" timestamp "CVE-2026-1002=app"
+  change head "$ONE" "s[-1]['timestamp'] = '2026-11-03T00:00:00Z'"; passes "A2 a new claim $1, later"
+  fresh; add "pass"; for t in base head; do change "$t" "$ONE" "x = s[1]; $set"; done
+  refused "A2 the published claim $1, the new one not later" "$ONE" timestamp "CVE-2026-1002=app"
+  change head "$ONE" "s[-1]['timestamp'] = '2026-11-03T00:00:00Z'"; passes "A2 the published claim $1, the new one later"
+}
+# (a) the subject's product is the type and the last path segment, without
+# qualifiers, because compile-vex.sh drops them
+for ID in "oci/app@1.0?$QUAL&arch=amd64" "oci/app@1.0?$QUAL&$QUAL" "oci/app@1.0?$QUAL&repository_url=ghcr.io%2Fother%2Fimgs%2Fapp" \
+    "oci/app@1.0?$QUAL%0A" "oci/app@1.0?$QUAL\\n" "oci/app@1.0?$QUAL&arch=" "oci/app@1.0?$QUAL&" "oci/app@1.0?" "oci/app@1.0" \
+    "oci/app@1.0?repository_url=ghcr.io%2Fother%2Fimgs%2Fapp" "oci/app@1.0?repository_url=$APP@2" \
+    "oci/app@1.0?repository_url=ghcr.io%252Facme%252Fimgs%252Fapp" "oci/acme/app@1.0?$QUAL"; do
+  one_subject "(a) spelled pkg:$ID" "q['@id'] = 'pkg:$ID'"
+done
+# (b) its CVE is the name trimmed, else the @id, in any case
+for V in "v['name'] = 'cve-2026-1002'" "v['name'] = ' CVE-2026-1002'" "v['name'] = 'Cve-2026-1002 \\n'" "x['vulnerability'] = 'cve-2026-1002 '" \
+    "v['@id'] = v.pop('name')" "v.update({'name': None, '@id': 'cve-2026-1002'})" "v.update({'name': ' ', '@id': ' CVE-2026-1002\\n'})" \
+    "v['@id'] = 'https://example.com/another'"; do
+  one_subject "(b) with $V" "$V"
+done
+for V in "v['name'] = 'CVE-2026-10021'" "v.update({'name': 'CVE-2026-3001', '@id': 'CVE-2026-1002'})"; do
+  fresh; add "v = n['vulnerability']; $V; n['timestamp'] = '2026-01-01T00:00:00Z'"; passes "A2 (b) with $V it is another CVE, earlier"
+done
+# A1 stays exact
+fresh; change head "$ONE" "s[1]['vulnerability']['name'] = 'cve-2026-1002'"; refused "A1 (b) a published name respelled" "$ONE" "" "CVE-2026-1002=app"
+# (c) no field of a statement (x) or product (q) collides with a part the lint
+# names itself
+for FIELD in "x subcomponents" "x product @id" "x product version, present or absent" "x product identifiers" "q version, present or absent"; do
+  AT="s[1]"; [ "${FIELD%% *}" = q ] && AT="s[1]['products'][0]"
+  NAME="${FIELD#* }"
+  fresh; change head "$ONE" "$AT['$NAME'] = 'a'"; refused "A1 (c) a field added: $FIELD" "$ONE" "$NAME" "CVE-2026-1002=app"
+  fresh; for T in base head; do change "$T" "$ONE" "$AT['$NAME'] = 'a'"; done; passes "A1 (c) a field kept: $FIELD"
+  change head "$ONE" "$AT['$NAME'] = 'b'"; refused "A1 (c) a field changed: $FIELD" "$ONE" "$NAME" "CVE-2026-1002=app"
+  change head "$ONE" "del $AT['$NAME']"; refused "A1 (c) a field dropped: $FIELD" "$ONE" "$NAME" "CVE-2026-1002=app"
+done
+fresh; change base "$ONE" "s[1]['product identifiers'] = 'a'"; change head "$ONE" "s[1]['products'][0]['identifiers'] = 'a'"
+refused "A1 (c) a statement's 'product identifiers' moved to the product's 'identifiers'" "$ONE" identifiers "CVE-2026-1002=app"
+# (d) RFC 3339 is written with an upper-case T and Z
+for Z in t00:00:00Z T00:00:00z t00:00:00z t00:00:00+00:00; do
+  fresh; add "n['timestamp'] = '2026-11-03$Z'"; refused "A2 (d) a new claim at 2026-11-03$Z" "$ONE" "RFC 3339" "CVE-2026-1002=app"
+  fresh; change head "$ONE" "s[1]['timestamp'] = '2026-11-02$Z'"; refused "A1 (d) a timestamp rewritten 2026-11-02$Z" "$ONE" timestamp "CVE-2026-1002=app"
+  fresh; change base "$ONE" "s[1]['timestamp'] = '2026-11-02$Z'"; refused "A1 (d) a timestamp rewritten from 2026-11-02$Z" "$ONE" timestamp "CVE-2026-1002=app"
+  # a base claim dated so is compared as written and has no place in time
+  change head "$ONE" "s[1]['timestamp'] = '2026-11-02$Z'"; passes "A1 (d) a published 2026-11-02$Z kept"
+  add "n['timestamp'] = '2026-01-01T00:00:00Z'"; passes "A2 (d) a new claim after a published 2026-11-02$Z"
+done
+# (e) only an absent triage or triage/vex of the base is no claim to lose
+for P in triage "$VEX"; do
+  for KIND in "a file" "a dangling symlink" "a symlink loop" "a directory without permissions"; do
+    # root reads a directory whatever its mode
+    [ "$KIND" = "a directory without permissions" ] && [ "$(id -u)" -eq 0 ] && continue
+    fresh
+    if [ "$KIND" = "a directory without permissions" ]; then chmod 000 "$SB/base/$P"; else rm -r "${SB:?}/base/$P"; fi
+    case "$KIND" in
+      "a file") echo x > "$SB/base/$P" ;;
+      "a dangling symlink") ln -s nowhere "$SB/base/$P" ;;
+      "a symlink loop") ln -s "${P##*/}" "$SB/base/$P" ;;
+    esac
+    # no head claim is new, so only the base can be the reason
+    rm -r "$SB/head/triage"; named "(e) base $P $KIND" 2 "$P"
+    [ "$KIND" = "a directory without permissions" ] && chmod 755 "$SB/base/$P"
+  done
+  fresh; mv "$SB/base/$P" "$SB/base/elsewhere"; ln -s "$SB/base/elsewhere" "$SB/base/$P"; passes "(e) base $P a symlink to a directory"
+  fresh; rm -r "${SB:?}/base/$P" "$SB/head/triage"; passes "(e) base $P absent"
+  grep -qF "no $VEX" <<<"$OUT" && pass "(e) base $P absent is the plain line" || fail "(e) base $P absent is the plain line" "want: 'no $VEX'" "got: $OUT"
+done
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-append tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
