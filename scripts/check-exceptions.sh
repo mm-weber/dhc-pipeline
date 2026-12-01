@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check-exceptions.sh gate   <root> <image> <trivy.json> <kev.json>
-# check-exceptions.sh rescan <root> <reports-dir> <kev.json>
+# check-exceptions.sh rescan <root> <reports-dir> <kev.json> <compile-reports-dir>
 #
 # Exception ceilings tiered by what the finding actually is (task 10.1):
 #
@@ -17,10 +17,23 @@
 # any scan exists; this is the per-finding tightening that needs a report.
 #
 # gate: one image, the PR build's report (Req 6.50). rescan: every UNEXPIRED
-# exception in every file, against the day's reports for that image (files
-# named <image>__*.json in the supported reports directory), because severity
-# is re-rated and KEV lists grow after the decision (Req 6.51). Both fail on
-# any breach, naming file, exception and tier.
+# exception in every file, against the day's reports for that definition,
+# because severity is re-rated and KEV lists grow after the decision
+# (Req 6.51). Both fail on any breach, naming file, exception and tier.
+#
+# Which reports belong to an exception file <def>.yaml in rescan mode (F25):
+# the report file key is the repository's short name, and two definitions can
+# publish to one repository (image/valkey-compat publishes to .../valkey), so
+# the key does not say whose report it is. The compile report of the digest
+# does: scripts/compile-vex.sh writes '<key>__<12 hex>.report.json' into the
+# compile reports directory, and its field 'image' is the definition the digest
+# was compiled under. For <def>.yaml the Trivy reports read are
+# '<key>__<12 hex>__<platform>.json' in the reports directory, for exactly the
+# compile reports whose 'image' is <def>. A compile report that cannot be read
+# or names no definition is warned about by name and counts for none. A
+# definition with an exception file and no compile report naming it is said so
+# in one warning line, and its entries get the largest applicable ceiling
+# (the "no finding" tier above).
 #
 # decided_at and expired_at are calendar days, a plain ISO date (YYYY-MM-DD).
 # An entry whose expired_at is present but is anything else (a datetime, for
@@ -49,8 +62,8 @@ MODE="${1:-}"
 case "$MODE" in
   gate)   [ "$#" -eq 5 ] || { err "usage: check-exceptions.sh gate <root> <image> <trivy.json> <kev.json>"; exit 2; }
           ROOT="$2"; IMAGE="$3"; REPORTS="$4"; KEV="$5" ;;
-  rescan) [ "$#" -eq 4 ] || { err "usage: check-exceptions.sh rescan <root> <reports-dir> <kev.json>"; exit 2; }
-          ROOT="$2"; IMAGE=""; REPORTS="$3"; KEV="$4" ;;
+  rescan) [ "$#" -eq 5 ] || { err "usage: check-exceptions.sh rescan <root> <reports-dir> <kev.json> <compile-reports-dir>"; exit 2; }
+          ROOT="$2"; IMAGE=""; REPORTS="$3"; KEV="$4"; COMPILED="$5" ;;
   *) err "usage: check-exceptions.sh gate|rescan ..."; exit 2 ;;
 esac
 
@@ -78,7 +91,7 @@ CEILINGS=""
 IFS=',' read -r -a sevs <<< "$APERTURE"
 for s in "${sevs[@]}"; do CEILINGS="${CEILINGS}${s}=$("$HERE/triage-policy.sh" "$ROOT" ceiling "$s") "; done
 
-python3 - "$MODE" "$ROOT" "$IMAGE" "$REPORTS" "$KEV" "$APERTURE" "$KEV_DAYS" "$LARGEST" "$CEILINGS" "$TODAY" "$HERE" <<'PY'
+python3 - "$MODE" "$ROOT" "$IMAGE" "$REPORTS" "$KEV" "$APERTURE" "$KEV_DAYS" "$LARGEST" "$CEILINGS" "$TODAY" "$HERE" "${COMPILED:-}" <<'PY'
 import datetime, glob, json, os, re, sys, yaml
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[11])
@@ -87,7 +100,9 @@ mode, root, image, reports, kev_path, aperture, kev_days, largest, ceilings = sy
 aperture = aperture.split(",")
 kev_days, largest = int(kev_days), int(largest)
 ceilings = {kv.split("=")[0]: int(kv.split("=")[1]) for kv in ceilings.split()}
+compiled_dir = sys.argv[12]
 def err(msg): print(f"::error::check-exceptions: {msg}", file=sys.stderr)
+def warn(msg): print(f"::warning::check-exceptions: {msg}", file=sys.stderr)
 
 def kev_shape(doc):
     """What is wrong with the parsed KEV file, or None: 'vulnerabilities' is a
@@ -144,10 +159,26 @@ if mode == "gate":
     report_paths = {image: [reports]}
 else:
     files = sorted(glob.glob(os.path.join(lane, "*.yaml")) + glob.glob(os.path.join(lane, "*.yml")))
+    # definition -> the Trivy reports of the digests compiled under it (F25):
+    # the compile report '<key>__<12 hex>.report.json' names the definition in
+    # 'image'; the digest's Trivy reports are '<key>__<12 hex>__<platform>.json'.
     report_paths = {}
+    suffix = ".report.json"
+    for c in sorted(glob.glob(os.path.join(glob.escape(compiled_dir), "*" + suffix))):
+        try:
+            definition = json.load(open(c)).get("image")
+        except Exception as e:
+            definition = None
+        if not isinstance(definition, str) or not definition:
+            warn(f"compile report {c} cannot be read or names no definition in 'image'; its digest's reports are counted for no exception file")
+            continue
+        stem = os.path.basename(c)[:-len(suffix)]
+        report_paths.setdefault(definition, []).extend(
+            sorted(glob.glob(os.path.join(glob.escape(reports), glob.escape(stem) + "__*.json"))))
     for f in files:
         name = os.path.splitext(os.path.basename(f))[0]
-        report_paths[name] = sorted(glob.glob(os.path.join(reports, f"{name}__*.json")))
+        if name not in report_paths:
+            warn(f"{os.path.relpath(f, root)}: no compile report in {compiled_dir} names the definition {name}, so no report is read for it and its exceptions get the largest applicable ceiling")
 
 breaches, checked = [], 0
 for f in files:

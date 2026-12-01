@@ -455,7 +455,10 @@ jobs:
           echo "drill=${DRILL:-none}" >> "$GITHUB_OUTPUT"
           echo "feed=${feed}" >> "$GITHUB_OUTPUT"
           if curl -fsSL --max-time 60 "$feed" -o "$OUT/kev.json"; then
-            scripts/check-exceptions.sh rescan . "$OUT/trivy" "$OUT/kev.json" || rc=1
+            # F25: the reports of an exception file <def>.yaml are those of the
+            # digests whose compile report in $OUT/vex names <def> in 'image';
+            # the report file key is the repository's name and cannot say it.
+            scripts/check-exceptions.sh rescan . "$OUT/trivy" "$OUT/kev.json" "$OUT/vex" || rc=1
           else
             rm -f "$OUT/kev.json"
             echo "::error::${label} (${feed}) is unavailable: the exception tiers were not evaluated today, which is a failure of this run, not a pass (Req 6.60)"
