@@ -417,5 +417,29 @@ for option in --octopus --independent; do
   refused "base-ref $option" "$option"
 done
 
+# 15: triage itself is a symlink or a submodule in the merge base: what is at
+#     triage/vex is then not in the commit's own tree, and the base's VEX files
+#     would be left out as if there were none. Refused by the name triage. A
+#     plain triage directory without vex in it is a base without VEX files.
+for kind in "symlink to a directory with vex" "dangling symlink" submodule "plain directory without vex"; do
+  fresh
+  put image/app/image.yaml "app"; put catalogue-policy.yaml "policy"; put elsewhere/vex/app.json "vex"
+  case "$kind" in
+    "symlink to a directory with vex") ln -s elsewhere "$REPO/triage" ;;
+    "dangling symlink") ln -s nowhere "$REPO/triage" ;;
+    "plain directory without vex") put triage/LOG.md "log" ;;
+  esac
+  git -C "$REPO" add -A
+  [ "$kind" != submodule ] || git -C "$REPO" update-index --add --cacheinfo "160000,$(git -C "$REPO" hash-object elsewhere/vex/app.json),triage"
+  git -C "$REPO" commit -q -m "the merge base"
+  MODE=$(git -C "$REPO" ls-tree HEAD triage | cut -d' ' -f1)
+  case "$kind:$MODE" in submodule:160000|*symlink*:120000|plain*:040000) ;; *) fail "$kind at triage: the sandbox is not the one the case needs" "mode: $MODE" ;; esac
+  git -C "$REPO" checkout -q -b feature
+  git -C "$REPO" commit -q --allow-empty -m "the head"
+  run main "$OUTDIR"
+  # quoted as case 11's message quotes a path, so that 'triage/vex' does not pass for it
+  case "$kind" in plain*) exact "$kind at triage" main ;; *) refused "$kind at triage" "'triage'" ;; esac
+done
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all base-tree tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
