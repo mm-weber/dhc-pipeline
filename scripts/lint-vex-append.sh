@@ -146,7 +146,7 @@ def without_version(pid):
         return canonical(pid), False
     path = re.split(r"[?#]", pid, maxsplit=1)[0]
     cut = path.rfind("@")
-    if cut < path.rfind("/"):  # no '@', or one in the namespace
+    if cut <= path.rfind("/"):  # no '@', or one in the namespace
         return pid, False
     return path[:cut] + pid[len(path):], cut + 1 < len(path)
 
