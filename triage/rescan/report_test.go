@@ -983,3 +983,110 @@ func TestRefreshIssueBody_KeepsAnUnavailableEPSSCellOfAnIdTheLookupDidNotAsk(t *
 		}
 	}
 }
+
+// Mutation review pins (requirements check, cluster 3.6) on how
+// RefreshIssueBody finds the two rows. A row is a whole line: it starts with
+// the row's first cell and ends with the table's closing " |". A carriage
+// return before the line feed is not part of the row and stays where it was,
+// so a body with CRLF line endings is edited like any other and keeps every
+// line ending. A line that only holds a row's text after other text (a
+// blockquote, a sentence quoting the row) is not a row, and neither is a line
+// that starts like a row but does not end with " |". Every case runs with
+// inputs that would rewrite both rows: the lookup answered, asked for the id
+// and scored it, and the catalogue lists the id with its day.
+func TestRefreshIssueBody_RewritesOnlyWholeRowsAndKeepsEveryLineEnding(t *testing.T) {
+	const id = "CVE-2024-0001"
+	const (
+		unavailableRow = "| EPSS | unavailable (lookup failed on 2026-11-29) |"
+		scoredRow      = "| EPSS | 0.1234 (50.0 pct) |"
+		kevNoRow       = "| CISA KEV | no |"
+		kevListedRow   = "| CISA KEV | yes (listed 2026-10-01) |"
+		tail           = "### Triage\n\n- [ ] Assess.\n"
+	)
+	// table is a filed body down to the end of its table, with the two rows given.
+	table := func(epssRow, kevRow string) string {
+		return "## " + id + " \u2014 HIGH\n\n<!-- rescan-cve: " + id + " -->\n\n" +
+			"| Field | Value |\n|---|---|\n| Severity | HIGH |\n" +
+			epssRow + "\n" + kevRow + "\n| Affected images | " + grafanaRef + " |\n\n"
+	}
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	in := Inputs{
+		EPSS:      map[string]EPSSScore{id: {Score: 0.1234, Percentile: 0.5}},
+		EPSSAsked: map[string]bool{id: true},
+		KEV:       map[string]bool{id: true},
+		KEVListed: map[string]string{id: "2026-10-01"},
+	}
+	kevQuotes := "> " + kevNoRow + "\n\nThe row read: " + kevNoRow + "\n"
+	epssQuotes := "> " + unavailableRow + "\n\nThe row read: " + unavailableRow + "\n"
+	epssTrailingText := table(unavailableRow+" checked by hand", kevListedRow) + tail
+	epssNoClosingBar := table(strings.TrimSuffix(unavailableRow, " |"), kevListedRow) + tail
+	kevTrailingText := table(scoredRow, kevNoRow+" checked by hand") + tail
+
+	for _, tc := range []struct {
+		name        string
+		body        string
+		want        string
+		wantChanged bool
+	}{
+		{
+			name:        "1a CRLF line endings: both rows rewritten, every line ending kept",
+			body:        crlf(table(unavailableRow, kevNoRow) + tail),
+			want:        crlf(table(scoredRow, kevListedRow) + tail),
+			wantChanged: true,
+		},
+		{
+			name:        "1b only the EPSS row ends with CRLF: both rows rewritten, each keeps its own line ending",
+			body:        table(unavailableRow+"\r", kevNoRow) + tail,
+			want:        table(scoredRow+"\r", kevListedRow) + tail,
+			wantChanged: true,
+		},
+		{
+			name:        "2a lines that hold the KEV row after other text: only the row itself is rewritten",
+			body:        table(unavailableRow, kevNoRow) + kevQuotes,
+			want:        table(scoredRow, kevListedRow) + kevQuotes,
+			wantChanged: true,
+		},
+		{
+			name:        "2b lines that hold the unavailable EPSS row after other text: only the row itself is rewritten",
+			body:        table(unavailableRow, kevNoRow) + epssQuotes,
+			want:        table(scoredRow, kevListedRow) + epssQuotes,
+			wantChanged: true,
+		},
+		{
+			name: "3a a line that starts like the unavailable EPSS row and goes on after the closing bar",
+			body: epssTrailingText,
+			want: epssTrailingText,
+		},
+		{
+			name: "3b a line that starts like the unavailable EPSS row and has no closing bar",
+			body: epssNoClosingBar,
+			want: epssNoClosingBar,
+		},
+		{
+			name: "3c a line that starts like the KEV row and goes on after the closing bar",
+			body: kevTrailingText,
+			want: kevTrailingText,
+		},
+	} {
+		got, changed := RefreshIssueBody(tc.body, id, in)
+		if got != tc.want {
+			t.Errorf("%s: body differs from the wanted one\n---got---\n%q\n---want---\n%q", tc.name, got, tc.want)
+		}
+		if changed != tc.wantChanged {
+			t.Errorf("%s: changed = %v, want %v", tc.name, changed, tc.wantChanged)
+		}
+	}
+}
+
+// Mutation review pin (requirements check, cluster 3.6) on the shape rule of
+// F26: the feed's 'count' must equal the length of the list, so a count below
+// it is refused like a count above it, by ParseKEV and by ParseKEVDates.
+func TestParseKEV_RefusesACountBelowTheLengthOfTheList(t *testing.T) {
+	const data = `{"count":1,"vulnerabilities":[{"cveID":"CVE-2024-0003","dateAdded":"2026-10-01"},{"cveID":"CVE-2024-1234","dateAdded":"2026-10-02"}]}`
+	if got, err := ParseKEV([]byte(data)); err == nil {
+		t.Errorf("list of 2 with count 1: ParseKEV = %v, nil; want an error", got)
+	}
+	if got, err := ParseKEVDates([]byte(data)); err == nil {
+		t.Errorf("list of 2 with count 1: ParseKEVDates = %v, nil; want an error", got)
+	}
+}

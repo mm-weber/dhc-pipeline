@@ -374,4 +374,19 @@ func TestRescanReport_RefreshFillsOnlyTheEPSSCellsTheLookupAskedFor(t *testing.T
 		}
 		t.Errorf("no issue body holds %q", cell)
 	})
+	// Mutation review pins: the asked ids count only together with a readable
+	// EPSS answer. #41 is on the --asked list and its cell says unavailable;
+	// without an answer the cell stays, it is not rewritten to "n/a".
+	t.Run("h --asked lists the id but there is no --epss file: its unavailable cell stays", func(t *testing.T) {
+		if got := edits(t, "--refresh", refresh, "--kev", kev, "--asked", asked); len(got) != 0 {
+			t.Errorf("%d issues on stdout; want [] (no EPSS answer, the KEV rows are up to date): %+v", len(got), got)
+		}
+	})
+	t.Run("i --asked lists the id but the --epss file holds <html>: its unavailable cell stays", func(t *testing.T) {
+		epssHTML := filepath.Join(dir, "epss-html.json")
+		must(os.WriteFile(epssHTML, []byte("<html>"), 0o644))
+		if got := edits(t, "--refresh", refresh, "--kev", kev, "--epss", epssHTML, "--asked", asked); len(got) != 0 {
+			t.Errorf("%d issues on stdout; want [] (no readable EPSS answer, the KEV rows are up to date): %+v", len(got), got)
+		}
+	})
 }
