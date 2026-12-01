@@ -911,6 +911,113 @@ for s in 'a b' 'a~b' "a${U}0080b" "a\\${U}001fb" "a\\${U}0000b" 'a\\nb'; do
   refute_case "a subcomponent spelled $s emits no annotation" 0 "::error"
 done
 
+# --- a control character in a status, in the notes, in a non-string ----------
+#
+# The status travels through the same records as the identifiers, so the same
+# characters changed what was read: code point 31 ended the status and began the
+# note, a newline ended the record, and bash dropped a NUL. A status holding one
+# is no label of the lane (Req 6.39) and is shown as its JSON escape.
+
+status_case() { # name, code point as four hex digits: the document is $SB/$CTL
+  local name="$1" code="$2" raw rc line why="" pre
+  pre="::error file=$CTL::VEX product identifier (Req"
+  raw=$(mktemp)
+  "$LINT" "$SB" > "$raw" 2>&1; rc=$?
+  line="$(LC_ALL=C grep -aF "$pre 6.39): " "$raw" | tr -d '\000')"
+  if [ "$rc" -ne 1 ]; then why="exit $rc, expected 1"
+  elif [ -z "$line" ]; then why="no Req 6.39 line for $CTL"
+  elif ! shown_escaped "$code" "$line"; then why="message does not show the character as $U$code"
+  elif [ "$(LC_ALL=C tr -dc '\000-\011\013-\037\177' < "$raw" | wc -c)" -ne 0 ]; then
+    why="output holds a raw control character"
+  elif LC_ALL=C grep -aqvE '^(::error |lint-vex-product: )' "$raw"; then
+    why="output holds a line that is neither an annotation nor the lint's own"
+  elif LC_ALL=C grep -aF '::error' "$raw" | grep -qvF -e "$pre 6.39): " -e "$pre 6.20): "; then
+    # 6.20 may join it: a versionless product is asked for its note either way
+    why="output holds an annotation about neither the status nor the note"
+  fi
+  if [ -n "$why" ]; then
+    echo "FAIL $name: $why"; tr -d '\000' < "$raw" | cat -v | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  else
+    echo "ok   $name"
+  fi
+  rm -f "$raw"
+}
+
+# 64: the statuses that passed. Code point 31 forging the note of a versionless
+# claim that has none, and the labels a dropped character completed:
+fresh; NOTES="Architectural analysis; see triage/LOG.md 2026-07-26."
+vex_status "\"not_affected${U}001fversion-independent: x\"" control "$GRAFANA_PRODUCT" "$TEMPO"
+status_case "a separator in the status forging the note is refused" 001f
+for c in 0000 0001 0009 000a 000d 001b 001f 007f; do
+  for s in "fix$U${c}ed" "fixed$U$c" "$U${c}fixed" \
+           "not_$U${c}affected" "not_affected$U$c" "$U${c}not_affected"; do
+    fresh; vex_status "\"$s\"" control "$GRAFANA_TAGGED" "$TEMPO"
+    status_case "status $s is refused" "$c"
+  done
+done
+# a raw DEL byte is legal JSON
+fresh; vex_status "\"fixed"$'\x7f'"\"" control "$GRAFANA_TAGGED" "$TEMPO"
+status_case "a DEL written raw in a status is refused" 007f
+# a whole record behind the newline is not read as one
+fresh; vex_status "\"fixed${U}000aS${U}001f$CVE2${U}001f$GRAFANA_TAGGED${U}001fforged\"" control "$GRAFANA_TAGGED" "$TEMPO"
+status_case "a newline in the status forges no record" 000a
+fresh; vex_status "\"affected${U}000a::error file=x::forged\"" control "$GRAFANA_TAGGED" "$TEMPO"
+status_case "a newline in the status forges no annotation" 000a
+# a status that is not a string is shown by the same rule
+for c in 0000 000a 001f 007f; do
+  fresh; vex_status "[\"fixed$U$c\"]" control "$GRAFANA_TAGGED" "$TEMPO"
+  status_case "a list status holding $U$c is refused" "$c"
+done
+
+# 65: the notes. The token is the token only when it stands there whole: bash
+# dropped the NUL inside it and read the two halves as the word.
+for n in "version-indep${U}0000endent: x" "version-independent${U}0000: x" "version${U}0000-independent: x" \
+         "version-indep${U}001fendent: x" 'version-indep\nendent: x'; do
+  fresh; NOTES="$n"; vex control "$GRAFANA_PRODUCT" "$TEMPO"
+  run_case "notes spelled $n do not satisfy the note rule" 1 "Req 6.20"
+  refute_case "notes spelled $n leave no shell warning" 1 "null byte"
+done
+# a separator in the notes shifts no field: it neither supplies nor hides one
+fresh; NOTES="See the log.${U}001fversion-independent: it never starts the server.${U}001f"
+vex control "$GRAFANA_PRODUCT" "$TEMPO"
+run_case "a whole token after a separator in the notes is still read" 0
+refute_case "a separator in the notes emits no annotation" 0 "::error"
+fresh; NOTES="See the log.${U}001f1${U}001fnot_affected"
+vex_status '"affected"' control "$GRAFANA_TAGGED" "$TEMPO"
+run_case "a separator in the notes does not replace the status" 1 "records status 'affected'"
+fresh; NOTES="${U}001f${U}001fSee the log."
+vex control "$GRAFANA_PRODUCT" "$TEMPO"
+run_case "separators in the notes do not supply the token" 1 "Req 6.20"
+# (newlines in the notes stay allowed: case 63)
+
+# 66: an identifier that is not a string, holding one anywhere: in an element, a
+# value, a key, at any depth. Its JSON text is neither a name nor a purl, and no
+# CVE name was asked of it, so a vulnerability like that passed.
+for c in 0000 000a 001f 007f; do
+  for v in "[\"$CVE1$U$c\"]" "{\"a\": \"$CVE1$U$c\"}" "{\"a$U$c\": \"$CVE1\"}" "[1, {\"a\": [\"x$U$c\"]}]"; do
+    for spelling in "{\"name\": $v}" "{\"name\": \"$CVE1\", \"@id\": $v}"; do
+      fresh; write_doc "$SB/$CTL" "$(vuln_stmt "$spelling")"
+      refused_case "vulnerability $spelling is refused" "$CTL" vulnerability "$c"
+    done
+    fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "{\"@id\": $v, \"subcomponents\": [{\"@id\": \"$TEMPO\"}]}")"
+    refused_case "product @id $v is refused" "$CTL" product "$c"
+    fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "{\"@id\": \"$GRAFANA_TAGGED\", \"subcomponents\": [{\"@id\": $v}]}")"
+    refused_case "subcomponent @id $v is refused" "$CTL" subcomponent "$c"
+  done
+  # the vulnerability and the product themselves as lists
+  fresh; write_doc "$SB/$CTL" "$(vuln_stmt "[\"$CVE1$U$c\"]")"
+  refused_case "a vulnerability that is a list holding $U$c is refused" "$CTL" vulnerability "$c"
+  fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "[\"$GRAFANA_TAGGED$U$c\"]")"
+  refused_case "a product that is a list holding $U$c is refused" "$CTL" product "$c"
+done
+# it forges no line either, in the one place its text was printed
+fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "{\"@id\": [\"pkg:${U}000a::error file=x::forged\"]}")"
+refused_case "a newline in a list product forges no line" "$CTL" product 000a
+# a number has no room for one, and stays what it was: not a purl
+fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "{\"@id\": 5, \"subcomponents\": [{\"@id\": \"$TEMPO\"}]}")"
+run_case "a number as product @id is not a purl" 1 "product '5' is not a package URL"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-product tests passed"; else echo "$FAILURES failing assertion(s)"; fi
 exit $((FAILURES > 0))
