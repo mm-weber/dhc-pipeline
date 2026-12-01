@@ -9,14 +9,16 @@
 # off is no change of the pull request's. image/, catalogue-policy.yaml and
 # triage/vex/ of that commit, each only if the commit has it, are written
 # under <out-dir>, which must not exist or be empty, and the commit id is
-# printed.
+# printed. Every file is the commit's blob byte for byte: no git attribute
+# and no line-end setting drops or changes one, and the checkout's index and
+# work tree are neither read nor written.
 #
 # Exit codes: 0 the paths are written and the id printed; 1 there is no base
-# tree (no checkout, no merge base, none of the three paths in it, or a
-# failed extraction): one ::error:: line, no id, and <out-dir> is left absent
-# or empty; 2 wrong usage, or an <out-dir> that is not a new or empty
-# directory, which is not touched. git's or tar's own message may stand
-# beside the ::error:: line.
+# tree (no checkout, no merge base, none of the three paths in it, a symlink
+# or a submodule under them, or a failed extraction): one ::error:: line, no
+# id, and <out-dir> is left absent or empty; 2 wrong usage, or an <out-dir>
+# that is not a new or empty directory, which is not touched. git's or another
+# command's own message may stand beside the ::error:: line.
 set -euo pipefail
 
 die() { echo "::error::base-tree: $2" >&2; exit "$1"; } # <exit code> <message>
@@ -33,13 +35,21 @@ if [ -e "$out" ] || [ -L "$out" ]; then
     || die 2 "$2 is not a new or empty directory; nothing is written"
 fi
 
-top=$(git rev-parse --show-toplevel) || die 1 "not inside a git checkout"
+git rev-parse --show-toplevel > /dev/null || die 1 "not inside a git checkout"
 id=$(git merge-base -- "$ref" HEAD) \
   || die 1 "no merge base of $ref and HEAD: an unknown ref, unrelated histories, or a shallow clone without it"
-found=$(git ls-tree --full-tree --name-only "$id" image catalogue-policy.yaml triage/vex) \
-  || die 1 "the tree of the merge base $id cannot be read"
-[ -n "$found" ] || die 1 "the merge base $id holds none of image/, catalogue-policy.yaml and triage/vex/"
-mapfile -t paths <<<"$found"
+mapfile -d '' -t entries < <(git ls-tree -r -z --full-tree "$id" image catalogue-policy.yaml triage/vex)
+wait $! || die 1 "the tree of the merge base $id cannot be read"
+[ "${#entries[@]}" -gt 0 ] || die 1 "the merge base $id holds none of image/, catalogue-policy.yaml and triage/vex/"
+for entry in "${entries[@]}"; do # each '<mode> <type> <id><tab><path>'
+  path=${entry#*$'\t'}
+  case "$entry" in
+    "100644 blob "*|"100664 blob "*|"100755 blob "*) ;;
+    *) die 1 "the merge base $id holds a symlink or a submodule at ${path@Q}: only a regular file can be extracted" ;;
+  esac
+  # git makes no such path; one written by hand would leave <out-dir>
+  case "/$path/" in */../*) die 1 "the merge base $id holds a path with '..' in it: ${path@Q}" ;; esac
+done
 
 clean() { # what was extracted is removed, and <out-dir> too if this run created it
   [ ! -d "$out" ] || find "$out/" -mindepth 1 -delete
@@ -47,7 +57,11 @@ clean() { # what was extracted is removed, and <out-dir> too if this run created
 }
 trap clean EXIT
 mkdir -p "$out" || die 1 "$2 cannot be created"
-git -C "$top" archive "$id" "${paths[@]}" | tar -x -C "$out" \
-  || die 1 "the merge base $id cannot be extracted to $2"
+for entry in "${entries[@]}"; do
+  read -r mode _ blob <<<"${entry%%$'\t'*}"
+  path=$out/${entry#*$'\t'}
+  { mkdir -p "${path%/*}" && git cat-file blob "$blob" > "$path" && { [ "$mode" != 100755 ] || chmod +x "$path"; }; } \
+    || die 1 "the merge base $id cannot be extracted to $2"
+done
 trap - EXIT
 printf '%s\n' "$id"
