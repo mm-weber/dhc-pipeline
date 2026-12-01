@@ -6,11 +6,12 @@
 # Both are built in a sandbox here.
 #   A1 every claim of the base is in the head's file of the same name, as often
 #      as in the base. A claim is one (statement, product): the vulnerability,
-#      status, justification and effective timestamp (as an instant), the
+#      status, justification and own timestamp (as an instant, or that there
+#      is none; the document's never counts), the
 #      product without its version, its subcomponents as a set, and every other
 #      field except status_notes and impact_statement.
-#   A2 a claim the base does not have carries a later timestamp than those it
-#      follows.
+#   A2 a claim the base does not have carries an own timestamp later than those
+#      it follows, its UTC day not later than tomorrow (DHC_TODAY is today).
 #   A3 a claim about a repository the head's removed list names and no
 #      definition of the head publishes may go.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
@@ -21,9 +22,10 @@ FAILURES=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 
+export DHC_TODAY=2026-12-01 # today, for every case that does not set its own
 VEX=triage/vex
 ONE=one.openvex.json # two statements with their own timestamps, the first about two products
-TWO=two.openvex.json # one statement about a versionless product, dated by its document
+TWO=two.openvex.json # one statement about a versionless product, without its own timestamp (its document has one)
 doc() { # <tree>: both files, the definitions and the policy
   local n
   mkdir -p "$SB/$1/$VEX"
@@ -132,7 +134,7 @@ passes "version moved, status_notes and impact_statement changed"
 fresh; change head "$ONE" 'del s[0]["status_notes"], s[0]["impact_statement"]'; passes "status_notes and impact_statement dropped"
 
 # 3: A1, reordering, whitespace and another spelling of the same instant are
-#    no change; neither is the same instant moved to the document.
+#    no change; neither is what the document's own dates say.
 fresh
 change head "$ONE" 's.reverse(); s[1]["products"].reverse(); s[1]["products"][1]["subcomponents"].reverse(); s[0] = dict(reversed(list(s[0].items())))'
 passes "statements, products, subcomponents and keys reordered"
@@ -141,8 +143,6 @@ passes "whitespace"
 for T in 2026-10-21T02:00:00+02:00 2026-10-21T00:00:00.000000000Z 2026-10-21T00:00:00+00:00 2026-10-20T19:30:00-04:30; do
   fresh; change head "$ONE" "s[0]['timestamp'] = '$T'"; passes "the same instant written $T"
 done
-fresh; change head "$TWO" 's[0]["timestamp"] = d["timestamp"]; d["timestamp"] = "2026-12-01T00:00:00Z"'
-passes "the document's timestamp written into its statement"
 fresh; change head "$ONE" 'd["version"] = 2; d["last_updated"] = "2026-12-01T00:00:00Z"; d["timestamp"] = "2026-12-01T00:00:00Z"'
 passes "the document's version and dates moved over statements with their own"
 
@@ -178,8 +178,6 @@ refused "justification changed" "$ONE" justification "CVE-2026-1001=app" "CVE-20
 fresh; change head "$ONE" 's[1]["timestamp"] = "2026-11-01T00:00:00Z"'; refused "timestamp changed" "$ONE" timestamp "CVE-2026-1002=app"
 fresh; change head "$ONE" 's[1]["timestamp"] = "2026-11-02T00:00:00+02:00"'
 refused "timestamp changed in its offset alone" "$ONE" timestamp "CVE-2026-1002=app"
-fresh; change head "$TWO" 'd["timestamp"] = "2026-09-17T00:00:00Z"'
-refused "document timestamp changed under a statement without its own" "$TWO" timestamp "CVE-2026-2001=app"
 fresh; change head "$ONE" 's[1]["vulnerability"]["name"] = "CVE-2026-9009"'; refused "vulnerability changed" "$ONE" "" "CVE-2026-1002=app"
 fresh; change head "$ONE" 's[1]["vulnerability"]["aliases"] = ["GHSA-1"]'
 refused "vulnerability alias added" "$ONE" vulnerability "CVE-2026-1002=app"
@@ -280,10 +278,11 @@ done
 fresh; add "del n['timestamp'], d['timestamp']"; refused "a claim appended without a timestamp" "$ONE" timestamp "CVE-2026-1002=app"
 fresh; file_of "n['vulnerability']['name'] = 'CVE-2026-3001'; del n['timestamp'], d['timestamp']"
 refused "a claim on a new CVE without a timestamp" three.openvex.json timestamp "CVE-2026-3001=app"
-# the document dates a statement without its own timestamp
-fresh; add "del n['timestamp']; d['timestamp'] = '2026-11-02T00:00:00Z'"
-refused "a claim appended under a document timestamp not later" "$ONE" timestamp "CVE-2026-1002=app"
-fresh; add "del n['timestamp']; d['timestamp'] = '2026-11-03T00:00:00Z'"; passes "a claim appended under a later document timestamp"
+# the document dates no statement
+for T in 2026-11-02T00:00:00Z 2026-11-03T00:00:00Z; do
+  fresh; add "del n['timestamp']; d['timestamp'] = '$T'"
+  refused "a claim appended without its own timestamp, the document's is $T" "$ONE" timestamp "CVE-2026-1002=app"
+done
 # any file
 fresh; file_of "pass"; refused "a claim in another file, not later" three.openvex.json timestamp "CVE-2026-1002=app"
 fresh; file_of "n['timestamp'] = '2026-11-03T00:00:00Z'"; passes "a claim in another file, later"
@@ -422,6 +421,54 @@ for ID in "oci/app@1.0?repository_url=$APP" "OCI/app@1.0?$QUAL" "oci/app@1.0?$QU
   fresh; change head "$ONE" "s[1]['products'][0]['@id'] = 'pkg:$ID'"; run
   [ "$RC" -eq 1 ] && grep "^::error file=$VEX/$ONE::lint-vex-append: " <<<"$OUT" | grep -q 'CVE-2026-1002 about pkg:oci/app@1.0?repository_url=ghcr.io%2F' && pass "A1 a published claim respelled pkg:$ID" \
     || fail "A1 a published claim respelled pkg:$ID" "want: exit 1 and a line for $VEX/$ONE naming the published claim on CVE-2026-1002" "exit=$RC" "got: $OUT"
+done
+
+# 13: a claim's time is the statement's own timestamp; the document's never
+#     counts, because compile-vex.sh discards it. A1: the own timestamp, present
+#     or absent, is part of the claim. A2: a new claim's own timestamp lies on a
+#     UTC day not later than tomorrow; a base claim dated later stays as it is
+#     and passes only so.
+fresh; change head "$ONE" 'del s[0]["timestamp"]'
+refused "A1 an own timestamp equal to the document's deleted" "$ONE" timestamp "CVE-2026-1001=app" "CVE-2026-1001=web"
+fresh; change head "$ONE" 'd["timestamp"] = s[1].pop("timestamp")'
+refused "A1 an own timestamp moved to the document" "$ONE" timestamp "CVE-2026-1002=app"
+fresh; change head "$TWO" 's[0]["timestamp"] = d["timestamp"]'
+refused "A1 the document's timestamp written into its statement" "$TWO" timestamp "CVE-2026-2001=app"
+for PY in 'd["timestamp"] = "2026-09-17T00:00:00Z"' 'd["timestamp"] = "9999-01-01T00:00:00Z"' 'd["timestamp"] = "yesterday"' 'del d["timestamp"]'; do
+  fresh; change head "$TWO" "$PY"; passes "A1 a statement without its own timestamp kept, the document: $PY"
+done
+# a base claim without its own timestamp has no place in time
+fresh; change head "$TWO" 'n = copy.deepcopy(s[0]); n["status"] = "fixed"; n["timestamp"] = "2026-09-17T00:00:00Z"; s.append(n)'
+passes "A2 a claim earlier than the document of a base claim without its own timestamp"
+# tomorrow is the last day, in UTC
+for T in 2026-12-01T23:59:59Z 2026-12-02T00:00:00Z 2026-12-02T23:59:59.999999999Z 2026-12-03T01:00:00+02:00; do
+  fresh; add "n['timestamp'] = '$T'"; passes "A2 a claim dated $T on 2026-12-01"
+done
+for T in 2026-12-03T00:00:00Z 2026-12-02T23:00:00-01:00 2027-01-01T00:00:00Z 9999-12-31T23:59:59Z; do
+  fresh; add "n['timestamp'] = '$T'"; refused "A2 a claim dated $T on 2026-12-01" "$ONE" timestamp "CVE-2026-1002=app"
+  fresh; file_of "n['vulnerability']['name'] = 'CVE-2026-3001'; n['timestamp'] = '$T'"
+  refused "A2 a claim on a new CVE dated $T on 2026-12-01" three.openvex.json timestamp "CVE-2026-3001=app"
+done
+# today is DHC_TODAY, or without it the UTC day of the wall clock
+fresh; add "n['timestamp'] = '2031-03-16T00:00:00Z'"; DHC_TODAY=2031-03-15 passes "A2 tomorrow on DHC_TODAY=2031-03-15"
+DHC_TODAY=2031-03-14 refused "A2 the day after tomorrow on DHC_TODAY=2031-03-14" "$ONE" timestamp "CVE-2026-1002=app"
+fresh; add "n['timestamp'] = '$(date -u +%F)T00:00:00Z'"; DHC_TODAY="" passes "A2 today on the wall clock"
+change head "$ONE" "s[-1]['timestamp'] = '$(date -u -d '+3 days' +%F)T00:00:00Z'"
+DHC_TODAY="" refused "A2 in three days on the wall clock" "$ONE" timestamp "CVE-2026-1002=app"
+for DAY in tomorrow 20261201; do
+  fresh; add "n['timestamp'] = '2026-12-01T00:00:00Z'"; DHC_TODAY="$DAY" run
+  [ "$RC" -ne 0 ] && grep '^::error.*lint-vex-append' <<<"$OUT" | grep -q 'DHC_TODAY' && ! grep -q Traceback <<<"$OUT" && pass "DHC_TODAY=$DAY is refused by name" \
+    || fail "DHC_TODAY=$DAY is refused by name" "want: not exit 0 and an ::error line of lint-vex-append naming DHC_TODAY" "exit=$RC" "got: $OUT"
+done
+# a base claim already dated in the future
+FUTURE=9999-01-01T00:00:00Z
+ahead() { local t; fresh; for t in base head; do change "$t" "$ONE" "s[1]['timestamp'] = '$FUTURE'"; done; }
+ahead; passes "a base claim dated $FUTURE unchanged"
+change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1")'; passes "a base claim dated $FUTURE, its version moved"
+ahead; change head "$ONE" 's[1]["timestamp"] = "2026-12-01T00:00:00Z"'; refused "a base claim dated $FUTURE, its timestamp changed" "$ONE" timestamp "CVE-2026-1002=app"
+ahead; change head "$ONE" 's[1]["status"] = "affected"'; refused "a base claim dated $FUTURE, its status changed" "$ONE" status "CVE-2026-1002=app"
+for T in 2026-12-01T00:00:00Z "$FUTURE" 9999-01-02T00:00:00Z; do
+  ahead; add "n['timestamp'] = '$T'"; refused "a claim dated $T after a base claim dated $FUTURE" "$ONE" timestamp "CVE-2026-1002=app"
 done
 
 # what cannot be read is never read as nothing
