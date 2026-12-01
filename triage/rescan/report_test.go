@@ -629,3 +629,40 @@ func TestParseKEV_RefusesACatalogueWithoutAConsistentList(t *testing.T) {
 		}
 	}
 }
+
+// F18: EPSS scores CVE ids only. A finding without a CVE id (a GHSA advisory,
+// for example) says so in its EPSS cell; a CVE id without a score in a
+// successful lookup keeps the plain "n/a".
+func TestBuildIssues_EPSSCellNamesAFindingWithoutACVEId(t *testing.T) {
+	const ghsa = "GHSA-2c4m-59x9-fr2g"
+	in := Inputs{
+		Aperture: defaultAperture,
+		Reports: []TrivyReport{
+			rep(grafanaRef,
+				vuln(ghsa, "github.com/example/mod", "1.0.0", "1.0.1", "HIGH", "advisory without a CVE id", "https://x/ghsa"),
+				vuln("CVE-2024-0002", "libxml2", "2.11.5-r0", "", "HIGH", "no score yet", "https://x/2"),
+			),
+		},
+		EPSS:     map[string]EPSSScore{}, // a successful lookup that scored neither id
+		KEV:      map[string]bool{},
+		Existing: map[string]bool{},
+	}
+
+	got := BuildIssues(in)
+
+	noCVE, ok := findIssue(got, ghsa)
+	if !ok {
+		t.Fatalf("expected issue for %s, got %v", ghsa, issueCVEs(got))
+	}
+	if want := "| EPSS | n/a (no CVE id; EPSS scores CVEs only) |\n"; !strings.Contains(noCVE.Body, want) {
+		t.Errorf("%s body lacks the EPSS row %q\n---body---\n%s", ghsa, want, noCVE.Body)
+	}
+
+	noScore, ok := findIssue(got, "CVE-2024-0002")
+	if !ok {
+		t.Fatalf("expected issue for CVE-2024-0002, got %v", issueCVEs(got))
+	}
+	if want := "| EPSS | n/a |\n"; !strings.Contains(noScore.Body, want) {
+		t.Errorf("CVE-2024-0002 body lacks the EPSS row %q\n---body---\n%s", want, noScore.Body)
+	}
+}
