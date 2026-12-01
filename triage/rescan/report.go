@@ -428,13 +428,23 @@ func ParseTrivy(data []byte) (TrivyReport, error) { // one report
 	return r, nil
 }
 
-func ParseEPSS(data []byte) (map[string]EPSSScore, error) { // cve -> score (parse EPSS/Percentile strings to float64)
-	var resp EPSSResponse
+// ParseEPSS returns cve -> score for an EPSS answer, the epss and percentile
+// strings parsed to float64. An answer that parses but holds no data list ({}
+// or an error body) must not read as "the lookup answered, no scores", so it
+// is refused unless it is an object whose 'data' is a list. An empty list is
+// a valid answer and gives an empty map.
+func ParseEPSS(data []byte) (map[string]EPSSScore, error) {
+	var resp struct {
+		Data *[]EPSSItem `json:"data"`
+	}
 	if err := json.Unmarshal(data, &resp); err != nil {
 		return nil, err
 	}
-	out := make(map[string]EPSSScore, len(resp.Data))
-	for _, item := range resp.Data {
+	if resp.Data == nil {
+		return nil, fmt.Errorf("epss: the answer holds no 'data' list")
+	}
+	out := make(map[string]EPSSScore, len(*resp.Data))
+	for _, item := range *resp.Data {
 		score, err := strconv.ParseFloat(item.EPSS, 64)
 		if err != nil {
 			continue // skip rows with a malformed/empty epss value
