@@ -443,6 +443,32 @@ out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
   && pass "a breach and an unpaired report in one rescan run are both printed (exit 1)" \
   || fail "a breach and an unpaired report in one rescan run are both printed (exit 1)" "rc=$rc" "$out"
 
+# 21: in rescan mode a claimed Trivy report that is not readable JSON is an
+#     error by name with exit 1 (F25, N44), never skipped in silence: skipped,
+#     its CRITICAL finding (30 days) is not seen and the 60-day exception is
+#     tiered by the largest ceiling. The closing line that counts the reports
+#     that could not be paired is pinned on a run with one unpaired report; the
+#     unreadable report IS paired, so its run must not print that line in the
+#     wording that says only "paired".
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0017 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/whole.json" "CVE-2026-0017:CRITICAL:suppressed"
+head -c 60 "$SB/whole.json" > "$SB/reports/grafana__abc123abc123__linux-amd64.json"
+compiled grafana abc123abc123 grafana
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && names_error "$out" "report $SB/reports/grafana__abc123abc123__linux-amd64.json cannot be read" \
+  && pass "a claimed Trivy report holding truncated JSON is an error by name (exit 1)" \
+  || fail "a claimed Trivy report holding truncated JSON is an error by name (exit 1)" "rc=$rc" "$out"
+! grep -qF "could not be paired with a definition, so" <<<"$out" \
+  && pass "and is not counted as a report that could not be paired" \
+  || fail "and is not counted as a report that could not be paired" "$out"
+pairing_base
+report "$SB/reports/valkey__6e080491a512__linux-arm64.json" "CVE-2026-0013:CRITICAL:uncovered"
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && grep -qE '^::error::check-exceptions: 1 report\(s\) could not be paired with a definition.*, so the tiers are not fully evaluated \(Req 6\.51\)$' <<<"$out" \
+  && pass "one unpaired report closes the run with the count line (1 report(s) could not be paired)" \
+  || fail "one unpaired report closes the run with the count line (1 report(s) could not be paired)" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-exceptions tests passed"
