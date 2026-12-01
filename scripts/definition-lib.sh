@@ -237,6 +237,74 @@ proof_of() { # root, definition
   echo chart
 }
 
+# --- the removed list (requirements check, finding F8) -----------------------
+# catalogue-policy.yaml's `removed:` list records each published pair
+# (definition directory, repository) that left the tree, one entry per pair: a
+# map with exactly the keys definition, repository (a full reference, host and
+# path, without tag or digest), date (a calendar day, read through days.py's
+# as_day) and reason. This is its one reader: definition and repository,
+# tab-separated, one line per entry, in declared order. No section, or an
+# empty list, prints nothing. Anything else it cannot read is a refusal (exit
+# 2, one ::error line naming the entry's number, counted from 1, and the
+# problem), never an empty answer: an empty answer drops the repository out of
+# the daily checks. Refused: no policy file, or one that is not a YAML map; a
+# section that is not a list (a bare `removed:` included); an entry that is not
+# a map, or has a missing, extra or malformed key; a pair declared twice.
+# Every entry is checked before any is printed.
+DEFINITION_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" # where days.py is
+removed_pairs() { # root -> "<definition>\t<repository>" per removed entry, declared order
+  local root="${1%/}"
+  if [ ! -f "$root/catalogue-policy.yaml" ]; then
+    printf '::error::removed_pairs: no catalogue-policy.yaml under %s\n' "$root" >&2
+    return 2
+  fi
+  python3 - "$root" "$DEFINITION_LIB_DIR" <<'PY'
+import os, re, sys, yaml
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[2])
+from days import as_day
+KEYS = ("definition", "repository", "date", "reason")
+HOST = r"(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)+|[a-z0-9-]+(?=:))(?::[0-9]+)?"
+SEGMENT = r"[a-z0-9]+(?:(?:\.|__?|-+)[a-z0-9]+)*"
+def refuse(msg):
+    print(f"::error file=catalogue-policy.yaml::removed_pairs: {msg}", file=sys.stderr)
+    sys.exit(2)
+try:
+    doc = yaml.safe_load(open(os.path.join(sys.argv[1], "catalogue-policy.yaml"), encoding="utf-8"))
+except (yaml.YAMLError, ValueError) as e:
+    refuse("the file is not readable as YAML: " + " ".join(str(e).split()))
+if not isinstance(doc, dict):
+    refuse("the file is not a YAML map")
+entries = doc.get("removed", [])
+if not isinstance(entries, list):
+    refuse(f"removed must be a list of entries, not a {type(entries).__name__}")
+pairs = []
+for i, e in enumerate(entries, 1):
+    if not isinstance(e, dict):
+        refuse(f"removed entry {i} must be a map with the keys {', '.join(KEYS)}, got {e!r}")
+    for k in KEYS:
+        if k not in e:
+            refuse(f"removed entry {i} has no {k}")
+    for k in e:
+        if k not in KEYS:
+            refuse(f"removed entry {i} has an unknown key {k!r}; the keys are {', '.join(KEYS)}")
+    d, r = e["definition"], e["repository"]
+    if not isinstance(d, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", d) or d in (".", ".."):
+        refuse(f"removed entry {i}: definition {d!r} is not a definition directory name")
+    if not isinstance(r, str) or not re.fullmatch(f"{HOST}(?:/{SEGMENT})+", r):
+        refuse(f"removed entry {i}: repository {r!r} is not a full reference (host/path) without tag or digest")
+    if as_day(e["date"]) is None:
+        refuse(f"removed entry {i}: date {str(e['date'])!r} is not a plain ISO date (YYYY-MM-DD)")
+    if not isinstance(e["reason"], str) or not e["reason"].strip():
+        refuse(f"removed entry {i}: reason must be a non-empty string")
+    if (d, r) in pairs:
+        refuse(f"removed entry {i} declares {d} and {r} twice")
+    pairs.append((d, r))
+for d, r in pairs:
+    print(f"{d}\t{r}")
+PY
+}
+
 # --- authenticity (Req 1.10, 1.11, 3.8; task 11.2) ---------------------------
 # Each definition declares, beside its source url, how its upstream's
 # authenticity is established:
