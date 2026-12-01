@@ -121,6 +121,16 @@ jobs:
       - name: rescan reads fail closed, the unscanned record is written and read back (F4, F9, F24)
         run: scripts/lint-rescan-reads.sh
 
+      # The repository's time rule (spike of 2026-12-01): an instant is an RFC
+      # 3339 UTC timestamp to the second, a calendar day is a plain ISO date,
+      # every clock has a test seam (DHC_TODAY) and timestamps are compared
+      # after parsing. The lint reads the scripts, their suites and the
+      # workflows as text: every call of the date command carries -u, Python
+      # reads no naive clock, only scripts/days.py defines a day reader, and
+      # no script takes the newest of timestamps as text.
+      - name: time rule, clocks in UTC and one day reader (T1 to T4)
+        run: scripts/lint-time.sh
+
       # The mirror rule for the release path (Req 2.26): every step after the
       # release-time scan keeps GitHub's default success() condition, so a scan
       # that produced no report signs nothing, attests nothing and tags
@@ -290,6 +300,9 @@ jobs:
 
       - name: rescan reads lint unit tests (F4, F9, F24)
         run: scripts/lint-rescan-reads_test.sh
+
+      - name: time rule lint unit tests (T1 to T4)
+        run: scripts/lint-time_test.sh
 
       - name: release step-condition lint unit tests (Req 2.26)
         run: scripts/lint-release-steps_test.sh

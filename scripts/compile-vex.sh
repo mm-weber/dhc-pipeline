@@ -518,13 +518,13 @@ merged.extend(investigating[k] for k in sorted(investigating))
 # The document timestamp is the newest statement's, found by time and written
 # in UTC to the second. The wall clock is read only when no statement carries
 # a timestamp that reads as one.
-stamps = [when for when in (instant(st.get("timestamp")) for st in merged) if when]
+instants = [when for when in (instant(st.get("timestamp")) for st in merged) if when]
 document = {
     "@context": "https://openvex.dev/ns/v0.2.0",
     "@id": f"https://openvex.dev/docs/dhc/{image}@{digest}",
     "author": author,
     "version": 1,
-    "timestamp": written(max(stamps) if stamps else datetime.datetime.now(datetime.timezone.utc)),
+    "timestamp": written(max(instants) if instants else datetime.datetime.now(datetime.timezone.utc)),
     "statements": merged,
 }
 with open(os.path.join(out, f"{image}.openvex.json"), "w") as fh:
