@@ -72,3 +72,68 @@ func TestRescanReport_AnUnusableKEVFileIsFatal(t *testing.T) {
 		t.Errorf("the valid catalogue: stdout is not a JSON array: %v\n%s", err, stdout)
 	}
 }
+
+// F18 (requirements check, cluster 3.6): a failed EPSS lookup is not "no
+// score". The workflow passes --epss-failed-on <YYYY-MM-DD> when the lookup
+// failed (no --epss file exists then), and the issues carry the cell that
+// names the failure and its day, so a later run can fill it in. A value that
+// is not a date of that shape is a usage error: non-zero exit, no issue JSON
+// on stdout.
+func TestRescanReport_EPSSFailedOnFlagNamesTheFailedLookupInTheIssues(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "rescan-report")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	testdata := filepath.Join("..", "..", "testdata")
+	trivy := filepath.Join(dir, "trivy")
+	must(os.MkdirAll(trivy, 0o755))
+	report, err := os.ReadFile(filepath.Join(testdata, "trivy-grafana.json"))
+	must(err)
+	must(os.WriteFile(filepath.Join(trivy, "grafana.json"), report, 0o644))
+
+	run := func(failedOn string) (stdout, stderr string, err error) {
+		cmd := exec.Command(bin, "--trivy", trivy, "--aperture", "CRITICAL,HIGH",
+			"--kev", filepath.Join(testdata, "kev.json"), "--epss-failed-on", failedOn)
+		var so, se bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &so, &se
+		err = cmd.Run()
+		return so.String(), se.String(), err
+	}
+
+	stdout, stderr, err := run("2026-12-01")
+	if err != nil {
+		t.Errorf("--epss-failed-on 2026-12-01: %v; want exit 0 (stderr: %q)", err, stderr)
+	}
+	var issues []struct {
+		CVE  string `json:"cve"`
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &issues); err != nil {
+		t.Errorf("--epss-failed-on 2026-12-01: stdout is not a JSON array of issues: %v\n%s", err, stdout)
+	}
+	const cell = "| EPSS | unavailable (lookup failed on 2026-12-01) |"
+	found := false
+	for _, iss := range issues {
+		if strings.Contains(iss.Body, cell) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("--epss-failed-on 2026-12-01: no issue body holds %q (%d issues)", cell, len(issues))
+	}
+
+	stdout, stderr, err = run("tomorrow")
+	if err == nil {
+		t.Errorf("--epss-failed-on tomorrow: exit 0; want a non-zero exit, the value is not a YYYY-MM-DD date (stderr: %q)", stderr)
+	}
+	if stdout != "" {
+		t.Errorf("--epss-failed-on tomorrow: stdout must stay empty; got %d bytes", len(stdout))
+	}
+}
