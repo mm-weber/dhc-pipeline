@@ -28,11 +28,19 @@
 # (definition-lib.sh, published_repository), exit 0. <root> defaults to the
 # repository root above scripts/.
 #
-# Not done yet (later slices of F25): the refusals by name (no attestation
-# manifest, no provenance layer, a missing or malformed field, a definition
-# that is missing or publishes elsewhere), the retries
-# of a failed crane call, and the usage error. Until then any of these exits 1
-# without the named message.
+# A digest without a readable build record has no definition. Four refusals
+# by name, each exit 1, nothing on stdout, one line on stderr,
+# "::error::definition-of: <repository>@<index-digest>: <reason>":
+#   the index lists no attestation manifest
+#   attestation manifest <digest> has no provenance layer (predicate type ...)
+#   the provenance statement <layer digest> has no vcs:localdir:dockerfile field
+#   vcs:localdir:dockerfile is empty in the provenance statement <layer digest>
+# The first platform with an unreadable record ends the run.
+#
+# Not done yet (later slices of F25): the refusals by name for a malformed
+# field and for a definition that is missing or publishes elsewhere, the
+# retries of a failed crane call, and the usage error. Until then any of these
+# exits 1 without the named message.
 #
 # Seams for the tests: a crane on PATH, the root argument.
 set -uo pipefail
@@ -42,24 +50,38 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/definition-lib.sh"
 
 REPO="$1"; INDEX="$2"; ROOT="${3:-$(dirname "$HERE")}"
+PREDICATE="https://slsa.dev/provenance/v1"
+
+refuse() { # reason: the one ::error line, exit 1
+  printf '::error::definition-of: %s@%s: %s\n' "$REPO" "$INDEX" "$1" >&2
+  exit 1
+}
 
 index=$(crane manifest "${REPO}@${INDEX}") || exit 1
-dirs=()
+dirs=(); seen=0
 while IFS= read -r att; do
   [ -n "$att" ] || continue
+  seen=$((seen + 1))
   layer=$(crane manifest "${REPO}@${att}" \
-    | jq -r '.layers[]? | select(.annotations["in-toto.io/predicate-type"] == "https://slsa.dev/provenance/v1") | .digest') || exit 1
+    | jq -r --arg p "$PREDICATE" '.layers[]? | select(.annotations["in-toto.io/predicate-type"] == $p) | .digest') || exit 1
+  [ -n "$layer" ] || refuse "attestation manifest ${att} has no provenance layer (predicate type ${PREDICATE})"
+  # "<json type> <value>", so an absent field (null) and an empty string differ
   dir=$(crane blob "${REPO}@${layer}" \
-    | jq -r '.predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"] // empty') || exit 1
+    | jq -r '.predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"] | "\(type) \(.)"') || exit 1
+  case "$dir" in
+    "null "*) refuse "the provenance statement ${layer} has no vcs:localdir:dockerfile field" ;;
+    "string ") refuse "vcs:localdir:dockerfile is empty in the provenance statement ${layer}" ;;
+  esac
+  dir="${dir#* }"
   # each distinct value once, in the order the index lists the platforms
   [[ " ${dirs[*]-} " == *" $dir "* ]] || dirs+=("$dir")
 done < <(printf '%s' "$index" \
   | jq -r '.manifests[]? | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest") | .digest')
 
+[ "$seen" -gt 0 ] || refuse "the index lists no attestation manifest"
 if [ "${#dirs[@]}" -gt 1 ]; then
   list=$(printf '%s, ' "${dirs[@]}")
-  printf '::error::definition-of: %s@%s: the platforms disagree on the definition: %s\n' "$REPO" "$INDEX" "${list%, }" >&2
-  exit 1
+  refuse "the platforms disagree on the definition: ${list%, }"
 fi
 dir="${dirs[0]-}"
 name="${dir#image/}"
