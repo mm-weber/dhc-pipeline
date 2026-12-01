@@ -33,7 +33,9 @@
 # report that cannot be read or names no definition is an error by name, and so
 # is any '*.json' in the reports directory that no compile report claims by
 # its '<key>__<12 hex>' stem, because its findings would be tiered against
-# nothing. Either one ends the run with exit 1 after the tiers are printed. A
+# nothing. Either one ends the run with exit 1 after the tiers are printed, and
+# a tier breach does not hide it: breaches and pairing errors of one run are
+# all printed before the exit. A
 # definition with an exception file and no compile report naming it is said so
 # in one warning line, and its entries get the largest applicable ceiling
 # (the "no finding" tier above).
@@ -226,11 +228,11 @@ for b in breaches:
     err(b)
 if breaches:
     err(f"{len(breaches)} exception(s) over their tier across {checked} checked (Req 6.50/6.51)")
-    sys.exit(1)
 for u in unpaired:
     err(u)
 if unpaired:
     err(f"{len(unpaired)} report(s) could not be paired with a definition, so the tiers are not fully evaluated (Req 6.51)")
+if breaches or unpaired:
     sys.exit(1)
 print(f"check-exceptions: {checked} exception(s) within their tiers")
 PY
