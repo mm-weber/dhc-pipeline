@@ -30,7 +30,14 @@
 #   R5 the LAST step of the job that holds step scan runs
 #      scripts/check-unscanned.sh "$OUT/unscanned.tsv" with no fallback (no
 #      "||" on that line). The always() of that step's if: is held by
-#      scripts/lint-rescan-steps.sh, not here.
+#      scripts/lint-rescan-steps.sh, not here;
+#   R7 the fill-in is handed the ids the EPSS lookup asked for (cluster
+#      3.6, second review): step enrich runs scripts/epss-lookup.sh
+#      "$OUT/cves.txt" "$OUT/epss.json", and in the run block of step
+#      refresh a command sets --epss "$OUT/epss.json" and every command
+#      that does carries --asked "$OUT/cves.txt" too. Without --asked no
+#      EPSS cell of an open issue is ever filled in. (There is no R6 in
+#      this lint.)
 # A call and its backslash-continued lines are one command, so "that line" in
 # R2 and R5 is the whole command and a "||" counts wherever it sits in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
@@ -39,7 +46,9 @@
 # as 'if ! ...; then', a ';' followed by a second command, continue-on-error
 # on a step, or an if: that names the right step inside a larger expression
 # (one that is true without it) are not found. The always() of the last
-# step's if: is held by scripts/lint-rescan-steps.sh.
+# step's if: is held by scripts/lint-rescan-steps.sh. R7 holds that the two
+# file names sit on the lines named, not that the reporter is then called
+# with that argument.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
 # would notice a fallback put back or a consumer keyed on another step.
@@ -61,6 +70,9 @@ CONSUMERS = {"reattest": "issues_map", "report": "dedup"}  # step id -> its read
 SCAN = "scan"                                          # step id writing the record (R4)
 RECORD = '"$OUT/unscanned.tsv"'
 CHECK = "scripts/check-unscanned.sh"                   # the read back of the record (R5)
+ENRICH, FILL = "enrich", "refresh"                     # the EPSS lookup and the fill-in (R7)
+LOOKUP = 'scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json"'
+EPSS_ARG, ASKED_ARG = '--epss "$OUT/epss.json"', '--asked "$OUT/cves.txt"'
 try:
     wf = yaml.safe_load(open(path))
 except Exception as e:  # noqa: BLE001
@@ -94,7 +106,7 @@ def err(msg):
     global violations
     print(f"::error file={path}::lint-rescan-reads: {msg}")
     violations += 1
-for sid in list(READS) + list(CONSUMERS) + [SCAN]:
+for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH]:
     if sid not in by_id:
         err(f"no step with `id: {sid}` in any job; the rules are measured on it")
 if violations:
@@ -128,8 +140,16 @@ if not any(want in l for l in checks):
 for l in checks:
     if "||" in l:
         err(f"step '{last_name}' calls {CHECK} with a fallback ('||') on the line '{l.strip()}'; a recorded failed scan fails the run (F9, R5)")
+if not any(LOOKUP in l for l in run_lines(by_id[ENRICH])):
+    err(f"step '{ENRICH}' does not run '{LOOKUP}'; the list the EPSS lookup asks is the one step '{FILL}' hands the reporter as {ASKED_ARG} (F18, R7)")
+epss_lines = [l for l in run_lines(by_id[FILL]) if EPSS_ARG in l]
+if not epss_lines:
+    err(f"step '{FILL}' has no line setting {EPSS_ARG} together with {ASKED_ARG}; without the asked ids no EPSS cell of an open issue is filled in (F18, R7)")
+for l in epss_lines:
+    if ASKED_ARG not in l:
+        err(f"step '{FILL}' sets {EPSS_ARG} without {ASKED_ARG} on the line '{l.strip()}'; the reporter fills in an EPSS cell only for an id the lookup asked, and that list is cves.txt (F18, R7)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, and the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK})")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), and step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG})")
 PY
