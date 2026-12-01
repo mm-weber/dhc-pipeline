@@ -113,7 +113,9 @@ type Inputs struct {
 	// EPSSFailedOn is the day (YYYY-MM-DD) today's EPSS lookup failed on;
 	// empty means the lookup answered (F18).
 	EPSSFailedOn string
-	KEV          map[string]bool
+	// EPSSAsked is the set of ids today's EPSS lookup asked for (review H1).
+	EPSSAsked map[string]bool
+	KEV       map[string]bool
 	// KEVListed is cve id to the catalogue entry's dateAdded (ParseKEVDates).
 	KEVListed map[string]string
 	Existing  map[string]bool

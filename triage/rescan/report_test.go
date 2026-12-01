@@ -906,3 +906,80 @@ func TestRefreshIssueBody_RewritesTheEPSSAndKEVRowsInPlace(t *testing.T) {
 		}
 	}
 }
+
+// Review H1: the EPSS lookup asks only for today's CVE ids. An open issue
+// whose id was not asked today (its scan failed, or its finding is absent
+// while the issue stays open) has no answer in today's lookup, so its
+// "unavailable" cell stays. The cell is rewritten only when the lookup
+// answered and in.EPSSAsked holds the id: to the score when in.EPSS has one,
+// else to "n/a".
+func TestRefreshIssueBody_KeepsAnUnavailableEPSSCellOfAnIdTheLookupDidNotAsk(t *testing.T) {
+	const id = "CVE-2024-0001"
+	const unavailableRow = "| EPSS | unavailable (lookup failed on 2026-11-29) |"
+	notListed, noDates := map[string]bool{}, map[string]string{}
+	is := BuildIssues(Inputs{
+		Aperture: defaultAperture,
+		Reports: []TrivyReport{
+			rep(grafanaRef, vuln(id, "openssl", "3.1.4-r0", "3.1.4-r1", "HIGH", "a filed finding", "https://x/1")),
+		},
+		EPSS:         map[string]EPSSScore{},
+		EPSSFailedOn: "2026-11-29",
+		KEV:          notListed,
+		KEVListed:    noDates,
+		Existing:     map[string]bool{},
+	})
+	iss, ok := findIssue(is, id)
+	if !ok {
+		t.Fatalf("expected issue for %s, got %v", id, issueCVEs(is))
+	}
+	unavailable := iss.Body
+	if strings.Count(unavailable, unavailableRow+"\n") != 1 {
+		t.Fatalf("fixture: body does not hold the row %q exactly once\n---body---\n%s", unavailableRow, unavailable)
+	}
+	withRow := func(row string) string {
+		return strings.Replace(unavailable, unavailableRow+"\n", row+"\n", 1)
+	}
+
+	none := map[string]EPSSScore{}
+	scored := map[string]EPSSScore{id: {Score: 0.1234, Percentile: 0.5}}
+	otherAsked := map[string]bool{"CVE-2024-0002": true}
+	asked := map[string]bool{id: true}
+
+	for _, tc := range []struct {
+		name        string
+		in          Inputs
+		want        string
+		wantChanged bool
+	}{
+		{
+			name: "1a lookup answered, nothing recorded as asked",
+			in:   Inputs{EPSS: none, KEV: notListed, KEVListed: noDates},
+			want: unavailable,
+		},
+		{
+			name: "1b lookup answered, it asked for another id only",
+			in:   Inputs{EPSS: none, EPSSAsked: otherAsked, KEV: notListed, KEVListed: noDates},
+			want: unavailable,
+		},
+		{
+			name:        "2 lookup asked for the id and scored it",
+			in:          Inputs{EPSS: scored, EPSSAsked: asked, KEV: notListed, KEVListed: noDates},
+			want:        withRow("| EPSS | 0.1234 (50.0 pct) |"),
+			wantChanged: true,
+		},
+		{
+			name:        "3 lookup asked for the id and has no score for it",
+			in:          Inputs{EPSS: none, EPSSAsked: asked, KEV: notListed, KEVListed: noDates},
+			want:        withRow("| EPSS | n/a |"),
+			wantChanged: true,
+		},
+	} {
+		got, changed := RefreshIssueBody(unavailable, id, tc.in)
+		if got != tc.want {
+			t.Errorf("%s: body differs from the wanted one\n---got---\n%s\n---want---\n%s", tc.name, got, tc.want)
+		}
+		if changed != tc.wantChanged {
+			t.Errorf("%s: changed = %v, want %v", tc.name, changed, tc.wantChanged)
+		}
+	}
+}
