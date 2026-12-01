@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Tests for scripts/lint-vex-append.sh <base-root> [root]: a published VEX
-# claim is never changed or dropped (Req 6.22, finding F23 as the owner amended
-# it on 2026-12-01: the claim is frozen, the version may move). The base-root
-# holds triage/vex/ as the base of a pull request has it; root is the head.
-# Both are built in a sandbox here.
+# claim is never changed or dropped (Req 6.22, finding F23, the strict rule of
+# the owner's decision of 2026-12-01: VEX is additive, a version bump appends a
+# claim and leaves the old one as it is). The base-root holds triage/vex/ as the
+# base of a pull request has it; root is the head. Both are built in a sandbox
+# here.
 #   A1 every claim of the base is in the head's file of the same name, as often
 #      as in the base. A claim is one (statement, product): the vulnerability,
 #      status, justification and own timestamp (as an instant, or that there
 #      is none; the document's never counts), the
-#      product without its version, its subcomponents as a set, and every other
-#      field except status_notes and impact_statement.
+#      product with its version, its subcomponents as a set, and every other
+#      field, status_notes and impact_statement included.
 #   A2 a claim the base does not have carries an own timestamp later than those
 #      it follows, its UTC day not later than tomorrow (DHC_TODAY is today).
 #   A3 a claim about a repository the head's removed list names and no
@@ -116,6 +117,26 @@ refused() { # label, file, what, <CVE>=<product name>...
   if grep -qvE -- "$all" <<<"$msgs"; then fail "$label" "want: no line about another claim than $*" "got: $OUT"; return; fi
   pass "$label"
 }
+changed() { # label, file, "<what>...", <CVE>=<product name>...
+  # Exit 1 and exactly one ::error line per claim, which says the claim is
+  # changed and to append with a later timestamp. Of the four names below, the
+  # list of what changed holds those of <what> and no other.
+  local label="$1" file="$2" want="$3" c w line listed; shift 3
+  run
+  if [ "$RC" -ne 1 ] || [ "$(grep -c '::error' <<<"$OUT")" -ne $# ]; then fail "$label" "want: exit 1 and $# ::error line(s), naming $want" "exit=$RC" "got: $OUT"; return; fi
+  for c in "$@"; do
+    line=$(grep -E "^::error file=$VEX/$file::lint-vex-append: the claim ${c%%=*} about pkg:oci/${c#*=}[@?][^ ]* is changed \(" <<<"$OUT" | grep -i 'append' | grep -i 'later timestamp')
+    listed="${line#* is changed (}"; listed="${listed%%);*}"
+    if [ -z "$line" ]; then fail "$label" "want: a line '$VEX/$file ... the claim ${c%%=*} about pkg:oci/${c#*=}... is changed ($want)'" "got: $OUT"; return; fi
+    for w in version status_notes impact_statement timestamp; do
+      case " $want " in
+        *" $w "*) grep -qF -- "$w" <<<"$listed" || { fail "$label" "want: $w named as changed" "got: $OUT"; return; } ;;
+        *) ! grep -qF -- "$w" <<<"$listed" || { fail "$label" "want: $w not named as changed" "got: $OUT"; return; } ;;
+      esac
+    done
+  done
+  pass "$label"
+}
 
 # 1: A1, an unchanged tree passes, and so does one that only gained claims
 #    with a later timestamp.
@@ -127,11 +148,33 @@ fresh; cp "$SB/head/$VEX/$ONE" "$SB/head/$VEX/three.openvex.json"
 change head three.openvex.json 's[:] = s[:1]; s[0]["vulnerability"]["name"] = "CVE-2026-3001"; s[0]["timestamp"] = "2026-12-01T00:00:00Z"'
 passes "a file added"
 
-# 2: A1, the version value, status_notes and impact_statement may move.
-fresh
-change head "$ONE" 'p["@id"] = p["@id"].replace("@1.0", "@1.1"); s[0]["status_notes"] = "measured on 1.1"; s[0]["impact_statement"] = "still not called"'
-passes "version moved, status_notes and impact_statement changed"
-fresh; change head "$ONE" 'del s[0]["status_notes"], s[0]["impact_statement"]'; passes "status_notes and impact_statement dropped"
+# 2: A1 is strict: the version value, status_notes and impact_statement are part
+#    of the claim, of a statement about two products of both claims. A bump
+#    appends a claim and leaves the old one as it is.
+MOVE='p["@id"] = p["@id"].replace("@1.0", "@1.1")' # the version of the first claim on CVE-2026-1001
+fresh; change head "$ONE" "$MOVE"; changed "version moved" "$ONE" version "CVE-2026-1001=app"
+fresh; change head "$ONE" 'for q in s[0]["products"]: q["@id"] = q["@id"].replace("@1.0", "@1.1")'
+changed "version of both products moved" "$ONE" version "CVE-2026-1001=app" "CVE-2026-1001=web"
+for W in status_notes impact_statement; do
+  fresh; change head "$ONE" "s[0]['$W'] = 'another text'"; changed "$W changed" "$ONE" "$W" "CVE-2026-1001=app" "CVE-2026-1001=web"
+  fresh; change head "$ONE" "del s[0]['$W']"; changed "$W dropped" "$ONE" "$W" "CVE-2026-1001=app" "CVE-2026-1001=web"
+done
+fresh; change head "$ONE" 's[1]["impact_statement"] = "a text"'; changed "impact_statement added" "$ONE" impact_statement "CVE-2026-1002=app"
+fresh; change head "$ONE" 's[0]["status_notes"] = "measured on 1.1"; del s[0]["impact_statement"], s[0]["products"][1]; '"$MOVE"
+change base "$ONE" 'del s[0]["products"][1]'
+changed "version moved, status_notes changed and impact_statement dropped" "$ONE" "version status_notes impact_statement" "CVE-2026-1001=app"
+# a bump written over the old claim, with the timestamp of a new one
+fresh; change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1"); s[1]["timestamp"] = "2026-12-01T00:00:00Z"'
+changed "version and timestamp moved" "$ONE" "version timestamp" "CVE-2026-1002=app"
+# the bump as it is written: the old statement stays, the new one has its own texts
+BUMP='n = copy.deepcopy(s[0]); n["status_notes"] = "measured on 1.1"; n["impact_statement"] = "still not called"
+for q in n["products"]: q["@id"] = q["@id"].replace("@1.0", "@1.1")
+n["timestamp"] = "2026-12-01T00:00:00Z"'
+fresh; change head "$ONE" "$BUMP
+s.append(n)"; passes "a bump appended, the old claims unchanged"
+change head "$ONE" "$MOVE"; changed "a bump appended, the version of an old claim moved as well" "$ONE" version "CVE-2026-1001=app"
+fresh; change head "$ONE" "$BUMP
+s.insert(0, n)"; passes "a bump in front of the old claims, unchanged"
 
 # 3: A1, reordering, whitespace and another spelling of the same instant are
 #    no change; neither is what the document's own dates say.
@@ -200,6 +243,10 @@ for V in 1.0 1.1; do
   passes "two identical claims kept, the second at $V"
   change head "$ONE" 'del s[2]'; refused "two identical claims, the second at $V, one gone" "$ONE" "" "CVE-2026-1002=app"
 done
+fresh; for T in base head; do change "$T" "$ONE" "n = copy.deepcopy(s[1]); n['products'][0]['@id'] = n['products'][0]['@id'].replace('@1.0', '@1.1'); s.append(n)"; done
+change head "$ONE" 's[1], s[2] = s[2], s[1]'; passes "two claims that differ in the version alone, reordered"
+change head "$ONE" 's[2]["products"][0]["@id"] = s[1]["products"][0]["@id"]'
+changed "two claims that differ in the version alone end on one version" "$ONE" version "CVE-2026-1002=app"
 
 # 7: a file that cannot be read as an OpenVEX document with a statements list
 #    is never an empty one: exit 2 by name in the base, exit 1 by name in the
@@ -300,7 +347,18 @@ fresh; add "n['products'] = copy.deepcopy(s[0]['products'][1:]); n['timestamp'] 
 passes "a claim on the same CVE and another product, earlier"
 fresh; add "n['products'] = copy.deepcopy(s[0]['products']); n['timestamp'] = '2026-01-01T00:00:00Z'"
 refused "a claim on two products, one of them claimed later in the base" "$ONE" timestamp "CVE-2026-1002=app"
-fresh; change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1")'; passes "a version-only move is no new claim"
+# a further claim that differs from a base claim in the version alone is new,
+# wherever it stands, and the one that is named
+for WHERE in "s.append(n)" "s.insert(0, n)"; do
+  for T in 2026-11-02T00:00:00Z 2026-11-01T00:00:00Z 2026-11-03T00:00:00Z; do
+    fresh; change head "$ONE" "n = copy.deepcopy(s[1]); n['products'][0]['@id'] = n['products'][0]['@id'].replace('@1.0', '@1.1'); n['timestamp'] = '$T'; $WHERE"
+    if [ "$T" = 2026-11-03T00:00:00Z ]; then passes "a claim differing in the version, later ($WHERE)"; continue; fi
+    run
+    [ "$RC" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq 1 ] && grep -qF "::error file=$VEX/$ONE::lint-vex-append: the new claim CVE-2026-1002 about pkg:oci/app@1.1?repository_url=ghcr.io%2Facme%2Fimgs%2Fapp has the timestamp $T, not later" <<<"$OUT" \
+      && pass "a claim differing in the version, at $T not later ($WHERE)" \
+      || fail "a claim differing in the version, at $T not later ($WHERE)" "want: exit 1 and one line, the new claim about app@1.1 not later" "exit=$RC" "got: $OUT"
+  done
+done
 # of two base claims the later one counts, whichever comes first and in
 # whichever file
 for WHERE in "s.insert(0, n)" "s.append(n)"; do
@@ -371,6 +429,9 @@ retired "$GONE"; change base "$TWO" 'p["@id"] = "pkg:oci/app"'; rm "$SB/head/$VE
 refused "A3 a product without repository_url" "$TWO" "" "CVE-2026-2001=app"
 # it may go, not change: what stands in its place is a new claim, held to A2
 retired "$GONE"; change head "$TWO" 's[0]["status"] = "fixed"'; refused "A3 an exempt claim changed in place" "$TWO" "" "CVE-2026-2001=app"
+retired "$GONE"; change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1")'
+refused "A3 the version of an exempt claim moved" "$ONE" "not later" "CVE-2026-1002=app"
+retired "$GONE"; change head "$ONE" 's[1]["status_notes"] = "another text"'; refused "A3 the status_notes of an exempt claim changed" "$ONE" "not later" "CVE-2026-1002=app"
 # a malformed removed list is the reader's refusal (removed_pairs), shown,
 # whether a claim left or not
 for FILE in kept gone; do
@@ -460,7 +521,7 @@ done
 FUTURE=9999-01-01T00:00:00Z
 ahead() { local t; fresh; for t in base head; do change "$t" "$ONE" "s[1]['timestamp'] = '$FUTURE'"; done; }
 ahead; passes "a base claim dated $FUTURE unchanged"
-change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1")'; passes "a base claim dated $FUTURE, its version moved"
+change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1")'; changed "a base claim dated $FUTURE, its version moved" "$ONE" version "CVE-2026-1002=app"
 ahead; change head "$ONE" 's[1]["timestamp"] = "2026-12-01T00:00:00Z"'; refused "a base claim dated $FUTURE, its timestamp changed" "$ONE" timestamp "CVE-2026-1002=app"
 ahead; change head "$ONE" 's[1]["status"] = "affected"'; refused "a base claim dated $FUTURE, its status changed" "$ONE" status "CVE-2026-1002=app"
 for T in 2026-12-01T00:00:00Z "$FUTURE" 9999-01-02T00:00:00Z; do
@@ -519,7 +580,7 @@ done
 fresh; change head "$ONE" "s[1]['vulnerability']['name'] = 'cve-2026-1002'"; refused "A1 (b) a published name respelled" "$ONE" "" "CVE-2026-1002=app"
 # (c) no field of a statement (x) or product (q) collides with a part the lint
 # names itself
-for FIELD in "x subcomponents" "x product @id" "x product version, present or absent" "x product identifiers" "q version, present or absent"; do
+for FIELD in "x subcomponents" "x product @id" "x product version, present or absent" "x product identifiers" "q version, present or absent" "x version" "x product version" "q version"; do
   AT="s[1]"; [ "${FIELD%% *}" = q ] && AT="s[1]['products'][0]"
   NAME="${FIELD#* }"
   fresh; change head "$ONE" "$AT['$NAME'] = 'a'"; refused "A1 (c) a field added: $FIELD" "$ONE" "$NAME" "CVE-2026-1002=app"
@@ -585,7 +646,7 @@ https://example.com/app@1.0 https://example.com/app@1.1
 IDS
 fresh; both "s[1]['products'][0]['@id'] = 'pkg:oci/@acme/app@1.0?$QUAL'"
 change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1")'
-passes "15 (a) a version moved behind an '@' in the namespace"
+only "15 (a) a version moved behind an '@' in the namespace" "version"
 # a purl with neither '/' nor '@' keeps its last character
 fresh; both 's[1]["products"][0]["@id"] = "pkg:apple"'; change head "$ONE" 's[1]["products"][0]["@id"] = "pkg:applf"'
 only "15 (a) pkg:apple become pkg:applf" "the claim CVE-2026-1002 about pkg:apple is missing;"
@@ -614,8 +675,9 @@ fresh; both "s[1]['vulnerability'] = {'name': 'CVE-2026-1002', 'description': 'x
 change head "$ONE" "s[1]['vulnerability'] = dict(reversed(list(s[1]['vulnerability'].items()))); p['identifiers'] = dict(reversed(list(p['identifiers'].items())))"
 passes "15 (d) the keys of a vulnerability and of a product's field reordered"
 fresh; change head "$ONE" 'p["subcomponents"].append(p["subcomponents"][0])'; passes "15 (d) a subcomponent repeated"
-fresh; both "p['status_notes'] = 'a'; p['impact_statement'] = 'b'"; change head "$ONE" "p['status_notes'] = 'c'; del p['impact_statement']"
-passes "15 (d) a product's status_notes changed and impact_statement dropped"
+fresh; both "p['status_notes'] = 'a'; p['impact_statement'] = 'b'"; passes "15 (d) a product's status_notes and impact_statement kept"
+change head "$ONE" "p['status_notes'] = 'c'; del p['impact_statement']"
+changed "15 (d) a product's status_notes changed and impact_statement dropped" "$ONE" "status_notes impact_statement" "CVE-2026-1001=app"
 fresh; for T in base head; do broken "$SB/$T/$VEX/.hidden.json" "not JSON"; done; passes "15 (d) an unreadable dotfile"
 # (e) what cannot be read
 for S in '"pkg:golang/example.com/c"' '["pkg:golang/example.com/c"]' '{"@id": "pkg:golang/example.com/c"}'; do
