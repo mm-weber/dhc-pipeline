@@ -13,6 +13,7 @@ The rulebook the lints enforce is `docs/CONVENTIONS.md`; corrections and the rul
 - **Time** follows one rule (decided 2026-12-01; `scripts/days.py` states it):
   - An **instant** is written as an RFC 3339 UTC timestamp to the second (`2026-12-01T09:30:00Z`).
   - A **calendar day** (`decided_at`, `expired_at`, `review_by`, a revocation date) is a plain ISO date (`YYYY-MM-DD`). The scripts that judge a day read it through `as_day` in `scripts/days.py`; a value with a time of day is refused by name, never cut to its day.
+  - **`expired_at` is the first day without coverage** (Trivy's reading, decided 2026-12-01): live while today < `expired_at`, expired when today >= `expired_at`, compared only through `expired()` in `scripts/days.py`. A chart's `review_by` is a deadline that still passes on its own day.
   - **Every clock has a test seam:** `DHC_TODAY`, a plain ISO date, stands in for the UTC day of the wall clock. A `DHC_TODAY` that is not one is refused (exit 2), never answered with the wall clock.
   - **Timestamps are compared after parsing,** never as text.
   - **Unix time** appears only where an outside party hands it to us: GitHub's rate-limit header (`x-ratelimit-reset`) and the transparency log's entry time (`integratedTime`).

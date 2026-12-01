@@ -1386,7 +1386,9 @@ is an acceptance with an external owner.
 Mechanically these are native Trivy ignorefiles (`--ignorefile`, one per image so
 an acceptance for grafana never silently covers cert-manager), composed with
 `--vex` in the same scan. Verified against Trivy 0.72.0: a future `expired_at`
-suppresses, a past one is silently counted again, versionless `purls:` scope to
+suppresses, a past one is silently counted again (and so is one of today: Trivy
+drops the entry at midnight UTC at the start of its `expired_at`, seen live on
+2026-10-26, LOG 2026-10-25 and 2026-10-26), versionless `purls:` scope to
 one package, and suppressions surface in `ExperimentalModifiedFindings` with a
 `Source` that distinguishes VEX from acceptance. So **acceptance decays back to
 un-triaged on its own** (Req 6.9) — the property that makes it safe. Our glue is
@@ -1413,9 +1415,26 @@ not by time. Unix time stays where an outside party hands it to us (GitHub's
 rate-limit header, the transparency log's entry time). `scripts/lint-time.sh` holds
 the part a text lint can check (UTC on every `date` call, no naive Python clock, one
 day reader, no newest timestamp taken as text); the formats and the seams are held by
-the suites. The rule does not decide which day counts as expired: whether
-`expired_at` is the last day with coverage or the first day without it stays the
-owner's open call (`tasks/todo.md`, "The two expiry clocks").
+the suites.
+
+**Which day counts as expired (decided 2026-12-01).** The time rule as first written
+left this open; the owner decided it the same day. `expired_at` is the first day
+without coverage: Trivy stops suppressing the entry at midnight UTC at the start of
+that day, so the day before is the last covered day. An exception is live while
+today < `expired_at` and expired when today >= `expired_at`. The reason is one
+reading for the lint, the tier check, the compiler and Trivy. Before, the three
+scripts kept an entry live through its `expired_at` while Trivy had already dropped
+it, so for one day the gate counted the finding while the lint warned `0 days`, the
+page said lapsing and the attested document carried the generic uncovered note
+instead of the lapse note (LOG 2026-10-25 and 2026-10-26); with one reading that
+day of mismatched notes cannot recur. The comparison is written once, `expired()`
+in `scripts/days.py`, and the three scripts call it. On the expiry day the lint
+now fails with a "has lapsed" line, the rescan's tier check leaves the entry out as
+lapsed, and the compiler publishes `under_investigation` naming the lapse. A span
+equal to its ceiling still passes: the covered days run from `decided_at` through
+the day before `expired_at`, exactly `expired_at` minus `decided_at` days. A
+chart's compat `review_by` is not part of this: it is a deadline that still passes
+on its own day and fails the day after (Req 4.8).
 
 Each entry carries a `blocked:` field stating why avoid and mitigate were
 unavailable — presence machine-enforced, content judged at review. It is what
@@ -1795,7 +1814,7 @@ ports: [3000/tcp]
 | An exception's `decided_at` or `expired_at`, or a compat decision's `decided_at` or `review_by`, carries a time of day or is otherwise not a plain `YYYY-MM-DD` date | refused by name, never cut to its day and never skipped: validate.yml fails (the accepted-risk lint, the compat lint), the tier check counts the entry as a breach in the gate and the rescan, and the VEX compiler writes no document | 6.7, 6.11, 6.50, 6.51, 4.5, 4.8 |
 | A scan report handed to the VEX compiler carries no creation time that reads as a time | the compiler refuses naming the report and writes no document; exceptions are never measured against the wall clock | 6.38, 6.41 |
 | A VEX source statement records a status the lane does not author | validate.yml fails naming the statement | 6.39 |
-| An exception lapses | its `affected` statement is replaced by `under_investigation` with the original first-seen timestamp; the finding re-reds the gate | 6.9, 6.41 |
+| An exception lapses (today reaches its `expired_at`, the first day without coverage) | its `affected` statement is replaced by `under_investigation` with the original first-seen timestamp; the finding re-reds the gate | 6.9, 6.41 |
 | A `cve` issue's finding is gone or covered on every supported digest | the rescan closes it, evidence named, label graded (`resolved:fixed` only on SBOM proof; `resolved:absent` names scanner and database versions), never with a judgement | 6.52 to 6.56 |
 | A closed issue's finding returns as a reported finding on a supported digest | the rescan reopens that issue, history intact | 6.57 |
 | Authenticity signal fails at bump time | refresh task writes no field and names the signal; Renovate may still open its own one-line edit, which the version-coherence lint turns red | 3.8, 7.4 |

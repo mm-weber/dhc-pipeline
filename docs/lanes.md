@@ -217,7 +217,7 @@ flowchart LR
 | Verification renderings | `validate.yml`, step "verification renderings drift check (Req 7.8, 7.9)"; [`render-verification.sh --check`](../scripts/render-verification.sh) | [policies](user-manual.md#policies) | Req 7.8, 7.9; Decision 6 |
 | Workflow values | `validate.yml`, step "workflow schedule + permissions vs policy file (Req 7.10)"; [`lint-workflow-policy.sh`](../scripts/lint-workflow-policy.sh) | [crons and cadence](user-manual.md#crons-and-cadence) | Req 7.10; Decision 6 |
 | Release switches | `validate.yml`, step "release switches well-formed (Req 2.13, 2.14, 2.17, 7.7)"; [`release-policy.sh check`](../scripts/release-policy.sh), the reader `build.yml` uses too | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch) | Req 7.7; review D3: a misspelt value is refused, not read as the fail-open branch |
-| Accepted-risk lint | `validate.yml`, step "accepted-risk lint for the risk treatment lane (Req 6.11, 6.12)"; [`lint-accepted-risk.sh`](../scripts/lint-accepted-risk.sh) | [writing an accepted-risk exception](user-manual.md#writing-an-accepted-risk-exception) | Req 6.11, 6.12; Decision 7. `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name, not cut to its day (the time rule of 2026-12-01) |
+| Accepted-risk lint | `validate.yml`, step "accepted-risk lint for the risk treatment lane (Req 6.11, 6.12)"; [`lint-accepted-risk.sh`](../scripts/lint-accepted-risk.sh) | [writing an accepted-risk exception](user-manual.md#writing-an-accepted-risk-exception) | Req 6.11, 6.12; Decision 7. `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name, not cut to its day (the time rule of 2026-12-01). `expired_at` is the first day without coverage: the lint fails from that day on |
 
 ### validate: conventions and suites
 
@@ -338,7 +338,7 @@ flowchart TB
 
 ### build: the scan and the decision
 
-The scan gate fails the leg on a finding; it is the second-to-last step, and the upload of the scan reports runs after it whatever happened. The exception tiers step before it fails the leg on an exception that outlives its ceiling. An expired exception covers nothing, so its finding counts. Two earlier steps are evidence and never stop the leg: govulncheck shows red when it fails; VEX portability writes a warning and stays green. The Grype step reports and never fails on a finding, but a Grype that does not run turns the leg red.
+The scan gate fails the leg on a finding; it is the second-to-last step, and the upload of the scan reports runs after it whatever happened. The exception tiers step before it fails the leg on an exception that outlives its ceiling. An expired exception covers nothing, so its finding counts; an exception is expired from midnight UTC at the start of its `expired_at`, the first day without coverage. Two earlier steps are evidence and never stop the leg: govulncheck shows red when it fails; VEX portability writes a warning and stays green. The Grype step reports and never fails on a finding, but a Grype that does not run turns the leg red.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
@@ -383,7 +383,7 @@ flowchart TB
 | govulncheck | `build.yml`, step "govulncheck reachability (Req 6.13)", `continue-on-error: true`; [`govulncheck-report.sh`](../scripts/govulncheck-report.sh) | [reachability evidence](user-manual.md#reachability-evidence-govulncheck) | Req 6.13; review D3: a tool that gave no output fails the step by name |
 | Grype | `build.yml`, step "Grype second opinion (CRITICAL present)", run only when Trivy left a CRITICAL uncovered; under `set -euo pipefail` and without `continue-on-error`, so a Grype that does not run fails the leg | [build, the scan gate](user-manual.md#build--the-scan-gate), item 7 | A convention: its criterion, Req 6.6, is retired; a finding never fails it, only the tool failing does |
 | Exception tiers | `build.yml`, step "exception tiers against KEV (Req 6.50)"; [`check-exceptions.sh gate`](../scripts/check-exceptions.sh) with the KEV feed fetched fresh | [writing an accepted-risk exception](user-manual.md#writing-an-accepted-risk-exception) | Req 6.50, 6.59; Decision 7: an unavailable feed fails closed, by name. An `expired_at` that is not a plain `YYYY-MM-DD` date is a breach by name, never a skipped entry |
-| The scan gate | `build.yml`, step "Scan gate: fail on uncovered findings within the aperture" | [clearing a red gate](user-manual.md#clearing-a-red-gate--the-four-treatments) | Req 6.1, 6.9 (Trivy drops an expired ignore entry, so its finding counts); Decision 5 |
+| The scan gate | `build.yml`, step "Scan gate: fail on uncovered findings within the aperture" | [clearing a red gate](user-manual.md#clearing-a-red-gate--the-four-treatments) | Req 6.1, 6.9 (Trivy drops an ignore entry at midnight UTC at the start of its `expired_at`, so its finding counts from that day); Decision 5 |
 | Reports | `build.yml`, step "upload scan reports", `if: always()` | [reading job summaries](user-manual.md#reading-job-summaries) | Req 6.26, 6.27: the summary names what each exception suppressed |
 
 ### chart: every chart, every time
@@ -809,7 +809,7 @@ flowchart TB
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
-| Visibility, admission, tiers, count | `rescan.yml`, step "invariants (Req 2.21, 2.24, 6.44, 6.51)"; [`check-visibility.sh`](../scripts/check-visibility.sh), [`verify-catalogue.sh`](../scripts/verify-catalogue.sh), [`check-exceptions.sh`](../scripts/check-exceptions.sh) `rescan`, [`check-attestation-count.sh`](../scripts/check-attestation-count.sh); the four run independently and fail the step together | [reading job summaries](user-manual.md#reading-job-summaries), [policies](user-manual.md#policies) | Req 2.21, 2.24, 6.44, 6.45, 6.51; Decision 6, review D1. The tier check refuses an `expired_at` that is not a plain `YYYY-MM-DD` date as a breach by name; before 2026-12-01 it skipped such an entry |
+| Visibility, admission, tiers, count | `rescan.yml`, step "invariants (Req 2.21, 2.24, 6.44, 6.51)"; [`check-visibility.sh`](../scripts/check-visibility.sh), [`verify-catalogue.sh`](../scripts/verify-catalogue.sh), [`check-exceptions.sh`](../scripts/check-exceptions.sh) `rescan`, [`check-attestation-count.sh`](../scripts/check-attestation-count.sh); the four run independently and fail the step together | [reading job summaries](user-manual.md#reading-job-summaries), [policies](user-manual.md#policies) | Req 2.21, 2.24, 6.44, 6.45, 6.51; Decision 6, review D1. The tier check refuses an `expired_at` that is not a plain `YYYY-MM-DD` date as a breach by name; before 2026-12-01 it skipped such an entry. An entry whose `expired_at` is today or earlier is lapsed and is left to the expiries step |
 | The KEV feed and drills | the same step; `triage-policy.sh kev-feed` is always read, and when the dispatch's `drill` input is not `none`, `triage-policy.sh drill-feed` replaces its address | [crons and cadence](user-manual.md#crons-and-cadence) | Req 6.60: an outage is a failure, not a pass; Decision 13 (live drills, task 16.8) |
 
 #### What a consumer is given
@@ -858,7 +858,7 @@ flowchart TB
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Authenticity | `rescan.yml`, step "authenticity signals (Req 3.10, 3.13, 4.9)"; [`check-authenticity.sh`](../scripts/check-authenticity.sh) | [SECURITY.md, upstream authenticity](../SECURITY.md#upstream-authenticity-per-definition), [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.10, 3.13, 4.9; Decision 8: an origin that did not answer files no issue. Only active definitions are checked; an inactive one is counted, not re-verified |
-| Expiries | `rescan.yml`, step "accepted-risk expiries (Req 6.10)"; [`lint-accepted-risk.sh`](../scripts/lint-accepted-risk.sh) | [expiries](user-manual.md#expiries) | Req 6.10: one implementation of "expired" for the gate and the notice |
+| Expiries | `rescan.yml`, step "accepted-risk expiries (Req 6.10)"; [`lint-accepted-risk.sh`](../scripts/lint-accepted-risk.sh) | [expiries](user-manual.md#expiries) | Req 6.10. The gate's "expired" is Trivy's and the notice's is the lint's; both read `expired_at` as the first day without coverage (the lint through `expired()` in [`days.py`](../scripts/days.py), decided 2026-12-01), so an entry is listed as lapsed on the day the gate counts its finding. Warnings count down from 14 to 1 |
 | Posture | `rescan.yml`, step "posture invariants (Req 9.3, 9.7, 9.9)"; [`check-governance.sh`](../scripts/check-governance.sh), [`check-revocations.sh`](../scripts/check-revocations.sh) | [branch protection](user-manual.md#branch-protection), [revoke a digest](user-manual.md#revoke-a-digest) | Req 9.3, 9.7, 9.9; Decision 10: it runs last so a governance failure never starves the issues and status |
 
 ### New issues

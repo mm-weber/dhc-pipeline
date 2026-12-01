@@ -1225,6 +1225,28 @@ messages are in [Troubleshooting](#troubleshooting)). A compat decision's
 `decided_at` and `review_by` in `chart/<name>/chart.yaml` follow the same
 rule, held by `lint-compat.sh`.
 
+**`expired_at` is the first day without coverage** (the owner's decision of
+2026-12-01, Trivy's reading, held by every script). Trivy stops suppressing
+the entry at midnight UTC at the start of that day, so the last covered day
+is the day before. Write the day you want the finding to count again, not
+the last day you want it covered.
+
+- The exception is live while today is before `expired_at` and expired from
+  `expired_at` on. Today is the UTC day.
+- The warning counts down from 14 to 1: *"risk treatment: … expires in 1 days
+  (2026-12-12)"* means today, 2026-12-11, is the last covered day. *"expires
+  in 0 days"* no longer appears.
+- On `expired_at` itself `validate` fails with the lint's *"has lapsed"* line
+  (quoted in [Troubleshooting](#troubleshooting)), the scan gate counts the
+  finding, and the compiled document carries it as `under_investigation`
+  naming the lapse.
+- The ceiling counts covered days: `expired_at` may be at most `decided_at`
+  plus the tier's ceiling, and that span is exactly the number of covered
+  days.
+
+A compat decision's `review_by` reads differently: it is a deadline, it still
+passes on its own day and fails the day after.
+
 ### Reachability evidence (govulncheck)
 
 What govulncheck measures, and what each level of its result permits a
@@ -1245,6 +1267,11 @@ outcomes stay apart, and how a record cites its entry:
 The daily rescan lists every exception already lapsed or lapsing within the
 policy's warning window (Req 6.10; why the rescan and not a pull request:
 [triage/README.md](../triage/README.md#the-daily-rescan-req-222-63-642-to-657)).
+An entry is lapsing on the 14 days before its `expired_at` (the warning counts
+down from 14 to 1, and "1" is the last covered day) and lapsed from
+`expired_at` on, the first day without coverage; that is the same day Trivy
+stops suppressing it, so the notice, the gate and the published document
+agree.
 Each one needs a fresh decision (register row M3; a compat
 variant's review date is M13): fix (has a remedy shipped
 since?), avoid, prove it does not apply, or re-accept with a new expiry *and
@@ -1840,10 +1867,10 @@ documentation — each states what it enforces and why it exists.
 |--------|------------|------|
 | `lint-pins.sh` | `[root]` | Digest pins everywhere (64-hex, anchored), no floating tags, definition version-coherence, variant source parity (Req 1.2, 1.6) |
 | `lint-vex-product.sh` | `[root]` | VEX product identity + status/version rules (Req 6.17, 6.19, 6.20) |
-| `lint-accepted-risk.sh` | `[root]` | Exception fields incl. `decided_at`, the policy's largest ceiling from the decision date, per-binary paths, no stray ignore files; doubles as the expiry reporter (Req 6.7, 6.10–6.12). `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
+| `lint-accepted-risk.sh` | `[root]` | Exception fields incl. `decided_at`, the policy's largest ceiling from the decision date, per-binary paths, no stray ignore files; doubles as the expiry reporter (Req 6.7, 6.10–6.12). `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name. `expired_at` is the first day without coverage: the lint warns on the 14 days before it and fails from that day on. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
 | `triage-policy.sh` | `<root> <query>` | The one reader of the policy's `triage` section: aperture, ceilings, KEV ceiling, warning window, feed URL, the support statement; refuses a section with holes (Req 6.49) |
-| `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode is judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
-| `compile-vex.sh` | `<src> <out> <definition> <digest> [tag…]` | Render VEX source per build: stamp digest, drop out-of-scope, record every drop via `COMPILE_VEX_REPORT` (Req 6.28 to 6.30, 6.32). With scan reports it measures exceptions against the UTC day of the newest report, found by time and not by text, and refuses a report without a `CreatedAt` that reads as a time instead of taking the wall clock; an exception whose `decided_at` or `expired_at` is not a plain `YYYY-MM-DD` date is refused before a document is written; the document's timestamp is the newest statement's, found by time and written in UTC to the second |
+| `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode means today is before `expired_at`, judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
+| `compile-vex.sh` | `<src> <out> <definition> <digest> [tag…]` | Render VEX source per build: stamp digest, drop out-of-scope, record every drop via `COMPILE_VEX_REPORT` (Req 6.28 to 6.30, 6.32). With scan reports it measures exceptions against the UTC day of the newest report, found by time and not by text (an exception is expired when that day is its `expired_at` or later), and refuses a report without a `CreatedAt` that reads as a time instead of taking the wall clock; an exception whose `decided_at` or `expired_at` is not a plain `YYYY-MM-DD` date is refused before a document is written; the document's timestamp is the newest statement's, found by time and written in UTC to the second |
 | `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`); every consumer goes through it |
 | `refresh-definition.sh` | `<dir>` | postUpgradeTask, from-source archetype: recompute checksum/vars/tags/ldflags from the bumped ref |
 | `refresh-grafana.sh` | `<dir>` | postUpgradeTask, repackage archetype: three-source build-id resolution, per-arch sha re-pin, existence-gated (ADR 0002) |
@@ -1945,7 +1972,8 @@ three-day minimum release age first.
 | The nightly publishes every definition every night, and the chart-pin PRs carry digests whose package sets are identical | A tool the comparator reads the published SBOM with is missing at comparator time (measured 2026-09-08: cosign installed later in the job), so every attestation read as unreadable, which publishes by design | Fixed by installing the tool before the comparator; the comparator now refuses on a missing tool. If it recurs, the run is red and names the tool |
 | `rescan` warns *"cosign attest … failed (attempt 1 of 3)"* | A Sigstore blip. Measured 2026-09-04: Rekor said the upload already existed (cosign's client had retried it), then answered 404 for that entry from a lagging replica | None. The write is tried again with fresh keys, up to three attempts; three failures fail the run and name the digest |
 | VEX product lint fails after a version bump: *"pins version X, which the definition does not publish"* | A tag-scoped statement outlived its release — Req 6.20 firing correctly | Re-decide for the new release: append a superseding statement (keep the old one), or retire the document |
-| Scan gate red on a PR that changed nothing related | An accepted-risk exception expired — the finding decayed back to un-triaged | Make the fresh decision; the rescan had been warning for 14 days |
+| Scan gate red on a PR that changed nothing related | An accepted-risk exception reached its `expired_at`, the first day without coverage: Trivy dropped the entry at midnight UTC and the finding decayed back to un-triaged | Make the fresh decision; the rescan had been warning for 14 days, the last time with "expires in 1 days" on the last covered day |
+| `validate` or the rescan's expiries step: *"::error file=triage/accepted-risk/…,line=…::risk treatment (Req 6.11): … has lapsed: expired_at … is the first day without coverage, Trivy already counts this finding again, so re-decide the risk or drop the entry"* | Today (UTC) is the entry's `expired_at` or later. `expired_at` is the first day without coverage, so the line appears on that day itself, not the day after. `validate` fails on every pull request until the entry is re-decided or removed; the rescan's step reports the line and does not fail the run | Re-decide (a new `decided_at` and `expired_at` with a LOG entry) or drop the entry. To cover a day, set `expired_at` to the day after it |
 | `rescan` fails with *"::error::rescan: … was not scanned today"* | The scan of that platform manifest failed (a registry or Trivy database outage, for one). Its digest keeps yesterday's attested report and OpenVEX document, gets no issue for a new finding and blocks every close when it is a supported digest | Read the scan step's group for that manifest for the cause; re-dispatch rescan, or let the next scheduled run scan it |
 | The rescan's scan step prints *"::error::rescan: the VEX compile failed for <repo>@<digest>; its N platform manifest(s) are not scanned without their VEX, each is recorded as unscanned"*, and the run then fails in its last step with one *"… was not scanned today"* line per platform manifest of that digest | `compile-vex.sh` failed for that digest, so there is no VEX to scan it with. Scanned without its VEX the image would show every decided finding as open again, so none of its platform manifests is scanned; each is recorded in `rescan-out/unscanned.tsv` and counted as failed. The digest is not re-attested that day, keeps yesterday's attested report and OpenVEX document, gets no issue for a new finding and blocks every close when it is a supported digest. The other digests are scanned as usual | Read the compile's own error above that line in the scan step's log. It is usually a malformed statement or exception file that `validate` should have refused; fix the file by pull request, then dispatch the rescan |
 | `rescan` fails with *"::error::rescan: the record of unscanned platform manifests … is missing"* | `rescan-out/unscanned.tsv`, which the scan step writes on every run, is not on disk, so nobody can say that every platform manifest was scanned | Read the scan step's log for why the record was not written; re-dispatch rescan |
@@ -1998,7 +2026,9 @@ three-day minimum release age first.
 - **Accepted-risk exception** — a time-boxed, owner-carrying, per-image +
   per-binary entry recording that a real finding ships anyway (`accept`) or
   waits on upstream (`transfer`). Published as `affected`, never as
-  `not_affected`; expires within its tier's ceiling from `decided_at`.
+  `not_affected`; expires within its tier's ceiling from `decided_at`. Its
+  `expired_at` is the first day without coverage; the day before is the last
+  covered day.
 - **Supported set**: the digests each definition's current `tags:`
   reference. Issues and clocks run over it; a superseded digest keeps its
   daily scans and attestations and holds no issues.

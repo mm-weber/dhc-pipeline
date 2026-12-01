@@ -54,9 +54,12 @@ scans and its attested document and holds no issues.
 
 ### Why the expiry is load-bearing
 
-An acceptance without one is indistinguishable from an unfixed bug. Trivy stops
-honouring an entry the moment `expired_at` passes, silently, with nothing logged,
-so the finding reappears, the gate goes red (Req 6.9), the compiled document carries it
+An acceptance without one is indistinguishable from an unfixed bug. `expired_at`
+is the first day without coverage: Trivy stops honouring an entry at midnight UTC
+at the start of that day, silently, with nothing logged, and the day before is the
+last covered day (the owner's decision of 2026-12-01: the lint, the tier check and
+the compiler read the day as Trivy does, through `expired()` in `scripts/days.py`).
+From that day the finding reappears, the gate goes red (Req 6.9), the compiled document carries it
 as `under_investigation` naming the lapse with its original first-seen time
 (Req 6.41), and somebody has to decide again.
 **Risk acceptance decays back to un-triaged on its own.** That is why the ceiling
@@ -89,7 +92,7 @@ vulnerabilities:
               upstream on release-13.1.8 (Go 1.26.9, #134622), not released"
     statement: "transfer: waiting on grafana 13.1.8, whose release branch carries Go 1.26.9 (grafana/grafana#134622)"
     decided_at: 2026-10-13                        # the clock starts here (Req 6.7)
-    expired_at: 2026-12-12                        # at most decided_at + the tier's ceiling, enforced
+    expired_at: 2026-12-12                        # the first day without coverage; at most decided_at + the tier's ceiling, enforced
 ```
 
 - **The filename is the scope.** One file per image, so accepting a finding for
@@ -239,8 +242,10 @@ by name and is never taken for an empty answer. A Sigstore blip on a write is
 tried again, three failures are a failure.
 
 The cron also **reports every accepted-risk exception that has expired or expires
-within the policy's warning window** (Req 6.10; 14 days as declared), reusing `scripts/lint-accepted-risk.sh` so there is
-one implementation of "expired" and the notice can never disagree with the gate.
+within the policy's warning window** (Req 6.10; 14 days as declared), reusing `scripts/lint-accepted-risk.sh`. The lint
+reads `expired_at` as Trivy does, as the first day without coverage, so the notice lists an entry as lapsed on the same
+day the gate counts its finding; the warnings before it count down from 14 to 1, and "1" is the last covered day. Until
+2026-12-01 the lint kept an entry live through its `expired_at` and the two disagreed for that one day.
 Expiry happens with *time*, not with a commit, so the cron is the right place to
 raise it — reddening whichever PR happens to run that day would blame the wrong
 change.
@@ -297,7 +302,7 @@ exception file and adds, for each unexpired exception the report lists as
 suppressed, an `affected` statement whose action statement carries the
 treatment, the statement text, the upstream issue, the binaries and the expiry,
 with `action_statement_timestamp` from `decided_at` (Req 6.38). An expired
-exception compiles to nothing, and the finding it named, reported again, is
+exception (the newest report's UTC day is its `expired_at` or later) compiles to nothing, and the finding it named, reported again, is
 `under_investigation` with a note naming the lapse (Req 6.41). A statement the
 compiler wrote before keeps its `timestamp` as first seen and records a change
 in `last_updated` (Req 6.40). None of that is coverage: Trivy suppresses only
