@@ -136,5 +136,95 @@ for what in "one argument" "three arguments"; do
   fi
 done
 
+# 4: review M2, M3 and the surviving mutants, five groups.
+#    (1) the curl call follows redirects (-L, alone or in a flag group) and
+#        retries every kind of failure (--retry-all-errors beside --retry 3),
+#        with -f and a --max-time between 10 and 120 seconds.
+#    (2) an answer whose .total is a number larger than the length of .data
+#        was cut by the API's page size: refused like any answer that is not
+#        the scores (exit 3, no output file, ONE warning line that says the
+#        answer is incomplete); without .total, or with .total equal to the
+#        length, the answer is kept.
+#    (3) an ids file that cannot be read (missing) is a usage-class failure:
+#        exit 2 with an error line naming the file, curl not called, never
+#        "nothing to ask" (no output file).
+#    (4) the warning line goes to stderr, not stdout.
+#    (5) after any run, successful or failed, no temporary file is left
+#        beside the output file.
+run_apart() { # as run, stdout and stderr captured apart, outside the sandbox's top level
+  mkdir -p "$SB/cap"
+  PATH="$SB/bin:$PATH" "$LOOKUP" "$SB/cves.txt" "$SB/epss.json" >"$SB/cap/stdout" 2>"$SB/cap/stderr"
+}
+leftovers() { # what a run left beside the output file, besides the fixture and the output file itself
+  ls -A "$SB" | grep -vxE 'bin|cap|cves\.txt|answer\.json|argv|epss\.json' || true
+}
+# (1) and the successful run of (5)
+fresh
+run_apart; rc=$?
+argv=$(cat "$STUB_ARGV")
+mt=$(printf '%s\n' "$argv" | sed -nE 's/.* --max-time[ =]([0-9]+)( .*|$)/\1/p' | head -n1)
+if [ "$rc" -eq 0 ] \
+   && printf '%s\n' "$argv" | grep -Eq -- ' -[A-Za-z]*L[A-Za-z]*( |$)' \
+   && printf '%s\n' "$argv" | grep -Eq -- ' --retry-all-errors( |$)' \
+   && printf '%s\n' "$argv" | grep -Eq -- ' --retry 3( |$)' \
+   && printf '%s\n' "$argv" | grep -Eq -- ' -[A-Za-z]*f[A-Za-z]*( |$)' \
+   && [ -n "$mt" ] && [ "$mt" -ge 10 ] && [ "$mt" -le 120 ]; then
+  pass "curl follows redirects and retries every failure: -L, --retry-all-errors, --retry 3, -f, --max-time 10..120"
+else
+  fail "curl follows redirects and retries every failure: -L, --retry-all-errors, --retry 3, -f, --max-time 10..120" "rc=$rc" "max-time: ${mt:-none}" "$argv"
+fi
+left=$(leftovers)
+[ -z "$left" ] && [ -f "$SB/epss.json" ] && pass "a good run leaves no temporary file beside the output file" \
+  || fail "a good run leaves no temporary file beside the output file" "left: $left" "$(ls -A "$SB")"
+# (2) the cut answer, with (4) and the failed run of (5)
+fresh
+echo '{"data":[{"cve":"CVE-2026-1111","epss":"0.5","percentile":"0.5","date":"2026-11-29"}]}' > "$SB/epss.json"
+STUB_CURL_BODY='{"status":"OK","total":3,"data":[{"cve":"CVE-2026-1111","epss":"0.1","percentile":"0.2","date":"2026-11-30"},{"cve":"CVE-2026-2222","epss":"0.3","percentile":"0.4","date":"2026-11-30"}]}' run_apart; rc=$?
+n=$(grep -c '^::warning::epss-lookup: ' "$SB/cap/stderr")
+if [ "$rc" -eq 3 ] && [ ! -e "$SB/epss.json" ] && [ "$n" = "1" ] \
+   && grep '^::warning::epss-lookup: ' "$SB/cap/stderr" | grep -q 'incomplete'; then
+  pass "an answer with .total above the length of .data: exit 3, no output file, one warning line saying incomplete"
+else
+  fail "an answer with .total above the length of .data: exit 3, no output file, one warning line saying incomplete" "rc=$rc" "warning lines: $n" "stderr: $(cat "$SB/cap/stderr")" "epss.json: $(cat "$SB/epss.json" 2>&1)"
+fi
+left=$(leftovers)
+[ -z "$left" ] && pass "a cut answer leaves no temporary file beside the output file" \
+  || fail "a cut answer leaves no temporary file beside the output file" "left: $left"
+for spec in 'no .total|{"data":[{"cve":"CVE-2026-1111","epss":"0.1","percentile":"0.2","date":"2026-11-30"}]}' \
+            '.total equal to the length|{"total":1,"data":[{"cve":"CVE-2026-1111","epss":"0.1","percentile":"0.2","date":"2026-11-30"}]}'; do
+  what=${spec%%|*}; body=${spec#*|}
+  fresh
+  STUB_CURL_BODY="$body" run_apart; rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(jq -cS . "$SB/epss.json" 2>/dev/null)" = "$(printf '%s' "$body" | jq -cS .)" ] && [ ! -s "$SB/cap/stderr" ]; then
+    pass "an answer with $what is kept: exit 0, the output file, no warning"
+  else
+    fail "an answer with $what is kept: exit 0, the output file, no warning" "rc=$rc" "stderr: $(cat "$SB/cap/stderr")" "epss.json: $(cat "$SB/epss.json" 2>&1)"
+  fi
+done
+# (4) a failed curl: the warning is on stderr and stdout is empty; (5) again
+fresh
+STUB_CURL_RC=22 run_apart; rc=$?
+n=$(grep -c '^::warning::epss-lookup: ' "$SB/cap/stderr")
+if [ "$rc" -eq 3 ] && [ "$n" = "1" ] && [ ! -s "$SB/cap/stdout" ]; then
+  pass "the warning line goes to stderr, stdout stays empty"
+else
+  fail "the warning line goes to stderr, stdout stays empty" "rc=$rc" "warning lines on stderr: $n" "stdout: $(cat "$SB/cap/stdout")" "stderr: $(cat "$SB/cap/stderr")"
+fi
+left=$(leftovers)
+[ -z "$left" ] && pass "a failed curl leaves no temporary file beside the output file" \
+  || fail "a failed curl leaves no temporary file beside the output file" "left: $left"
+# (3) the ids file is missing
+fresh
+rm -f "$SB/cves.txt"
+run_apart; rc=$?
+n=$(grep -c '^curl ' "$STUB_ARGV")
+left=$(leftovers)
+if [ "$rc" -eq 2 ] && grep -qF -- "$SB/cves.txt" "$SB/cap/stderr" && [ "$n" = "0" ] \
+   && [ ! -e "$SB/epss.json" ] && [ -z "$left" ] && [ ! -s "$SB/cap/stdout" ]; then
+  pass "a missing ids file: exit 2 with an error line naming it, curl is not called, no output file, nothing left behind"
+else
+  fail "a missing ids file: exit 2 with an error line naming it, curl is not called, no output file, nothing left behind" "rc=$rc" "curl calls: $n" "left: $left" "stderr: $(cat "$SB/cap/stderr")" "epss.json: $(cat "$SB/epss.json" 2>&1)"
+fi
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all epss-lookup tests passed"
