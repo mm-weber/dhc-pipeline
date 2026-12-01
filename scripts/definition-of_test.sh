@@ -43,7 +43,8 @@ n=$(wc -l < "${STUB_ARGV}")
 # Failure knobs, each inert unless set. The first STUB_CRANE_FAIL_FIRST calls
 # fail the way a registry blip does, then crane answers; line <n> of
 # STUB_CRANE_ERRORS, when that file is set, is call <n>'s error line. Every
-# call whose reference holds STUB_CRANE_FAIL_REF fails, whenever it comes. The
+# call whose reference holds STUB_CRANE_FAIL_REF fails, whenever it comes, with
+# STUB_CRANE_FAIL_ERROR as its error line when that is set. The
 # first STUB_CRANE_GARBAGE_FIRST calls exit 0 with an answer that is not JSON.
 if [ -n "${STUB_CRANE_FAIL_FIRST:-}" ] && [ "$n" -le "$STUB_CRANE_FAIL_FIRST" ]; then
   msg=""
@@ -52,7 +53,7 @@ if [ -n "${STUB_CRANE_FAIL_FIRST:-}" ] && [ "$n" -le "$STUB_CRANE_FAIL_FIRST" ];
   exit 1
 fi
 if [ -n "${STUB_CRANE_FAIL_REF:-}" ] && [[ "${2:-}" == *"$STUB_CRANE_FAIL_REF"* ]]; then
-  echo "Error: fetching ${1:-} ${2:-}: unexpected status code 503 Service Unavailable" >&2
+  printf '%s\n' "${STUB_CRANE_FAIL_ERROR:-Error: fetching ${1:-} ${2:-}: unexpected status code 503 Service Unavailable}" >&2
   exit 1
 fi
 if [ -n "${STUB_CRANE_GARBAGE_FIRST:-}" ] && [ "$n" -le "$STUB_CRANE_GARBAGE_FIRST" ]; then
@@ -608,6 +609,86 @@ unreferred "an attestation entry referring to a digest of 324 characters" \
   && pass "an attestation entry referring to a digest of 324 characters: cut at 200 characters or fewer, with a mark" \
   || fail "an attestation entry referring to a digest of 324 characters: not cut at 200 characters or fewer with a mark" \
        "want: at most 200 characters of the value, then a mark (..., cut, truncated, longer or more), and no TAIL-NEVER-SHOWN" "got: $ERR"
+
+# 10: what the registry answers is read as what it is (second review M2, L2,
+#     L3, N21). Both definitions exist and publish to the repository, so the
+#     answer is the only thing wrong.
+# 10a: a blob the registry says it does not hold (an error line holding
+#      BLOB_UNKNOWN; ghcr's code and message, measured 2026-12-01) is not
+#      retried: the index, the attestation manifest and one blob call, then
+#      the refusal naming the statement. A 404 without that code is no such
+#      answer and is retried like any other failure.
+whole
+STUB_CRANE_FAIL_REF="$STMT_AMD64" STUB_CRANE_FAIL_ERROR="Error: fetching blob ${REPO}@${STMT_AMD64}: BLOB_UNKNOWN: blob unknown to registry" \
+  run "$REPO" "$INDEX" "$ROOT"
+unreadable "a provenance statement the registry does not hold" "the provenance statement ${STMT_AMD64} does not exist" 'BLOB_UNKNOWN: blob unknown to registry'
+quiet "a provenance statement the registry does not hold" 3
+whole
+NOT_FOUND="Error: fetching blob ${REPO}@${STMT_AMD64}: unexpected status code 404 Not Found"
+STUB_CRANE_FAIL_REF="$STMT_AMD64" STUB_CRANE_FAIL_ERROR="$NOT_FOUND" run "$REPO" "$INDEX" "$ROOT"
+unread "a blob 404 without a code" "provenance statement ${STMT_AMD64}" "$NOT_FOUND" $((2 + TOTAL))
+# 10b: crane's error line goes into a workflow log: in a retry line, and in
+#      either refusal, it carries no carriage return (one in the middle, one
+#      at the end) and is cut at 500 characters (a mark may follow the cut).
+no_cr() { # <label>: asserts on the last run
+  [[ "$ERR" != *$'\r'* ]] && pass "$1: no carriage return on stderr" \
+    || fail "$1: a carriage return on stderr" "stderr (CR shown as ^M): $(printf '%s' "$ERR" | sed 's/\r/^M/g')"
+}
+cut500() { # <label> <lines wanted>: asserts on the last run: "Error: " and 493 letters a of the error line on that many lines, never more
+  [ "$(printf '%s\n' "$ERR" | grep -cE 'a{493}')" -eq "$2" ] && ! printf '%s\n' "$ERR" | grep -qE 'a{494}|TAIL-NEVER-SHOWN' \
+    && pass "$1: the error line is cut at 500 characters" \
+    || fail "$1: the error line is not cut at 500 characters" "want: $2 line(s) holding its first 500 characters and no more of it" \
+         "got: lines of $(printf '%s\n' "$ERR" | awk '{ printf "%s%d", sep, length($0); sep = ", " }') characters"
+}
+CR_LINE=$'unexpected status code 502\r::stop-commands::tok\r'
+LONG_LINE="Error: $(printf 'a%.0s' $(seq 800)) TAIL-NEVER-SHOWN"
+whole
+STUB_CRANE_FAIL_REF="$INDEX" STUB_CRANE_FAIL_ERROR="Error: $CR_LINE" run "$REPO" "$INDEX" "$ROOT"
+unread "an error line holding carriage returns" 'the index' "" "$TOTAL"
+no_cr "an error line holding carriage returns"
+whole
+STUB_CRANE_FAIL_REF="$INDEX" STUB_CRANE_FAIL_ERROR="Error: MANIFEST_UNKNOWN: $CR_LINE" run "$REPO" "$INDEX" "$ROOT"
+unreadable "a MANIFEST_UNKNOWN line holding carriage returns" 'the index does not exist'
+quiet "a MANIFEST_UNKNOWN line holding carriage returns" 1
+no_cr "a MANIFEST_UNKNOWN line holding carriage returns"
+whole
+STUB_CRANE_FAIL_REF="$INDEX" STUB_CRANE_FAIL_ERROR="$LONG_LINE" run "$REPO" "$INDEX" "$ROOT"
+unread "an error line of 824 characters" 'the index' "" "$TOTAL"
+cut500 "an error line of 824 characters" "$TOTAL"
+whole
+STUB_CRANE_FAIL_REF="$INDEX" STUB_CRANE_FAIL_ERROR="$LONG_LINE MANIFEST_UNKNOWN" run "$REPO" "$INDEX" "$ROOT"
+unreadable "a MANIFEST_UNKNOWN line of 841 characters" 'the index does not exist'
+quiet "a MANIFEST_UNKNOWN line of 841 characters" 1
+cut500 "a MANIFEST_UNKNOWN line of 841 characters" 1
+# 10c: an answer of two JSON documents is not one answer: like one that is not
+#      JSON it is a failed attempt, retried, then refused in one line, and no
+#      value of either document reaches crane. Two real documents each time.
+two() { # <label> <manifest|blob> <digest> <what could not be read> <crane calls wanted> <fixture> <fixture>
+  whole
+  cat "$DATA/$6" "$DATA/$7" > "$SB/two.json"
+  serve "$2" "$3" "$SB/two.json"
+  run "$REPO" "$INDEX" "$ROOT"
+  unread "$1" "$4" "" "$5"
+  [ "$(tail -n "$TOTAL" "$SB/argv" | sort -u)" = "crane $2 ${REPO}@$3" ] && pass "$1: no value of it reached crane" \
+    || fail "$1: the last $TOTAL calls are not the read of that answer" "want: crane $2 ${REPO}@$3" "got:" "$(cat "$SB/argv")"
+}
+two "an index of two JSON documents" manifest "$INDEX" 'the index' "$TOTAL" index-compat-amd64.json index-compat.json
+two "an attestation manifest of two JSON documents" manifest "$ATT_AMD64" "attestation manifest ${ATT_AMD64}" $((1 + TOTAL)) attman-compat-amd64.json attman-compat-arm64.json
+two "a statement of two JSON documents" blob "$STMT_AMD64" "provenance statement ${STMT_AMD64}" $((2 + TOTAL)) statement-compat-amd64.json statement-valkey-amd64.json
+# 10d: an index whose manifests is an object holding the real entries.
+whole
+jq '.manifests |= (to_entries | map({key: "m\(.key)", value}) | from_entries)' "$DATA/index-compat-amd64.json" > "$SB/cut.json"
+serve manifest "$INDEX" "$SB/cut.json"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an index whose manifests is an object" 'the index is not an image index of the expected shape'
+quiet "an index whose manifests is an object" 1
+# 10e: an attestation manifest that is a JSON array holding the real one.
+whole
+jq '[.]' "$DATA/attman-compat-amd64.json" > "$SB/cut.json"
+serve manifest "$ATT_AMD64" "$SB/cut.json"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an attestation manifest that is a JSON array" "attestation manifest ${ATT_AMD64} is not a manifest of the expected shape"
+quiet "an attestation manifest that is a JSON array" 2
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
