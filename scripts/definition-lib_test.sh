@@ -434,5 +434,43 @@ for R in registry.acme.io:5000/imgs/app registry:5000/app localhost:5000/app loc
   check "removed_pairs: the repository $R is accepted" "$(printf 'app\t%s\nrc=0' "$R")" "$(removed_pairs "$SB" 2>&1; echo "rc=$?")"
 done
 
+# 35: an entry may carry served_by, whose one value is the string upstream (a
+#     fork's record of upstream's repository): removed_pairs prints a marked
+#     entry like any other, removed_upstream prints the marked ones alone, in
+#     the same form. Any other value, or the key twice, is refused by both, as
+#     is every other malformed list: removed_upstream has no validation of its own
+E_UP='    served_by: upstream'
+policy 'active_set: [app]' "${REMOVED_1[@]}" "$E_DEF" "$E_REPO" "$E_DATE" "$E_REASON" "$E_UP" \
+  '  - served_by: "upstream"' '    definition: db' '    repository: ghcr.io/acme/imgs/alpha' "$E_DATE" "$E_REASON"
+check "removed_pairs: marked entries print like the others" "$(printf 'db\tghcr.io/acme/imgs/zeta\napp\tghcr.io/acme/imgs/app\ndb\tghcr.io/acme/imgs/alpha\nrc=0')" "$(removed_pairs "$SB" 2>&1; echo "rc=$?")"
+check "removed_upstream: the marked entries alone, declared order" "$(printf 'app\tghcr.io/acme/imgs/app\ndb\tghcr.io/acme/imgs/alpha\nrc=0')" "$(removed_upstream "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [app]' "${REMOVED_1[@]}"
+check "removed_upstream: no marked entry prints nothing, exit 0" "rc=0" "$(removed_upstream "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [app]'
+check "removed_upstream: no section prints nothing, exit 0" "rc=0" "$(removed_upstream "$SB" 2>&1; echo "rc=$?")"
+upstream_refused() { # label, the policy just refused by removed_pairs: removed_upstream's refusal is the same one
+  local out rc
+  out=$(removed_upstream "$SB" 2>"$SB/stderr2"); rc=$?
+  check "removed_upstream: $1: exit 2, nothing on stdout, removed_pairs' line" "rc=2 stdout= $(cat "$SB/stderr")" "rc=$rc stdout=$out $(cat "$SB/stderr2")"
+}
+marked() { printf '%s\n' "${REMOVED_1[@]}" "$E_UP" "$E_DEF" "$E_REPO" "$E_DATE" "$E_REASON" "$@"; } # further lines of the second entry
+for V in mirror Upstream '"upstream "' '"upstream\n"' '""' null '' true '[upstream]' '{upstream: true}'; do
+  removed_refused "served_by: $V" "entry #?2[^0-9].*served_by" "$(marked "    served_by: $V")"
+  upstream_refused "served_by: $V"
+done
+removed_refused "served_by twice" "entry #?2[^0-9].*(served_by.*($TWICE)|($TWICE).*served_by)" "$(marked "$E_UP" "$E_UP")"
+upstream_refused "served_by twice"
+removed_refused "served_by twice, the first another value" "entry #?2[^0-9].*served_by" "$(marked '    served_by: mirror' "$E_UP")"
+upstream_refused "served_by twice, the first another value"
+removed_refused "an extra key beside served_by" "entry #?2[^0-9].*successor" "$(marked "$E_UP" '    successor: other')"
+upstream_refused "an extra key beside served_by"
+removed_refused "an unmarked entry without a reason after a marked one" "entry #?2[^0-9].*reason" "${REMOVED_1[@]}" "$E_UP" "$E_DEF" "$E_REPO" "$E_DATE"
+upstream_refused "an unmarked entry without a reason after a marked one"
+removed_refused "a pair declared twice, marked once" "entry #?2[^0-9].*(twice|duplicate)" "${REMOVED_1[@]}" '  - definition: db' '    repository: ghcr.io/acme/imgs/zeta' "$E_DATE" "$E_REASON" "$E_UP"
+upstream_refused "a pair declared twice, marked once"
+rm "$SB/catalogue-policy.yaml"
+out=$(removed_upstream "$SB" 2>"$SB/stderr"); rc=$?
+check "removed_upstream: no policy file: exit 2, nothing on stdout, one ::error line naming it" "rc=2 stdout= lines=1 named=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ') named=$(grep -c '^::error.*catalogue-policy\.yaml' "$SB/stderr")"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

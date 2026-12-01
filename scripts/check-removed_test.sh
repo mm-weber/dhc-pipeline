@@ -609,6 +609,70 @@ PYTHONUSERBASE="${PYTHONUSERBASE:-$HOME/.local}" HOME="$SB/home" STUB_CURLRC=1 r
 expect_rc "a curlrc in HOME" 0
 expect_asked "a curlrc in HOME" list gone 1
 ! grep -q curlrc "$SB/auth" && pass "a curlrc in HOME: not read" || fail "a curlrc in HOME: its credentials are sent" "$(cat "$SB/auth")"
+# (s) a repository of which every entry says upstream serves it is not asked
+#     (a fork's record of upstream's repository): one plain line, exit 0, though
+#     tags are served there. One unmarked entry, and it is asked
+mark() { # "<definition> <repository name>": that entry gets served_by: upstream
+  local name="${1#* }"
+  sed -i "/definition: ${1% *}\$/{n;s|/${name//./\\.}\$|&\n    served_by: upstream|}" "$SB/root/catalogue-policy.yaml"
+}
+served() { # <repository name>: it still serves a tag
+  token "$1"; route list "$1" first 200 - "$(tags "$1" edge-a)"
+}
+expect_upstream() { # label, repository name, definition...: one plain line naming them and upstream, no request
+  local label="$1" name="$2" d; shift 2
+  [ "$(lines "$(naming "$name")")" -eq 1 ] && [ -z "$(errors "$name")" ] && naming "$name" | grep -qiE 'upstream.*serve|served.*upstream' \
+    && pass "$label: one plain line naming the repository and upstream" \
+    || fail "$label: no one plain line naming ghcr.io/acme/dhc/$name and that upstream serves it" "output: $OUT"
+  for d in "$@"; do
+    naming "$name" | grep -qE "(^|[^A-Za-z0-9._/-])$d([^A-Za-z0-9._-]|$)" && pass "$label: the line names $d" || fail "$label: the line does not name $d" "output: $OUT"
+  done
+  expect_asked "$label" token "$name" 0
+  expect_asked "$label" list "$name" 0
+}
+fresh
+removed "olddb gone" "olddb-compat gone"
+mark "olddb gone"; mark "olddb-compat gone"
+served gone
+run
+expect_rc "every entry marked" 0
+expect_upstream "every entry marked" gone olddb olddb-compat
+! grep -q '^::error' <<<"$OUT" && pass "every entry marked: no ::error line" || fail "every entry marked: an ::error line" "output: $OUT"
+[ "$(calls)" -eq 0 ] && pass "every entry marked: no curl call" || fail "every entry marked: curl called $(calls) time(s), want 0" "$(cat "$SB/argv")"
+for which in olddb olddb-compat; do # the marked entry first, then last
+  fresh
+  removed "olddb gone" "olddb-compat gone"
+  mark "$which gone"
+  served gone
+  run
+  expect_rc "only $which marked" 1
+  expect_reported "only $which marked" gone edge-a
+  expect_asked "only $which marked" list gone 1
+done
+#     a marked entry spares its own repository alone: not one the same
+#     definition left too, nor one its name is part of or matches as a pattern
+for other in cache gone-x goxe; do
+  name=gone; [ "$other" = goxe ] && name=go.e
+  fresh
+  removed "olddb $name" "olddb $other"
+  mark "olddb $name"
+  served "$name"; served "$other"
+  run
+  expect_rc "$name marked, $other not" 1
+  expect_upstream "$name marked, $other not" "${name//./\\.}" olddb
+  expect_asked "$name marked, $other not" list "$other" 1
+  grep -F '::error::check-removed: ' <<<"$OUT" | grep -F "ghcr.io/acme/dhc/$other " | grep -q edge-a && pass "$name marked, $other not: $other is reported" \
+    || fail "$name marked, $other not: $other is not reported" "output: $OUT"
+done
+#     a current definition still publishes it: that line, as without the mark
+fresh
+removed "oldapp app"
+run; UNMARKED="$OUT"
+mark "oldapp app"
+run
+expect_rc "marked and still published" 0
+[ "$OUT" = "$UNMARKED" ] && pass "marked and still published: the still-published line" || fail "marked and still published: not the line it has without the mark" "want: $UNMARKED" "output: $OUT"
+[ "$(calls)" -eq 0 ] && pass "marked and still published: no curl call" || fail "marked and still published: curl called $(calls) time(s), want 0" "$(cat "$SB/argv")"
 # (i) over every run above: a token request carries no Authorization, a list
 #     request only the anonymous token of its repository, and no call carries
 #     any other credential

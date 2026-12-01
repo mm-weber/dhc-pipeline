@@ -228,5 +228,18 @@ fresh; own_root; run_default
 [ "$RC" -eq 0 ] && ! grep -q '::error' <<<"$OUT" && pass "no root argument: the script's repository, unchanged" \
   || fail "no root argument: the script's repository, unchanged" "want: exit 0" "exit=$RC" "got: $OUT"
 
+# 16: an entry marked served_by: upstream is an entry like any other for V1, V2
+#     and V3, and marking one (or taking the mark back) is no lost entry.
+mark() { # <tree> <definition>: that definition's entries get served_by: upstream
+  sed -i "/definition: $2\$/a\\    served_by: upstream" "$SB/$1/catalogue-policy.yaml"
+}
+fresh; rm -r "$SB/head/image/db"; policy head "db=$REPOS/db"; mark head db; passes "V1 sole publisher deleted, its marked entry"
+policy head "db=$REPOS/other"; mark head db; refused "V1 sole publisher deleted, a marked entry for another repository" "db=$REPOS/db"
+fresh; policy base "old=$REPOS/old"; mark base old; policy head "old=$REPOS/old"; mark head old; passes "V2 a marked entry kept"
+policy head; refused "V2 a marked entry dropped" "old=$REPOS/old"
+policy head "old=$REPOS/old"; passes "V2 the mark taken back"
+policy base "old=$REPOS/old"; mark head old; passes "V2 an entry marked later"
+fresh; policy head "db=$REPOS/db"; mark head db; refused "V3 a marked entry for a pair still published" "db=$REPOS/db"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-removed tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
