@@ -249,7 +249,9 @@ proof_of() { # root, definition
 # problem), never an empty answer: an empty answer drops the repository out of
 # the daily checks. Refused: no policy file, or one that is not a YAML map; a
 # section that is not a list (a bare `removed:` included); an entry that is not
-# a map, or has a missing, extra or malformed key; a pair declared twice.
+# a map, or has a missing, extra or malformed key; a pair declared twice; a
+# second top-level `removed:`, or a key repeated in an entry (PyYAML would keep
+# the last one silently).
 # Every entry is checked before any is printed.
 DEFINITION_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" # where days.py is
 removed_pairs() { # root -> "<definition>\t<repository>" per removed entry, declared order
@@ -270,11 +272,18 @@ def refuse(msg):
     print(f"::error file=catalogue-policy.yaml::removed_pairs: {msg}", file=sys.stderr)
     sys.exit(2)
 try:
-    doc = yaml.safe_load(open(os.path.join(sys.argv[1], "catalogue-policy.yaml"), encoding="utf-8"))
+    with open(os.path.join(sys.argv[1], "catalogue-policy.yaml"), encoding="utf-8") as f:
+        loader = yaml.SafeLoader(f)
+        # the nodes beside the document: they still hold a key written twice
+        node = loader.get_single_node()
+        doc = None if node is None else loader.construct_document(node)
 except (yaml.YAMLError, ValueError) as e:
     refuse("the file is not readable as YAML: " + " ".join(str(e).split()))
 if not isinstance(doc, dict):
     refuse("the file is not a YAML map")
+sections = [v for k, v in node.value if k.value == "removed"]
+if len(sections) > 1:
+    refuse("the file has the key removed more than once; only the last would be read")
 entries = doc.get("removed", [])
 if not isinstance(entries, list):
     refuse(f"removed must be a list of entries, not a {type(entries).__name__}")
@@ -282,9 +291,12 @@ pairs = []
 for i, e in enumerate(entries, 1):
     if not isinstance(e, dict):
         refuse(f"removed entry {i} must be a map with the keys {', '.join(KEYS)}, got {e!r}")
+    written = [k.value for k, _ in sections[0].value[i - 1].value]
     for k in KEYS:
         if k not in e:
             refuse(f"removed entry {i} has no {k}")
+        if written.count(k) > 1:
+            refuse(f"removed entry {i} has the key {k} more than once; only the last would be read")
     for k in e:
         if k not in KEYS:
             refuse(f"removed entry {i} has an unknown key {k!r}; the keys are {', '.join(KEYS)}")
