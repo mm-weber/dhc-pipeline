@@ -24,19 +24,25 @@ ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 today="${DHC_TODAY:-$(date -u +%F)}"
 
 python3 - "$ROOT" "$today" <<'PY'
-import datetime, glob, os, sys, yaml
+import datetime, glob, os, re, sys, yaml
 
 root, today = sys.argv[1], datetime.date.fromisoformat(sys.argv[2])
 errors = 0
 charts = 0
 
 def as_date(v):
+    # A calendar day: PyYAML resolves an unquoted YYYY-MM-DD to a date, and the
+    # quoted string YYYY-MM-DD is read the same. A datetime (PyYAML resolves
+    # 'YYYY-MM-DD hh:mm:ss' to one) is refused, never cut to its day.
     if isinstance(v, datetime.datetime):
-        return v.date()
+        return None
     if isinstance(v, datetime.date):
         return v
+    text = str(v).strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return None
     try:
-        return datetime.date.fromisoformat(str(v)[:10])
+        return datetime.date.fromisoformat(text)
     except ValueError:
         return None
 

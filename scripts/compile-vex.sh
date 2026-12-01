@@ -323,6 +323,30 @@ if exceptions_path and os.path.isfile(exceptions_path):
         if isinstance(e, dict) and e.get("id"):
             exceptions.append(e)
 exceptions_name = os.path.basename(exceptions_path) if exceptions_path else ""
+def as_date(value):
+    """A calendar day: PyYAML resolves an unquoted YYYY-MM-DD to a date, and the
+    quoted string YYYY-MM-DD is read the same. A datetime (PyYAML resolves
+    'YYYY-MM-DD hh:mm:ss' to one) is refused, never cut to its day."""
+    if isinstance(value, datetime.datetime):
+        return None
+    if isinstance(value, datetime.date):
+        return value
+    text = str(value).strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return None
+    try:
+        return datetime.date.fromisoformat(text)
+    except ValueError:
+        return None
+# The time rule: a calendar day (expired_at, decided_at) is a plain ISO date.
+# Anything else is refused by name before a statement is written: a datetime
+# cut to its day would publish an "Expires:" nobody wrote.
+for e in exceptions:
+    for field in ("expired_at", "decided_at"):
+        if e.get(field) is not None and as_date(e[field]) is None:
+            print(f"compile-vex: {exceptions_name}: {e['id']} has {field} '{e[field]}', which is not "
+                  f"a plain YYYY-MM-DD date; refusing to compile a day nobody wrote", file=sys.stderr)
+            sys.exit(1)
 def report_date(stamp):
     """The calendar date of a report timestamp, in UTC. Trivy writes RFC 3339
     with nanoseconds and a zone offset, which fromisoformat cannot read raw."""
@@ -331,15 +355,6 @@ def report_date(stamp):
     text = re.sub(r"(\.\d{6})\d+", r"\1", stamp.strip()).replace("Z", "+00:00")
     try:
         return datetime.datetime.fromisoformat(text).astimezone(datetime.timezone.utc).date()
-    except ValueError:
-        return None
-def as_date(value):
-    if isinstance(value, datetime.datetime):
-        return value.date()
-    if isinstance(value, datetime.date):
-        return value
-    try:
-        return datetime.date.fromisoformat(str(value)[:10])
     except ValueError:
         return None
 def expired(entry, today):
