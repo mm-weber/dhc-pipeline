@@ -118,6 +118,15 @@ ref="$2"; hex="${ref##*sha256-}"; hex="${hex%.att}"
 # A read of the .att tag that fails with the words in STUB_CRANE_FAIL on stderr,
 # whatever the sandbox holds for the tag. Inert unless set.
 [ -n "${STUB_CRANE_FAIL:-}" ] && { echo "Error: fetching manifest ${ref}: ${STUB_CRANE_FAIL}" >&2; exit 1; }
+# A read by digest ('crane manifest|blob <repo>@sha256:<hex>', which the .att
+# reads above never are) is answered with the file
+# $STUB_CRANE_RECORDS/<manifest|blob>/<hex>: the build record
+# scripts/definition-of.sh reads. Inert unless STUB_CRANE_RECORDS is set.
+if [ -n "${STUB_CRANE_RECORDS:-}" ] && [[ "$ref" == *@sha256:* ]]; then
+  f="${STUB_CRANE_RECORDS}/$1/${ref##*@sha256:}"
+  [ -f "$f" ] || { echo "Error: fetching $1 ${ref}: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1; }
+  cat "$f"; exit 0
+fi
 f="${STUB_DIR}/att-${hex}.json"; [ -f "$f" ] || { echo MANIFEST_UNKNOWN >&2; exit 1; }
 cat "$f"
 STUB
@@ -131,11 +140,31 @@ STUB
 printf 'curl %s\n' "$*" >> "${STUB_ARGV}"
 exit 0
 STUB
+  # Stands in for scripts/definition-of.sh <repository> <index-digest> [root]
+  # (finding F25). reattest.sh calls the helper by path, so a stub on PATH is
+  # never found: REATTEST_DEFINITION_OF names the helper to run, and every case
+  # gets this one. It answers the repository's short name, which is the
+  # definition wherever one definition publishes to one repository. A case
+  # about a shared repository writes the answer for a digest to
+  # $SB/definition-<64 hex>, or the reason of a refusal to
+  # $SB/definition-fail-<64 hex> (exit 1, one ::error line on stderr, nothing
+  # on stdout, as the helper refuses). Inert unless a case writes such a file.
+  cat > "$SB/bin/definition-of" <<'STUB'
+#!/usr/bin/env bash
+printf 'definition-of %s\n' "$*" >> "${STUB_ARGV}"
+hex="${2#sha256:}"
+if [ -f "${STUB_DIR}/definition-fail-${hex}" ]; then
+  echo "::error::definition-of: $1@$2: $(cat "${STUB_DIR}/definition-fail-${hex}")" >&2; exit 1
+fi
+if [ -f "${STUB_DIR}/definition-${hex}" ]; then cat "${STUB_DIR}/definition-${hex}"; exit 0; fi
+printf '%s\n' "${1##*/}"
+STUB
   chmod +x "$SB"/bin/*
   export STUB_ARGV="$SB/argv" STUB_DIR="$SB" STUB_DB_UPDATED="$DB_UPDATED"; : > "$STUB_ARGV"
   # What the rescan workflow declares for trivy, and the only source for the
   # database's origin (Req 6.55).
   export TRIVY_DB_REPOSITORY="$DB_REPO"
+  export REATTEST_DEFINITION_OF="$SB/bin/definition-of"
   report
   # The default digest carries one OpenVEX attestation, on the digest and on its
   # manifest. A case that leaves it so adds an envelope that verifies; a case
@@ -340,6 +369,152 @@ out=$(REATTEST_READ_RETRY_DELAY=0 STUB_CRANE_FAIL="MANIFEST_UNKNOWN" run); rc=$?
 [ "$rc" -eq 0 ] && [ "$(rec '.reattested')" = "true" ] && [ "$(rec '.previous_documents')" = "0" ] \
   && pass "the code MANIFEST_UNKNOWN alone, without the words, is a new digest" \
   || fail "the code MANIFEST_UNKNOWN alone, without the words, is a new digest" "rc=$rc, record: $(cat "$SB/out/reattest.jsonl")" "$out"
+
+# 15: the definition of a digest comes from scripts/definition-of.sh, not from
+#     the repository name (finding F25). Two definitions can publish to one
+#     repository: image/valkey-compat publishes to .../valkey. Two valkey
+#     digests in one run. For the first the helper refuses (no build record):
+#     nothing is attested for it, it is counted and recorded as failed, the run
+#     exits 1, and the run goes on. For the second the helper answers
+#     valkey-compat: the compile runs as valkey-compat, so the finding Trivy
+#     suppressed by triage/accepted-risk/valkey-compat.yaml is published as
+#     affected (compiled as valkey it is dropped, and the accepted risk
+#     vanishes from the re-attested document). The report and the work
+#     directory stay keyed by the repository's short name (valkey__<12 hex>),
+#     which is what the rescan writes and its other steps read back.
+V_FAIL="sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+V_FAIL_M="sha256:b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1"
+V_COMPAT="sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+V_COMPAT_M="sha256:c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+fresh
+mkdir -p "$SB/root/image/valkey" "$SB/root/image/valkey-compat" "$SB/root/triage/accepted-risk"
+printf 'name: Valkey 9.1.x\nimage: ghcr.io/acme/dhc/valkey\ntags:\n  - 9-alpine3.23\n' > "$SB/root/image/valkey/image.yaml"
+printf 'name: Valkey compat 9.1.x\nimage: ghcr.io/acme/dhc/valkey\nvariant: compat\ntags:\n  - 9-alpine3.23-compat\n' > "$SB/root/image/valkey-compat/image.yaml"
+cat > "$SB/root/triage/accepted-risk/valkey-compat.yaml" <<'YAML'
+vulnerabilities:
+  - id: CVE-2026-55501
+    purls: ["pkg:apk/alpine/busybox"]
+    treatment: accept
+    owner: acme
+    statement: "accept: busybox is the one package the compat variant adds; waiting on the next alpine release"
+    decided_at: 2026-09-01
+    expired_at: 2026-10-01
+YAML
+{ printf 'ghcr.io/acme/dhc/valkey\t9-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$V_FAIL" "$V_FAIL_M"
+  printf 'ghcr.io/acme/dhc/valkey\t9-alpine3.23-compat\t%s\tlinux/amd64\t%s\tsupported\n' "$V_COMPAT" "$V_COMPAT_M"; } > "$SB/enum.tsv"
+rm "$SB"/out/trivy/*.json
+# the digest without a definition: a report with one uncovered finding, so a
+# run that carried on would have something to attest
+cat > "$SB/out/trivy/valkey__${V_FAIL:7:12}__linux-amd64.json" <<JSON
+{"SchemaVersion":2,"CreatedAt":"2026-09-03T06:00:00Z","ArtifactName":"ghcr.io/acme/dhc/valkey",
+ "Results":[{"Target":"ghcr.io/acme/dhc/valkey (alpine 3.23.0)","Class":"os-pkgs","Type":"alpine","Vulnerabilities":[
+   {"VulnerabilityID":"CVE-2026-55502","PkgName":"musl","Severity":"HIGH",
+    "PkgIdentifier":{"PURL":"pkg:apk/alpine/musl@1.2.5-r21"}}]}]}
+JSON
+# the compat digest: the scan ran with valkey-compat's exception file and kept
+# what it suppressed (--show-suppressed), under the repository-keyed file name
+cat > "$SB/out/trivy/valkey__${V_COMPAT:7:12}__linux-amd64.json" <<JSON
+{"SchemaVersion":2,"CreatedAt":"2026-09-03T06:00:00Z","ArtifactName":"ghcr.io/acme/dhc/valkey",
+ "Results":[{"Target":"ghcr.io/acme/dhc/valkey (alpine 3.23.0)","Class":"os-pkgs","Type":"alpine",
+   "ExperimentalModifiedFindings":[
+     {"Type":"vulnerability","Status":"ignored","Source":"triage/accepted-risk/valkey-compat.yaml",
+      "Statement":"accept: busybox is the one package the compat variant adds; waiting on the next alpine release",
+      "Finding":{"VulnerabilityID":"CVE-2026-55501","PkgName":"busybox","Severity":"HIGH",
+                 "PkgIdentifier":{"PURL":"pkg:apk/alpine/busybox@1.37.0-r30"}}}]}]}
+JSON
+echo "the index lists no attestation manifest" > "$SB/definition-fail-${V_FAIL#sha256:}"
+echo "valkey-compat" > "$SB/definition-${V_COMPAT#sha256:}"
+out=$(run); rc=$?
+vdoc=""; for vdoc in "$SB/out/reattest/valkey__${V_COMPAT:7:12}"/out/*.openvex.json; do break; done
+v_affected=$([ -f "$vdoc" ] && jq '[.statements[]? | select(.status == "affected" and .vulnerability.name == "CVE-2026-55501")] | length' "$vdoc" || echo "no document")
+[ "$v_affected" = "1" ] && [ "$(rec 'select(.digest == "'"$V_COMPAT"'") | .skipped // empty')" = "" ] && [ ! -e "$SB/out/reattest/valkey-compat__${V_COMPAT:7:12}" ] \
+  && grep -Fxq "definition-of ghcr.io/acme/dhc/valkey ${V_COMPAT} $SB/root" "$STUB_ARGV" \
+  && pass "a digest is compiled as the definition the helper names (valkey-compat's accepted risk is published), under the repository-keyed report and work directory" \
+  || fail "a digest is compiled as the definition the helper names (valkey-compat's accepted risk is published), under the repository-keyed report and work directory" \
+       "affected statements for CVE-2026-55501 in the document under out/reattest/valkey__${V_COMPAT:7:12}: $v_affected, want 1" \
+       "helper calls: $(grep '^definition-of ' "$STUB_ARGV" || echo none), want: definition-of ghcr.io/acme/dhc/valkey ${V_COMPAT} $SB/root" \
+       "work directories: $(ls "$SB/out/reattest")" "record: $(cat "$SB/out/reattest.jsonl")" "$out"
+[ "$rc" -eq 1 ] && [ "$(calls "cosign attest .*ghcr.io/acme/dhc/valkey@${V_FAIL}")" -eq 0 ] && [ "$(calls "cosign attest .*ghcr.io/acme/dhc/valkey@${V_FAIL_M}")" -eq 0 ] \
+  && [ "$(rec 'select(.digest == "'"$V_FAIL"'") | .failed // empty')" = "definition unreadable" ] && grep -q ' 1 failed' <<<"$out" \
+  && [ "$(calls "type openvex --replace --predicate .* ghcr.io/acme/dhc/valkey@${V_COMPAT}")" -eq 1 ] && [ "$(rec 'select(.digest == "'"$V_COMPAT"'") | .reattested')" = "true" ] \
+  && pass "a digest whose definition the helper cannot read fails: nothing attested for it, recorded and counted, exit 1, and the next digest is still processed" \
+  || fail "a digest whose definition the helper cannot read fails: nothing attested for it, recorded and counted, exit 1, and the next digest is still processed" \
+       "rc=$rc, want 1" "cosign attest calls for the digest or its manifest: $(grep -E "^cosign attest .*@(${V_FAIL}|${V_FAIL_M})" "$STUB_ARGV" || echo none), want none" \
+       "record: $(cat "$SB/out/reattest.jsonl")" "want failed:\"definition unreadable\" for ${V_FAIL}" "$out"
+
+# 16: what production runs is the helper beside the script, and a replaced
+#     helper is never silent (review M3, L6; mutants A6, A7). Two valkey
+#     digests in one run: the real index of the 9-alpine3.23-compat tag with
+#     its report, and a digest whose report is missing. The crane stub serves
+#     the cut real build record of scripts/testdata/definition-of by digest
+#     (STUB_CRANE_RECORDS), whatever the repository.
+#     With REATTEST_DEFINITION_OF unset the script runs its sibling
+#     scripts/definition-of.sh: crane is asked for the index, the attestation
+#     manifest and the provenance statement of the digest, the stand-in is
+#     never run, and nothing on stderr speaks of a replaced helper.
+#     With REATTEST_DEFINITION_OF set, one notice line on stderr says the
+#     helper was replaced and by what (once per run, not per digest).
+#     Either way the helper is asked only for a digest that has every
+#     platform report: the skipped digest causes no helper call.
+R_INDEX="sha256:536a2567091dfd251e9c476994d6223e514cd807a9d798da4880989b076e5d18"
+R_PLAT="sha256:30d571625400f66200e7842dcfd12f2a8c51f4b3035aaf361dd90774e4b8d3cc"
+R_ATT="sha256:fd2a5032f81dfb5838cde5fb5f1f3afec24686975b27210206c508dfbdb9baa1"
+R_STMT="sha256:cd43127161cd8b2a5232f6536670fa6ac1fc1b5c4bdaff2c4adc05760fd1fddf"
+V_SKIP="sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+V_SKIP_M="sha256:d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+RECORDS="$HERE/testdata/definition-of"
+two_valkey_digests() { # a fresh sandbox: the real compat index with its report and its build record, and a digest without a report
+  fresh
+  mkdir -p "$SB/root/image/valkey" "$SB/root/image/valkey-compat" "$SB/records/manifest" "$SB/records/blob"
+  printf 'name: Valkey 9.1.x\nimage: ghcr.io/acme/dhc/valkey\ntags:\n  - 9-alpine3.23\n' > "$SB/root/image/valkey/image.yaml"
+  printf 'name: Valkey compat 9.1.x\nimage: ghcr.io/acme/dhc/valkey\nvariant: compat\ntags:\n  - 9-alpine3.23-compat\n' > "$SB/root/image/valkey-compat/image.yaml"
+  { printf 'ghcr.io/acme/dhc/valkey\t9-alpine3.23-compat\t%s\tlinux/amd64\t%s\tsupported\n' "$R_INDEX" "$R_PLAT"
+    printf 'ghcr.io/acme/dhc/valkey\t9-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$V_SKIP" "$V_SKIP_M"; } > "$SB/enum.tsv"
+  rm "$SB"/out/trivy/*.json
+  cat > "$SB/out/trivy/valkey__${R_INDEX:7:12}__linux-amd64.json" <<JSON
+{"SchemaVersion":2,"CreatedAt":"2026-09-03T06:00:00Z","ArtifactName":"ghcr.io/acme/dhc/valkey",
+ "Results":[{"Target":"ghcr.io/acme/dhc/valkey (alpine 3.23.0)","Class":"os-pkgs","Type":"alpine","Vulnerabilities":[
+   {"VulnerabilityID":"CVE-2026-55502","PkgName":"musl","Severity":"HIGH",
+    "PkgIdentifier":{"PURL":"pkg:apk/alpine/musl@1.2.5-r21"}}]}]}
+JSON
+  att "$R_INDEX" 0; att "$R_PLAT" 0
+  cp "$RECORDS/index-compat-amd64.json" "$SB/records/manifest/${R_INDEX#sha256:}"
+  cp "$RECORDS/attman-compat-amd64.json" "$SB/records/manifest/${R_ATT#sha256:}"
+  cp "$RECORDS/statement-compat-amd64.json" "$SB/records/blob/${R_STMT#sha256:}"
+  export STUB_CRANE_RECORDS="$SB/records"
+}
+run_split() { # as run, stdout to $SB/stdout and stderr to $SB/stderr
+  PATH="$SB/bin:$PATH" "$REATTEST" "$SB/root" "$SB/enum.tsv" "$SB/out" "$@" > "$SB/stdout" 2> "$SB/stderr"
+}
+two_valkey_digests
+(unset REATTEST_DEFINITION_OF; run_split); rc=$?
+WANT_READS="crane manifest ghcr.io/acme/dhc/valkey@${R_INDEX}
+crane manifest ghcr.io/acme/dhc/valkey@${R_ATT}
+crane blob ghcr.io/acme/dhc/valkey@${R_STMT}"
+[ "$rc" -eq 0 ] && [ "$(grep -E '^crane (manifest|blob) [^ ]*@sha256:' "$STUB_ARGV")" = "$WANT_READS" ] && [ "$(calls '^definition-of ')" -eq 0 ] \
+  && [ "$(rec 'select(.digest == "'"$R_INDEX"'") | .reattested')" = "true" ] \
+  && pass "REATTEST_DEFINITION_OF unset: the sibling scripts/definition-of.sh reads the digest's build record with crane, and the digest is re-attested" \
+  || fail "REATTEST_DEFINITION_OF unset: the sibling scripts/definition-of.sh did not read the digest's build record with crane" \
+       "rc=$rc, want 0" "want these reads by digest, and no others:" "$WANT_READS" "got:" "$(grep -E '^(crane (manifest|blob) [^ ]*@sha256:|definition-of )' "$STUB_ARGV" || echo none)" \
+       "record: $(cat "$SB/out/reattest.jsonl")" "$(cat "$SB/stdout" "$SB/stderr")"
+[ "$(grep -c 'REATTEST_DEFINITION_OF' "$SB/stderr")" -eq 0 ] \
+  && pass "REATTEST_DEFINITION_OF unset: nothing on stderr speaks of a replaced helper" \
+  || fail "REATTEST_DEFINITION_OF unset: stderr speaks of a replaced helper" "$(cat "$SB/stderr")"
+[ "$(calls "@${V_SKIP}")" -eq 0 ] && [ "$(rec 'select(.digest == "'"$V_SKIP"'") | .skipped // empty')" != "" ] \
+  && pass "REATTEST_DEFINITION_OF unset: the digest skipped for a missing report is not asked of the registry" \
+  || fail "REATTEST_DEFINITION_OF unset: the digest skipped for a missing report was asked of the registry" "$(grep "@${V_SKIP}" "$STUB_ARGV")" "record: $(cat "$SB/out/reattest.jsonl")"
+two_valkey_digests
+run_split; rc=$?
+[ "$(grep -c 'REATTEST_DEFINITION_OF' "$SB/stderr")" -eq 1 ] \
+  && grep 'REATTEST_DEFINITION_OF' "$SB/stderr" | grep '^::notice::reattest: ' | grep -qF -- "$SB/bin/definition-of" \
+  && pass "REATTEST_DEFINITION_OF set: one ::notice line on stderr says the helper was replaced and by what" \
+  || fail "REATTEST_DEFINITION_OF set: stderr holds no one ::notice line saying the helper was replaced and by what" \
+       "want: one line '::notice::reattest: ...' holding REATTEST_DEFINITION_OF and $SB/bin/definition-of" "stderr: $(cat "$SB/stderr")"
+[ "$(grep '^definition-of ' "$STUB_ARGV")" = "definition-of ghcr.io/acme/dhc/valkey ${R_INDEX} $SB/root" ] \
+  && pass "REATTEST_DEFINITION_OF set: the helper is asked for the digest with every report, and not for the skipped one" \
+  || fail "REATTEST_DEFINITION_OF set: the helper is not asked for exactly the digest with every report" \
+       "want: definition-of ghcr.io/acme/dhc/valkey ${R_INDEX} $SB/root" "got: $(grep '^definition-of ' "$STUB_ARGV" || echo none)"
+unset STUB_CRANE_RECORDS
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"

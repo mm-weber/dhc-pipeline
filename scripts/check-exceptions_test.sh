@@ -22,7 +22,7 @@ d() { date -u -d "$1" +%F; }   # relative dates: the rules are about durations
 
 fresh() {
   SB=$(mktemp -d)
-  mkdir -p "$SB/root/triage/accepted-risk" "$SB/reports"
+  mkdir -p "$SB/root/triage/accepted-risk" "$SB/reports" "$SB/vex"
   cat > "$SB/root/catalogue-policy.yaml" <<'EOF'
 triage:
   aperture: [CRITICAL, HIGH]
@@ -64,7 +64,19 @@ json.dump({"Results": [{"Vulnerabilities": vulns, "ExperimentalModifiedFindings"
 PY
 }
 gate()   { "$CE" gate   "$SB/root" grafana "$SB/report.json" "${1:-$SB/kev.json}" 2>&1; }
-rescan() { "$CE" rescan "$SB/root" "$SB/reports" "${1:-$SB/kev.json}" 2>&1; }
+rescan() { "$CE" rescan "$SB/root" "$SB/reports" "${1:-$SB/kev.json}" "$SB/vex" 2>&1; }
+# The compile report of one digest, as scripts/compile-vex.sh writes it through
+# COMPILE_VEX_REPORT into the rescan's vex directory: '<key>__<hex>.report.json',
+# where <key> is the repository's short name and 'image' is the DEFINITION the
+# digest was compiled under. The rescan mode reads it to know which Trivy
+# reports ('<key>__<hex>__<platform>.json') belong to which exception file.
+compiled() { # key, hex, definition
+  python3 - "$SB/vex/$1__$2.report.json" "$1" "$2" "$3" <<'PY'
+import json, sys
+path, key, d12, definition = sys.argv[1:5]
+json.dump({"image": definition, "product": key, "digest": "sha256:" + d12.ljust(64, "0")}, open(path, "w"), indent=2)
+PY
+}
 
 # 1: a HIGH finding's exception within the HIGH ceiling passes.
 fresh
@@ -147,7 +159,9 @@ mkdir -p "$SB/root/image/grafana" "$SB/root/image/valkey"
 } > "$SB/root/triage/accepted-risk/grafana.yaml"
 { echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+30 days')"; } > "$SB/root/triage/accepted-risk/valkey.yaml"   # KEV-listed, 30 > 14
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0001:HIGH:suppressed" "CVE-2026-0005:HIGH:uncovered"
+compiled grafana abc123 grafana
 report "$SB/reports/valkey__def456__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+compiled valkey def456 valkey
 out=$(rescan); rc=$?
 [ "$rc" -eq 1 ] && pass "rescan mode fails on a breach" || fail "rescan mode fails on a breach" "rc=$rc" "$out"
 grep -q "CVE-2026-0003" <<<"$out" && grep -q "valkey" <<<"$out" && pass "naming the file and exception" || fail "naming the file and exception" "$out"
@@ -158,6 +172,7 @@ grep -qE "ok grafana CVE-2026-0001" <<<"$out" && pass "and the healthy one is li
 fresh
 { echo "vulnerabilities:"; entry CVE-2026-0001 "$TODAY" "$(d '+60 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0001:HIGH:suppressed"
+compiled grafana abc123 grafana
 out=$(rescan); rc=$?
 [ "$rc" -eq 0 ] && grep -q "1 exception" <<<"$out" && pass "rescan mode passes and counts" || fail "rescan mode passes and counts" "rc=$rc" "$out"
 
@@ -171,6 +186,7 @@ fresh
 { echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+20 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/report.json" "CVE-2026-0003:HIGH:suppressed"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+compiled grafana abc123 grafana
 kev_shape() { # label, body, the word the message must carry
   local label="$1" body="$2" word="$3" f="$SB/kev-shape.json" mode out rc line bad=""
   printf '%s\n' "$body" > "$f"
@@ -203,6 +219,7 @@ fresh
 { echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+20 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/report.json" "CVE-2026-0003:HIGH:suppressed"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+compiled grafana abc123 grafana
 kev_shape "a string where the list belongs"   '{"vulnerabilities":"CVE-2026-0003","count":13}'                 "'vulnerabilities' list"
 kev_shape "an object where the list belongs"  '{"vulnerabilities":{"CVE-2026-0003":{}},"count":1}'             "'vulnerabilities' list"
 kev_shape "a count smaller than its length"   '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}],"count":1}' "'count' says 1"
@@ -218,6 +235,7 @@ fresh
 { echo "vulnerabilities:"; entry CVE-2026-0006 "$TODAY" "$(d '+82 days') 00:00:00"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/report.json" "CVE-2026-0006:CRITICAL:suppressed"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0006:CRITICAL:suppressed"
+compiled grafana abc123 grafana
 names_the_field() { grep -F "::error::check-exceptions:" <<<"$1" | grep -F "triage/accepted-risk/grafana.yaml" | grep -F "CVE-2026-0006" | grep -qF "expired_at"; }
 out=$(gate); rc=$?
 [ "$rc" -ne 0 ] && names_the_field "$out" \
@@ -239,6 +257,7 @@ fresh
   entry CVE-2026-0008 2031-03-05 2031-04-01                             # HIGH, 27 days, still running
 } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0007:HIGH:uncovered" "CVE-2026-0008:HIGH:suppressed"
+compiled grafana abc123 grafana
 out=$(DHC_TODAY=2031-03-15 rescan); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q "CVE-2026-0007" <<<"$out" \
   && pass "on DHC_TODAY=2031-03-15 an exception expired 2031-03-10 is outside the rescan" || fail "on DHC_TODAY=2031-03-15 an exception expired 2031-03-10 is outside the rescan" "rc=$rc" "$out"
@@ -260,6 +279,7 @@ out=$(DHC_TODAY=tomorrow rescan); rc=$?
 fresh
 { echo "vulnerabilities:"; entry CVE-2026-0010 2031-03-01 2031-03-15; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0010:HIGH:suppressed"
+compiled grafana abc123 grafana
 out=$(DHC_TODAY=2031-03-14 rescan); rc=$?
 [ "$rc" -eq 0 ] && grep -q "ok grafana CVE-2026-0010" <<<"$out" && grep -qF "1 exception(s) within their tiers" <<<"$out" \
   && pass "on DHC_TODAY=2031-03-14 an exception expiring 2031-03-15 is still measured (its last covered day)" || fail "on DHC_TODAY=2031-03-14 an exception expiring 2031-03-15 is still measured (its last covered day)" "rc=$rc" "$out"
@@ -289,6 +309,7 @@ fresh
 { echo "vulnerabilities:"; entry CVE-2026-0011 "2031-03-01 10:00:00" 2031-03-20; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/report.json" "CVE-2026-0011:HIGH:suppressed"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0011:HIGH:suppressed"
+compiled grafana abc123 grafana
 names_decided_at() { grep -F "::error::check-exceptions:" <<<"$1" | grep -F "triage/accepted-risk/grafana.yaml" | grep -F "CVE-2026-0011" | grep -qF "decided_at"; }
 out=$(DHC_TODAY=2031-03-05 gate); rc=$?
 [ "$rc" -eq 1 ] && names_decided_at "$out" \
@@ -296,6 +317,171 @@ out=$(DHC_TODAY=2031-03-05 gate); rc=$?
 out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
 [ "$rc" -eq 1 ] && names_decided_at "$out" \
   && pass "rescan mode refuses a decided_at with a time of day by name" || fail "rescan mode refuses a decided_at with a time of day by name" "rc=$rc" "$out"
+
+# --- F25: a report belongs to the definition its digest was compiled under ----
+
+# 18: two definitions publish to one repository (image/valkey-compat publishes
+#     to .../valkey), so the report file key, the repository's short name, does
+#     not say whose report it is. The compile report of the digest does: its
+#     'image' is the definition. Two digests of the valkey repository, one
+#     compiled as valkey and one as valkey-compat; the same finding is CRITICAL
+#     in the compat digest's report and HIGH in the valkey digest's. A 60-day
+#     exception in valkey-compat.yaml is held to the 30-day CRITICAL ceiling
+#     (by file name it finds no report and passes on the largest ceiling), and
+#     the same exception in valkey.yaml instead passes on the 90-day HIGH
+#     ceiling (by file name the compat report is read too and refuses it).
+two_valkey_digests() { # the exception file's definition
+  fresh
+  mkdir -p "$SB/root/image/valkey" "$SB/root/image/valkey-compat"
+  { echo "vulnerabilities:"; entry CVE-2026-0012 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/$1.yaml"
+  report "$SB/reports/valkey__3f9c1d7ab204__linux-amd64.json" "CVE-2026-0012:HIGH:suppressed"
+  compiled valkey 3f9c1d7ab204 valkey
+  report "$SB/reports/valkey__6e080491a512__linux-amd64.json" "CVE-2026-0012:CRITICAL:suppressed"
+  compiled valkey 6e080491a512 valkey-compat
+}
+two_valkey_digests valkey-compat
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && grep -F "::error::check-exceptions: triage/accepted-risk/valkey-compat.yaml: CVE-2026-0012 runs 60 days" <<<"$out" | grep -qF "over its 30-day ceiling (CRITICAL in the scan report)" \
+  && pass "an exception in valkey-compat.yaml is tiered by the digest compiled as valkey-compat (CRITICAL, 30 days)" \
+  || fail "an exception in valkey-compat.yaml is tiered by the digest compiled as valkey-compat (CRITICAL, 30 days)" "rc=$rc" "$out"
+two_valkey_digests valkey
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 0 ] && grep -qF "check-exceptions: ok valkey CVE-2026-0012: 60 days within the 90-day ceiling (HIGH in the scan report)" <<<"$out" \
+  && pass "and the same exception in valkey.yaml is tiered by the digest compiled as valkey only (HIGH, 90 days)" \
+  || fail "and the same exception in valkey.yaml is tiered by the digest compiled as valkey only (HIGH, 90 days)" "rc=$rc" "$out"
+
+# 19: in rescan mode the pairing of compile reports and Trivy reports fails
+#     closed (review M2 of F25). (a) A compile report that is not readable JSON
+#     or carries no 'image' string is an error by name with exit 1, not a
+#     warning: its digest's findings would be tiered against nothing. (b) So is
+#     a Trivy report in the reports directory whose '<key>__<hex>' stem no
+#     compile report claims. (c) Two digests of ONE definition, the finding
+#     HIGH in one report and CRITICAL in the other: the exception is tiered
+#     CRITICAL whichever order the files sort in. (d) The old four-argument
+#     rescan call is a usage error (exit 2). (e) A definition with an exception
+#     file and no compile report naming it stays a warning, with the largest
+#     ceiling.
+names_error() { grep -F "::error::check-exceptions:" <<<"$1" | grep -qF "$2"; }
+pairing_base() { # one healthy grafana digest and one 27-day HIGH exception for it
+  fresh
+  { echo "vulnerabilities:"; entry CVE-2026-0013 2031-03-01 2031-03-28; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+  report "$SB/reports/grafana__abc123abc123__linux-amd64.json" "CVE-2026-0013:HIGH:suppressed"
+  compiled grafana abc123abc123 grafana
+}
+# (a) not readable JSON
+pairing_base
+echo '{ not json' > "$SB/vex/valkey__3f9c1d7ab204.report.json"
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && names_error "$out" "$SB/vex/valkey__3f9c1d7ab204.report.json" \
+  && pass "a compile report that is not readable JSON is an error by name (exit 1)" \
+  || fail "a compile report that is not readable JSON is an error by name (exit 1)" "rc=$rc" "$out"
+# (a) no 'image' string
+pairing_base
+printf '{"image": 7, "product": "valkey"}\n' > "$SB/vex/valkey__3f9c1d7ab204.report.json"
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && names_error "$out" "$SB/vex/valkey__3f9c1d7ab204.report.json" \
+  && pass "a compile report with no 'image' string is an error by name (exit 1)" \
+  || fail "a compile report with no 'image' string is an error by name (exit 1)" "rc=$rc" "$out"
+# (b) a Trivy report no compile report claims
+pairing_base
+report "$SB/reports/valkey__6e080491a512__linux-arm64.json" "CVE-2026-0013:CRITICAL:uncovered"
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && names_error "$out" "$SB/reports/valkey__6e080491a512__linux-arm64.json" \
+  && pass "a Trivy report whose stem no compile report claims is an error by name (exit 1)" \
+  || fail "a Trivy report whose stem no compile report claims is an error by name (exit 1)" "rc=$rc" "$out"
+# (c) two digests of one definition, either sort order
+two_digests_one_definition() { # hex of the HIGH digest, hex of the CRITICAL digest
+  fresh
+  { echo "vulnerabilities:"; entry CVE-2026-0014 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/valkey.yaml"
+  report "$SB/reports/valkey__$1__linux-amd64.json" "CVE-2026-0014:HIGH:suppressed"
+  compiled valkey "$1" valkey
+  report "$SB/reports/valkey__$2__linux-amd64.json" "CVE-2026-0014:CRITICAL:suppressed"
+  compiled valkey "$2" valkey
+}
+bad=""
+for order in "3f9c1d7ab204 6e080491a512" "6e080491a512 3f9c1d7ab204"; do
+  # shellcheck disable=SC2086
+  two_digests_one_definition $order
+  out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+  [ "$rc" -eq 1 ] && grep -F "::error::check-exceptions: triage/accepted-risk/valkey.yaml: CVE-2026-0014 runs 60 days" <<<"$out" | grep -qF "over its 30-day ceiling (CRITICAL in the scan report)" \
+    || bad="$bad"$'\n'"HIGH then CRITICAL digest = $order: rc=$rc"$'\n'"$out"
+done
+[ -z "$bad" ] && pass "two digests of one definition tier the exception CRITICAL in either sort order" \
+  || fail "two digests of one definition tier the exception CRITICAL in either sort order" "$bad"
+# (d) the old four-argument call
+pairing_base
+out=$(DHC_TODAY=2031-03-05 "$CE" rescan "$SB/root" "$SB/reports" "$SB/kev.json" 2>&1); rc=$?
+[ "$rc" -eq 2 ] && names_error "$out" "usage: check-exceptions.sh rescan" \
+  && pass "the old four-argument rescan call is a usage error (exit 2)" \
+  || fail "the old four-argument rescan call is a usage error (exit 2)" "rc=$rc" "$out"
+# (e) an exception file whose definition no compile report names
+pairing_base
+{ echo "vulnerabilities:"; entry CVE-2026-0015 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/valkey-compat.yaml"
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 0 ] \
+  && grep -qxF "::warning::check-exceptions: triage/accepted-risk/valkey-compat.yaml: no compile report in $SB/vex names the definition valkey-compat, so no report is read for it and its exceptions get the largest applicable ceiling" <<<"$out" \
+  && grep -qF "check-exceptions: ok valkey-compat CVE-2026-0015: 60 days within the 90-day ceiling (no finding matched, largest applicable ceiling)" <<<"$out" \
+  && pass "a definition no compile report names stays a warning with the largest ceiling" \
+  || fail "a definition no compile report names stays a warning with the largest ceiling" "rc=$rc" "$out"
+
+# 20: in rescan mode a breach does not hide a pairing error (F25). One
+#     exception over its ceiling (a CRITICAL finding, 60 days against 30) AND
+#     one Trivy report no compile report claims: the run exits 1 and prints
+#     BOTH the breach line and the error naming the unpaired report. Printed
+#     one at a time, the pairing error would show up only on the run after the
+#     breach is cleared, and until then the unclaimed report's findings are
+#     tiered against nothing without anyone being told.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0016 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/reports/grafana__abc123abc123__linux-amd64.json" "CVE-2026-0016:CRITICAL:suppressed"
+compiled grafana abc123abc123 grafana
+report "$SB/reports/valkey__6e080491a512__linux-arm64.json" "CVE-2026-0016:CRITICAL:uncovered"
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] \
+  && grep -F "::error::check-exceptions: triage/accepted-risk/grafana.yaml: CVE-2026-0016 runs 60 days" <<<"$out" | grep -qF "over its 30-day ceiling (CRITICAL in the scan report)" \
+  && names_error "$out" "report $SB/reports/valkey__6e080491a512__linux-arm64.json is claimed by no compile report" \
+  && pass "a breach and an unpaired report in one rescan run are both printed (exit 1)" \
+  || fail "a breach and an unpaired report in one rescan run are both printed (exit 1)" "rc=$rc" "$out"
+
+# 21: in rescan mode a claimed Trivy report that is not readable JSON is an
+#     error by name with exit 1 (F25, N44), never skipped in silence: skipped,
+#     its CRITICAL finding (30 days) is not seen and the 60-day exception is
+#     tiered by the largest ceiling. The closing line that counts the reports
+#     that could not be paired is pinned on a run with one unpaired report; the
+#     unreadable report IS paired, so its run must not print that line in the
+#     wording that says only "paired".
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0017 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/whole.json" "CVE-2026-0017:CRITICAL:suppressed"
+head -c 60 "$SB/whole.json" > "$SB/reports/grafana__abc123abc123__linux-amd64.json"
+compiled grafana abc123abc123 grafana
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && names_error "$out" "report $SB/reports/grafana__abc123abc123__linux-amd64.json cannot be read" \
+  && pass "a claimed Trivy report holding truncated JSON is an error by name (exit 1)" \
+  || fail "a claimed Trivy report holding truncated JSON is an error by name (exit 1)" "rc=$rc" "$out"
+! grep -qF "could not be paired with a definition, so" <<<"$out" \
+  && pass "and is not counted as a report that could not be paired" \
+  || fail "and is not counted as a report that could not be paired" "$out"
+pairing_base
+report "$SB/reports/valkey__6e080491a512__linux-arm64.json" "CVE-2026-0013:CRITICAL:uncovered"
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] && grep -qE '^::error::check-exceptions: 1 report\(s\) could not be paired with a definition.*, so the tiers are not fully evaluated \(Req 6\.51\)$' <<<"$out" \
+  && pass "one unpaired report closes the run with the count line (1 report(s) could not be paired)" \
+  || fail "one unpaired report closes the run with the count line (1 report(s) could not be paired)" "rc=$rc" "$out"
+
+# 22: in rescan mode a claimed Trivy report that is valid JSON but not an
+#     object ([]) holds no findings to read either (F25): exit 1 and the same
+#     named line as an unreadable report, not a Python traceback.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0018 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+echo '[]' > "$SB/reports/grafana__abc123abc123__linux-amd64.json"
+compiled grafana abc123abc123 grafana
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] \
+  && grep -qxF "::error::check-exceptions: report $SB/reports/grafana__abc123abc123__linux-amd64.json cannot be read, so its findings are missing from the tiers" <<<"$out" \
+  && ! grep -qF "Traceback" <<<"$out" \
+  && pass "a claimed Trivy report that is JSON but not an object is the same error by name, no traceback (exit 1)" \
+  || fail "a claimed Trivy report that is JSON but not an object is the same error by name, no traceback (exit 1)" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

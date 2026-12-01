@@ -80,9 +80,18 @@ STATUS_SET="$STATUS_SET_GOOD"    # the status_previous step's line before the re
 # The scan step's VEX compile (R8). reads_wf writes it by default, so every
 # good workflow of this file carries it; a case overrides the variable for
 # one variant and restores it.
-VEX_COMPILE_CALL='COMPILE_VEX_REPORT="$report" scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}"'
+VEX_COMPILE_CALL='COMPILE_VEX_REPORT="$report" scripts/compile-vex.sh triage/vex "$vexdir" "$definition" "$digest" "${tags[@]}"'
 VEX_COMPILE_GOOD="if ! $VEX_COMPILE_CALL; then"
 VEX_COMPILE="$VEX_COMPILE_GOOD"  # the scan step's line calling scripts/compile-vex.sh
+# The definition of a digest in step scan (F25, R9): read through
+# scripts/definition-of.sh inside 'if ! ', then handed to the compile (the
+# "$definition" of VEX_COMPILE_CALL above) and to the scan. reads_wf writes
+# both lines by default, so every good workflow of this file carries them; a
+# case overrides one variable for one variant and restores it.
+DEFINITION_READ_GOOD='if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then'
+DEFINITION_READ="$DEFINITION_READ_GOOD"  # the scan step's line reading the definition
+IMAGE_SCAN_GOOD='if scripts/scan-image.sh "$ref" "$definition" "$vexdir" "$out" --remote; then'
+IMAGE_SCAN="$IMAGE_SCAN_GOOD"    # the scan step's line calling scripts/scan-image.sh
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -94,7 +103,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
     removed)  tail=("${upload[@]}") ;;
   esac
   wf '      - name: scan' '        id: scan' '        run: |' '          set -uo pipefail' \
-     "          $UNSCANNED_TRUNCATE" "          $VEX_COMPILE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" \
+     "          $UNSCANNED_TRUNCATE" "          $DEFINITION_READ" "          $VEX_COMPILE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" "          $IMAGE_SCAN" \
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
@@ -362,6 +371,120 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 VEX_COMPILE="$VEX_COMPILE_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R8: a scan step with no compile call fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" "R8"
+
+# 11: the definition of a digest is read, never guessed from the repository
+#     name (F25; R9): in the run block of step scan a command calls
+#     scripts/definition-of.sh, starts with 'if ! ' and carries no '||'; the
+#     command calling scripts/compile-vex.sh carries "$definition" "$digest"
+#     and not "$name" "$digest"; the command calling scripts/scan-image.sh
+#     carries "$ref" "$definition" and not "$ref" "$name". The good shape
+#     passes; no helper call, the helper call with '|| true', the helper call
+#     outside 'if ! ', the compile handed "$name" and the scan handed "$name"
+#     each fail naming the step, the script and the rule
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: the definition read inside 'if ! ', handed to the compile and the scan: exit 0" 0 "$rc" "$out"
+DEFINITION_READ='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: a scan step with no call of the helper fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "R9"
+DEFINITION_READ='if ! definition=$(scripts/definition-of.sh "$repo" "$digest") || true; then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: a '|| true' on the helper call fails naming scan and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "||" "R9"
+DEFINITION_READ='definition=$(scripts/definition-of.sh "$repo" "$digest")'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: a bare helper call (not inside 'if ! ') fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "if ! " "R9"
+VEX_COMPILE="if ! ${VEX_COMPILE_CALL/\"\$definition\"/\"\$name\"}; then"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: the compile handed \"\$name\" fails naming scan and the script" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" '"$definition" "$digest"' "R9"
+IMAGE_SCAN='if scripts/scan-image.sh "$ref" "$name" "$vexdir" "$out" --remote; then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+IMAGE_SCAN="$IMAGE_SCAN_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: the scan handed \"\$name\" fails naming scan and the script" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/scan-image.sh" '"$ref" "$definition"' "R9"
+
+# 12: R9 holds what the review found it only claimed (review L6 and "What R9
+#     claims but does not hold"; mutants L4, L5, L7, L8). The workflow never
+#     names REATTEST_DEFINITION_OF (a replaced helper in the re-attestation
+#     makes the two callers disagree); the command reading the definition is,
+#     stripped, exactly the good line: its arguments are "$repo" "$digest" and
+#     nothing is appended inside the command substitution; step scan calls
+#     scripts/scan-image.sh. Then four pins of what the lint already holds:
+#     a compile carrying both "$definition" and "$name" (L4), a compile and a
+#     scan handed neither (L5), a fallback other than '|| true' (L7), and a
+#     second helper call that is the bad one (L8)
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+awk '{print} $0 == "        id: reattest" {print "        env:"; print "          REATTEST_DEFINITION_OF: scripts/other-helper.sh"}' "$SB/rescan.yml" > "$SB/step-env.yml"
+out=$("$LINT" "$SB/step-env.yml" 2>&1); rc=$?
+expect "R9: REATTEST_DEFINITION_OF in the env: of step reattest fails naming the variable" 1 "$rc" "$out" "::error file=$SB/step-env.yml::" "REATTEST_DEFINITION_OF" "R9"
+{ printf 'env:\n  REATTEST_DEFINITION_OF: scripts/other-helper.sh\n'; cat "$SB/rescan.yml"; } > "$SB/top-env.yml"
+out=$("$LINT" "$SB/top-env.yml" 2>&1); rc=$?
+expect "R9: REATTEST_DEFINITION_OF in the workflow's env: fails naming the variable" 1 "$rc" "$out" "::error file=$SB/top-env.yml::" "REATTEST_DEFINITION_OF" "R9"
+sed 's|run: scripts/reattest.sh|run: REATTEST_DEFINITION_OF=scripts/other-helper.sh scripts/reattest.sh|' "$SB/rescan.yml" > "$SB/run-env.yml"
+out=$("$LINT" "$SB/run-env.yml" 2>&1); rc=$?
+expect "R9: REATTEST_DEFINITION_OF set on the reattest command fails naming the variable" 1 "$rc" "$out" "::error file=$SB/run-env.yml::" "REATTEST_DEFINITION_OF" "R9"
+DEFINITION_READ='if ! definition=$(scripts/definition-of.sh "$repo" "${manifests[0]}"); then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: the helper called with another second argument fails naming scan and the arguments" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" '"$repo" "$digest"' "R9"
+DEFINITION_READ='if ! definition=$(scripts/definition-of.sh "$repo" "$digest" "$name"); then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: the helper called with a third argument fails naming scan and the arguments" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" '"$repo" "$digest"' "R9"
+DEFINITION_READ='if ! definition=$(scripts/definition-of.sh "$repo" "$digest"; echo "$name"); then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: a fallback appended inside the command substitution ('; echo \"\$name\"') fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "R9"
+IMAGE_SCAN='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+IMAGE_SCAN="$IMAGE_SCAN_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: a scan step with no call of scripts/scan-image.sh fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/scan-image.sh" "R9"
+VEX_COMPILE='if ! scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "$definition" "$digest"; then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9 (pin L4): a compile carrying \"\$name\" \"\$digest\" beside \"\$definition\" \"\$digest\" fails naming scan and the script" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" '"$name" "$digest"' "R9"
+VEX_COMPILE="if ! ${VEX_COMPILE_CALL/\"\$definition\"/\"\${repo##*/}\"}; then"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9 (pin L5): a compile handed neither \"\$definition\" nor \"\$name\" fails naming scan and the script" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" '"$definition" "$digest"' "R9"
+IMAGE_SCAN='if scripts/scan-image.sh "$ref" "${repo##*/}" "$vexdir" "$out" --remote; then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+IMAGE_SCAN="$IMAGE_SCAN_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9 (pin L5): a scan handed neither \"\$definition\" nor \"\$name\" fails naming scan and the script" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/scan-image.sh" '"$ref" "$definition"' "R9"
+DEFINITION_READ='if ! definition=$(scripts/definition-of.sh "$repo" "$digest") || definition="$name"; then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9 (pin L7): a fallback other than '|| true' on the helper call fails naming scan and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "with a fallback ('||')" "R9"
+DEFINITION_READ="$DEFINITION_READ_GOOD${NL}${IND}"'definition=$(scripts/definition-of.sh "$repo" "$digest") || true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9 (pin L8): a second helper call with a fallback, after a good one, fails naming scan and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "with a fallback ('||')" "R9"
+
+# 13: the comment half of R9's last part (second review N54, a pin of what the
+#     lint already holds): the workflow file never names REATTEST_DEFINITION_OF,
+#     in a comment either. The good workflow with the variable in one YAML
+#     comment and nowhere else fails naming the variable and the rule, and that
+#     is the only violation
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+awk '{print} $0 == "        id: reattest" {print "        # REATTEST_DEFINITION_OF: scripts/other-helper.sh"}' "$SB/rescan.yml" > "$SB/comment.yml"
+out=$("$LINT" "$SB/comment.yml" 2>&1); rc=$?
+expect "R9 (pin N54): REATTEST_DEFINITION_OF in a YAML comment only fails naming the variable" 1 "$rc" "$out" "::error file=$SB/comment.yml::" "the workflow names REATTEST_DEFINITION_OF" "R9" "lint-rescan-reads: 1 violation(s)"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

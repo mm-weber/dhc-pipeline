@@ -1308,8 +1308,89 @@ nobody looked up. The step's count reaches the job summary through its outputs, 
 the summary step under its heading. A failed read or edit fails that step by name; the reporter does not
 depend on it, so the day's new issues are still filed.
 
+The definition of a digest is read, never taken from the repository's name (cluster 3.7;
+finding F25, Req 6.38, 6.41, 6.51). Two definitions can publish to one repository:
+`image/valkey-compat` publishes to the valkey repository. The scan step and
+`scripts/reattest.sh` both cut the name off the repository (`${repo##*/}`) and handed it to
+the compiler and the scanner as the definition, so a valkey-compat digest was compiled,
+scanned and tiered against valkey's exception file. The effect was latent: on 2026-12-01
+`triage/accepted-risk/` holds `grafana.yaml` alone.
+
+- **Decision (the owner, 2026-11-26): option 2, the build record.** One shared helper,
+  `scripts/definition-of.sh <repository> <index digest>`, reads the definition directory from
+  the BuildKit SLSA provenance statement each tag-referenced index carries. The index lists,
+  per platform, an attestation manifest (annotation `vnd.docker.reference.type` =
+  `attestation-manifest`, `vnd.docker.reference.digest` = the platform manifest); its layer
+  with the annotation `in-toto.io/predicate-type` = `https://slsa.dev/provenance/v1` is an
+  in-toto statement, and
+  `predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"]`
+  names the directory (`image/valkey-compat`). Read with crane; a failed registry read is
+  retried (`definition-lib.sh`, `retry_rest`) before it counts, except a reference the
+  registry says it does not hold (`MANIFEST_UNKNOWN`, or `BLOB_UNKNOWN` for the statement,
+  both codes measured on ghcr on 2026-12-01), which is refused after the one call: the next
+  attempt would get the same answer. An answer that is not one JSON document counts as a
+  failed read.
+- **Every platform (review of 2026-12-01).** The helper walks the platform manifests the
+  index lists, not the attestation manifests it finds, so a platform without a build record
+  never passes on its neighbour's; an attestation manifest that refers to a digest the index
+  does not list as a platform manifest is refused as well. The index is checked whole
+  before any record is read. An index, attestation manifest or statement of another shape,
+  more than one provenance layer in an attestation manifest, and a digest that is not
+  `sha256:<64 hex>` are each refused in one named line, and such a digest is never handed to
+  crane. In all the helper has twenty refusals by name: fourteen for a build record that
+  cannot be read as one, four for the answer (the platforms disagree, the value is not
+  `image/<one name>`, the definition does not exist, it publishes elsewhere) and two for
+  the read (still failing after its retries, not in the registry). An unchecked value from
+  the registry is shown as JSON and cut at 200 characters, a verified digest is shown bare,
+  and crane's own error line has carriage returns removed and is cut at 500 characters, so a
+  refusal stays one line of the workflow log.
+- **Not taken:** option 1, looking the definition up from the tag suffix; option 3, one
+  repository per definition, which changes the published address of valkey-compat.
+- **Trust.** The statement is unsigned. It is bound by the index digest the rescan
+  addresses: the index names the attestation manifest and that names the layer, each by
+  digest. And the helper answers only when every platform has a statement, every platform's
+  statement names the same directory, the value is `image/<one name>`, and that definition's `image.yaml` publishes to
+  the repository asked. The value is used as a name, never followed as a path.
+- **Measured twice.** On 2026-11-26, for the decision: all 25 tag-referenced digests of the
+  six repositories carried the field, superseded ones included. On 2026-12-01: all 30 carry
+  it and name a definition that publishes there: grafana 6, hardened-app 2, valkey 4,
+  valkey-compat 3 (the seven digests of the valkey repository), the three cert-manager
+  images 5 each. On that day all 30 also had one build record per platform, each with
+  exactly one provenance layer (27 digests with two platforms, 3 with one).
+- **When it cannot be read**, nothing is compiled or scanned under a guessed name. In the
+  scan step the helper names the reason and the step names the digest, each of its platform
+  manifests is recorded as unscanned and counted as failed, and the loop goes on with the
+  next digest; downstream it is a digest with missing reports, as for a failed compile.
+  `reattest.sh` asks the same helper for every digest that has its reports, before it
+  attests anything; a refusal there fails that digest by name (record
+  `failed:"definition unreadable"`), and the lifecycle withholds that day. A digest without
+  a build record is refused every day, since a published digest is never rebuilt. The refusals
+  of a definition that does not exist or publishes elsewhere come only while another
+  definition directory still publishes to that repository: the enumeration takes its
+  repositories from `image/*/image.yaml`, so with none left the repository is no longer
+  enumerated and its digests drop out of the rescan with no error line (an open item in
+  `tasks/todo.md`).
+- **The wiring (option A of the cluster's inventory).** The key of a digest's files stays the
+  repository's short name, `<name>__<12 hex>` (VEX directory, compile report, scan reports,
+  the re-attestation's work directory), because the re-attestation, the status and the
+  lifecycle read the files back under it; renaming it would have changed the Go readers for
+  no gain. The definition is a second value that goes to `scripts/compile-vex.sh` (third
+  argument) and `scripts/scan-image.sh` (second argument) alone. The two callers must agree:
+  the compiler keeps only the suppressions of the definition's own exception file, so a
+  re-attestation compiling under another name would drop the accepted-risk statements from
+  the document. The tier check (`scripts/check-exceptions.sh rescan`) takes the compile
+  reports directory as a fourth argument and reads, for an exception file
+  `<definition>.yaml`, the reports of the digests whose compile report names that definition
+  in `image`; a file whose definition no compile report names is said so in one warning and
+  held to the largest applicable ceiling. The pairing itself fails closed (review of
+  2026-12-01): a compile report that cannot be read or names no definition, and a scan report
+  no compile report claims, are each an error by name and the check exits 1, because those
+  findings would be tiered against nothing. So does a paired scan report that cannot be read
+  or is not an object, by name and with its own count line, because its findings would be
+  missing from the tiers.
+
 `scripts/lint-rescan-reads.sh` holds the shape of all these reads in the workflow (rules R1
-to R8). The three reads of the open cve issues, the map, the ids and the bodies, each go
+to R9). The three reads of the open cve issues, the map, the ids and the bodies, each go
 through `scripts/open-cve-issues.sh` with no fallback, and the re-attestation and the
 reporter run only when their read succeeded. For the status issue the shape is the exact
 command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")` after a `set -e...`
@@ -1317,7 +1398,18 @@ line, without which a failed lookup would not fail the step (rule R6). For the f
 it is `--asked "$OUT/cves.txt"` beside every `--epss "$OUT/epss.json"`, with the enrich
 step's lookup reading the same list (rule R7). The same lint holds the scan step's
 call of `scripts/compile-vex.sh` (rule R8): no fallback anywhere in the command, and
-inside `if ! `, so a failed compile is a branch the step takes by name.
+inside `if ! `, so a failed compile is a branch the step takes by name. And it holds the
+read of the definition (rule R9): the scan step calls `scripts/definition-of.sh`, and each
+such command is exactly `if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then`,
+the two arguments and no third, with no fallback; every call of `scripts/compile-vex.sh`
+carries `"$definition" "$digest"` and not `"$name" "$digest"`; a call of
+`scripts/scan-image.sh` exists and every one carries `"$ref" "$definition"` and not
+`"$ref" "$name"`, so neither is handed the repository's name; and the workflow file never
+holds the text `REATTEST_DEFINITION_OF`, the seam through which the tests replace the helper
+in `scripts/reattest.sh` (which says so in one notice line when it is set), because a
+replaced helper there would make the two callers disagree. The lint reads text: what the
+branch does, that the read comes before the two calls, and that nothing overwrites the
+variable between them, is not held by it.
 
 ### Upstream bump flow (the operating heart)
 
@@ -1379,7 +1471,8 @@ is three sibling definitions (`cert-manager-{controller,webhook,cainjector}`) dr
 upstream version, with byte-equal source pins enforced across them by `scripts/lint-pins.sh`.
 A variant that must be *built* rather than merely tagged gets its own directory,
 `image/<name>-<variant>/`, publishing to its runtime sibling's repository
-(`image/valkey-compat/`; docs/CONVENTIONS.md, "Naming").
+(`image/valkey-compat/`; docs/CONVENTIONS.md, "Naming"). Which of the two built a published
+digest is read from the digest's build record (Rescan flow, cluster 3.7).
 Consumed by: CI build workflow; watched by: Renovate regex managers.
 
 ### chart/<name>/ — adaptations (Req 4)
@@ -1830,6 +1923,7 @@ ports: [3000/tcp]
 | kind flake / timeout | no automatic retry (matrix `fail-fast: false` isolates components; rerun is manual); diagnostic logs uploaded as artifacts | 5.7 |
 | Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
 | The VEX compile of a digest fails in the daily rescan | one error line names the digest; none of its platform manifests is scanned without its VEX, each is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan | 2.22, 6.3, 6.42 |
+| The definition of a digest cannot be read from its build record in the daily rescan: the index lists no attestation manifest, a platform manifest has no build record or an attestation manifest refers to a digest the index does not list, the index, an attestation manifest or the statement is not of the expected shape, an attestation manifest has no provenance layer or more than one, a digest is not `sha256:<64 hex>`, the field is missing or empty, the platforms disagree, the value is not `image/<one name>`, the named definition does not exist or publishes to another repository, a registry read still fails after its retries, or the registry says it does not hold the reference (refused at once, no retry) | `scripts/definition-of.sh` names the reason in one error line and the scan step names the digest in another; nothing is compiled or scanned under a guessed name, each of its platform manifests is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan. When the scan step could read it and the re-attestation's own read fails, `scripts/reattest.sh` fails that digest by name before it attests anything for it; red run, the lifecycle and the status withheld that day | 2.22, 6.3, 6.42; 6.38, 6.41, 6.51 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
 | The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
 | The open status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47 |

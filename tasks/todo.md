@@ -263,6 +263,29 @@ track (`conductor/tracks.md`).
 - [ ] The TL;DR rule's enforcement: `docs/CONVENTIONS.md` and the pull
       request template (#278) state it; no lint enforces it, and Renovate's
       pull requests would need an exemption first. The owner's call.
+- [ ] The pull request scan image's name against the VEX product (seen
+      2026-12-01 while taking the inventory of cluster 3.7, finding F25;
+      not verified, not fixed): `build.yml` tags the pull request scan image
+      as `localhost:5000/<namespace>/<definition>:scan`, while
+      `compile-vex.sh` stamps the product from the published repository
+      (`valkey` for valkey-compat). On a pull request the compiled VEX may
+      therefore not match the valkey-compat scan image, and the gate would
+      apply no statement to it. To verify first: one pull request build of
+      valkey-compat with a statement that should suppress.
+- [ ] A definition deleted while it is the only publisher of its repository
+      makes the repository vanish from the rescan silently (found
+      2026-12-01 by the second review of cluster 3.7, finding F25, by reading;
+      it was so before that cluster, not fixed):
+      `enumerate-catalogue.sh` takes its repositories from
+      `image/*/image.yaml`, so the repository is no longer enumerated and
+      its digests are neither scanned nor refused, with no error line. A
+      changed `image:` line does the same. The manual says to keep the
+      directory ("Deactivate a definition"); nothing enforces it.
+- [ ] The tier check's gate mode skips a scan report that is not readable
+  JSON (`scripts/check-exceptions.sh`, `severities()`): the exception is
+  tiered by the largest ceiling, exit 0. Older than cluster 3.7, which
+  closed the same hole in rescan mode (2026-12-01); cluster 3.9 (scan
+  evidence fails by name) is the place for it.
 
 ## Calendar (owner-side)
 

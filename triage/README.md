@@ -19,7 +19,10 @@ is excused until a triage decision is made.
 
 `accepted-risk/<image>.yaml` is where a finding that is **real, reachable, and
 not fixable by us** goes. It is a native Trivy ignorefile, handed to the same
-scan as `--ignorefile`.
+scan as `--ignorefile`. `<image>` is the name of the definition's directory
+under `image/`, not the repository it publishes to: the compat variant's file
+is `valkey-compat.yaml`, although its image is published in the valkey
+repository.
 
 It exists because risk has four treatments and VEX can express none of them:
 
@@ -99,7 +102,12 @@ vulnerabilities:
 
 - **The filename is the scope.** One file per image, so accepting a finding for
   `grafana` never silently covers `cert-manager` — whose exposure to the same
-  module is a separate question nobody answered.
+  module is a separate question nobody answered. The file is named after the
+  definition's directory, and two definitions that publish to one repository
+  keep two files: `valkey.yaml` never covers a digest `image/valkey-compat`
+  built, and `valkey-compat.yaml` never covers one `image/valkey` built. The
+  gate and the release know the definition they build; the daily rescan reads
+  it from each digest's build record (below).
 - **`paths:` is the binary scope, and it is required.** The same CVE in two
   bundled binaries is two exposures, owned by different upstreams, so it is
   two entries, and two entries sharing an id may not name the same path.
@@ -186,6 +194,20 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    `triage/accepted-risk/` and keeping what they suppressed in the report
    (`--show-suppressed`, Req 6.55). Without the ignorefile the cron would
    refile an accepted finding every day; the expiry, not the silence, ends it.
+   Which exception file applies to a digest is decided by the definition that
+   built it, and the repository's name does not say that: `image/valkey-compat`
+   publishes to the valkey repository. The rescan reads the definition from
+   the build record the digest's index carries, per platform
+   (`scripts/definition-of.sh`; finding F25, 2026-12-01), and applies
+   `accepted-risk/<definition>.yaml` to that definition's digests only, in the
+   scan, in the compiled document and in the tier check. Every platform of
+   the index has to carry a record and all have to name the same directory.
+   The tier check fails by name when a day's scan report cannot be paired
+   with a definition through its compile report, or when a report it needs
+   cannot be read or is not an object. A digest whose definition cannot be
+   read is not scanned under a guessed name: it is named, counted as
+   unscanned and fails the run
+   ([the manual](../docs/user-manual.md#which-definition-a-digest-belongs-to)).
 2. **Attest and re-attest.** Today's report replaces yesterday's on each
    platform manifest (`cosign attest --type vuln --replace`, Req 6.42). The
    document is compiled again from source, exceptions, today's reports, the

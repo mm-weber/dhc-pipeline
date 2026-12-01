@@ -124,8 +124,15 @@ jobs:
       # The VEX compile call of the scan step is held as well (time rule
       # review, finding 5): scripts/compile-vex.sh with no fallback, inside
       # 'if ! ', so a failed compile is never an empty VEX directory.
+      # The definition of a digest is held too (F25, rule R9): the scan step
+      # reads it through scripts/definition-of.sh, inside 'if ! ' with no
+      # fallback, and hands it to scripts/compile-vex.sh ("$definition"
+      # "$digest") and to scripts/scan-image.sh ("$ref" "$definition"). The
+      # repository's name is never handed to either: two definitions can
+      # publish to one repository (image/valkey-compat publishes to
+      # .../valkey), so the name stays the key of the digest's files only.
       # The workflow is not run by any test, so the shape is held here.
-      - name: rescan reads fail closed, the unscanned record is written and read back (F4, F9, F18, F19, F24)
+      - name: rescan reads fail closed, the unscanned record is written and read back, a digest's definition is read (F4, F9, F18, F19, F24, F25)
         run: scripts/lint-rescan-reads.sh
 
       # The repository's time rule (spike of 2026-12-01): an instant is an RFC
@@ -276,6 +283,8 @@ jobs:
         run: scripts/status-issue_test.sh
       - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
         run: scripts/check-unscanned_test.sh
+      - name: definition of a digest, read from its build record, unit tests (F25; stub crane)
+        run: scripts/definition-of_test.sh
       - name: fetch-sboms unit tests (Req 6.58)
         run: scripts/fetch-sboms_test.sh
       - name: check-authenticity unit tests (Req 3.10, 4.9)
@@ -307,7 +316,7 @@ jobs:
       - name: rescan step-condition lint unit tests (D1)
         run: scripts/lint-rescan-steps_test.sh
 
-      - name: rescan reads lint unit tests (F4, F9, F18, F19, F24)
+      - name: rescan reads lint unit tests (F4, F9, F18, F19, F24, F25; rules R1 to R9)
         run: scripts/lint-rescan-reads_test.sh
 
       - name: time rule lint unit tests (T1 to T4)

@@ -26,6 +26,20 @@
 #      than one, `cosign attest --type openvex --replace` on the digest and on
 #      each platform manifest (Req 6.43); otherwise touch nothing.
 #
+# The definition of a digest (the directory under image/ that built it) is
+# asked of scripts/definition-of.sh <repository> <digest> <root>, never taken
+# from the repository name: two definitions can publish to one repository
+# (image/valkey-compat publishes to .../valkey; finding F25). It is the
+# definition handed to the compiler in step 3, so the exceptions file is the
+# one the scan step used. When the helper refuses, the digest fails before
+# step 1: nothing is attested for it, the record says
+# failed:"definition unreadable", and the run goes on to the next digest.
+# The helper is asked only for a digest that has every platform report (see
+# the next paragraph). REATTEST_DEFINITION_OF names another helper to run
+# (the tests set it; the workflow never does, scripts/lint-rescan-reads.sh
+# R9): a replaced helper is said once per run, one line on stderr,
+# "::notice::reattest: REATTEST_DEFINITION_OF is set: ... replaced by <it>".
+#
 # A digest with a report missing (a scan that failed today) is skipped whole:
 # a document compiled from incomplete inputs would state as uncovered what
 # was simply not looked at. Skips are named and counted, never silent.
@@ -36,7 +50,9 @@
 # --replace, Rekor retention), and the record is what makes it one.
 #
 # Reports are read from <out-dir>/trivy and <out-dir>/trivy-superseded under
-# the rescan's naming (<image>__<12 hex>__<platform>.json). Tools come from
+# the rescan's naming (<repository's short name>__<12 hex>__<platform>.json;
+# the work directory <out-dir>/reattest/<repository's short name>__<12 hex>
+# is keyed the same way, not by the definition). Tools come from
 # PATH: cosign (v2, the line with --replace), trivy, crane, vexctl, curl.
 # REATTEST_ISSUES names the open-issue map handed to the compiler; unset means
 # no issue links. --dry-run runs everything but writes nothing to the registry.
@@ -51,12 +67,14 @@
 # (default 15; the tests set 0).
 #
 # Exit codes: 0 when no digest failed (skips are named, not failures); 1 when
-# any digest failed, which includes a previous document the registry shows,
+# any digest failed, which includes a definition the helper could not read
+# and a previous document the registry shows,
 # or could not say whether there is one, that could not be read through
 # verification; 2 on unusable inputs (no
 # enumeration, no policy file, no issuer or openvex role).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+DEFINITION_OF="${REATTEST_DEFINITION_OF:-$HERE/definition-of.sh}"
 ROOT="${1:?usage: reattest.sh <root> <enumeration.tsv> <out-dir> [--dry-run]}"
 TSV="${2:?usage: reattest.sh <root> <enumeration.tsv> <out-dir> [--dry-run]}"
 OUT="${3:?usage: reattest.sh <root> <enumeration.tsv> <out-dir> [--dry-run]}"
@@ -67,6 +85,7 @@ REKOR="${REATTEST_REKOR:-https://rekor.sigstore.dev}"
 [ -f "$ROOT/catalogue-policy.yaml" ] || { echo "::error::reattest: no catalogue-policy.yaml under '$ROOT'" >&2; exit 2; }
 mkdir -p "$OUT/reattest"
 RECORD="$OUT/reattest.jsonl"; : > "$RECORD"
+[ -z "${REATTEST_DEFINITION_OF:-}" ] || echo "::notice::reattest: REATTEST_DEFINITION_OF is set: the definition of each digest is not read by scripts/definition-of.sh, the helper is replaced by ${DEFINITION_OF}" >&2
 
 # The identities allowed to have attested what we read (Req 2.23, 6.58): the
 # policy file's roles whose `attests` lists the type. Read once.
@@ -168,6 +187,16 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
     echo "::endgroup::"; continue
   fi
 
+  # The definition that built this digest, from its build record (F25). The
+  # helper names its own refusal on stderr; without a definition nothing is
+  # attested for the digest.
+  if ! definition=$("$DEFINITION_OF" "$repo" "$digest" "$ROOT"); then
+    echo "::error::reattest: ${repo}@${digest}: its definition could not be read (scripts/definition-of.sh refused); nothing was attested for it"
+    failed=$((failed + 1))
+    jq -cn --arg repo "$repo" --arg digest "$digest" --argjson retries "$retries" '{repository:$repo, digest:$digest, failed:"definition unreadable", retries:$retries}' >> "$RECORD"
+    echo "::endgroup::"; continue
+  fi
+
   # 1. today's scan reports, attested with --replace (Req 6.42)
   reports_attested=0; ok=true
   for i in "${!manifests[@]}"; do
@@ -246,7 +275,7 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
          COMPILE_VEX_REPORT="$work/compile-report.json" COMPILE_VEX_ROOT="$ROOT"
   if [ -n "$previous" ]; then export COMPILE_VEX_PREVIOUS="$previous"; else unset COMPILE_VEX_PREVIOUS; fi
   if [ -n "${REATTEST_ISSUES:-}" ]; then export COMPILE_VEX_ISSUES="$REATTEST_ISSUES"; else unset COMPILE_VEX_ISSUES; fi
-  if ! "$HERE/compile-vex.sh" "$ROOT/triage/vex" "$work/out" "$name" "$digest" "${tags[@]}"; then
+  if ! "$HERE/compile-vex.sh" "$ROOT/triage/vex" "$work/out" "$definition" "$digest" "${tags[@]}"; then
     echo "::error::reattest: compile-vex failed for ${repo}@${digest}"
     failed=$((failed + 1)); echo "::endgroup::"; continue
   fi
