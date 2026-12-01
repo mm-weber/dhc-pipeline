@@ -1725,11 +1725,14 @@ directory — Trivy builds the name from the scanned image's RepoDigest, and a
 built variant publishes under its runtime sibling's repository
 (docs/CONVENTIONS.md, "Naming"; the tag carries the variant per Req 2.3). So one name can resolve to more than one
 definition, which is why 6.20 holds a new claim's version against the tags of
-every definition publishing that repository; the tag is then what separates them,
+every definition publishing that repository (or the version of a published claim it follows); the tag is then what separates them,
 and `scripts/compile-vex.sh` is what enforces it per build (6.30). Whether the tag
 is published is asked of a new claim alone, by `scripts/lint-vex-append.sh`, which
 has a base to tell new from old; `lint-vex-product.sh` asks that it has the form of
-a tag, because a published claim keeps its tag after the bump (6.22, finding F23). One reader for
+a tag, because a published claim keeps its tag after the bump (6.22, finding F23).
+Both refuse a file whole when an identifier in it holds a control character (0 to 31,
+or 127), which could shift the fields of a record or forge an output line; a status
+with one is neither `not_affected` nor `fixed` (6.39). One reader for
 that mapping, `scripts/definition-lib.sh`, shared by the two lints, the compiler
 and `build.yml`'s affected-definitions step: a reader that misses resolves to the
 directory name, which Trivy never produces, and reports as a clean compile.
@@ -1869,8 +1872,10 @@ compares `triage/vex/` with the base of a pull request or of a push to `main`:
   is open. Retiring one of two definitions of a repository (valkey, valkey-compat)
   changes nothing either: the claim stays at its tag.
 - **A new claim names a published tag**, if it names a version (6.20): one that a
-  definition of the head lists and whose repository ends in the product's name. A base
-  claim is never asked, its release may be gone from the definitions.
+  definition of the head lists and whose repository ends in the product's name. Or the
+  version of a base claim, in any file, about the same vulnerability and product, so a
+  claim at an old tag can be followed at that tag. A base claim is never asked, its
+  release may be gone from the definitions.
 - **A new claim is later**, by the statement's own timestamp, than every published
   claim about the same vulnerability and product, in any file. The document's
   timestamp never counts, because `compile-vex.sh` discards it. The product is the
@@ -1888,10 +1893,16 @@ compares `triage/vex/` with the base of a pull request or of a push to `main`:
   `not_affected` and `fixed` in source, so no superseding statement can say it. A
   versionless claim that a later release breaks is such a claim: it was about every
   build. Corrections by a later `under_investigation` statement are the next pull
-  request (decided by the owner, 2026-12-01). That pull request has to settle one more
-  thing: a wrong claim at a tag no definition lists any more cannot be followed at that
-  tag, because a new claim names a published one.
-- **Limits.** Three things pass this lint:
+  request (decided by the owner, 2026-12-01). Such a claim at an old tag can then be
+  followed at that tag.
+- **Open, the owner's decision: a floating tag.** A tag such as `13-alpine3.23` is in the
+  definition's `tags:`, so a new claim may name it. The claim then also applies to every
+  later release that carries the tag, and it cannot be moved to the release it was argued
+  about, because a published claim stays.
+- **Limits.** Four things pass this lint:
+  - the published-tag check runs once, against the base: a claim at a version that is not
+    published, merged over a red check, is red on that push only. From then on it is a
+    claim of the base, which is not asked and which a later claim may follow;
   - two pull requests can drop a claim through the removed exemption: the first
     moves the `image:` line with its entry and deletes the claim, the second
     moves the line back;

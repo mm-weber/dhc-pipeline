@@ -309,6 +309,15 @@ track (`conductor/tracks.md`).
   request gate prints each drop only in its step log. To decide: list one line per claim
   that applied to no scanned digest, and only count the rest (Req 6.33 wants
   them reported).
+- [ ] What the VEX lints read more narrowly or loosely than they should
+  (2026-12-01, cluster 3.8, finding F23). `published_tags`
+  (`scripts/definition-lib.sh`) reads fewer spellings of `tags:` than YAML:
+  `tags: # x` and a quoted key read as no list, a comment at column 0 ends
+  the list; a duplicate key is read as a union. `lint-pins.sh` should refuse
+  these, as it refuses a flow-style list. A4 of `lint-vex-append.sh` compares
+  the product's last name segment only, not its `repository_url` with the
+  publisher's `image:` line. A product spelled with a namespace or an
+  upper-case type is inert and passes both lints.
 - [ ] `build.yml` and `e2e.yml` fetch the base with `--depth=1` (found
       2026-12-01 in cluster 3.8; `validate.yml` had it too and now fetches
       the base whole). It marks the base's tip as a commit without parents

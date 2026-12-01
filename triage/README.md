@@ -492,7 +492,12 @@ vexctl create \
     name; aliases are not compared). The same product is the same purl type and
     name, in any file, whatever the version and the qualifiers
     (`repository_url` included). A version it names is a published tag, one that
-    a current definition of the image lists, variants included (Req 6.20).
+    a current definition of the image lists, variants included, or the version
+    of a published claim about the same vulnerability and product, so a claim
+    at an old tag can be followed at that tag (Req 6.20).
+  - **No control character** (code points 0 to 31, or 127) in a vulnerability,
+    product or subcomponent identifier: both lints refuse such a file whole. In
+    a status it makes the status neither `not_affected` nor `fixed` (Req 6.39).
   - **May go:** the claims about a repository that is in the `removed:` list of
     `catalogue-policy.yaml` and that no current definition publishes to, and the
     file with its last claim.
@@ -515,7 +520,7 @@ The product-identifier rules, all lint-enforced (6.17, 6.19 and 6.20 by
 | Rule | Why | Req |
 |------|-----|-----|
 | Product is an OCI purl naming an image this repo defines, with `repository_url` equal to that definition's published repository | A wrong product produces *no error of any kind*; the statement is simply inert | 6.17 |
-| A product version, when present, has the form of a tag (`lint-vex-product.sh`), and that of a **new** claim is a **published tag** of that repository, a variant's tags counted (`lint-vex-append.sh`) | Scopes the claim to a release the compiler can look up against the build; digests never belong in source. A published claim keeps its tag after the release | 6.20 |
+| A product version, when present, has the form of a tag (`lint-vex-product.sh`), and that of a **new** claim is a **published tag** of that repository, a variant's tags counted, or the version of a published claim about the same vulnerability and product (`lint-vex-append.sh`) | Scopes the claim to a release the compiler can look up against the build; digests never belong in source. A published claim keeps its tag after the release | 6.20 |
 | `fixed` must carry a version | A remedy is always about particular releases; stated versionless it would claim every published tag carries the fix | 6.20 |
 | A **versionless** product requires a `version-independent:` note in `status_notes` saying why the claim survives a version change | Versionless claims every build ever, including releases nobody examined: that scope must be argued, not defaulted into | 6.20 |
 | Subcomponent purls carry **no version** | Go module versions move every rebuild; versionless still scopes to the one package | 6.19 |
