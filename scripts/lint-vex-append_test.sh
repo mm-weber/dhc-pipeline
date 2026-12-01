@@ -11,6 +11,8 @@
 #      field except status_notes and impact_statement.
 #   A2 a claim the base does not have carries a later timestamp than those it
 #      follows.
+#   A3 a claim about a repository the head's removed list names and no
+#      definition of the head publishes may go.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -316,6 +318,70 @@ for NAME in a z; do
   fresh; file_of "n['status'] = 'under_investigation'; n['timestamp'] = '2026-11-20T00:00:00Z'"
   mv "$SB/head/$VEX/three.openvex.json" "$SB/head/$VEX/$NAME.openvex.json"; cp "$SB/head/$VEX/$NAME.openvex.json" "$SB/base/$VEX/"
   add "n['timestamp'] = '2026-11-10T00:00:00Z'"; refused "a claim between two of the base, the later one in $NAME.openvex.json" "$ONE" timestamp "CVE-2026-1002=app"
+done
+
+# 11: A3, a claim about a repository the head's removed list names and no
+#    definition of the head publishes may go, and with the last claim its file.
+#    The base publishes it in every case here.
+listed() { # <tree> [<definition>=<repository>...]: appended to that tree's policy, one removed entry per pair
+  local f="$SB/$1/catalogue-policy.yaml" p; shift
+  [ $# -eq 0 ] && return 0
+  echo 'removed:' >> "$f"
+  for p in "$@"; do
+    printf '  - definition: %s\n    repository: %s\n    date: 2026-11-24\n    reason: withdrawn\n' "${p%%=*}" "${p#*=}" >> "$f"
+  done
+}
+retired() { # [<definition>=<repository>...]: the head lost image/app; its policy lists these as removed
+  fresh; rm -r "$SB/head/image/app"; sed -i '/^  - app$/d' "$SB/head/catalogue-policy.yaml"
+  listed head "$@"
+}
+publishes() { # <definition> <image: value, verbatim>: a definition of the head, named by no active set
+  mkdir -p "$SB/head/image/$1"; printf 'name: %s\nimage: %s\ntags:\n  - "1.0"\n' "$1" "$2" > "$SB/head/image/$1/image.yaml"
+}
+APP=ghcr.io/acme/imgs/app
+GONE="app=$APP"
+retired "$GONE"; rm "$SB/head/$VEX/$TWO"; passes "A3 the file of a removed sole publisher deleted"
+retired "$GONE"; change head "$TWO" 's.clear()'; passes "A3 the file of a removed sole publisher emptied"
+retired "$GONE"; passes "A3 the claims of a removed sole publisher kept"
+# one claim of the file exempt and one not: the exempt go, the other stays
+retired "$GONE"; change head "$ONE" 'del s[0]["products"][0], s[1]'; passes "A3 the exempt claims gone, the other kept"
+change head "$ONE" 's.clear()'; refused "A3 the exempt claims gone and the other too" "$ONE" "" "CVE-2026-1001=web"
+retired "$GONE"; rm "$SB/head/$VEX/$ONE"; refused "A3 the file of exempt claims and another deleted" "$ONE" "" "CVE-2026-1001=web"
+! grep '::error' <<<"$OUT" | grep -qE 'CVE-2026-1002|pkg:oci/app' && pass "A3 that line names no exempt claim" \
+  || fail "A3 that line names no exempt claim" "want: no CVE-2026-1002 and no pkg:oci/app" "got: $OUT"
+# the repository is moved away from: the directory stays, its image: line names another
+fresh; publishes app "$APP-next"; listed head "$GONE"; rm "$SB/head/$VEX/$TWO"; passes "A3 image: line moved, the old repository removed"
+# a repository a definition of the head still publishes, whoever it is and
+# however its image: line is spelled
+for IMAGE in "$APP" "\"$APP\" # the variant"; do
+  retired "$GONE"; publishes app-compat "$IMAGE"; rm "$SB/head/$VEX/$TWO"
+  refused "A3 a removed repository app-compat still publishes as $IMAGE" "$TWO" "" "CVE-2026-2001=app"
+done
+# no entry of the head for exactly that repository
+retired; rm "$SB/head/$VEX/$TWO"; refused "A3 no entry" "$TWO" "" "CVE-2026-2001=app"
+for OTHER in "web=ghcr.io/acme/imgs/web" "app=ghcr.io/other/imgs/app" "app=ghcr.io/acme/imgs/app2" "app=ghcr.io/acme/imgs/my-app"; do
+  retired "$OTHER"; rm "$SB/head/$VEX/$TWO"; refused "A3 an entry for ${OTHER#*=} alone" "$TWO" "" "CVE-2026-2001=app"
+done
+retired; listed base "$GONE"; rm "$SB/head/$VEX/$TWO"; refused "A3 an entry in the base alone" "$TWO" "" "CVE-2026-2001=app"
+# repository_url by key and decoded; a product without one is about no repository
+for Q in repository_url=ghcr.io%2Facme%2Fimgs%2Fapp repository_url=ghcr.io%2facme%2fimgs%2fapp "repository_url=$APP" "arch=amd64&repository_url=$APP"; do
+  retired "$GONE"; change base "$TWO" "p['@id'] = 'pkg:oci/app?$Q'"; rm "$SB/head/$VEX/$TWO"; passes "A3 spelled $Q"
+  publishes app-compat "$APP"; refused "A3 spelled $Q, still published" "$TWO" "" "CVE-2026-2001=app"
+done
+retired "$GONE"; change base "$TWO" 'p["@id"] = "pkg:oci/app"'; rm "$SB/head/$VEX/$TWO"
+refused "A3 a product without repository_url" "$TWO" "" "CVE-2026-2001=app"
+# it may go, not change: what stands in its place is a new claim, held to A2
+retired "$GONE"; change head "$TWO" 's[0]["status"] = "fixed"'; refused "A3 an exempt claim changed in place" "$TWO" "" "CVE-2026-2001=app"
+# a malformed removed list is the reader's refusal (removed_pairs), shown,
+# whether a claim left or not
+for FILE in kept gone; do
+  retired "$GONE"; sed -i '/reason:/d' "$SB/head/catalogue-policy.yaml"
+  [ "$FILE" = gone ] && rm "$SB/head/$VEX/$TWO"
+  # shellcheck source=scripts/definition-lib.sh
+  REFUSAL=$(. "$HERE/definition-lib.sh"; removed_pairs "$SB/head" 2>&1); REFUSAL="${REFUSAL##*removed_pairs: }"
+  run
+  [ "$RC" -eq 1 ] && [ -n "$REFUSAL" ] && grep '^::error' <<<"$OUT" | grep -qF -- "$REFUSAL" && ! grep -q Traceback <<<"$OUT" && pass "A3 malformed removed list, file $FILE: exit 1, its refusal shown" \
+    || fail "A3 malformed removed list, file $FILE: exit 1, its refusal shown" "want: exit 1 and an ::error line holding: $REFUSAL" "exit=$RC" "got: $OUT"
 done
 
 echo
