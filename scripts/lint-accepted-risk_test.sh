@@ -374,16 +374,18 @@ on_day_case "DHC_TODAY=tomorrow is refused by name" tomorrow nonzero "DHC_TODAY"
 
 # --- pins from the mutation review of the time rule ---------------------------
 
-# 30: the expiry-day boundary as it is today. With today equal to expired_at
-#     the entry is not reported as in the past: it is inside the warning
-#     window with 0 days left. One day later it is in the past. Which day
-#     counts as expired (expired_at as the last day with coverage, or as the
-#     first day without it) is an open decision of the owner: this case holds
-#     today's behaviour until that is decided, it does not say it is right.
+# 30: the expiry-day boundary (owner's decision of 2026-12-01, Trivy's reading
+#     product wide). expired_at is the first day without coverage: Trivy drops
+#     the entry at midnight UTC at the start of expired_at, so an entry is
+#     live while today < expired_at and expired when today >= expired_at. One
+#     day before expired_at is the last covered day: the lint warns with 1 day
+#     left. On expired_at itself the entry is reported with its expired error
+#     and the lint fails, and so it does one day later.
 fresh
 { echo "vulnerabilities:"; valid_body "2031-03-15" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
-on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-15 is not in the past (today's behaviour)" 2031-03-15 0 "expires in 0 days (2031-03-15)"
-on_day_case "and one day later, on DHC_TODAY=2031-03-16, it is" 2031-03-16 1 "expired_at 2031-03-15 is in the past"
+on_day_case "on DHC_TODAY=2031-03-14 an entry expiring 2031-03-15 is on its last covered day" 2031-03-14 0 "expires in 1 days (2031-03-15)"
+on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-15 is expired" 2031-03-15 1 "expired_at 2031-03-15 is in the past"
+on_day_case "and one day later, on DHC_TODAY=2031-03-16, as well" 2031-03-16 1 "expired_at 2031-03-15 is in the past"
 
 # 31: a DHC_TODAY that is not a plain ISO date ends the run with exit 2, the
 #     code of a run that judged nothing, and not with exit 1, the code of a

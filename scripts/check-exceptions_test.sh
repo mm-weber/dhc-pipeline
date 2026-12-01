@@ -202,21 +202,25 @@ out=$(DHC_TODAY=tomorrow rescan); rc=$?
 
 # --- pins from the mutation review of the time rule ---------------------------
 
-# 13: the expiry-day boundary as it is today. On the day equal to expired_at
-#     the rescan still measures the exception; one day later it is outside
-#     the rescan. Which day counts as expired (expired_at as the last day
-#     with coverage, or as the first day without it) is an open decision of
-#     the owner: this case holds today's behaviour until that is decided, it
-#     does not say it is right.
+# 13: the expiry-day boundary (owner's decision of 2026-12-01, Trivy's reading
+#     product wide). expired_at is the first day without coverage: Trivy drops
+#     the entry at midnight UTC at the start of expired_at, so an exception is
+#     live while today < expired_at and expired when today >= expired_at. One
+#     day before expired_at is the last covered day and the rescan still
+#     measures the exception; on expired_at itself it is outside the rescan,
+#     and so it is one day later.
 fresh
 { echo "vulnerabilities:"; entry CVE-2026-0010 2031-03-01 2031-03-15; } > "$SB/root/triage/accepted-risk/grafana.yaml"
 report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0010:HIGH:suppressed"
-out=$(DHC_TODAY=2031-03-15 rescan); rc=$?
+out=$(DHC_TODAY=2031-03-14 rescan); rc=$?
 [ "$rc" -eq 0 ] && grep -q "ok grafana CVE-2026-0010" <<<"$out" && grep -qF "1 exception(s) within their tiers" <<<"$out" \
-  && pass "on DHC_TODAY=2031-03-15 an exception expiring 2031-03-15 is still measured (today's behaviour)" || fail "on DHC_TODAY=2031-03-15 an exception expiring 2031-03-15 is still measured (today's behaviour)" "rc=$rc" "$out"
+  && pass "on DHC_TODAY=2031-03-14 an exception expiring 2031-03-15 is still measured (its last covered day)" || fail "on DHC_TODAY=2031-03-14 an exception expiring 2031-03-15 is still measured (its last covered day)" "rc=$rc" "$out"
+out=$(DHC_TODAY=2031-03-15 rescan); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q "CVE-2026-0010" <<<"$out" && grep -qF "0 exception(s) within their tiers" <<<"$out" \
+  && pass "on DHC_TODAY=2031-03-15 an exception expiring 2031-03-15 is outside the rescan" || fail "on DHC_TODAY=2031-03-15 an exception expiring 2031-03-15 is outside the rescan" "rc=$rc" "$out"
 out=$(DHC_TODAY=2031-03-16 rescan); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q "CVE-2026-0010" <<<"$out" && grep -qF "0 exception(s) within their tiers" <<<"$out" \
-  && pass "and one day later, on DHC_TODAY=2031-03-16, it is outside the rescan" || fail "and one day later, on DHC_TODAY=2031-03-16, it is outside the rescan" "rc=$rc" "$out"
+  && pass "and one day later, on DHC_TODAY=2031-03-16, as well" || fail "and one day later, on DHC_TODAY=2031-03-16, as well" "rc=$rc" "$out"
 
 # 14: a DHC_TODAY that is not a plain ISO date ends the run with exit 2, the
 #     code of a non-evaluation (the one a missing KEV set has), and not with

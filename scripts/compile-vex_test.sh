@@ -1145,25 +1145,26 @@ run_reports() { # the report files under $SB, in the order given
   COMPILE_VEX_EXCEPTIONS="$SB/accepted-risk/grafana.yaml" COMPILE_VEX_SCAN_REPORTS="$list" run
 }
 
-# 43: the expiry-day boundary as it is today. A report created on the day
-#     equal to expired_at, up to its last second in UTC, still publishes the
-#     entry as affected (covered, not lapsed); a report created one day later
-#     reads it as lapsed. Which day counts as expired (expired_at as the last
-#     day with coverage, or as the first day without it) is an open decision
-#     of the owner: this case holds today's behaviour until that is decided,
-#     it does not say it is right.
+# 43: the expiry-day boundary (owner's decision of 2026-12-01, Trivy's reading
+#     product wide). expired_at is the first day without coverage: Trivy drops
+#     the entry at midnight UTC at the start of expired_at, so an entry is
+#     live while the report's UTC day < expired_at and expired from that day
+#     on. A report created on the day before, up to its last second in UTC,
+#     still publishes the entry as affected (covered, not lapsed); a report
+#     created on expired_at, from its first second in UTC, reads it as lapsed:
+#     the finding it still reports gets the lapse wording.
 fresh
 exceptions CVE-2026-56853 2026-08-28 "transfer: waiting on a release built with go1.26.7"
 report_suppressed scan.json CVE-2026-56853 "transfer: waiting on a release built with go1.26.7"
-stamped scan.json 2026-08-28T23:59:59Z
+stamped scan.json 2026-08-27T23:59:59Z
 run_x >/dev/null
-check "a report created on the expiry day publishes the entry as affected (today's behaviour)" "affected" "$(doc -r '[.statements[].status] | join(" ")')"
+check "a report created the day before the expiry day publishes the entry as affected" "affected" "$(doc -r '[.statements[].status] | join(" ")')"
 fresh
 exceptions CVE-2026-56853 2026-08-28
 report scan.json CVE-2026-56853 "pkg:golang/stdlib@v1.26.4" "$ZIPKIN"
-stamped scan.json 2026-08-29T00:00:00Z
+stamped scan.json 2026-08-28T00:00:00Z
 run_x >/dev/null
-check "a report created one day later publishes no affected statement" "under_investigation" "$(doc -r '[.statements[].status] | join(" ")')"
+check "a report created on the expiry day publishes no affected statement" "under_investigation" "$(doc -r '[.statements[].status] | join(" ")')"
 contains "and names the lapse" "$(doc -r '.statements[0].status_notes')" "expired on 2026-08-28"
 
 # 44: the day exceptions are measured against is the UTC day of the NEWEST
@@ -1185,9 +1186,11 @@ newest_report_case() { # the two report files, in the order they are given to th
 newest_report_case scan-new.json scan-old.json
 newest_report_case scan-old.json scan-new.json
 #     And it is that report's UTC day: 2026-08-29T01:30:00+02:00 is 23:30 UTC
-#     on the 28th, the expiry day, so the entry is still published as affected.
+#     on the 28th, the last covered day of an entry with expired_at 2026-08-29,
+#     so the entry is still published as affected. Read by its local day, the
+#     29th, the report would fall on the expiry day and the entry would lapse.
 fresh
-exceptions CVE-2026-56853 2026-08-28 "transfer: waiting on a release built with go1.26.7"
+exceptions CVE-2026-56853 2026-08-29 "transfer: waiting on a release built with go1.26.7"
 report_suppressed scan.json CVE-2026-56853 "transfer: waiting on a release built with go1.26.7"
 stamped scan.json 2026-08-29T01:30:00+02:00
 run_x >/dev/null

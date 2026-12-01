@@ -10,6 +10,9 @@
 # today: DHC_TODAY, a plain ISO date, is the test seam; unset or empty, the
 #   UTC day of the wall clock is read; anything else raises ValueError naming
 #   DHC_TODAY, so a mistyped seam is never answered with the wall clock.
+# expired: the one comparison of an expiry day with today (owner's decision of
+#   2026-12-01, Trivy's reading product wide). expired_at is the first day
+#   without coverage: expired(day, today) is true when today >= day.
 #
 # scripts/lint-time.sh reads this file as well, so the Python below reads no
 # clock of its own: the wall clock it is compared with is read in bash.
@@ -104,6 +107,26 @@ refused_today "DHC_TODAY=tomorrow raises ValueError naming DHC_TODAY"        "to
 refused_today "DHC_TODAY=20261224 raises ValueError naming DHC_TODAY"        "20261224"
 refused_today "DHC_TODAY=' 2026-12-24' raises ValueError naming DHC_TODAY"   " 2026-12-24"
 refused_today "DHC_TODAY='2026-12-24 ' raises ValueError naming DHC_TODAY"   "2026-12-24 "
+
+# 6: expired(day, today) is true when today >= day. expired_at is the first
+#    day without coverage (Trivy drops the entry at midnight UTC at the start
+#    of expired_at), so the day before is the last covered day, and the
+#    expiry day itself is already expired.
+expired_of() { # the expiry day, today (both YYYY-MM-DD): what expired returns, printed
+  python3 -c '
+import datetime, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import days
+try:
+    print(days.expired(datetime.date.fromisoformat(sys.argv[2]), datetime.date.fromisoformat(sys.argv[3])))
+except AttributeError as e:
+    print(f"AttributeError: {e}")
+' "$HERE" "$1" "$2" 2>&1
+}
+check "the day before expired_at is not expired (the last covered day)" "False" "$(expired_of 2031-03-15 2031-03-14)"
+check "on expired_at itself it is expired"                               "True"  "$(expired_of 2031-03-15 2031-03-15)"
+check "and the day after as well"                                        "True"  "$(expired_of 2031-03-15 2031-03-16)"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
