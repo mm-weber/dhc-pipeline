@@ -439,13 +439,14 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # The single home for every daily assertion the catalogue makes about
-      # its own state (task 9.4): visibility (Req 2.21), the admission proof
-      # (Req 2.24, task 9.6) and the exception tiers (Req 6.51, task 10.1);
+      # its own state (task 9.4): visibility (Req 2.21), the removed
+      # repositories (F8), the admission proof (Req 2.24, task 9.6) and the
+      # exception tiers (Req 6.51, task 10.1);
       # the upstream-checksum re-check joins with cluster C, ruleset drift
       # and the revocation checks with cluster D. It runs after the scans
       # because the tiers read the day's reports. Each assertion reports by
       # name and ANY failure fails the run — an invariant that soft-fails is
-      # an opinion. The four run independently (D1): one that does not hold
+      # an opinion. The five run independently (D1): one that does not hold
       # never keeps the next from being checked; the step fails once, at the
       # end, naming each.
       - name: invariants (Req 2.21, 2.24, 6.44, 6.51)
@@ -456,6 +457,12 @@ jobs:
           [ -s "$OUT/enumeration.tsv" ] || { echo "::error::invariants: ${OUT}/enumeration.tsv is missing; nothing was asserted today (Req 2.21, 2.24, 6.44, 6.51)"; exit 1; }
           rc=0
           scripts/check-visibility.sh . "$OUT/enumeration.tsv" || rc=1
+          # F8: every check that starts from the definitions is blind to a
+          # repository that left the tree. Each one in the policy file's
+          # removed list is asked for its tags as an anonymous consumer would
+          # ask, and a tag still served fails the run by name. The ghcr login
+          # above is in docker's config, which curl does not read.
+          scripts/check-removed.sh . || rc=1
           # Req 2.24: the rendered admission policy, applied by the kyverno
           # CLI against the live registry, must admit every tag-referenced
           # digest and reject the declared unsigned control. The proof lives

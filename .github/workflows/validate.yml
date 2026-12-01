@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          fetch-depth: 0 # the active-set lint diffs a pull request against its base (task 14.2)
+          fetch-depth: 0 # two lints below compare a pull request with its base (task 14.2, F8)
 
       # Exact pins + hashes in the requirements file (Req 7.5, #74): pip
       # refuses any artifact whose sha256 is not recorded there.
@@ -158,6 +158,10 @@ jobs:
       # an inactive definition or under a chart deploying no active
       # definition fails naming it (Req 1.16). The pull request's paths come
       # from the diff against its base; a push to main has nothing to refuse.
+      # The base is fetched whole, here and in the next step: --depth=1 would
+      # mark the base's tip as a commit without parents in this full clone, and
+      # once the base has moved past the commit the pull request was merged
+      # onto, no merge base is left, for this step or any later one.
       - name: active-set coherence and scope (Req 1.16, 1.18, 1.19)
         env:
           EVENT: ${{ github.event_name }}
@@ -165,12 +169,29 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT" = "pull_request" ]; then
-            git fetch --no-tags --depth=1 origin "$BASE_REF"
+            git fetch --no-tags origin "$BASE_REF"
             git diff --name-only "origin/${BASE_REF}...HEAD" > "${RUNNER_TEMP}/changed"
             scripts/lint-active-set.sh --changed "${RUNNER_TEMP}/changed" .
           else
             scripts/lint-active-set.sh .
           fi
+
+      # Finding F8: a published pair (definition directory, the repository its
+      # image: line names) leaves the tree only with an entry in the policy
+      # file's removed list, because the daily checks build their repository
+      # list from the tree. Compared with the merge base of the pull request,
+      # extracted by base-tree.sh. Any other event skips this step: a push to
+      # main has no base to compare against, and the pull request it came from
+      # was checked here.
+      - name: no published pair leaves the tree unrecorded (F8)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BASE_REF"
+          scripts/base-tree.sh "origin/${BASE_REF}" "${RUNNER_TEMP}/base"
+          scripts/lint-removed.sh "${RUNNER_TEMP}/base" .
 
       # Renovate reads no policy file, so the tracking scope reaches it as a
       # rendered ignorePaths block; a hand edit or a stale render goes red
@@ -306,6 +327,15 @@ jobs:
 
       - name: active-set lint unit tests (Req 1.16, 1.18, 1.19)
         run: scripts/lint-active-set_test.sh
+
+      - name: base of a pull request as files, unit tests (F8)
+        run: scripts/base-tree_test.sh
+
+      - name: removed-pairs lint unit tests (F8)
+        run: scripts/lint-removed_test.sh
+
+      - name: removed repositories' tags unit tests (F8; stub curl)
+        run: scripts/check-removed_test.sh
 
       - name: tracking-scope rendering unit tests (Req 1.14)
         run: scripts/render-tracking_test.sh
