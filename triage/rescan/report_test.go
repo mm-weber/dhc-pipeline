@@ -666,3 +666,53 @@ func TestBuildIssues_EPSSCellNamesAFindingWithoutACVEId(t *testing.T) {
 		t.Errorf("CVE-2024-0002 body lacks the EPSS row %q\n---body---\n%s", want, noScore.Body)
 	}
 }
+
+// F18: a failed EPSS lookup is not "no score". When the lookup failed, the
+// EPSS cell of a CVE finding names the failure and its day, so a later run can
+// fill it in; a finding without a CVE id keeps its own wording, since no lookup
+// would have scored it. With no failure recorded the CVE cell is as before.
+func TestBuildIssues_EPSSCellNamesAFailedLookupAndItsDay(t *testing.T) {
+	const ghsa = "GHSA-2c4m-59x9-fr2g"
+	inputs := func(failedOn string) Inputs {
+		return Inputs{
+			Aperture: defaultAperture,
+			Reports: []TrivyReport{
+				rep(grafanaRef,
+					vuln(ghsa, "github.com/example/mod", "1.0.0", "1.0.1", "HIGH", "advisory without a CVE id", "https://x/ghsa"),
+					vuln("CVE-2024-0002", "libxml2", "2.11.5-r0", "", "HIGH", "lookup failed", "https://x/2"),
+				),
+			},
+			EPSS:         map[string]EPSSScore{}, // a failed lookup scores nothing
+			EPSSFailedOn: failedOn,
+			KEV:          map[string]bool{},
+			Existing:     map[string]bool{},
+		}
+	}
+	epssRow := func(is []Issue, id string) string {
+		t.Helper()
+		iss, ok := findIssue(is, id)
+		if !ok {
+			t.Fatalf("expected issue for %s, got %v", id, issueCVEs(is))
+		}
+		for _, line := range strings.Split(iss.Body, "\n") {
+			if strings.HasPrefix(line, "| EPSS |") {
+				return line
+			}
+		}
+		t.Fatalf("%s body has no EPSS row\n---body---\n%s", id, iss.Body)
+		return ""
+	}
+
+	failed := BuildIssues(inputs("2026-12-01"))
+	if got, want := epssRow(failed, "CVE-2024-0002"), "| EPSS | unavailable (lookup failed on 2026-12-01) |"; got != want {
+		t.Errorf("failed lookup, CVE-2024-0002: EPSS row = %q, want %q", got, want)
+	}
+	if got, want := epssRow(failed, ghsa), "| EPSS | n/a (no CVE id; EPSS scores CVEs only) |"; got != want {
+		t.Errorf("failed lookup, %s: EPSS row = %q, want %q", ghsa, got, want)
+	}
+
+	answered := BuildIssues(inputs(""))
+	if got, want := epssRow(answered, "CVE-2024-0002"), "| EPSS | n/a |"; got != want {
+		t.Errorf("answered lookup, CVE-2024-0002: EPSS row = %q, want %q", got, want)
+	}
+}

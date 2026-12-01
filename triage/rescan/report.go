@@ -109,8 +109,11 @@ type Inputs struct {
 	Aperture []string
 	Reports  []TrivyReport
 	EPSS     map[string]EPSSScore
-	KEV      map[string]bool
-	Existing map[string]bool
+	// EPSSFailedOn is the day (YYYY-MM-DD) today's EPSS lookup failed on;
+	// empty means the lookup answered (F18).
+	EPSSFailedOn string
+	KEV          map[string]bool
+	Existing     map[string]bool
 }
 
 // Aggregate collapses all HIGH/CRITICAL vulns across reports into one Finding
