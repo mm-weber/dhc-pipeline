@@ -541,7 +541,9 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   `scripts/lint-removed.sh`). The daily check then fails the rescan while the
   repository serves tags to an anonymous consumer (Req 2.32,
   `scripts/check-removed.sh`). An entry leaves only when its pair is
-  published again.
+  published again, so one for a pair that never existed stays: check it
+  before merging. A push to `main` is compared with the commit before it, so
+  a merge over a red check or a direct push is reported after the fact.
 - The ruleset that enforces the gates is code: `.github/rulesets/main_sec.json`
   (GitHub's export format) is compared daily against the live ruleset
   through anonymous reads, both directions (Req 9.8, 9.9); `CODEOWNERS` names

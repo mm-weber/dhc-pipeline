@@ -45,7 +45,7 @@ rests on.
 
 | Path | What |
 |---|---|
-| `image/` | Definitions: hardened-app, cert-manager ×3, valkey (+`valkey-compat` variant); drill-app, the live-drill fixture of task group 16, retired 2026-11-07 (its published tags stay, nothing scans them; LOG 2026-11-07); grafana, inactive from 2026-10-19 and active again since 2026-11-10 (the owner's call, LOG 2026-11-10), frozen at 13.1.7 until a bump lands |
+| `image/` | Definitions: hardened-app, cert-manager ×3, valkey (+`valkey-compat` variant); drill-app, the live-drill fixture of task group 16, retired 2026-11-07 (LOG 2026-11-07; measured 2026-12-01, the registry answers DENIED to an anonymous token request for its repository; the rescan asks daily); grafana, inactive from 2026-10-19 and active again since 2026-11-10 (the owner's call, LOG 2026-11-10), frozen at 13.1.7 until a bump lands |
 | `chart/` | Upstream charts pinned + hardened via overrides only; one owned chart |
 | `test/` | Ginkgo/kind e2e: readiness, live securityContext, functional probes, upgrades |
 | `triage/` | OpenVEX source, accepted-risk exceptions, decision log, upstream investigations |

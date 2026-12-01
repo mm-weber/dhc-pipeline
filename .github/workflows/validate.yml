@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          fetch-depth: 0 # two lints below compare a pull request with its base (task 14.2, F8)
+          fetch-depth: 0 # two lints below compare with a base: a pull request's (task 14.2, F8), a push's (F8)
 
       # Exact pins + hashes in the requirements file (Req 7.5, #74): pip
       # refuses any artifact whose sha256 is not recorded there.
@@ -179,18 +179,36 @@ jobs:
       # Finding F8: a published pair (definition directory, the repository its
       # image: line names) leaves the tree only with an entry in the policy
       # file's removed list, because the daily checks build their repository
-      # list from the tree. Compared with the merge base of the pull request,
-      # extracted by base-tree.sh. Any other event skips this step: a push to
-      # main has no base to compare against, and the pull request it came from
-      # was checked here.
+      # list from the tree. A pull request is compared with its merge base. A push
+      # to main (the only branch whose pushes run this workflow) is compared
+      # with the commit main pointed at before it, so a merge over a red check
+      # or a direct push is reported on main, after the fact, in that push's
+      # own run: the next push starts from the tree without the pair.
+      # base-tree.sh extracts the merge base of the ref it is given and HEAD:
+      # for a fast-forward that is the commit before the push; a push that is
+      # not one is compared from the common ancestor, so what only the
+      # overwritten commits held is not compared. A push whose previous commit
+      # is not known fails by name. Any other event skips this step.
       - name: no published pair leaves the tree unrecorded (F8)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
+          EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "$BASE_REF"
-          scripts/base-tree.sh "origin/${BASE_REF}" "${RUNNER_TEMP}/base"
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            base="origin/${BASE_REF}"
+          else
+            if [ -z "${BEFORE//0/}" ]; then
+              echo "::error::validate: base unknown: the push event names no commit before it (before: '${BEFORE}'), so nothing can be compared (F8)" >&2
+              exit 1
+            fi
+            git fetch --no-tags origin "$BEFORE" # an overwritten commit is on no branch
+            base="$BEFORE"
+          fi
+          scripts/base-tree.sh "$base" "${RUNNER_TEMP}/base"
           scripts/lint-removed.sh "${RUNNER_TEMP}/base" .
 
       # Renovate reads no policy file, so the tracking scope reaches it as a

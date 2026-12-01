@@ -283,7 +283,8 @@ track (`conductor/tracks.md`).
       directory ("Deactivate a definition"); nothing enforces it.
       Closed 2026-12-01 (cluster 3.8, finding F8): a published pair leaves
       the tree only with an entry in the `removed:` list of
-      `catalogue-policy.yaml` (`lint-removed.sh` in validate, Req 2.31), and
+      `catalogue-policy.yaml` (`lint-removed.sh` in validate, on a pull
+      request and on a push to `main`, Req 2.31), and
       the daily `check-removed.sh` fails the rescan while a removed
       repository serves tags (Req 2.32).
 - [ ] `build.yml` and `e2e.yml` fetch the base with `--depth=1` (found

@@ -563,7 +563,7 @@
     - _Requirements: Req 7.11_
   - [ ] 20.2 The dispositions: each finding the owner's decision, the fix clusters ordered
   - [ ] 20.3 The fixes, one pull request per cluster, code test-first
-    - Cluster 3.8 (finding F8) adds 2.31 and 2.32: the removed list, the comparison with the pull request's base, the daily listing of removed repositories
+    - Cluster 3.8 (finding F8) adds 2.31 and 2.32: the removed list, the comparison with the base of a pull request or of a push to main, the daily listing of removed repositories
     - _Requirements: Req 2.31, Req 2.32_
   - [ ] 20.4 Evidence: the LOG entry, the ledger rows whose mechanism changed
     - _Requirements: Req 7.11_

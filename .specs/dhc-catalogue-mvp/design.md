@@ -1398,7 +1398,9 @@ scanned and tiered against valkey's exception file. The effect was latent: on 20
 2026-12-01; 2.31, 2.32).** Every daily check builds its repositories from the `image:` lines
 under `image/`, so a repository whose last publisher left the tree dropped out of all of
 them with a green run, its tags still pulled by anyone. Measured on 2026-11-24: drill-app,
-retired on 2026-11-08, still served three tags on a digest nothing scanned.
+retired on 2026-11-08, still served three tags on a digest nothing scanned. Measured on
+2026-12-01: the registry answers DENIED to an anonymous token request for it, so nobody can
+pull without credentials and the first rescan of the check is expected clean.
 
 - **Decision (owner, 2026-11-24).** A `removed:` list in `catalogue-policy.yaml`; validate
   compares a pull request with its base and fails on a removal without an entry; the daily
@@ -1413,7 +1415,20 @@ retired on 2026-11-08, still served three tags on a digest nothing scanned.
 - **The base** is the merge base of the pull request, extracted as files by
   `scripts/base-tree.sh` (`image/`, `catalogue-policy.yaml`, `triage/vex/`), so what `main`
   gained since is not read as a removal. Without a merge base it fails; it never compares
-  against nothing. A push to `main` has no base and skips the step.
+  against nothing. Each file is the commit's blob byte for byte, so no git attribute and no
+  line-end setting drops or changes one; a symlink or a submodule at or under the three
+  paths, or at `triage`, is refused by name.
+- **A push to `main`** is compared too, with the commit `main` pointed at before it
+  (`github.event.before`), so a merge over a red check or a direct push is reported on
+  `main`, after the fact. It is reported once, by that push's run: the next push starts from
+  the tree without the pair. The base is again a merge base, so a push that is not a
+  fast-forward is compared from the common ancestor, and what only the overwritten commits
+  held is not compared; the committed ruleset refuses such a push to everyone but its bypass
+  role. An empty or all-zero previous commit fails as base unknown, and one that cannot be
+  fetched fails with git's message.
+- **A wrong entry stays.** No check knows whether a pair ever existed, so an entry for one
+  that never did is accepted, and the rule that keeps entries then keeps it: it is checked
+  before the merge.
 - **One reader of the list**, `removed_pairs` in `scripts/definition-lib.sh`, refuses
   anything it cannot read (a missing, unknown or repeated key, a pair declared twice), because
   an empty answer would drop the repository again. `published_repository` stays the one
@@ -1422,8 +1437,12 @@ retired on 2026-11-08, still served three tags on a digest nothing scanned.
   step, under `if: always()`, with no credentials, as the visibility check does. It needs
   neither the enumeration nor a scan, so a failed scan step, which skips the invariants, does
   not skip it. A repository a current definition publishes to is left to the
-  rescan. 401, 403 or 404 to the token request or the first page is an answer, nobody can
-  pull; every other failure is retried and then fails by name, never read as "no tags". The
+  rescan. A refusal of the token request or of the first page by the registry itself is an
+  answer, nobody can pull: a 401, 403 or 404 whose JSON body has a non-empty `errors` list
+  with every code DENIED, UNAUTHORIZED or NAME_UNKNOWN, with no Retry-After header and no
+  x-ratelimit-remaining of 0. Anything else under those statuses (a rate limit, a proxy's
+  page), a refused later page and every other failure is retried and then fails by name,
+  never read as "no tags". The
   first page alone is not enough: measured on 2026-11-26, one page hid the newest valkey tags
   among 530.
 - **Trade-offs.** The run stays red until the tags are gone or anonymous pulls are refused,
@@ -1982,10 +2001,10 @@ ports: [3000/tcp]
 | Scheduled rebuild with an unchanged package set | discarded before any push under the `on-change` publish policy; digest equality logged as the reproducibility measurement | 2.15 |
 | A tool the publish-on-change comparator needs (docker, cosign, jq) is missing from PATH | the comparator refuses (exit 2) naming the tool, the rebuild leg fails, nothing is published or discarded; a missing tool never reads as a package-set difference | 2.15, 2.16 |
 | Repository or catalogue tag refuses an anonymous pull | daily invariants step fails the rescan run naming it | 2.21 |
-| A pull request takes a published pair (definition directory, repository) out of the tree without an entry in the removed list, drops an entry whose pair is not published again, or keeps one for a pair the tree publishes | validate.yml fails naming the directory and the repository; a removed list that cannot be read fails naming the entry | 2.31 |
-| The base of a pull request cannot be extracted (no merge base), or publishes no pair | the step fails by name, nothing is compared and nothing passes | 2.31 |
+| A pull request, or a push to `main`, takes a published pair (definition directory, repository) out of the tree without an entry in the removed list, drops an entry whose pair is not published again, or keeps one for a pair the tree publishes | validate.yml fails naming the directory and the repository; a removed list that cannot be read fails naming the entry | 2.31 |
+| The base of a pull request or of a push is unknown, cannot be extracted (no merge base, a symlink or a submodule in it), has a removed list that cannot be read, or publishes no pair | the step fails by name, nothing is compared and nothing passes | 2.31 |
 | A repository of the removed list that no current definition publishes to still serves a tag to an anonymous consumer | the daily step "removed repositories serve no tag" fails the rescan run naming the repository, the count and the first five tags, every day until the tags are gone or it refuses anonymous pulls | 2.32 |
-| The tags of a removed repository cannot be read | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
+| The tags of a removed repository cannot be read (a 401, 403 or 404 that is not the registry's own refusal included) | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
 | Tag-referenced digest rejected by the verification policy, or the control digest admitted | daily invariants step fails the rescan run | 2.24 |
 | Rendered verification artifact, workflow cron, job permissions or dispatch inputs drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
