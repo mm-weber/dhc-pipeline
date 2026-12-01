@@ -416,5 +416,23 @@ rm "$SB/catalogue-policy.yaml"
 out=$(removed_pairs "$SB" 2>"$SB/stderr"); rc=$?
 check "removed_pairs: no policy file: exit 2, nothing on stdout, one ::error line naming it" "rc=2 stdout= lines=1 named=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ') named=$(grep -c '^::error.*catalogue-policy\.yaml' "$SB/stderr")"
 
+# 34: removed_pairs: what a repository's host is (a dot, a port or localhost) and
+#     what its path is; a value of another type; a file that is no policy. An
+#     impossible date is the YAML reader's own error and is refused like one.
+removed_second "a repository that is only a host" "repository" "$E_DEF" '    repository: ghcr.io' "$E_DATE" "$E_REASON"
+removed_second "a host without dot, port or localhost" "repository" "$E_DEF" '    repository: app/x' "$E_DATE" "$E_REASON"
+removed_second "upper case in a repository's path" "repository" "$E_DEF" '    repository: ghcr.io/acme/Imgs/app' "$E_DATE" "$E_REASON"
+removed_second "a reason that is a number" "reason" "$E_DEF" "$E_REPO" "$E_DATE" '    reason: 5'
+removed_second "a definition that is a number" "definition" '  - definition: 5' "$E_REPO" "$E_DATE" "$E_REASON"
+removed_refused "an impossible date, unquoted" "removed_pairs: .*(month|calendar day)" "${REMOVED_1[@]}" "$E_DEF" "$E_REPO" '    date: 2026-13-45' "$E_REASON"
+removed_refused "broken YAML" "removed_pairs: .*YAML" "${REMOVED_1[@]}" '  - definition: [app'
+policy '- active_set' '- removed'
+out=$(removed_pairs "$SB" 2>"$SB/stderr"); rc=$?
+check "removed_pairs: a policy that is a list: exit 2, nothing on stdout, one ::error line naming it" "rc=2 stdout= lines=1 named=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ') named=$(grep -c '^::error.*removed_pairs: .*map' "$SB/stderr")"
+for R in registry.acme.io:5000/imgs/app registry:5000/app localhost:5000/app localhost/app; do
+  policy 'active_set: [app]' 'removed:' "$E_DEF" "    repository: $R" "$E_DATE" "$E_REASON"
+  check "removed_pairs: the repository $R is accepted" "$(printf 'app\t%s\nrc=0' "$R")" "$(removed_pairs "$SB" 2>&1; echo "rc=$?")"
+done
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

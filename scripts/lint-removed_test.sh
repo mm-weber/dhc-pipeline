@@ -173,5 +173,60 @@ fresh; sed -i '/^image:/d' "$SB/head/image/db/image.yaml"
 refused "V1 image: line dropped, no entry" "db=$REPOS/db"
 policy head "db=$REPOS/db"; passes "V1 image: line dropped, its entry"
 
+# 12: an image.yaml that cannot be read is never a pair that is not there:
+#     exit 2, one ::error line naming the file, no verdict on the tree. In the
+#     base a skipped pair is one the head may lose; in the head a skipped pair
+#     is a false V1, and a new one (zz) hides a V3. A failed read is also
+#     simulated by an awk stub that fails on that file alone, for a run as root
+#     reads a file of mode 000.
+unreadable() { # label, the file relative to the sandbox; exit 2 and one error line naming it
+  run
+  [ "$RC" -eq 2 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq 1 ] && grep '^::error.*lint-removed' <<<"$OUT" | grep -qF "$SB/$2" \
+    && ! grep -qE 'violation|published pair' <<<"$OUT" && pass "$1" \
+    || fail "$1" "want: exit 2 and one ::error line of lint-removed naming $SB/$2, no verdict" "exit=$RC" "got: $OUT"
+}
+for T in base/image/db head/image/db head/image/zz; do
+  Y="$T/image.yaml"
+  fresh; mkdir -p "$SB/$T"; rm -f "$SB/$Y"; ln -s nowhere.yaml "$SB/$Y"; unreadable "a dangling symlink, $Y: exit 2 by name" "$Y"
+  fresh; rm -f "$SB/$Y"; mkdir -p "$SB/$Y"; unreadable "a directory named image.yaml, $Y: exit 2 by name" "$Y"
+  if [ "$(id -u)" -ne 0 ]; then
+    fresh; def "${T%%/*}" "${T##*/}" "$REPOS/${T##*/}"; chmod 000 "$SB/$Y"; unreadable "mode 000, $Y: exit 2 by name" "$Y"
+  fi
+  fresh; def "${T%%/*}" "${T##*/}" "$REPOS/${T##*/}"; mkdir "$SB/bin"
+  # shellcheck disable=SC2016  # the stub expands them
+  printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = "$STUB_UNREADABLE" ] && { echo "awk: cannot read $a" >&2; exit 2; }; done\nexec %s "$@"\n' "$(command -v awk)" > "$SB/bin/awk"
+  chmod +x "$SB/bin/awk"
+  OLDPATH="$PATH"; export STUB_UNREADABLE="$SB/$Y"; PATH="$SB/bin:$PATH"
+  unreadable "a failing read, $Y: exit 2 by name" "$Y"
+  PATH="$OLDPATH"; unset STUB_UNREADABLE
+done
+
+# 13: a pair is compared as text, not as a pattern: an entry that differs from
+#     the pair only where the pair has a dot is another pair, for V1, V2 and V3.
+fresh; def base db "$REPOS/db.next"; rm -r "$SB/head/image/db"; policy head "db=$REPOS/db-next"
+refused "V1 an entry that differs only at a dot" "db=$REPOS/db.next"
+fresh; policy base "old=$REPOS/old.next"; policy head "old=$REPOS/old-next"
+refused "V2 an entry that differs only at a dot" "old=$REPOS/old.next"
+fresh; def base db "$REPOS/db.next"; def head db "$REPOS/db-next"; policy head "db=$REPOS/db.next"
+passes "V3 an entry that differs from the published pair only at a dot"
+
+# 14: one violation of each rule at once: exit 1, one line each.
+fresh; rm -r "$SB/head/image/db"; policy base "old=$REPOS/old"; policy head "app=$REPOS/app"
+refused "V1, V2 and V3 at once, one line each" "db=$REPOS/db" "old=$REPOS/old" "app=$REPOS/app"
+
+# 15: the command line: a third argument is a usage error, and root is the
+#     repository the script lies in by default, whatever the current directory.
+fresh; OUT=$("$LINT" "$SB/base" "$SB/head" "$SB/head" 2>&1); RC=$?
+[ "$RC" -eq 2 ] && grep '^::error.*lint-removed' <<<"$OUT" | grep -q 'base-root' && pass "three arguments: exit 2 by name" \
+  || fail "three arguments: exit 2 by name" "want: exit 2 and an ::error line of lint-removed naming base-root" "exit=$RC" "got: $OUT"
+own_root() { mkdir "$SB/head/scripts"; cp "$HERE/lint-removed.sh" "$HERE/definition-lib.sh" "$HERE/days.py" "$SB/head/scripts/"; }
+run_default() { OUT=$(cd "$SB/base" && "$SB/head/scripts/lint-removed.sh" "$SB/base" 2>&1); RC=$?; }
+fresh; own_root; rm -r "$SB/head/image/db"; run_default
+[ "$RC" -eq 1 ] && grep '^::error file=catalogue-policy.yaml::lint-removed: ' <<<"$OUT" | grep -qF "$REPOS/db " && pass "no root argument: the script's repository, not the current directory" \
+  || fail "no root argument: the script's repository, not the current directory" "want: exit 1 and the V1 line for $REPOS/db" "exit=$RC" "got: $OUT"
+fresh; own_root; run_default
+[ "$RC" -eq 0 ] && ! grep -q '::error' <<<"$OUT" && pass "no root argument: the script's repository, unchanged" \
+  || fail "no root argument: the script's repository, unchanged" "want: exit 0" "exit=$RC" "got: $OUT"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-removed tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
