@@ -7,7 +7,7 @@
 // Usage:
 //
 //	rescan-report --trivy <dir> --aperture <CRITICAL,HIGH,...> [--epss f | --epss-failed-on YYYY-MM-DD] [--kev f] [--existing f]
-//	rescan-report --refresh <file> --kev f [--epss f | --epss-failed-on YYYY-MM-DD]
+//	rescan-report --refresh <file> --kev f [--epss f --asked f | --epss-failed-on YYYY-MM-DD]
 //
 // --trivy is a directory of Trivy image-scan JSON reports (one per image). The
 // enrichment/dedup inputs are optional. A missing or unreadable --epss or
@@ -31,8 +31,12 @@
 // needed there. --kev is required: a missing flag or an unusable file ends the
 // run with nothing printed. --epss and --epss-failed-on work as in the filing
 // mode; with neither, or with an --epss file that cannot be read or parsed (a
-// warning), the EPSS cells are left alone. A --refresh file that
-// cannot be read or parsed ends the run with nothing printed.
+// warning), the EPSS cells are left alone. --asked <file> names the ids the
+// EPSS lookup asked for, one per line (the workflow's cves.txt); only lines
+// starting with CVE- count. An unavailable EPSS cell is filled in only for an
+// id on that list, so without --asked no EPSS cell is rewritten. An --asked
+// file that cannot be read ends the run with nothing printed. A --refresh file
+// that cannot be read or parsed ends the run with nothing printed.
 package main
 
 import (
@@ -55,10 +59,11 @@ func main() {
 	existingFile := flag.String("existing", "", "JSON array of already-open CVE IDs — optional")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (catalogue-policy.yaml triage.aperture) — required")
 	refreshFile := flag.String("refresh", "", "JSON array of open cve issues [{number, id, body}]: print the issues whose body needs an edit instead of filing; needs --kev")
+	askedFile := flag.String("asked", "", "with --refresh: the ids the EPSS lookup asked for, one per line (lines starting with CVE-); optional")
 	flag.Parse()
 
 	if *refreshFile != "" {
-		refresh(*refreshFile, *kevFile, *epssFile, *epssFailedOn)
+		refresh(*refreshFile, *kevFile, *epssFile, *epssFailedOn, *askedFile)
 		return
 	}
 	if *trivyDir == "" {
@@ -123,7 +128,7 @@ func main() {
 
 // refresh is the --refresh mode: it prints the open issues whose EPSS or KEV
 // cell RefreshIssueBody brought up to date, as [{"number", "body"}].
-func refresh(refreshFile, kevFile, epssFile, epssFailedOn string) {
+func refresh(refreshFile, kevFile, epssFile, epssFailedOn, askedFile string) {
 	if kevFile == "" {
 		fatal("--refresh needs --kev <file>: the KEV cell cannot be refreshed without the catalogue")
 	}
@@ -151,20 +156,23 @@ func refresh(refreshFile, kevFile, epssFile, epssFailedOn string) {
 	if in.KEVListed, err = readInto(kevFile, rescan.ParseKEVDates); err != nil {
 		fatal("kev: " + err.Error())
 	}
-	// RefreshIssueBody fills an "unavailable" EPSS cell whenever EPSSFailedOn
-	// is empty, with "n/a" for an id the lookup has no score for. So without
-	// a readable EPSS answer the field must not stay empty, or every such
-	// cell would turn into "n/a" for good.
+	asked := map[string]bool{}
+	if askedFile != "" {
+		if asked, err = readInto(askedFile, parseAsked); err != nil {
+			fatal("asked: " + err.Error())
+		}
+	}
+	// RefreshIssueBody fills an "unavailable" EPSS cell only for an id in
+	// EPSSAsked, with "n/a" for an asked id the lookup has no score for. So
+	// the asked ids are handed over only together with a readable EPSS
+	// answer: nothing asked, nothing rewritten.
 	if epssFile != "" {
 		if m, err := readInto(epssFile, rescan.ParseEPSS); err != nil {
 			warn("epss: %v (leaving the EPSS cells alone)", err)
-			epssFile = ""
 		} else {
 			in.EPSS = m
+			in.EPSSAsked = asked
 		}
-	}
-	if epssFile == "" && in.EPSSFailedOn == "" {
-		in.EPSSFailedOn = "no EPSS answer in this run"
 	}
 	type edit struct {
 		Number int    `json:"number"`
@@ -204,6 +212,18 @@ func loadTrivy(dir string) ([]rescan.TrivyReport, error) {
 		reports = append(reports, r)
 	}
 	return reports, nil
+}
+
+// parseAsked reads the ids the EPSS lookup asked for, one per line; a line
+// not starting with CVE- is ignored.
+func parseAsked(data []byte) (map[string]bool, error) {
+	asked := map[string]bool{}
+	for _, line := range strings.Split(string(data), "\n") {
+		if id := strings.TrimSpace(line); strings.HasPrefix(id, "CVE-") {
+			asked[id] = true
+		}
+	}
+	return asked, nil
 }
 
 func readInto[T any](path string, parse func([]byte) (T, error)) (T, error) {
