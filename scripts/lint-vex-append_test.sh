@@ -559,5 +559,91 @@ for P in triage "$VEX"; do
   grep -qF "no $VEX" <<<"$OUT" && pass "(e) base $P absent is the plain line" || fail "(e) base $P absent is the plain line" "want: 'no $VEX'" "got: $OUT"
 done
 
+# 15: cases a changed lint got past.
+only() { # label, text: exit 1 and exactly one ::error line, which holds the text
+  run
+  [ "$RC" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq 1 ] && grep '^::error file=' <<<"$OUT" | grep -qF -- "$2" && ! grep -q Traceback <<<"$OUT" && pass "$1" \
+    || fail "$1" "want: exit 1 and one ::error line, holding $2" "exit=$RC" "got: $OUT"
+}
+summary() { # label, text: exit 0 and the summary line holds the text
+  run
+  [ "$RC" -eq 0 ] && grep -qF -- "$2" <<<"$OUT" && pass "$1" || fail "$1" "want: exit 0 and a summary line holding $2" "exit=$RC" "got: $OUT"
+}
+both() { local t; for t in base head; do change "$t" "$ONE" "$1"; done; }
+# (a) the version of a product
+fresh; change head "$TWO" 'p["@id"] = p["@id"].replace("app?", "app@?")'; passes "15 (a) an empty version is none"
+fresh; change head "$ONE" 'p["@id"] = p["@id"].replace("@1.0", "@")'; refused "15 (a) a version emptied" "$ONE" version "CVE-2026-1001=app"
+# an '@' in the namespace or in a subpath is no version, and a text that is no
+# purl has none. The published @id, what becomes of it:
+while read -r ID TO; do
+  fresh; both "s[1]['products'][0]['@id'] = '$ID'"; passes "15 (a) $ID kept"
+  change head "$ONE" "s[1]['products'][0]['@id'] = '$TO'"; named "15 (a) $ID become $TO" 1 "the claim CVE-2026-1002 about $ID is "
+done <<'IDS'
+pkg:oci/@acme/app?arch=amd64 pkg:oci/@acme/web?arch=amd64
+pkg:oci/app#usr/x@2 pkg:oci/app#usr/x@3
+https://example.com/app@1.0 https://example.com/app@1.1
+IDS
+fresh; both "s[1]['products'][0]['@id'] = 'pkg:oci/@acme/app@1.0?$QUAL'"
+change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.1")'
+passes "15 (a) a version moved behind an '@' in the namespace"
+# (b) A3 needs repository_url given once
+for Q in "repository_url=$APP&repository_url=ghcr.io/acme/imgs/web" "repository_url=ghcr.io/acme/imgs/web&repository_url=$APP" "repository_url=$APP&repository_url=$APP"; do
+  retired "$GONE"; change base "$TWO" "p['@id'] = 'pkg:oci/app?$Q'"; rm "$SB/head/$VEX/$TWO"
+  refused "15 (b) A3 spelled $Q" "$TWO" "" "CVE-2026-2001=app"
+done
+# (c) timestamps: RFC 3339 and nothing after it, in the years a time can have
+for T in '2026-11-03T00:00:00Z and more' '2026-11-03T00:00:00Z\n' '2026-11-03 00:00:00Z' 0001-01-01T00:00:00+23:00 9999-12-31T23:59:59-23:00; do
+  fresh; add "n['timestamp'] = '$T'"; refused "15 (c) a new claim at $T" "$ONE" "RFC 3339" "CVE-2026-1002=app"
+done
+for T in '' yesterday; do
+  fresh; file_of "n['vulnerability']['name'] = 'CVE-2026-3001'; n['timestamp'] = '$T'"
+  refused "15 (c) a claim on a new CVE at '$T'" three.openvex.json "RFC 3339" "CVE-2026-3001=app"
+done
+fresh; both "s[1]['timestamp'] = 'yesterday'"; passes "15 (c) a published timestamp that is no time kept"
+change head "$ONE" "s[1]['timestamp'] = 'last week'"; refused "15 (c) a published timestamp that is no time changed to another" "$ONE" timestamp "CVE-2026-1002=app"
+# to its last digit
+fresh; both "s[1]['timestamp'] = '2026-11-02T00:00:00.1Z'"; add "n['timestamp'] = '2026-11-02T00:00:00.10000000000000000000001Z'"
+passes "15 (c) a claim later in the 23rd digit"
+fresh; both "s[1]['timestamp'] = '2026-11-02T00:00:00.1Z'"; change head "$ONE" "s[1]['timestamp'] = '2026-11-02T00:00:00.10000000000000000000001Z'"
+refused "15 (c) a published timestamp changed in the 23rd digit" "$ONE" timestamp "CVE-2026-1002=app"
+# (d) what is no change
+fresh; both "s[1]['vulnerability'] = {'name': 'CVE-2026-1002', 'description': 'x'}; p['identifiers'] = {'cpe23': 'a', 'purl': 'b'}"
+change head "$ONE" "s[1]['vulnerability'] = dict(reversed(list(s[1]['vulnerability'].items()))); p['identifiers'] = dict(reversed(list(p['identifiers'].items())))"
+passes "15 (d) the keys of a vulnerability and of a product's field reordered"
+fresh; change head "$ONE" 'p["subcomponents"].append(p["subcomponents"][0])'; passes "15 (d) a subcomponent repeated"
+fresh; both "p['status_notes'] = 'a'; p['impact_statement'] = 'b'"; change head "$ONE" "p['status_notes'] = 'c'; del p['impact_statement']"
+passes "15 (d) a product's status_notes changed and impact_statement dropped"
+fresh; for T in base head; do broken "$SB/$T/$VEX/.hidden.json" "not JSON"; done; passes "15 (d) an unreadable dotfile"
+# (e) what cannot be read
+for S in '"pkg:golang/example.com/c"' '["pkg:golang/example.com/c"]' '{"@id": "pkg:golang/example.com/c"}'; do
+  fresh; for T in base head; do change "$T" "$TWO" "p['subcomponents'] = $S"; done; named "15 (e) base subcomponents $S" 2 "$VEX/$TWO"
+  fresh; change head "$TWO" "p['subcomponents'] = $S"; only "15 (e) head subcomponents $S" "file=$VEX/$TWO::"
+done
+for T in base head; do
+  fresh; python3 -c 'print("{\"statements\": " + "[" * 200000 + "]" * 200000 + "}")' > "$SB/$T/$VEX/$TWO"
+  named "15 (e) $T file nested too deep" "$([ "$T" = base ] && echo 2 || echo 1)" "$VEX/$TWO"
+done
+fresh; rm "$SB/head/image/web/image.yaml"; ln -s /dev/null "$SB/head/image/web/image.yaml"; named "15 (e) head image.yaml no plain file" 1 image/web/image.yaml
+fresh; rm -r "$SB/head/$VEX"; echo x > "$SB/head/$VEX"; only "15 (e) head $VEX a file" "file=$VEX::"
+# (f) one line per violation, and it says which
+fresh; broken "$SB/head/$VEX/$TWO" "not JSON"; only "15 (f) an unreadable head file is not a deleted one too" "file=$VEX/$TWO::"
+fresh; change head "$ONE" 's[1]["status"] = "affected"'; only "15 (f) a changed claim is not a new one too" "is changed (status);"
+fresh; add "n['action_statement'] = 'wait'; n['timestamp'] = '2026-11-03T00:00:00Z'"; change head "$ONE" 's[1]["status"] = "affected"; s.insert(0, s.pop())'
+only "15 (f) a changed claim is compared with the nearest" "is changed (status);"
+fresh; change head "$ONE" 's[1]["products"] = copy.deepcopy(s[0]["products"][1:]); s[1]["timestamp"] = "2026-11-03T00:00:00Z"'
+only "15 (f) a claim is not changed into one about another product" "@1.0?$QUAL is missing;"
+fresh; change head "$ONE" 's[1]["vulnerability"]["name"] = "CVE-2026-9009"; s[1]["timestamp"] = "2026-11-03T00:00:00Z"'
+only "15 (f) a claim is not changed into one on another CVE" "the claim CVE-2026-1002 about pkg:oci/app@1.0?$QUAL is missing;"
+fresh; add "n['timestamp'] = ''"; only "15 (f) an empty timestamp is there and not RFC 3339" "RFC 3339"
+# a text of a claim never starts a line of its own
+for WHERE in "n['products'][0]['@id']" "n['vulnerability']['name']" "n['timestamp']"; do
+  fresh; add "del n['timestamp']; $WHERE = 'x\\n::error file=forged::forged\\n::warning::forged'"; only "15 (f) line breaks in $WHERE" "\\n::error file=forged"
+  ! grep -qE '^::(error file=forged|warning)' <<<"$OUT" && pass "15 (f) line breaks in $WHERE forge no line" || fail "15 (f) line breaks in $WHERE forge no line" "got: $OUT"
+done
+# (g) the summary counts the claims A3 let go
+retired "$GONE"; rm "$SB/head/$VEX/$TWO"; summary "15 (g) one claim gone with its file" "but 1 about a removed repository"
+retired "$GONE"; change head "$ONE" 'del s[0]["products"][0], s[1]'; summary "15 (g) two claims gone from a file that stays" "but 2 about a removed repository"
+retired "$GONE"; change head "$ONE" 'del s[1]'; rm "$SB/head/$VEX/$TWO"; summary "15 (g) one of each" "but 2 about a removed repository"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-append tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
