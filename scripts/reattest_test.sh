@@ -131,11 +131,31 @@ STUB
 printf 'curl %s\n' "$*" >> "${STUB_ARGV}"
 exit 0
 STUB
+  # Stands in for scripts/definition-of.sh <repository> <index-digest> [root]
+  # (finding F25). reattest.sh calls the helper by path, so a stub on PATH is
+  # never found: REATTEST_DEFINITION_OF names the helper to run, and every case
+  # gets this one. It answers the repository's short name, which is the
+  # definition wherever one definition publishes to one repository. A case
+  # about a shared repository writes the answer for a digest to
+  # $SB/definition-<64 hex>, or the reason of a refusal to
+  # $SB/definition-fail-<64 hex> (exit 1, one ::error line on stderr, nothing
+  # on stdout, as the helper refuses). Inert unless a case writes such a file.
+  cat > "$SB/bin/definition-of" <<'STUB'
+#!/usr/bin/env bash
+printf 'definition-of %s\n' "$*" >> "${STUB_ARGV}"
+hex="${2#sha256:}"
+if [ -f "${STUB_DIR}/definition-fail-${hex}" ]; then
+  echo "::error::definition-of: $1@$2: $(cat "${STUB_DIR}/definition-fail-${hex}")" >&2; exit 1
+fi
+if [ -f "${STUB_DIR}/definition-${hex}" ]; then cat "${STUB_DIR}/definition-${hex}"; exit 0; fi
+printf '%s\n' "${1##*/}"
+STUB
   chmod +x "$SB"/bin/*
   export STUB_ARGV="$SB/argv" STUB_DIR="$SB" STUB_DB_UPDATED="$DB_UPDATED"; : > "$STUB_ARGV"
   # What the rescan workflow declares for trivy, and the only source for the
   # database's origin (Req 6.55).
   export TRIVY_DB_REPOSITORY="$DB_REPO"
+  export REATTEST_DEFINITION_OF="$SB/bin/definition-of"
   report
   # The default digest carries one OpenVEX attestation, on the digest and on its
   # manifest. A case that leaves it so adds an envelope that verifies; a case
@@ -340,6 +360,78 @@ out=$(REATTEST_READ_RETRY_DELAY=0 STUB_CRANE_FAIL="MANIFEST_UNKNOWN" run); rc=$?
 [ "$rc" -eq 0 ] && [ "$(rec '.reattested')" = "true" ] && [ "$(rec '.previous_documents')" = "0" ] \
   && pass "the code MANIFEST_UNKNOWN alone, without the words, is a new digest" \
   || fail "the code MANIFEST_UNKNOWN alone, without the words, is a new digest" "rc=$rc, record: $(cat "$SB/out/reattest.jsonl")" "$out"
+
+# 15: the definition of a digest comes from scripts/definition-of.sh, not from
+#     the repository name (finding F25). Two definitions can publish to one
+#     repository: image/valkey-compat publishes to .../valkey. Two valkey
+#     digests in one run. For the first the helper refuses (no build record):
+#     nothing is attested for it, it is counted and recorded as failed, the run
+#     exits 1, and the run goes on. For the second the helper answers
+#     valkey-compat: the compile runs as valkey-compat, so the finding Trivy
+#     suppressed by triage/accepted-risk/valkey-compat.yaml is published as
+#     affected (compiled as valkey it is dropped, and the accepted risk
+#     vanishes from the re-attested document). The report and the work
+#     directory stay keyed by the repository's short name (valkey__<12 hex>),
+#     which is what the rescan writes and its other steps read back.
+V_FAIL="sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+V_FAIL_M="sha256:b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1"
+V_COMPAT="sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+V_COMPAT_M="sha256:c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+fresh
+mkdir -p "$SB/root/image/valkey" "$SB/root/image/valkey-compat" "$SB/root/triage/accepted-risk"
+printf 'name: Valkey 9.1.x\nimage: ghcr.io/acme/dhc/valkey\ntags:\n  - 9-alpine3.23\n' > "$SB/root/image/valkey/image.yaml"
+printf 'name: Valkey compat 9.1.x\nimage: ghcr.io/acme/dhc/valkey\nvariant: compat\ntags:\n  - 9-alpine3.23-compat\n' > "$SB/root/image/valkey-compat/image.yaml"
+cat > "$SB/root/triage/accepted-risk/valkey-compat.yaml" <<'YAML'
+vulnerabilities:
+  - id: CVE-2026-55501
+    purls: ["pkg:apk/alpine/busybox"]
+    treatment: accept
+    owner: acme
+    statement: "accept: busybox is the one package the compat variant adds; waiting on the next alpine release"
+    decided_at: 2026-09-01
+    expired_at: 2026-10-01
+YAML
+{ printf 'ghcr.io/acme/dhc/valkey\t9-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$V_FAIL" "$V_FAIL_M"
+  printf 'ghcr.io/acme/dhc/valkey\t9-alpine3.23-compat\t%s\tlinux/amd64\t%s\tsupported\n' "$V_COMPAT" "$V_COMPAT_M"; } > "$SB/enum.tsv"
+rm "$SB"/out/trivy/*.json
+# the digest without a definition: a report with one uncovered finding, so a
+# run that carried on would have something to attest
+cat > "$SB/out/trivy/valkey__${V_FAIL:7:12}__linux-amd64.json" <<JSON
+{"SchemaVersion":2,"CreatedAt":"2026-09-03T06:00:00Z","ArtifactName":"ghcr.io/acme/dhc/valkey",
+ "Results":[{"Target":"ghcr.io/acme/dhc/valkey (alpine 3.23.0)","Class":"os-pkgs","Type":"alpine","Vulnerabilities":[
+   {"VulnerabilityID":"CVE-2026-55502","PkgName":"musl","Severity":"HIGH",
+    "PkgIdentifier":{"PURL":"pkg:apk/alpine/musl@1.2.5-r21"}}]}]}
+JSON
+# the compat digest: the scan ran with valkey-compat's exception file and kept
+# what it suppressed (--show-suppressed), under the repository-keyed file name
+cat > "$SB/out/trivy/valkey__${V_COMPAT:7:12}__linux-amd64.json" <<JSON
+{"SchemaVersion":2,"CreatedAt":"2026-09-03T06:00:00Z","ArtifactName":"ghcr.io/acme/dhc/valkey",
+ "Results":[{"Target":"ghcr.io/acme/dhc/valkey (alpine 3.23.0)","Class":"os-pkgs","Type":"alpine",
+   "ExperimentalModifiedFindings":[
+     {"Type":"vulnerability","Status":"ignored","Source":"triage/accepted-risk/valkey-compat.yaml",
+      "Statement":"accept: busybox is the one package the compat variant adds; waiting on the next alpine release",
+      "Finding":{"VulnerabilityID":"CVE-2026-55501","PkgName":"busybox","Severity":"HIGH",
+                 "PkgIdentifier":{"PURL":"pkg:apk/alpine/busybox@1.37.0-r30"}}}]}]}
+JSON
+echo "the index lists no attestation manifest" > "$SB/definition-fail-${V_FAIL#sha256:}"
+echo "valkey-compat" > "$SB/definition-${V_COMPAT#sha256:}"
+out=$(run); rc=$?
+vdoc=""; for vdoc in "$SB/out/reattest/valkey__${V_COMPAT:7:12}"/out/*.openvex.json; do break; done
+v_affected=$([ -f "$vdoc" ] && jq '[.statements[]? | select(.status == "affected" and .vulnerability.name == "CVE-2026-55501")] | length' "$vdoc" || echo "no document")
+[ "$v_affected" = "1" ] && [ "$(rec 'select(.digest == "'"$V_COMPAT"'") | .skipped // empty')" = "" ] && [ ! -e "$SB/out/reattest/valkey-compat__${V_COMPAT:7:12}" ] \
+  && grep -Fxq "definition-of ghcr.io/acme/dhc/valkey ${V_COMPAT} $SB/root" "$STUB_ARGV" \
+  && pass "a digest is compiled as the definition the helper names (valkey-compat's accepted risk is published), under the repository-keyed report and work directory" \
+  || fail "a digest is compiled as the definition the helper names (valkey-compat's accepted risk is published), under the repository-keyed report and work directory" \
+       "affected statements for CVE-2026-55501 in the document under out/reattest/valkey__${V_COMPAT:7:12}: $v_affected, want 1" \
+       "helper calls: $(grep '^definition-of ' "$STUB_ARGV" || echo none), want: definition-of ghcr.io/acme/dhc/valkey ${V_COMPAT} $SB/root" \
+       "work directories: $(ls "$SB/out/reattest")" "record: $(cat "$SB/out/reattest.jsonl")" "$out"
+[ "$rc" -eq 1 ] && [ "$(calls "cosign attest .*ghcr.io/acme/dhc/valkey@${V_FAIL}")" -eq 0 ] && [ "$(calls "cosign attest .*ghcr.io/acme/dhc/valkey@${V_FAIL_M}")" -eq 0 ] \
+  && [ "$(rec 'select(.digest == "'"$V_FAIL"'") | .failed // empty')" = "definition unreadable" ] && grep -q ' 1 failed' <<<"$out" \
+  && [ "$(calls "type openvex --replace --predicate .* ghcr.io/acme/dhc/valkey@${V_COMPAT}")" -eq 1 ] && [ "$(rec 'select(.digest == "'"$V_COMPAT"'") | .reattested')" = "true" ] \
+  && pass "a digest whose definition the helper cannot read fails: nothing attested for it, recorded and counted, exit 1, and the next digest is still processed" \
+  || fail "a digest whose definition the helper cannot read fails: nothing attested for it, recorded and counted, exit 1, and the next digest is still processed" \
+       "rc=$rc, want 1" "cosign attest calls for the digest or its manifest: $(grep -E "^cosign attest .*@(${V_FAIL}|${V_FAIL_M})" "$STUB_ARGV" || echo none), want none" \
+       "record: $(cat "$SB/out/reattest.jsonl")" "want failed:\"definition unreadable\" for ${V_FAIL}" "$out"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
