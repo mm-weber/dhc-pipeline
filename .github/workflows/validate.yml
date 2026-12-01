@@ -248,6 +248,8 @@ jobs:
         run: scripts/reattest_test.sh
       - name: open cve issues read unit tests (F24; Req 6.3, 6.40, 6.57)
         run: scripts/open-cve-issues_test.sh
+      - name: EPSS lookup unit tests (F18; Req 6.3)
+        run: scripts/epss-lookup_test.sh
       - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
         run: scripts/check-unscanned_test.sh
       - name: fetch-sboms unit tests (Req 6.58)

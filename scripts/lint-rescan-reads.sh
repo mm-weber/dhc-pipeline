@@ -2,7 +2,7 @@
 # lint-rescan-reads.sh [workflow]
 #
 # Findings F9 and F24 of the requirements check (cluster 3.3, "rescan reads fail
-# closed"): the rescan workflow reads the open cve issues twice, once as the
+# closed"): the rescan workflow reads the open cve issues, once as the
 # finding to issue map before the re-attestation (step id issues_map) and
 # once as the id list before the reporter (step id dedup). Both reads used to
 # turn a failed read into an empty answer and carry on green, so an API
@@ -10,11 +10,16 @@
 # map and the reporter filed every finding again. The same workflow writes
 # the record of the failed scans (unscanned.tsv) in the scan step and reads
 # it back in its last step (F9); a record never written, or never read back,
-# is a failed scan that ends green. The rules this lint holds:
-#   R1 step issues_map runs scripts/open-cve-issues.sh map and step dedup
-#      runs scripts/open-cve-issues.sh ids (the script is the tested read
+# is a failed scan that ends green. A third read came with cluster 3.6
+# (findings F18 and F19): step id refresh reads the bodies of the open cve
+# issues to fill in their EPSS and CISA KEV cells, and is held like the other
+# two, so a failed read is never "no open issue to bring up to date". The
+# rules this lint holds:
+#   R1 step issues_map runs scripts/open-cve-issues.sh map, step dedup
+#      runs scripts/open-cve-issues.sh ids and step refresh runs
+#      scripts/open-cve-issues.sh bodies (the script is the tested read
 #      that refuses on a failed read);
-#   R2 no line of either run block that calls scripts/open-cve-issues.sh
+#   R2 no line of those run blocks that calls scripts/open-cve-issues.sh
 #      carries a fallback (a "||" anywhere on that line);
 #   R3 the consumer of each read runs only when its read succeeded: step
 #      reattest's if: names steps.issues_map.outcome == 'success' and step
@@ -51,7 +56,7 @@ python3 - "$WF" <<'PY'
 import re, sys, yaml
 path = sys.argv[1]
 SCRIPT = "scripts/open-cve-issues.sh"
-READS = {"issues_map": "map", "dedup": "ids"}          # step id -> mode (R1, R2)
+READS = {"issues_map": "map", "dedup": "ids", "refresh": "bodies"}  # step id -> mode (R1, R2)
 CONSUMERS = {"reattest": "issues_map", "report": "dedup"}  # step id -> its read (R3)
 SCAN = "scan"                                          # step id writing the record (R4)
 RECORD = '"$OUT/unscanned.tsv"'
