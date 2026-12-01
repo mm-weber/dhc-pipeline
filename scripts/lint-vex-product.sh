@@ -5,7 +5,12 @@
 #   Req 6.17 — the product is an OCI purl naming an image this repo defines
 #   Req 6.17 — its repository_url is that definition's published repository
 #   Req 6.19 — the suppression is scoped by versionless subcomponent purls
-#   Req 6.20 — a product version is a tag that definition publishes
+#   Req 6.20: a product version is tag-shaped. Whether the tag was published is
+#              not asked here: VEX is additive, so a claim keeps its tag when a
+#              version bump appends a new one (finding F23, 2026-12-01), and the
+#              tree alone cannot tell an old release from one that never was.
+#              That a new claim names a published tag is held by
+#              lint-vex-append.sh (A4), which has the base to tell new from old.
 #   Req 6.20 — a 'fixed' statement carries a version
 #   Req 6.39 — a source statement records not_affected or fixed, nothing else
 #   Req 6.20 — a versionless product says why its claim survives a bump
@@ -64,22 +69,9 @@ urldecode() { # percent-decode one purl qualifier value
   printf '%b' "${s//%/\\x}"
 }
 
-# The tags a definition publishes. A source product version has to be one of
-# them (Req 6.20), because compile-vex.sh looks it up against the tags of the
-# build and drops the statement when it does not match (Req 6.30).
-published_tags() { # definition path
-  awk '/^tags:[[:space:]]*$/ { intags = 1; next }
-       intags && sub(/^[[:space:]]*-[[:space:]]*/, "") {
-         sub(/[[:space:]]*#.*$/, ""); sub(/[[:space:]]+$/, "")
-         gsub(/^["'\'']|["'\'']$/, "")
-         print; next
-       }
-       intags && /^[^[:space:]]/ { intags = 0 }' "$1"
-}
-
 check_product() { # rel, cve, product purl, subcomponent count, status, status_notes
   local rel="$1" cve="$2" purl="$3" nsubs="$4" status="$5" notes="${6:-}"
-  local rest type name version quals qrest q k v repo expected shown tags shown_defs d
+  local rest type name version quals qrest q k v repo expected shown_defs
   local -a defs
 
   # Rule 4 first, so a defect in the identifier cannot mask it: every recipe in
@@ -159,22 +151,11 @@ check_product() { # rel, cve, product purl, subcomponent count, status, status_n
 
   # A version in source is a scope, not an identifier: compile-vex.sh replaces
   # it with the digest of the image being scanned (6.29) and drops the statement
-  # when the tag is not one of that build's (6.30). So a version that is not a
-  # published tag is dropped on every build — it suppresses nothing and says
-  # nothing, which is the inert case this lint exists to catch.
-  # Unioned across every definition publishing this repository, because a
-  # variant's release tags are as published as its runtime sibling's and both
-  # arrive under the same product name. compile-vex.sh is what separates them:
-  # it drops a statement whose tag is not one of the build's (Req 6.30), so the
-  # tag stays the scope even though the name no longer distinguishes.
-  if [ -n "$version" ]; then
-    tags="$(for d in "${defs[@]}"; do published_tags "$ROOT/$d"; done | sort -u)"
-    if [ -z "$tags" ]; then
-      report "$rel" 6.20 "$cve product '$purl' pins version '$version', but '$shown_defs' declares no 'tags:' — there is no published tag this could scope to, so compilation drops it on every build"
-    elif ! grep -qxF "$version" <<<"$tags"; then
-      shown="$(tr '\n' ' ' <<<"$tags" | sed 's/ $//')"
-      report "$rel" 6.20 "$cve product '$purl' pins version '$version', which '$shown_defs' does not publish — a source version is a published tag, and compilation looks it up against the build. A digest belongs in compiler output, never in source: it is unreviewable and goes stale at the next rebuild of the same release. Tags '$shown_defs' publishes: $shown"
-    fi
+  # when the tag is not one of that build's (6.30). Only a tag can be looked up,
+  # so a version no registry takes as a tag is inert on every build. A tag no
+  # definition publishes now may be an older release's, and stays.
+  if [ -n "$version" ] && ! LC_ALL=C grep -qxE '[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}' <<<"$version"; then
+    report "$rel" 6.20 "$cve product '$purl' pins version '$version', which cannot be a tag: a source version is a tag ([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}), and compilation looks it up against the build. A digest belongs in compiler output, never in source: it is unreviewable and goes stale at the next rebuild of the same release"
   fi
 
   # Every definition in defs publishes the same repository by construction, so
