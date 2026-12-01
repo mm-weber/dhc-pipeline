@@ -21,6 +21,10 @@
 #              .trivyignore from the working directory by default and that path
 #              has no owner, no expiry and no review trail.
 #
+# "Today" for the expiry checks is DHC_TODAY (a plain YYYY-MM-DD, the test
+# seam) or, without it, the UTC day of the wall clock; a DHC_TODAY that is
+# not a plain ISO date is refused by name with exit 2.
+#
 # The reasoning stays in triage/LOG.md; this file carries only the fields the
 # gate and a reviewer need. See triage/README.md.
 set -euo pipefail
@@ -33,6 +37,14 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 MAX_DAYS=$("$HERE/triage-policy.sh" "$ROOT" largest-ceiling)
 NOTICE_DAYS=$("$HERE/triage-policy.sh" "$ROOT" expiry-warning)
 violations=0
+
+# Today is a calendar day: DHC_TODAY (a plain YYYY-MM-DD, the test seam) or,
+# without it, the UTC day of the wall clock. Anything else is refused by name.
+TODAY="${DHC_TODAY:-$(date -u +%F)}"
+if [[ ! "$TODAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [ "$(date -u -d "$TODAY" +%F 2>/dev/null)" != "$TODAY" ]; then
+  echo "::error::lint-accepted-risk: DHC_TODAY '$TODAY' is not a plain ISO date (YYYY-MM-DD), refusing rather than reading the wall clock instead" >&2
+  exit 2
+fi
 
 # --- Req 6.12: no suppression channel outside the lane ----------------------
 # Vendored trees are not ours to police; temp/ is gitignored scratch space.
@@ -51,6 +63,7 @@ import re
 import sys
 
 path, rel, max_days, notice_days = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+today = datetime.date.fromisoformat(sys.argv[5])
 
 try:
     import yaml
@@ -85,7 +98,6 @@ if not isinstance(doc, dict):
     sys.exit(1)
 
 entries = doc.get("vulnerabilities") or []
-today = datetime.datetime.now(datetime.timezone.utc).date()
 errors = 0
 
 
@@ -212,7 +224,7 @@ if [ -d "$ROOT/$LANE" ]; then
       continue
     fi
 
-    if out=$(python3 -c "$PYSRC" "$f" "$rel" "$MAX_DAYS" "$NOTICE_DAYS" 2>&1); then
+    if out=$(python3 -c "$PYSRC" "$f" "$rel" "$MAX_DAYS" "$NOTICE_DAYS" "$TODAY" 2>&1); then
       :
     else
       violations=$((violations + 1))

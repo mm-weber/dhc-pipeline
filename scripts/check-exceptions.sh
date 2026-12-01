@@ -27,6 +27,10 @@
 # one) is refused by name in both modes, never skipped: skipped, its finding
 # would be counted as nothing to tier.
 #
+# "Unexpired" in rescan mode is judged against DHC_TODAY (a plain YYYY-MM-DD,
+# the test seam) or, without it, the UTC day of the wall clock; a DHC_TODAY
+# that is not a plain ISO date is refused by name with exit 2.
+#
 # The KEV set is an input, never fetched here; a missing or unparseable file
 # is a NON-EVALUATION and refuses with exit 2. The callers turn that into
 # "the feed is unavailable, fail closed" (Req 6.59, 6.60): evaluating with an
@@ -43,6 +47,14 @@ case "$MODE" in
   *) err "usage: check-exceptions.sh gate|rescan ..."; exit 2 ;;
 esac
 
+# Today is a calendar day: DHC_TODAY (a plain YYYY-MM-DD, the test seam) or,
+# without it, the UTC day of the wall clock. Anything else is refused by name.
+TODAY="${DHC_TODAY:-$(date -u +%F)}"
+if [[ ! "$TODAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [ "$(date -u -d "$TODAY" +%F 2>/dev/null)" != "$TODAY" ]; then
+  echo "::error::check-exceptions: DHC_TODAY '$TODAY' is not a plain ISO date (YYYY-MM-DD), refusing rather than reading the wall clock instead" >&2
+  exit 2
+fi
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APERTURE=$("$HERE/triage-policy.sh" "$ROOT" aperture)
 KEV_DAYS=$("$HERE/triage-policy.sh" "$ROOT" kev-ceiling)
@@ -51,7 +63,7 @@ CEILINGS=""
 IFS=',' read -r -a sevs <<< "$APERTURE"
 for s in "${sevs[@]}"; do CEILINGS="${CEILINGS}${s}=$("$HERE/triage-policy.sh" "$ROOT" ceiling "$s") "; done
 
-python3 - "$MODE" "$ROOT" "$IMAGE" "$REPORTS" "$KEV" "$APERTURE" "$KEV_DAYS" "$LARGEST" "$CEILINGS" <<'PY'
+python3 - "$MODE" "$ROOT" "$IMAGE" "$REPORTS" "$KEV" "$APERTURE" "$KEV_DAYS" "$LARGEST" "$CEILINGS" "$TODAY" <<'PY'
 import datetime, glob, json, os, re, sys, yaml
 mode, root, image, reports, kev_path, aperture, kev_days, largest, ceilings = sys.argv[1:10]
 aperture = aperture.split(",")
@@ -98,7 +110,7 @@ def as_date(v):
     except ValueError:
         return None
 
-today = datetime.datetime.now(datetime.timezone.utc).date()
+today = datetime.date.fromisoformat(sys.argv[10])
 lane = os.path.join(root, "triage", "accepted-risk")
 if mode == "gate":
     files = [os.path.join(lane, f"{image}.yaml")]
