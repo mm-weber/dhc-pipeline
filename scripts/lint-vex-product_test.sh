@@ -733,6 +733,184 @@ write_doc "$SB/triage/vex/$CVE1.openvex.json" \
   "$(stmt_status '"not_affected"' "$CVE1" "$(prod "pkg:oci/valkey-compat?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fvalkey" "$PROM")")"
 run_case "a variant's directory name is not a product" 1 "valkey-compat"
 
+# 53: two defects in one product identifier are two lines. Stopping at the
+# version would hide the host, and the other way round.
+fresh; vex "$CVE1" "pkg:oci/grafana@13.1.1:alpine3.23?repository_url=quay.io%2Fmm-weber%2Fdhc%2Fgrafana" "$TEMPO"
+run_case "a bad version beside a wrong host is reported" 1 "pins version '13.1.1:alpine3.23'"
+run_case "a wrong host beside a bad version is reported" 1 "declares repository 'quay.io/mm-weber/dhc/grafana'"
+n="$("$LINT" "$SB" 2>&1 | grep -c '^::error ')"
+if [ "$n" -eq 2 ]; then echo "ok   a bad version and a wrong host are two lines"
+else echo "FAIL a bad version and a wrong host are two lines: $n"; FAILURES=$((FAILURES+1)); fi
+
+# --- Req 6.17: a control character in an identifier --------------------------
+#
+# No CVE name and no purl holds one (code points 0 to 31, or 127), and the lint
+# cannot read one safely: code point 31 separates the fields of its records, a
+# newline ends a record, and bash drops a NUL. Such a document was judged on
+# strings it does not contain. It is refused whole, like an unreadable one: one
+# line for the document, naming what holds the character and showing it as the
+# JSON escape, never raw.
+#
+# The fixtures write the JSON escape ($U and four hex digits); jq decodes it.
+U='\u'
+
+refused_case() { # name, document path under $SB, holder (vulnerability, product or
+                 # subcomponent), code point as four hex digits
+  local name="$1" rel="$2" holder="$3" code="$4"
+  local raw rc line msg n why=""
+  raw=$(mktemp)
+  "$LINT" "$SB" > "$raw" 2>&1; rc=$?
+  line="$(LC_ALL=C grep -aF "::error file=$rel::" "$raw" | tr -d '\000')"
+  n="$(LC_ALL=C grep -acF "::error" "$raw")"
+  # The prefix says "VEX product identifier", so the holder is looked for after it.
+  msg="${line#*(Req 6.17): }"
+  if [ "$rc" -ne 1 ]; then why="exit $rc, expected 1"
+  elif [ "$n" -ne 1 ]; then why="$n ::error lines, expected 1"
+  elif [[ "$line" != "::error file=$rel::VEX product identifier (Req 6.17): "* ]]; then
+    why="no Req 6.17 line for $rel"
+  elif ! grep -qiF "control character" <<<"$msg"; then why="message does not say 'control character'"
+  elif ! grep -qiF "$holder" <<<"$msg"; then why="message does not name the $holder"
+  elif ! shown_escaped "$code" "$msg"; then why="message does not show the character as $U$code"
+  elif [ "$(LC_ALL=C tr -dc '\000-\011\013-\037\177' < "$raw" | wc -c)" -ne 0 ]; then
+    why="output holds a raw control character"
+  elif LC_ALL=C grep -aqvE '^(::error |lint-vex-product: )' "$raw"; then
+    why="output holds a line that is neither an annotation nor the lint's own"
+  fi
+  if [ -n "$why" ]; then
+    echo "FAIL $name: $why"; tr -d '\000' < "$raw" | cat -v | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  else
+    echo "ok   $name"
+  fi
+  rm -f "$raw"
+}
+
+shown_escaped() { # code point as four hex digits, text: the JSON escape, long or short
+  grep -qiF "$U$1" <<<"$2" && return 0
+  case "$1" in
+    0009) grep -qF '\t' <<<"$2" ;;
+    000a) grep -qF '\n' <<<"$2" ;;
+    000d) grep -qF '\r' <<<"$2" ;;
+    *) return 1 ;;
+  esac
+}
+
+vuln_stmt() { # vulnerability JSON: a statement about it, everything else clean
+  local s
+  s="$(stmt "$CVE1" "$(prod "$GRAFANA_TAGGED" "$TEMPO")")"
+  jq --argjson v "$1" '.vulnerability = $v' <<<"$s"
+}
+
+CTL="triage/vex/control.openvex.json"
+REPO_Q="repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+
+# 54: the documents that passed. A NUL inside the image name: bash dropped it and
+# judged 'grafana', at a tag nothing publishes.
+fresh
+write_doc "$SB/$CTL" "$(stmt "$CVE1" "$(prod "pkg:oci/graf${U}0000ana@99-x?$REPO_Q" "$TEMPO")")"
+refused_case "a NUL inside the image name is refused" "$CTL" product 0000
+
+# 55: code point 31 after repository_url, so the rest of the identifier is read as
+# the subcomponent count, the status and the note. A versionless not_affected
+# without note and without subcomponents:
+fresh; NOTES="Architectural analysis; see triage/LOG.md 2026-07-26."
+write_doc "$SB/$CTL" "$(stmt "$CVE1" "$(prod "$GRAFANA_PRODUCT${U}001f1${U}001fnot_affected${U}001fversion-independent: no")")"
+refused_case "a separator in the product hiding a missing note and subcomponents is refused" "$CTL" product 001f
+# 56: and a status the lane does not hold
+fresh
+write_doc "$SB/$CTL" "$(stmt_status '"affected"' "$CVE1" "$(prod "$GRAFANA_TAGGED${U}001f1${U}001fnot_affected")")"
+refused_case "a separator in the product hiding the status affected is refused" "$CTL" product 001f
+
+# 57: code point 31 in the CVE name, which puts a good product where the unknown
+# one belongs
+fresh
+write_doc "$SB/$CTL" "$(stmt "$CVE1${U}001f$GRAFANA_TAGGED${U}001f1${U}001fnot_affected" \
+  "$(prod "pkg:oci/graphana@1.0?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgraphana")")"
+refused_case "a separator in the CVE name hiding an unknown product is refused" "$CTL" vulnerability 001f
+
+# 58: both ends of the range, some between, and DEL, in every identifier
+for c in 0000 0001 0009 000a 000d 001b 001f 007f; do
+  fresh
+  write_doc "$SB/$CTL" "$(stmt "$CVE1$U$c" "$(prod "$GRAFANA_TAGGED" "$TEMPO")")"
+  refused_case "$U$c in a vulnerability name is refused" "$CTL" vulnerability "$c"
+  fresh
+  write_doc "$SB/$CTL" "$(vuln_stmt "{\"@id\": \"$CVE1$U$c\"}")"
+  refused_case "$U$c in a vulnerability @id is refused" "$CTL" vulnerability "$c"
+  fresh
+  write_doc "$SB/$CTL" "$(stmt "$CVE1" "$(prod "pkg:oci/grafana@13.1.1-alpine3.23$U$c?$REPO_Q" "$TEMPO")")"
+  refused_case "$U$c in a product @id is refused" "$CTL" product "$c"
+  fresh
+  write_doc "$SB/$CTL" "$(stmt "$CVE1" "$(prod "$GRAFANA_TAGGED" "$PROM" "$TEMPO$U$c")")"
+  refused_case "$U$c in a subcomponent @id is refused" "$CTL" subcomponent "$c"
+done
+
+# 59: at the very end and the very start of a string as well, where command
+# substitution and a line-based reader lose a newline
+fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "$(prod "$GRAFANA_TAGGED${U}000a" "$TEMPO")")"
+refused_case "a newline at the end of a product @id is refused" "$CTL" product 000a
+fresh; write_doc "$SB/$CTL" "$(stmt "${U}000a$CVE1" "$(prod "$GRAFANA_TAGGED" "$TEMPO")")"
+refused_case "a newline at the start of a vulnerability name is refused" "$CTL" vulnerability 000a
+# a raw DEL byte is legal JSON
+fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "$(prod "$GRAFANA_TAGGED" "$TEMPO"$'\x7f')")"
+refused_case "a DEL written raw in a subcomponent is refused" "$CTL" subcomponent 007f
+
+# 60: the other spellings of the same identifiers: the plain strings, and an @id
+# beside a clean name, which is the one the lint does not print
+fresh; write_doc "$SB/$CTL" "$(vuln_stmt "\"$CVE1${U}001f\"")"
+refused_case "a separator in a vulnerability given as a string is refused" "$CTL" vulnerability 001f
+fresh; write_doc "$SB/$CTL" "$(vuln_stmt "{\"name\": \"$CVE1\", \"@id\": \"urn:x${U}001f\"}")"
+refused_case "a separator in an @id beside a clean name is refused" "$CTL" vulnerability 001f
+fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "\"$GRAFANA_TAGGED${U}001f1${U}001fnot_affected\"")"
+refused_case "a separator in a product given as a string is refused" "$CTL" product 001f
+fresh
+write_doc "$SB/$CTL" "$(stmt "$CVE1" "{\"@id\": \"$GRAFANA_TAGGED\", \"subcomponents\": [\"$TEMPO${U}001f\"]}")"
+refused_case "a separator in a subcomponent given as a string is refused" "$CTL" subcomponent 001f
+# a statement without products has only its vulnerability to hold one
+fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1${U}001f")"
+refused_case "a separator in the CVE name of a statement with no products is refused" "$CTL" vulnerability 001f
+
+# 61: one line for the document, whatever else is wrong in it: the second
+# statement is read as well as the first, two offenders are still one line, and
+# no other rule is judged on a document that cannot be read safely
+fresh
+write_doc "$SB/$CTL" \
+  "$(stmt "$CVE1" "$(prod "$GRAFANA_TAGGED" "$TEMPO")")" \
+  "$(stmt "$CVE2" "$(prod "$GRAFANA_TAGGED" "$PROM${U}0009")")"
+refused_case "a tab in the second statement is refused" "$CTL" subcomponent 0009
+fresh
+write_doc "$SB/$CTL" \
+  "$(stmt "$CVE1" "$(prod "$GRAFANA_TAGGED${U}001f" "$TEMPO")")" \
+  "$(stmt "$CVE2" "$(prod "$GRAFANA_TAGGED${U}001f" "$PROM")")"
+refused_case "two products with a separator are one line" "$CTL" product 001f
+fresh
+write_doc "$SB/$CTL" \
+  "$(stmt "$CVE1" "$(prod "$GRAFANA_TAGGED${U}001f" "$TEMPO")")" \
+  "$(stmt "$CVE2" "$(prod "pkg:oci/grafana?repository_url=quay.io%2Fmm-weber%2Fdhc%2Fgrafana")")"
+refused_case "a separator beside other defects is one line" "$CTL" product 001f
+
+# 62: the other files of the tree are still checked, the good and the bad
+fresh; vex "$CVE1" "$GRAFANA_TAGGED" "$TEMPO"
+write_doc "$SB/triage/vex/A.openvex.json" "$(stmt "$CVE2" "$(prod "$GRAFANA_TAGGED" "$PROM${U}0009")")"
+refused_case "a control character beside a good file is refused" triage/vex/A.openvex.json subcomponent 0009
+run_case "the good file beside it is still checked" 1 "lint-vex-product: triage/vex/$CVE1.openvex.json"
+fresh; vex "$CVE1" "pkg:oci/grafana?repository_url=quay.io%2Fmm-weber%2Fdhc%2Fgrafana" "$TEMPO"
+write_doc "$SB/triage/vex/A.openvex.json" "$(stmt "$CVE2" "$(prod "pkg:oci/graf${U}0000ana@99-x?$REPO_Q" "$TEMPO")")"
+run_case "a control character beside a bad file is refused" 1 "::error file=triage/vex/A.openvex.json::VEX product identifier (Req 6.17)"
+run_case "the bad file beside it is still reported" 1 "quay.io/mm-weber/dhc/grafana"
+
+# 63: what is not one. Notes are prose and may span lines; an escape spelled out
+# as text holds a backslash, not the character; and the neighbours of the range
+# (a space, '~', U+0080) are not in it.
+fresh; NOTES='version-independent: it never starts the server.\nSecond line.\r\nThird.'
+write_doc "$SB/$CTL" "$(stmt "$CVE1" "$(prod "$GRAFANA_PRODUCT" "$TEMPO")")"
+run_case "status_notes with newlines still pass" 0
+refute_case "status_notes with newlines emit no annotation" 0 "::error"
+for s in 'a b' 'a~b' "a${U}0080b" "a\\${U}001fb" "a\\${U}0000b" 'a\\nb'; do
+  fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "$(prod "$GRAFANA_TAGGED" "$TEMPO/$s")")"
+  run_case "a subcomponent spelled $s still passes" 0
+  refute_case "a subcomponent spelled $s emits no annotation" 0 "::error"
+done
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-product tests passed"; else echo "$FAILURES failing assertion(s)"; fi
 exit $((FAILURES > 0))
