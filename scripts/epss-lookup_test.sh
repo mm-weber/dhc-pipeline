@@ -38,6 +38,12 @@ done
 # knob, inert unless set: STUB_CURL_RC makes the call fail with that exit
 # code and no body, as curl -f does once its retries are used up
 if [ -n "${STUB_CURL_RC:-}" ]; then echo "curl: (22) The requested URL returned error: 503" >&2; exit "$STUB_CURL_RC"; fi
+# knob, inert unless set (set and empty counts: a 200 with no body):
+# STUB_CURL_BODY is the body of a call that exits 0, instead of answer.json
+if [ -n "${STUB_CURL_BODY+set}" ]; then
+  if [ -n "$out" ]; then printf '%s' "$STUB_CURL_BODY" > "$out"; else printf '%s' "$STUB_CURL_BODY"; fi
+  exit 0
+fi
 if [ -n "$out" ]; then cat "${STUB_DIR}/answer.json" > "$out"; else cat "${STUB_DIR}/answer.json"; fi
 exit 0
 STUB
@@ -85,6 +91,50 @@ out=$(STUB_CURL_RC=22 run); rc=$?
 n=$(printf '%s\n' "$out" | grep -c '^::warning::epss-lookup: ')
 [ "$n" = "1" ] && pass "a failed curl is one ::warning::epss-lookup: line" \
   || fail "a failed curl is one ::warning::epss-lookup: line" "got $n" "out: $out"
+
+# 3: the answer is kept only when it is an EPSS object, and the two ways
+#    past curl are pinned.
+#    (b) curl exits 0 with something that is no JSON object whose .data is a
+#        list (an HTML page, an API message, nothing): as a failed curl,
+#        exit 3, no output file (an earlier one removed), ONE warning line.
+#    (c) no CVE id in the file (only a GHSA id; an empty file): there is
+#        nothing to ask, the output file is {"data":[]}, curl is not called,
+#        exit 0.
+#    (d) one argument or three: exit 2 with a usage line, curl not called.
+for spec in 'an HTML page|<html><body>Bad Gateway</body></html>' 'an API message|{"message":"x"}' 'an empty body|'; do
+  what=${spec%%|*}; body=${spec#*|}
+  fresh
+  echo '{"data":[{"cve":"CVE-2026-1111","epss":"0.5","percentile":"0.5","date":"2026-11-29"}]}' > "$SB/epss.json"
+  out=$(STUB_CURL_BODY="$body" run); rc=$?
+  n=$(printf '%s\n' "$out" | grep -c '^::warning::epss-lookup: ')
+  if [ "$rc" -eq 3 ] && [ ! -e "$SB/epss.json" ] && [ "$n" = "1" ]; then
+    pass "$what from curl: exit 3, no output file, one warning line"
+  else
+    fail "$what from curl: exit 3, no output file, one warning line" "rc=$rc" "warning lines: $n" "out: $out" "epss.json: $(cat "$SB/epss.json" 2>&1)"
+  fi
+done
+for what in "only a GHSA id" "an empty file"; do
+  fresh
+  if [ "$what" = "only a GHSA id" ]; then echo GHSA-hrxh-6v49-42gf > "$SB/cves.txt"; else : > "$SB/cves.txt"; fi
+  out=$(run); rc=$?
+  n=$(grep -c '^curl ' "$STUB_ARGV")
+  if [ "$rc" -eq 0 ] && [ "$(jq -c . "$SB/epss.json" 2>/dev/null)" = '{"data":[]}' ] && [ "$n" = "0" ]; then
+    pass "$what: exit 0, the output file is {\"data\":[]}, curl is not called"
+  else
+    fail "$what: exit 0, the output file is {\"data\":[]}, curl is not called" "rc=$rc" "curl calls: $n" "out: $out" "epss.json: $(cat "$SB/epss.json" 2>&1)"
+  fi
+done
+for what in "one argument" "three arguments"; do
+  fresh
+  if [ "$what" = "one argument" ]; then out=$(PATH="$SB/bin:$PATH" "$LOOKUP" "$SB/cves.txt" 2>&1); rc=$?
+  else out=$(PATH="$SB/bin:$PATH" "$LOOKUP" "$SB/cves.txt" "$SB/epss.json" extra 2>&1); rc=$?; fi
+  n=$(grep -c '^curl ' "$STUB_ARGV")
+  if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -q '^usage: epss-lookup.sh' && [ "$n" = "0" ]; then
+    pass "$what: exit 2 with a usage line, curl is not called"
+  else
+    fail "$what: exit 2 with a usage line, curl is not called" "rc=$rc" "curl calls: $n" "out: $out"
+  fi
+done
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all epss-lookup tests passed"
