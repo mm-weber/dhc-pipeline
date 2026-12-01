@@ -389,4 +389,40 @@ func TestRescanReport_RefreshFillsOnlyTheEPSSCellsTheLookupAskedFor(t *testing.T
 			t.Errorf("%d issues on stdout; want [] (no readable EPSS answer, the KEV rows are up to date): %+v", len(got), got)
 		}
 	})
+	// Second review pin: the --asked file as a Windows editor or a hand edit
+	// leaves it. CRLF line endings and spaces around an id do not hide a CVE
+	// id, and a GHSA line never counts: its issue keeps the unavailable cell
+	// although the EPSS file holds a score under that id.
+	t.Run("j --asked with CRLF endings, spaces around an id and a GHSA line gives exactly the CVE ids", func(t *testing.T) {
+		const ghsa = "GHSA-aaaa-bbbb-cccc"
+		askedCRLF := filepath.Join(dir, "cves-crlf.txt")
+		must(os.WriteFile(askedCRLF, []byte("CVE-2026-1111\r\n  CVE-2026-2222  \r\n"+ghsa+"\r\n"), 0o644))
+		epssGHSA := filepath.Join(dir, "epss-ghsa.json")
+		must(os.WriteFile(epssGHSA, []byte(`{"data": [
+			{"cve": "CVE-2026-1111", "epss": "0.500000000", "percentile": "0.900000000"},
+			{"cve": "CVE-2026-2222", "epss": "0.008450000", "percentile": "0.512300000"},
+			{"cve": "GHSA-aaaa-bbbb-cccc", "epss": "0.700000000", "percentile": "0.950000000"}]}`), 0o644))
+		open, err := json.Marshal([]openIssue{
+			{41, "CVE-2026-1111", body("CVE-2026-1111", unavailable, "no")},
+			{42, "CVE-2026-2222", body("CVE-2026-2222", unavailable, "no")},
+			{44, ghsa, body(ghsa, unavailable, "no")},
+		})
+		must(err)
+		refreshGHSA := filepath.Join(dir, "open-issues-ghsa.json")
+		must(os.WriteFile(refreshGHSA, open, 0o644))
+
+		got := edits(t, "--refresh", refreshGHSA, "--kev", kev, "--epss", epssGHSA, "--asked", askedCRLF)
+		want := []edit{
+			{41, body("CVE-2026-1111", "0.5000 (90.0 pct)", "no")},
+			{42, body("CVE-2026-2222", "0.0084 (51.2 pct)", "no")},
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%d issues on stdout; want %d (#41 and #42; #44 is a GHSA id, never asked): %+v", len(got), len(want), got)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("entry %d is\n%+v\nwant\n%+v", i, got[i], want[i])
+			}
+		}
+	})
 }

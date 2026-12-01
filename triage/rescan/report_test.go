@@ -861,7 +861,7 @@ func TestRefreshIssueBody_RewritesTheEPSSAndKEVRowsInPlace(t *testing.T) {
 		{
 			name: "3 unavailable EPSS cell, today's lookup failed too",
 			body: unavailable,
-			in:   Inputs{EPSS: none, EPSSFailedOn: "2026-11-30", KEV: notListed, KEVListed: noDates},
+			in:   Inputs{EPSS: none, EPSSFailedOn: "2026-11-30", EPSSAsked: map[string]bool{id: true}, KEV: notListed, KEVListed: noDates},
 			want: unavailable,
 		},
 		{
@@ -1088,5 +1088,33 @@ func TestParseKEV_RefusesACountBelowTheLengthOfTheList(t *testing.T) {
 	}
 	if got, err := ParseKEVDates([]byte(data)); err == nil {
 		t.Errorf("list of 2 with count 1: ParseKEVDates = %v, nil; want an error", got)
+	}
+}
+
+// Second review L-B (requirements check, cluster 3.6): an EPSS answer that
+// parses but holds no data list ({} or an error body) must not read as "the
+// lookup answered, no scores", which would turn an unavailable cell into n/a.
+// ParseEPSS refuses the answer unless it is an object whose 'data' is a list;
+// an empty list is a valid answer and gives an empty map.
+func TestParseEPSS_RefusesAnAnswerWithoutADataList(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+	}{
+		{"empty object", `{}`},
+		{"error body", `{"message":"x"}`},
+		{"data that is not a list", `{"data":"x"}`},
+	} {
+		if got, err := ParseEPSS([]byte(tc.data)); err == nil {
+			t.Errorf("%s: ParseEPSS(%s) = %v, nil; want an error", tc.name, tc.data, got)
+		}
+	}
+
+	got, err := ParseEPSS([]byte(`{"data":[]}`))
+	if err != nil {
+		t.Fatalf("empty data list: ParseEPSS error: %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Errorf("empty data list: got %#v, want an empty map", got)
 	}
 }

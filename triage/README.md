@@ -203,7 +203,8 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    its percentile, `n/a` when FIRST.org has none for the CVE,
    `n/a (no CVE id; EPSS scores CVEs only)` for a GHSA id, or
    `unavailable (lookup failed on <date>)` when the lookup failed that day.
-   The KEV cell is `no` or `yes (listed <date>)`. A **Grype** second
+   The KEV cell is `no`, `yes (listed <date>)`, or plain `yes` when the
+   catalogue entry carries no date. A **Grype** second
    opinion runs on each CRITICAL being filed (a convention, Req 9.11 to 9.13).
    Before the day's issues are built, the cells of the issues already open
    are brought up to date in place: the KEV cell of every open `cve` issue
