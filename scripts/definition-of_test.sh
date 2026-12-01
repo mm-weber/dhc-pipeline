@@ -506,5 +506,68 @@ run "$REPO" "$INDEX" "$ROOT"
 unreadable "an attestation manifest the registry does not hold" "attestation manifest ${ATT_AMD64}" 'does not exist'
 quiet "an attestation manifest the registry does not hold" 2
 
+# 8: what production uses, and what the surviving mutants of the review left
+#    untested (review M3, L4; mutants D8, D11, D16).
+# 8a: the rescan calls the helper with TWO arguments, so the definitions are
+#     those of the repository the script lives in. A copy of the script and of
+#     definition-lib.sh is placed at <root>/scripts/ of the sandbox, beside
+#     <root>/image/valkey-compat/image.yaml: called without a root it answers
+#     valkey-compat. With that definition taken away the same call is refused
+#     for the file it no longer finds, so the root it read was the sandbox's.
+whole
+mkdir -p "$ROOT/scripts"
+cp "$HERE/definition-of.sh" "$HERE/definition-lib.sh" "$ROOT/scripts/"
+DEFINITION_OF="$ROOT/scripts/definition-of.sh" run "$REPO" "$INDEX"
+[ "$RC" -eq 0 ] && [ "$OUT" = "valkey-compat" ] \
+  && pass "two arguments, the script beside image/: the definition's name from the script's own repository, exit 0" \
+  || fail "two arguments, the script beside image/: not the definition's name with exit 0" "rc=$RC" "want: valkey-compat" "got: $OUT" "stderr: $ERR"
+rm -r "$ROOT/image/valkey-compat"
+: > "$SB/argv"
+DEFINITION_OF="$ROOT/scripts/definition-of.sh" run "$REPO" "$INDEX"
+unreadable "two arguments, the script's own repository without the definition" 'image/valkey-compat/image\.yaml' 'not exist'
+# 8b: image/. and image/.. are refused by name on the value's shape. The decoy
+#     image.yaml sits where each would be followed to (image/image.yaml and
+#     <root>/image.yaml) and publishes to the repository.
+malformed "the segment . (image/.)" '"image/."' 'image/\.[^.A-Za-z0-9_/-]' .
+malformed "the segment .. (image/..)" '"image/.."' 'image/\.\.[^.A-Za-z0-9_/-]' ..
+# 8c: a definition whose published repository has the same short name in
+#     another namespace does not publish to the repository asked.
+whole
+definition valkey-compat ghcr.io/other/dhc/valkey
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "a definition publishing to the same short name in another namespace" 'image/valkey-compat' 'publishes to ghcr\.io/other/dhc/valkey'
+# 8d: a digest is text from the registry too. One that is not exactly
+#     sha256:<64 hex> (an attestation entry's digest in the index, a layer's
+#     digest in the attestation manifest; holding a newline, or other text)
+#     is refused in one line, shown as JSON, before it reaches crane: the
+#     index alone is read for the first two, the index and the attestation
+#     manifest for the last two, and no line of stderr opens a workflow
+#     command of its own.
+ATT_ENTRY='(.manifests[] | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest") | .digest)'
+undigest() { # <label> <manifest|attman> <the digest's value> <crane calls wanted> [<fixed text the line must hold>]
+  local label="$1" where="$2" value="$3" want="$4" shown="${5:-}"
+  whole
+  if [ "$where" = manifest ]; then
+    jq --arg v "$value" "$ATT_ENTRY = \$v" "$DATA/index-compat-amd64.json" > "$SB/cut.json"
+    serve manifest "$INDEX" "$SB/cut.json"
+  else
+    jq --arg v "$value" '.layers[0].digest = $v' "$DATA/attman-compat-amd64.json" > "$SB/cut.json"
+    serve manifest "$ATT_AMD64" "$SB/cut.json"
+  fi
+  run "$REPO" "$INDEX" "$ROOT"
+  unreadable "$label" 'digest' 'sha256:<64 hex>'
+  quiet "$label" "$want"
+  printf '%s\n' "$ERR" | grep '^::' | grep -qv '^::error::definition-of: ' \
+    && fail "$label: a line of stderr opens a workflow command of its own" "stderr: $ERR" \
+    || pass "$label: no line of stderr opens a workflow command of its own"
+  [ -z "$shown" ] && return 0
+  printf '%s\n' "$ERR" | grep -qF -- "$shown" && pass "$label: the value is shown JSON-quoted" \
+    || fail "$label: the value is not shown JSON-quoted" "want: a line holding $shown" "got: $ERR"
+}
+undigest "an attestation entry's digest holding a newline" manifest "$(printf '%s\n::stop-commands::tok' "$ATT_AMD64")" 1 "${ATT_AMD64}"'\n::stop-commands::tok"'
+undigest "an attestation entry's digest of 63 hex digits" manifest "${ATT_AMD64%?}" 1
+undigest "a layer digest holding a newline" attman "$(printf '%s\n::stop-commands::tok' "$STMT_AMD64")" 2 "${STMT_AMD64}"'\n::stop-commands::tok"'
+undigest "a layer digest that is other text (latest --insecure)" attman "latest --insecure" 2
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
