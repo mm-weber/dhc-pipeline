@@ -193,9 +193,12 @@ func TestRescanReport_RefreshModePrintsTheIssuesWhoseBodyChanged(t *testing.T) {
 		return so.String(), se.String(), err
 	}
 
-	stdout, stderr, err := run("--refresh", refresh, "--kev", kev, "--epss", epss)
+	asked := filepath.Join(dir, "cves.txt")
+	must(os.WriteFile(asked, []byte("CVE-2026-1111\nCVE-2026-2222\nCVE-2026-3333\n"), 0o644))
+
+	stdout, stderr, err := run("--refresh", refresh, "--kev", kev, "--epss", epss, "--asked", asked)
 	if err != nil {
-		t.Errorf("--refresh with --kev and --epss: %v; want exit 0 (stderr: %q)", err, stderr)
+		t.Errorf("--refresh with --kev, --epss and --asked: %v; want exit 0 (stderr: %q)", err, stderr)
 	}
 	type edit struct {
 		Number int    `json:"number"`
@@ -228,4 +231,147 @@ func TestRescanReport_RefreshModePrintsTheIssuesWhoseBodyChanged(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("--refresh without --kev: stdout must stay empty; got %d bytes", len(stdout))
 	}
+}
+
+// Review H1, M1, L1, L2 (requirements check, cluster 3.6): in --refresh mode
+// --asked <file> names the ids today's EPSS lookup asked for, one per line
+// (the workflow passes cves.txt; a line not starting with CVE- is ignored).
+// An unavailable EPSS cell is filled in only for an id on that list: an id the
+// lookup never asked has no answer, and "n/a" there would be a guess. Without
+// --asked no EPSS cell is rewritten. An --asked file that cannot be read ends
+// the run with nothing printed, as an unusable --kev file, a malformed
+// --epss-failed-on and an unreadable --refresh file do. The filing mode names
+// the day of a KEV listing in the issue it files.
+func TestRescanReport_RefreshFillsOnlyTheEPSSCellsTheLookupAskedFor(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "rescan-report")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	// The catalogue lists neither open issue, so their KEV rows ("no") are up
+	// to date and only an EPSS rewrite can put an issue on stdout.
+	kev := filepath.Join(dir, "kev.json")
+	must(os.WriteFile(kev, []byte(`{"count": 1, "vulnerabilities": [
+		{"cveID": "CVE-2024-0001", "dateAdded": "2026-11-27"}]}`), 0o644))
+	kevEmpty := filepath.Join(dir, "kev-empty.json")
+	must(os.WriteFile(kevEmpty, []byte("{}"), 0o644))
+	epss := filepath.Join(dir, "epss.json")
+	must(os.WriteFile(epss, []byte(`{"data": [
+		{"cve": "CVE-2026-1111", "epss": "0.500000000", "percentile": "0.900000000"},
+		{"cve": "CVE-2026-2222", "epss": "0.008450000", "percentile": "0.512300000"}]}`), 0o644))
+	asked := filepath.Join(dir, "cves.txt")
+	must(os.WriteFile(asked, []byte("GHSA-aaaa-bbbb-cccc\nCVE-2026-1111\n"), 0o644))
+	missing := filepath.Join(dir, "no-such-file")
+
+	body := func(id, epssCell, kevCell string) string {
+		return "## " + id + " \u2014 HIGH\n\n<!-- rescan-cve: " + id + " -->\n\n" +
+			"| Field | Value |\n|---|---|\n| Severity | HIGH |\n" +
+			"| EPSS | " + epssCell + " |\n| CISA KEV | " + kevCell + " |\n" +
+			"| Affected images | ghcr.io/mm-weber/dhc/grafana:0.1.0 |\n\n### Triage\n\n- [ ] Assess.\n"
+	}
+	type openIssue struct {
+		Number int    `json:"number"`
+		ID     string `json:"id"`
+		Body   string `json:"body"`
+	}
+	const unavailable = "unavailable (lookup failed on 2026-11-29)"
+	open, err := json.Marshal([]openIssue{
+		{41, "CVE-2026-1111", body("CVE-2026-1111", unavailable, "no")},
+		{42, "CVE-2026-2222", body("CVE-2026-2222", unavailable, "no")},
+	})
+	must(err)
+	refresh := filepath.Join(dir, "open-issues.json")
+	must(os.WriteFile(refresh, open, 0o644))
+
+	run := func(args ...string) (stdout, stderr string, err error) {
+		cmd := exec.Command(bin, args...)
+		var so, se bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &so, &se
+		err = cmd.Run()
+		return so.String(), se.String(), err
+	}
+	type edit struct {
+		Number int    `json:"number"`
+		Body   string `json:"body"`
+	}
+	// edits runs the command, wants exit 0 and returns the decoded stdout.
+	edits := func(t *testing.T, args ...string) []edit {
+		t.Helper()
+		stdout, stderr, err := run(args...)
+		if err != nil {
+			t.Fatalf("%v; want exit 0 (stderr: %q)", err, stderr)
+		}
+		var got []edit
+		if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+			t.Fatalf("stdout is not a JSON array of {number, body}: %v\n%s", err, stdout)
+		}
+		return got
+	}
+	// refused runs the command and wants a non-zero exit with empty stdout.
+	refused := func(t *testing.T, args ...string) (stderr string) {
+		t.Helper()
+		stdout, stderr, err := run(args...)
+		if err == nil {
+			t.Errorf("exit 0; want a non-zero exit (stderr: %q)", stderr)
+		}
+		if stdout != "" {
+			t.Errorf("stdout must stay empty; got %d bytes", len(stdout))
+		}
+		return stderr
+	}
+
+	t.Run("a --asked lists only the first id: the second keeps its unavailable cell", func(t *testing.T) {
+		got := edits(t, "--refresh", refresh, "--kev", kev, "--epss", epss, "--asked", asked)
+		want := edit{41, body("CVE-2026-1111", "0.5000 (90.0 pct)", "no")}
+		if len(got) != 1 {
+			t.Fatalf("%d issues on stdout; want 1 (#41; #42 was not asked for): %+v", len(got), got)
+		}
+		if got[0] != want {
+			t.Errorf("the entry is\n%+v\nwant\n%+v", got[0], want)
+		}
+	})
+	t.Run("b without --asked no EPSS cell is rewritten", func(t *testing.T) {
+		if got := edits(t, "--refresh", refresh, "--kev", kev, "--epss", epss); len(got) != 0 {
+			t.Errorf("%d issues on stdout; want [] (no id was asked for, the KEV rows are up to date): %+v", len(got), got)
+		}
+	})
+	t.Run("c --kev file holding {} is fatal", func(t *testing.T) {
+		stderr := refused(t, "--refresh", refresh, "--kev", kevEmpty, "--epss", epss, "--asked", asked)
+		if !strings.Contains(strings.ToLower(stderr), "kev") {
+			t.Errorf("stderr does not name kev: %q", stderr)
+		}
+	})
+	t.Run("d --epss-failed-on tomorrow is fatal", func(t *testing.T) {
+		refused(t, "--refresh", refresh, "--kev", kev, "--epss-failed-on", "tomorrow")
+	})
+	t.Run("e --refresh file missing is fatal", func(t *testing.T) {
+		refused(t, "--refresh", missing, "--kev", kev, "--epss", epss)
+	})
+	t.Run("f --asked file missing is fatal", func(t *testing.T) {
+		stderr := refused(t, "--refresh", refresh, "--kev", kev, "--epss", epss, "--asked", missing)
+		if !strings.Contains(stderr, "rescan-report: asked: ") {
+			t.Errorf("stderr does not report the unreadable --asked file as \"rescan-report: asked: ...\": %q", stderr)
+		}
+	})
+	t.Run("g filing mode names the day of the KEV listing", func(t *testing.T) {
+		testdata := filepath.Join("..", "..", "testdata")
+		trivy := filepath.Join(dir, "trivy")
+		must(os.MkdirAll(trivy, 0o755))
+		report, err := os.ReadFile(filepath.Join(testdata, "trivy-grafana.json"))
+		must(err)
+		must(os.WriteFile(filepath.Join(trivy, "grafana.json"), report, 0o644))
+		const cell = "| CISA KEV | yes (listed 2026-11-27) |"
+		for _, iss := range edits(t, "--trivy", trivy, "--aperture", "CRITICAL,HIGH", "--kev", kev) {
+			if strings.Contains(iss.Body, cell) {
+				return
+			}
+		}
+		t.Errorf("no issue body holds %q", cell)
+	})
 }
