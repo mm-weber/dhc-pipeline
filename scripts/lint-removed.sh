@@ -22,7 +22,8 @@
 # any violation, or on a head list removed_pairs refuses (its refusal is
 # printed); 2 when there is nothing to compare against: a usage error, a base
 # without image/ or without a published pair, a base list removed_pairs
-# refuses, or an image.yaml that cannot be read.
+# refuses, or an image.yaml that is there and cannot be read (a dangling
+# symlink and a directory of that name included).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -45,9 +46,10 @@ fi
 published_pairs() { # root -> "<definition>\t<repository>" per definition with an image: line
   local f n repo
   for f in "$1"/image/*/image.yaml; do
-    [ -f "$f" ] || continue
+    [ -e "$f" ] || [ -L "$f" ] || continue # absent; a dangling symlink is not
     n="${f%/image.yaml}"; n="${n##*/}"
-    if ! repo=$(published_repository "$f"); then
+    # -f first: awk may skip a directory with only a warning
+    if [ ! -f "$f" ] || ! repo=$(published_repository "$f"); then
       echo "::error::lint-removed: $f cannot be read" >&2
       return 2
     fi
