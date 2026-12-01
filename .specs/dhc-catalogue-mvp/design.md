@@ -269,15 +269,16 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
      as three, for a reason the D1 correction below records: `invariants` (anonymous pull
-     per repository and tag, Req 2.21; since 2026-12-01 no tag left in a removed repository,
-     Req 2.32; the verification proof over every tag-referenced
+     per repository and tag, Req 2.21; the verification proof over every tag-referenced
      digest plus the control digest, Req 2.24; the exception tiers, 6.51; the attestation
      count, 6.44), `authenticity signals` (the upstream re-check from cluster C, Req 3.10,
      and the compat clock, 4.9) and `posture invariants` (ruleset drift, private
      vulnerability reporting and no tag on a revoked digest from cluster D, Req 9.3, 9.7,
      9.9), the last placed after the day's issues and status so a governance failure never
      starves them. One convention, three report shapes, and a fork adds an invariant to the
-     step whose inputs it shares.
+     step whose inputs it shares. Since 2026-12-01 one more stands on its own, `removed
+     repositories serve no tag` (Req 2.32): it shares no input with the others, it needs
+     neither the enumeration nor a scan.
 
    - **As built, corrected 2026-09-08 (task 9.2)**: from 2026-09-02 to 2026-09-08 every
      nightly rebuild published every definition. Not a package-set change: build.yml
@@ -302,8 +303,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      suspended every later assertion and the status issue for as long as it lasted (review
      2026-09-09, theme 1). The rule now: every step after the scan declares its condition
      with `always()` and the outcome of the step that produces its input, refuses by name
-     when that input is missing, and the four assertions inside `invariants` (five since
-     2026-12-01, with the removed repositories of Req 2.32) run
+     when that input is missing, and the four assertions inside `invariants` run
      independently and fail the step together. A validate lint holds the rule
      (`scripts/lint-rescan-steps.sh`). Order still matters for data, never for whether a
      promise is kept: a failed re-attestation still withholds the status (its documents are
@@ -1418,8 +1418,10 @@ retired on 2026-11-08, still served three tags on a digest nothing scanned.
   anything it cannot read (a missing, unknown or repeated key, a pair declared twice), because
   an empty answer would drop the repository again. `published_repository` stays the one
   reader of an `image:` line.
-- **Daily**, `scripts/check-removed.sh` runs in the invariants step with no credentials, as
-  the visibility check does. A repository a current definition publishes to is left to the
+- **Daily**, `scripts/check-removed.sh` runs in a step of its own right after the invariants
+  step, under `if: always()`, with no credentials, as the visibility check does. It needs
+  neither the enumeration nor a scan, so a failed scan step, which skips the invariants, does
+  not skip it. A repository a current definition publishes to is left to the
   rescan. 401, 403 or 404 to the token request or the first page is an answer, nobody can
   pull; every other failure is retried and then fails by name, never read as "no tags". The
   first page alone is not enough: measured on 2026-11-26, one page hid the newest valkey tags
@@ -1982,8 +1984,8 @@ ports: [3000/tcp]
 | Repository or catalogue tag refuses an anonymous pull | daily invariants step fails the rescan run naming it | 2.21 |
 | A pull request takes a published pair (definition directory, repository) out of the tree without an entry in the removed list, drops an entry whose pair is not published again, or keeps one for a pair the tree publishes | validate.yml fails naming the directory and the repository; a removed list that cannot be read fails naming the entry | 2.31 |
 | The base of a pull request cannot be extracted (no merge base), or publishes no pair | the step fails by name, nothing is compared and nothing passes | 2.31 |
-| A repository of the removed list that no current definition publishes to still serves a tag to an anonymous consumer | daily invariants step fails the rescan run naming the repository, the count and the first five tags, every day until the tags are gone or it refuses anonymous pulls | 2.32 |
-| The tags of a removed repository cannot be read | the request is retried, then the daily invariants step fails the rescan run naming the repository; never read as no tags | 2.32 |
+| A repository of the removed list that no current definition publishes to still serves a tag to an anonymous consumer | the daily step "removed repositories serve no tag" fails the rescan run naming the repository, the count and the first five tags, every day until the tags are gone or it refuses anonymous pulls | 2.32 |
+| The tags of a removed repository cannot be read | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
 | Tag-referenced digest rejected by the verification policy, or the control digest admitted | daily invariants step fails the rescan run | 2.24 |
 | Rendered verification artifact, workflow cron, job permissions or dispatch inputs drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |

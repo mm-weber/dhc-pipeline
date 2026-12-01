@@ -793,8 +793,6 @@ flowchart TB
     FEED[/"triage.kev_feed, triage.drills<br/>Req 6.60, 7.7"/]
     TIERS[/"triage.ceilings, triage.kev_ceiling<br/>Req 6.49, 6.51"/]
     VIS["Every repository and tag pulls anonymously<br/>Req 2.21 · Decision 6"]
-    REMV[/"removed<br/>Req 2.31, 2.32"/]
-    LEFT["No removed repository serves<br/>a tag to an anonymous consumer<br/>Req 2.32"]
     ADM["The admission policy admits every<br/>tagged digest, rejects the unsigned control<br/>Req 2.24 · Decision 6"]
     DR{"Drill input?"}
     KEV["Fetch the KEV feed, or the drill's substitute<br/>Req 6.60 · Decision 13"]
@@ -802,8 +800,7 @@ flowchart TB
     CNT["Exactly one OpenVEX attestation on every<br/>digest and platform manifest · Req 6.44, 6.45<br/>ADR 0004"]
     NOEVAL(["Not evaluated: the run fails by name;<br/>no issue set, status or page today · Req 6.60"])
     RED(["The run fails, naming each check<br/>that did not hold"])
-    IN --> VIS & LEFT & ADM & DR & CNT
-    REMV --> LEFT
+    IN --> VIS & ADM & DR & CNT
     FEED --> DR
     DR -->|none: the declared feed| KEV
     DR -->|kev-outage or kev-synthetic| KEV
@@ -811,7 +808,6 @@ flowchart TB
     TIERS --> TIER
     KEV -.->|unreachable, or a file<br/>without its list| NOEVAL
     VIS -.-> RED
-    LEFT -.->|a tag left, or a list<br/>that cannot be read| RED
     ADM -.-> RED
     TIER -.->|over its tier| RED
     CNT -.-> RED
@@ -819,7 +815,7 @@ flowchart TB
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
-| Visibility, removed, admission, tiers, count | `rescan.yml`, step "invariants (Req 2.21, 2.24, 6.44, 6.51)"; [`check-visibility.sh`](../scripts/check-visibility.sh), [`check-removed.sh`](../scripts/check-removed.sh), [`verify-catalogue.sh`](../scripts/verify-catalogue.sh), [`check-exceptions.sh`](../scripts/check-exceptions.sh) `rescan`, [`check-attestation-count.sh`](../scripts/check-attestation-count.sh); the five run independently and fail the step together | [reading job summaries](user-manual.md#reading-job-summaries), [policies](user-manual.md#policies), [a published pair that leaves the tree](user-manual.md#a-published-pair-that-leaves-the-tree) | Req 2.21, 2.24, 2.32, 6.44, 6.45, 6.51; Decision 6, review D1. Finding F8 (2026-12-01): the removed list's repositories that no current definition publishes to are asked for every page of their tags with no credentials; a tag left, or a list that cannot be read after its retries, fails by name every day, a 401, 403 or 404 means nobody can pull. The tier check refuses an `expired_at` that is not a plain `YYYY-MM-DD` date as a breach by name; before 2026-12-01 it skipped such an entry. An entry whose `expired_at` is today or earlier is lapsed and is left to the expiries step. Since finding F25 the tier check takes the day's compile reports (`rescan-out/vex`) as a fourth argument: the reports read for an exception file `<definition>.yaml` are those of the digests whose compile report names that definition, because the report file name carries the repository's name and `valkey-compat` publishes to the valkey repository. A file whose definition no compile report names gets one warning line and the largest applicable ceiling. The pairing fails closed (review of 2026-12-01): a compile report that cannot be read or names no definition, and a scan report no compile report claims, are each an error by name and fail the check. So does a paired scan report that cannot be read or is not an object, by name and with its own count line, because its findings would be missing from the tiers |
+| Visibility, admission, tiers, count | `rescan.yml`, step "invariants (Req 2.21, 2.24, 6.44, 6.51)"; [`check-visibility.sh`](../scripts/check-visibility.sh), [`verify-catalogue.sh`](../scripts/verify-catalogue.sh), [`check-exceptions.sh`](../scripts/check-exceptions.sh) `rescan`, [`check-attestation-count.sh`](../scripts/check-attestation-count.sh); the four run independently and fail the step together | [reading job summaries](user-manual.md#reading-job-summaries), [policies](user-manual.md#policies) | Req 2.21, 2.24, 6.44, 6.45, 6.51; Decision 6, review D1. The tier check refuses an `expired_at` that is not a plain `YYYY-MM-DD` date as a breach by name; before 2026-12-01 it skipped such an entry. An entry whose `expired_at` is today or earlier is lapsed and is left to the expiries step. Since finding F25 the tier check takes the day's compile reports (`rescan-out/vex`) as a fourth argument: the reports read for an exception file `<definition>.yaml` are those of the digests whose compile report names that definition, because the report file name carries the repository's name and `valkey-compat` publishes to the valkey repository. A file whose definition no compile report names gets one warning line and the largest applicable ceiling. The pairing fails closed (review of 2026-12-01): a compile report that cannot be read or names no definition, and a scan report no compile report claims, are each an error by name and fail the check. So does a paired scan report that cannot be read or is not an object, by name and with its own count line, because its findings would be missing from the tiers |
 | The KEV feed and drills | the same step; `triage-policy.sh kev-feed` is always read, and when the dispatch's `drill` input is not `none`, `triage-policy.sh drill-feed` replaces its address | [crons and cadence](user-manual.md#crons-and-cadence) | Req 6.60: an outage is a failure, not a pass, and so is a file that parses but holds no `vulnerabilities` list, an empty one, or a `count` that differs from the list's length: `check-exceptions.sh` refuses it here, the reporter and the status refuse it in their own steps; Decision 13 (live drills, task 16.8) |
 
 #### What a consumer is given
@@ -851,15 +847,19 @@ flowchart TB
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
 flowchart TB
     IN(["The daily rescan, whatever failed above"])
+    REMV[/"removed<br/>Req 2.31, 2.32"/]
     WIN[/"triage.expiry_warning<br/>Req 6.10, 6.49"/]
+    LEFT["No removed repository serves<br/>a tag to an anonymous consumer<br/>Req 2.32"]
     AUTH["Each active definition's authenticity signal<br/>against its origin; lapsed compat review dates<br/>Req 3.10, 3.13, 4.9 · Decision 8"]
     EXP["Accepted-risk expiries: lapsed,<br/>or lapsing within the window · Req 6.10"]
     POST["Posture: rulesets equal the live ones,<br/>private reporting on, no tag<br/>on a revoked digest; drawn in the posture lane<br/>Req 9.3, 9.7, 9.9 · Decision 10"]
     SCI(["One supply-chain issue per definition,<br/>kept open while the mismatch lasts · Req 3.10"])
     EXPL(["Listed in the summary,<br/>never fails the run · Req 6.10"])
     RED(["The run fails, naming each check<br/>that did not hold"])
-    IN --> AUTH & EXP & POST
+    IN --> LEFT & AUTH & EXP & POST
+    REMV --> LEFT
     WIN --> EXP --> EXPL
+    LEFT -.->|a tag left, or a list<br/>that cannot be read| RED
     AUTH -.->|mismatch| SCI
     AUTH -.->|mismatch, or origin not measured| RED
     POST -.-> RED
@@ -867,6 +867,7 @@ flowchart TB
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
+| Removed repositories | `rescan.yml`, step "removed repositories serve no tag (F8; Req 2.32)", right after the invariants step; [`check-removed.sh`](../scripts/check-removed.sh) | [a published pair that leaves the tree](user-manual.md#a-published-pair-that-leaves-the-tree) | Req 2.32; finding F8 (2026-12-01): the removed list's repositories that no current definition publishes to are asked for every page of their tags with no credentials; a tag left, or a list that cannot be read after its retries, fails by name every day, a 401, 403 or 404 means nobody can pull. It needs neither the enumeration nor a scan |
 | Authenticity | `rescan.yml`, step "authenticity signals (Req 3.10, 3.13, 4.9)"; [`check-authenticity.sh`](../scripts/check-authenticity.sh) | [SECURITY.md, upstream authenticity](../SECURITY.md#upstream-authenticity-per-definition), [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.10, 3.13, 4.9; Decision 8: an origin that did not answer files no issue. Only active definitions are checked; an inactive one is counted, not re-verified |
 | Expiries | `rescan.yml`, step "accepted-risk expiries (Req 6.10)"; [`lint-accepted-risk.sh`](../scripts/lint-accepted-risk.sh) | [expiries](user-manual.md#expiries) | Req 6.10. The gate's "expired" is Trivy's and the notice's is the lint's; both read `expired_at` as the first day without coverage (the lint through `expired()` in [`days.py`](../scripts/days.py), decided 2026-12-01), so an entry is listed as lapsed on the day the gate counts its finding. Warnings count down from 14 to 1 |
 | Posture | `rescan.yml`, step "posture invariants (Req 9.3, 9.7, 9.9)"; [`check-governance.sh`](../scripts/check-governance.sh), [`check-revocations.sh`](../scripts/check-revocations.sh) | [branch protection](user-manual.md#branch-protection), [revoke a digest](user-manual.md#revoke-a-digest) | Req 9.3, 9.7, 9.9; Decision 10: it runs last so a governance failure never starves the issues and status |
