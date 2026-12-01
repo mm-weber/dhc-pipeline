@@ -6,7 +6,7 @@ name: rescan
 # Trivy re-scans each catalogue image for HIGH/CRITICAL honouring our OpenVEX
 # statements in triage/vex/. Findings that are new — not already tracked by an
 # open `cve` issue — are enriched with EPSS (FIRST.org) and CISA KEV status and
-# filed as one GitHub issue per CVE, listing severity, EPSS, KEV, and affected
+# filed as one GitHub issue per finding id, listing severity, EPSS, KEV, and affected
 # images (Req 6.3). A CRITICAL also gets a Grype second opinion, mirroring
 # the PR gate (a convention; Req 6.6 retired for the declared consumers,
 # Req 9.11 to 9.13).
@@ -22,8 +22,9 @@ name: rescan
 # the run by name (Req 6.60); an EPSS lookup that still fails after its
 # retries does not stop the day's issues: they are filed with the EPSS cell
 # "unavailable (lookup failed on <date>)", the run warns, and a later run
-# fills the cell in on the open issue, where it also refreshes the KEV cell
-# (F18, F19); and every step after the scan runs regardless
+# whose lookup asks for the id fills the cell in on the open issue, where
+# it also refreshes the KEV cell (F18, F19); and every step after the scan
+# runs regardless
 # of what failed above it, under `if: always()` with the outcome of the step
 # that produces its input, refusing by name when that input is missing, so
 # one failure never suspends the day's other assertions or the status issue
@@ -616,17 +617,26 @@ jobs:
         run: |
           set -euo pipefail
           # The CISA KEV catalogue was fetched by the invariants step above,
-          # fail-closed (Req 6.60); a missing file here means the feed was
-          # not fetched today, so no issue set and no status are built on a
-          # KEV status nobody evaluated.
+          # fail-closed (Req 6.60). This check catches only a file that is
+          # missing or empty: the feed was not fetched today, so no issue
+          # set and no status are built on a KEV status nobody evaluated. A
+          # file the shape rule refused in the invariants step (no
+          # 'vulnerabilities' list, an empty one, a 'count' that differs
+          # from its length; F26) stays on disk and passes here; its refusal
+          # then comes, by name, from the reporter (the fill-in step and the
+          # issue set) and from the status step, which read it under the
+          # same rule.
           [ -s "$OUT/kev.json" ] || { echo "::error::enrich: no KEV catalogue on disk (the invariants step reports why); today's issue set and status are not built (Req 6.60)"; exit 1; }
           # EPSS bulk lookup (F18), one request for every CVE id through
-          # scripts/epss-lookup.sh, which retries. MVP catalogue CVE counts
-          # sit well under the API's per-request limit; batch if that changes.
-          # Exit 0: the scores are on disk. Exit 3: the lookup failed and no
-          # epss.json is left; the day is recorded as this step's output, the
-          # reporter writes it into the EPSS cell and the run warns. Any
-          # other code fails this step.
+          # scripts/epss-lookup.sh, which retries every kind of failure. MVP
+          # catalogue CVE counts sit well under the API's per-request limit;
+          # the script refuses an answer the API's page size cut (its total
+          # is larger than the rows it holds) as incomplete, so batch if that
+          # changes. Exit 0: the scores are on disk. Exit 3: the lookup
+          # failed and no epss.json is left; the day is recorded as this
+          # step's output, the reporter writes it into the EPSS cell and the
+          # run warns. Any other code (2: usage, or a cves.txt the script
+          # cannot read) fails this step.
           rc=0
           scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json" || rc=$?
           case "$rc" in
@@ -670,8 +680,15 @@ jobs:
       # third read of those issues, held by scripts/lint-rescan-reads.sh
       # like the other two: no fallback, a failed read fails the step), has
       # the tested reporter name the issues whose cells changed, and edits
-      # exactly those in place. With today's EPSS lookup failed the EPSS
-      # cells are left as they are and only the KEV cells are refreshed. It
+      # exactly those in place. An "unavailable" EPSS cell is filled in only
+      # for an id the lookup asked today: the reporter gets cves.txt, the
+      # ids the enrich step sent, as --asked together with the scores. An
+      # open issue whose finding was not in today's supported reports was
+      # not asked, so its cell stays as it is until its id is asked again;
+      # without the list such a cell would turn into "n/a", a "no score"
+      # nobody looked up. With today's EPSS lookup failed the EPSS cells
+      # are left as they are and only the KEV cells are refreshed. The
+      # count goes to the summary step through this step's outputs. It
       # runs before the reporter, so an issue filed today is first looked
       # at tomorrow. A failed read, a failed command or a failed edit fails
       # the step; the reporter below is keyed on the dedup step, not on
@@ -687,8 +704,10 @@ jobs:
           if [ -n "$EPSS_FAILED_ON" ]; then
             epss=(--epss-failed-on "$EPSS_FAILED_ON")
           else
-            epss=(--epss "$OUT/epss.json")
+            epss=(--epss "$OUT/epss.json" --asked "$OUT/cves.txt")
             [ -s "$OUT/epss.json" ] || { echo "::error::fill in the cells: ${OUT}/epss.json is missing; no open issue is edited today (F18)"; exit 1; }
+            # -f, not -s: a day without a CVE id leaves an empty list.
+            [ -f "$OUT/cves.txt" ] || { echo "::error::fill in the cells: ${OUT}/cves.txt is missing, the ids the EPSS lookup asked for; no open issue is edited today (F18)"; exit 1; }
           fi
           [ -s "$OUT/kev.json" ] || { echo "::error::fill in the cells: ${OUT}/kev.json is missing; no open issue is edited today (F19, Req 6.60)"; exit 1; }
           scripts/open-cve-issues.sh bodies > "${RUNNER_TEMP}/open-cve-issues.bodies.json"
@@ -707,8 +726,10 @@ jobs:
             gh issue edit "$number" --body-file "${RUNNER_TEMP}/refresh-body.md" > /dev/null
             refreshed=$((refreshed + 1))
           done
+          # Written after the last edit: the summary step prints the line
+          # from these two, under its heading.
+          echo "read=$(jq 'length' "$OUT/open-bodies.json")" >> "$GITHUB_OUTPUT"
           echo "refreshed=${refreshed}" >> "$GITHUB_OUTPUT"
-          echo "- open cve issues with an EPSS or KEV cell filled in: ${refreshed} of $(jq 'length' "$OUT/open-bodies.json") read (F18, F19)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: build issue set (tested reporter)
         id: report
@@ -1041,6 +1062,14 @@ jobs:
             fi
             echo "- platform manifests scanned: ${{ steps.scan.outputs.scanned || 0 }} (failed: ${{ steps.scan.outputs.failed || 0 }})"
             echo "- new CVE issues filed: ${{ steps.report.outputs.count || 0 }}"
+            # F18, F19: the fill-in step's count, from its outputs. They are
+            # written after its last edit, so an empty one means the step
+            # did not run or did not finish.
+            if [ -n "${{ steps.refresh.outputs.refreshed }}" ]; then
+              echo "- open cve issues with an EPSS or KEV cell filled in: ${{ steps.refresh.outputs.refreshed }} of ${{ steps.refresh.outputs.read }} read (F18, F19)"
+            else
+              echo "- open cve issues with an EPSS or KEV cell filled in: the fill-in step did not run or did not finish (F18, F19)"
+            fi
             echo "- authenticity signals: ${{ steps.authenticity.outputs.verified || 0 }} verified, ${{ steps.authenticity.outputs.mismatched || 0 }} mismatched, ${{ steps.authenticity.outputs.unmeasured || 0 }} not measured, ${{ steps.authenticity.outputs.lapsed || 0 }} lapsed compat review-by date(s)"
             echo "- governance: private vulnerability reporting ${{ steps.governance.outputs.reporting || 'not checked' }}, ${{ steps.governance.outputs.compared || 0 }} committed ruleset(s) compared, ${{ steps.governance.outputs.differences || 0 }} difference(s), ${{ steps.governance.outputs.live_only || 0 }} live-only ruleset(s)"
             echo "- revocations: ${{ steps.governance.outputs.revoked || 0 }} recorded, ${{ steps.governance.outputs.revoked_referenced || 0 }} still referenced by a catalogue tag"
