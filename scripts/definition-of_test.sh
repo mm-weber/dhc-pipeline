@@ -39,6 +39,26 @@ fresh() {
   cat > "$SB/bin/crane" <<'STUB'
 #!/usr/bin/env bash
 printf 'crane %s\n' "$*" >> "${STUB_ARGV}"
+n=$(wc -l < "${STUB_ARGV}")
+# Failure knobs, each inert unless set. The first STUB_CRANE_FAIL_FIRST calls
+# fail the way a registry blip does, then crane answers; line <n> of
+# STUB_CRANE_ERRORS, when that file is set, is call <n>'s error line. Every
+# call whose reference holds STUB_CRANE_FAIL_REF fails, whenever it comes. The
+# first STUB_CRANE_GARBAGE_FIRST calls exit 0 with an answer that is not JSON.
+if [ -n "${STUB_CRANE_FAIL_FIRST:-}" ] && [ "$n" -le "$STUB_CRANE_FAIL_FIRST" ]; then
+  msg=""
+  [ -n "${STUB_CRANE_ERRORS:-}" ] && msg=$(sed -n "${n}p" "$STUB_CRANE_ERRORS")
+  echo "${msg:-Error: fetching ${1:-} ${2:-}: unexpected status code 502 Bad Gateway}" >&2
+  exit 1
+fi
+if [ -n "${STUB_CRANE_FAIL_REF:-}" ] && [[ "${2:-}" == *"$STUB_CRANE_FAIL_REF"* ]]; then
+  echo "Error: fetching ${1:-} ${2:-}: unexpected status code 503 Service Unavailable" >&2
+  exit 1
+fi
+if [ -n "${STUB_CRANE_GARBAGE_FIRST:-}" ] && [ "$n" -le "$STUB_CRANE_GARBAGE_FIRST" ]; then
+  echo '<html><body>502 Bad Gateway</body></html>'
+  exit 0
+fi
 case "${1:-}" in
   manifest|blob) f="${STUB_DIR}/$1/${2##*@sha256:}" ;;
   *) echo "Error: unknown command \"${1:-}\" for \"crane\"" >&2; exit 1 ;;
@@ -249,6 +269,101 @@ malformed "a directory outside image/ (chart/valkey)" '"chart/valkey"' 'chart/va
 malformed "no path segment (image/)" '"image/"' 'image/([^A-Za-z0-9._<-]|$)' .
 malformed "a value with a space (image/valkey compat)" '"image/valkey compat"' 'image/valkey compat' 'valkey compat'
 malformed "a JSON number instead of a string (4242)" '4242' '4242' 4242
+
+# 5: a registry read that fails is tried again, resting between attempts as
+#    definition-lib.sh sets it (retry_total, retry_rest; DHC_RETRY_RESTS, which
+#    run sets to two rests of 0s), each retry one line on stderr with the
+#    attempt count, and fails by name when no attempt is left: a registry blip
+#    never reads as "this digest has no definition". Both definitions exist
+#    and publish to the repository, so the read is the only thing wrong.
+TOTAL=$(DHC_RETRY_RESTS="0 0" bash -c 'source "$1"; retry_total' _ "$HERE/definition-lib.sh")
+whole() { # a fresh sandbox serving the one-platform index, its attestation manifest and its statement
+  fresh
+  serve manifest "$INDEX" "$DATA/index-compat-amd64.json"
+  serve manifest "$ATT_AMD64" "$DATA/attman-compat-amd64.json"
+  serve blob "$STMT_AMD64" "$DATA/statement-compat-amd64.json"
+  definition valkey-compat "$REPO"
+  definition valkey "$REPO"
+}
+retried() { # <label> <the retry line's reason, fixed text, may be empty>: asserts on the last run: answered on the second attempt
+  local label="$1" reason="$2"
+  [ "$RC" -eq 0 ] && [ "$OUT" = "valkey-compat" ] && pass "$label: the definition's name, exit 0" \
+    || fail "$label: not the definition's name with exit 0" "rc=$RC" "want: valkey-compat" "got: $OUT" "stderr: $ERR"
+  [ "$(calls)" -eq 4 ] && pass "$label: crane called four times (the failed read, then the three reads)" \
+    || fail "$label: crane called $(calls) time(s), want 4" "$(cat "$SB/argv")"
+  [ "$(printf '%s\n' "$ERR" | grep -c .)" -eq 1 ] && printf '%s\n' "$ERR" | grep -qF -- "(attempt 2 of $TOTAL): $reason" \
+    && pass "$label: the retry is one line on stderr, with the attempt count" \
+    || fail "$label: stderr is not one retry line" "want: one line holding '(attempt 2 of $TOTAL): $reason'" "stderr: $ERR"
+}
+unread() { # <label> <what could not be read, an ERE> <last error line, fixed text, may be empty> <crane calls wanted>: asserts on the last run
+  local label="$1" what="$2" last="$3" want="$4" named retries
+  [ "$RC" -eq 1 ] && pass "$label: exit 1" || fail "$label: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
+  [ -z "$OUT" ] && pass "$label: nothing on stdout" || fail "$label: stdout is not empty" "got: $OUT"
+  named=$(printf '%s\n' "$ERR" | grep '^::error::')
+  [ "$(printf '%s\n' "$named" | grep -c .)" -eq 1 ] \
+    && [[ "$named" == "::error::definition-of: ${REPO}@${INDEX}: "*" could not be read after ${TOTAL} attempts: ${last}"* ]] \
+    && { [ -n "$last" ] || [[ "$named" != *"attempts: " ]]; } \
+    && { [ -z "$last" ] || [[ "$named" == *": ${last}" ]]; } \
+    && printf '%s\n' "$named" | grep -qE -- "$what" \
+    && pass "$label: one ::error line naming repository@digest, what could not be read, the attempts and the last error" \
+    || fail "$label: stderr holds no one ::error line naming repository@digest, what could not be read, the attempts and the last error" \
+         "want: '::error::definition-of: ${REPO}@${INDEX}: ... could not be read after ${TOTAL} attempts: ${last:-<a reason>}', matching: $what" "got: $ERR"
+  retries=$(printf '%s\n' "$ERR" | grep -c "(attempt [0-9]* of $TOTAL): ")
+  [ "$retries" -eq $((TOTAL - 1)) ] && [ "$(printf '%s\n' "$ERR" | grep -c .)" -eq "$TOTAL" ] \
+    && pass "$label: each retry is one line on stderr, and nothing else beside the ::error line" \
+    || fail "$label: $retries retry line(s) among $(printf '%s\n' "$ERR" | grep -c .) line(s) on stderr, want $((TOTAL - 1)) among $TOTAL" "stderr: $ERR"
+  [ "$(calls)" -eq "$want" ] && pass "$label: crane called $want times" \
+    || fail "$label: crane called $(calls) time(s), want $want" "$(cat "$SB/argv")"
+}
+# (i) the first crane call fails once, then crane answers.
+whole
+STUB_CRANE_FAIL_FIRST=1 run "$REPO" "$INDEX" "$ROOT"
+retried "index read failing once" "Error: fetching manifest ${REPO}@${INDEX}: unexpected status code 502 Bad Gateway"
+# (ii) every attempt of the index read fails: named with the last attempt's error line.
+whole
+printf 'Error: unexpected status code 502 Bad Gateway\nError: unexpected status code 502 Bad Gateway\nError: unexpected status code 504 Gateway Timeout\n' > "$SB/errors"
+STUB_CRANE_FAIL_FIRST=99 STUB_CRANE_ERRORS="$SB/errors" run "$REPO" "$INDEX" "$ROOT"
+unread "index read failing every time" 'index' "Error: unexpected status code 504 Gateway Timeout" "$TOTAL"
+# (iii) the same for the attestation manifest and for the provenance statement,
+#       each named by its own digest.
+whole
+STUB_CRANE_FAIL_REF="$ATT_AMD64" run "$REPO" "$INDEX" "$ROOT"
+unread "attestation manifest read failing every time" "attestation manifest ${ATT_AMD64}" \
+  "Error: fetching manifest ${REPO}@${ATT_AMD64}: unexpected status code 503 Service Unavailable" $((1 + TOTAL))
+whole
+STUB_CRANE_FAIL_REF="$STMT_AMD64" run "$REPO" "$INDEX" "$ROOT"
+unread "provenance statement read failing every time" "provenance statement ${STMT_AMD64}" \
+  "Error: fetching blob ${REPO}@${STMT_AMD64}: unexpected status code 503 Service Unavailable" $((2 + TOTAL))
+# (iv) an answer that is not JSON (crane exits 0) counts as a failed attempt:
+#      once, it is tried again; every time, the read fails by name. The index
+#      and the statement, the first and the last read.
+whole
+STUB_CRANE_GARBAGE_FIRST=1 run "$REPO" "$INDEX" "$ROOT"
+retried "index answer not JSON once" ""
+whole
+STUB_CRANE_GARBAGE_FIRST=99 run "$REPO" "$INDEX" "$ROOT"
+unread "index answer never JSON" 'index' "" "$TOTAL"
+whole
+echo '<html><body>502 Bad Gateway</body></html>' > "$SB/garbage"
+serve blob "$STMT_AMD64" "$SB/garbage"
+run "$REPO" "$INDEX" "$ROOT"
+unread "provenance statement never JSON" "provenance statement ${STMT_AMD64}" "" $((2 + TOTAL))
+# (v) called with one argument or four: a usage error, exit 2 with a usage
+#     line on stderr, nothing on stdout, crane not called.
+usage() { # <label>: asserts on the last run
+  [ "$RC" -eq 2 ] && pass "$1: exit 2" || fail "$1: rc=$RC, want 2" "stdout: $OUT" "stderr: $ERR"
+  [ -z "$OUT" ] && [ "$(printf '%s\n' "$ERR" | grep -c .)" -eq 1 ] \
+    && printf '%s\n' "$ERR" | grep -qi 'usage: .*definition-of\.sh <repository> <index-digest> \[root\]' \
+    && pass "$1: one usage line on stderr, nothing on stdout" \
+    || fail "$1: not one usage line on stderr with nothing on stdout" "want: one line holding 'usage: definition-of.sh <repository> <index-digest> [root]'" "stdout: $OUT" "stderr: $ERR"
+  [ "$(calls)" -eq 0 ] && pass "$1: crane not called" || fail "$1: crane called $(calls) time(s), want 0" "$(cat "$SB/argv")"
+}
+whole
+run "$REPO"
+usage "one argument"
+whole
+run "$REPO" "$INDEX" "$ROOT" extra
+usage "four arguments"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
