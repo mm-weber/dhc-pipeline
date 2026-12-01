@@ -847,14 +847,14 @@ func TestRefreshIssueBody_RewritesTheEPSSAndKEVRowsInPlace(t *testing.T) {
 		{
 			name:        "1 unavailable EPSS cell, today's lookup scores the id",
 			body:        unavailable,
-			in:          Inputs{EPSS: scored, KEV: notListed, KEVListed: noDates},
+			in:          Inputs{EPSS: scored, EPSSAsked: map[string]bool{id: true}, KEV: notListed, KEVListed: noDates},
 			want:        swap(unavailable, unavailableRow, scoredRow),
 			wantChanged: true,
 		},
 		{
 			name:        "2 unavailable EPSS cell, today's lookup answered without the id",
 			body:        unavailable,
-			in:          Inputs{EPSS: none, KEV: notListed, KEVListed: noDates},
+			in:          Inputs{EPSS: none, EPSSAsked: map[string]bool{id: true}, KEV: notListed, KEVListed: noDates},
 			want:        swap(unavailable, unavailableRow, "| EPSS | n/a |"),
 			wantChanged: true,
 		},

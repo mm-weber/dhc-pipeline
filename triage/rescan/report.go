@@ -355,9 +355,11 @@ func kevCellFor(kev bool, listed string) string {
 // RefreshIssueBody brings the EPSS and CISA KEV rows of a filed issue's body
 // up to today's inputs for the id (F18, F19). The CISA KEV row is rewritten to
 // the cell today's inputs give, whatever it said. The EPSS row is rewritten
-// only when its cell starts with "unavailable" and today's lookup answered
-// (in.EPSSFailedOn empty): to the score, or to "n/a" when the lookup has none
-// for the id; a scored or n/a cell is never touched. Rows are matched at line
+// only when its cell starts with "unavailable", today's lookup answered
+// (in.EPSSFailedOn empty) and it asked for the id (in.EPSSAsked[id], review
+// H1): to the score, or to "n/a" when the lookup has none for the id. An id
+// the lookup did not ask keeps its unavailable cell, and a scored or n/a cell
+// is never touched. Rows are matched at line
 // start and must end with the table's closing " |"; every other byte of the
 // body is kept, and changed is true only when the text differs.
 func RefreshIssueBody(body, id string, in Inputs) (newBody string, changed bool) {
@@ -371,7 +373,7 @@ func RefreshIssueBody(body, id string, in Inputs) (newBody string, changed bool)
 		switch {
 		case strings.HasPrefix(row, kevRowStart):
 			lines[i] = kevRowStart + kevCellFor(in.KEV[id], in.KEVListed[id]) + rowEnd + cr
-		case strings.HasPrefix(row, epssRowStart+epssUnavailable) && in.EPSSFailedOn == "":
+		case strings.HasPrefix(row, epssRowStart+epssUnavailable) && in.EPSSFailedOn == "" && in.EPSSAsked[id]:
 			cell := epssNoScoreCell
 			if s, ok := in.EPSS[id]; ok {
 				cell = epssScoreCell(s)
