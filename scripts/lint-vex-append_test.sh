@@ -16,7 +16,10 @@
 #   A3 a claim about a repository the head's removed list names and no
 #      definition of the head publishes may go.
 #   A4 a new claim (A2) at a version names a tag published in the head by a
-#      definition whose repository ends in the product's name (Req 6.20).
+#      definition whose repository ends in the product's name (Req 6.20), or
+#      the version of a base claim about the same subject (A2).
+# A vulnerability name or @id, a product @id or a subcomponent @id of the head
+# holds no control character (17).
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -564,14 +567,14 @@ one_subject() { # label, <python>: run on a claim x on CVE-2026-1002 about app@1
 # (a) the subject's product is the type and the last path segment, without
 # qualifiers, because compile-vex.sh drops them
 for ID in "oci/app@1.0?$QUAL&arch=amd64" "oci/app@1.0?$QUAL&$QUAL" "oci/app@1.0?$QUAL&repository_url=ghcr.io%2Fother%2Fimgs%2Fapp" \
-    "oci/app@1.0?$QUAL%0A" "oci/app@1.0?$QUAL\\n" "oci/app@1.0?$QUAL&arch=" "oci/app@1.0?$QUAL&" "oci/app@1.0?" "oci/app@1.0" \
+    "oci/app@1.0?$QUAL%0A" "oci/app@1.0?$QUAL&arch=" "oci/app@1.0?$QUAL&" "oci/app@1.0?" "oci/app@1.0" \
     "oci/app@1.0?repository_url=ghcr.io%2Fother%2Fimgs%2Fapp" "oci/app@1.0?repository_url=$APP@2" \
     "oci/app@1.0?repository_url=ghcr.io%252Facme%252Fimgs%252Fapp" "oci/acme/app@1.0?$QUAL"; do
   one_subject "(a) spelled pkg:$ID" "q['@id'] = 'pkg:$ID'"
 done
 # (b) its CVE is the name trimmed, else the @id, in any case
-for V in "v['name'] = 'cve-2026-1002'" "v['name'] = ' CVE-2026-1002'" "v['name'] = 'Cve-2026-1002 \\n'" "x['vulnerability'] = 'cve-2026-1002 '" \
-    "v['@id'] = v.pop('name')" "v.update({'name': None, '@id': 'cve-2026-1002'})" "v.update({'name': ' ', '@id': ' CVE-2026-1002\\n'})" \
+for V in "v['name'] = 'cve-2026-1002'" "v['name'] = ' CVE-2026-1002'" "v['name'] = 'Cve-2026-1002 '" "x['vulnerability'] = 'cve-2026-1002 '" \
+    "v['@id'] = v.pop('name')" "v.update({'name': None, '@id': 'cve-2026-1002'})" "v.update({'name': ' ', '@id': ' CVE-2026-1002 '})" \
     "v['@id'] = 'https://example.com/another'"; do
   one_subject "(b) with $V" "$V"
 done
@@ -623,10 +626,10 @@ for P in triage "$VEX"; do
 done
 
 # 15: cases a changed lint got past.
-only() { # label, text: exit 1 and exactly one ::error line, which holds the text
+only() { # label, text [, second text]: exit 1 and exactly one ::error line, which holds the texts
   run
-  [ "$RC" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq 1 ] && grep '^::error file=' <<<"$OUT" | grep -qF -- "$2" && ! grep -q Traceback <<<"$OUT" && pass "$1" \
-    || fail "$1" "want: exit 1 and one ::error line, holding $2" "exit=$RC" "got: $OUT"
+  [ "$RC" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq 1 ] && grep '^::error file=' <<<"$OUT" | grep -F -- "${3:-}" | grep -qF -- "$2" && ! grep -q Traceback <<<"$OUT" && pass "$1" \
+    || fail "$1" "want: exit 1 and one ::error line, holding $2${3:+ and $3}" "exit=$RC" "got: $OUT"
 }
 summary() { # label, text: exit 0 and the summary line holds the text
   run
@@ -704,7 +707,8 @@ only "15 (f) a claim is not changed into one on another CVE" "the claim CVE-2026
 fresh; add "n['timestamp'] = ''"; only "15 (f) an empty timestamp is there and not RFC 3339" "RFC 3339"
 # a text of a claim never starts a line of its own
 for WHERE in "n['products'][0]['@id']" "n['vulnerability']['name']" "n['timestamp']"; do
-  fresh; add "del n['timestamp']; $WHERE = 'x\\n::error file=forged::forged\\n::warning::forged'"; only "15 (f) line breaks in $WHERE" "\\n::error file=forged"
+  WHY="control character"; [ "$WHERE" = "n['timestamp']" ] && WHY="RFC 3339" # an @id or a name with one is refused as such (17)
+  fresh; add "del n['timestamp']; $WHERE = 'x\\n::error file=forged::forged\\n::warning::forged'"; only "15 (f) line breaks in $WHERE" "\\n::error file=forged" "$WHY"
   ! grep -qE '^::(error file=forged|warning)' <<<"$OUT" && pass "15 (f) line breaks in $WHERE forge no line" || fail "15 (f) line breaks in $WHERE forge no line" "got: $OUT"
 done
 # (g) the summary counts the claims A3 let go
@@ -749,15 +753,14 @@ NEXT=('tags:' '  - "2.0"' '  - "2.0.1"') # app's tags after a bump
 # (a) the bump: image.yaml moves, the new claim is at a new tag
 fresh; tags app "${NEXT[@]}"; passes "16 (a) a bump, the published claims at tags no longer published"
 at 2.0.1; passes "16 (a) a bump, a claim appended at the new tag"
-fresh; tags app "${NEXT[@]}"; at 1.0; NOT="1.1 7.7 image/web/image.yaml" unpublished "16 (a) a bump, a claim appended at the old tag" "$ONE" CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF" 2.0 2.0.1
+fresh; tags app "${NEXT[@]}"; at 1.1; NOT="1.0 7.7 image/web/image.yaml" unpublished "16 (a) a bump, a claim appended at an old tag" "$ONE" CVE-2026-1002 "pkg:oci/app@1.1?$QUAL" 1.1 "$DEF" 2.0 2.0.1
 fresh; tags app "${NEXT[@]}"; change head "$ONE" "n = copy.deepcopy(s[1]); n['timestamp'] = '2026-11-03T00:00:00Z'; s.insert(0, n)"
-unpublished "16 (a) a bump, a published claim repeated later in front" "$ONE" CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF" 2.0 2.0.1
+passes "16 (a) a bump, a published claim repeated later in front"
 # a further copy is new, the published one is not
 fresh; tags app "${NEXT[@]}"; change head "$ONE" "s.append(copy.deepcopy(s[1]))"
-LINES_WANTED=2 unpublished "16 (a) a bump, a further copy of a published claim" "$ONE" CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF" 2.0 2.0.1
-grep '::error' <<<"$OUT" | grep -q 'not later' && pass "16 (a) that copy is not later either" || fail "16 (a) that copy is not later either" "got: $OUT"
+only "16 (a) a bump, a further copy of a published claim is not later and nothing else" "not later" "the new claim CVE-2026-1002 about pkg:oci/app@1.0?$QUAL"
 fresh; tags app "${NEXT[@]}"; file_of "n['timestamp'] = '2026-11-03T00:00:00Z'"
-unpublished "16 (a) a bump, a claim at the old tag in another file" three.openvex.json CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF" 2.0 2.0.1
+passes "16 (a) a bump, a claim at the published claim's tag in another file"
 # the head's tags count, not the base's
 fresh; sed -i 's/"1.1"/"2.0"/' "$SB/base/$DEF"; at 2.0; unpublished "16 (a) a tag of the base alone" "$ONE" CVE-2026-1002 "pkg:oci/app@2.0?$QUAL" 2.0 "$DEF" 1.0 1.1
 # a base without triage/vex: every claim is new
@@ -782,7 +785,7 @@ done
 fresh; change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.2")'
 changed "16 (b) a published version moved to 1.2 is one line" "$ONE" version "CVE-2026-1002=app"
 # a version forges no line
-fresh; at '9\n::error file=forged::x'; only "16 (b) a line break in the version" "\\n::error file=forged"
+fresh; at '9\n::error file=forged::x'; only "16 (b) a line break in the version" "\\n::error file=forged" "control character"
 ! grep -q '^::error file=forged' <<<"$OUT" && pass "16 (b) a line break in the version forges no line" || fail "16 (b) a line break in the version forges no line" "got: $OUT"
 # (c) the tags are united over every definition that publishes the name
 COMPAT=image/app-compat/image.yaml
@@ -823,9 +826,158 @@ fresh; tags app 'tags:' '- 2.0' '- "2.1"'; at 2.1; passes "16 (e) a list without
 # (f) a definition without tags
 for LIST in "" "tags:" "# tags:"; do
   fresh; tags app "$LIST"; passes "16 (f) an image.yaml with '$LIST', nothing new"
-  at 1.0; NOT="7.7" unpublished "16 (f) an image.yaml with '$LIST'" "$ONE" CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF"
+  at 1.2; NOT="7.7" unpublished "16 (f) an image.yaml with '$LIST'" "$ONE" CVE-2026-1002 "pkg:oci/app@1.2?$QUAL" 1.2 "$DEF"
   grep '::error' <<<"$OUT" | grep -qiE "(no|any|without) ([a-z]+ )?['\"]?tags?" && pass "16 (f) with '$LIST' the line says it has no tags" || fail "16 (f) with '$LIST' the line says it has no tags" "want: no tags" "got: $OUT"
-  tags app-compat 'tags:' '  - 1.0'; passes "16 (f) an image.yaml with '$LIST', the sibling has the tag"
+  tags app-compat 'tags:' '  - 1.2'; passes "16 (f) an image.yaml with '$LIST', the sibling has the tag"
+done
+# (g) compared as text: no other case, nothing decoded
+for PAIR in 1.0-RC=1.0-rc 1.0-rc=1.0-RC 1.0-compat=1.0%2Dcompat 1.0-compat=1.0%2dcompat; do
+  fresh; tags app 'tags:' "  - ${PAIR%%=*}"; at "${PAIR%%=*}"; passes "16 (g) a claim at the tag ${PAIR%%=*}"
+  fresh; tags app 'tags:' "  - ${PAIR%%=*}"; at "${PAIR#*=}"
+  unpublished "16 (g) a claim at ${PAIR#*=}, the tag is ${PAIR%%=*}" "$ONE" CVE-2026-1002 "pkg:oci/app@${PAIR#*=}?$QUAL" "${PAIR#*=}" "$DEF" "${PAIR%%=*}"
+done
+# a claim A4 has nothing to say about does not end the check
+for P in "pkg:oci/app?$QUAL" "pkg:oci/nothing@9.9?$QUAL" "pkg:oci/app@1.1?$QUAL"; do
+  fresh; at 1.1 "n['products'][0]['@id'] = '$P'"; at 1.2; unpublished "16 (g) a claim about $P before one at 1.2" "$ONE" CVE-2026-1002 "pkg:oci/app@1.2?$QUAL" 1.2 "$DEF" 1.0 1.1
+  fresh; at 1.2; change head "$ONE" "n = copy.deepcopy(s[-1]['products'][0]); n['@id'] = '$P'; s[-1]['products'].insert(0, n)"
+  unpublished "16 (g) of two products $P before one at 1.2" "$ONE" CVE-2026-1002 "pkg:oci/app@1.2?$QUAL" 1.2 "$DEF" 1.0 1.1
+  fresh; file_of "n['timestamp'] = '2026-11-03T00:00:00Z'; n['products'][0]['@id'] = '$P'"; mv "$SB/head/$VEX/three.openvex.json" "$SB/head/$VEX/a.openvex.json"
+  at 1.2; unpublished "16 (g) a claim about $P in an earlier file than one at 1.2" "$ONE" CVE-2026-1002 "pkg:oci/app@1.2?$QUAL" 1.2 "$DEF" 1.0 1.1
+done
+# a claim A3 would let go is held to A4 when its name is published
+OTHER=ghcr.io%2Fother%2Fimgs%2Fapp
+fresh; listed head app=ghcr.io/other/imgs/app; at 1.2 "n['products'][0]['@id'] = 'pkg:oci/app@1.2?repository_url=$OTHER'"
+unpublished "16 (g) a removed repository on a published name" "$ONE" CVE-2026-1002 "pkg:oci/app@1.2?repository_url=$OTHER" 1.2 "$DEF" 1.0 1.1
+change head "$ONE" "q = s[-1]['products'][0]; q['@id'] = q['@id'].replace('@1.2', '@1.1')"; passes "16 (g) a removed repository on a published name, at 1.1"
+
+# 17: a vulnerability name or @id, a product @id or a subcomponent @id of the
+#    head that holds a control character (0 to 31, or 127) refuses its file: one
+#    line, which shows the text escaped. The base is read as it is.
+control() { # label, file, [escaped text]
+  # Exit 1; exactly $LINES_WANTED ::error lines (one without it), exactly one
+  # of them about the file, saying control character and holding the text; no
+  # control character but the line ends in the whole output.
+  local label="$1" mine
+  "$LINT" "$SB/base" "$SB/head" > "$SB/out" 2>&1; RC=$?; OUT=$(tr -d '\000' < "$SB/out")
+  mine=$(grep "^::error file=$VEX/$2::lint-vex-append: " <<<"$OUT")
+  [ "$RC" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq "${LINES_WANTED:-1}" ] && [ "$(wc -l <<<"$mine")" -eq 1 ] \
+    && grep -F 'control character' <<<"$mine" | grep -qF -- "${3:-}" && ! grep -q Traceback <<<"$OUT" \
+    && [ "$(LC_ALL=C tr -dc '\000-\011\013-\037\177' < "$SB/out" | wc -c)" -eq 0 ] && pass "$label" \
+    || fail "$label" "want: exit 1, ${LINES_WANTED:-1} ::error line(s), one '::error file=$VEX/$2::lint-vex-append: ...' saying control character${3:+ and holding $3}, all escaped" "exit=$RC" "got: $(cat -v "$SB/out")"
+}
+LATER="n['timestamp'] = '2026-11-03T00:00:00Z'"
+NAME="n['vulnerability']['name']" VULN="n['vulnerability']['@id']" ID="n['products'][0]['@id']" SUB="n['products'][0]['subcomponents'][0]['@id']"
+# (a) every one of them, and no other
+for N in $(seq 0 31) 127; do
+  fresh; add "$LATER; $SUB = 'pkg:golang/a' + chr($N) + 'b'"; control "17 (a) the control character $N" "$ONE"
+done
+for N in 32 128 133 159 160 233 8232; do
+  fresh; add "$LATER; $SUB = 'pkg:golang/a' + chr($N) + 'b'"; passes "17 (a) the character $N is none"
+done
+fresh; add "$LATER; $SUB = 'pkg:golang/a' + chr(92) + 'n' + chr(92) + 'u' + '000a%0A'"; passes "17 (a) an escape written out is none"
+fresh; add "$LATER; $SUB = 'pkg:golang/aDEL'"; sed -i 's/aDEL"/a\\'u007f'"/' "$SB/head/$VEX/$ONE"; control "17 (a) 127 written as an escape" "$ONE"
+# (b) every text, at every place of it
+for N in 0 10 13 27 127; do
+  for W in "$NAME += C" "$NAME = C + $NAME" "$NAME = C" "$VULN = 'x' + C" "n['vulnerability'] = {'@id': 'CVE-2026-1002' + C}" "n['vulnerability'] = 'CVE-2026-1002' + C" \
+      "$ID += C" "$ID = C + $ID" "$ID = $ID.replace('app@', 'a' + C + 'pp@')" "$ID = $ID.replace('@1.0', '@1.0' + C)" "$ID = $ID.replace('?', '?arch=' + C + '&')" "$ID += '#usr' + C" \
+      "$SUB += C" "$SUB = C + $SUB" "n['products'][0]['subcomponents'].append({'@id': C})" "n['products'].append({'@id': 'pkg:oci/web' + C})" \
+      "n['products'].append({'@id': 'pkg:oci/web', 'subcomponents': [{'@id': 'a' + C}]})"; do
+    fresh; add "$LATER; C = chr($N); $W"; control "17 (b) $N in $W" "$ONE"
+  done
+done
+fresh; change head "$ONE" 's[0]["products"][1]["subcomponents"][0]["@id"] += "\t"'; control "17 (b) in a published claim, and it is not a changed one too" "$ONE"
+fresh; file_of "$LATER; $NAME += chr(31)"; control "17 (b) in a new file" three.openvex.json
+# what is not one of these texts
+for W in "n['status_notes'] = 'a' + chr(10) + 'b'" "n['impact_statement'] = 'a' + chr(9) + chr(127)" "n['action_statement'] = 'a' + chr(13) + chr(10)"; do
+  fresh; add "$LATER; $W"; passes "17 (b) $W"
+done
+# (c) one line for the file, escaped, whatever else is wrong in it
+fresh; add "$NAME += chr(10); $ID += chr(13); $SUB += chr(127); del n['timestamp']"; change head "$ONE" 'del s[1]'; control "17 (c) three texts, and two more violations" "$ONE"
+fresh; change head "$ONE" 's[1]["vulnerability"]["name"] += "\n"'; change head "$TWO" 'p["@id"] += "\n"'
+LINES_WANTED=2 control "17 (c) two files, the first" "$ONE"; LINES_WANTED=2 control "17 (c) two files, the second" "$TWO"
+fresh; add "$LATER; $SUB += chr(10)"; change head "$TWO" 's.clear()'; LINES_WANTED=2 control "17 (c) another file's violation is reported as well" "$ONE"
+grep '::error' <<<"$OUT" | grep -q "^::error file=$VEX/$TWO::.*CVE-2026-2001" && pass "17 (c) that violation is named" || fail "17 (c) that violation is named" "got: $OUT"
+for W in "$NAME" "$VULN" "$ID" "$SUB"; do
+  for BREAK in n r; do
+    fresh; add "$LATER; $W = 'x\\$BREAK::error file=forged::forged\\$BREAK::warning::forged'"; control "17 (c) a line break $BREAK in $W" "$ONE" "\\$BREAK::error file=forged"
+    ! tr '\r' '\n' < "$SB/out" | grep -qE '^::(error file=forged|warning)' && pass "17 (c) a line break $BREAK in $W forges no line" || fail "17 (c) a line break $BREAK in $W forges no line" "got: $OUT"
+  done
+done
+fresh; add "$LATER; $SUB = 'x' + chr(127) + 'y'"; control "17 (c) 127 is escaped as well" "$ONE" 'x\'u007fy
+# (d) the base is read as it is, so a claim with one can be let go (A3), is
+# missed, and counts for A2; kept in the head it is the head's
+for W in "s[0]['vulnerability']['name'] += C" "s[0]['vulnerability']['@id'] = C" "p['@id'] = p['@id'].replace('?', '?arch=' + C + '&')" "p['subcomponents'][0]['@id'] += C"; do
+  for N in 0 10 127; do
+    retired "$GONE"; change base "$TWO" "C = chr($N); $W"; rm "$SB/head/$VEX/$TWO"; summary "17 (d) base $N in $W, the file let go" "but 1 about a removed repository"
+    cp "$SB/base/$VEX/$TWO" "$SB/head/$VEX/$TWO"; control "17 (d) base and head $N in $W" "$TWO"
+  done
+done
+fresh; change base "$ONE" 's[1]["vulnerability"]["name"] += "\n"'; only "17 (d) a base name with a line break, without it in the head" "is changed (vulnerability)"
+fresh; change base "$ONE" 's[1]["vulnerability"]["name"] = "x\n::error file=forged::forged"'; change head "$ONE" 'del s[1]'; only "17 (d) a base name that forges no line" "x\\n::error file=forged" "is missing"
+! grep -q '^::error file=forged' <<<"$OUT" && pass "17 (d) no line of it" || fail "17 (d) no line of it" "got: $OUT"
+for W in "$NAME += chr(10)" "$ID += chr(10)"; do
+  fresh; file_of "$W; n['timestamp'] = '2026-11-20T00:00:00Z'"; mv "$SB/head/$VEX/three.openvex.json" "$SB/base/$VEX/"
+  add "n['timestamp'] = '2026-11-10T00:00:00Z'"; run
+  [ "$RC" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq 2 ] && grep -q "^::error file=$VEX/three.openvex.json::.*the file is gone" <<<"$OUT" && grep -q "^::error file=$VEX/$ONE::.*not later" <<<"$OUT" \
+    && pass "17 (d) a base claim with $W is missed and followed" || fail "17 (d) a base claim with $W is missed and followed" "want: exit 1, the file gone and the new claim not later" "exit=$RC" "got: $OUT"
+  change head "$ONE" "s[-1]['timestamp'] = '2026-11-21T00:00:00Z'"; only "17 (d) a base claim with $W, the new one later" "the file is gone"
+done
+
+# 18: A4, a new claim is also at a version that a base claim about the same
+#    subject (A2: CVE and product) names, published or not, so a claim at an old
+#    tag can be followed by a later one.
+bumped() { fresh; tags app "${NEXT[@]}"; tags web "${NEXT[@]}"; } # no claim of the base is at a tag of the head
+old() { # label, CVE, product @id, version: one line, not published
+  unpublished "$1" "$ONE" "$2" "$3" "$4" "$DEF" 2.0 2.0.1
+}
+# (a) followed
+bumped; at 1.0; passes "18 (a) the claim at 1.0 followed at 1.0"
+at 1.0 "n['timestamp'] = '2026-11-04T00:00:00Z'"; passes "18 (a) followed twice"
+bumped; tags app; at 1.0; passes "18 (a) a definition without tags"
+bumped; add "n['products'] = copy.deepcopy(s[0]['products']); $NAME = 'CVE-2026-1001'; $LATER"; passes "18 (a) the claim about two products followed"
+# the subject is A2's, whichever side is spelled otherwise, and the version the same
+for W in "v['name'] = ' cve-2026-1002 '" "v['@id'] = v.pop('name')" "q['@id'] = 'pkg:OCI/app@1.0'" "q['@id'] = 'pkg:oci/acme/app@1.0?arch=amd64#usr/x@3'" "q['@id'] = 'pkg:oci/app@1.0?repository_url=$APP'"; do
+  bumped; at 1.0 "v = n['vulnerability']; q = n['products'][0]; $W"; passes "18 (a) a new claim with $W"
+  bumped; both "v = s[1]['vulnerability']; q = s[1]['products'][0]; $W"
+  # the copy is written plainly
+  add "n['vulnerability'] = {'name': 'CVE-2026-1002'}; $ID = 'pkg:oci/app@1.0?$QUAL'; $LATER"; passes "18 (a) a published claim with $W"
+done
+# any base claim about it, not only the latest, the first, or one with a time
+for PAIR in 1.0=1.5 1.5=1.0; do
+  for WHERE in "s.append(n)" "s.insert(0, n)"; do
+    for V in 1.0 1.5; do
+      bumped; both "s[1]['products'][0]['@id'] = 'pkg:oci/app@${PAIR%%=*}?$QUAL'; n = copy.deepcopy(s[1]); n['products'][0]['@id'] = 'pkg:oci/app@${PAIR#*=}?$QUAL'; n['timestamp'] = '2026-11-02T12:00:00Z'; $WHERE"
+      file_of "$LATER; $NAME = 'CVE-2026-1002'; del n['products'][1:]; $ID = 'pkg:oci/app@$V?$QUAL'"
+      passes "18 (a) published at ${PAIR%%=*} and then ${PAIR#*=} ($WHERE), one at $V"
+    done
+  done
+done
+for T in "del s[1]['timestamp']" "s[1]['timestamp'] = 'yesterday'"; do
+  bumped; both "$T"; add "$LATER"; passes "18 (a) the published claim: $T"
+done
+bumped; file_of "$LATER; $NAME = 'CVE-2026-3001'"; cp "$SB/head/$VEX/three.openvex.json" "$SB/base/$VEX/"; at 1.0 "$NAME = 'CVE-2026-3001'; n['timestamp'] = '2026-11-04T00:00:00Z'"
+passes "18 (a) the published claim is in another file"
+# (b) A2 still holds, alone
+for T in 2026-11-02T00:00:00Z 2026-11-01T00:00:00Z; do
+  bumped; at 1.0 "n['timestamp'] = '$T'"; only "18 (b) followed at 1.0, dated $T" "not later"
+done
+bumped; at 1.0 "del n['timestamp']"; only "18 (b) followed at 1.0 without a timestamp" "no timestamp"
+# (c) another CVE, product or version is not that claim
+for CVE in CVE-2026-3001 CVE-2026-2001; do # unknown to the base; published without a version
+  bumped; at 1.0 "$NAME = '$CVE'"; old "18 (c) $CVE at 1.0" "$CVE" "pkg:oci/app@1.0?$QUAL" 1.0
+done
+bumped; both "s[1]['products'][0]['@id'] = 'pkg:oci/app@1.5?$QUAL'"; at 1.5 "$NAME = 'CVE-2026-1001'"; old "18 (c) CVE-2026-1001 at the version of CVE-2026-1002" CVE-2026-1001 "pkg:oci/app@1.5?$QUAL" 1.5
+bumped; at 1.0 "$NAME = 'CVE-2026-3001'"; at 1.0 "$NAME = 'CVE-2026-3001'; $ID = 'pkg:oci/app@1.0#x'; n['timestamp'] = '2026-11-04T00:00:00Z'"
+LINES_WANTED=2 old "18 (c) two new claims do not stand for each other" CVE-2026-3001 "pkg:oci/app@1.0?$QUAL" 1.0
+bumped; at 1.0 "$ID = 'pkg:docker/app@1.0?$QUAL'"; old "18 (c) the same name of another type" CVE-2026-1002 "pkg:docker/app@1.0?$QUAL" 1.0
+bumped; add "$LATER; n['products'] = copy.deepcopy(s[0]['products'][1:])"
+unpublished "18 (c) CVE-2026-1002 about web at 1.0" "$ONE" CVE-2026-1002 "pkg:oci/web@1.0?repository_url=ghcr.io%2Facme%2Fimgs%2Fweb" 1.0 image/web/image.yaml 2.0 2.0.1
+for V in 1.1 1.5 1 1.0.0 01.0; do
+  bumped; at "$V"; old "18 (c) at $V" CVE-2026-1002 "pkg:oci/app@$V?$QUAL" "$V"
+done
+for PAIR in 1.0-RC=1.0-rc 1.0-rc=1.0-RC 1.0-compat=1.0%2Dcompat 1.0%2Dcompat=1.0-compat; do
+  bumped; both "s[1]['products'][0]['@id'] = 'pkg:oci/app@${PAIR%%=*}?$QUAL'"; at "${PAIR%%=*}"; passes "18 (c) the published ${PAIR%%=*} followed"
+  bumped; both "s[1]['products'][0]['@id'] = 'pkg:oci/app@${PAIR%%=*}?$QUAL'"; at "${PAIR#*=}"; old "18 (c) at ${PAIR#*=}, published is ${PAIR%%=*}" CVE-2026-1002 "pkg:oci/app@${PAIR#*=}?$QUAL" "${PAIR#*=}"
 done
 
 echo
