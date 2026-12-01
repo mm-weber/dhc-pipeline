@@ -342,5 +342,35 @@ calendar_day_case "expired_at with a time and an offset fails by name" expired_a
 calendar_day_case "decided_at with a time of day fails by name" decided_at \
   "s|^    decided_at: .*|    decided_at: $TODAY 10:00:00|"
 
+# --- the time rule: today comes from DHC_TODAY, the wall clock is the fallback -
+
+# 29: the lint judges by the day it is told (DHC_TODAY, a plain YYYY-MM-DD,
+#     the seam lint-compat.sh already has), so a run does not depend on which
+#     side of midnight UTC it started. The fixture dates are literals around
+#     a fixed day far from the real one: read by the wall clock, 2031-03-10
+#     is years away and nothing has lapsed. A DHC_TODAY that is not a plain
+#     ISO date is refused by name, never replaced by the wall clock.
+on_day_case() { # name, DHC_TODAY, expected_exit, expect_substring(optional)
+  local name="$1" day="$2" expected="$3" substr="${4:-}" out rc
+  out=$(DHC_TODAY="$day" "$LINT" "$SB" 2>&1); rc=$?
+  if [ "$expected" = nonzero ] && [ "$rc" -ne 0 ]; then expected="$rc"; fi
+  if [ "$rc" != "$expected" ]; then
+    echo "FAIL $name: exit $rc, expected $expected"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  if [ -n "$substr" ] && ! grep -qF "$substr" <<<"$out"; then
+    echo "FAIL $name: output missing '$substr'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  echo "ok   $name"
+}
+fresh
+{ echo "vulnerabilities:"; valid_body "2031-03-10" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
+on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-10 is in the past" 2031-03-15 1 "expired_at 2031-03-10 is in the past"
+fresh
+{ echo "vulnerabilities:"; valid_body "2031-04-01" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
+on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-04-01 passes" 2031-03-15 0
+on_day_case "DHC_TODAY=tomorrow is refused by name" tomorrow nonzero "DHC_TODAY"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

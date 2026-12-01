@@ -178,6 +178,28 @@ out=$(rescan); rc=$?
 [ "$rc" -ne 0 ] && names_the_field "$out" \
   && pass "rescan mode refuses a datetime expired_at by name" || fail "rescan mode refuses a datetime expired_at by name" "rc=$rc" "$out"
 
+# 12: today comes from DHC_TODAY (a plain YYYY-MM-DD, the seam lint-compat.sh
+#     already has), the wall clock is only the fallback: a rescan judges
+#     "unexpired" by the day it is told, so a run does not depend on which
+#     side of midnight UTC it started. The dates are literals around a fixed
+#     day far from the real one: read by the wall clock, the exception that
+#     expired 2031-03-10 is still running and its 129 days are measured. A
+#     DHC_TODAY that is not a plain ISO date is refused by name.
+fresh
+{ echo "vulnerabilities:"
+  entry CVE-2026-0007 2030-11-01 2031-03-10                             # expired five days before the fixed day
+  entry CVE-2026-0008 2031-03-05 2031-04-01                             # HIGH, 27 days, still running
+} > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0007:HIGH:uncovered" "CVE-2026-0008:HIGH:suppressed"
+out=$(DHC_TODAY=2031-03-15 rescan); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q "CVE-2026-0007" <<<"$out" \
+  && pass "on DHC_TODAY=2031-03-15 an exception expired 2031-03-10 is outside the rescan" || fail "on DHC_TODAY=2031-03-15 an exception expired 2031-03-10 is outside the rescan" "rc=$rc" "$out"
+grep -q "ok grafana CVE-2026-0008" <<<"$out" && grep -qF "1 exception(s) within their tiers" <<<"$out" \
+  && pass "and the one running to 2031-04-01 is measured" || fail "and the one running to 2031-04-01 is measured" "rc=$rc" "$out"
+out=$(DHC_TODAY=tomorrow rescan); rc=$?
+[ "$rc" -ne 0 ] && grep -q "DHC_TODAY" <<<"$out" \
+  && pass "DHC_TODAY=tomorrow is refused by name" || fail "DHC_TODAY=tomorrow is refused by name" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-exceptions tests passed"
