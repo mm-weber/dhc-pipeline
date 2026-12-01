@@ -5,7 +5,8 @@
 #   Req 6.17 — the product is an OCI purl naming an image this repo defines
 #   Req 6.17 — its repository_url is that definition's published repository
 #   Req 6.17: no vulnerability, product or subcomponent identifier holds a control
-#              character (code points 0 to 31, or 127). Such a document is refused
+#              character (code points 0 to 31, or 127); one that is not a string
+#              holds it in any string or key inside it. Such a document is refused
 #              whole, on one line, and nothing else in it is judged
 #   Req 6.19 — the suppression is scoped by versionless subcomponent purls
 #   Req 6.20: a product version is tag-shaped. Whether the tag was published is
@@ -16,6 +17,8 @@
 #              lint-vex-append.sh (A4), which has the base to tell new from old.
 #   Req 6.20 — a 'fixed' statement carries a version
 #   Req 6.39 — a source statement records not_affected or fixed, nothing else
+#              (a status holding a control character is neither, and is shown as
+#              its JSON text)
 #   Req 6.20 — a versionless product says why its claim survives a bump
 #
 # A wrong product identifier produces no error of any kind. Trivy suppresses a
@@ -219,21 +222,26 @@ def vulnid:
   if (.vulnerability | type) == "string" then .vulnerability
   elif (.vulnerability | type) == "object" then (.vulnerability.name // .vulnerability["@id"] // "")
   else "" end;
-def ident: if type == "object" then (.["@id"] // "") else tostring end;
+def identvalue: if type == "object" then .["@id"] else . end;
+def ident: if type == "object" then (identvalue // "") else tostring end;
+# A control character in any string or object key of a value, at any depth.
+def control: any(.. | strings, (objects | keys[]); any(explode[]; . < 32 or . == 127));
 # The status decides the product-version rule, and only the literal string
 # "fixed" is that label: a missing status arrives as the empty string, and any
 # other type arrives as its JSON rendering, which no shell comparison can
-# mistake for a label the way a bare tostring of ["fixed"] might.
-def statuslabel: if type == "string" then . elif . == null then "" else tojson end;
+# mistake for a label the way a bare tostring of ["fixed"] might. So does a
+# string holding a control character, which would break the record or be dropped
+# by bash: escaped, it is no label, and the notes token is not whole with the
+# character inside it.
+def plaintext: if . == null then "" elif type == "string" and (control | not) then . else tojson end;
 def rec: map(tostring) | join("\u001f");
 
-def control: type == "string" and any(explode[]; . < 32 or . == 127);
 def identifiers:
   .statements[]? | objects
-  | (.vulnerability | strings, (objects | .name, .["@id"]) | ["vulnerability", .]),
+  | (.vulnerability | if type == "object" then .name, .["@id"] else . end | ["vulnerability", .]),
     (.products[]?
-     | ["product", ident],
-       (objects | .subcomponents[]? | ["subcomponent", ident]));
+     | ["product", identvalue],
+       (objects | .subcomponents[]? | ["subcomponent", identvalue]));
 
 ([identifiers | select(.[1] | control)] | first) as $held
 | if $held then
@@ -249,9 +257,8 @@ else
        or ($e.value.products | length) == 0 then
       ["N", $cve, "", ""] | rec
     else
-      ($e.value.status | statuslabel) as $st
-      | (($e.value.status_notes // "") | statuslabel
-         | gsub("[\n\r]"; " ")) as $notes
+      ($e.value.status | plaintext) as $st
+      | ($e.value.status_notes // "" | plaintext) as $notes
       | ($e.value.products[]) as $p
       | ($p | ident) as $pid
       | (($p | if type == "object" then (.subcomponents // []) else [] end)
