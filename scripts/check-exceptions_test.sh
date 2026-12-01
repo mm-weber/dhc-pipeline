@@ -193,6 +193,22 @@ out2=$(rescan "$SB/kev-good.json"); rc2=$?
 [ "$rc" -eq 1 ] && [ "$rc2" -eq 1 ] && grep -q "listed in CISA KEV" <<<"$out" && grep -q "listed in CISA KEV" <<<"$out2" \
   && pass "and a list with a matching count evaluates as before" || fail "and a list with a matching count evaluates as before" "gate rc=$rc" "$out" "rescan rc=$rc2" "$out2"
 
+# 12: the shape rule at its edges (review pins), each refused by name with
+#     exit 2 in both modes: a 'vulnerabilities' that is not a list (a string
+#     or an object would otherwise be walked as if it were one), a count
+#     SMALLER than the list (the rule is equality, not an upper bound), a
+#     count of true (which a loose comparison takes for 1), and a file whose
+#     top-level value is an array instead of the feed's object.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+20 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/report.json" "CVE-2026-0003:HIGH:suppressed"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+kev_shape "a string where the list belongs"   '{"vulnerabilities":"CVE-2026-0003","count":13}'                 "'vulnerabilities' list"
+kev_shape "an object where the list belongs"  '{"vulnerabilities":{"CVE-2026-0003":{}},"count":1}'             "'vulnerabilities' list"
+kev_shape "a count smaller than its length"   '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}],"count":1}' "'count' says 1"
+kev_shape "a count of true"                   '{"vulnerabilities":[{"cveID":"CVE-2026-0003"}],"count":true}'   "'count'"
+kev_shape "an array at the top level"         '[{"cveID":"CVE-2026-0003"}]'                                    "'vulnerabilities' list"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-exceptions tests passed"
