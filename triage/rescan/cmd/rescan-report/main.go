@@ -9,8 +9,11 @@
 //	rescan-report --trivy <dir> [--epss f] [--kev f] [--existing f]
 //
 // --trivy is a directory of Trivy image-scan JSON reports (one per image). The
-// enrichment/dedup inputs are optional: a missing or unreadable file degrades to
-// empty (no enrichment / no dedup) rather than failing the run.
+// enrichment/dedup inputs are optional. A missing or unreadable --epss or
+// --existing file degrades to empty (no enrichment / no dedup) rather than
+// failing the run. A --kev file that cannot be read, or that ParseKEV refuses,
+// ends the run with no issues printed, as rescan-status does: the KEV cell of
+// a filed issue is a claim about the catalogue, never a guess from an empty set.
 package main
 
 import (
@@ -60,11 +63,11 @@ func main() {
 		}
 	}
 	if *kevFile != "" {
-		if m, err := readInto(*kevFile, rescan.ParseKEV); err != nil {
-			warn("kev: %v (continuing without KEV enrichment)", err)
-		} else {
-			in.KEV = m
+		m, err := readInto(*kevFile, rescan.ParseKEV)
+		if err != nil {
+			fatal("kev: " + err.Error())
 		}
+		in.KEV = m
 	}
 	if *existingFile != "" {
 		if m, err := readInto(*existingFile, rescan.ParseExisting); err != nil {
