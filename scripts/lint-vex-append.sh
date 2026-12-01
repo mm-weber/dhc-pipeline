@@ -12,8 +12,9 @@
 #   - the vulnerability, the status, the justification and every other field of
 #     the statement and of the product, except status_notes and
 #     impact_statement (free text, which may follow a version bump);
-#   - the effective timestamp: the statement's, else the document's, compared
-#     as an instant (A1 compares one that is not RFC 3339 as it is written);
+#   - the statement's own timestamp, present or absent, compared as an instant
+#     (A1 compares one that is not RFC 3339 as it is written). The document's
+#     never counts, because compile-vex.sh discards it;
 #   - the product's purl without its version. Whether there is a version is
 #     part of the claim, because dropping it widens the claim to every build;
 #     which version is not (lint-vex-product.sh holds it to a published tag,
@@ -23,15 +24,19 @@
 #   A1. Every claim of the base is in the head's file of the same name, as
 #       often as in the base.
 #   A2. Every other claim of the head is new (a further copy of a base claim
-#       too) and carries an effective timestamp later than every base claim, in
-#       any file, about the same vulnerability name and the same product
+#       too) and carries its own timestamp, later than every base claim, in any
+#       file, about the same vulnerability name and the same product
 #       without version, however the purl is spelled: the type in any case,
 #       the name (the last path segment, as lint-vex-product.sh reads it), the
 #       qualifiers decoded and as a set (a key in any case, an empty one is
-#       none), the subpath ignored. A1 compares the text. A new claim whose timestamp is missing or not RFC 3339
-#       is refused; a base claim with such a timestamp has no place in time, so
-#       nothing is compared with it. A head claim reported as changed under A1
-#       is not reported again.
+#       none), the subpath ignored. A1 compares the text. A new claim whose
+#       timestamp is missing or not RFC 3339 is refused; a base claim with such
+#       a timestamp has no place in time, so nothing is compared with it. A new
+#       claim whose UTC day is later than tomorrow is refused too, because it
+#       would lock its subject until that day; a base claim dated so stays as
+#       it is. Today is DHC_TODAY (a plain YYYY-MM-DD, the test seam) or,
+#       without it, the UTC day of the wall clock (scripts/days.py). A head
+#       claim reported as changed under A1 is not reported again.
 #   A3. A base claim about a removed repository may go, and a file with its last
 #       claim: the product's repository_url (decoded; given once) is in the
 #       head's removed list (definition-lib's removed_pairs) and no image: line
@@ -47,8 +52,8 @@
 # or, with nothing else checked, on a head removed list removed_pairs refuses
 # (its refusal is printed) or a head image.yaml that is there and cannot be
 # read; 2 when there is nothing to compare: a usage error, a base-root or root
-# that is not a directory, or a base triage/vex/ or a base file that cannot be
-# read.
+# that is not a directory, a DHC_TODAY that is not a plain ISO date, or a base
+# triage/vex/ or a base file that cannot be read.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -86,11 +91,15 @@ for f in "$ROOT"/image/*/image.yaml; do
   published+="$repo"$'\n'
 done
 
-python3 - "$1" "$ROOT" "$removed" "$published" "$unread" <<'PY'
+python3 - "$1" "$ROOT" "$removed" "$published" "$unread" "$HERE" <<'PY'
 import datetime, decimal, json, os, re, sys
 from urllib.parse import unquote
 
-base_root, head_root, removed, published_now, unread = sys.argv[1:]
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[6])
+import days
+
+base_root, head_root, removed, published_now, unread = sys.argv[1:6]
 GONE = {line.split("\t")[1] for line in removed.splitlines()} - set(published_now.splitlines())  # A3
 LANE = "triage/vex"
 FREE = ("status_notes", "impact_statement")
@@ -101,6 +110,13 @@ RFC3339 = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]{2}:[0-9]{2}:[0-9]{
 def shown(value):
     """Text for one output line: control and non-ASCII characters escaped."""
     return json.dumps(str(value))[1:-1]
+
+
+try:
+    today = days.today(os.environ)
+except ValueError as e:
+    print(f"::error::lint-vex-append: {shown(e)}", file=sys.stderr)
+    sys.exit(2)
 
 
 def canonical(value):
@@ -158,15 +174,14 @@ def same_product(purl):
 
 
 class Claim:
-    def __init__(self, doc, st, product):
+    def __init__(self, st, product):
         vuln = st.get("vulnerability")
         self.cve = vuln.get("name") if isinstance(vuln, dict) else vuln
         self.product = product.get("@id")
         purl, versioned = without_version(self.product)
         self.name = purl.split("?")[0]
         self.may_go = repository(self.product) in GONE  # A3
-        own = st.get("timestamp")
-        self.stamp = doc.get("timestamp") if own is None else own
+        self.stamp = st.get("timestamp")  # the document's never counts
         self.instant = instant(self.stamp)
         self.subject = (canonical(self.cve), same_product(purl))  # what A2 compares claims about
         self.parts = {k: canonical(v) for k, v in st.items() if k != "products" and k not in FREE}
@@ -214,7 +229,7 @@ def claims(path):
             raise ValueError("a statement without products")
         for product in products:
             maps(product.get("subcomponents"), "subcomponents")
-            found.append(Claim(doc, st, product))
+            found.append(Claim(st, product))
     return found
 
 
@@ -305,12 +320,15 @@ for name, added in new.items():
     for claim in added:
         before = latest.get(claim.subject)
         if claim.stamp is None:
-            err(f"{LANE}/{name}", f"the new claim {claim} has no timestamp; {ADVICE}")
+            err(f"{LANE}/{name}", f"the new claim {claim} has no timestamp of its own; {ADVICE}")
         elif claim.instant is None:
             err(f"{LANE}/{name}", f"the new claim {claim} has the timestamp {shown(claim.stamp)}, which is not RFC 3339; {ADVICE}")
         elif before and claim.instant <= before.instant:
             err(f"{LANE}/{name}", f"the new claim {claim} has the timestamp {shown(claim.stamp)}, not later than the "
                                   f"published {shown(before.stamp)} of {before}; {ADVICE}")
+        elif (claim.instant[0].date() - today).days > 1:
+            err(f"{LANE}/{name}", f"the new claim {claim} has the timestamp {shown(claim.stamp)}, a UTC day later than "
+                                  f"tomorrow (today is {today}); {ADVICE}")
 
 if violations:
     print(f"lint-vex-append: {violations} violation(s)")

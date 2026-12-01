@@ -242,7 +242,7 @@ usage "no base-root argument"
 usage "an empty base-root" ""
 usage "three arguments" "$SB/base" "$SB/head" "$SB/head"
 usage "a base-root that does not exist" "$SB/nowhere" "$SB/head"
-fresh; rm -r "$SB/base/triage"; passes "a base without triage/vex"
+fresh; rm -r "$SB/base/triage"; change head "$TWO" 's[0]["timestamp"] = d["timestamp"]'; passes "a base without triage/vex"
 
 # 9: root is the repository the script lies in by default, whatever the
 #    current directory.
