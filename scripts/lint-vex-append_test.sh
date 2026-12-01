@@ -384,5 +384,67 @@ for FILE in kept gone; do
     || fail "A3 malformed removed list, file $FILE: exit 1, its refusal shown" "want: exit 1 and an ::error line holding: $REFUSAL" "exit=$RC" "got: $OUT"
 done
 
+# 12: A2, the same product is the product, not its spelling: the type in any
+#    case, the decoded qualifiers as a set (a key in any case, purl's rule), no
+#    subpath. A1 stays exact. The published claim is on CVE-2026-1002 about
+#    app@1.0 (2026-11-02T00:00:00Z); in the second round the base is the one
+#    spelled that way and the new claim is written plainly.
+QUAL=repository_url=ghcr.io%2Facme%2Fimgs%2Fapp
+for ID in "oci/app@1.0?repository_url=$APP" "oci/app@1.0?repository_url=ghcr.io%2facme%2fimgs%2Fapp" \
+    "oci/app@1.0?REPOSITORY_URL=$APP" "OCI/app@1.0?$QUAL" "Oci/app@1.0?$QUAL" \
+    "oci/app@1.0?$QUAL#usr/bin" "oci/app@1.0?$QUAL#usr/x@2?a=b" "OCI/app?repository_url=$APP#usr"; do
+  fresh; add "n['products'][0]['@id'] = 'pkg:$ID'"
+  refused "A2 a new claim spelled pkg:$ID, not later" "$ONE" timestamp "CVE-2026-1002=app"
+  change head "$ONE" "s[-1]['timestamp'] = '2026-11-03T00:00:00Z'"; passes "A2 a new claim spelled pkg:$ID, later"
+  fresh; add "pass"; for T in base head; do change "$T" "$ONE" "s[1]['products'][0]['@id'] = 'pkg:$ID'"; done
+  refused "A2 the published claim spelled pkg:$ID, the new one not later" "$ONE" timestamp "CVE-2026-1002=app"
+  change head "$ONE" "s[-1]['timestamp'] = '2026-11-03T00:00:00Z'"; passes "A2 the published claim spelled pkg:$ID, the new one later"
+done
+# qualifiers in another order
+for ID in "oci/app@1.0?arch=amd64&$QUAL" "oci/app@1.1?repository_url=$APP&arch=amd64"; do
+  fresh; for T in base head; do change "$T" "$ONE" "s[1]['products'][0]['@id'] = 'pkg:oci/app@1.0?$QUAL&arch=amd64'"; done
+  add "n['products'][0]['@id'] = 'pkg:$ID'"
+  refused "A2 a new claim with the qualifiers of pkg:$ID, not later" "$ONE" timestamp "CVE-2026-1002=app"
+  change head "$ONE" "s[-1]['timestamp'] = '2026-11-03T00:00:00Z'"; passes "A2 a new claim with the qualifiers of pkg:$ID, later"
+done
+# the spellings meet in another file as well
+fresh; file_of "n['products'][0]['@id'] = 'pkg:OCI/app?repository_url=$APP'"
+refused "A2 another spelling in another file, not later" three.openvex.json timestamp "CVE-2026-1002=app"
+# another product stays one: another repository or image name, a value encoded
+# twice (decoded once, it is another text), other qualifiers, another type
+for ID in "oci/app@1.0?repository_url=ghcr.io%2Fother%2Fimgs%2Fapp" "oci/app@1.0?repository_url=ghcr.io/acme/imgs/app2" \
+    "oci/app2@1.0?$QUAL" "OCI/my-app@1.0?repository_url=$APP" "oci/app@1.0?repository_url=ghcr.io%252Facme%252Fimgs%252Fapp" \
+    "oci/app@1.0?$QUAL&arch=amd64" "docker/app@1.0?$QUAL"; do
+  fresh; add "n['products'][0]['@id'] = 'pkg:$ID'; n['timestamp'] = '2026-01-01T00:00:00Z'"; passes "A2 pkg:$ID is another product, earlier"
+done
+# A1 is exact: a published claim respelled in place is changed
+for ID in "oci/app@1.0?repository_url=$APP" "OCI/app@1.0?$QUAL" "oci/app@1.0?$QUAL#usr"; do
+  fresh; change head "$ONE" "s[1]['products'][0]['@id'] = 'pkg:$ID'"; run
+  [ "$RC" -eq 1 ] && grep "^::error file=$VEX/$ONE::lint-vex-append: " <<<"$OUT" | grep -q 'CVE-2026-1002 about pkg:oci/app@1.0?repository_url=ghcr.io%2F' && pass "A1 a published claim respelled pkg:$ID" \
+    || fail "A1 a published claim respelled pkg:$ID" "want: exit 1 and a line for $VEX/$ONE naming the published claim on CVE-2026-1002" "exit=$RC" "got: $OUT"
+done
+
+# what cannot be read is never read as nothing
+named() { # label, exit code, text: that exit code and an ::error line of lint-vex-append holding the text
+  run
+  [ "$RC" -eq "$2" ] && grep '^::error.*lint-vex-append' <<<"$OUT" | grep -qF -- "$3" && ! grep -q Traceback <<<"$OUT" && pass "$1: exit $2 by name" \
+    || fail "$1: exit $2 by name" "want: exit $2 and an ::error line of lint-vex-append holding $3" "exit=$RC" "got: $OUT"
+}
+for KIND in "a dangling symlink" "a directory"; do
+  fresh; rm "$SB/head/image/web/image.yaml"
+  if [ "$KIND" = "a directory" ]; then mkdir "$SB/head/image/web/image.yaml"; else ln -s nowhere.yaml "$SB/head/image/web/image.yaml"; fi
+  named "head image.yaml $KIND" 1 image/web/image.yaml
+  echo '{' > "$SB/base/$VEX/$TWO"; named "head image.yaml $KIND and an unreadable base" 2 "$VEX/$TWO"
+done
+for P in absent null '[]' '{}' '"pkg:oci/app"' '["pkg:oci/app"]' '[None]' '[p, "pkg:oci/app"]'; do
+  PY="s[0]['products'] = ${P/null/None}"; [ "$P" = absent ] && PY="del s[0]['products']"
+  fresh; for T in base head; do change "$T" "$TWO" "$PY"; done; named "base statement with products $P" 2 "$VEX/$TWO"
+  # the published claims are all there; the statement is one more
+  fresh; add "n['timestamp'] = '2026-12-01T00:00:00Z'"; change head "$ONE" "s.insert(0, s.pop()); $PY"
+  named "head statement with products $P" 1 "file=$VEX/$ONE::"
+done
+fresh; mv "$SB/head" "$SB/elsewhere"; named "a root that does not exist" 2 "$SB/head"
+rm -r "$SB/base/triage"; named "a root that does not exist, a base without triage/vex" 2 "$SB/head"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-append tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
