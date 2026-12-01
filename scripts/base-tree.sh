@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # base-tree.sh <base-ref> <out-dir>
 #
-# The base of a pull request, as files: the one extraction the checks that
-# compare against it share (requirements check, finding F8). Run anywhere
-# inside a git checkout; a relative <out-dir> is read from the caller's
-# directory. The base is the merge base of <base-ref> and HEAD, not the tip
-# of <base-ref>: what the base branch gained after the pull request branched
-# off is no change of the pull request's. image/, catalogue-policy.yaml and
+# The base of a pull request or of a push to main, as files: the one extraction
+# the checks that compare against it share (requirements check, finding F8).
+# Run anywhere inside a git checkout; a relative <out-dir> is read from the
+# caller's directory. The base is the merge base of <base-ref> and HEAD, not
+# the tip of <base-ref>: what the base branch gained after a pull request
+# branched off is no change of the pull request's. For a push that is a
+# fast-forward from <base-ref>, the two are the same commit. image/, catalogue-policy.yaml and
 # triage/vex/ of that commit, each only if the commit has it, are written
 # under <out-dir>, which must not exist or be empty, and the commit id is
 # printed. Every file is the commit's blob byte for byte: no git attribute
