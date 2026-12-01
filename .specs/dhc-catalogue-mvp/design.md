@@ -454,8 +454,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      shape, citation and scope of a statement being what CI holds (lint-vex-product,
      lint-log-anchors, compile-vex); nothing in CI compares a govulncheck result to a
      statement or checks that a superseded statement was retained, and the criteria do not
-     ask it to (6.22's half changed on 2026-12-01: `lint-vex-append.sh` holds it, finding
-     F23). Req 5.2 says the published images are installed (a definition change is
+     ask it to (6.22's half changed on 2026-12-01: `lint-vex-append.sh` holds that a
+     published claim stays whole and that a new one is later, finding F23). Req 5.2 says the published images are installed (a definition change is
      exercised after its release, through the chart-pin bump, Req 5.6); Req 5.5 and 5.8 say
      the probe is the chart's declaration standing for every definition it deploys (task
      14.3). Req 6.1 names Trivy as the authoritative consumer, the coupling Decision 10
@@ -1724,9 +1724,12 @@ A product name is resolved through each definition's `image:`, never through its
 directory — Trivy builds the name from the scanned image's RepoDigest, and a
 built variant publishes under its runtime sibling's repository
 (docs/CONVENTIONS.md, "Naming"; the tag carries the variant per Req 2.3). So one name can resolve to more than one
-definition, which is why 6.20 scopes a version against the tags of every
-definition publishing that repository; the tag is then what separates them, and
-`scripts/compile-vex.sh` is what enforces it per build (6.30). One reader for
+definition, which is why 6.20 holds a new claim's version against the tags of
+every definition publishing that repository; the tag is then what separates them,
+and `scripts/compile-vex.sh` is what enforces it per build (6.30). Whether the tag
+is published is asked of a new claim alone, by `scripts/lint-vex-append.sh`, which
+has a base to tell new from old; `lint-vex-product.sh` asks that it has the form of
+a tag, because a published claim keeps its tag after the bump (6.22, finding F23). One reader for
 that mapping, `scripts/definition-lib.sh`, shared by the two lints, the compiler
 and `build.yml`'s affected-definitions step: a reader that misses resolves to the
 directory name, which Trivy never produces, and reports as a clean compile.
@@ -1755,7 +1758,7 @@ writes a tag, the compiler emits the digest.
 
 Version in *source* is therefore a scope, not an identifier:
 
-- **a published tag** means the claim is about that release. `fixed` must carry
+- **a tag**, published when the claim is added, means the claim is about that release. `fixed` must carry
   one (6.21), because a remedy is always about particular versions.
 - **no version** means the claim holds for every build of that image.
 
@@ -1851,12 +1854,23 @@ Under the old split they named different products and superseded nothing.
 **How Req 6.22 is held (finding F23, 2026-12-01).** `scripts/lint-vex-append.sh`
 compares `triage/vex/` with the base of a pull request or of a push to `main`:
 
-- **The claim is frozen, the version may move** (owner, option A). Everything a
-  statement says about a product stays, its own timestamp included, except the value
-  of the version, `status_notes` and `impact_statement`. Whether there is a
-  version at all is frozen: dropping it would widen the claim to every build. The
-  strict rule, every base statement unchanged, failed 4 of the 10 commits to
-  `triage/vex/`, version bumps that Req 6.20 demands.
+- **The claim is frozen whole** (the owner's decision of 2026-12-01, the strict rule
+  of F23; it replaced option A of the same day, under which the version and the texts
+  could move). Everything a statement says about a product stays: the version,
+  `status_notes`, `impact_statement` and its own timestamp included. VEX is
+  additive: an OpenVEX document is a sequence of statements, each overriding the
+  previous, and vexctl replays them in time order. The rule fails 4 of the 10 commits
+  to `triage/vex/`, version bumps, and that is the point: they rewrote published
+  claims.
+- **A version bump appends.** The old claim stays at its tag, and the compiler goes on
+  applying it to a digest that carries the tag. Where a claim holds on the new version
+  a new statement names the new tag, with a later timestamp. Where none holds, nothing
+  is appended: the compiler drops the old one for the new digest (6.30) and the finding
+  is open. Retiring one of two definitions of a repository (valkey, valkey-compat)
+  changes nothing either: the claim stays at its tag.
+- **A new claim names a published tag**, if it names a version (6.20): one that a
+  definition of the head lists and whose repository ends in the product's name. A base
+  claim is never asked, its release may be gone from the definitions.
 - **A new claim is later**, by the statement's own timestamp, than every published
   claim about the same vulnerability and product, in any file. The document's
   timestamp never counts, because `compile-vex.sh` discards it. The product is the
@@ -1869,35 +1883,45 @@ compares `triage/vex/` with the base of a pull request or of a push to `main`:
 - **A claim about a removed repository may go** once the removed list names it
   and no definition of the head publishes to it. This follows from Req 6.17,
   which refuses a statement about an image no definition publishes.
-- **Open:** a published claim that is wrong because the image is affected cannot
-  be withdrawn, whether it was wrong from the start or no longer holds on a new
-  version. It may not change or go, and Req 6.39 admits only
-  `not_affected` and `fixed` in source, so no superseding statement can say it.
-  Nor can a claim go that names a tag only the retired one of two definitions of
-  a repository published (valkey, valkey-compat): the repository is still
-  published, and Req 6.20 refuses the tag.
-- **Limits.** Four things pass this lint:
+- **Open: a claim that was wrong from the start**, because the image is affected,
+  cannot be withdrawn. It may not change or go, and Req 6.39 admits only
+  `not_affected` and `fixed` in source, so no superseding statement can say it. A
+  versionless claim that a later release breaks is such a claim: it was about every
+  build. Corrections by a later `under_investigation` statement are the next pull
+  request (decided by the owner, 2026-12-01). That pull request has to settle one more
+  thing: a wrong claim at a tag no definition lists any more cannot be followed at that
+  tag, because a new claim names a published one.
+- **Limits.** Three things pass this lint:
   - two pull requests can drop a claim through the removed exemption: the first
     moves the `image:` line with its entry and deletes the claim, the second
     moves the line back;
   - two new claims that contradict each other at one time, because a new claim
-    is compared with the base alone;
-  - two claims that differ only in their version may end on one version,
-    because the version may move;
+    is compared with the base alone (both hide the finding today, 6.39 admits only
+    `not_affected` and `fixed`);
   - aliases are not compared: a vulnerability under another of its names is
     another subject.
 
-That ordering is measured, not assumed, against the published image with one
-real finding:
+That ordering is measured, not assumed. The first three rows are against the
+published image with one real finding; the others were measured on 2026-12-01 with
+Trivy 0.76.1 on the published hardened-app 0.1.0 image and one real finding:
 
 | Document | Result |
 |---|---|
 | earlier `not_affected`, later `affected` | reported, not suppressed |
 | same, array order reversed | reported, not suppressed |
 | earlier `affected`, later `not_affected` | suppressed |
+| earlier `not_affected`, later `under_investigation` | reported, not suppressed |
+| same, array order reversed | reported, not suppressed |
+| earlier `fixed`, later `under_investigation` | reported, not suppressed |
+| `not_affected`, then `under_investigation`, then `fixed` | suppressed |
+| `not_affected`, then `under_investigation`, then `not_affected` | suppressed |
+| same time, `not_affected` first in the array, then `under_investigation` | suppressed |
+| same time, `under_investigation` first in the array, then `not_affected` | reported, not suppressed |
 
-So Trivy orders by `timestamp` — not by array position, and not "affected always
-wins". Which means supersession is load-bearing rather than decorative: on the
+So Trivy orders by `timestamp`, not by array position, and not "affected always
+wins". Only at one and the same time does the array decide: the later in the array
+lost. So a tie is refused: a new claim at the time of a published one fails the lint
+(two new ones at one time are a limit, above). Which means supersession is load-bearing rather than decorative: on the
 published 13.0.4 image the later `fixed` statement won over the earlier
 `not_affected`, and suppressed the finding under a claim that is false for that
 release. Getting 6.30's tag set right is what stops that.

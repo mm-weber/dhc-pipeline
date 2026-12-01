@@ -564,8 +564,8 @@
   - [ ] 20.2 The dispositions: each finding the owner's decision, the fix clusters ordered
   - [ ] 20.3 The fixes, one pull request per cluster, code test-first
     - Cluster 3.8 (finding F8) adds 2.31 and 2.32: the removed list, the comparison with the base of a pull request or of a push to main, the daily listing of removed repositories, the served_by mark for a fork
-    - Cluster 3.8 (finding F23) rewords 6.22 and holds it in validate: a published VEX claim stays, the version may move
-    - _Requirements: Req 2.31, Req 2.32, Req 6.22_
+    - Cluster 3.8 (finding F23) rewords 6.20 and 6.22 and holds them in validate: a published VEX claim stays exactly as it is, a version bump appends a claim for the new published tag
+    - _Requirements: Req 2.31, Req 2.32, Req 6.20, Req 6.22_
   - [ ] 20.4 Evidence: the LOG entry, the ledger rows whose mechanism changed
     - _Requirements: Req 7.11_
 
@@ -593,7 +593,7 @@ Task group 18 (SLSA Build L2) amends 2.9, 2.10, 2.23, 2.25 and 7.7 and adds 2.27
 
 Task group 19 (the documentation) adds 9.20 and 9.21 and changes no behaviour of a script or workflow beyond the one validate step of 19.3.
 
-Task group 20 (the requirements checked against the code) reads every criterion; its fixes add 2.31 and 2.32 (20.3, cluster 3.8, finding F8) and reword 6.22 (the same cluster, finding F23), and the criteria they touch are named in each cluster's pull request.
+Task group 20 (the requirements checked against the code) reads every criterion; its fixes add 2.31 and 2.32 (20.3, cluster 3.8, finding F8) and reword 6.20 and 6.22 (the same cluster, finding F23), and the criteria they touch are named in each cluster's pull request.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than

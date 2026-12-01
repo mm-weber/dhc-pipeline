@@ -294,6 +294,21 @@ track (`conductor/tracks.md`).
   `affected` in one document a Grype user still sees the finding hidden.
   Read in code, not run. Options later: report it upstream, or keep only the
   newest statement before Grype reads the document.
+- [ ] The "statements scoped to another release" list grows with every bump
+  (2026-12-01, cluster 3.8, finding F23; by reading, not run). Since a bump
+  appends a claim and leaves the old one, `rescan.yml`'s summary (step
+  "summary", the block "VEX compilation") lists one line per drop of kind
+  `tag`: for every digest it compiles, superseded ones too, each claim about
+  that image whose tag the digest does not carry. So every newer digest lists
+  every old-version claim, every older digest every newer one, and the list
+  grows with bumps times claims; the line a reader should see (a claim that
+  ought to apply) drowns in it, and "every statement for these images applied"
+  no longer appears once one claim is at another tag. `build.yml`'s release
+  summary lists none of them, it shows one number, "products dropped", which
+  grows with each bump and counts the claims of other images too; the pull
+  request gate prints each drop only in its step log. To decide: list one line per claim
+  that applied to no scanned digest, and only count the rest (Req 6.33 wants
+  them reported).
 - [ ] `build.yml` and `e2e.yml` fetch the base with `--depth=1` (found
       2026-12-01 in cluster 3.8; `validate.yml` had it too and now fetches
       the base whole). It marks the base's tip as a commit without parents

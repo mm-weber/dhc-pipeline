@@ -1411,44 +1411,46 @@ A published claim stays (Req 6.22, finding F23 of the requirements check);
 `lint-vex-append.sh` compares each pull request and each push to `main` with
 its base, in the step "published pairs leave recorded, published VEX claims stay (F8, F23)".
 
-1. **Move the version** in the product purl to the new published tag, in place.
-   The product lint demands it (Req 6.20).
-2. **Keep the statement's own timestamp.** It is part of the claim, and so are
-   the status, the justification and the subcomponents. The document's
-   timestamp never counts, because the compiler discards it.
-3. **The texts may follow**: `status_notes` and `impact_statement` may say what
-   was measured on the new release.
+VEX is additive (the owner's decision of 2026-12-01). A bump leaves the old
+claims exactly as they are, version, texts and timestamp included: they are
+about the old tag, and the compiler still applies them to a digest that carries
+it. In the bump's pull request, for each claim that names the old tag, one of
+three:
 
-Then one of three:
+- **The claim holds on the new version:** append it again as a new statement, in
+  the same file, whose product names the new tag, with texts that say what was
+  measured on that release (and the `LOG.md` citation).
+- **The bump brings the fix:** append a `fixed` statement for the new tag.
+- **The claim does not hold on the new version, and the image is affected:**
+  append nothing. The compiler drops the old tag's claim for the new digest
+  (Req 6.30), so the finding is open on the new version and is decided like any
+  other (a fix, an exception, a drop).
 
-- **The claim holds on the new version:** 1 and 2 are all.
-- **The bump brings the fix:** do 1 and 2 for the old statement, then append
-  a `fixed` statement with a later timestamp of its own, no later than
-  tomorrow (UTC).
-- **The claim no longer holds on the new version, and the image is affected:**
-  open. Nothing withdraws it in a pull request today. Moving the version
-  passes the lints, states what is false and suppresses the finding; keeping
-  the old version is refused (Req 6.20); a versionless claim goes on suppressing
-  without any edit; deleting or changing the claim fails this step; and an
-  `affected` statement is refused (Req 6.39). Do not move the version to get a
-  green run: bring it to the owner.
+An appended statement carries a timestamp of its own, later than every published
+claim about the same vulnerability and product (any version, any file) and no
+later than tomorrow (UTC). The document's timestamp never counts, because the
+compiler discards it. The tag it names is one a current definition of the image
+lists (Req 6.20), so it goes in with the bump, not before it, and no new claim
+can be added for a tag that no definition lists any more.
 
-The same is open in two more cases:
+A versionless claim needs nothing on a bump: it is about every build and goes on
+suppressing on the new version, so check that it still holds. One that does not
+is the open case below.
 
-- **A claim that was wrong from the start, because the image is affected.** It
-  keeps suppressing until the owner decides. Where a `fixed` or another
-  `not_affected` statement is the truth, append that.
-- **Retiring one of two definitions of a repository** (valkey and
-  valkey-compat) when a claim names a tag that only the retired one published.
-  The repository is still published, so the claim may not go; the product lint
-  refuses the tag (Req 6.20); and the remaining definition's tag in its place
-  is a claim about another build. Move it there only if the claim holds for that
-  build. No such claim exists on 2026-12-01: no statement names valkey.
+**Retiring one of two definitions of a repository** (valkey and valkey-compat)
+changes no claim: a claim that names a tag only the retired one published stays
+at its tag.
 
-A version is never added or dropped in place: without one the claim is about
-every build. A mistake in a published claim is corrected by appending
-([triage/README.md](../triage/README.md#authoring-a-statement), which also says
-what appending cannot correct).
+**Open: a claim that was wrong from the start, because the image is affected**
+(a versionless claim that a later release breaks is one, it was about every
+build). It may not change or go, and an `affected` or `under_investigation`
+statement is refused (Req 6.39), so it keeps suppressing. Corrections by a later
+`under_investigation` statement are the next pull request (the owner's decision
+of 2026-12-01). Where a `fixed` or another `not_affected` statement is the
+truth, append that.
+
+Any other mistake in a published claim, its texts included, is corrected by
+appending ([triage/README.md](../triage/README.md#authoring-a-statement)).
 
 When an image is removed its statements may go with its entry: a claim may be
 deleted once its repository is in the `removed:` list and no current definition
@@ -2291,7 +2293,7 @@ documentation — each states what it enforces and why it exists.
 | Script | Invocation | Role |
 |--------|------------|------|
 | `lint-pins.sh` | `[root]` | Digest pins everywhere (64-hex, anchored), no floating tags, definition version-coherence, variant source parity (Req 1.2, 1.6) |
-| `lint-vex-product.sh` | `[root]` | VEX product identity + status/version rules (Req 6.17, 6.19, 6.20) |
+| `lint-vex-product.sh` | `[root]` | VEX product identity + status/version rules (Req 6.17, 6.19, 6.20, 6.39). A version must have the form of a tag; whether it is published is asked of a new claim only, by `lint-vex-append.sh` |
 | `lint-accepted-risk.sh` | `[root]` | Exception fields incl. `decided_at`, the policy's largest ceiling from the decision date, per-binary paths, no stray ignore files; doubles as the expiry reporter (Req 6.7, 6.10–6.12). `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name. `expired_at` is the first day without coverage: the lint warns on the 14 days before it and fails from that day on. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
 | `triage-policy.sh` | `<root> <query>` | The one reader of the policy's `triage` section: aperture, ceilings, KEV ceiling, warning window, feed URL, the support statement; refuses a section with holes (Req 6.49) |
 | `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json> <compile-reports-dir>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass: a missing or unparseable file, and a file that parses but is not the catalogue (its `vulnerabilities` must be a non-empty list and the feed's `count` must equal the list's length; the Go reader `ParseKEV` holds the same rule), exit 2 (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode means today is before `expired_at`, judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2. In rescan mode the reports read for an exception file `<definition>.yaml` are those of the digests compiled under that definition (finding F25): the report file name carries the repository's short name, which two definitions can share, so the script reads the field `image` of each compile report `<name>__<12 hex>.report.json` in the fourth argument's directory and takes that digest's `<name>__<12 hex>__<platform>.json` reports. The pairing fails closed: a compile report it cannot read or that names no definition in `image`, and a `*.json` in the reports directory that no compile report claims by its `<name>__<12 hex>` stem, are each an error by name and end the run with exit 1 after the tiers are printed, because those findings would be tiered against nothing. A scan report of an exception file's definition that cannot be read, or is JSON but not an object, ends the run the same way, by name and with a count line of its own, because its findings would be missing from the tiers (rescan mode only: the gate skips a report that is not readable JSON, and stops with an uncaught error on one that is not an object). An exception file whose definition no compile report names gets one warning line and its exceptions are held to the largest applicable ceiling |
@@ -2315,7 +2317,7 @@ documentation — each states what it enforces and why it exists.
 | `lint-active-set.sh` | `[--changed <file>] [root]` | The active set is well-formed, splits no group, every chart names existing definitions; on a PR, a change under a frozen definition or chart fails (Req 1.16, 1.18, 1.19) |
 | `base-tree.sh` | `<base-ref> <out-dir>` | The base of a pull request or of a push as files: `image/`, `catalogue-policy.yaml` and `triage/vex/` of the merge base of the ref and HEAD, each the commit's blob byte for byte (no git attribute or line-end setting applies), written to a new or empty directory, the commit id printed; without a merge base, or with a symlink or a submodule at or under those paths or at `triage`, it fails by name and leaves nothing written. With `HEAD` as the ref it extracts HEAD itself, which is how validate refuses a commit that could not be extracted as a later base |
 | `lint-removed.sh` | `<base-root> [root]` | No published pair (definition directory, repository) of the base leaves the tree without an entry in the policy file's removed list, no entry of the base's list is dropped unless its pair is published again, no entry names a pair the tree publishes (Req 2.31) |
-| `lint-vex-append.sh` | `<base-root> [root]` | No published VEX claim of the base is changed or gone, and a new claim carries a timestamp of its own, later than every published one about the same vulnerability and product (version and qualifiers ignored) and of a UTC day no later than tomorrow (Req 6.22, finding F23). `DHC_TODAY` sets the day. The claim is frozen; the value of the version, `status_notes` and `impact_statement` may move. A claim about a repository in the removed list that no current definition publishes to may go. Exit 1 on a violation or a head file, directory, definition or removed list that cannot be read, exit 2 when the base cannot be read, a root is no directory or `DHC_TODAY` is no plain date |
+| `lint-vex-append.sh` | `<base-root> [root]` | No published VEX claim of the base is changed or gone, and a new claim carries a timestamp of its own, later than every published one about the same vulnerability and product (version and qualifiers ignored) and of a UTC day no later than tomorrow (Req 6.22, finding F23), and names a published tag if it names a version (Req 6.20). `DHC_TODAY` sets the day. The whole claim is frozen, the version, `status_notes` and `impact_statement` included: a version bump appends. A claim about a repository in the removed list that no current definition publishes to may go. Exit 1 on a violation or a head file, directory, definition or removed list that cannot be read, exit 2 when the base cannot be read, a root is no directory or `DHC_TODAY` is no plain date |
 | `lint-probes.sh` | `[root]` | Every active definition is deployed by a chart declaring a functional probe, or declares a none proof with a reason in the policy file: printed by name on every run, a violation when a chart deploys it too, a refusal when malformed (Req 5.8 to 5.10) |
 | `lint-compat.sh` | `[root]` | A chart deploying a compat variant records the decision for it, and every decision's review-by date is in the future (Req 4.5, 4.8). `decided_at` and `review_by` are plain `YYYY-MM-DD` dates: a value with a time of day is refused as not a date. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
 | `days.py` | *imported* | The shared reader of calendar days, the one place the time rule is implemented: `as_day` reads a written day (a plain `YYYY-MM-DD` date, anything else is no day) and `today` reads `DHC_TODAY` or the UTC wall clock. Imported by `lint-accepted-risk.sh`, `check-exceptions.sh`, `compile-vex.sh` and `lint-compat.sh`; its cases run in those four suites, it has no suite of its own |
@@ -2402,7 +2404,8 @@ three-day minimum release age first.
 | A release is out upstream but no Renovate PR appears for days | The three-day minimum release age (Req 3.7); the Dependency Dashboard lists it as pending | Wait; if it never ages, the datasource returned no timestamp, which is the point of `timestamp-required` |
 | The nightly publishes every definition every night, and the chart-pin PRs carry digests whose package sets are identical | A tool the comparator reads the published SBOM with is missing at comparator time (measured 2026-09-08: cosign installed later in the job), so every attestation read as unreadable, which publishes by design | Fixed by installing the tool before the comparator; the comparator now refuses on a missing tool. If it recurs, the run is red and names the tool |
 | `rescan` warns *"cosign attest … failed (attempt 1 of 3)"* | A Sigstore blip. Measured 2026-09-04: Rekor said the upload already existed (cosign's client had retried it), then answered 404 for that entry from a lagging replica | None. The write is tried again with fresh keys, up to three attempts; three failures fail the run and name the digest |
-| VEX product lint fails after a version bump: *"pins version X, which the definition does not publish"* | A tag-scoped statement outlived its release: Req 6.20 firing correctly | Re-decide for the new release. The claim holds: move its version, keep its timestamp. The bump brings the fix: do that too and append a `fixed` statement with a later timestamp. The claim no longer holds: open, bring it to the owner and do not move the version ([carrying a statement over a bump](#carrying-a-statement-over-a-version-bump)). The document is not retired while the image is published (Req 6.22) |
+| VEX product lint: `::error file=triage/vex/<file>::VEX product identifier (Req 6.20): <CVE> product '<product>' pins version '<version>', which cannot be a tag: a source version is a tag ([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}), and compilation looks it up against the build. A digest belongs in compiler output, never in source: it is unreviewable and goes stale at the next rebuild of the same release` | The product names a digest or another text no registry takes as a tag | Name the published tag. A tag no definition publishes any more is not refused here: a claim keeps its tag after a bump |
+| The gate reports a finding after a version bump that a VEX claim covered before | The claim names the old tag and the compiler drops it for the new build (Req 6.30), which is how it should be | Decide for the new release: append a claim for the new tag if one holds, else the finding is open ([carrying a statement over a bump](#carrying-a-statement-over-a-version-bump)). Do not edit the old claim (Req 6.22) |
 | Scan gate red on a PR that changed nothing related | An accepted-risk exception reached its `expired_at`, the first day without coverage: Trivy dropped the entry at midnight UTC and the finding decayed back to un-triaged | Make the fresh decision; the rescan had been warning for 14 days, the last time with "expires in 1 days" on the last covered day |
 | `validate` or the rescan's expiries step: *"::error file=triage/accepted-risk/…,line=…::risk treatment (Req 6.11): … has lapsed: expired_at … is the first day without coverage, Trivy already counts this finding again, so re-decide the risk or drop the entry"* | Today (UTC) is the entry's `expired_at` or later. `expired_at` is the first day without coverage, so the line appears on that day itself, not the day after. `validate` fails on every pull request until the entry is re-decided or removed; the rescan's step reports the line and does not fail the run | Re-decide (a new `decided_at` and `expired_at` with a LOG entry) or drop the entry. To cover a day, set `expired_at` to the day after it |
 | `rescan` fails with *"::error::rescan: … was not scanned today"* | The scan of that platform manifest failed (a registry or Trivy database outage, for one). Its digest keeps yesterday's attested report and OpenVEX document, gets no issue for a new finding and blocks every close when it is a supported digest | Read the scan step's group for that manifest for the cause; re-dispatch rescan, or let the next scheduled run scan it |
@@ -2434,7 +2437,8 @@ three-day minimum release age first.
 | The same step, on a push: `::error::validate: main was rewritten: <before>, the commit it pointed at before the push, is not an ancestor of HEAD, so nothing can be compared (F8, F23)` | `main` was force-pushed: rewound, or replaced with other commits. A later run does not repeat the report | Compare by hand, with the overwritten commit itself and not a merge base: on the new `main`, `git fetch origin <before>`, `git worktree add --detach <new dir> <before>`, then `scripts/lint-removed.sh <new dir> .` and `scripts/lint-vex-append.sh <new dir> .`. Add an entry for each pair the first names, and put back each claim the second names, in the next pull request |
 | The same step, on a push: `::error::validate: base unknown: git cannot tell whether <before>, the commit main pointed at before the push, is an ancestor of HEAD, so nothing can be compared (F8, F23)` | `git merge-base --is-ancestor` failed other than with its "no"; its own message stands above the line | Keep `fetch-depth: 0`; re-run the job, else compare by hand as in the row above |
 | The same step: `::error file=triage/vex/<file>::lint-vex-append: the file is gone and with it <n> published claim(s): <CVE> about <product>; a published claim stays as it is; append a new statement with a later timestamp instead` (several claims separated by `; `), or `… the claim <CVE> about <product> is missing; …` | A VEX file was deleted or renamed, or a statement or one of its products removed, while a current definition publishes the repository or no removed entry names it | Put it back under its old file name. The image is really removed: the removed entry goes in the same pull request. Red on `main`: put it back in the next pull request, no later run repeats the report |
-| The same step: `::error file=triage/vex/<file>::lint-vex-append: the claim <CVE> about <product> is changed (<fields>); a published claim stays as it is; append a new statement with a later timestamp instead` | A published claim was edited in place. `<fields>` names what: for example `status`, `timestamp`, `subcomponents`, `product @id` (the purl without its version), `product version, present or absent` | Restore it and append a statement ([triage/README.md](../triage/README.md#authoring-a-statement)). On a version bump only the version value and the two texts move |
+| The same step: `::error file=triage/vex/<file>::lint-vex-append: the claim <CVE> about <product> is changed (<fields>); a published claim stays as it is; append a new statement with a later timestamp instead` | A published claim was edited in place. `<fields>` names what: for example `status`, `status_notes`, `timestamp`, `subcomponents`, `product @id` (the purl without its version), `product version` | Restore it and append a statement ([triage/README.md](../triage/README.md#authoring-a-statement)). A version bump does not edit a claim either, it appends one for the new tag |
+| The same step: `::error file=triage/vex/<file>::lint-vex-append: the new claim <CVE> about <product> is at the version <version>, not a tag published by <paths> (tags: <tags>); a new claim names a published tag (Req 6.20)`, with `(no tags there)` in place of the list when those definitions list none | An appended claim names a tag that no current definition of the image lists in `tags:`: an older release's, one not bumped to yet, or a misspelling. `<paths>` are those definitions (`image/<dir>/image.yaml`). A claim of the base is never asked | Name one of the listed tags, or bump the definition in the same pull request. A claim for a tag no definition lists any more cannot be added |
 | The same step: `::error file=triage/vex/<file>::lint-vex-append: the new claim <CVE> about <product> has the timestamp <timestamp>, not later than the published <timestamp> of <CVE> about <product>; a published claim stays as it is; append a new statement with a later timestamp instead`, or `… has no timestamp of its own; …`, or `… has the timestamp <timestamp>, which is not RFC 3339; …`, or `… has the timestamp <timestamp>, a UTC day later than tomorrow (today is <day>); …` | An appended statement would not supersede the published one, has no readable time, or is dated so far ahead that nothing could follow it until that day. Only the statement's own timestamp counts, never its document's; a lower-case `t` or `z` is not RFC 3339 here. The same product is the same type and name, so a claim under another `repository_url` counts too | Give the statement itself an RFC 3339 UTC timestamp (`2026-12-01T00:00:00Z`) later than the published one and no later than tomorrow |
 | The same step: `::error file=triage/vex::lint-vex-append: the directory cannot be read: <why>` | The head's `triage` or `triage/vex` is there but is no directory (`<why>` is `[Errno 20] Not a directory: '<path>'`) or cannot be listed. Nothing of the claims was compared | Make it a directory again, with the published files in it |
 | The same step: `::error::lint-vex-append: triage/vex of base-root <dir> cannot be read: <why>` | The same in the base, so it is on `main`. Exit 2, nothing is compared. An absent `triage/vex` is not this: it has no claim to lose | As for a base list that cannot be read, above: repair it on `main`, the owner merges over the red check (register row M16) |
