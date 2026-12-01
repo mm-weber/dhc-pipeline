@@ -52,7 +52,7 @@
 # nothing on stdout, one line on stderr,
 # "::error::definition-of: <repository>@<index-digest>: <reason>":
 #   the index is not an image index of the expected shape (its manifests
-#     list holds an entry that is not an object, for one)
+#     is not a list, or the list holds an entry that is not an object)
 #   the index lists no attestation manifest
 #   the index lists an attestation manifest under the digest <value>, not
 #     sha256:<64 hex>
@@ -84,7 +84,8 @@
 # read, and it is the answer that is wrong.
 #
 # A registry blip is not "this digest has no definition". A crane call that
-# fails, or exits 0 with an answer that is not JSON, is tried again, resting
+# fails, or exits 0 with an answer that is not one JSON document (no JSON, or
+# two documents), is tried again, resting
 # between attempts as definition-lib.sh sets it (retry_total, retry_rest;
 # DHC_RETRY_RESTS). Each retry is one line on stderr, "retrying crane
 # <manifest|blob> <repository>@<digest> in <n>s (attempt <k> of <N>):
@@ -93,12 +94,15 @@
 #   <what> could not be read after <N> attempts: <last error line>
 # where <what> is the index, attestation manifest <digest> or the provenance
 # statement <layer digest>, and the last error line is the last line crane
-# wrote on stderr in the last attempt ("the answer is not JSON" for an answer
-# that was not).
+# wrote on stderr in the last attempt ("the answer is not one JSON document"
+# for an answer that was not). Wherever crane's error line is shown it carries
+# no carriage return, and one longer than 500 characters is cut there, followed
+# by the same mark as a value.
 #
-# One failure is not a blip: an error line holding MANIFEST_UNKNOWN is the
-# registry saying it does not hold the reference, and it will not hold it on
-# the next attempt either. It is not retried: one crane call, then
+# One failure is not a blip: an error line holding MANIFEST_UNKNOWN, or
+# BLOB_UNKNOWN when a blob was asked for, is the registry saying it does not
+# hold the reference, and it will not hold it on the next attempt either. It
+# is not retried (a 404 without such a code is): one crane call, then
 #   <what> does not exist in the registry: <the error line>
 #
 # Called with fewer than two arguments or more than three: exit 2, one usage
@@ -123,29 +127,32 @@ refuse() { # reason: the one ::error line, exit 1
   exit 1
 }
 
+shown() { # <one line> [limit, default 200] -> the same, cut at that many characters with a mark
+  local limit="${2:-200}"
+  if [ "${#1}" -gt "$limit" ]; then printf '%s... (cut, %s characters)' "${1:0:$limit}" "${#1}"; else printf '%s' "$1"; fi
+}
+
 # registry_read <what, for the message> <manifest|blob> <digest> -> the JSON
 # answer on stdout; retried, then refused by name. Called in a command
 # substitution, so the caller ends the run: x=$(registry_read ...) || exit 1.
-shown() { # <a value as one line of JSON> -> the same, cut at 200 characters with a mark
-  if [ "${#1}" -gt 200 ]; then printf '%s... (cut, %s characters)' "${1:0:200}" "${#1}"; else printf '%s' "$1"; fi
-}
-
 registry_read() {
   local what="$1" kind="$2" ref="${REPO}@$3" out err reason rest attempt=1 total
   err=$(mktemp); total=$(retry_total)
   while :; do
     if out=$(crane "$kind" "$ref" 2>"$err"); then
-      if printf '%s' "$out" | jq -e . >/dev/null 2>&1; then
+      if printf '%s' "$out" | jq -es 'length == 1 and (.[0] | . != null and . != false)' >/dev/null 2>&1; then
         rm -f "$err"; printf '%s' "$out"; return 0
       fi
-      reason="the answer is not JSON"
+      reason="the answer is not one JSON document"
     else
-      reason=$(grep . "$err" | tail -n 1)
+      reason=$(tr -d '\r' < "$err" | grep . | tail -n 1)
       [ -n "$reason" ] || reason="crane $kind failed without a message"
-      case "$reason" in *MANIFEST_UNKNOWN*)
+      # the code is looked for in the whole line, before the cut
+      case "$kind $reason" in *MANIFEST_UNKNOWN* | "blob "*BLOB_UNKNOWN*)
         rm -f "$err"
-        refuse "$what does not exist in the registry: $reason" ;;
+        refuse "$what does not exist in the registry: $(shown "$reason" 500)" ;;
       esac
+      reason=$(shown "$reason" 500)
     fi
     if ! rest=$(retry_rest "$attempt"); then
       rm -f "$err"
@@ -167,8 +174,10 @@ records=$(printf '%s' "$index" | jq -r '
   def refers: .annotations["vnd.docker.reference.digest"];
   def is_digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
   def shown: tojson | if length > 200 then "\(.[0:200])... (cut, \(length) characters)" else . end;
-  [.manifests[]? | select(is_att)] as $atts
-  | [.manifests[]? | select(is_att | not)] as $platforms
+  # so does a manifests that is there and is not a list
+  (.manifests | if . == null or type == "array" then . else error("not a list") end)
+  | [.[]? | select(is_att)] as $atts
+  | [.[]? | select(is_att | not)] as $platforms
   | if ($atts | length) == 0 then "refuse the index lists no attestation manifest"
     else
       (first($atts[] | select(.digest | is_digest | not)
