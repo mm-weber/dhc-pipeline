@@ -12,14 +12,23 @@
 # by line, as text. The rules it holds:
 #   T1 every call of the date command carries -u (or --utc, --universal).
 #      Read in the .sh and .yml files. A call is the word at a command
-#      position: at line start, after a pipe, after '$(', after '&&', after
-#      ';' or after 'then'. The word inside a sentence ("review-by date") or
-#      as a key, a variable or one of several alternatives (followed by ':',
-#      '=' or '|') is not a call: the word counts only when a blank, the end
-#      of the line, ')' or ';' follows it. The flag is looked for in the
+#      position: at line start, after a pipe (so after '||' too), after '('
+#      (a subshell or '$('), after '&&', after ';', after 'then', 'if' or
+#      'while', or after 'run:' in a workflow step written on one line.
+#      Environment assignments (LC_ALL=C) and an absolute path (/bin/) in
+#      front of the word do not hide it. The word inside a sentence
+#      ("review-by date") or as a key or a variable (followed by ':' or '=')
+#      is not a call: the word counts only when a blank, the end of the
+#      line, ')', ';' or '|' follows it, and the word that follows a pipe
+#      character and has a second one directly behind it (a|date|b) is one
+#      of several alternatives, not a call. The flag is looked for in the
 #      call's own arguments, which end at the first '|', ';', '&' or ')'; so
 #      -u is written before an argument that holds one of those, or the call
-#      is refused;
+#      is refused. The flag is read as a flag: a quoted argument (a format
+#      string) and a trailing comment are left out, and in a cluster of
+#      single-letter flags the u counts only when no flag that takes a value
+#      (d, f, r, s, I) stands before it, so -Ru is the flag and -Iminutes is
+#      not;
 #   T2 Python never reads a naive clock: datetime.now() with empty
 #      parentheses, datetime.utcnow(, datetime.today( and date.today( are
 #      refused; datetime.now(datetime.timezone.utc) and datetime.now(tz=...)
@@ -36,7 +45,8 @@
 # What this lint does not hold: it reads text, not shell and not Python.
 #   A clock read through another API (time.time, time.strftime, an imported
 #   name such as 'from datetime import datetime as dt', a date call behind a
-#   variable, in backticks or after 'do', 'else', '||' or '{') is not found.
+#   variable, in backticks, after 'do', 'else', 'until', '!' or '{', or
+#   between two pipe characters with no blank after the word) is not found.
 #   A comparison of timestamps as text in another shape (sorted(...)[-1], a
 #   '<' between two strings, max over a name that does not end in 'stamps',
 #   sort in shell) is not found.
@@ -44,9 +54,11 @@
 #   second, that a calendar day is YYYY-MM-DD) and the test seam of a clock
 #   are not checked: those are held by the suites of the scripts that write
 #   and read them.
-#   A comment after code on the same line is read as code, and a word at a
-#   command position inside a quoted string or a here-document is read as a
-#   call.
+#   A comment after code on the same line is read as code (T1 alone leaves a
+#   trailing comment out of a call's arguments), and a word at a command
+#   position inside a quoted string or a here-document is read as a call.
+#   A -u written inside quotes ("-u") is not read as the flag: the call is
+#   refused.
 #
 # Each violation is one line '::error file=<path>,line=<n>::lint-time: <rule
 # id> ...' with the path given from the root; exit 1 on any violation, exit 0
@@ -61,8 +73,23 @@ python3 - "$ROOT" <<'PY'
 import glob, os, re, sys
 root = sys.argv[1]
 DAYS = "scripts/days.py"  # the one file that defines a day reader (T3)
-CALL = re.compile(r'''(?:^\s*|\|\s*|\$\(\s*|&&\s*|;\s*|\bthen\s+)date(?=\s|$|[);])([^|;&)]*)''')
-FLAG = re.compile(r'''(?:^|\s)(?:-[A-Za-z]*u[A-Za-z]*|--utc|--universal)(?=\s|$|["'])''')
+CALL = re.compile(r'''(?:^\s*(?:-\s+)?(?:run:\s+)?|\|\s*|\(\s*|&&\s*|;\s*|\b(?:then|if|while)\s+)(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:/[\w.-]+)*/)?date(?=\s|$|[);|])([^|;&)]*)''')
+QUOTED = re.compile(r'''"[^"]*"|'[^']*\'''')
+VALUED = "dfrsI"  # the single-letter flags that take a value: what follows one in a cluster is its value
+def utc(args):
+    """Whether the arguments of a call carry the UTC flag, read as a flag."""
+    args = re.split(r'\s#', QUOTED.sub(" ", args), maxsplit=1)[0]
+    for word in args.split():
+        word = word.strip("\"'")
+        if word in ("--utc", "--universal"):
+            return True
+        if re.fullmatch(r'-[A-Za-z]+', word):
+            for letter in word[1:]:
+                if letter == "u":
+                    return True
+                if letter in VALUED:
+                    break
+    return False
 NAIVE = re.compile(r'\bdatetime\.now\(\s*\)|\bdatetime\.utcnow\(|\bdatetime\.today\(|\bdate\.today\(')
 READER = re.compile(r'\bdef\s+as_(?:date|day)\s*\(')
 NEWEST = re.compile(r'\bmax\s*\(\s*\w*stamps\b')
@@ -90,7 +117,9 @@ for path in files:
             continue
         if shell:
             for m in CALL.finditer(line):
-                if not FLAG.search(m.group(1)):
+                if m.group(0).startswith("|") and line[m.start(1):m.start(1) + 1] == "|":
+                    continue  # one of several alternatives (a|date|b), not a call
+                if not utc(m.group(1)):
                     err(rel, n, "T1 the clock command is called without -u; an instant is written in UTC, whatever the time zone of the machine")
         if NAIVE.search(line):
             err(rel, n, "T2 Python reads a naive clock (now with empty parentheses, utcnow or today); the clock is read with a time zone, datetime.timezone.utc")
