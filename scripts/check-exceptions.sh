@@ -22,6 +22,11 @@
 # is re-rated and KEV lists grow after the decision (Req 6.51). Both fail on
 # any breach, naming file, exception and tier.
 #
+# decided_at and expired_at are calendar days, a plain ISO date (YYYY-MM-DD).
+# An entry whose expired_at is present but is anything else (a datetime, for
+# one) is refused by name in both modes, never skipped: skipped, its finding
+# would be counted as nothing to tier.
+#
 # The KEV set is an input, never fetched here; a missing or unparseable file
 # is a NON-EVALUATION and refuses with exit 2. The callers turn that into
 # "the feed is unavailable, fail closed" (Req 6.59, 6.60): evaluating with an
@@ -47,7 +52,7 @@ IFS=',' read -r -a sevs <<< "$APERTURE"
 for s in "${sevs[@]}"; do CEILINGS="${CEILINGS}${s}=$("$HERE/triage-policy.sh" "$ROOT" ceiling "$s") "; done
 
 python3 - "$MODE" "$ROOT" "$IMAGE" "$REPORTS" "$KEV" "$APERTURE" "$KEV_DAYS" "$LARGEST" "$CEILINGS" <<'PY'
-import datetime, glob, json, os, sys, yaml
+import datetime, glob, json, os, re, sys, yaml
 mode, root, image, reports, kev_path, aperture, kev_days, largest, ceilings = sys.argv[1:10]
 aperture = aperture.split(",")
 kev_days, largest = int(kev_days), int(largest)
@@ -80,9 +85,17 @@ def severities(paths):
     return best
 
 def as_date(v):
+    """A calendar day: a YAML date or the string YYYY-MM-DD. A datetime is
+    not one and is not truncated to its day."""
+    if isinstance(v, datetime.datetime):
+        return None
+    if isinstance(v, datetime.date):
+        return v
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(v).strip()):
+        return None
     try:
-        return datetime.date.fromisoformat(str(v))
-    except Exception:
+        return datetime.date.fromisoformat(str(v).strip())
+    except ValueError:
         return None
 
 today = datetime.datetime.now(datetime.timezone.utc).date()
@@ -109,8 +122,12 @@ for f in files:
     for e in doc.get("vulnerabilities") or []:
         cve = e.get("id", "?")
         expiry, decided = as_date(e.get("expired_at")), as_date(e.get("decided_at"))
+        if e.get("expired_at") is None:
+            continue  # a missing field is the lint's problem, not a tier
         if expiry is None:
-            continue  # the lint's problem, not a tier
+            checked += 1
+            breaches.append(f"{rel}: {cve} has expired_at '{e.get('expired_at')}', not a plain YYYY-MM-DD date, so its ceiling cannot be measured")
+            continue
         if mode == "rescan" and expiry < today:
             continue  # lapsed: Req 6.10 reports it, Req 6.51 is about the unexpired
         checked += 1

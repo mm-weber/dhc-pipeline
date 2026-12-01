@@ -13,6 +13,9 @@
 #              date plus the policy file's largest ceiling (task 10.1: the
 #              clock starts at decided_at, not at whatever day the lint runs;
 #              the per-finding tier is check-exceptions.sh's job, Req 6.50).
+#              decided_at and expired_at are calendar days: a plain ISO date
+#              (YYYY-MM-DD); a datetime in their place is refused by name,
+#              never truncated to its day.
 #   Req 6.10 — entries lapsing within the policy's warning window are reported.
 #   Req 6.12 — no Trivy ignore file lives anywhere else, because Trivy picks up
 #              .trivyignore from the working directory by default and that path
@@ -97,13 +100,18 @@ def line_of(ident):
 
 
 def as_date(value):
-    # PyYAML resolves an unquoted YYYY-MM-DD to a date; anything else is a string.
+    # A calendar day: PyYAML resolves an unquoted YYYY-MM-DD to a date, and the
+    # quoted string YYYY-MM-DD is read the same. A datetime (PyYAML resolves
+    # 'YYYY-MM-DD hh:mm:ss' to one) is refused, never truncated to its day.
     if isinstance(value, datetime.datetime):
-        return value.date()
+        return None
     if isinstance(value, datetime.date):
         return value
+    text = str(value).strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return None
     try:
-        return datetime.date.fromisoformat(str(value).strip())
+        return datetime.date.fromisoformat(text)
     except ValueError:
         return None
 
