@@ -476,6 +476,16 @@ DEFINITION_READ="$DEFINITION_READ_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R9 (pin L8): a second helper call with a fallback, after a good one, fails naming scan and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "with a fallback ('||')" "R9"
 
+# 13: the comment half of R9's last part (second review N54, a pin of what the
+#     lint already holds): the workflow file never names REATTEST_DEFINITION_OF,
+#     in a comment either. The good workflow with the variable in one YAML
+#     comment and nowhere else fails naming the variable and the rule, and that
+#     is the only violation
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+awk '{print} $0 == "        id: reattest" {print "        # REATTEST_DEFINITION_OF: scripts/other-helper.sh"}' "$SB/rescan.yml" > "$SB/comment.yml"
+out=$("$LINT" "$SB/comment.yml" 2>&1); rc=$?
+expect "R9 (pin N54): REATTEST_DEFINITION_OF in a YAML comment only fails naming the variable" 1 "$rc" "$out" "::error file=$SB/comment.yml::" "the workflow names REATTEST_DEFINITION_OF" "R9" "lint-rescan-reads: 1 violation(s)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
