@@ -51,7 +51,7 @@ func pageDefinitions() []Definition {
 func TestBuildPage_OneCardPerDefinition(t *testing.T) {
 	p := BuildPage(pageStatus(), pageDefinitions(), []Expiry{
 		{Definition: "grafana", Message: "CVE-2026-3 expires in 9 days (2026-09-18)"},
-		{Definition: "valkey-compat", Lapsed: true, Message: "CVE-2026-9 expired_at 2026-09-01 is in the past"},
+		{Definition: "valkey-compat", Lapsed: true, Message: "CVE-2026-9 has lapsed: expired_at 2026-09-01 is the first day without coverage"},
 	})
 	if len(p.Cards) != 3 || p.Cards[0].Name != "grafana" || p.Cards[2].Name != "valkey-compat" {
 		t.Fatalf("one card per definition, declared order: %+v", p.Cards)

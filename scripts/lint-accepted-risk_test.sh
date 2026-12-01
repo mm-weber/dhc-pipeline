@@ -159,7 +159,7 @@ run_case "transfer with issue passes" 0
 fresh
 { echo "vulnerabilities:"; valid_body "$PAST_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
 run_case "past expiry fails" 1 "$PAST_DATE"
-run_case "past expiry says so" 1 "past"
+run_case "past expiry says so" 1 "has lapsed: expired_at $PAST_DATE is the first day without coverage"
 
 # 10: more than the largest ceiling (90d here) after decided_at is an
 #     indefinite acceptance wearing a date (Req 6.11)
@@ -366,7 +366,7 @@ on_day_case() { # name, DHC_TODAY, expected_exit, expect_substring(optional)
 }
 fresh
 { echo "vulnerabilities:"; valid_body "2031-03-10" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
-on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-10 is in the past" 2031-03-15 1 "expired_at 2031-03-10 is in the past"
+on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-10 has lapsed" 2031-03-15 1 "has lapsed: expired_at 2031-03-10 is the first day without coverage"
 fresh
 { echo "vulnerabilities:"; valid_body "2031-04-01" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
 on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-04-01 passes" 2031-03-15 0
@@ -384,8 +384,25 @@ on_day_case "DHC_TODAY=tomorrow is refused by name" tomorrow nonzero "DHC_TODAY"
 fresh
 { echo "vulnerabilities:"; valid_body "2031-03-15" "2031-03-01"; } > "$SB/triage/accepted-risk/grafana.yaml"
 on_day_case "on DHC_TODAY=2031-03-14 an entry expiring 2031-03-15 is on its last covered day" 2031-03-14 0 "expires in 1 days (2031-03-15)"
-on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-15 is expired" 2031-03-15 1 "expired_at 2031-03-15 is in the past"
-on_day_case "and one day later, on DHC_TODAY=2031-03-16, as well" 2031-03-16 1 "expired_at 2031-03-15 is in the past"
+on_day_case "on DHC_TODAY=2031-03-15 an entry expiring 2031-03-15 is expired" 2031-03-15 1 "has lapsed: expired_at 2031-03-15 is the first day without coverage"
+on_day_case "and one day later, on DHC_TODAY=2031-03-16, as well" 2031-03-16 1 "has lapsed: expired_at 2031-03-15 is the first day without coverage"
+
+# 32: the words of the lapsed line (owner's decision of 2026-12-01). On
+#     expired_at itself "is in the past" is not true, so the line says the
+#     exception has lapsed and names expired_at as the first day without
+#     coverage. "has lapsed" is the one token every reader matches (the grep
+#     in rescan.yml, LoadExpiries in triage/rescan), the old words are gone,
+#     the rest of the line's information stays (entry, file, line, what to
+#     do), and the line carries no long dash.
+lapsed_line=$(DHC_TODAY=2031-03-15 "$LINT" "$SB" 2>&1 | grep -F "expired_at 2031-03-15" || true)
+lapsed_want='::error file=triage/accepted-risk/grafana.yaml,line='
+if [[ "$lapsed_line" == "$lapsed_want"*"::risk treatment (Req 6.11): "*" has lapsed: expired_at 2031-03-15 is the first day without coverage"*"re-decide the risk or drop the entry" ]] \
+   && [[ "$lapsed_line" != *"is in the past"* ]] && [[ "$lapsed_line" != *$'\xe2\x80\x94'* ]]; then
+  echo "ok   the lapsed line says 'has lapsed', names the first day without coverage, and has no long dash"
+else
+  echo "FAIL the lapsed line says 'has lapsed', names the first day without coverage, and has no long dash"; echo "$lapsed_line" | sed 's/^/    /'
+  FAILURES=$((FAILURES+1))
+fi
 
 # 31: a DHC_TODAY that is not a plain ISO date ends the run with exit 2, the
 #     code of a run that judged nothing, and not with exit 1, the code of a
