@@ -689,6 +689,15 @@ serve manifest "$ATT_AMD64" "$SB/cut.json"
 run "$REPO" "$INDEX" "$ROOT"
 unreadable "an attestation manifest that is a JSON array" "attestation manifest ${ATT_AMD64} is not a manifest of the expected shape"
 quiet "an attestation manifest that is a JSON array" 2
+# 10f: an attestation manifest whose layers is an object holding the real
+#      provenance layer as its one value: refused before a blob is asked for.
+whole
+jq '.layers |= {provenance: (map(select(.annotations["in-toto.io/predicate-type"] == "https://slsa.dev/provenance/v1")) | .[0])}' \
+  "$DATA/attman-compat-amd64.json" > "$SB/cut.json"
+serve manifest "$ATT_AMD64" "$SB/cut.json"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an attestation manifest whose layers is an object" "attestation manifest ${ATT_AMD64} is not a manifest of the expected shape"
+quiet "an attestation manifest whose layers is an object" 2
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

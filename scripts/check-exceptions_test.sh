@@ -469,6 +469,20 @@ out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
   && pass "one unpaired report closes the run with the count line (1 report(s) could not be paired)" \
   || fail "one unpaired report closes the run with the count line (1 report(s) could not be paired)" "rc=$rc" "$out"
 
+# 22: in rescan mode a claimed Trivy report that is valid JSON but not an
+#     object ([]) holds no findings to read either (F25): exit 1 and the same
+#     named line as an unreadable report, not a Python traceback.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0018 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+echo '[]' > "$SB/reports/grafana__abc123abc123__linux-amd64.json"
+compiled grafana abc123abc123 grafana
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] \
+  && grep -qxF "::error::check-exceptions: report $SB/reports/grafana__abc123abc123__linux-amd64.json cannot be read, so its findings are missing from the tiers" <<<"$out" \
+  && ! grep -qF "Traceback" <<<"$out" \
+  && pass "a claimed Trivy report that is JSON but not an object is the same error by name, no traceback (exit 1)" \
+  || fail "a claimed Trivy report that is JSON but not an object is the same error by name, no traceback (exit 1)" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-exceptions tests passed"
