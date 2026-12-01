@@ -251,13 +251,17 @@ func BuildIssues(in Inputs) []Issue {
 	return issues
 }
 
-// renderIssue turns an enriched Finding into the templated GitHub Issue.
+// renderIssue turns an enriched Finding into the templated GitHub Issue. EPSS
+// scores CVE ids only, so the EPSS cell of any other id (a GHSA advisory, for
+// example) says so; a CVE id without a score reads "n/a".
 func renderIssue(f Finding, epss EPSSScore, hasEPSS, kev bool) Issue {
 	names := shortNames(f.Images)
 
 	epssCell := "n/a"
 	if hasEPSS {
 		epssCell = fmt.Sprintf("%.4f (%.1f pct)", epss.Score, epss.Percentile*100)
+	} else if !strings.HasPrefix(f.CVE, "CVE-") {
+		epssCell = "n/a (no CVE id; EPSS scores CVEs only)"
 	}
 	kevCell := "no"
 	if kev {
