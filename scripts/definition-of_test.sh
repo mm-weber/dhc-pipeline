@@ -30,6 +30,9 @@ REPO=ghcr.io/mm-weber/dhc/valkey
 INDEX=sha256:536a2567091dfd251e9c476994d6223e514cd807a9d798da4880989b076e5d18
 ATT_AMD64=sha256:fd2a5032f81dfb5838cde5fb5f1f3afec24686975b27210206c508dfbdb9baa1
 STMT_AMD64=sha256:cd43127161cd8b2a5232f6536670fa6ac1fc1b5c4bdaff2c4adc05760fd1fddf
+# The same of the linux/arm64 platform of that tag.
+ATT_ARM64=sha256:83f98072c53fe3da6b77f23690ca279540ac675e47eea38011e488586786eadd
+STMT_ARM64=sha256:a68827e9b1a05a7c11fc003c5b82dacdebab04d385d9c1f9361cb2b56c23e5cb
 
 fresh() {
   SB=$(mktemp -d); mkdir -p "$SB/bin" "$SB/manifest" "$SB/blob" "$SB/root"
@@ -84,6 +87,47 @@ crane blob ${REPO}@${STMT_AMD64}"
   && pass "one platform naming valkey-compat: crane asked for the index, the attestation manifest and the provenance blob, once each" \
   || fail "one platform naming valkey-compat: crane not asked for the index, the attestation manifest and the provenance blob, once each" \
        "want (3 calls):" "$WANT_CALLS" "got ($(calls) calls):" "$(cat "$SB/argv")"
+
+# 2: every platform's statement must name the same directory. The index as
+#    the registry holds it: two platforms (linux/amd64, linux/arm64), two
+#    attestation manifests. Both statements naming image/valkey-compat give
+#    valkey-compat, once. Then the amd64 statement is replaced by the real
+#    amd64 statement of the repository's other tag, which names image/valkey,
+#    while arm64 still names image/valkey-compat: the script refuses by name,
+#    one ::error line on stderr naming repository@digest, saying the
+#    platforms disagree and naming both values, nothing on stdout. Both
+#    definitions exist and publish to the repository, so the disagreement is
+#    the only thing wrong.
+fresh
+serve manifest "$INDEX" "$DATA/index-compat.json"
+serve manifest "$ATT_AMD64" "$DATA/attman-compat-amd64.json"
+serve manifest "$ATT_ARM64" "$DATA/attman-compat-arm64.json"
+serve blob "$STMT_AMD64" "$DATA/statement-compat-amd64.json"
+serve blob "$STMT_ARM64" "$DATA/statement-compat-arm64.json"
+definition valkey-compat "$REPO"
+definition valkey "$REPO"
+run "$REPO" "$INDEX" "$ROOT"
+[ "$RC" -eq 0 ] && [ "$OUT" = "valkey-compat" ] \
+  && pass "two platforms both naming valkey-compat: the definition's name once, exit 0" \
+  || fail "two platforms both naming valkey-compat: not the definition's name once with exit 0" "rc=$RC" "want: valkey-compat" "got: $OUT" "stderr: $ERR"
+serve blob "$STMT_AMD64" "$DATA/statement-valkey-amd64.json"
+: > "$SB/argv"
+run "$REPO" "$INDEX" "$ROOT"
+[ "$RC" -eq 1 ] && pass "platforms naming valkey and valkey-compat: exit 1" \
+  || fail "platforms naming valkey and valkey-compat: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
+[ -z "$OUT" ] && pass "platforms naming valkey and valkey-compat: nothing on stdout" \
+  || fail "platforms naming valkey and valkey-compat: stdout is not empty" "got: $OUT"
+# image/valkey is a prefix of image/valkey-compat, so the shorter value is
+# looked for with nothing of a directory name after it.
+[ "$(printf '%s\n' "$ERR" | grep -c .)" -eq 1 ] \
+  && printf '%s\n' "$ERR" | grep -q '^::error::definition-of: ' \
+  && printf '%s\n' "$ERR" | grep -qF -- "${REPO}@${INDEX}" \
+  && printf '%s\n' "$ERR" | grep -q 'disagree' \
+  && printf '%s\n' "$ERR" | grep -qE 'image/valkey([^A-Za-z0-9._-]|$)' \
+  && printf '%s\n' "$ERR" | grep -qF 'image/valkey-compat' \
+  && pass "platforms naming valkey and valkey-compat: one ::error line naming repository@digest, that the platforms disagree, and both values" \
+  || fail "platforms naming valkey and valkey-compat: stderr is not one ::error line naming repository@digest, that the platforms disagree, and both values" \
+       "want: one line '::error::definition-of: ...' with ${REPO}@${INDEX}, 'disagree', image/valkey and image/valkey-compat" "got: $ERR"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

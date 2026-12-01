@@ -1,0 +1,26 @@
+{
+ "schemaVersion": 2,
+ "mediaType": "application/vnd.oci.image.manifest.v1+json",
+ "artifactType": "application/vnd.docker.attestation.manifest.v1+json",
+ "config": {
+  "mediaType": "application/vnd.oci.empty.v1+json",
+  "digest": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "size": 2,
+  "data": "e30="
+ },
+ "layers": [
+  {
+   "mediaType": "application/vnd.in-toto+json",
+   "digest": "sha256:a68827e9b1a05a7c11fc003c5b82dacdebab04d385d9c1f9361cb2b56c23e5cb",
+   "size": 245249,
+   "annotations": {
+    "in-toto.io/predicate-type": "https://slsa.dev/provenance/v1"
+   }
+  }
+ ],
+ "subject": {
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "digest": "sha256:e28945e1cedfeb300a250e6495d89a751197293020f61d8725803623f5720293",
+  "size": 4966
+ }
+}
