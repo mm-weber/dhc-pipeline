@@ -2,23 +2,22 @@
 # lint-vex-append.sh <base-root> [root]
 #
 # A published VEX claim is never changed or dropped (Req 6.22; requirements
-# check, finding F23 as the owner amended it on 2026-12-01: the claim is
-# frozen, the version may move). base-root holds triage/vex/ as the base of a
-# pull request or of a push to main has it; root is the head, this repository
-# by default. The files are the ones compile-vex.sh compiles: every *.json of
-# the directory itself, dotfiles excluded.
+# check, finding F23, the strict rule of the owner's decision of 2026-12-01: VEX
+# is additive, a version bump appends a claim and leaves the old one as it is).
+# base-root holds triage/vex/ as the base of a pull request or of a push to main
+# has it; root is the head, this repository by default. The files are the ones
+# compile-vex.sh compiles: every *.json of the directory itself, dotfiles
+# excluded.
 #
 # A claim is one (statement, product):
 #   - the vulnerability, the status, the justification and every other field of
-#     the statement and of the product, except status_notes and
-#     impact_statement (free text, which may follow a version bump);
+#     the statement and of the product, status_notes and impact_statement
+#     included;
 #   - the statement's own timestamp, present or absent, compared as an instant
 #     (RFC 3339 with an upper-case T and Z; A1 compares any other as it is
 #     written). The document's never counts, because compile-vex.sh discards it;
-#   - the product's purl without its version. Whether there is a version is
-#     part of the claim, because dropping it widens the claim to every build;
-#     which version is not (lint-vex-product.sh holds it to a published tag,
-#     Req 6.20). An empty version (app@) is none, as compile-vex.sh reads it;
+#   - the product's purl with its version. An empty version (app@) is none, as
+#     compile-vex.sh reads it;
 #   - the product's subcomponents, as a set.
 #
 #   A1. Every claim of the base is in the head's file of the same name, as
@@ -104,7 +103,6 @@ import days
 base_root, head_root, removed, published_now, unread = sys.argv[1:6]
 GONE = {line.split("\t")[1] for line in removed.splitlines()} - set(published_now.splitlines())  # A3
 LANE = "triage/vex"
-FREE = ("status_notes", "impact_statement")
 ADVICE = "a published claim stays as it is; append a new statement with a later timestamp instead"
 RFC3339 = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})")
 
@@ -139,16 +137,16 @@ def instant(stamp):
     return None
 
 
-def without_version(pid):
-    """(purl without its version, whether it has one). The version is peeled
+def split_version(pid):
+    """(purl without its version, the version, "" for none). The version is peeled
     from the right, as lint-vex-product.sh does: '@' occurs in qualifiers too."""
     if not isinstance(pid, str) or not pid.startswith("pkg:"):
-        return canonical(pid), False
+        return canonical(pid), ""
     path = re.split(r"[?#]", pid, maxsplit=1)[0]
     cut = path.rfind("@")
     if cut <= path.rfind("/"):  # no '@', or one in the namespace
-        return pid, False
-    return path[:cut] + pid[len(path):], cut + 1 < len(path)
+        return pid, ""
+    return path[:cut] + pid[len(path):], path[cut + 1:]
 
 
 def qualifiers(purl):
@@ -169,7 +167,7 @@ def repository(pid):
 def same_product(purl):
     """What every spelling of a versionless purl has in common: the type and
     the name."""
-    if not purl.startswith("pkg:"):  # without_version's text for no purl
+    if not purl.startswith("pkg:"):  # split_version's text for no purl
         return purl
     path = re.split(r"[?#]", purl[len("pkg:"):], maxsplit=1)[0]
     return path.split("/")[0].lower(), path.split("/")[-1]
@@ -188,19 +186,19 @@ class Claim:
     def __init__(self, st, product):
         self.cve = cve_of(st.get("vulnerability"))
         self.product = product.get("@id")
-        purl, versioned = without_version(self.product)
+        purl, version = split_version(self.product)
         self.name = purl.split("?")[0]
         self.may_go = repository(self.product) in GONE  # A3
         self.stamp = st.get("timestamp")  # the document's never counts
         self.instant = instant(self.stamp)
         self.subject = (self.cve.casefold(), same_product(purl))  # what A2 compares claims about
         # keyed by (where, name), so a field never takes the place of a part named here
-        self.parts = {("", k): canonical(v) for k, v in st.items() if k != "products" and k not in FREE}
+        self.parts = {("", k): canonical(v) for k, v in st.items() if k != "products"}
         self.parts["", "timestamp"] = self.instant or canonical(self.stamp)
         self.parts.update({("product ", k): canonical(v) for k, v in product.items()
-                           if k not in ("@id", "subcomponents") and k not in FREE})
+                           if k not in ("@id", "subcomponents")})
         self.parts["lint", "product @id"] = purl
-        self.parts["lint", "product version, present or absent"] = str(versioned)
+        self.parts["lint", "product version"] = version
         self.parts["lint", "subcomponents"] = canonical(sorted({canonical(s) for s in product.get("subcomponents") or []}))
 
     def __str__(self):
