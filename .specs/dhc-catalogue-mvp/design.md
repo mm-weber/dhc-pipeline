@@ -1253,7 +1253,8 @@ succeeds; on a day the ids read fails no issue is filed, and the status and the 
 The two feeds an issue quotes are held the same way (cluster 3.6; findings F18, F19, F26).
 A KEV file is the catalogue only when its `vulnerabilities` is a non-empty list and the
 feed's own `count` equals the list's length. `scripts/check-exceptions.sh` and the Go reader
-(`ParseKEV`, `ParseKEVDates`) refuse any other file by name, so `{}` or an API message never
+(`ParseKEV`, `ParseKEVDates`) refuse any other file, the script naming the file and the Go
+reader the reason (`rescan-report: kev: KEV catalogue: ...`), so `{}` or an API message never
 reads as "nothing is listed", and `cmd/rescan-report` ends on a KEV file it cannot use, as
 `cmd/rescan-status` does, where it once warned and filed issues saying "no" (6.59, 6.60).
 The EPSS lookup goes through `scripts/epss-lookup.sh`, one request for the day's CVE ids;
@@ -1744,7 +1745,7 @@ ports: [3000/tcp]
 | The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
 | The EPSS lookup still fails after its retries (every kind of failure is retried), or its answer is cut by the API's page size (`total` larger than the rows it holds) | the day's new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)` and the run warns, not red; the first later run whose lookup answers and asks for the id fills the cell in on the open issue | 6.3 |
 | The ids the EPSS lookup asked for (`cves.txt`) are missing or unreadable | the lookup script ends with exit 2 naming the file and the enrich step fails, so no issue set is built; on a day the lookup answered, the step that fills in the cells refuses by name without the list and edits no open issue | 6.3 |
-| The KEV file downloads but holds no list, or its `count` differs from the list's length | refused by name like an outage by every reader: the pull request gate fails, the rescan's tiers are not evaluated, the reporter and the status end without output, so no open issue is edited and no issue set or status is built that day | 6.59, 6.60 |
+| The KEV file downloads but holds no list, or its `count` differs from the list's length | refused like an outage by every reader, the script naming the file and the Go reader the reason: the pull request gate fails, the rescan's tiers are not evaluated, the reporter and the status end without output, so no open issue is edited and no issue set or status is built that day | 6.59, 6.60 |
 | The bodies of the open cve issues cannot be read, or an edit of one fails | the step that fills in the EPSS and KEV cells fails by name and edits no further issue; the day's new issues are still filed | 6.3 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
 | Release-time scan yields no report for a platform manifest, or leaves one unscanned | release arm signs nothing, attests nothing, tags nothing; red run naming the scan | 2.26 |
