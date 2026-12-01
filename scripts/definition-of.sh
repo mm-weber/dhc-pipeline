@@ -25,6 +25,13 @@
 # platforms disagree on the definition: <value>, <value>", each distinct
 # value once, in the order the index lists the platforms.
 #
+# The field's value is text from the registry and the refusals go into a
+# workflow log, so wherever a refusal shows a value it shows it as JSON
+# ("image/valkey", a newline as \n): the refusal stays one line and nothing
+# in the value can open a workflow command of its own. A value whose JSON
+# form is longer than 200 characters is cut there, followed by
+# "... (cut, <n> characters)".
+#
 # The definition's name (<dir>) is printed on stdout when
 # <root>/image/<dir>/image.yaml publishes to <repository>
 # (definition-lib.sh, published_repository), exit 0. <root> defaults to the
@@ -35,26 +42,35 @@
 # the segment may not be . or .. (both would leave image/<dir>). Anything
 # else, a JSON value that is not a string included, is refused before any
 # file is looked at. Three more refusals by name, same shape as below:
-#   vcs:localdir:dockerfile is '<value>', not image/<one path segment ...>
+#   vcs:localdir:dockerfile is <value>, not image/<one path segment ...>
 #   the definition image/<dir>/image.yaml does not exist
 #   the definition image/<dir>/image.yaml publishes to <other>, not to <repository>
 #
 # A digest without a readable build record has no definition. The platforms
 # are walked, not the attestation manifests found, so a platform without a
-# record never passes on its neighbour's. Six refusals by name, each exit 1,
+# record never passes on its neighbour's. Ten refusals by name, each exit 1,
 # nothing on stdout, one line on stderr,
 # "::error::definition-of: <repository>@<index-digest>: <reason>":
+#   the index is not an image index of the expected shape (its manifests
+#     list holds an entry that is not an object, for one)
 #   the index lists no attestation manifest
 #   attestation manifest <digest> refers to <digest>, which the index does
 #     not list as a platform manifest
 #   platform manifest <digest> has no build record (no attestation manifest
 #     refers to it)
+#   attestation manifest <digest> is not a manifest of the expected shape
 #   attestation manifest <digest> has no provenance layer (predicate type ...)
+#   attestation manifest <digest> has <n> provenance layers (predicate type
+#     ...), want one (which one speaks for the platform is not ours to pick)
+#   the provenance statement <layer digest> is not a provenance statement of
+#     the expected shape (a JSON array, or a request.root that is a string)
 #   the provenance statement <layer digest> has no vcs:localdir:dockerfile field
 #   vcs:localdir:dockerfile is empty in the provenance statement <layer digest>
-# The index is checked whole before any record is read (the first two, then
-# the third, each in the order the index lists its entries); after that the
-# first platform with an unreadable record ends the run.
+# The index is checked whole before any record is read (its shape, then the
+# next three, each in the order the index lists its entries), so it is never
+# answered from the part read so far; after that the first platform with an
+# unreadable record ends the run. None of these is retried: the answer was
+# read, and it is the answer that is wrong.
 #
 # A registry blip is not "this digest has no definition". A crane call that
 # fails, or exits 0 with an answer that is not JSON, is tried again, resting
@@ -68,6 +84,11 @@
 # statement <layer digest>, and the last error line is the last line crane
 # wrote on stderr in the last attempt ("the answer is not JSON" for an answer
 # that was not).
+#
+# One failure is not a blip: an error line holding MANIFEST_UNKNOWN is the
+# registry saying it does not hold the reference, and it will not hold it on
+# the next attempt either. It is not retried: one crane call, then
+#   <what> does not exist in the registry: <the error line>
 #
 # Called with fewer than two arguments or more than three: exit 2, one usage
 # line on stderr, crane not called.
@@ -94,6 +115,10 @@ refuse() { # reason: the one ::error line, exit 1
 # registry_read <what, for the message> <manifest|blob> <digest> -> the JSON
 # answer on stdout; retried, then refused by name. Called in a command
 # substitution, so the caller ends the run: x=$(registry_read ...) || exit 1.
+shown() { # <a value as one line of JSON> -> the same, cut at 200 characters with a mark
+  if [ "${#1}" -gt 200 ]; then printf '%s... (cut, %s characters)' "${1:0:200}" "${#1}"; else printf '%s' "$1"; fi
+}
+
 registry_read() {
   local what="$1" kind="$2" ref="${REPO}@$3" out err reason rest attempt=1 total
   err=$(mktemp); total=$(retry_total)
@@ -106,6 +131,10 @@ registry_read() {
     else
       reason=$(grep . "$err" | tail -n 1)
       [ -n "$reason" ] || reason="crane $kind failed without a message"
+      case "$reason" in *MANIFEST_UNKNOWN*)
+        rm -f "$err"
+        refuse "$what does not exist in the registry: $reason" ;;
+      esac
     fi
     if ! rest=$(retry_rest "$attempt"); then
       rm -f "$err"
@@ -122,6 +151,7 @@ index=$(registry_read "the index" manifest "$INDEX") || exit 1
 # else one line per platform's build record, "<attestation manifest digest>",
 # in the order the index lists the platforms.
 records=$(printf '%s' "$index" | jq -r '
+  # a list entry that is not an object fails here, before anything is answered
   def is_att: .annotations["vnd.docker.reference.type"] == "attestation-manifest";
   def refers: .annotations["vnd.docker.reference.digest"];
   [.manifests[]? | select(is_att)] as $atts
@@ -133,37 +163,45 @@ records=$(printf '%s' "$index" | jq -r '
       // first($platforms[] | select(.digest as $d | $atts | all(refers != $d))
         | "refuse platform manifest \(.digest) has no build record (no attestation manifest refers to it)")
       // ($platforms[] | .digest as $d | $atts[] | select(refers == $d) | .digest))
-    end') || exit 1
+    end' 2>/dev/null) || refuse "the index is not an image index of the expected shape"
 case "$records" in "refuse "*) refuse "${records#refuse }" ;; esac
 dirs=()
 while IFS= read -r att; do
   [ -n "$att" ] || continue
   attman=$(registry_read "attestation manifest ${att}" manifest "$att") || exit 1
+  # "<how many provenance layers> <the first one's digest>"
   layer=$(printf '%s' "$attman" \
-    | jq -r --arg p "$PREDICATE" '.layers[]? | select(.annotations["in-toto.io/predicate-type"] == $p) | .digest') || exit 1
-  [ -n "$layer" ] || refuse "attestation manifest ${att} has no provenance layer (predicate type ${PREDICATE})"
-  # "<json type> <value>", so an absent field (null) and an empty string differ
-  statement=$(registry_read "the provenance statement ${layer}" blob "$layer") || exit 1
-  dir=$(printf '%s' "$statement" \
-    | jq -r '.predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"] | "\(type) \(.)"') || exit 1
-  case "$dir" in
-    "null "*) refuse "the provenance statement ${layer} has no vcs:localdir:dockerfile field" ;;
-    "string ") refuse "vcs:localdir:dockerfile is empty in the provenance statement ${layer}" ;;
+    | jq -r --arg p "$PREDICATE" '[.layers[]? | select(.annotations["in-toto.io/predicate-type"] == $p) | .digest] | "\(length) \(.[0])"' 2>/dev/null) \
+    || refuse "attestation manifest ${att} is not a manifest of the expected shape"
+  case "${layer%% *}" in
+    0) refuse "attestation manifest ${att} has no provenance layer (predicate type ${PREDICATE})" ;;
+    1) layer="${layer#* }" ;;
+    *) refuse "attestation manifest ${att} has ${layer%% *} provenance layers (predicate type ${PREDICATE}), want one" ;;
   esac
-  dir="${dir#* }"
+  statement=$(registry_read "the provenance statement ${layer}" blob "$layer") || exit 1
+  # the value as one line of JSON, so an absent field (null) and an empty
+  # string ("") differ and no newline of the value reaches the log
+  dir=$(printf '%s' "$statement" \
+    | jq -c '.predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"]' 2>/dev/null) \
+    || refuse "the provenance statement ${layer} is not a provenance statement of the expected shape"
+  case "$dir" in
+    null) refuse "the provenance statement ${layer} has no vcs:localdir:dockerfile field" ;;
+    '""') refuse "vcs:localdir:dockerfile is empty in the provenance statement ${layer}" ;;
+  esac
   # each distinct value once, in the order the index lists the platforms
   [[ " ${dirs[*]-} " == *" $dir "* ]] || dirs+=("$dir")
 done <<< "$records"
 
 if [ "${#dirs[@]}" -gt 1 ]; then
-  list=$(printf '%s, ' "${dirs[@]}")
+  list=$(for dir in "${dirs[@]}"; do printf '%s, ' "$(shown "$dir")"; done)
   refuse "the platforms disagree on the definition: ${list%, }"
 fi
 dir="${dirs[0]-}"
-name="${dir#image/}"
-# a name, never a path: refused on its shape before any file is looked at
-if ! [[ "$dir" =~ ^image/[A-Za-z0-9._-]+$ ]] || [ "$name" = . ] || [ "$name" = .. ]; then
-  refuse "vcs:localdir:dockerfile is '${dir}', not image/<one path segment of letters, digits, dot, underscore, hyphen>"
+name="${dir#\"image/}"; name="${name%\"}"
+# a name, never a path: refused on its shape (a JSON string holding exactly
+# image/<segment>) before any file is looked at
+if ! [[ "$dir" =~ ^\"image/[A-Za-z0-9._-]+\"$ ]] || [ "$name" = . ] || [ "$name" = .. ]; then
+  refuse "vcs:localdir:dockerfile is $(shown "$dir"), not image/<one path segment of letters, digits, dot, underscore, hyphen>"
 fi
 [ -f "$ROOT/image/$name/image.yaml" ] || refuse "the definition image/${name}/image.yaml does not exist"
 published=$(published_repository "$ROOT/image/$name/image.yaml")
