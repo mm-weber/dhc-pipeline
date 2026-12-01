@@ -329,6 +329,12 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 	}
 }
 
+// RefreshIssueBody brings the EPSS and CISA KEV rows of a filed issue's body
+// up to today's inputs for the id (F18, F19). Stub: not implemented yet.
+func RefreshIssueBody(body, id string, in Inputs) (newBody string, changed bool) {
+	return body, false
+}
+
 // shortName reduces a full image ref to its bare name: the last path segment
 // with any :tag stripped (e.g. ghcr.io/mm-weber/dhc/grafana:0.1.0 -> grafana).
 func shortName(ref string) string {

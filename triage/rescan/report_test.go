@@ -775,3 +775,134 @@ func TestBuildIssues_KEVCellNamesTheDayTheIdWasListed(t *testing.T) {
 		}
 	}
 }
+
+// F18, F19: a filed issue's EPSS and KEV cells are fixed at filing, so a later
+// run edits them in place. RefreshIssueBody rewrites the CISA KEV row to the
+// cell today's inputs give for the id, whatever it said, and the EPSS row only
+// when its cell starts with "unavailable" and today's lookup answered: to the
+// score, or to "n/a" when the lookup has no score for the id. A scored or n/a
+// EPSS cell is never touched, an unavailable cell keeps its old day while the
+// lookup still fails, every other byte of the body stays, and changed is true
+// only when the text differs.
+func TestRefreshIssueBody_RewritesTheEPSSAndKEVRowsInPlace(t *testing.T) {
+	const id = "CVE-2024-0001"
+	// filed is the body BuildIssues gave the issue on the day it was filed.
+	filed := func(epss map[string]EPSSScore, failedOn string, kev map[string]bool, listed map[string]string) string {
+		t.Helper()
+		is := BuildIssues(Inputs{
+			Aperture: defaultAperture,
+			Reports: []TrivyReport{
+				rep(grafanaRef, vuln(id, "openssl", "3.1.4-r0", "3.1.4-r1", "HIGH", "a filed finding", "https://x/1")),
+			},
+			EPSS:         epss,
+			EPSSFailedOn: failedOn,
+			KEV:          kev,
+			KEVListed:    listed,
+			Existing:     map[string]bool{},
+		})
+		iss, ok := findIssue(is, id)
+		if !ok {
+			t.Fatalf("expected issue for %s, got %v", id, issueCVEs(is))
+		}
+		return iss.Body
+	}
+	// swap is body with the one row old replaced by the row new; every other
+	// byte is the input's, which is what "edited in place" means.
+	swap := func(body, old, new string) string {
+		t.Helper()
+		if strings.Count(body, old+"\n") != 1 {
+			t.Fatalf("fixture: body does not hold the row %q exactly once\n---body---\n%s", old, body)
+		}
+		return strings.Replace(body, old+"\n", new+"\n", 1)
+	}
+
+	none := map[string]EPSSScore{}
+	scored := map[string]EPSSScore{id: {Score: 0.1234, Percentile: 0.5}}
+	rescored := map[string]EPSSScore{id: {Score: 0.9, Percentile: 0.99}}
+	notListed, noDates := map[string]bool{}, map[string]string{}
+	isListed, listedOn := map[string]bool{id: true}, map[string]string{id: "2026-10-01"}
+
+	const (
+		unavailableRow = "| EPSS | unavailable (lookup failed on 2026-11-29) |"
+		scoredRow      = "| EPSS | 0.1234 (50.0 pct) |"
+		kevNoRow       = "| CISA KEV | no |"
+		kevOldYesRow   = "| CISA KEV | yes |"
+		kevListedRow   = "| CISA KEV | yes (listed 2026-10-01) |"
+	)
+	unavailable := filed(none, "2026-11-29", notListed, noDates)
+	withScore := filed(scored, "", notListed, noDates)
+	// an issue filed before the listing day was shown, edited by hand since
+	oldWording := "## " + id + " \u2014 HIGH\n\n| Field | Value |\n|---|---|\n| Severity | HIGH |\n" +
+		scoredRow + "\n" + kevOldYesRow + "\n| Affected images | " + grafanaRef + " |\n\nA note the owner added: | EPSS | and | CISA KEV | are checked daily.\n"
+	upToDate := filed(scored, "", isListed, listedOn)
+	const noTable = "Closed by hand, the table was removed.\n\nEPSS unavailable, CISA KEV no.\n"
+
+	for _, tc := range []struct {
+		name        string
+		body        string
+		in          Inputs
+		want        string
+		wantChanged bool
+	}{
+		{
+			name:        "1 unavailable EPSS cell, today's lookup scores the id",
+			body:        unavailable,
+			in:          Inputs{EPSS: scored, KEV: notListed, KEVListed: noDates},
+			want:        swap(unavailable, unavailableRow, scoredRow),
+			wantChanged: true,
+		},
+		{
+			name:        "2 unavailable EPSS cell, today's lookup answered without the id",
+			body:        unavailable,
+			in:          Inputs{EPSS: none, KEV: notListed, KEVListed: noDates},
+			want:        swap(unavailable, unavailableRow, "| EPSS | n/a |"),
+			wantChanged: true,
+		},
+		{
+			name: "3 unavailable EPSS cell, today's lookup failed too",
+			body: unavailable,
+			in:   Inputs{EPSS: none, EPSSFailedOn: "2026-11-30", KEV: notListed, KEVListed: noDates},
+			want: unavailable,
+		},
+		{
+			name: "4 scored EPSS cell, a different score today",
+			body: withScore,
+			in:   Inputs{EPSS: rescored, KEV: notListed, KEVListed: noDates},
+			want: withScore,
+		},
+		{
+			name:        "5 KEV no, listed today with its day",
+			body:        withScore,
+			in:          Inputs{EPSS: scored, KEV: isListed, KEVListed: listedOn},
+			want:        swap(withScore, kevNoRow, kevListedRow),
+			wantChanged: true,
+		},
+		{
+			name:        "6 KEV yes in the old wording, listed with its day",
+			body:        oldWording,
+			in:          Inputs{EPSS: scored, KEV: isListed, KEVListed: listedOn},
+			want:        swap(oldWording, kevOldYesRow, kevListedRow),
+			wantChanged: true,
+		},
+		{
+			name: "7 nothing differs",
+			body: upToDate,
+			in:   Inputs{EPSS: scored, KEV: isListed, KEVListed: listedOn},
+			want: upToDate,
+		},
+		{
+			name: "8 a body without the table",
+			body: noTable,
+			in:   Inputs{EPSS: scored, KEV: isListed, KEVListed: listedOn},
+			want: noTable,
+		},
+	} {
+		got, changed := RefreshIssueBody(tc.body, id, tc.in)
+		if got != tc.want {
+			t.Errorf("%s: body differs from the wanted one\n---got---\n%s\n---want---\n%s", tc.name, got, tc.want)
+		}
+		if changed != tc.wantChanged {
+			t.Errorf("%s: changed = %v, want %v", tc.name, changed, tc.wantChanged)
+		}
+	}
+}
