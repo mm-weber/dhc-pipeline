@@ -1250,6 +1250,23 @@ a day the map read fails nothing is attested or re-attested, so the lifecycle wi
 no status and no page are published, while new issues are still filed when the ids read
 succeeds; on a day the ids read fails no issue is filed, and the status and the page still run.
 
+The two feeds an issue quotes are held the same way (cluster 3.6; findings F18, F19, F26).
+A KEV file is the catalogue only when its `vulnerabilities` is a non-empty list and the
+feed's own `count` equals the list's length. `scripts/check-exceptions.sh` and the Go reader
+(`ParseKEV`, `ParseKEVDates`) refuse any other file by name, so `{}` or an API message never
+reads as "nothing is listed", and `cmd/rescan-report` ends on a KEV file it cannot use, as
+`cmd/rescan-status` does, where it once warned and filed issues saying "no" (6.59, 6.60).
+The EPSS lookup goes through `scripts/epss-lookup.sh`, one request that curl retries. When
+it still fails the day's issues are filed with the EPSS cell `unavailable (lookup failed on
+<date>)` and the run warns: a failed lookup is not "no score", and it is no reason to hold
+back a finding (6.3). An id that is no CVE reads `n/a (no CVE id; EPSS scores CVEs only)`.
+A third read of the open cve issues, their bodies, feeds the step that brings those cells up
+to date on a later run, before the reporter: an `unavailable` EPSS cell gets its score, or
+`n/a`, once a lookup answers, and the KEV cell of every open issue is rewritten from the
+day's catalogue, so a CVE listed after filing reads `yes (listed <date>)`. A scored EPSS
+cell is never touched. A failed read or edit fails that step by name; the reporter does not
+depend on it, so the day's new issues are still filed.
+
 ### Upstream bump flow (the operating heart)
 
 The bump is drawn across three lanes: [upstream tracking](../../docs/lanes.md#upstream-tracking), from
@@ -1718,6 +1735,9 @@ ports: [3000/tcp]
 | Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
 | The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
+| The EPSS lookup still fails after its retries | the day's new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)` and the run warns, not red; the first later run whose lookup answers fills the cell in on the open issue | 6.3 |
+| The KEV file downloads but holds no list, or its `count` differs from the list's length | refused by name like an outage by every reader: the pull request gate fails, the rescan's tiers are not evaluated, the reporter and the status end without output, so no open issue is edited and no issue set or status is built that day | 6.59, 6.60 |
+| The bodies of the open cve issues cannot be read, or an edit of one fails | the step that fills in the EPSS and KEV cells fails by name and edits no further issue; the day's new issues are still filed | 6.3 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
 | Release-time scan yields no report for a platform manifest, or leaves one unscanned | release arm signs nothing, attests nothing, tags nothing; red run naming the scan | 2.26 |
 | Uncovered finding at release time | default: stated as `under_investigation` in the attested VEX, release completes; fail-closed setting on: nothing signed, attested or tagged, red run naming the finding | 2.12, 2.13 |

@@ -67,7 +67,9 @@ largest ceiling; the PR gate and the daily rescan hold each entry to the
 tier its finding actually earns in the scan report, re-checking KEV every
 day, and fail on a breach by name (Req 6.50, 6.51). If the KEV feed is
 unreachable the check does not run and the PR or rescan fails closed
-(Req 6.59, 6.60).
+(Req 6.59, 6.60). A file that downloads but is not the catalogue is the same
+case: its `vulnerabilities` must be a non-empty list and the feed's own
+`count` must equal the list's length, or the file is refused by name.
 
 ### Authoring an exception
 
@@ -194,9 +196,19 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    comment states evidence, never a decision (Req 6.54).
 4. **New issues.** Findings not tracked by an open `cve` issue are enriched
    with **EPSS** (FIRST.org) and **CISA KEV** status and filed one **issue per
-   CVE** (Req 6.3; `cmd/rescan-report`), carrying a `<!-- rescan-cve: CVE-… -->`
-   marker, the durable identity the lifecycle reads back. A **Grype** second
+   finding id**, a CVE or a GHSA advisory (Req 6.3; `cmd/rescan-report`),
+   carrying a `<!-- rescan-cve: <id> -->` marker, the durable identity the
+   lifecycle reads back. The issue's table holds the severity, the EPSS cell,
+   the CISA KEV cell and the affected images. The EPSS cell is the score with
+   its percentile, `n/a` when FIRST.org has none for the CVE,
+   `n/a (no CVE id; EPSS scores CVEs only)` for a GHSA id, or
+   `unavailable (lookup failed on <date>)` when the lookup failed that day.
+   The KEV cell is `no` or `yes (listed <date>)`. A **Grype** second
    opinion runs on each CRITICAL being filed (a convention, Req 9.11 to 9.13).
+   Before the day's issues are built, the cells of the issues already open
+   are brought up to date in place: the KEV cell of every open `cve` issue
+   from the day's catalogue, and an EPSS cell that says `unavailable` once a
+   lookup answers. A scored EPSS cell is never rewritten.
 5. **The clocks.** For every finding on a supported digest, first seen and
    decided from the attested statements and fixed as the first day absent from
    every supported digest of its repository, carried forward from the
@@ -215,7 +227,13 @@ attestations, list and edit issues). A failed scan is skipped and counted, so
 every other image still gets its run, and the job's last step then fails the
 run naming each platform manifest that was not scanned. A read that still
 fails after its retries (the previous OpenVEX document, the open issues) fails
-by name and is never taken for an empty answer. A Sigstore blip on a write is
+by name and is never taken for an empty answer. The two feeds fail
+differently. Without a usable KEV catalogue (an outage, or a file without its
+list) the run fails: no tier is evaluated, no issue is filed or edited and no
+status is published, because "not listed" would be a claim nobody checked.
+An EPSS lookup that still fails after its retries degrades by name: the
+issues are filed with the cell `unavailable (lookup failed on <date>)`, the
+run warns, and a later run fills the cell in. A Sigstore blip on a write is
 tried again, three failures are a failure.
 
 The cron also **reports every accepted-risk exception that has expired or expires
