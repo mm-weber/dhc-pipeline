@@ -365,5 +365,53 @@ whole
 run "$REPO" "$INDEX" "$ROOT" extra
 usage "four arguments"
 
+# 6: every platform manifest the index lists must have its build record: the
+#    platforms are walked, not the attestation manifests found, so a platform
+#    without one is refused by name and never passes on the strength of its
+#    neighbour's record (review M1). Each refusal: exit 1, nothing on stdout,
+#    one ::error line on stderr naming repository@digest and the digest left
+#    without a build record. Each index is the real two-platform one with one
+#    thing changed (jq, at test time); every attestation manifest and
+#    statement is served and names image/valkey-compat, and both definitions
+#    exist and publish to the repository, so the missing record is the only
+#    thing wrong.
+PLAT_AMD64=sha256:30d571625400f66200e7842dcfd12f2a8c51f4b3035aaf361dd90774e4b8d3cc
+PLAT_ARM64=sha256:e28945e1cedfeb300a250e6495d89a751197293020f61d8725803623f5720293
+# The linux/arm64 platform manifest of the repository's other tag
+# (9-alpine3.23): a real digest this index does not list.
+PLAT_UNLISTED=sha256:1db32c3177ebaa4f357b3d38d9cdd4afa08d035cb9a465fb2f9869c6984e6876
+ATT_REFERS='.annotations["vnd.docker.reference.digest"]'
+both() { # <jq filter cutting the real index, may be empty>: a fresh sandbox serving the two-platform index and both platforms' records
+  fresh
+  jq --arg att "$ATT_ARM64" --arg amd64 "$PLAT_AMD64" --arg unlisted "$PLAT_UNLISTED" "${1:-.}" "$DATA/index-compat.json" > "$SB/cut.json"
+  serve manifest "$INDEX" "$SB/cut.json"
+  serve manifest "$ATT_AMD64" "$DATA/attman-compat-amd64.json"
+  serve manifest "$ATT_ARM64" "$DATA/attman-compat-arm64.json"
+  serve blob "$STMT_AMD64" "$DATA/statement-compat-amd64.json"
+  serve blob "$STMT_ARM64" "$DATA/statement-compat-arm64.json"
+  definition valkey-compat "$REPO"
+  definition valkey "$REPO"
+}
+# 6a: the arm64 attestation entry is removed: arm64 has no build record.
+both 'del(.manifests[] | select(.digest == $att))'
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an index whose arm64 platform has no attestation manifest" "${PLAT_ARM64}" 'no build record'
+# 6b: both attestation entries refer to the amd64 manifest: two records, and
+#     arm64 still has none.
+both "(.manifests[] | select(.digest == \$att) | $ATT_REFERS) = \$amd64"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an index whose attestation manifests both refer to amd64" "${PLAT_ARM64}" 'no build record'
+# 6c: the arm64 attestation entry refers to a digest the index does not list:
+#     the line names that digest.
+both "(.manifests[] | select(.digest == \$att) | $ATT_REFERS) = \$unlisted"
+run "$REPO" "$INDEX" "$ROOT"
+unreadable "an attestation manifest referring to a digest the index does not list" "${PLAT_UNLISTED}"
+# 6d: the real index, uncut, still gives the definition.
+both
+run "$REPO" "$INDEX" "$ROOT"
+[ "$RC" -eq 0 ] && [ "$OUT" = "valkey-compat" ] && [ -z "$ERR" ] \
+  && pass "the real two-platform index, every platform with its build record: the definition's name, exit 0" \
+  || fail "the real two-platform index, every platform with its build record: not the definition's name with exit 0" "rc=$RC" "want: valkey-compat" "got: $OUT" "stderr: $ERR"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all definition-of tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
