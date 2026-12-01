@@ -1326,8 +1326,10 @@ scanned and tiered against valkey's exception file. The effect was latent: on 20
   `predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"]`
   names the directory (`image/valkey-compat`). Read with crane; a failed registry read is
   retried (`definition-lib.sh`, `retry_rest`) before it counts, except a reference the
-  registry says it does not hold (`MANIFEST_UNKNOWN`), which is refused after the one call:
-  the next attempt would get the same answer.
+  registry says it does not hold (`MANIFEST_UNKNOWN`, or `BLOB_UNKNOWN` for the statement,
+  both codes measured on ghcr on 2026-12-01), which is refused after the one call: the next
+  attempt would get the same answer. An answer that is not one JSON document counts as a
+  failed read.
 - **Every platform (review of 2026-12-01).** The helper walks the platform manifests the
   index lists, not the attestation manifests it finds, so a platform without a build record
   never passes on its neighbour's; an attestation manifest that refers to a digest the index
@@ -1338,9 +1340,10 @@ scanned and tiered against valkey's exception file. The effect was latent: on 20
   crane. In all the helper has twenty refusals by name: fourteen for a build record that
   cannot be read as one, four for the answer (the platforms disagree, the value is not
   `image/<one name>`, the definition does not exist, it publishes elsewhere) and two for
-  the read (still failing after its retries, not in the registry). Every value from the
-  registry is shown as JSON, in double quotes and cut at 200 characters, so a refusal stays
-  one line of the workflow log.
+  the read (still failing after its retries, not in the registry). An unchecked value from
+  the registry is shown as JSON and cut at 200 characters, a verified digest is shown bare,
+  and crane's own error line has carriage returns removed and is cut at 500 characters, so a
+  refusal stays one line of the workflow log.
 - **Not taken:** option 1, looking the definition up from the tag suffix; option 3, one
   repository per definition, which changes the published address of valkey-compat.
 - **Trust.** The statement is unsigned. It is bound by the index digest the rescan
@@ -1352,7 +1355,8 @@ scanned and tiered against valkey's exception file. The effect was latent: on 20
   six repositories carried the field, superseded ones included. On 2026-12-01: all 30 carry
   it and name a definition that publishes there: grafana 6, hardened-app 2, valkey 4,
   valkey-compat 3 (the seven digests of the valkey repository), the three cert-manager
-  images 5 each.
+  images 5 each. On that day all 30 also had one build record per platform, each with
+  exactly one provenance layer (27 digests with two platforms, 3 with one).
 - **When it cannot be read**, nothing is compiled or scanned under a guessed name. In the
   scan step the helper names the reason and the step names the digest, each of its platform
   manifests is recorded as unscanned and counted as failed, and the loop goes on with the
@@ -1360,7 +1364,12 @@ scanned and tiered against valkey's exception file. The effect was latent: on 20
   `reattest.sh` asks the same helper for every digest that has its reports, before it
   attests anything; a refusal there fails that digest by name (record
   `failed:"definition unreadable"`), and the lifecycle withholds that day. A digest without
-  a build record is refused every day, since a published digest is never rebuilt.
+  a build record is refused every day, since a published digest is never rebuilt. The refusals
+  of a definition that does not exist or publishes elsewhere come only while another
+  definition directory still publishes to that repository: the enumeration takes its
+  repositories from `image/*/image.yaml`, so with none left the repository is no longer
+  enumerated and its digests drop out of the rescan with no error line (an open item in
+  `tasks/todo.md`).
 - **The wiring (option A of the cluster's inventory).** The key of a digest's files stays the
   repository's short name, `<name>__<12 hex>` (VEX directory, compile report, scan reports,
   the re-attestation's work directory), because the re-attestation, the status and the
@@ -1376,7 +1385,9 @@ scanned and tiered against valkey's exception file. The effect was latent: on 20
   held to the largest applicable ceiling. The pairing itself fails closed (review of
   2026-12-01): a compile report that cannot be read or names no definition, and a scan report
   no compile report claims, are each an error by name and the check exits 1, because those
-  findings would be tiered against nothing.
+  findings would be tiered against nothing. So does a paired scan report that cannot be read
+  or is not an object, by name and with its own count line, because its findings would be
+  missing from the tiers.
 
 `scripts/lint-rescan-reads.sh` holds the shape of all these reads in the workflow (rules R1
 to R9). The three reads of the open cve issues, the map, the ids and the bodies, each go

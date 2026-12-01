@@ -272,6 +272,15 @@ track (`conductor/tracks.md`).
       therefore not match the valkey-compat scan image, and the gate would
       apply no statement to it. To verify first: one pull request build of
       valkey-compat with a statement that should suppress.
+- [ ] A definition deleted while it is the only publisher of its repository
+      makes the repository vanish from the rescan silently (found
+      2026-12-01 by the second review of cluster 3.7, finding F25, by reading;
+      it was so before that cluster, not fixed):
+      `enumerate-catalogue.sh` takes its repositories from
+      `image/*/image.yaml`, so the repository is no longer enumerated and
+      its digests are neither scanned nor refused, with no error line. A
+      changed `image:` line does the same. The manual says to keep the
+      directory ("Deactivate a definition"); nothing enforces it.
 
 ## Calendar (owner-side)
 

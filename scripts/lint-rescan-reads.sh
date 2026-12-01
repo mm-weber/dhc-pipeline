@@ -130,13 +130,13 @@ STATUS = "status"                                      # step id consuming that 
 STATUS_SCRIPT = "scripts/status-issue.sh"
 STATUS_CALL = 'number=$(scripts/status-issue.sh "$OUT/status/previous.md")'  # the whole command (R6)
 COMPILE = "scripts/compile-vex.sh"                     # the VEX compile of step scan (R8)
-# 'if ! ', then any env assignments, then the script path (R8)
 DEFINITION = "scripts/definition-of.sh"                # the definition of a digest in step scan (R9)
 IMAGE_SCAN = "scripts/scan-image.sh"
 COMPILE_ARGS, COMPILE_GUESS = '"$definition" "$digest"', '"$name" "$digest"'
 SCAN_ARGS, SCAN_GUESS = '"$ref" "$definition"', '"$ref" "$name"'
 DEFINITION_CALL = 'if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then'  # the whole command (R9)
 OVERRIDE = "REATTEST_DEFINITION_OF"                    # the re-attestation's helper seam, the tests' only (R9)
+# 'if ! ', then any env assignments, then the script path (R8)
 COMPILE_IF = re.compile(r'''\s*if ! (?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*''' + re.escape(COMPILE) + r'(?:\s|;|$)')
 try:
     wf = yaml.safe_load(open(path))

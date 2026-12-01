@@ -203,9 +203,10 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    scan, in the compiled document and in the tier check. Every platform of
    the index has to carry a record and all have to name the same directory.
    The tier check fails by name when a day's scan report cannot be paired
-   with a definition through its compile report. A digest whose
-   definition cannot be read is not scanned under a guessed name: it is named,
-   counted as unscanned and fails the run
+   with a definition through its compile report, or when a report it needs
+   cannot be read or is not an object. A digest whose definition cannot be
+   read is not scanned under a guessed name: it is named, counted as
+   unscanned and fails the run
    ([the manual](../docs/user-manual.md#which-definition-a-digest-belongs-to)).
 2. **Attest and re-attest.** Today's report replaces yesterday's on each
    platform manifest (`cosign attest --type vuln --replace`, Req 6.42). The
