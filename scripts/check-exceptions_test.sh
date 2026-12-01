@@ -31,7 +31,7 @@ triage:
   expiry_warning: 14d
   kev_feed: https://example.invalid/kev.json
 EOF
-  printf '{"vulnerabilities":[{"cveID":"CVE-2026-0003"}]}\n' > "$SB/kev.json"
+  printf '{"vulnerabilities":[{"cveID":"CVE-2026-0003"}],"count":1}\n' > "$SB/kev.json"
 }
 entry() { # id decided expiry -> one yaml entry
   cat <<YAML
@@ -161,7 +161,55 @@ report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0001:HIGH:suppr
 out=$(rescan); rc=$?
 [ "$rc" -eq 0 ] && grep -q "1 exception" <<<"$out" && pass "rescan mode passes and counts" || fail "rescan mode passes and counts" "rc=$rc" "$out"
 
-# 11: expired_at is a calendar day (the time rule). An entry whose expired_at
+# 11: a KEV file that parses but holds no trustworthy list is no KEV set
+#     either (F26): a rate-limit body or an empty object would otherwise read
+#     as "nothing is KEV-listed" and hand every exploited finding the widest
+#     tier. The shape rule: 'vulnerabilities' is a non-empty list and the
+#     feed's own 'count' equals its length. Anything else refuses by name
+#     with exit 2 in both modes, saying what is wrong with the file.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+20 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/report.json" "CVE-2026-0003:HIGH:suppressed"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+kev_shape() { # label, body, the word the message must carry
+  local label="$1" body="$2" word="$3" f="$SB/kev-shape.json" mode out rc line bad=""
+  printf '%s\n' "$body" > "$f"
+  for mode in gate rescan; do
+    out=$($mode "$f"); rc=$?
+    line=$(grep -E '^::error::check-exceptions: .*KEV' <<<"$out" | grep -F "$f" | grep -F "$word")
+    [ "$rc" -eq 2 ] && [ -n "$line" ] || bad="$bad"$'\n'"$mode: rc=$rc"$'\n'"$out"
+  done
+  [ -z "$bad" ] && pass "a KEV file with $label refuses with exit 2 in both modes" \
+    || fail "a KEV file with $label refuses with exit 2 in both modes" "$bad"
+}
+kev_shape "no list at all ({})"            '{}'                                                             "vulnerabilities"
+kev_shape "an error body instead of a list" '{"message":"rate limited"}'                                     "vulnerabilities"
+kev_shape "an empty list"                  '{"vulnerabilities":[],"count":0}'                               "vulnerabilities"
+kev_shape "a count that is not its length" '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}],"count":3}' "count"
+kev_shape "no count"                       '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}]}'           "count"
+printf '%s\n' '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}],"count":2}' > "$SB/kev-good.json"
+out=$(gate "$SB/kev-good.json"); rc=$?
+out2=$(rescan "$SB/kev-good.json"); rc2=$?
+[ "$rc" -eq 1 ] && [ "$rc2" -eq 1 ] && grep -q "listed in CISA KEV" <<<"$out" && grep -q "listed in CISA KEV" <<<"$out2" \
+  && pass "and a list with a matching count evaluates as before" || fail "and a list with a matching count evaluates as before" "gate rc=$rc" "$out" "rescan rc=$rc2" "$out2"
+
+# 12: the shape rule at its edges (review pins), each refused by name with
+#     exit 2 in both modes: a 'vulnerabilities' that is not a list (a string
+#     or an object would otherwise be walked as if it were one), a count
+#     SMALLER than the list (the rule is equality, not an upper bound), a
+#     count of true (which a loose comparison takes for 1), and a file whose
+#     top-level value is an array instead of the feed's object.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0003 "$TODAY" "$(d '+20 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/report.json" "CVE-2026-0003:HIGH:suppressed"
+report "$SB/reports/grafana__abc123__linux-amd64.json" "CVE-2026-0003:HIGH:suppressed"
+kev_shape "a string where the list belongs"   '{"vulnerabilities":"CVE-2026-0003","count":13}'                 "'vulnerabilities' list"
+kev_shape "an object where the list belongs"  '{"vulnerabilities":{"CVE-2026-0003":{}},"count":1}'             "'vulnerabilities' list"
+kev_shape "a count smaller than its length"   '{"vulnerabilities":[{"cveID":"CVE-2026-0003"},{"cveID":"CVE-2026-0007"}],"count":1}' "'count' says 1"
+kev_shape "a count of true"                   '{"vulnerabilities":[{"cveID":"CVE-2026-0003"}],"count":true}'   "'count'"
+kev_shape "an array at the top level"         '[{"cveID":"CVE-2026-0003"}]'                                    "'vulnerabilities' list"
+
+# 13: expired_at is a calendar day (the time rule). An entry whose expired_at
 #     is a datetime ('YYYY-MM-DD 00:00:00', which YAML reads as a datetime)
 #     is refused by name in both modes, never skipped: skipped, a CRITICAL
 #     whose exception runs 82 days against a 30-day ceiling is reported as
@@ -178,7 +226,7 @@ out=$(rescan); rc=$?
 [ "$rc" -ne 0 ] && names_the_field "$out" \
   && pass "rescan mode refuses a datetime expired_at by name" || fail "rescan mode refuses a datetime expired_at by name" "rc=$rc" "$out"
 
-# 12: today comes from DHC_TODAY (a plain YYYY-MM-DD, the seam lint-compat.sh
+# 14: today comes from DHC_TODAY (a plain YYYY-MM-DD, the seam lint-compat.sh
 #     already has), the wall clock is only the fallback: a rescan judges
 #     "unexpired" by the day it is told, so a run does not depend on which
 #     side of midnight UTC it started. The dates are literals around a fixed
@@ -202,7 +250,7 @@ out=$(DHC_TODAY=tomorrow rescan); rc=$?
 
 # --- pins from the mutation review of the time rule ---------------------------
 
-# 13: the expiry-day boundary (owner's decision of 2026-12-01, Trivy's reading
+# 15: the expiry-day boundary (owner's decision of 2026-12-01, Trivy's reading
 #     product wide). expired_at is the first day without coverage: Trivy drops
 #     the entry at midnight UTC at the start of expired_at, so an exception is
 #     live while today < expired_at and expired when today >= expired_at. One
@@ -222,7 +270,7 @@ out=$(DHC_TODAY=2031-03-16 rescan); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q "CVE-2026-0010" <<<"$out" && grep -qF "0 exception(s) within their tiers" <<<"$out" \
   && pass "and one day later, on DHC_TODAY=2031-03-16, as well" || fail "and one day later, on DHC_TODAY=2031-03-16, as well" "rc=$rc" "$out"
 
-# 14: a DHC_TODAY that is not a plain ISO date ends the run with exit 2, the
+# 16: a DHC_TODAY that is not a plain ISO date ends the run with exit 2, the
 #     code of a non-evaluation (the one a missing KEV set has), and not with
 #     exit 1, the code of a breach that was measured. In both modes.
 out=$(DHC_TODAY=tomorrow rescan); rc=$?
@@ -233,7 +281,7 @@ out=$(DHC_TODAY=20261224 gate); rc=$?
 [ "$rc" -eq 2 ] && grep -q "DHC_TODAY" <<<"$out" \
   && pass "gate mode refuses DHC_TODAY=20261224 with exit 2" || fail "gate mode refuses DHC_TODAY=20261224 with exit 2" "rc=$rc" "$out"
 
-# 15: decided_at is a calendar day as well. Written with a time of day (YAML
+# 17: decided_at is a calendar day as well. Written with a time of day (YAML
 #     reads '2031-03-01 10:00:00' as a datetime) it is refused by name in both
 #     modes, never cut to its day: cut, the 19 days would be measured from a
 #     day nobody wrote and reported as within the ceiling.

@@ -3,19 +3,24 @@
 #
 # Findings F9 and F24 of the requirements check (cluster 3.3, "rescan reads
 # fail closed") and F4 (cluster 3.4, "status issue and page"): the rescan
-# workflow reads the open cve issues twice, once as the finding to issue map
-# before the re-attestation (step id issues_map) and once as the id list before
-# the reporter (step id dedup). Both reads used to turn a failed read into an
-# empty answer and carry on green, so an API outage looked like "no open
-# issues": the re-attestation ran without the map and the reporter filed every
-# finding again. The same workflow writes the record of the failed scans
-# (unscanned.tsv) in the scan step and reads it back in its last step (F9); a
-# record never written, or never read back, is a failed scan that ends green.
-# The rules this lint holds:
-#   R1 step issues_map runs scripts/open-cve-issues.sh map and step dedup
-#      runs scripts/open-cve-issues.sh ids (the script is the tested read
+# workflow reads the open cve issues, once as the finding to issue map before
+# the re-attestation (step id issues_map) and once as the id list before the
+# reporter (step id dedup). Both reads used to
+# turn a failed read into an empty answer and carry on green, so an API
+# outage looked like "no open issues": the re-attestation ran without the
+# map and the reporter filed every finding again. The same workflow writes
+# the record of the failed scans (unscanned.tsv) in the scan step and reads
+# it back in its last step (F9); a record never written, or never read back,
+# is a failed scan that ends green. A third read came with cluster 3.6
+# (findings F18 and F19): step id refresh reads the bodies of the open cve
+# issues to fill in their EPSS and CISA KEV cells, and is held like the other
+# two, so a failed read is never "no open issue to bring up to date". The
+# rules this lint holds:
+#   R1 step issues_map runs scripts/open-cve-issues.sh map, step dedup
+#      runs scripts/open-cve-issues.sh ids and step refresh runs
+#      scripts/open-cve-issues.sh bodies (the script is the tested read
 #      that refuses on a failed read);
-#   R2 no line of either run block that calls scripts/open-cve-issues.sh
+#   R2 no line of those run blocks that calls scripts/open-cve-issues.sh
 #      carries a fallback (a "||" anywhere on that line);
 #   R3 the consumer of each read runs only when its read succeeded: step
 #      reattest's if: names steps.issues_map.outcome == 'success' and step
@@ -39,6 +44,12 @@
 #      so only that line makes a failed lookup fail the step), it holds no
 #      'gh issue list' and no 'gh issue view' of its own, and step status's
 #      if: names steps.status_previous.outcome == 'success';
+#   R7 the fill-in is handed the ids the EPSS lookup asked for (cluster
+#      3.6, second review): step enrich runs scripts/epss-lookup.sh
+#      "$OUT/cves.txt" "$OUT/epss.json", and in the run block of step
+#      refresh a command sets --epss "$OUT/epss.json" and every command
+#      that does carries --asked "$OUT/cves.txt" too. Without --asked no
+#      EPSS cell of an open issue is ever filled in;
 #   R8 (time rule review of 2026-12-01, finding 5) the run block of step
 #      scan calls scripts/compile-vex.sh, that command carries no fallback
 #      (no "||" anywhere in it) and it starts with 'if ! ' (env assignments
@@ -46,9 +57,8 @@
 #      the step takes by name, never an empty VEX directory that the scan
 #      reads as "nothing to say", which would show every finding decided
 #      not_affected as open again.
-# There is no R7 here: that number is taken by a rule in another open change.
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2, R5, R6 and R8 is the whole command and a "||" counts wherever it sits
+# R2, R5, R6, R7 and R8 is the whole command and a "||" counts wherever it sits
 # in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
@@ -65,6 +75,8 @@
 #   'gh issue list' and 'gh issue view' (gh api, for example), and the
 #   conditions of steps other than 'status' (inactive, status_publish) are
 #   not found.
+#   For R7 also: it holds that the two file names sit on the lines named,
+#   not that the reporter is then called with that argument.
 #   For R8 also: what the 'if ! ' branch does (the ::error:: line, the
 #   append of each platform manifest to the record, the counter, the
 #   'continue') is not read, so a branch that names nothing and scans on is
@@ -87,11 +99,14 @@ python3 - "$WF" <<'PY'
 import re, sys, yaml
 path = sys.argv[1]
 SCRIPT = "scripts/open-cve-issues.sh"
-READS = {"issues_map": "map", "dedup": "ids"}          # step id -> mode (R1, R2)
+READS = {"issues_map": "map", "dedup": "ids", "refresh": "bodies"}  # step id -> mode (R1, R2)
 CONSUMERS = {"reattest": "issues_map", "report": "dedup"}  # step id -> its read (R3)
 SCAN = "scan"                                          # step id writing the record (R4)
 RECORD = '"$OUT/unscanned.tsv"'
 CHECK = "scripts/check-unscanned.sh"                   # the read back of the record (R5)
+ENRICH, FILL = "enrich", "refresh"                     # the EPSS lookup and the fill-in (R7)
+LOOKUP = 'scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json"'
+EPSS_ARG, ASKED_ARG = '--epss "$OUT/epss.json"', '--asked "$OUT/cves.txt"'
 STATUS_READ = "status_previous"                        # step id reading the status issue (R6)
 STATUS = "status"                                      # step id consuming that read (R6)
 STATUS_SCRIPT = "scripts/status-issue.sh"
@@ -132,7 +147,7 @@ def err(msg):
     global violations
     print(f"::error file={path}::lint-rescan-reads: {msg}")
     violations += 1
-for sid in list(READS) + list(CONSUMERS) + [SCAN, STATUS_READ, STATUS]:
+for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS]:
     if sid not in by_id:
         err(f"no step with `id: {sid}` in any job; the rules are measured on it")
 if violations:
@@ -195,8 +210,16 @@ cond = str(by_id[STATUS].get("if") or "")
 if want not in cond:
     what = "declares no if:" if not cond else f"has if: '{cond}'"
     err(f"step '{STATUS}' {what}, which does not name {want}; it consumes the status issue read and runs only when the read succeeded (F4, R6)")
+if not any(LOOKUP in l for l in run_lines(by_id[ENRICH])):
+    err(f"step '{ENRICH}' does not run '{LOOKUP}'; the list the EPSS lookup asks is the one step '{FILL}' hands the reporter as {ASKED_ARG} (F18, R7)")
+epss_lines = [l for l in run_lines(by_id[FILL]) if EPSS_ARG in l]
+if not epss_lines:
+    err(f"step '{FILL}' has no line setting {EPSS_ARG} together with {ASKED_ARG}; without the asked ids no EPSS cell of an open issue is filled in (F18, R7)")
+for l in epss_lines:
+    if ASKED_ARG not in l:
+        err(f"step '{FILL}' sets {EPSS_ARG} without {ASKED_ARG} on the line '{l.strip()}'; the reporter fills in an EPSS cell only for an id the lookup asked, and that list is cves.txt (F18, R7)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), and the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! '")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! '")
 PY

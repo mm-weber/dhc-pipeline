@@ -106,9 +106,11 @@ jobs:
       - name: rescan steps run regardless of earlier failures (D1)
         run: scripts/lint-rescan-steps.sh
 
-      # The rescan's two reads of the open cve issues fail closed (F24): both
-      # go through scripts/open-cve-issues.sh with no fallback, and the
-      # re-attestation and the reporter run only when their read succeeded.
+      # The rescan's three reads of the open cve issues fail closed (F24; the
+      # third, the bodies for the step that fills in the EPSS and KEV cells,
+      # came with F18 and F19): all go through scripts/open-cve-issues.sh
+      # with no fallback, and the re-attestation and the reporter run only
+      # when their read succeeded.
       # The record of the failed scans is held too (F9): the scan step
       # creates unscanned.tsv and appends to it, and the job's last step
       # reads it back through scripts/check-unscanned.sh with no fallback.
@@ -117,8 +119,13 @@ jobs:
       # exactly the assignment number=$(scripts/status-issue.sh ...) after a
       # 'set -e' line, with no 'gh issue list' and no 'gh issue view' of the
       # step's own, and the status step runs only when it succeeded.
+      # The fill-in step is handed the ids the EPSS lookup asked for (F18):
+      # --asked "$OUT/cves.txt" beside --epss "$OUT/epss.json".
+      # The VEX compile call of the scan step is held as well (time rule
+      # review, finding 5): scripts/compile-vex.sh with no fallback, inside
+      # 'if ! ', so a failed compile is never an empty VEX directory.
       # The workflow is not run by any test, so the shape is held here.
-      - name: rescan reads fail closed, the unscanned record is written and read back (F4, F9, F24)
+      - name: rescan reads fail closed, the unscanned record is written and read back (F4, F9, F18, F19, F24)
         run: scripts/lint-rescan-reads.sh
 
       # The repository's time rule (spike of 2026-12-01): an instant is an RFC
@@ -263,6 +270,8 @@ jobs:
         run: scripts/reattest_test.sh
       - name: open cve issues read unit tests (F24; Req 6.3, 6.40, 6.57)
         run: scripts/open-cve-issues_test.sh
+      - name: EPSS lookup unit tests (F18; Req 6.3)
+        run: scripts/epss-lookup_test.sh
       - name: status issue read unit tests (F4; Req 6.46, 6.47)
         run: scripts/status-issue_test.sh
       - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
@@ -298,7 +307,7 @@ jobs:
       - name: rescan step-condition lint unit tests (D1)
         run: scripts/lint-rescan-steps_test.sh
 
-      - name: rescan reads lint unit tests (F4, F9, F24)
+      - name: rescan reads lint unit tests (F4, F9, F18, F19, F24)
         run: scripts/lint-rescan-reads_test.sh
 
       - name: time rule lint unit tests (T1 to T4)

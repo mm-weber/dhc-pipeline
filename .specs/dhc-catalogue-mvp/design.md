@@ -1281,10 +1281,41 @@ lost the fix dates carried in the issue's JSON and opened a second status issue.
 one open issue carrying the marker is refused, naming each; the first is never picked. On
 such a day no status, no status artifact and no page are published and the check of the
 inactive definitions does not run; the scan, the re-attestation, the lifecycle and the
-filing of new issues do not depend on it. `scripts/lint-rescan-reads.sh` holds the shape
-of all these reads in the workflow; for the status issue that is the exact command
-`number=$(scripts/status-issue.sh "$OUT/status/previous.md")` after a `set -e...` line,
-without which a failed lookup would not fail the step. The same lint holds the scan step's
+filing of new issues do not depend on it.
+
+The two feeds an issue quotes are held the same way (cluster 3.6; findings F18, F19, F26).
+A KEV file is the catalogue only when its `vulnerabilities` is a non-empty list and the
+feed's own `count` equals the list's length. `scripts/check-exceptions.sh` and the Go reader
+(`ParseKEV`, `ParseKEVDates`) refuse any other file, the script naming the file and the Go
+reader the reason (`rescan-report: kev: KEV catalogue: ...`), so `{}` or an API message never
+reads as "nothing is listed", and `cmd/rescan-report` ends on a KEV file it cannot use, as
+`cmd/rescan-status` does, where it once warned and filed issues saying "no" (6.59, 6.60).
+The EPSS lookup goes through `scripts/epss-lookup.sh`, one request for the day's CVE ids;
+curl follows redirects and retries every kind of failure, and an answer whose `total` is
+larger than the rows it holds (cut by the API's page size) is refused as incomplete, the
+same as no answer. When it still fails the day's issues are filed with the EPSS cell `unavailable (lookup failed on
+<date>)` and the run warns: a failed lookup is not "no score", and it is no reason to hold
+back a finding (6.3). An id that is no CVE reads `n/a (no CVE id; EPSS scores CVEs only)`.
+A third read of the open cve issues, their bodies, feeds the step that brings those cells up
+to date on a later run, before the reporter: an `unavailable` EPSS cell gets its score, or
+`n/a`, once a lookup answers that asked for its id, and the KEV cell of every open issue is rewritten from the
+day's catalogue, so a CVE listed after filing reads `yes (listed <date>)`. A scored EPSS
+cell is never touched. The step hands the reporter the ids the lookup asked for (`--asked`,
+the workflow's `cves.txt`), because an answer says nothing about an id that was not sent: an
+open issue whose finding was not in the day's supported reports keeps its `unavailable`
+cell until its id is asked again, where it would otherwise turn into `n/a`, a "no score"
+nobody looked up. The step's count reaches the job summary through its outputs, printed by
+the summary step under its heading. A failed read or edit fails that step by name; the reporter does not
+depend on it, so the day's new issues are still filed.
+
+`scripts/lint-rescan-reads.sh` holds the shape of all these reads in the workflow (rules R1
+to R8). The three reads of the open cve issues, the map, the ids and the bodies, each go
+through `scripts/open-cve-issues.sh` with no fallback, and the re-attestation and the
+reporter run only when their read succeeded. For the status issue the shape is the exact
+command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")` after a `set -e...`
+line, without which a failed lookup would not fail the step (rule R6). For the fill-in step
+it is `--asked "$OUT/cves.txt"` beside every `--epss "$OUT/epss.json"`, with the enrich
+step's lookup reading the same list (rule R7). The same lint holds the scan step's
 call of `scripts/compile-vex.sh` (rule R8): no fallback anywhere in the command, and
 inside `if ! `, so a failed compile is a branch the step takes by name.
 
@@ -1804,6 +1835,10 @@ ports: [3000/tcp]
 | The open status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47 |
 | More than one open issue carries the status marker | the lookup step fails naming each and picks none; no status or page that day, every day until the owner has closed all but the one holding the clock history | 6.46, 6.47 |
 | The served status data is not this run's after the page deployment | the read-back compares `generated_at`, a UTC timestamp to the second, twelve times ten seconds apart; then the page job fails by name. An earlier run of the same day does not pass | 6.62 |
+| The EPSS lookup still fails after its retries (every kind of failure is retried), or its answer is cut by the API's page size (`total` larger than the rows it holds) | the day's new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)` and the run warns, not red; the first later run whose lookup answers and asks for the id fills the cell in on the open issue | 6.3 |
+| The ids the EPSS lookup asked for (`cves.txt`) are missing or unreadable | the lookup script ends with exit 2 naming the file and the enrich step fails, so no issue set is built; on a day the lookup answered, the step that fills in the cells refuses by name without the list and edits no open issue | 6.3 |
+| The KEV file downloads but holds no list, or its `count` differs from the list's length | refused like an outage by every reader, the script naming the file and the Go reader the reason: the pull request gate fails, the rescan's tiers are not evaluated, the reporter and the status end without output, so no open issue is edited and no issue set or status is built that day | 6.59, 6.60 |
+| The bodies of the open cve issues cannot be read, or an edit of one fails | the step that fills in the EPSS and KEV cells fails by name and edits no further issue; the day's new issues are still filed | 6.3 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
 | Release-time scan yields no report for a platform manifest, or leaves one unscanned | release arm signs nothing, attests nothing, tags nothing; red run naming the scan | 2.26 |
 | Uncovered finding at release time | default: stated as `under_investigation` in the attested VEX, release completes; fail-closed setting on: nothing signed, attested or tagged, red run naming the finding | 2.12, 2.13 |

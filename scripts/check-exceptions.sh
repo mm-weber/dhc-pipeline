@@ -36,9 +36,12 @@
 # expired() in scripts/days.py.
 #
 # The KEV set is an input, never fetched here; a missing or unparseable file
-# is a NON-EVALUATION and refuses with exit 2. The callers turn that into
-# "the feed is unavailable, fail closed" (Req 6.59, 6.60): evaluating with an
-# empty KEV set would quietly hand every exploited finding the widest tier.
+# is a NON-EVALUATION and refuses with exit 2. So is a file that parses but
+# holds no trustworthy list (an empty object, a rate-limit body): its
+# 'vulnerabilities' must be a non-empty list and the feed's own 'count' must
+# equal the list's length. The callers turn that into "the feed is
+# unavailable, fail closed" (Req 6.59, 6.60): evaluating with an empty KEV
+# set would quietly hand every exploited finding the widest tier.
 set -euo pipefail
 
 err() { printf '::error::check-exceptions: %s\n' "$1" >&2; }
@@ -86,10 +89,30 @@ kev_days, largest = int(kev_days), int(largest)
 ceilings = {kv.split("=")[0]: int(kv.split("=")[1]) for kv in ceilings.split()}
 def err(msg): print(f"::error::check-exceptions: {msg}", file=sys.stderr)
 
+def kev_shape(doc):
+    """What is wrong with the parsed KEV file, or None: 'vulnerabilities' is a
+    non-empty list and the feed's own 'count' equals its length."""
+    vulns = doc.get("vulnerabilities") if isinstance(doc, dict) else None
+    if not isinstance(vulns, list):
+        return "it has no 'vulnerabilities' list"
+    if not vulns:
+        return "its 'vulnerabilities' list is empty"
+    count = doc.get("count")
+    if isinstance(count, bool) or not isinstance(count, int):
+        return f"it has no usable 'count' to check its {len(vulns)} entries against"
+    if count != len(vulns):
+        return f"its 'count' says {count} but the list holds {len(vulns)}"
+    return None
+
 try:
-    kev = {v.get("cveID") for v in (json.load(open(kev_path)).get("vulnerabilities") or [])}
+    kev_doc = json.load(open(kev_path))
+    wrong = kev_shape(kev_doc)
+    kev = set() if wrong else {v.get("cveID") for v in kev_doc["vulnerabilities"]}
 except Exception as e:
     err(f"no usable KEV set at {kev_path} ({type(e).__name__}); the tiers cannot be evaluated, refusing rather than evaluating without it (Req 6.59, 6.60)")
+    sys.exit(2)
+if wrong:
+    err(f"no usable KEV set at {kev_path}: {wrong}; the tiers cannot be evaluated, refusing rather than evaluating without it (Req 6.59, 6.60)")
     sys.exit(2)
 
 def severities(paths):

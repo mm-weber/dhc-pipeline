@@ -69,10 +69,12 @@ type EPSSScore struct {
 
 // ---- CISA KEV catalog (subset) ----
 type KEVCatalog struct {
+	Count           *int      `json:"count"` // the feed's own tally of its list; a pointer so a missing field is told from 0
 	Vulnerabilities []KEVItem `json:"vulnerabilities"`
 }
 type KEVItem struct {
-	CveID string `json:"cveID"`
+	CveID     string `json:"cveID"`
+	DateAdded string `json:"dateAdded"` // the day the catalogue listed the id (YYYY-MM-DD)
 }
 
 // ---- aggregated finding ----
@@ -108,8 +110,15 @@ type Inputs struct {
 	Aperture []string
 	Reports  []TrivyReport
 	EPSS     map[string]EPSSScore
-	KEV      map[string]bool
-	Existing map[string]bool
+	// EPSSFailedOn is the day (YYYY-MM-DD) today's EPSS lookup failed on;
+	// empty means the lookup answered (F18).
+	EPSSFailedOn string
+	// EPSSAsked is the set of ids today's EPSS lookup asked for (review H1).
+	EPSSAsked map[string]bool
+	KEV       map[string]bool
+	// KEVListed is cve id to the catalogue entry's dateAdded (ParseKEVDates).
+	KEVListed map[string]string
+	Existing  map[string]bool
 }
 
 // Aggregate collapses all HIGH/CRITICAL vulns across reports into one Finding
@@ -208,7 +217,7 @@ func sevRank(s string, aperture []string) int {
 }
 
 // BuildIssues aggregates, drops CVEs already tracked (in.Existing[cve]==true),
-// enriches with EPSS + KEV, renders title/body/labels, and returns issues sorted
+// enriches with EPSS + KEV (and the day of the KEV listing, in.KEVListed), renders title/body/labels, and returns issues sorted
 // CRITICAL-first, then EPSS score descending, then CVE id ascending.
 func BuildIssues(in Inputs) []Issue {
 	type enriched struct {
@@ -216,6 +225,7 @@ func BuildIssues(in Inputs) []Issue {
 		epss    EPSSScore
 		hasEPSS bool
 		kev     bool
+		kevDate string
 	}
 
 	var items []enriched
@@ -229,6 +239,7 @@ func BuildIssues(in Inputs) []Issue {
 			epss:    s,
 			hasEPSS: ok,
 			kev:     in.KEV[f.CVE],
+			kevDate: in.KEVListed[f.CVE],
 		})
 	}
 
@@ -245,23 +256,30 @@ func BuildIssues(in Inputs) []Issue {
 
 	issues := make([]Issue, 0, len(items))
 	for _, it := range items {
-		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, it.kev))
+		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, in.EPSSFailedOn, it.kev, it.kevDate))
 	}
 	return issues
 }
 
-// renderIssue turns an enriched Finding into the templated GitHub Issue.
-func renderIssue(f Finding, epss EPSSScore, hasEPSS, kev bool) Issue {
+// renderIssue turns an enriched Finding into the templated GitHub Issue. EPSS
+// scores CVE ids only, so the EPSS cell of any other id (a GHSA advisory, for
+// example) says so; a CVE id without a score reads "n/a", unless the lookup
+// failed (epssFailedOn is its day, empty when it answered): then the cell names
+// the failure and its day, since a failed lookup is not "no score" (F18). The
+// KEV cell of a listed id reads "yes (listed <kevListed>)", kevListed being the
+// catalogue entry's dateAdded, or plain "yes" where the entry carries none (F19).
+func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string) Issue {
 	names := shortNames(f.Images)
 
-	epssCell := "n/a"
+	epssCell := epssNoScoreCell
 	if hasEPSS {
-		epssCell = fmt.Sprintf("%.4f (%.1f pct)", epss.Score, epss.Percentile*100)
+		epssCell = epssScoreCell(epss)
+	} else if !strings.HasPrefix(f.CVE, "CVE-") {
+		epssCell = "n/a (no CVE id; EPSS scores CVEs only)"
+	} else if epssFailedOn != "" {
+		epssCell = fmt.Sprintf("%s (lookup failed on %s)", epssUnavailable, epssFailedOn)
 	}
-	kevCell := "no"
-	if kev {
-		kevCell = "yes"
-	}
+	kevCell := kevCellFor(kev, kevListed)
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "## %s — %s\n\n", f.CVE, f.Severity)
@@ -270,8 +288,8 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS, kev bool) Issue {
 	b.WriteString("| Field | Value |\n")
 	b.WriteString("|---|---|\n")
 	fmt.Fprintf(&b, "| Severity | %s |\n", f.Severity)
-	fmt.Fprintf(&b, "| EPSS | %s |\n", epssCell)
-	fmt.Fprintf(&b, "| CISA KEV | %s |\n", kevCell)
+	fmt.Fprintf(&b, "%s%s%s\n", epssRowStart, epssCell, rowEnd)
+	fmt.Fprintf(&b, "%s%s%s\n", kevRowStart, kevCell, rowEnd)
 	fmt.Fprintf(&b, "| Affected images | %s |\n\n", strings.Join(f.Images, ", "))
 
 	b.WriteString("### Package(s)\n\n")
@@ -305,6 +323,66 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS, kev bool) Issue {
 		Body:     b.String(),
 		Labels:   []string{"security", "cve", "severity:" + strings.ToLower(f.Severity)},
 	}
+}
+
+// The EPSS and CISA KEV rows of the issue table, and the cell wordings that
+// renderIssue writes and RefreshIssueBody reads back or rewrites.
+const (
+	epssRowStart    = "| EPSS | "
+	kevRowStart     = "| CISA KEV | "
+	rowEnd          = " |"
+	epssNoScoreCell = "n/a"
+	epssUnavailable = "unavailable" // how the cell of a failed lookup starts
+)
+
+// epssScoreCell is the EPSS cell of an id the lookup scored.
+func epssScoreCell(s EPSSScore) string {
+	return fmt.Sprintf("%.4f (%.1f pct)", s.Score, s.Percentile*100)
+}
+
+// kevCellFor is the CISA KEV cell: "no", or for a listed id "yes (listed
+// <day>)", plain "yes" where the catalogue entry carries no day.
+func kevCellFor(kev bool, listed string) string {
+	if !kev {
+		return "no"
+	}
+	if listed == "" {
+		return "yes"
+	}
+	return fmt.Sprintf("yes (listed %s)", listed)
+}
+
+// RefreshIssueBody brings the EPSS and CISA KEV rows of a filed issue's body
+// up to today's inputs for the id (F18, F19). The CISA KEV row is rewritten to
+// the cell today's inputs give, whatever it said. The EPSS row is rewritten
+// only when its cell starts with "unavailable", today's lookup answered
+// (in.EPSSFailedOn empty) and it asked for the id (in.EPSSAsked[id], review
+// H1): to the score, or to "n/a" when the lookup has none for the id. An id
+// the lookup did not ask keeps its unavailable cell, and a scored or n/a cell
+// is never touched. Rows are matched at line
+// start and must end with the table's closing " |"; every other byte of the
+// body is kept, and changed is true only when the text differs.
+func RefreshIssueBody(body, id string, in Inputs) (newBody string, changed bool) {
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		row := strings.TrimSuffix(line, "\r")
+		cr := line[len(row):]
+		if !strings.HasSuffix(row, rowEnd) {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(row, kevRowStart):
+			lines[i] = kevRowStart + kevCellFor(in.KEV[id], in.KEVListed[id]) + rowEnd + cr
+		case strings.HasPrefix(row, epssRowStart+epssUnavailable) && in.EPSSFailedOn == "" && in.EPSSAsked[id]:
+			cell := epssNoScoreCell
+			if s, ok := in.EPSS[id]; ok {
+				cell = epssScoreCell(s)
+			}
+			lines[i] = epssRowStart + cell + rowEnd + cr
+		}
+	}
+	newBody = strings.Join(lines, "\n")
+	return newBody, newBody != body
 }
 
 // shortName reduces a full image ref to its bare name: the last path segment
@@ -350,13 +428,23 @@ func ParseTrivy(data []byte) (TrivyReport, error) { // one report
 	return r, nil
 }
 
-func ParseEPSS(data []byte) (map[string]EPSSScore, error) { // cve -> score (parse EPSS/Percentile strings to float64)
-	var resp EPSSResponse
+// ParseEPSS returns cve -> score for an EPSS answer, the epss and percentile
+// strings parsed to float64. An answer that parses but holds no data list ({}
+// or an error body) must not read as "the lookup answered, no scores", so it
+// is refused unless it is an object whose 'data' is a list. An empty list is
+// a valid answer and gives an empty map.
+func ParseEPSS(data []byte) (map[string]EPSSScore, error) {
+	var resp struct {
+		Data *[]EPSSItem `json:"data"`
+	}
 	if err := json.Unmarshal(data, &resp); err != nil {
 		return nil, err
 	}
-	out := make(map[string]EPSSScore, len(resp.Data))
-	for _, item := range resp.Data {
+	if resp.Data == nil {
+		return nil, fmt.Errorf("epss: the answer holds no 'data' list")
+	}
+	out := make(map[string]EPSSScore, len(*resp.Data))
+	for _, item := range *resp.Data {
 		score, err := strconv.ParseFloat(item.EPSS, 64)
 		if err != nil {
 			continue // skip rows with a malformed/empty epss value
@@ -370,16 +458,55 @@ func ParseEPSS(data []byte) (map[string]EPSSScore, error) { // cve -> score (par
 	return out, nil
 }
 
-func ParseKEV(data []byte) (map[string]bool, error) { // cve -> true for every cveID
+// ParseKEV returns cve -> true for every cveID of a KEV catalogue. A file that
+// parses but holds no list ({} or an error body) must not read as "nothing is
+// KEV-listed" (F26), so the catalogue is refused unless 'vulnerabilities' is a
+// non-empty list and the feed's 'count' equals its length.
+func ParseKEV(data []byte) (map[string]bool, error) {
+	items, err := parseKEVItems(data)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(items))
+	for _, v := range items {
+		out[v.CveID] = true
+	}
+	return out, nil
+}
+
+// ParseKEVDates returns cve id -> dateAdded for every entry of a KEV
+// catalogue, under the same shape rule as ParseKEV. An entry without a
+// dateAdded is still returned, with an empty date.
+func ParseKEVDates(data []byte) (map[string]string, error) {
+	items, err := parseKEVItems(data)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(items))
+	for _, v := range items {
+		out[v.CveID] = v.DateAdded
+	}
+	return out, nil
+}
+
+// parseKEVItems is the shape rule ParseKEV and ParseKEVDates share: the
+// entries of a catalogue, or an error unless 'vulnerabilities' is a non-empty
+// list and the feed's 'count' equals its length.
+func parseKEVItems(data []byte) ([]KEVItem, error) {
 	var cat KEVCatalog
 	if err := json.Unmarshal(data, &cat); err != nil {
 		return nil, err
 	}
-	out := make(map[string]bool, len(cat.Vulnerabilities))
-	for _, v := range cat.Vulnerabilities {
-		out[v.CveID] = true
+	if len(cat.Vulnerabilities) == 0 {
+		return nil, fmt.Errorf("KEV catalogue: 'vulnerabilities' is missing or empty")
 	}
-	return out, nil
+	if cat.Count == nil {
+		return nil, fmt.Errorf("KEV catalogue: 'count' is missing")
+	}
+	if *cat.Count != len(cat.Vulnerabilities) {
+		return nil, fmt.Errorf("KEV catalogue: 'count' is %d but 'vulnerabilities' holds %d entries", *cat.Count, len(cat.Vulnerabilities))
+	}
+	return cat.Vulnerabilities, nil
 }
 
 func ParseExisting(data []byte) (map[string]bool, error) { // input is a JSON array of CVE strings -> set{cve:true}

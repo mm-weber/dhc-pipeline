@@ -53,6 +53,19 @@ UNSCANNED_TRUNCATE="$TRUNCATE_GOOD"  # the scan step's line creating the record 
 UNSCANNED_APPEND="$APPEND_GOOD"  # the scan step's line recording a failed scan
 UNSCANNED_CHECK="$CHECK_GOOD"    # the check step's line reading the record back
 UNSCANNED_TAIL=last              # last | not-last | removed: where the check step sits
+# The third read (cluster 3.6, F18 and F19): step refresh reads the bodies of
+# the open cve issues. reads_wf writes it by default; case 5 overrides it for
+# one variant and restores it.
+BODIES_GOOD='scripts/open-cve-issues.sh bodies > "$RUNNER_TEMP/open-bodies.json"'
+REFRESH_READ="$BODIES_GOOD"      # the refresh step's line reading the open issue bodies
+# The ids the EPSS lookup asked for (cluster 3.6, second review M-A): step
+# enrich looks up cves.txt and step refresh hands the reporter the same list
+# as --asked on the command that sets --epss. reads_wf writes both by default;
+# case 6 overrides one for one variant and restores it.
+LOOKUP_GOOD='scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json" || rc=$?'
+ASKED_GOOD='epss=(--epss "$OUT/epss.json" --asked "$OUT/cves.txt")'
+ENRICH_LOOKUP="$LOOKUP_GOOD"     # the enrich step's line running the EPSS lookup
+REFRESH_EPSS="$ASKED_GOOD"       # the refresh step's line setting the reporter's EPSS argument
 # The status issue's parts (R6). reads_wf writes them by default, so every
 # good workflow of this file carries them; a case overrides one of the two
 # variables for one variant and restores it.
@@ -60,7 +73,7 @@ STATUS_READ_GOOD='number=$(scripts/status-issue.sh "$OUT/status/previous.md")'
 STATUS_IF_GOOD="always() && steps.status_previous.outcome == 'success' && steps.enrich.outcome == 'success'"
 STATUS_READ="$STATUS_READ_GOOD"  # the status_previous step's line(s) reading the status issue
 STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
-# The status_previous run block's 'set' line (case 6); inert unless a case
+# The status_previous run block's 'set' line (case 8); inert unless a case
 # overrides it for one variant and restores it.
 STATUS_SET_GOOD='set -euo pipefail'
 STATUS_SET="$STATUS_SET_GOOD"    # the status_previous step's line before the read
@@ -85,9 +98,12 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
-     '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" '        run: true' \
+     '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' '          rc=0' "          $ENRICH_LOOKUP" \
      '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $2" \
+     '      - name: fill in the EPSS and KEV cells of open cve issues' '        id: refresh' "        if: always() && steps.dedup.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' "          $REFRESH_READ" '          mv "$RUNNER_TEMP/open-bodies.json" "$OUT/open-bodies.json"' "          $REFRESH_EPSS" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
      '      - name: previous status issue' '        id: status_previous' "        if: always() && steps.reattest.outcome == 'success'" \
      '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" '          echo "number=${number}" >> "$GITHUB_OUTPUT"' \
@@ -187,7 +203,58 @@ fresh; reads_wf "# was: scripts/open-cve-issues.sh map || x${NL}          $MAP_R
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "a comment line naming the call with a fallback is not a call: exit 0" 0 "$rc" "$out"
 
-# 5: the read of the one open status issue fails closed too (F4, R6): step
+# 5: the third read of the open cve issues is held like the other two (cluster
+#    3.6, F18 and F19): step refresh, which fills in the EPSS and KEV cells of
+#    the open issues, runs scripts/open-cve-issues.sh bodies with no fallback;
+#    a fallback, another mode or a missing step id each fails naming the step
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "the bodies read through the script in step refresh, no fallback: exit 0" 0 "$rc" "$out"
+REFRESH_READ="$BODIES_GOOD || true"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_READ="$BODIES_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R2: a fallback on the bodies read fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" "||" "R2"
+REFRESH_READ="$BODIES_GOOD || echo '[]' > \"\$RUNNER_TEMP/open-bodies.json\""
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_READ="$BODIES_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R2: an empty list as the fallback of the bodies read fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" "||" "R2"
+REFRESH_READ='scripts/open-cve-issues.sh ids > "$RUNNER_TEMP/open-bodies.json"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_READ="$BODIES_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R1: step refresh reading with mode ids fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" "scripts/open-cve-issues.sh bodies" "R1"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: refresh' "$SB/rescan.yml" > "$SB/no-refresh.yml"
+out=$("$LINT" "$SB/no-refresh.yml" 2>&1); rc=$?
+expect "a workflow without the step id refresh is refused by name" 1 "$rc" "$out" "::error file=$SB/no-refresh.yml::" 'no step with `id: refresh`'
+
+# 6: the fill-in step hands the reporter the ids the EPSS lookup asked for
+#    (cluster 3.6, second review M-A; R7): step refresh sets --asked
+#    "$OUT/cves.txt" on the same command as --epss "$OUT/epss.json", and step
+#    enrich looks up that same list; without --asked no EPSS cell is ever
+#    filled in, and with another list the wrong cells are
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "the lookup asks cves.txt and refresh passes it as --asked beside --epss: exit 0" 0 "$rc" "$out"
+REFRESH_EPSS='epss=(--epss "$OUT/epss.json")'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_EPSS="$ASKED_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R7: --epss without --asked in step refresh fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" '--asked "$OUT/cves.txt"' "R7"
+REFRESH_EPSS='epss=(--epss "$OUT/epss.json" --asked "$OUT/existing-ids.txt")'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REFRESH_EPSS="$ASKED_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R7: --asked with another file than cves.txt fails naming refresh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'refresh'" '--asked "$OUT/cves.txt"' "R7"
+ENRICH_LOOKUP='scripts/epss-lookup.sh "$OUT/all-ids.txt" "$OUT/epss.json" || rc=$?'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+ENRICH_LOOKUP="$LOOKUP_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R7: step enrich looking up another list than cves.txt fails naming enrich" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'enrich'" 'scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json"' "R7"
+
+# 7: the read of the one open status issue fails closed too (F4, R6): step
 #    status_previous runs scripts/status-issue.sh "$OUT/status/previous.md"
 #    with no fallback and no 'gh issue list' or 'gh issue view' of its own,
 #    and step status runs only when that read succeeded; each part broken
@@ -221,7 +288,7 @@ grep -vxF '        id: status_previous' "$SB/rescan.yml" > "$SB/no-status-previo
 out=$("$LINT" "$SB/no-status-previous.yml" 2>&1); rc=$?
 expect "R6: a workflow without the step id status_previous is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status-previous.yml::" 'no step with `id: status_previous`'
 
-# 6: the status issue read fails the step for real (review M2, L4; R6): the
+# 8: the status issue read fails the step for real (review M2, L4; R6): the
 #    job's shell is 'bash {0}', so only the run block's own 'set -e...' line,
 #    before the call, makes a failed lookup fail the step, and a call inside a
 #    list or as an argument does not fail it either: the command holding the
@@ -259,7 +326,7 @@ grep -vxF '        id: status' "$SB/rescan.yml" > "$SB/no-status.yml"
 out=$("$LINT" "$SB/no-status.yml" 2>&1); rc=$?
 expect "R6: a workflow without the step id status is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status.yml::" 'no step with `id: status`'
 
-# 7: pin from the second review (L6; passes today and is proven to bite on a
+# 9: pin from the second review (L6; passes today and is proven to bite on a
 #    mutated copy of the lint): the 'set -e...' line of R6 is a command of its
 #    own. A line that merely mentions set -e inside another command
 #    (echo "set -e") before the call sets nothing, so it does not satisfy R6
@@ -269,14 +336,14 @@ STATUS_SET="$STATUS_SET_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6: a line that only mentions set -e inside another command (echo \"set -e\") fails naming status_previous" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "set -e" "R6"
 
-# 8: a failed VEX compile is never scanned around (time rule review, finding
-#    5; R8): in the run block of step scan the command calling
-#    scripts/compile-vex.sh carries no fallback (no '||' anywhere in it) and
-#    sits on a line starting with 'if ! ' (env assignments allowed before the
-#    script path), so a failed compile is a branch the step takes by name and
-#    not an empty VEX directory; the good shape passes, a '|| true' on the
-#    call, a bare call and a scan step with no compile call each fail naming
-#    the step, the script and the rule
+# 10: a failed VEX compile is never scanned around (time rule review, finding
+#     5; R8): in the run block of step scan the command calling
+#     scripts/compile-vex.sh carries no fallback (no '||' anywhere in it) and
+#     sits on a line starting with 'if ! ' (env assignments allowed before the
+#     script path), so a failed compile is a branch the step takes by name and
+#     not an empty VEX directory; the good shape passes, a '|| true' on the
+#     call, a bare call and a scan step with no compile call each fail naming
+#     the step, the script and the rule
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R8: the compile call inside 'if ! ...; then', no fallback: exit 0" 0 "$rc" "$out"

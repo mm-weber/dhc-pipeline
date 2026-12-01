@@ -403,7 +403,7 @@ func keys(m map[string]EPSSScore) []string {
 }
 
 func TestParseKEV(t *testing.T) {
-	data := []byte(`{"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`)
+	data := []byte(`{"count":2,"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`)
 
 	got, err := ParseKEV(data)
 	if err != nil {
@@ -580,5 +580,541 @@ func TestBuildIssues_LabelsFollowTheAperture(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("labels %v lack %q", issues[0].Labels, want)
+	}
+}
+
+// F26: a KEV file that parses but holds no list must not read as "nothing is
+// KEV-listed". ParseKEV refuses the catalogue unless 'vulnerabilities' is a
+// non-empty list and the feed's 'count' equals its length.
+func TestParseKEV_RefusesACatalogueWithoutAConsistentList(t *testing.T) {
+	refused := []struct {
+		name string
+		data string
+	}{
+		{"empty object", `{}`},
+		{"error body", `{"message":"rate limited"}`},
+		{"empty list with count 0", `{"count":0,"vulnerabilities":[]}`},
+		{"list of 2 with count 3", `{"count":3,"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`},
+		{"list without a count field", `{"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`},
+	}
+	for _, tc := range refused {
+		if got, err := ParseKEV([]byte(tc.data)); err == nil {
+			t.Errorf("%s: ParseKEV(%s) = %v, nil; want an error", tc.name, tc.data, got)
+		}
+	}
+
+	got, err := ParseKEV([]byte(`{"count":2,"vulnerabilities":[{"cveID":"CVE-2024-0003"},{"cveID":"CVE-2024-1234"}]}`))
+	if err != nil {
+		t.Fatalf("list of 2 with count 2: ParseKEV error: %v", err)
+	}
+	if len(got) != 2 || !got["CVE-2024-0003"] || !got["CVE-2024-1234"] {
+		t.Errorf("list of 2 with count 2: got %v, want both ids", got)
+	}
+
+	// The repository's own KEV files pass the rule.
+	for _, path := range []string{
+		filepath.Join("testdata", "kev.json"),
+		filepath.Join("..", "drills", "kev-synthetic.json"),
+	} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		set, err := ParseKEV(data)
+		if err != nil {
+			t.Errorf("%s: ParseKEV error: %v", path, err)
+		}
+		if len(set) == 0 {
+			t.Errorf("%s: ParseKEV returned no ids", path)
+		}
+	}
+}
+
+// F18: EPSS scores CVE ids only. A finding without a CVE id (a GHSA advisory,
+// for example) says so in its EPSS cell; a CVE id without a score in a
+// successful lookup keeps the plain "n/a".
+func TestBuildIssues_EPSSCellNamesAFindingWithoutACVEId(t *testing.T) {
+	const ghsa = "GHSA-2c4m-59x9-fr2g"
+	in := Inputs{
+		Aperture: defaultAperture,
+		Reports: []TrivyReport{
+			rep(grafanaRef,
+				vuln(ghsa, "github.com/example/mod", "1.0.0", "1.0.1", "HIGH", "advisory without a CVE id", "https://x/ghsa"),
+				vuln("CVE-2024-0002", "libxml2", "2.11.5-r0", "", "HIGH", "no score yet", "https://x/2"),
+			),
+		},
+		EPSS:     map[string]EPSSScore{}, // a successful lookup that scored neither id
+		KEV:      map[string]bool{},
+		Existing: map[string]bool{},
+	}
+
+	got := BuildIssues(in)
+
+	noCVE, ok := findIssue(got, ghsa)
+	if !ok {
+		t.Fatalf("expected issue for %s, got %v", ghsa, issueCVEs(got))
+	}
+	if want := "| EPSS | n/a (no CVE id; EPSS scores CVEs only) |\n"; !strings.Contains(noCVE.Body, want) {
+		t.Errorf("%s body lacks the EPSS row %q\n---body---\n%s", ghsa, want, noCVE.Body)
+	}
+
+	noScore, ok := findIssue(got, "CVE-2024-0002")
+	if !ok {
+		t.Fatalf("expected issue for CVE-2024-0002, got %v", issueCVEs(got))
+	}
+	if want := "| EPSS | n/a |\n"; !strings.Contains(noScore.Body, want) {
+		t.Errorf("CVE-2024-0002 body lacks the EPSS row %q\n---body---\n%s", want, noScore.Body)
+	}
+}
+
+// F18: a failed EPSS lookup is not "no score". When the lookup failed, the
+// EPSS cell of a CVE finding names the failure and its day, so a later run can
+// fill it in; a finding without a CVE id keeps its own wording, since no lookup
+// would have scored it. With no failure recorded the CVE cell is as before.
+func TestBuildIssues_EPSSCellNamesAFailedLookupAndItsDay(t *testing.T) {
+	const ghsa = "GHSA-2c4m-59x9-fr2g"
+	inputs := func(failedOn string) Inputs {
+		return Inputs{
+			Aperture: defaultAperture,
+			Reports: []TrivyReport{
+				rep(grafanaRef,
+					vuln(ghsa, "github.com/example/mod", "1.0.0", "1.0.1", "HIGH", "advisory without a CVE id", "https://x/ghsa"),
+					vuln("CVE-2024-0002", "libxml2", "2.11.5-r0", "", "HIGH", "lookup failed", "https://x/2"),
+				),
+			},
+			EPSS:         map[string]EPSSScore{}, // a failed lookup scores nothing
+			EPSSFailedOn: failedOn,
+			KEV:          map[string]bool{},
+			Existing:     map[string]bool{},
+		}
+	}
+	epssRow := func(is []Issue, id string) string {
+		t.Helper()
+		iss, ok := findIssue(is, id)
+		if !ok {
+			t.Fatalf("expected issue for %s, got %v", id, issueCVEs(is))
+		}
+		for _, line := range strings.Split(iss.Body, "\n") {
+			if strings.HasPrefix(line, "| EPSS |") {
+				return line
+			}
+		}
+		t.Fatalf("%s body has no EPSS row\n---body---\n%s", id, iss.Body)
+		return ""
+	}
+
+	failed := BuildIssues(inputs("2026-12-01"))
+	if got, want := epssRow(failed, "CVE-2024-0002"), "| EPSS | unavailable (lookup failed on 2026-12-01) |"; got != want {
+		t.Errorf("failed lookup, CVE-2024-0002: EPSS row = %q, want %q", got, want)
+	}
+	if got, want := epssRow(failed, ghsa), "| EPSS | n/a (no CVE id; EPSS scores CVEs only) |"; got != want {
+		t.Errorf("failed lookup, %s: EPSS row = %q, want %q", ghsa, got, want)
+	}
+
+	answered := BuildIssues(inputs(""))
+	if got, want := epssRow(answered, "CVE-2024-0002"), "| EPSS | n/a |"; got != want {
+		t.Errorf("answered lookup, CVE-2024-0002: EPSS row = %q, want %q", got, want)
+	}
+}
+
+// F19: the KEV row of an issue carries the day the catalogue listed the id.
+// ParseKEVDates reads cve id to dateAdded under the same shape rule as
+// ParseKEV; a listed id reads "yes (listed <dateAdded>)", a listed entry
+// without a dateAdded reads "yes", and an unlisted id reads "no".
+func TestBuildIssues_KEVCellNamesTheDayTheIdWasListed(t *testing.T) {
+	const catalogue = `{"count":2,"vulnerabilities":[{"cveID":"CVE-2024-0001","dateAdded":"2026-10-01"},{"cveID":"CVE-2024-0002"}]}`
+
+	dates, err := ParseKEVDates([]byte(catalogue))
+	if err != nil {
+		t.Fatalf("ParseKEVDates error: %v", err)
+	}
+	if want := map[string]string{"CVE-2024-0001": "2026-10-01", "CVE-2024-0002": ""}; !reflect.DeepEqual(dates, want) {
+		t.Errorf("ParseKEVDates = %v, want %v", dates, want)
+	}
+	if got, err := ParseKEVDates([]byte(`{}`)); err == nil {
+		t.Errorf("ParseKEVDates({}) = %v, nil; want an error", got)
+	}
+
+	in := Inputs{
+		Aperture: defaultAperture,
+		Reports: []TrivyReport{
+			rep(grafanaRef,
+				vuln("CVE-2024-0001", "openssl", "3.1.4-r0", "3.1.4-r1", "HIGH", "listed with a date", "https://x/1"),
+				vuln("CVE-2024-0002", "libxml2", "2.11.5-r0", "", "HIGH", "listed without a date", "https://x/2"),
+				vuln("CVE-2024-0003", "zlib", "1.3-r0", "", "HIGH", "not listed", "https://x/3"),
+			),
+		},
+		EPSS:      map[string]EPSSScore{},
+		KEV:       map[string]bool{"CVE-2024-0001": true, "CVE-2024-0002": true},
+		KEVListed: map[string]string{"CVE-2024-0001": "2026-10-01", "CVE-2024-0002": ""},
+		Existing:  map[string]bool{},
+	}
+	kevRow := func(is []Issue, id string) string {
+		t.Helper()
+		iss, ok := findIssue(is, id)
+		if !ok {
+			t.Fatalf("expected issue for %s, got %v", id, issueCVEs(is))
+		}
+		for _, line := range strings.Split(iss.Body, "\n") {
+			if strings.HasPrefix(line, "| CISA KEV |") {
+				return line
+			}
+		}
+		t.Fatalf("%s body has no CISA KEV row\n---body---\n%s", id, iss.Body)
+		return ""
+	}
+
+	got := BuildIssues(in)
+	for _, tc := range []struct{ id, want string }{
+		{"CVE-2024-0001", "| CISA KEV | yes (listed 2026-10-01) |"},
+		{"CVE-2024-0002", "| CISA KEV | yes |"},
+		{"CVE-2024-0003", "| CISA KEV | no |"},
+	} {
+		if row := kevRow(got, tc.id); row != tc.want {
+			t.Errorf("%s: KEV row = %q, want %q", tc.id, row, tc.want)
+		}
+	}
+}
+
+// F18, F19: a filed issue's EPSS and KEV cells are fixed at filing, so a later
+// run edits them in place. RefreshIssueBody rewrites the CISA KEV row to the
+// cell today's inputs give for the id, whatever it said, and the EPSS row only
+// when its cell starts with "unavailable" and today's lookup answered: to the
+// score, or to "n/a" when the lookup has no score for the id. A scored or n/a
+// EPSS cell is never touched, an unavailable cell keeps its old day while the
+// lookup still fails, every other byte of the body stays, and changed is true
+// only when the text differs.
+func TestRefreshIssueBody_RewritesTheEPSSAndKEVRowsInPlace(t *testing.T) {
+	const id = "CVE-2024-0001"
+	// filed is the body BuildIssues gave the issue on the day it was filed.
+	filed := func(epss map[string]EPSSScore, failedOn string, kev map[string]bool, listed map[string]string) string {
+		t.Helper()
+		is := BuildIssues(Inputs{
+			Aperture: defaultAperture,
+			Reports: []TrivyReport{
+				rep(grafanaRef, vuln(id, "openssl", "3.1.4-r0", "3.1.4-r1", "HIGH", "a filed finding", "https://x/1")),
+			},
+			EPSS:         epss,
+			EPSSFailedOn: failedOn,
+			KEV:          kev,
+			KEVListed:    listed,
+			Existing:     map[string]bool{},
+		})
+		iss, ok := findIssue(is, id)
+		if !ok {
+			t.Fatalf("expected issue for %s, got %v", id, issueCVEs(is))
+		}
+		return iss.Body
+	}
+	// swap is body with the one row old replaced by the row new; every other
+	// byte is the input's, which is what "edited in place" means.
+	swap := func(body, old, new string) string {
+		t.Helper()
+		if strings.Count(body, old+"\n") != 1 {
+			t.Fatalf("fixture: body does not hold the row %q exactly once\n---body---\n%s", old, body)
+		}
+		return strings.Replace(body, old+"\n", new+"\n", 1)
+	}
+
+	none := map[string]EPSSScore{}
+	scored := map[string]EPSSScore{id: {Score: 0.1234, Percentile: 0.5}}
+	rescored := map[string]EPSSScore{id: {Score: 0.9, Percentile: 0.99}}
+	notListed, noDates := map[string]bool{}, map[string]string{}
+	isListed, listedOn := map[string]bool{id: true}, map[string]string{id: "2026-10-01"}
+
+	const (
+		unavailableRow = "| EPSS | unavailable (lookup failed on 2026-11-29) |"
+		scoredRow      = "| EPSS | 0.1234 (50.0 pct) |"
+		kevNoRow       = "| CISA KEV | no |"
+		kevOldYesRow   = "| CISA KEV | yes |"
+		kevListedRow   = "| CISA KEV | yes (listed 2026-10-01) |"
+	)
+	unavailable := filed(none, "2026-11-29", notListed, noDates)
+	withScore := filed(scored, "", notListed, noDates)
+	// an issue filed before the listing day was shown, edited by hand since
+	oldWording := "## " + id + " \u2014 HIGH\n\n| Field | Value |\n|---|---|\n| Severity | HIGH |\n" +
+		scoredRow + "\n" + kevOldYesRow + "\n| Affected images | " + grafanaRef + " |\n\nA note the owner added: | EPSS | and | CISA KEV | are checked daily.\n"
+	upToDate := filed(scored, "", isListed, listedOn)
+	const noTable = "Closed by hand, the table was removed.\n\nEPSS unavailable, CISA KEV no.\n"
+
+	for _, tc := range []struct {
+		name        string
+		body        string
+		in          Inputs
+		want        string
+		wantChanged bool
+	}{
+		{
+			name:        "1 unavailable EPSS cell, today's lookup scores the id",
+			body:        unavailable,
+			in:          Inputs{EPSS: scored, EPSSAsked: map[string]bool{id: true}, KEV: notListed, KEVListed: noDates},
+			want:        swap(unavailable, unavailableRow, scoredRow),
+			wantChanged: true,
+		},
+		{
+			name:        "2 unavailable EPSS cell, today's lookup answered without the id",
+			body:        unavailable,
+			in:          Inputs{EPSS: none, EPSSAsked: map[string]bool{id: true}, KEV: notListed, KEVListed: noDates},
+			want:        swap(unavailable, unavailableRow, "| EPSS | n/a |"),
+			wantChanged: true,
+		},
+		{
+			name: "3 unavailable EPSS cell, today's lookup failed too",
+			body: unavailable,
+			in:   Inputs{EPSS: none, EPSSFailedOn: "2026-11-30", EPSSAsked: map[string]bool{id: true}, KEV: notListed, KEVListed: noDates},
+			want: unavailable,
+		},
+		{
+			name: "4 scored EPSS cell, a different score today",
+			body: withScore,
+			in:   Inputs{EPSS: rescored, KEV: notListed, KEVListed: noDates},
+			want: withScore,
+		},
+		{
+			name:        "5 KEV no, listed today with its day",
+			body:        withScore,
+			in:          Inputs{EPSS: scored, KEV: isListed, KEVListed: listedOn},
+			want:        swap(withScore, kevNoRow, kevListedRow),
+			wantChanged: true,
+		},
+		{
+			name:        "6 KEV yes in the old wording, listed with its day",
+			body:        oldWording,
+			in:          Inputs{EPSS: scored, KEV: isListed, KEVListed: listedOn},
+			want:        swap(oldWording, kevOldYesRow, kevListedRow),
+			wantChanged: true,
+		},
+		{
+			name: "7 nothing differs",
+			body: upToDate,
+			in:   Inputs{EPSS: scored, KEV: isListed, KEVListed: listedOn},
+			want: upToDate,
+		},
+		{
+			name: "8 a body without the table",
+			body: noTable,
+			in:   Inputs{EPSS: scored, KEV: isListed, KEVListed: listedOn},
+			want: noTable,
+		},
+	} {
+		got, changed := RefreshIssueBody(tc.body, id, tc.in)
+		if got != tc.want {
+			t.Errorf("%s: body differs from the wanted one\n---got---\n%s\n---want---\n%s", tc.name, got, tc.want)
+		}
+		if changed != tc.wantChanged {
+			t.Errorf("%s: changed = %v, want %v", tc.name, changed, tc.wantChanged)
+		}
+	}
+}
+
+// Review H1: the EPSS lookup asks only for today's CVE ids. An open issue
+// whose id was not asked today (its scan failed, or its finding is absent
+// while the issue stays open) has no answer in today's lookup, so its
+// "unavailable" cell stays. The cell is rewritten only when the lookup
+// answered and in.EPSSAsked holds the id: to the score when in.EPSS has one,
+// else to "n/a".
+func TestRefreshIssueBody_KeepsAnUnavailableEPSSCellOfAnIdTheLookupDidNotAsk(t *testing.T) {
+	const id = "CVE-2024-0001"
+	const unavailableRow = "| EPSS | unavailable (lookup failed on 2026-11-29) |"
+	notListed, noDates := map[string]bool{}, map[string]string{}
+	is := BuildIssues(Inputs{
+		Aperture: defaultAperture,
+		Reports: []TrivyReport{
+			rep(grafanaRef, vuln(id, "openssl", "3.1.4-r0", "3.1.4-r1", "HIGH", "a filed finding", "https://x/1")),
+		},
+		EPSS:         map[string]EPSSScore{},
+		EPSSFailedOn: "2026-11-29",
+		KEV:          notListed,
+		KEVListed:    noDates,
+		Existing:     map[string]bool{},
+	})
+	iss, ok := findIssue(is, id)
+	if !ok {
+		t.Fatalf("expected issue for %s, got %v", id, issueCVEs(is))
+	}
+	unavailable := iss.Body
+	if strings.Count(unavailable, unavailableRow+"\n") != 1 {
+		t.Fatalf("fixture: body does not hold the row %q exactly once\n---body---\n%s", unavailableRow, unavailable)
+	}
+	withRow := func(row string) string {
+		return strings.Replace(unavailable, unavailableRow+"\n", row+"\n", 1)
+	}
+
+	none := map[string]EPSSScore{}
+	scored := map[string]EPSSScore{id: {Score: 0.1234, Percentile: 0.5}}
+	otherAsked := map[string]bool{"CVE-2024-0002": true}
+	asked := map[string]bool{id: true}
+
+	for _, tc := range []struct {
+		name        string
+		in          Inputs
+		want        string
+		wantChanged bool
+	}{
+		{
+			name: "1a lookup answered, nothing recorded as asked",
+			in:   Inputs{EPSS: none, KEV: notListed, KEVListed: noDates},
+			want: unavailable,
+		},
+		{
+			name: "1b lookup answered, it asked for another id only",
+			in:   Inputs{EPSS: none, EPSSAsked: otherAsked, KEV: notListed, KEVListed: noDates},
+			want: unavailable,
+		},
+		{
+			name:        "2 lookup asked for the id and scored it",
+			in:          Inputs{EPSS: scored, EPSSAsked: asked, KEV: notListed, KEVListed: noDates},
+			want:        withRow("| EPSS | 0.1234 (50.0 pct) |"),
+			wantChanged: true,
+		},
+		{
+			name:        "3 lookup asked for the id and has no score for it",
+			in:          Inputs{EPSS: none, EPSSAsked: asked, KEV: notListed, KEVListed: noDates},
+			want:        withRow("| EPSS | n/a |"),
+			wantChanged: true,
+		},
+	} {
+		got, changed := RefreshIssueBody(unavailable, id, tc.in)
+		if got != tc.want {
+			t.Errorf("%s: body differs from the wanted one\n---got---\n%s\n---want---\n%s", tc.name, got, tc.want)
+		}
+		if changed != tc.wantChanged {
+			t.Errorf("%s: changed = %v, want %v", tc.name, changed, tc.wantChanged)
+		}
+	}
+}
+
+// Mutation review pins (requirements check, cluster 3.6) on how
+// RefreshIssueBody finds the two rows. A row is a whole line: it starts with
+// the row's first cell and ends with the table's closing " |". A carriage
+// return before the line feed is not part of the row and stays where it was,
+// so a body with CRLF line endings is edited like any other and keeps every
+// line ending. A line that only holds a row's text after other text (a
+// blockquote, a sentence quoting the row) is not a row, and neither is a line
+// that starts like a row but does not end with " |". Every case runs with
+// inputs that would rewrite both rows: the lookup answered, asked for the id
+// and scored it, and the catalogue lists the id with its day.
+func TestRefreshIssueBody_RewritesOnlyWholeRowsAndKeepsEveryLineEnding(t *testing.T) {
+	const id = "CVE-2024-0001"
+	const (
+		unavailableRow = "| EPSS | unavailable (lookup failed on 2026-11-29) |"
+		scoredRow      = "| EPSS | 0.1234 (50.0 pct) |"
+		kevNoRow       = "| CISA KEV | no |"
+		kevListedRow   = "| CISA KEV | yes (listed 2026-10-01) |"
+		tail           = "### Triage\n\n- [ ] Assess.\n"
+	)
+	// table is a filed body down to the end of its table, with the two rows given.
+	table := func(epssRow, kevRow string) string {
+		return "## " + id + " \u2014 HIGH\n\n<!-- rescan-cve: " + id + " -->\n\n" +
+			"| Field | Value |\n|---|---|\n| Severity | HIGH |\n" +
+			epssRow + "\n" + kevRow + "\n| Affected images | " + grafanaRef + " |\n\n"
+	}
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	in := Inputs{
+		EPSS:      map[string]EPSSScore{id: {Score: 0.1234, Percentile: 0.5}},
+		EPSSAsked: map[string]bool{id: true},
+		KEV:       map[string]bool{id: true},
+		KEVListed: map[string]string{id: "2026-10-01"},
+	}
+	kevQuotes := "> " + kevNoRow + "\n\nThe row read: " + kevNoRow + "\n"
+	epssQuotes := "> " + unavailableRow + "\n\nThe row read: " + unavailableRow + "\n"
+	epssTrailingText := table(unavailableRow+" checked by hand", kevListedRow) + tail
+	epssNoClosingBar := table(strings.TrimSuffix(unavailableRow, " |"), kevListedRow) + tail
+	kevTrailingText := table(scoredRow, kevNoRow+" checked by hand") + tail
+
+	for _, tc := range []struct {
+		name        string
+		body        string
+		want        string
+		wantChanged bool
+	}{
+		{
+			name:        "1a CRLF line endings: both rows rewritten, every line ending kept",
+			body:        crlf(table(unavailableRow, kevNoRow) + tail),
+			want:        crlf(table(scoredRow, kevListedRow) + tail),
+			wantChanged: true,
+		},
+		{
+			name:        "1b only the EPSS row ends with CRLF: both rows rewritten, each keeps its own line ending",
+			body:        table(unavailableRow+"\r", kevNoRow) + tail,
+			want:        table(scoredRow+"\r", kevListedRow) + tail,
+			wantChanged: true,
+		},
+		{
+			name:        "2a lines that hold the KEV row after other text: only the row itself is rewritten",
+			body:        table(unavailableRow, kevNoRow) + kevQuotes,
+			want:        table(scoredRow, kevListedRow) + kevQuotes,
+			wantChanged: true,
+		},
+		{
+			name:        "2b lines that hold the unavailable EPSS row after other text: only the row itself is rewritten",
+			body:        table(unavailableRow, kevNoRow) + epssQuotes,
+			want:        table(scoredRow, kevListedRow) + epssQuotes,
+			wantChanged: true,
+		},
+		{
+			name: "3a a line that starts like the unavailable EPSS row and goes on after the closing bar",
+			body: epssTrailingText,
+			want: epssTrailingText,
+		},
+		{
+			name: "3b a line that starts like the unavailable EPSS row and has no closing bar",
+			body: epssNoClosingBar,
+			want: epssNoClosingBar,
+		},
+		{
+			name: "3c a line that starts like the KEV row and goes on after the closing bar",
+			body: kevTrailingText,
+			want: kevTrailingText,
+		},
+	} {
+		got, changed := RefreshIssueBody(tc.body, id, in)
+		if got != tc.want {
+			t.Errorf("%s: body differs from the wanted one\n---got---\n%q\n---want---\n%q", tc.name, got, tc.want)
+		}
+		if changed != tc.wantChanged {
+			t.Errorf("%s: changed = %v, want %v", tc.name, changed, tc.wantChanged)
+		}
+	}
+}
+
+// Mutation review pin (requirements check, cluster 3.6) on the shape rule of
+// F26: the feed's 'count' must equal the length of the list, so a count below
+// it is refused like a count above it, by ParseKEV and by ParseKEVDates.
+func TestParseKEV_RefusesACountBelowTheLengthOfTheList(t *testing.T) {
+	const data = `{"count":1,"vulnerabilities":[{"cveID":"CVE-2024-0003","dateAdded":"2026-10-01"},{"cveID":"CVE-2024-1234","dateAdded":"2026-10-02"}]}`
+	if got, err := ParseKEV([]byte(data)); err == nil {
+		t.Errorf("list of 2 with count 1: ParseKEV = %v, nil; want an error", got)
+	}
+	if got, err := ParseKEVDates([]byte(data)); err == nil {
+		t.Errorf("list of 2 with count 1: ParseKEVDates = %v, nil; want an error", got)
+	}
+}
+
+// Second review L-B (requirements check, cluster 3.6): an EPSS answer that
+// parses but holds no data list ({} or an error body) must not read as "the
+// lookup answered, no scores", which would turn an unavailable cell into n/a.
+// ParseEPSS refuses the answer unless it is an object whose 'data' is a list;
+// an empty list is a valid answer and gives an empty map.
+func TestParseEPSS_RefusesAnAnswerWithoutADataList(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+	}{
+		{"empty object", `{}`},
+		{"error body", `{"message":"x"}`},
+		{"data that is not a list", `{"data":"x"}`},
+	} {
+		if got, err := ParseEPSS([]byte(tc.data)); err == nil {
+			t.Errorf("%s: ParseEPSS(%s) = %v, nil; want an error", tc.name, tc.data, got)
+		}
+	}
+
+	got, err := ParseEPSS([]byte(`{"data":[]}`))
+	if err != nil {
+		t.Fatalf("empty data list: ParseEPSS error: %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Errorf("empty data list: got %#v, want an empty map", got)
 	}
 }

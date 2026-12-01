@@ -581,7 +581,18 @@ register M18) no longer suspends the visibility invariant, the admission
 proof, the posture checks, the smoke test or the status issue while it
 waits for a decision; a KEV feed outage still withholds the exception
 tiers, the issue set and the status, because those are evaluations nobody
-made, and says so. Read the summary's annotations top to bottom; each
+made, and says so. A KEV file that downloads but is not the catalogue
+counts as that outage (cluster 3.6): one that does not parse, one that
+parses but holds no list (`{}`, or a body like
+`{"message":"rate limited"}`), and one whose `count` differs from the
+length of its `vulnerabilities` list. Every reader of the file refuses it
+by name under the one shared rule: `check-exceptions.sh` in the invariants
+step (and in the pull request gate, Req 6.59), the reporter
+`cmd/rescan-report` in the fill-in step and in "build issue set (tested
+reporter)", and `cmd/rescan-status` in the status step. The reporter used
+to warn and go on, filing issues that said "CISA KEV: no"; it now ends
+without printing an issue, so no issue set is built on a KEV status nobody
+evaluated. Read the summary's annotations top to bottom; each
 failing step is one line.
 
 Three reads of the rescan fail by name where they once answered empty
@@ -622,6 +633,26 @@ issue, no status upload and no catalogue page that day. The scan, the
 re-attestation, the closes and reopens and the filing of new issues do not
 depend on it. A failed lookup is never read as "no status issue yet", so no
 second status issue is opened.
+
+A failed EPSS lookup is a warning, not a red run (cluster 3.6). The enrich
+step asks FIRST.org once for the day's CVE ids (the file `cves.txt`)
+through `scripts/epss-lookup.sh`. The script follows redirects and retries
+every kind of failure (curl's `--retry 3 --retry-all-errors`), and it
+counts an incomplete answer as a failed lookup: one whose `total` is larger
+than the number of rows it holds, because the API's page size cut it. When
+the lookup still fails, the step warns *"::warning::enrich: the EPSS lookup failed; today's new issues
+carry 'EPSS: unavailable' and a later run fills the cell in (F18)"*, the
+day's new issues are filed with the EPSS cell `unavailable (lookup failed
+on <date>)`, and a later run whose lookup asks for the id fills the cell
+in. The line "open cve issues with an EPSS or KEV cell filled in: N of M
+read (F18, F19)" is the fill-in step's count: M open issues read, N of
+them edited that day. The summary step prints it in the list under
+"Daily rescan", after "new CVE issues filed" (the fill-in step used to
+write it itself, which put it above that heading). On a day the fill-in
+step did not run or failed, the line reads "open cve issues with an EPSS
+or KEV cell filled in: the fill-in step did not run or did not finish
+(F18, F19)". What the cells say and what the step edits:
+[rescan CVE issues](#rescan-cve-issues).
 
 ### Branch protection
 
@@ -842,14 +873,69 @@ artifact.
 
 ### Rescan CVE issues
 
-The daily rescan files **one issue per new CVE** (Req 6.3), labeled `cve` /
-`security` / `severity:*`, carrying: a severity table with **EPSS** score and
-percentile, **CISA KEV** status, and the affected images; the package(s) with
-installed → fixed versions; and an embedded triage checklist. A hidden marker
-(`<!-- rescan-cve: <ID> -->`) makes the dedup exact — the next run skips any
-ID with an open issue. When the dedup's read of the open issues still fails
-after its retries, no issue is filed that day and the run is red by name.
-CRITICALs get a Grype corroboration in the run log before filing.
+The daily rescan files **one issue per new finding** (Req 6.3; the id is a
+CVE or, where the scanner knows the finding only as an advisory, a GHSA id),
+labeled `cve` / `security` / `severity:*`, carrying: a table with the
+severity, the **EPSS** cell, the **CISA KEV** cell and the affected images;
+the package(s) with installed → fixed versions; and an embedded triage
+checklist. A hidden marker (`<!-- rescan-cve: <ID> -->`) makes the dedup
+exact: the next run skips any ID with an open issue. When the dedup's read
+of the open issues still fails after its retries, no issue is filed that day
+and the run is red by name. CRITICALs get a Grype corroboration in the run
+log before filing.
+
+**What the two cells say** (cluster 3.6). The EPSS cell reads one of four
+ways:
+
+- `0.0085 (51.2 pct)`: the score and its percentile, as FIRST.org gave
+  them on the day the cell was written.
+- `n/a`: the lookup answered and holds no score for this CVE.
+- `n/a (no CVE id; EPSS scores CVEs only)`: the id is a GHSA advisory.
+  EPSS scores CVEs only, so the id is never sent to the lookup.
+- `unavailable (lookup failed on <date>)`: the lookup failed on that day
+  after its retries. The issue is filed all the same and the run warns; a
+  failed lookup is not "no score".
+
+The CISA KEV cell reads `no`, or `yes (listed <date>)` with the day CISA
+added the id to its catalogue (the entry's `dateAdded`; plain `yes` where an
+entry carries no date). The cell is only ever written from a catalogue that
+passed the shape rule: a KEV file the reporter cannot use ends the run's
+issue set instead of filing "no".
+
+**The fill-in step.** Both cells are written when the issue is filed and
+both can go stale, so the step "fill in the EPSS and KEV cells of open cve
+issues (F18, F19; Req 6.3)" runs every day, after the dedup and before the
+reporter. It reads the body of every open issue labelled `cve` that carries
+the marker (`open-cve-issues.sh bodies`), has the reporter name the issues
+whose cells changed (`cmd/rescan-report --refresh`, with the day's scores
+as `--epss` and the ids the lookup asked for, `cves.txt`, as `--asked`),
+and edits exactly those in place with `gh issue edit`.
+
+- **It edits the KEV cell of every open cve issue** to what the day's
+  catalogue says. A CVE that CISA listed after the issue was filed then
+  reads `yes (listed <date>)`; an issue filed before the date was shown
+  gains it on the first run.
+- **It edits an EPSS cell only when the cell starts with `unavailable`,
+  the day's lookup answered and the lookup asked for this id**: to the
+  score, or to `n/a` when that day's answer holds no score for the id. The
+  lookup asks for the CVE ids in that day's supported reports, and the step
+  hands the reporter that same list.
+- **Why the asked list.** An open issue's finding can be absent from the
+  day's supported reports (the scan of its platform manifest failed, or the
+  finding is gone and the issue waits to be closed on evidence). Its id was
+  then not asked, so the answer says nothing about it. Without the list its
+  cell would turn into `n/a`, which reads "FIRST.org has no score", for
+  good. With the list the cell stays `unavailable (lookup failed on
+  <date>)` until a run asks for the id again.
+- **It leaves alone** an EPSS cell that holds a score or `n/a` (a score is
+  the one of the day it was written, never refreshed), every other byte of
+  the body, closed issues, and an issue without the marker. An issue filed
+  today is first looked at tomorrow. On a day the EPSS lookup failed, every
+  EPSS cell stays as it is and only the KEV cells are refreshed.
+- **When it fails** (the read of the open issues after its retries, the
+  reporter, or an edit), the step is red by name and edits no further
+  issue. The reporter does not wait for it, so the day's new issues are
+  still filed.
 
 An issue is a triage decision waiting to happen. Work it exactly like a red
 gate (next section); you never close it by hand. The next rescan closes it
@@ -1886,7 +1972,7 @@ documentation — each states what it enforces and why it exists.
 | `lint-vex-product.sh` | `[root]` | VEX product identity + status/version rules (Req 6.17, 6.19, 6.20) |
 | `lint-accepted-risk.sh` | `[root]` | Exception fields incl. `decided_at`, the policy's largest ceiling from the decision date, per-binary paths, no stray ignore files; doubles as the expiry reporter (Req 6.7, 6.10–6.12). `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name. `expired_at` is the first day without coverage: the lint warns on the 14 days before it and fails from that day on. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
 | `triage-policy.sh` | `<root> <query>` | The one reader of the policy's `triage` section: aperture, ceilings, KEV ceiling, warning window, feed URL, the support statement; refuses a section with holes (Req 6.49) |
-| `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode means today is before `expired_at`, judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
+| `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass: a missing or unparseable file, and a file that parses but is not the catalogue (its `vulnerabilities` must be a non-empty list and the feed's `count` must equal the list's length; the Go reader `ParseKEV` holds the same rule), exit 2 (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode means today is before `expired_at`, judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
 | `compile-vex.sh` | `<src> <out> <definition> <digest> [tag…]` | Render VEX source per build: stamp digest, drop out-of-scope, record every drop via `COMPILE_VEX_REPORT` (Req 6.28 to 6.30, 6.32). With scan reports it measures exceptions against the UTC day of the newest report, found by time and not by text (an exception is expired when that day is its `expired_at` or later), and refuses a report without a `CreatedAt` that reads as a time instead of taking the wall clock; an exception whose `decided_at` or `expired_at` is not a plain `YYYY-MM-DD` date is refused before a document is written; the document's timestamp is the newest statement's, found by time and written in UTC to the second |
 | `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`); every consumer goes through it |
 | `refresh-definition.sh` | `<dir>` | postUpgradeTask, from-source archetype: recompute checksum/vars/tags/ldflags from the bumped ref |
@@ -1912,7 +1998,7 @@ documentation — each states what it enforces and why it exists.
 | `lint-live-evidence.sh` | `[root]` | Every criterion in `requirements.md` has exactly one row in `docs/live-evidence.md`, no row names a retired number, every row carries a status, a mechanism and evidence or a reason (Req 7.11, task 16.1) |
 | `lint-workflow-policy.sh` | `[root]` | Every workflow's cron and permissions equal the policy file's declarations, both directions (Req 7.10) |
 | `lint-rescan-steps.sh` | `[workflow]` | Every rescan step after the scan runs regardless of earlier failures (review D1) |
-| `lint-rescan-reads.sh` | `[workflow]` | The rescan's reads stay closed: both reads of the open cve issues go through `open-cve-issues.sh` with no fallback and their consumers run only when the read succeeded; the scan step keeps the record of unscanned platform manifests and the job's last step checks it with `check-unscanned.sh`; the scan step calls `compile-vex.sh` with no fallback (no `||` anywhere in the command) and inside `if ! `, so a failed VEX compile is a branch the step takes by name and never an empty VEX directory the scan reads as "nothing to say" (rule R8, time rule review of 2026-12-01, finding 5; there is no R7 in this lint, that number belongs to a rule of another open change; what the branch then does is not read by the lint); the read of the one open status issue goes through `status-issue.sh` as the exact command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")`, with no fallback, after a `set -e...` line (without it a failed lookup would not fail the step) and with no `gh issue list` or `gh issue view` of the step's own, and the status step runs only when that read succeeded (findings F9, F24, F4) |
+| `lint-rescan-reads.sh` | `[workflow]` | The rescan's reads stay closed, rules R1 to R8: the three reads of the open cve issues (the map, the ids, and the bodies for the fill-in step) go through `open-cve-issues.sh` with no fallback, and the re-attestation and the reporter run only when their read succeeded; the scan step keeps the record of unscanned platform manifests and the job's last step checks it with `check-unscanned.sh`; the read of the one open status issue goes through `status-issue.sh` as the exact command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")`, with no fallback, after a `set -e...` line (without it a failed lookup would not fail the step) and with no `gh issue list` or `gh issue view` of the step's own, and the status step runs only when that read succeeded (rule R6); the fill-in step's `--asked "$OUT/cves.txt"` stays beside its `--epss`, and the enrich step's lookup reads the same list, so the ids the cells are filled in for are the ids that were asked (rule R7); the scan step calls `compile-vex.sh` with no fallback (no `||` anywhere in the command) and inside `if ! `, so a failed VEX compile is a branch the step takes by name and never an empty VEX directory the scan reads as "nothing to say" (rule R8, time rule review of 2026-12-01, finding 5; what the branch then does is not read by the lint) (findings F4, F9, F18, F19, F24) |
 | `release-policy.sh` | `<root> <query>` | The one reader of the policy's `release` section, the page switch included; a misspelt switch is a refusal (Req 2.13, 2.14, 2.17, 6.61, 7.7) |
 | `unpack-provenance.sh` | `store <bundles> <repository> <digest>…` / `subjects <repository> <digest>…` | Names the provenance subjects for the action, and stores GitHub's signed provenance statement as one more layer of cosign's attestation manifest beside each digest; signs nothing (Req 2.27) |
 | `check-provenance.sh` | `verify <root> <image@sha256:digest>`; `report <root> <image@sha256:digest>...`; `require <root> <image@sha256:digest>...` | `verify` is the release's self-check: cosign under the declared issuer and build identity, then the statement's builder identity, build type, source repository, workflow path and ref; exit 1 for a statement that fails, exit 2 when the check could not be made (Req 2.9, 2.28). `report` and `require` ask the same of several references for the rescan and print one line each, `covered` or `uncovered` with the reason: `report` ends with 0 whatever the answers, `require` with 1 after the last reference when one is not covered; both end with 2, before any reference is asked, when the check cannot be made (Req 2.29) |
@@ -1925,8 +2011,9 @@ documentation — each states what it enforces and why it exists.
 | `check-inactive-digests.sh` | `<root> <enumeration.tsv> <previous-status.md> <out.json>` | No inactive definition gained a digest or a tag since the last published status (Req 1.15, the detective half) |
 | `fetch-sboms.sh` | `<root> <enumeration.tsv> <out-dir>` | The attested CycloneDX SBOMs of the supported set, read through verification against the declared identities (Req 6.58) |
 | `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests today's scan reports and re-attests each digest's OpenVEX document on change, replacing; a previous document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested (Req 6.40, 6.42, 6.43, 6.58) |
-| `open-cve-issues.sh` | `<map\|ids>` | The rescan's read of the open issues labelled cve: `map` prints finding id to issue URL for the compile, `ids` the ids for the dedup; a failed read is retried, then fails by name and prints nothing, never an empty answer; a read that comes back with as many issues as its limit of 500 fails by name too, because the list may be cut (Req 6.3, 6.37) |
+| `open-cve-issues.sh` | `<map\|ids\|bodies>` | The rescan's read of the open issues labelled cve: `map` prints finding id to issue URL for the compile, `ids` the ids for the dedup, `bodies` each marked issue's number, id and body for the step that fills in the EPSS and KEV cells; a failed read is retried, then fails by name and prints nothing, never an empty answer; a read that comes back with as many issues as its limit of 500 fails by name too, because the list may be cut (Req 6.3, 6.37) |
 | `status-issue.sh` | `<body-file>` | The rescan's lookup of the one open "Catalogue status" issue, found in GitHub's plain list of the open issues (every page, pull requests left out) by the marker in its body; no label and no search is involved: prints the issue's number and writes its body to the file; with no status issue yet it prints nothing and leaves the file empty; a failed lookup is retried, then fails by name and writes nothing, never "no status issue yet"; more than one open issue carrying the marker fails naming each, the first is never picked; a body file that cannot be written fails by name, no number is printed and no temporary file and no new body file is left behind, a body file that existed before keeps its old content (finding F4; Req 6.46, 6.47) |
+| `epss-lookup.sh` | `<cves-file> <out.json>` | The rescan's EPSS lookup: one request to FIRST.org for the lines of the file that start with `CVE-` (a GHSA id is never sent); curl follows redirects and retries every kind of failure (`--retry 3 --retry-all-errors`). The answer is kept only when it is a JSON object with a `data` list and its `total`, when it is a number, is not larger than the length of that list (a larger `total` means the API's page size cut the answer: incomplete). No CVE id: `{"data":[]}` without a request. A failed lookup leaves no output file, removes an earlier one, warns and exits 3, so the caller files the issues with the EPSS cell "unavailable". An ids file it cannot read: one error line naming it, exit 2, no request and no output file (finding F18; Req 6.3) |
 | `check-unscanned.sh` | `<record file>` | The rescan's last step: fails the run naming each platform manifest whose scan failed today or whose digest's VEX compile failed; a missing record fails by name too (Req 2.22, 6.3, 6.42) |
 | `vex-consumer.sh` | `<consumer> <out.jsonl> --root <dir> (--report <trivy.json> \| --scan <ref> …)` | One adapter per declared consumer, emitting the normalised suppression shape (Req 9.11) |
 | `vex-portability.sh` | `--root <dir> --label <l> --out <md> --json <auth.jsonl> [<other.jsonl>…]` | The portability block: agree, DIVERGENCE, absent per statement and consumer (Req 9.12) |
@@ -1995,7 +2082,7 @@ three-day minimum release age first.
 | The rescan's scan step prints *"::error::rescan: the VEX compile failed for <repo>@<digest>; its N platform manifest(s) are not scanned without their VEX, each is recorded as unscanned"*, and the run then fails in its last step with one *"… was not scanned today"* line per platform manifest of that digest | `compile-vex.sh` failed for that digest, so there is no VEX to scan it with. Scanned without its VEX the image would show every decided finding as open again, so none of its platform manifests is scanned; each is recorded in `rescan-out/unscanned.tsv` and counted as failed. The digest is not re-attested that day, keeps yesterday's attested report and OpenVEX document, gets no issue for a new finding and blocks every close when it is a supported digest. The other digests are scanned as usual | Read the compile's own error above that line in the scan step's log. It is usually a malformed statement or exception file that `validate` should have refused; fix the file by pull request, then dispatch the rescan |
 | `rescan` fails with *"::error::rescan: the record of unscanned platform manifests … is missing"* | `rescan-out/unscanned.tsv`, which the scan step writes on every run, is not on disk, so nobody can say that every platform manifest was scanned | Read the scan step's log for why the record was not written; re-dispatch rescan |
 | `rescan` fails with *"::error::reattest: … could not be read through verification after 3 attempts"* | The registry shows an OpenVEX attestation on that digest, or could not say whether there is one, and no document verified against the declared identities (a registry or Sigstore outage, or an attestation by a signer the policy does not admit). The digest's document was not re-attested; closes, reopens and the status are withheld that day | Re-dispatch rescan. If it recurs, run `cosign verify-attestation --type openvex` against the digest with the README's identities and read the error. When the cause is no outage, the line comes back every day until the owner acts: [a previous OpenVEX document that no longer verifies](#a-previous-openvex-document-that-no-longer-verifies) |
-| `rescan` fails with *"::error::open-cve-issues: the open cve issues could not be read after … attempts"* | `gh issue list` failed on every attempt; the line ends with the last error. In the step "open cve issues (finding -> issue)" nothing is attested or re-attested, the closes and reopens are withheld, and no status or page is published that day; new issues are still filed when the dedup step's own read succeeds. In the dedup step no issue is filed, and the status and the page still run | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
+| `rescan` fails with *"::error::open-cve-issues: the open cve issues could not be read after … attempts"* | `gh issue list` failed on every attempt; the line ends with the last error. In the step "open cve issues (finding -> issue)" nothing is attested or re-attested, the closes and reopens are withheld, and no status or page is published that day; new issues are still filed when the dedup step's own read succeeds. In the dedup step no issue is filed, and the status and the page still run. In the step "fill in the EPSS and KEV cells of open cve issues" no open issue is edited that day, and new issues are still filed | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
 | `rescan` fails with *"::error::open-cve-issues: 500 open cve issues came back, the limit of the read; …"* | The read asks GitHub for at most 500 open issues labelled cve, and that many came back. The list may be cut, so the script gives no answer and does not retry; the step it ran in fails as in the row above | Raise `LIMIT` in `scripts/open-cve-issues.sh` by pull request, then re-dispatch rescan |
 | `rescan` fails with *"::error::status-issue: the status issue could not be read after … attempts: …"* | The read of the open issues (`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc"`) failed on every attempt, or answered with something that is not a JSON list per page; the line ends with the last error. The step "catalogue status, the previously published data (Req 6.46)" fails, so no status issue, no status upload and no catalogue page are published that day and the check of the inactive definitions does not run. No second status issue is opened; the existing one and its clock history are untouched | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
 | `rescan` fails with *"::error::status-issue: … open issues carry the status marker, the lookup needs exactly one: #…, #…; close all but the one holding the clock history"* | More than one open issue carries the marker `<!-- catalogue-status -->`. The lookup cannot say which one holds the clock history and does not pick the first; the step fails as in the row above, every day until one is left | Close all but the one holding the clock history by hand: that is the issue the rescan has been editing daily, usually the older one. Then re-dispatch rescan. See [the catalogue status issue](#the-catalogue-status-issue) |
@@ -2008,6 +2095,15 @@ three-day minimum release age first.
 | *"::error::lint-accepted-risk: DHC_TODAY '…' is not a plain ISO date (YYYY-MM-DD), refusing rather than reading the wall clock instead"*, exit 2; the same line from `check-exceptions` and `lint-compat` | `DHC_TODAY`, the variable that sets the day for a test or a replay, is set to something that is not exactly `YYYY-MM-DD` (`2026-12-1`, a timestamp). The script does not fall back to the wall clock, so a mistyped day cannot pass as today. No workflow sets the variable | Unset `DHC_TODAY`, or set it to a plain date |
 | A compile step fails with *"compile-vex: scan report '…' has no CreatedAt that reads as a time, so the day of the evidence is unknown; refusing to measure exceptions against the wall clock"* | The scan report handed to the compiler has no `CreatedAt`, or one that is not a timestamp: a cut or hand-made report. Dated by the wall clock instead, the compile would not be reproducible from its inputs | Read the scan step that wrote the report and scan again; Trivy writes `CreatedAt` into every report |
 | `validate`, step "time rule, clocks in UTC and one day reader (T1 to T4)": *"::error file=<path>,line=<n>::lint-time: T1 the clock command is called without -u; …"* (or `T2`, `T3`, `T4`), then *"lint-time: <n> violation(s)"* | A script, a suite or a workflow reads the clock in local time (T1: `date` without `-u`; T2: `datetime.now()`, `utcnow`, `today`), defines its own `as_date` or `as_day` (T3), or takes `max(` over a name ending in `stamps` (T4) | Fix the named line: add `-u`; read the clock with `datetime.timezone.utc`; import `as_day` from `scripts/days.py`; parse the timestamps before comparing them. The lint reads text: a comment after code on the line and a `date` at a command position inside a quoted string count too |
+| The gate or `rescan` fails with *"::error::check-exceptions: no usable KEV set at …: …; the tiers cannot be evaluated, refusing rather than evaluating without it (Req 6.59, 6.60)"* | The KEV file downloaded and parsed but is not the catalogue. The middle of the line says which: *"it has no 'vulnerabilities' list"*, *"its 'vulnerabilities' list is empty"*, *"it has no usable 'count' to check its … entries against"* or *"its 'count' says … but the list holds …"* (an empty object, an API message such as a rate limit, a cut download). The same line with an exception name in brackets, such as *(JSONDecodeError)*, is a file that does not parse or is missing. No tier is evaluated: the pull request fails closed, and in the rescan the reporter and the status refuse the same file (next row) | Re-run the pull request's checks or re-dispatch rescan; if it recurs, fetch the address `triage-policy.sh . kev-feed` prints and read what it serves |
+| `rescan`: the step log of the fill-in step, "build issue set (tested reporter)" or the status step ends with *"rescan-report: kev: KEV catalogue: 'vulnerabilities' is missing or empty"*, *"rescan-report: kev: KEV catalogue: 'count' is missing"* or *"rescan-report: kev: KEV catalogue: 'count' is … but 'vulnerabilities' holds … entries"* (`rescan-status:` in the status step) | The same shape rule in the Go reader: the KEV file on disk is not the catalogue. Before cluster 3.6 the reporter warned and filed issues saying "CISA KEV: no"; now no open issue is edited, no issue set is built and no status is published that day | As the row above; the invariants step of the same run carries the `check-exceptions` line |
+| `rescan` warns *"::warning::epss-lookup: the EPSS lookup failed (curl), no scores for this run"* or *"… (the answer is not a JSON object with a data list), no scores for this run"*, then *"::warning::enrich: the EPSS lookup failed; today's new issues carry 'EPSS: unavailable' and a later run fills the cell in (F18)"* | FIRST.org's EPSS API did not answer after curl's retries (every kind of failure is retried three times, redirects are followed), or answered with something that is no score list. The run is not red for it: new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)`, and open issues keep their EPSS cells that day | None. The first run whose lookup answers and asks for the id fills the cell in on the open issue. If the warning stays for days, read the curl error in the enrich step's log |
+| `rescan` warns *"::warning::epss-lookup: the EPSS lookup failed (the answer is incomplete, .total is larger than the data list), no scores for this run"*, then the enrich warning of the row above | FIRST.org answered, but its `total` is larger than the number of rows in the answer: the day's CVE ids exceed the API's page size and the answer was cut. A cut answer is treated as no answer, so no CVE reads `n/a` only because its row fell off the page. The day goes on as in the row above | The warning returns every day while the id count stays above the page size: the lookup in `scripts/epss-lookup.sh` then needs to ask in batches, a code change by pull request |
+| `rescan` fails with *"::error::enrich: scripts/epss-lookup.sh ended with exit code …; today's issue set is not built (F18)"*; with exit code 2 the log line above it reads *"epss-lookup: cannot read the ids file …/cves.txt"* | The lookup script ended with a code that is neither 0 (scores) nor 3 (lookup failed). Code 2 is a usage error or an ids file it could not read: the scan step left no `cves.txt`, so nothing was asked. Neither scores nor a failure day exist. The steps after it are skipped, not failed: the dedup step runs only when the enrich step succeeded, and the fill-in step and the reporter run only when the dedup step succeeded. No open issue is edited and no issue set is built that day | Read the enrich step's log for the script's own message and the scan step's log for why the file is missing; re-dispatch rescan |
+| `rescan` fails with *"::error::fill in the cells: …/epss.json is missing; no open issue is edited today (F18)"* or *"::error::fill in the cells: …/kev.json is missing; no open issue is edited today (F19, Req 6.60)"* | Two guards that should not be seen. The fill-in step runs only after the enrich step succeeded (through the dedup step's condition), and the enrich step succeeds only with the KEV catalogue on disk and with either the EPSS answer on disk or the failed lookup recorded; a feed outage or a failed lookup script ends at the enrich step and this step is skipped. If one of the lines appears, a step's `if:` condition or the handling of the files changed. The cells of open issues are not touched | Compare the `if:` conditions of the enrich, dedup and fill-in steps in `rescan.yml` and the places that write `epss.json` and `kev.json` with the last run that was green; correct the change by pull request, then re-dispatch rescan |
+| `rescan` fails with *"::error::fill in the cells: …/cves.txt is missing, the ids the EPSS lookup asked for; no open issue is edited today (F18)"*, or the fill-in step's log ends with *"rescan-report: asked: …"* | A guard that should not be seen, as in the row above. The enrich step's lookup reads the same list and ends with exit code 2 when it cannot (two rows up), after which this step is skipped; so the line means a step's `if:` condition or the handling of the file changed, or the file went away between the two steps. What the guard protects: without the list the step cannot tell an id that has no score from an id nobody asked about, so it edits no open issue, the KEV cells included. Checked only on a day the lookup answered; the day's new issues are still filed | Compare the `if:` conditions and the scan step, which writes `cves.txt`, with the last run that was green; correct the change by pull request, then re-dispatch rescan |
+| An open issue's EPSS cell still says `unavailable (lookup failed on <date>)` although later lookups answered | By design: the cell is filled in only for an id the day's lookup asked for, and the finding has not been in the supported reports since (its platform manifest was not scanned, or the finding is gone and the issue waits for its close). Nobody asked FIRST.org about the id, so the cell does not claim an answer | None. The first run that reports the finding again asks for the id and fills the cell in; an issue whose finding is gone is closed by the rescan on evidence |
+| `rescan`: the fill-in step's log shows *"rescan-report: epss: … (leaving the EPSS cells alone)"* | The EPSS file on disk is no score list: it cannot be read, does not parse, or parses but holds no `data` list (the middle of the line says which). A warning: the KEV cells are still refreshed and no EPSS cell is rewritten, so an `unavailable` cell is not turned into `n/a` by a file that holds no answer | None; the next run whose file holds a data list fills the cells in |
 | Rescan summary: *"unresolved — no VEX applied"* for an image | The registry digest lookup failed; the scan ran unsuppressed (safe direction — may refile issues) | Check the image/tag exists on ghcr; re-dispatch rescan |
 | Kyverno gate fails `require-image-digest` on a new chart | Tag-only or placeholder image reference | Pin the real digest; if the image hasn't published yet, leave it unpinned and land the image first (never placeholder) |
 | e2e fails before any spec runs: `chart "<name>" is in the harness registry (test/harness) but has no entry in componentSpecs (test/e2e/components_test.go): no spec would run for it` | The chart was added to `harness.Components` only; the specs iterate `componentSpecs`, so nothing would install or probe it | Add the chart's entry to `componentSpecs` in `test/e2e/components_test.go`: its pod selector, the replica count readiness waits on, any extra install arguments |

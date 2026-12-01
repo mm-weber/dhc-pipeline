@@ -65,7 +65,9 @@ track (`conductor/tracks.md`).
         The tag step writes every tag before checking
         any (build.yml:1229-1238). rescan.yml:102-104 cannot fail on a
         malformed switch. A KEV file that downloads but does not parse
-        still yields an issue set (Req 6.60). The build portability step
+        still yields an issue set (Req 6.60; fixed in cluster 3.6: the
+        reporter ends on a KEV file it cannot use, and a file that parses
+        without its list is refused too). The build portability step
         and consumers.gating can stay green on a failed consumer. No
         workflow step checks that main_sec.json requires the gates
         (Req 9.8). A pull request changing only the gate's scripts builds
@@ -81,7 +83,9 @@ track (`conductor/tracks.md`).
          design.md's error table files an issue on a Trivy outage (none is
          filed; the row reworded in cluster 3.3); triage/README.md says
         feed failures soft-fail (KEV fails the run), "one issue per CVE"
-        (GHSA ids too) and that vex/ and accepted-risk/ start empty;
+        (GHSA ids too; both reworded in cluster 3.6, which also made a
+        failed EPSS lookup say so in the issue) and that vex/ and
+        accepted-risk/ start empty;
         SECURITY.md says no digest has been revoked (the drill entry,
         2026-11-05) and dates its advisory line 2026-09-07.
 - [ ] Kyverno's `kyverno.io/v1` ClusterPolicy is deprecated (seen by 18.2,

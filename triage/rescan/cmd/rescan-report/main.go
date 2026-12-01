@@ -6,11 +6,37 @@
 //
 // Usage:
 //
-//	rescan-report --trivy <dir> [--epss f] [--kev f] [--existing f]
+//	rescan-report --trivy <dir> --aperture <CRITICAL,HIGH,...> [--epss f | --epss-failed-on YYYY-MM-DD] [--kev f] [--existing f]
+//	rescan-report --refresh <file> --kev f [--epss f --asked f | --epss-failed-on YYYY-MM-DD]
 //
 // --trivy is a directory of Trivy image-scan JSON reports (one per image). The
-// enrichment/dedup inputs are optional: a missing or unreadable file degrades to
-// empty (no enrichment / no dedup) rather than failing the run.
+// enrichment/dedup inputs are optional. A missing or unreadable --epss or
+// --existing file degrades to empty (no enrichment / no dedup) rather than
+// failing the run. A --kev file that cannot be read, or that ParseKEV refuses,
+// ends the run with no issues printed, as rescan-status does: the KEV cell of
+// a filed issue is a claim about the catalogue, never a guess from an empty set.
+// A listed id reads "yes (listed <date>)" there, with the entry's dateAdded.
+//
+// --epss-failed-on is the day (YYYY-MM-DD) the EPSS lookup failed on; the
+// workflow passes it instead of --epss, and the issues then say "unavailable
+// (lookup failed on <date>)" in the EPSS cell instead of "n/a". A value that
+// is not a date of that shape is a usage error: the run ends with no issues
+// printed.
+//
+// --refresh <file> is the second mode, for issues that are already filed. The
+// file is a JSON array of the open cve issues, [{"number", "id", "body"}] (what
+// scripts/open-cve-issues.sh bodies prints). The output is the JSON array
+// [{"number", "body"}] of exactly those issues whose body RefreshIssueBody
+// changed, in input order, and [] when none did. --trivy and --aperture are not
+// needed there. --kev is required: a missing flag or an unusable file ends the
+// run with nothing printed. --epss and --epss-failed-on work as in the filing
+// mode; with neither, or with an --epss file that cannot be read or parsed (a
+// warning), the EPSS cells are left alone. --asked <file> names the ids the
+// EPSS lookup asked for, one per line (the workflow's cves.txt); only lines
+// starting with CVE- count. An unavailable EPSS cell is filled in only for an
+// id on that list, so without --asked no EPSS cell is rewritten. An --asked
+// file that cannot be read ends the run with nothing printed. A --refresh file
+// that cannot be read or parsed ends the run with nothing printed.
 package main
 
 import (
@@ -20,6 +46,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/mm-weber/dhc-pipeline/triage/rescan"
 )
@@ -27,11 +54,18 @@ import (
 func main() {
 	trivyDir := flag.String("trivy", "", "directory of Trivy image-scan JSON reports (*.json) — required")
 	epssFile := flag.String("epss", "", "EPSS response JSON (FIRST.org) — optional")
+	epssFailedOn := flag.String("epss-failed-on", "", "day (YYYY-MM-DD) the EPSS lookup failed on, passed instead of --epss; optional")
 	kevFile := flag.String("kev", "", "CISA KEV catalog JSON — optional")
 	existingFile := flag.String("existing", "", "JSON array of already-open CVE IDs — optional")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (catalogue-policy.yaml triage.aperture) — required")
+	refreshFile := flag.String("refresh", "", "JSON array of open cve issues [{number, id, body}]: print the issues whose body needs an edit instead of filing; needs --kev")
+	askedFile := flag.String("asked", "", "with --refresh: the ids the EPSS lookup asked for, one per line (lines starting with CVE-); optional")
 	flag.Parse()
 
+	if *refreshFile != "" {
+		refresh(*refreshFile, *kevFile, *epssFile, *epssFailedOn, *askedFile)
+		return
+	}
 	if *trivyDir == "" {
 		fatal("--trivy <dir> is required")
 	}
@@ -39,6 +73,11 @@ func main() {
 		fatal("--aperture <CRITICAL,HIGH,…> is required: the decision aperture is declared, never assumed (Req 6.49)")
 	}
 	aperture := strings.Split(*apertureFlag, ",")
+	if *epssFailedOn != "" {
+		if _, err := time.Parse("2006-01-02", *epssFailedOn); err != nil {
+			fatal("--epss-failed-on " + *epssFailedOn + ": not a YYYY-MM-DD date")
+		}
+	}
 
 	reports, err := loadTrivy(*trivyDir)
 	if err != nil {
@@ -46,11 +85,12 @@ func main() {
 	}
 
 	in := rescan.Inputs{
-		Aperture: aperture,
-		Reports:  reports,
-		EPSS:     map[string]rescan.EPSSScore{},
-		KEV:      map[string]bool{},
-		Existing: map[string]bool{},
+		Aperture:     aperture,
+		EPSSFailedOn: *epssFailedOn,
+		Reports:      reports,
+		EPSS:         map[string]rescan.EPSSScore{},
+		KEV:          map[string]bool{},
+		Existing:     map[string]bool{},
 	}
 	if *epssFile != "" {
 		if m, err := readInto(*epssFile, rescan.ParseEPSS); err != nil {
@@ -60,11 +100,16 @@ func main() {
 		}
 	}
 	if *kevFile != "" {
-		if m, err := readInto(*kevFile, rescan.ParseKEV); err != nil {
-			warn("kev: %v (continuing without KEV enrichment)", err)
-		} else {
-			in.KEV = m
+		m, err := readInto(*kevFile, rescan.ParseKEV)
+		if err != nil {
+			fatal("kev: " + err.Error())
 		}
+		in.KEV = m
+		dates, err := readInto(*kevFile, rescan.ParseKEVDates)
+		if err != nil {
+			fatal("kev: " + err.Error())
+		}
+		in.KEVListed = dates
 	}
 	if *existingFile != "" {
 		if m, err := readInto(*existingFile, rescan.ParseExisting); err != nil {
@@ -77,6 +122,71 @@ func main() {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(rescan.BuildIssues(in)); err != nil {
+		fatal(err.Error())
+	}
+}
+
+// refresh is the --refresh mode: it prints the open issues whose EPSS or KEV
+// cell RefreshIssueBody brought up to date, as [{"number", "body"}].
+func refresh(refreshFile, kevFile, epssFile, epssFailedOn, askedFile string) {
+	if kevFile == "" {
+		fatal("--refresh needs --kev <file>: the KEV cell cannot be refreshed without the catalogue")
+	}
+	if epssFailedOn != "" {
+		if _, err := time.Parse("2006-01-02", epssFailedOn); err != nil {
+			fatal("--epss-failed-on " + epssFailedOn + ": not a YYYY-MM-DD date")
+		}
+	}
+	type openIssue struct {
+		Number int    `json:"number"`
+		ID     string `json:"id"`
+		Body   string `json:"body"`
+	}
+	open, err := readInto(refreshFile, func(data []byte) ([]openIssue, error) {
+		var v []openIssue
+		return v, json.Unmarshal(data, &v)
+	})
+	if err != nil {
+		fatal("refresh: " + err.Error())
+	}
+	in := rescan.Inputs{EPSSFailedOn: epssFailedOn}
+	if in.KEV, err = readInto(kevFile, rescan.ParseKEV); err != nil {
+		fatal("kev: " + err.Error())
+	}
+	if in.KEVListed, err = readInto(kevFile, rescan.ParseKEVDates); err != nil {
+		fatal("kev: " + err.Error())
+	}
+	asked := map[string]bool{}
+	if askedFile != "" {
+		if asked, err = readInto(askedFile, parseAsked); err != nil {
+			fatal("asked: " + err.Error())
+		}
+	}
+	// RefreshIssueBody fills an "unavailable" EPSS cell only for an id in
+	// EPSSAsked, with "n/a" for an asked id the lookup has no score for. So
+	// the asked ids are handed over only together with a readable EPSS
+	// answer: nothing asked, nothing rewritten.
+	if epssFile != "" {
+		if m, err := readInto(epssFile, rescan.ParseEPSS); err != nil {
+			warn("epss: %v (leaving the EPSS cells alone)", err)
+		} else {
+			in.EPSS = m
+			in.EPSSAsked = asked
+		}
+	}
+	type edit struct {
+		Number int    `json:"number"`
+		Body   string `json:"body"`
+	}
+	edits := []edit{}
+	for _, o := range open {
+		if body, changed := rescan.RefreshIssueBody(o.Body, o.ID, in); changed {
+			edits = append(edits, edit{o.Number, body})
+		}
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(edits); err != nil {
 		fatal(err.Error())
 	}
 }
@@ -102,6 +212,18 @@ func loadTrivy(dir string) ([]rescan.TrivyReport, error) {
 		reports = append(reports, r)
 	}
 	return reports, nil
+}
+
+// parseAsked reads the ids the EPSS lookup asked for, one per line; a line
+// not starting with CVE- is ignored.
+func parseAsked(data []byte) (map[string]bool, error) {
+	asked := map[string]bool{}
+	for _, line := range strings.Split(string(data), "\n") {
+		if id := strings.TrimSpace(line); strings.HasPrefix(id, "CVE-") {
+			asked[id] = true
+		}
+	}
+	return asked, nil
 }
 
 func readInto[T any](path string, parse func([]byte) (T, error)) (T, error) {
