@@ -80,9 +80,18 @@ STATUS_SET="$STATUS_SET_GOOD"    # the status_previous step's line before the re
 # The scan step's VEX compile (R8). reads_wf writes it by default, so every
 # good workflow of this file carries it; a case overrides the variable for
 # one variant and restores it.
-VEX_COMPILE_CALL='COMPILE_VEX_REPORT="$report" scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}"'
+VEX_COMPILE_CALL='COMPILE_VEX_REPORT="$report" scripts/compile-vex.sh triage/vex "$vexdir" "$definition" "$digest" "${tags[@]}"'
 VEX_COMPILE_GOOD="if ! $VEX_COMPILE_CALL; then"
 VEX_COMPILE="$VEX_COMPILE_GOOD"  # the scan step's line calling scripts/compile-vex.sh
+# The definition of a digest in step scan (F25, R9): read through
+# scripts/definition-of.sh inside 'if ! ', then handed to the compile (the
+# "$definition" of VEX_COMPILE_CALL above) and to the scan. reads_wf writes
+# both lines by default, so every good workflow of this file carries them; a
+# case overrides one variable for one variant and restores it.
+DEFINITION_READ_GOOD='if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then'
+DEFINITION_READ="$DEFINITION_READ_GOOD"  # the scan step's line reading the definition
+IMAGE_SCAN_GOOD='if scripts/scan-image.sh "$ref" "$definition" "$vexdir" "$out" --remote; then'
+IMAGE_SCAN="$IMAGE_SCAN_GOOD"    # the scan step's line calling scripts/scan-image.sh
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -94,7 +103,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
     removed)  tail=("${upload[@]}") ;;
   esac
   wf '      - name: scan' '        id: scan' '        run: |' '          set -uo pipefail' \
-     "          $UNSCANNED_TRUNCATE" "          $VEX_COMPILE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" \
+     "          $UNSCANNED_TRUNCATE" "          $DEFINITION_READ" "          $VEX_COMPILE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" "          $IMAGE_SCAN" \
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
@@ -362,6 +371,44 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 VEX_COMPILE="$VEX_COMPILE_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R8: a scan step with no compile call fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" "R8"
+
+# 11: the definition of a digest is read, never guessed from the repository
+#     name (F25; R9): in the run block of step scan a command calls
+#     scripts/definition-of.sh, starts with 'if ! ' and carries no '||'; the
+#     command calling scripts/compile-vex.sh carries "$definition" "$digest"
+#     and not "$name" "$digest"; the command calling scripts/scan-image.sh
+#     carries "$ref" "$definition" and not "$ref" "$name". The good shape
+#     passes; no helper call, the helper call with '|| true', the helper call
+#     outside 'if ! ', the compile handed "$name" and the scan handed "$name"
+#     each fail naming the step, the script and the rule
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: the definition read inside 'if ! ', handed to the compile and the scan: exit 0" 0 "$rc" "$out"
+DEFINITION_READ='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: a scan step with no call of the helper fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "R9"
+DEFINITION_READ='if ! definition=$(scripts/definition-of.sh "$repo" "$digest") || true; then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: a '|| true' on the helper call fails naming scan and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "||" "R9"
+DEFINITION_READ='definition=$(scripts/definition-of.sh "$repo" "$digest")'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+DEFINITION_READ="$DEFINITION_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: a bare helper call (not inside 'if ! ') fails naming scan" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/definition-of.sh" "if ! " "R9"
+VEX_COMPILE="if ! ${VEX_COMPILE_CALL/\"\$definition\"/\"\$name\"}; then"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+VEX_COMPILE="$VEX_COMPILE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: the compile handed \"\$name\" fails naming scan and the script" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/compile-vex.sh" '"$definition" "$digest"' "R9"
+IMAGE_SCAN='if scripts/scan-image.sh "$ref" "$name" "$vexdir" "$out" --remote; then'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+IMAGE_SCAN="$IMAGE_SCAN_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R9: the scan handed \"\$name\" fails naming scan and the script" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'scan'" "scripts/scan-image.sh" '"$ref" "$definition"' "R9"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
