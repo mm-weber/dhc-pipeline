@@ -242,30 +242,42 @@ proof_of() { # root, definition
 # (definition directory, repository) that left the tree, one entry per pair: a
 # map with exactly the keys definition, repository (a full reference, host and
 # path, without tag or digest), date (a calendar day, read through days.py's
-# as_day) and reason. This is its one reader: definition and repository,
-# tab-separated, one line per entry, in declared order. No section, or an
-# empty list, prints nothing. Anything else it cannot read is a refusal (exit
+# as_day) and reason, and optionally served_by, whose one value is the string
+# upstream: the repository is upstream's, in a fork that moved its image:
+# lines. removed_entries is its one reader, with one validation behind two
+# functions: removed_pairs prints every entry, removed_upstream the ones marked
+# served_by: upstream. Both print definition and repository, tab-separated, one
+# line per entry, in declared order. No section, or an empty list, prints
+# nothing. Anything else it cannot read is a refusal (exit
 # 2, one ::error line naming the entry's number, counted from 1, and the
 # problem), never an empty answer: an empty answer drops the repository out of
 # the daily checks. Refused: no policy file, or one that is not a YAML map; a
 # section that is not a list (a bare `removed:` included); an entry that is not
-# a map, or has a missing, extra or malformed key; a pair declared twice; a
+# a map, or has a missing, extra or malformed key (a served_by that is not
+# upstream included); a pair declared twice; a
 # second top-level `removed:`, or a key repeated in an entry (PyYAML would keep
 # the last one silently).
 # Every entry is checked before any is printed.
 DEFINITION_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" # where days.py is
 removed_pairs() { # root -> "<definition>\t<repository>" per removed entry, declared order
+  removed_entries "$1" all
+}
+removed_upstream() { # root -> the same, of the entries marked served_by: upstream alone
+  removed_entries "$1" upstream
+}
+removed_entries() { # root, all|upstream -> the lines of the two above
   local root="${1%/}"
   if [ ! -f "$root/catalogue-policy.yaml" ]; then
     printf '::error::removed_pairs: no catalogue-policy.yaml under %s\n' "$root" >&2
     return 2
   fi
-  python3 - "$root" "$DEFINITION_LIB_DIR" <<'PY'
+  python3 - "$root" "$DEFINITION_LIB_DIR" "$2" <<'PY'
 import os, re, sys, yaml
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[2])
 from days import as_day
 KEYS = ("definition", "repository", "date", "reason")
+MARK = "served_by"  # optional
 HOST = r"(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)+|[a-z0-9-]+(?=:))(?::[0-9]+)?"
 SEGMENT = r"[a-z0-9]+(?:(?:\.|__?|-+)[a-z0-9]+)*"
 def refuse(msg):
@@ -287,7 +299,7 @@ if len(sections) > 1:
 entries = doc.get("removed", [])
 if not isinstance(entries, list):
     refuse(f"removed must be a list of entries, not a {type(entries).__name__}")
-pairs = []
+pairs, marked = [], []
 for i, e in enumerate(entries, 1):
     if not isinstance(e, dict):
         refuse(f"removed entry {i} must be a map with the keys {', '.join(KEYS)}, got {e!r}")
@@ -295,11 +307,12 @@ for i, e in enumerate(entries, 1):
     for k in KEYS:
         if k not in e:
             refuse(f"removed entry {i} has no {k}")
+    for k in (*KEYS, MARK):
         if written.count(k) > 1:
             refuse(f"removed entry {i} has the key {k} more than once; only the last would be read")
     for k in e:
-        if k not in KEYS:
-            refuse(f"removed entry {i} has an unknown key {k!r}; the keys are {', '.join(KEYS)}")
+        if k not in (*KEYS, MARK):
+            refuse(f"removed entry {i} has an unknown key {k!r}; the keys are {', '.join(KEYS)} and, optionally, {MARK}")
     d, r = e["definition"], e["repository"]
     if not isinstance(d, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", d) or d in (".", ".."):
         refuse(f"removed entry {i}: definition {d!r} is not a definition directory name")
@@ -309,10 +322,14 @@ for i, e in enumerate(entries, 1):
         refuse(f"removed entry {i}: date {str(e['date'])!r} is not a plain ISO date (YYYY-MM-DD)")
     if not isinstance(e["reason"], str) or not e["reason"].strip():
         refuse(f"removed entry {i}: reason must be a non-empty string")
+    if MARK in e and e[MARK] != "upstream":
+        refuse(f"removed entry {i}: {MARK} {e[MARK]!r} is not upstream, its one accepted value")
     if (d, r) in pairs:
         refuse(f"removed entry {i} declares {d} and {r} twice")
     pairs.append((d, r))
-for d, r in pairs:
+    if MARK in e:
+        marked.append((d, r))
+for d, r in marked if sys.argv[3] == "upstream" else pairs:
     print(f"{d}\t{r}")
 PY
 }

@@ -12,6 +12,9 @@
 #   - one a current definition still publishes (an image: line read through
 #     published_repository) is said so in one line and not asked: its digests
 #     are the rescan's;
+#   - one of which every entry is marked served_by: upstream (a fork's record of
+#     upstream's repository, read through removed_upstream) is not asked: one
+#     plain line. One unmarked entry, and it is asked;
 #   - any other is asked for its tags as an anonymous consumer would ask: a
 #     pull token, then every page of the tag list (the Link header's
 #     rel="next"). Tags starting "sha256-" (signatures and attestations stored
@@ -39,7 +42,7 @@
 # can pull. -q keeps a curlrc out; a list request carries only the anonymous
 # token the registry just issued, and only to that repository's tag list.
 #
-# Exit codes: 0 no tag left anywhere, or no entries; 1 a repository has tags
+# Exit codes: 0 no tag left in any repository asked, or no entries; 1 a repository has tags
 # left or could not be read (every repository is checked first), or no
 # temporary directory could be created; 2 usage, a removed list removed_pairs
 # refuses, or an image.yaml that cannot be read.
@@ -60,6 +63,7 @@ fi
 ROOT="${1%/}"
 
 pairs=$(removed_pairs "$ROOT") || exit 2
+upstream=$(removed_upstream "$ROOT") || exit 2
 if [ -z "$pairs" ]; then
   echo "check-removed: the removed list has no entries; nothing to check"
   exit 0
@@ -223,11 +227,19 @@ list_tags() {
   done
 }
 
+definitions_of() { # repository, pairs -> its definitions, comma-separated
+  awk -F'\t' -v r="$1" '$2 == r { printf "%s%s", sep, $1; sep = ", " }' <<<"$2"
+}
+
 failures=0
 while IFS= read -r repo; do
-  definitions=$(awk -F'\t' -v r="$repo" '$2 == r { printf "%s%s", sep, $1; sep = ", " }' <<<"$pairs")
+  definitions=$(definitions_of "$repo" "$pairs")
   if grep -qxF -- "$repo" <<<"$published"; then
     echo "check-removed: ${repo} (removed from ${definitions}) is still published by a current definition; its digests are the rescan's"
+    continue
+  fi
+  if [ "$definitions" = "$(definitions_of "$repo" "$upstream")" ]; then
+    echo "check-removed: ${repo} (${definitions}) is not asked: every entry for it says upstream serves it"
     continue
   fi
   list_tags "$repo"; rc=$?
