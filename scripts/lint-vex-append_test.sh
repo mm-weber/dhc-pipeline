@@ -15,6 +15,8 @@
 #      it follows, its UTC day not later than tomorrow (DHC_TODAY is today).
 #   A3 a claim about a repository the head's removed list names and no
 #      definition of the head publishes may go.
+#   A4 a new claim (A2) at a version names a tag published in the head by a
+#      definition whose repository ends in the product's name (Req 6.20).
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -709,6 +711,122 @@ done
 retired "$GONE"; rm "$SB/head/$VEX/$TWO"; summary "15 (g) one claim gone with its file" "but 1 about a removed repository"
 retired "$GONE"; change head "$ONE" 'del s[0]["products"][0], s[1]'; summary "15 (g) two claims gone from a file that stays" "but 2 about a removed repository"
 retired "$GONE"; change head "$ONE" 'del s[1]'; rm "$SB/head/$VEX/$TWO"; summary "15 (g) one of each" "but 2 about a removed repository"
+
+# 16: A4, a new claim at a version names a tag that a definition of the head
+#     publishing the product's name publishes (Req 6.20). A published claim
+#     stays whatever is published now; the new claim is the one held to it.
+tags() { # <definition> <line of its tags list, verbatim>...: the head's image.yaml of it, its image: line kept or, for a new one, app's
+  local f="$SB/head/image/$1/image.yaml" image=ghcr.io/acme/imgs/app
+  [ ! -f "$f" ] || image=$(sed -n 's/^image: //p' "$f")
+  mkdir -p "$SB/head/image/$1"; shift
+  # the platforms are a list too and no tags
+  { printf 'name: x\nimage: %s\n' "$image"; printf '%s\n' "$@"; printf 'platforms:\n  - linux/amd64\n  - 7.7\n'; } > "$f"
+}
+at() { # <version> [<python>]: the claim on CVE-2026-1002 appended about app at that version, later than the published one
+  add "n['products'][0]['@id'] = 'pkg:oci/app@$1?$QUAL'; n['timestamp'] = '2026-11-03T00:00:00Z'; ${2:-pass}"
+}
+holds() { # text, word: the word stands in the text by itself, at the end of a sentence too
+  grep -qE -- "(^|[^A-Za-z0-9._/-])$(sed 's/[.*+?^$(){}|[]/\\&/g' <<<"$2")([^A-Za-z0-9._/-]|[.]([^A-Za-z0-9]|$)|$)" <<<"$1"
+}
+unpublished() { # label, file, CVE, product @id, version, word...
+  # Exit 1; exactly $LINES_WANTED ::error lines (one without it), and exactly
+  # one of them names the CVE, the product and, outside the product's @id, the
+  # version and every word (a definition's path, a tag); none of $NOT.
+  local label="$1" start="::error file=$VEX/$2::lint-vex-append: " cve="$3" product="$4" version="$5" l rest w found=0 ok; shift 5
+  run
+  while IFS= read -r l; do
+    [ "${l#"$start"}" != "$l" ] && grep -qF -- "$cve about $product" <<<"$l" || continue
+    rest="${l#"$start"}"; rest="${rest//"$product"/}"; ok=1
+    for w in "$version" "$@"; do holds "$rest" "$w" || ok=0; done
+    for w in ${NOT:-}; do ! holds "$rest" "$w" || ok=0; done
+    found=$((found + ok))
+  done <<<"$OUT"
+  [ "$RC" -eq 1 ] && [ "$found" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq "${LINES_WANTED:-1}" ] && ! grep -q Traceback <<<"$OUT" && pass "$label" \
+    || fail "$label" "want: exit 1 and ${LINES_WANTED:-1} ::error line(s), one '$start...' naming $cve about $product, version $version and: $*${NOT:+; not: $NOT}" "exit=$RC" "got: $OUT"
+}
+DEF=image/app/image.yaml
+NEXT=('tags:' '  - "2.0"' '  - "2.0.1"') # app's tags after a bump
+# (a) the bump: image.yaml moves, the new claim is at a new tag
+fresh; tags app "${NEXT[@]}"; passes "16 (a) a bump, the published claims at tags no longer published"
+at 2.0.1; passes "16 (a) a bump, a claim appended at the new tag"
+fresh; tags app "${NEXT[@]}"; at 1.0; NOT="1.1 7.7 image/web/image.yaml" unpublished "16 (a) a bump, a claim appended at the old tag" "$ONE" CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF" 2.0 2.0.1
+fresh; tags app "${NEXT[@]}"; change head "$ONE" "n = copy.deepcopy(s[1]); n['timestamp'] = '2026-11-03T00:00:00Z'; s.insert(0, n)"
+unpublished "16 (a) a bump, a published claim repeated later in front" "$ONE" CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF" 2.0 2.0.1
+# a further copy is new, the published one is not
+fresh; tags app "${NEXT[@]}"; change head "$ONE" "s.append(copy.deepcopy(s[1]))"
+LINES_WANTED=2 unpublished "16 (a) a bump, a further copy of a published claim" "$ONE" CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF" 2.0 2.0.1
+grep '::error' <<<"$OUT" | grep -q 'not later' && pass "16 (a) that copy is not later either" || fail "16 (a) that copy is not later either" "got: $OUT"
+fresh; tags app "${NEXT[@]}"; file_of "n['timestamp'] = '2026-11-03T00:00:00Z'"
+unpublished "16 (a) a bump, a claim at the old tag in another file" three.openvex.json CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF" 2.0 2.0.1
+# the head's tags count, not the base's
+fresh; sed -i 's/"1.1"/"2.0"/' "$SB/base/$DEF"; at 2.0; unpublished "16 (a) a tag of the base alone" "$ONE" CVE-2026-1002 "pkg:oci/app@2.0?$QUAL" 2.0 "$DEF" 1.0 1.1
+# a base without triage/vex: every claim is new
+fresh; rm -r "$SB/base/triage"; change head "$TWO" 's[0]["timestamp"] = d["timestamp"]'; tags app 'tags:' '  - 1.1'
+LINES_WANTED=2 unpublished "16 (a) a base without triage/vex, two claims at an unpublished version" "$ONE" CVE-2026-1001 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF" 1.1
+# (b) a typo: the whole version is compared, as text
+for V in 1.2 1 1.0.0 1.0- 01.0 v1.0 1.x 1-0 7.7 '.*' linux; do
+  fresh; at "$V"; unpublished "16 (b) a claim at $V" "$ONE" CVE-2026-1002 "pkg:oci/app@$V?$QUAL" "$V" "$DEF" 1.0 1.1
+done
+fresh; at 1.2; change head "$ONE" 'n = copy.deepcopy(s[0]["products"][1]); s[-1]["products"].append(n)'
+unpublished "16 (b) of two products the one at 1.2" "$ONE" CVE-2026-1002 "pkg:oci/app@1.2?$QUAL" 1.2 "$DEF" 1.0 1.1
+fresh; at 1.2; at 1.3; LINES_WANTED=2 unpublished "16 (b) two claims, a line each" "$ONE" CVE-2026-1002 "pkg:oci/app@1.3?$QUAL" 1.3 "$DEF" 1.0 1.1
+for W in "oci/acme/app@1.2?$QUAL" "OCI/app@1.2?$QUAL" "oci/app@1.2" "oci/app@1.2?arch=amd64&repository_url=$APP@1.0" "oci/app@1.2?$QUAL#usr/x@1.0"; do
+  fresh; at 1.2 "n['products'][0]['@id'] = 'pkg:$W'"; unpublished "16 (b) spelled pkg:$W" "$ONE" CVE-2026-1002 "pkg:$W" 1.2 "$DEF" 1.0 1.1
+  change head "$ONE" "q = s[-1]['products'][0]; q['@id'] = q['@id'].replace('app@1.2', 'app@1.1')"; passes "16 (b) spelled pkg:$W, at 1.1"
+done
+# A2 and A4 each have their line
+for PY in "del n['timestamp']" "n['timestamp'] = 'yesterday'" "n['timestamp'] = '2026-11-01T00:00:00Z'" "n['timestamp'] = '2027-01-01T00:00:00Z'"; do
+  fresh; at 1.2 "$PY"; LINES_WANTED=2 unpublished "16 (b) a claim at 1.2 and $PY" "$ONE" CVE-2026-1002 "pkg:oci/app@1.2?$QUAL" 1.2 "$DEF" 1.0 1.1
+done
+# a claim reported as changed is not new
+fresh; change head "$ONE" 's[1]["products"][0]["@id"] = s[1]["products"][0]["@id"].replace("@1.0", "@1.2")'
+changed "16 (b) a published version moved to 1.2 is one line" "$ONE" version "CVE-2026-1002=app"
+# a version forges no line
+fresh; at '9\n::error file=forged::x'; only "16 (b) a line break in the version" "\\n::error file=forged"
+! grep -q '^::error file=forged' <<<"$OUT" && pass "16 (b) a line break in the version forges no line" || fail "16 (b) a line break in the version forges no line" "got: $OUT"
+# (c) the tags are united over every definition that publishes the name
+COMPAT=image/app-compat/image.yaml
+fresh; tags app-compat 'tags:' '  - 1.0-compat'; at 1.0-compat; passes "16 (c) a claim at a tag of the sibling alone"
+at 1.1 "n['timestamp'] = '2026-11-04T00:00:00Z'"; passes "16 (c) and one at a tag of app alone"
+at 1.1-compat; unpublished "16 (c) a claim at a tag of neither" "$ONE" CVE-2026-1002 "pkg:oci/app@1.1-compat?$QUAL" 1.1-compat "$DEF" "$COMPAT" 1.0 1.1 1.0-compat
+fresh; at 1.0-compat; NOT="$COMPAT" unpublished "16 (c) a claim at a tag of a sibling that is not there" "$ONE" CVE-2026-1002 "pkg:oci/app@1.0-compat?$QUAL" 1.0-compat "$DEF" 1.0 1.1
+fresh; tags app-compat 'tags:' '  - 1.0-compat'; rm -r "$SB/head/image/app"; at 1.0-compat; passes "16 (c) the sibling is the only definition"
+at 1.1; NOT="$DEF" unpublished "16 (c) the sibling is the only definition, a tag app had" "$ONE" CVE-2026-1002 "pkg:oci/app@1.1?$QUAL" 1.1 "$COMPAT" 1.0-compat
+# the name is the last segment of image:, whole, however the line is spelled
+fresh; publishes app-compat "\"$APP\" # the variant"; tags app-compat 'tags:' '  - 2.0'; at 2.0; passes "16 (c) the sibling's image: line quoted and with a comment"
+for IMAGE in ghcr.io/acme/imgs/my-app ghcr.io/acme/app/imgs ghcr.io/acme/imgs/web; do
+  fresh; publishes other "$IMAGE"; tags other 'tags:' '  - 2.0'; at 2.0
+  NOT="image/other/image.yaml" unpublished "16 (c) a tag of $IMAGE" "$ONE" CVE-2026-1002 "pkg:oci/app@2.0?$QUAL" 2.0 "$DEF" 1.0 1.1
+done
+# (d) no definition publishes the name: not A4's, and no crash
+for W in app-compat nothing '' 'a*' 'app.'; do
+  fresh; tags app-compat 'tags:' '  - 1.0-compat'; at 9.9 "n['products'][0]['@id'] = 'pkg:oci/$W@9.9?$QUAL'"; passes "16 (d) a claim about '$W', which nothing publishes"
+done
+fresh; rm -r "$SB/head/image/app"; at 9.9; passes "16 (d) a claim about app without its definition"
+fresh; rm -r "$SB/head/image"; at 9.9; passes "16 (d) a head without definitions"
+# a claim without a version is not A4's either
+for W in "pkg:oci/app?$QUAL" "pkg:oci/app@?$QUAL" "pkg:oci/app?repository_url=$APP@9.9" "pkg:oci/app#usr/x@9.9" "pkg:oci/@acme/app?$QUAL" "https://example.com/app@9.9"; do
+  fresh; tags app; at 1.2 "n['products'][0]['@id'] = '$W'"; passes "16 (d) a claim about $W"
+done
+# (e) how the list is written
+fresh; tags app 'tags:  ' '  - "2.0" # the line' "  - '2.1'" '  # - 2.2' '' '  -   2.3   # "2.4"' '  - 2.10' '  - "2.5"  '
+for V in 2.0 2.1 2.3 2.10 2.5; do
+  at "$V"; passes "16 (e) a claim at $V of a list quoted and with comments"
+done
+for V in 2.2 2.4 '"2.0"' line; do
+  fresh; tags app 'tags:' '  - "2.0" # the line' "  - '2.1'" '  # - 2.2' '  - 2.3 # "2.4"'
+  at "$V"; run
+  [ "$RC" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq 1 ] && holds "$(grep '::error' <<<"$OUT")" "$DEF" && pass "16 (e) a claim at $V, which that list only mentions" \
+    || fail "16 (e) a claim at $V, which that list only mentions" "want: exit 1 and one ::error line naming $DEF" "exit=$RC" "got: $OUT"
+done
+fresh; tags app 'tags:' '- 2.0' '- "2.1"'; at 2.1; passes "16 (e) a list without indent"
+# (f) a definition without tags
+for LIST in "" "tags:" "# tags:"; do
+  fresh; tags app "$LIST"; passes "16 (f) an image.yaml with '$LIST', nothing new"
+  at 1.0; NOT="7.7" unpublished "16 (f) an image.yaml with '$LIST'" "$ONE" CVE-2026-1002 "pkg:oci/app@1.0?$QUAL" 1.0 "$DEF"
+  grep '::error' <<<"$OUT" | grep -qiE "(no|any|without) ([a-z]+ )?['\"]?tags?" && pass "16 (f) with '$LIST' the line says it has no tags" || fail "16 (f) with '$LIST' the line says it has no tags" "want: no tags" "got: $OUT"
+  tags app-compat 'tags:' '  - 1.0'; passes "16 (f) an image.yaml with '$LIST', the sibling has the tag"
+done
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-append tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
