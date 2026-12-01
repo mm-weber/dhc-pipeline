@@ -424,6 +424,25 @@ out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
   && pass "a definition no compile report names stays a warning with the largest ceiling" \
   || fail "a definition no compile report names stays a warning with the largest ceiling" "rc=$rc" "$out"
 
+# 20: in rescan mode a breach does not hide a pairing error (F25). One
+#     exception over its ceiling (a CRITICAL finding, 60 days against 30) AND
+#     one Trivy report no compile report claims: the run exits 1 and prints
+#     BOTH the breach line and the error naming the unpaired report. Printed
+#     one at a time, the pairing error would show up only on the run after the
+#     breach is cleared, and until then the unclaimed report's findings are
+#     tiered against nothing without anyone being told.
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0016 2031-03-01 2031-04-30; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+report "$SB/reports/grafana__abc123abc123__linux-amd64.json" "CVE-2026-0016:CRITICAL:suppressed"
+compiled grafana abc123abc123 grafana
+report "$SB/reports/valkey__6e080491a512__linux-arm64.json" "CVE-2026-0016:CRITICAL:uncovered"
+out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
+[ "$rc" -eq 1 ] \
+  && grep -F "::error::check-exceptions: triage/accepted-risk/grafana.yaml: CVE-2026-0016 runs 60 days" <<<"$out" | grep -qF "over its 30-day ceiling (CRITICAL in the scan report)" \
+  && names_error "$out" "report $SB/reports/valkey__6e080491a512__linux-arm64.json is claimed by no compile report" \
+  && pass "a breach and an unpaired report in one rescan run are both printed (exit 1)" \
+  || fail "a breach and an unpaired report in one rescan run are both printed (exit 1)" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-exceptions tests passed"
