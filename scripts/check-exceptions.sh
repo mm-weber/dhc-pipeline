@@ -22,7 +22,7 @@
 # (Req 6.51). Both fail on any breach, naming file, exception and tier.
 #
 # The gate's one report must be readable as a Trivy report (owner's decision
-# 1A of 2026-12-01; F21, F22, F33, F34): a JSON object with SchemaVersion whose
+# 1A of 2026-12-01, cluster 3.9): a JSON object with SchemaVersion whose
 # Results, when present, is a list of objects. Trivy writes Results with
 # omitempty, so a clean image's report may carry no Results key, and that is a
 # readable report with no findings. Anything else (missing, empty, not JSON,
