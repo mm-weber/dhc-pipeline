@@ -11,7 +11,8 @@
 # definition's url names the target architecture and a vars: value pins both
 # arches, amd64 and arm64, as 64 lower-case hex (review F6, tarball class),
 # and a build step runs 'sha256sum -c' (or --check) on the downloaded file
-# (its files: path) with that pin var, so the build checks what it fetches.
+# (its files: path, which every https download must carry) with that pin
+# var, so the build checks what it fetches.
 #
 # In a definition (image/*/image.yaml) every `uses:` value is read from the
 # parsed YAML (python3 with PyYAML, flow style included): it carries the
@@ -289,7 +290,8 @@ PY
         # Each pin var is used by a runs: line that pipes it with the
         # downloaded file's path (its files: path) into 'sha256sum -c' (or
         # --check); a pin no step checks leaves the build trusting whatever
-        # the url serves. A url with no files: path names no file to check.
+        # the url serves. Every https url: carries a path: (the file the
+        # step checks), refused by its url otherwise.
         tar_out=$(python3 - "$file" "$rel" <<'PY'
 import re, sys
 import yaml
@@ -312,8 +314,11 @@ def walk(node):
     if isinstance(node, yaml.MappingNode):
         url_v = next((v for k, v in node.value if isinstance(k, yaml.ScalarNode) and k.value == "url"), None)
         path_v = next((v for k, v in node.value if isinstance(k, yaml.ScalarNode) and k.value == "path"), None)
-        if isinstance(url_v, yaml.ScalarNode) and re.match(r'^https?://', url_v.value.strip()) and isinstance(path_v, yaml.ScalarNode):
-            downloads.append(path_v.value.strip())
+        if isinstance(url_v, yaml.ScalarNode) and re.match(r'^https?://', url_v.value.strip()):
+            if isinstance(path_v, yaml.ScalarNode) and path_v.value.strip():
+                downloads.append(path_v.value.strip())
+            else:
+                print(f"::error file={rel},line={url_v.start_mark.line + 1}::{conv}: tarball url '{url_v.value.strip()}' has no path:; every download lands at a named file, the one its 'sha256sum -c' step checks")
         for k, v in node.value:
             if isinstance(k, yaml.ScalarNode) and k.value == "runs" and isinstance(v, yaml.ScalarNode):
                 runs_lines.extend(v.value.splitlines())
@@ -345,13 +350,13 @@ for name, line, amd, arm in pins:
     for arch, val in (("amd64", amd), ("arm64", arm)):
         if not sha.match(val):
             print(f"::error file={rel},line={line}::{conv}: vars: {name} pins {arch} as '{val}', not a sha256 (64 lower-case hex)")
-# Scoped to downloads that land at a files: path: that path is the file a
-# step can check, and without one there is no named file to hold it to.
-for name, line, _, _ in (pins if downloads else []):
+# Every pin is checked by a step, path: or not (a download without one is
+# refused above); with paths, the check line names one of them.
+for name, line, _, _ in pins:
     var = "${" + name + "}"
-    ok = any(check_cmd.search(l) and var in l and any(d in l for d in downloads) for l in runs_lines)
+    ok = any(check_cmd.search(l) and var in l and (not downloads or any(d in l for d in downloads)) for l in runs_lines)
     if not ok:
-        files = ", ".join(f"'{d}'" for d in downloads)
+        files = ", ".join(f"'{d}'" for d in downloads) or "it fetches"
         print(f"::error file={rel},line={line}::{conv}: vars: {name} is checked by no build step; a runs: line must pipe '{var}' and the download {files} into 'sha256sum -c' (or --check)")
 PY
 )
