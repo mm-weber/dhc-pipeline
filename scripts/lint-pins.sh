@@ -7,7 +7,9 @@
 # definition states must be the one its `vars: VERSION` declares (Req 7.4,
 # docs/CONVENTIONS.md "Upstream tracking").
 # Each git+ source url carries a version ref and its checksum: is a 40-hex
-# commit hash (Req 1.3, review F6).
+# commit hash (Req 1.3, review F6). A cross-origin-checksum (tarball)
+# definition's url names the target architecture and a vars: value pins both
+# arches, amd64 and arm64, as 64 lower-case hex (review F6, tarball class).
 #
 # In a definition (image/*/image.yaml) every `uses:` value is read from the
 # parsed YAML (python3 with PyYAML, flow style included): it carries the
@@ -241,6 +243,59 @@ PY
         if [ "$c_git" -gt 0 ]; then
           echo "::error file=${rel}::authenticity convention (docs/CONVENTIONS.md): class 'cross-origin-checksum' belongs to a repackaged tarball, but the definition's source is git+ (Req 1.10)"
           violations=$((violations + 1))
+        fi
+        # The shape of the tarball pin (review F6, tarball class; Req 1.3),
+        # grafana's: every https url: names the target architecture
+        # (${target.arch} or a #{ } expression on it), and a vars: value
+        # holds the per-arch idiom verify-arch-pins.sh reads, both halves 64
+        # lower-case hex. Without them that script finds nothing to verify.
+        tar_out=$(python3 - "$file" "$rel" <<'PY'
+import re, sys
+import yaml
+path, rel = sys.argv[1:3]
+conv = "pinning convention (docs/CONVENTIONS.md)"
+try:
+    with open(path) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError:
+    sys.exit(0)  # already reported by the uses: check
+arch_url = re.compile(r'\$\{target\.arch\}|#\{[^}]*target\.arch[^}]*\}')
+per_arch = re.compile(r'target\.arch\s*==\s*"amd64"\s*\?\s*"([^"]*)"\s*:\s*"([^"]*)"')
+sha = re.compile(r'^[0-9a-f]{64}$')
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "url" and isinstance(v, yaml.ScalarNode):
+                u = v.value.strip()
+                if re.match(r'^https?://', u) and not arch_url.search(u):
+                    print(f"::error file={rel},line={v.start_mark.line + 1}::{conv}: tarball url '{u}' does not name the target architecture; use ${{target.arch}} so each arch fetches its own pinned artifact")
+            walk(k); walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+if root is None:
+    sys.exit(0)
+walk(root)
+pins = []
+if isinstance(root, yaml.MappingNode):
+    for k, v in root.value:
+        if isinstance(k, yaml.ScalarNode) and k.value == "vars" and isinstance(v, yaml.MappingNode):
+            for vk, vv in v.value:
+                if isinstance(vv, yaml.ScalarNode):
+                    m = per_arch.search(vv.value)
+                    if m:
+                        pins.append((vk.value, vv.start_mark.line + 1, m.group(1), m.group(2)))
+if not pins:
+    print(f"::error file={rel}::{conv}: no per-arch sha256 pin; a vars: value must pin amd64 and arm64 as '#{{ target.arch == \"amd64\" ? \"<64 hex>\" : \"<64 hex>\" }}'")
+for name, line, amd, arm in pins:
+    for arch, val in (("amd64", amd), ("arm64", arm)):
+        if not sha.match(val):
+            print(f"::error file={rel},line={line}::{conv}: vars: {name} pins {arch} as '{val}', not a sha256 (64 lower-case hex)")
+PY
+)
+        if [ -n "$tar_out" ]; then
+          printf '%s\n' "$tar_out"
+          violations=$((violations + $(printf '%s\n' "$tar_out" | wc -l)))
         fi ;;
       none)
         echo "::error file=${rel}::authenticity convention (docs/CONVENTIONS.md): class 'none' declares that nothing verifies this upstream; declare signed-tag, signed-commit or cross-origin-checksum (Req 1.11)"
