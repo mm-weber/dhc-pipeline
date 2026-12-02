@@ -883,5 +883,84 @@ run_case "git pin: a commit hash with trailing characters fails, naming it" 1 "'
 fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "${SHA40}0" > "$SB/image/app/image.yaml"
 run_case "git pin: a 41-hex checksum fails, naming it" 1 "'${SHA40}0'"
 
+# --- review bypasses (review F5, F7, cluster 3.12) ---------------------------
+# The F5 and F7 reads left ways round them. A vars: value was judged an image
+# reference by its shape, so a Docker Hub short name, a reference without a tag,
+# a localhost registry or an upper-case host passed, and vars under a build were
+# never read. The /main check matched the dhi.io host exactly as written, so an
+# upper-case host or a port slipped past it, and a repositories: value that is
+# one string was skipped. A uses: digest was anchored at its end only, and a
+# per-arch pin written arm64 first was ignored beside a good one.
+
+# 99: a var whose name ends in _REFERENCE or _IMAGE carries the digest, whatever
+#     its value looks like; each refused, naming the value and the var
+for ref in 'golang:1.25-alpine' 'dhi.io/golang' 'localhost:5000/golang:1.25' 'Dhi.io/golang:1.27' 'dhi.io/golang@sha256:abc'; do
+  fresh; vars_def "  VERSION: 1.0.0
+  GOLANG_REFERENCE: \"$ref\"" > "$SB/image/app/image.yaml"
+  run_case "vars: _REFERENCE '$ref' fails, naming it" 1 "'$ref'"
+  run_case "vars: _REFERENCE '$ref' fails, naming the var" 1 "GOLANG_REFERENCE"
+done
+fresh; vars_def "  VERSION: 1.0.0
+  BUILDER_IMAGE: golang:1.25-alpine" > "$SB/image/app/image.yaml"
+run_case "vars: an _IMAGE var with a short name fails, naming the var" 1 "BUILDER_IMAGE"
+
+# 100: vars nested under a build count too
+fresh; uses_def "    - name: app
+      vars:
+        GOLANG_REFERENCE: golang:1.25-alpine
+      pipeline:
+        - uses: go/build@v1" > "$SB/image/app/image.yaml"
+run_case "vars: a _REFERENCE under a build fails, naming it" 1 "'golang:1.25-alpine'"
+run_case "vars: a _REFERENCE under a build fails, naming the var" 1 "GOLANG_REFERENCE"
+fresh; uses_def "    - name: app
+      vars:
+        GOLANG_REFERENCE: dhi.io/golang:1.27@$DIGEST
+      pipeline:
+        - uses: go/build@v1" > "$SB/image/app/image.yaml"
+run_case "vars: a pinned _REFERENCE under a build passes" 0
+
+# 101: the /main check matches the dhi.io host case-insensitively, with an
+#      optional port, over http as well as https
+dhi_repo() { # repo-url -> the auth_def fixture with that url in place of the /main line
+  auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" \
+    | sed "s|https://dhi.io/apk/alpine/v3.23/main|$1|"
+}
+for u in 'https://DHI.io/apk/alpine/v3.23/security' 'https://dhi.io:443/apk/alpine/v3.23/security' 'http://dhi.io/apk/alpine/v3.23/security'; do
+  fresh; dhi_repo "$u" > "$SB/image/app/image.yaml"
+  run_case "dhi.io: '$u' fails, naming it" 1 "dhi.io package repository '$u' is not of shape"
+done
+
+# 102: a repositories: value that is a single string is read as one entry
+fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" \
+  | sed "/^  repositories:$/,/dl-cdn/c\\  repositories: https://dhi.io/apk/alpine/v3.23/security" > "$SB/image/app/image.yaml"
+grep -q '^  repositories: https://dhi.io/apk/alpine/v3.23/security$' "$SB/image/app/image.yaml" || { echo "FAIL case 102 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "dhi.io: a single-string repositories: value fails, naming it" 1 "dhi.io package repository 'https://dhi.io/apk/alpine/v3.23/security' is not of shape"
+
+# 103: the action form. CONVENTIONS.md (Definitions) and user-manual.md (the
+#      troubleshooting row for this lint) define an action as <name>/<name>@v<N>,
+#      a named template inside the pinned frontend; '@v1' is no digest, so
+#      'library/golang@v1' is not an image reference either. It has the action
+#      form and keeps passing (case 12 unchanged).
+fresh; uses_def "    - name: build
+      pipeline:
+        - uses: library/golang@v1" > "$SB/image/app/image.yaml"
+run_case "uses: 'library/golang@v1' has the action form and passes" 0
+
+# 104: a uses: digest is exactly 64 hex; characters after it are refused
+fresh; uses_def "    - name: build
+      uses: dhi.io/golang:1.27@${DIGEST}abc" > "$SB/image/app/image.yaml"
+run_case "uses: a digest with trailing hex fails, naming it" 1 "'dhi.io/golang:1.27@${DIGEST}abc'"
+fresh; uses_def "    - name: build
+      uses: dhi.io/golang:1.27@${DIGEST}0" > "$SB/image/app/image.yaml"
+run_case "uses: a 65-hex digest fails, naming it" 1 "'dhi.io/golang:1.27@${DIGEST}0'"
+
+# 105: per-arch pins written arm64 first are not read by verify-arch-pins.sh;
+#      refused alone, and beside a good pin, naming the var
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"arm64\" ? \"$SHA64_ARM\" : \"$SHA64_AMD\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: arm64-first pins alone fail" 1
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"amd64\" ? \"$SHA64_AMD\" : \"$SHA64_ARM\" }'
+  LIB_SHA256: '#{ target.arch == \"arm64\" ? \"$SHA64_ARM\" : \"$SHA64_AMD\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: arm64-first pins beside a good pin fail, naming the var" 1 "LIB_SHA256"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
