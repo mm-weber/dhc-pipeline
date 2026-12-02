@@ -14,9 +14,11 @@
 # In a definition (image/*/image.yaml) every `uses:` value is read from the
 # parsed YAML (python3 with PyYAML, flow style included): it carries the
 # digest unless it has the frontend's action form, name/name@vN (review F5).
-# A top-level `vars:` value that is an image reference (a registry host with
-# a dot, a path, and a tag or digest, as GOLANG_REFERENCE) carries the digest
-# too; versions, shas, tarball urls and checksums are not references (F5).
+# A `vars:` value, top-level or under a build, that is an image reference (a
+# registry host with a dot, a path, and a tag or digest) carries the digest
+# too, and so does every var whose name ends in _REFERENCE or _IMAGE (as
+# GOLANG_REFERENCE), whatever its value looks like; versions, shas, tarball
+# urls and checksums are not references (F5).
 #
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
@@ -98,8 +100,9 @@ while IFS= read -r -d '' file; do
   # is the frontend's action form (go/build@v1): no registry dot, resolved
   # inside the pinned frontend. A Docker Hub short name (golang:1.25) or a
   # library/ path is an image and needs its digest like any other (Req 1.2, 1.6).
-  # The same read covers the top-level vars: block, where a builder image is
-  # handed to the steps by name and no image:/base:/uses: key would see it.
+  # The same read covers every vars: block (top-level or under a build), where
+  # a builder image is handed to the steps by name and no image:/base:/uses:
+  # key would see it.
   if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
     uses_out=$(python3 - "$file" "$rel" "$DIGEST_RE" <<'PY'
 import re, sys
@@ -134,17 +137,27 @@ if root is not None:
 # host with a dot (optional port), a path, then a tag and/or a digest; a url
 # (https://...) has a scheme and never matches
 image_ref = re.compile(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]+)?(/[a-z0-9._-]+)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(@sha256:[A-Za-z0-9]+)?$')
-if isinstance(root, yaml.MappingNode):
-    for k, v in root.value:
-        if not (isinstance(k, yaml.ScalarNode) and k.value == "vars" and isinstance(v, yaml.MappingNode)):
-            continue
-        for vk, vv in v.value:
-            if not isinstance(vv, yaml.ScalarNode):
-                continue
-            ref = vv.value.strip()
-            m = image_ref.match(ref)
-            if m and (m.group(4) or m.group(5)) and not pinned.search(ref):
-                print(f"::error file={rel},line={vv.start_mark.line + 1}::{conv}: vars: {vk.value} holds the floating image reference '{ref}', pin by @sha256 digest (64 hex)")
+# A var named as a reference is judged by its name, not its value's shape: a
+# Docker Hub short name, a tagless or localhost reference is still an image.
+ref_name = re.compile(r'_(REFERENCE|IMAGE)$')
+def check_vars(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "vars" and isinstance(v, yaml.MappingNode):
+                for vk, vv in v.value:
+                    if not isinstance(vv, yaml.ScalarNode):
+                        continue
+                    ref = vv.value.strip()
+                    m = image_ref.match(ref)
+                    named = isinstance(vk, yaml.ScalarNode) and ref_name.search(vk.value)
+                    if (named or (m and (m.group(4) or m.group(5)))) and not pinned.search(ref):
+                        print(f"::error file={rel},line={vv.start_mark.line + 1}::{conv}: vars: {vk.value} holds the floating image reference '{ref}', pin by @sha256 digest (64 hex)")
+            check_vars(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            check_vars(item)
+if root is not None:
+    check_vars(root)
 PY
 )
     if [ -n "$uses_out" ]; then
@@ -283,6 +296,8 @@ except yaml.YAMLError:
     sys.exit(0)  # already reported by the uses: check
 arch_url = re.compile(r'\$\{target\.arch\}|#\{[^}]*target\.arch[^}]*\}')
 per_arch = re.compile(r'target\.arch\s*==\s*"amd64"\s*\?\s*"([^"]*)"\s*:\s*"([^"]*)"')
+# arm64 first is a pin verify-arch-pins.sh does not read; refused by name
+swapped = re.compile(r'target\.arch\s*==\s*"arm64"\s*\?')
 sha = re.compile(r'^[0-9a-f]{64}$')
 def walk(node):
     if isinstance(node, yaml.MappingNode):
@@ -304,6 +319,8 @@ if isinstance(root, yaml.MappingNode):
         if isinstance(k, yaml.ScalarNode) and k.value == "vars" and isinstance(v, yaml.MappingNode):
             for vk, vv in v.value:
                 if isinstance(vv, yaml.ScalarNode):
+                    if swapped.search(vv.value):
+                        print(f"::error file={rel},line={vv.start_mark.line + 1}::{conv}: vars: {vk.value} pins arm64 first; write '#{{ target.arch == \"amd64\" ? \"<64 hex>\" : \"<64 hex>\" }}', the order verify-arch-pins.sh reads")
                     m = per_arch.search(vv.value)
                     if m:
                         pins.append((vk.value, vv.start_mark.line + 1, m.group(1), m.group(2)))
@@ -334,7 +351,9 @@ PY
     # security and els lines are entitlement-gated (the DHI terms memo, Q4);
     # a definition naming one builds for whoever holds the entitlement and
     # nobody else. Every repositories: list is read from the parsed YAML, so
-    # block and flow style are checked alike (review F7).
+    # block and flow style are checked alike, and a single string is one
+    # entry; the dhi.io host is matched in any case, with any port, over http
+    # or https, and only the exact https://dhi.io form passes (review F7).
     while IFS=$'\t' read -r line_no repo_url; do
       if ! [[ "$repo_url" =~ ^https://dhi\.io/(apk/[^/]+/[^/]+|deb/[^/]+)/main/?$ ]]; then
         echo "::error file=${rel},line=${line_no}::authenticity convention (docs/CONVENTIONS.md): dhi.io package repository '${repo_url}' is not of shape dhi.io/apk/<distro>/<release>/main or dhi.io/deb/<distro>/main (Req 1.12)"
@@ -351,12 +370,12 @@ try:
         root = yaml.compose(f)
 except yaml.YAMLError:
     sys.exit(0)
-dhi = re.compile(r'^https?://dhi\.io/')
+dhi = re.compile(r'^https?://dhi\.io(:[0-9]+)?/', re.I)
 def walk(node):
     if isinstance(node, yaml.MappingNode):
         for k, v in node.value:
-            if isinstance(k, yaml.ScalarNode) and k.value == "repositories" and isinstance(v, yaml.SequenceNode):
-                for item in v.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "repositories" and isinstance(v, (yaml.SequenceNode, yaml.ScalarNode)):
+                for item in (v.value if isinstance(v, yaml.SequenceNode) else [v]):
                     if isinstance(item, yaml.ScalarNode) and dhi.match(item.value.strip()):
                         print(f"{item.start_mark.line + 1}\t{item.value.strip()}")
             walk(k); walk(v)
