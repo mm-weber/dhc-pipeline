@@ -962,5 +962,50 @@ fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"amd64\" ? \"$SHA64_AMD\" :
   LIB_SHA256: '#{ target.arch == \"arm64\" ? \"$SHA64_ARM\" : \"$SHA64_AMD\" }'" > "$SB/image/app/image.yaml"
 run_case "tarball pin: arm64-first pins beside a good pin fail, naming the var" 1 "LIB_SHA256"
 
+# --- the checksum step of a tarball pin (review F6, cluster 3.12) -----------
+# The tarball shape check reads the url and the per-arch pin var, not the step
+# that uses them: grafana keeping GRAFANA_SHA256 and losing its 'sha256sum -c'
+# step passed, so the build would stop checking the download it fetches. A
+# cross-origin-checksum definition has a build step that runs 'sha256sum -c'
+# (or --check) on the downloaded file (the files: path) and references the
+# per-arch pin var; refused by name otherwise.
+
+# 106: no checksum step at all is refused, naming the pin var and the command
+fresh; tar_def | sed '/- name: verify checksum/,$d' > "$SB/image/app/image.yaml"
+grep -q 'sha256sum' "$SB/image/app/image.yaml" && { echo "FAIL case 106 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: a tarball without a sha256sum -c step fails, naming the var" 1 "APP_SHA256"
+run_case "checksum step: a tarball without a sha256sum -c step fails, naming the command" 1 "sha256sum -c"
+
+# 107: a step that names the pin var but does not check it is refused
+fresh; tar_def | sed 's/| sha256sum -c -/> \/dev\/null/' > "$SB/image/app/image.yaml"
+grep -q 'sha256sum' "$SB/image/app/image.yaml" && { echo "FAIL case 107 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: the pin var echoed without sha256sum -c fails, naming the var" 1 "APP_SHA256"
+
+# 108: a sha256sum -c step that does not reference the pin var is refused
+fresh; tar_def | sed "s/\\\${APP_SHA256}/$SHA64_AMD/" > "$SB/image/app/image.yaml"
+grep -q '{APP_SHA256}' "$SB/image/app/image.yaml" && { echo "FAIL case 108 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: sha256sum -c without the pin var fails, naming the var" 1 "APP_SHA256"
+
+# 109: a sha256sum -c step on another file than the download is refused,
+#      naming the downloaded file
+fresh; tar_def | sed 's#/app.tar.gz" | sha256sum#/other.tar.gz" | sha256sum#' > "$SB/image/app/image.yaml"
+grep -q 'other.tar.gz" | sha256sum -c' "$SB/image/app/image.yaml" || { echo "FAIL case 109 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: sha256sum -c on another file fails, naming the download" 1 "app.tar.gz"
+
+# 110: controls: the long option passes, and so does the short one
+fresh; tar_def | sed 's/sha256sum -c -/sha256sum --check -/' > "$SB/image/app/image.yaml"
+grep -q 'sha256sum --check' "$SB/image/app/image.yaml" || { echo "FAIL case 110 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: sha256sum --check on the download with the pin var passes" 0
+fresh; tar_def > "$SB/image/app/image.yaml"
+run_case "checksum step: sha256sum -c on the download with the pin var passes" 0
+
+# 111: the real grafana without its verify step is refused, naming
+#      GRAFANA_SHA256 and the file; as shipped it passes (case 95)
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+sed -i '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
+grep -q 'sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 111 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: grafana without its sha256sum -c step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
+run_case "checksum step: grafana without its sha256sum -c step fails, naming the file" 1 "image/grafana/image.yaml"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
