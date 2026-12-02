@@ -261,7 +261,15 @@ merged = []          # every surviving source statement, in file then document o
 # package purls its not_affected and fixed statements name as subcomponents,
 # or to None once any surviving product of one of them names none: that
 # product excuses the id as it stands, so the statement answers for the whole id.
+# Filled once every file is read (F23): a claim answers only while no later
+# correction cancels it, and the correction may sit in any file.
 covered = {}
+# F23, owner's decisions of 2026-12-01: VEX is additive, a wrong claim is never
+# removed but corrected by a LATER under_investigation statement. Each surviving
+# product of a source statement, keyed by its SOURCE product @id (before the
+# digest rewrite) and its subcomponent set, with the statement's timestamp.
+claims = []          # (cve, source @id, subcomponents, timestamp) of not_affected and fixed
+corrections = []     # the same, of under_investigation
 author = "dhc-pipeline triage"
 
 for path in sorted(glob.glob(os.path.join(src, "*.json"))):
@@ -293,6 +301,11 @@ for path in sorted(glob.glob(os.path.join(src, "*.json"))):
             # orders supersession (Req 6.22). One product per digest, so a
             # consumer pinning the index or a platform manifest reads the same
             # claim.
+            subs = frozenset(sub["@id"] for sub in (product.get("subcomponents") or []) if sub.get("@id"))
+            if st.get("status") in ("not_affected", "fixed"):
+                claims.append((cve, pid, subs, st.get("timestamp")))
+            elif st.get("status") == "under_investigation":
+                corrections.append((cve, pid, subs, st.get("timestamp")))
             for d in digests:
                 copy = dict(product)
                 copy["@id"] = f"pkg:oci/{image}@{d}"
@@ -301,14 +314,6 @@ for path in sorted(glob.glob(os.path.join(src, "*.json"))):
             st["products"] = products
             statements.append(st)
             compiled += 1
-            if st.get("status") in ("not_affected", "fixed"):
-                per_product = [{sub["@id"] for sub in (product.get("subcomponents") or []) if sub.get("@id")}
-                               for product in products]
-                subs = set().union(*per_product)
-                if not all(per_product) or covered.get(cve, set()) is None:
-                    covered[cve] = None
-                else:
-                    covered.setdefault(cve, set()).update(subs)
 
     merged.extend(statements)
 
@@ -353,6 +358,25 @@ def instant(stamp):
     if when.tzinfo is None:
         when = when.replace(tzinfo=datetime.timezone.utc)
     return when.astimezone(datetime.timezone.utc)
+def cancelled(claim):
+    """F23. A claim is cancelled by a correction for the same CVE id, the
+    identical source product @id and the identical subcomponent set, whose
+    timestamp is a later instant (the time rule: never compared as text). The
+    newest statement decides, as Trivy reads it; a fixed or not_affected after
+    the correction is a new claim and answers again."""
+    cve, pid, subs, ts = claim
+    when = instant(ts)
+    return when is not None and any(
+        c[:3] == (cve, pid, subs) and instant(c[3]) is not None and instant(c[3]) > when
+        for c in corrections)
+for claim in claims:
+    if cancelled(claim):
+        continue
+    cve, _, subs, _ = claim
+    if not subs or covered.get(cve, set()) is None:
+        covered[cve] = None
+    else:
+        covered.setdefault(cve, set()).update(subs)
 def written(when):
     """The time rule: an instant is written in UTC to the second."""
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
