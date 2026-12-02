@@ -35,6 +35,11 @@ results:
     rule: check-run-as-nonroot
     resources: [root-pod]
     result: fail
+  # restricted standard: every container counts, not the pod alone (F16)
+  - policy: require-nonroot
+    rule: check-run-as-nonroot
+    resources: [container-root-pod, escalation-pod]
+    result: fail
   # a digest-shaped reference that resolves to nothing (task 8.4)
   - policy: require-image-digest
     rule: check-image-digest
