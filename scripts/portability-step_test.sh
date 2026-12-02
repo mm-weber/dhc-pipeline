@@ -14,6 +14,12 @@
 #   - a block is counted only when its section exists in block.md, so the
 #     summary's count is the blocks that exist;
 #   - gating off, a divergence changes nothing.
+# Cluster 3.9 adds:
+#   - a report that is not JSON, or has no ArtifactName (or a null one), is
+#     an ::error:: naming the file and exit 1, never a '<name>@null' block;
+#   - every manifest's section survives in block.md (the stub overwrites
+#     unless the step passes --append);
+#   - another consumer's failed scan is unmeasured=1, exit 0.
 # Seam: the step's siblings. The suite copies portability-step.sh into a
 # sandbox root's scripts/ beside the real triage-policy.sh and stubbed
 # vex-consumer.sh and vex-portability.sh, and runs it from that root, so a
@@ -32,12 +38,16 @@ cp "$ROOT/catalogue-policy.yaml" "$SB/root/"
 cp "$HERE/portability-step.sh" "$HERE/triage-policy.sh" "$SB/root/scripts/"
 # vex-consumer.sh: writes a one-line record and exits 0; with --report (the
 # authoritative normalisation) it exits 1 for a report whose path holds
-# STUB_NORM_FAIL, as the real adapter does on an unreadable report
+# STUB_NORM_FAIL, as the real adapter does on an unreadable report; with
+# --scan it exits 1 for a reference that holds STUB_SCAN_FAIL (a grype failure)
 cat > "$SB/root/scripts/vex-consumer.sh" <<'STUB'
 #!/usr/bin/env bash
 printf 'vex-consumer %s\n' "$*" >> "${STUB_ARGV}"
-consumer="$1"; out="$2"; shift 2; report=""
-while [ $# -gt 0 ]; do case "$1" in --report) report="$2"; shift 2 ;; *) shift ;; esac; done
+consumer="$1"; out="$2"; shift 2; report="" scan=""
+while [ $# -gt 0 ]; do case "$1" in --report) report="$2"; shift 2 ;; --scan) scan="$2"; shift 2 ;; *) shift ;; esac; done
+if [ -n "$scan" ] && [ -n "${STUB_SCAN_FAIL:-}" ] && [[ "$scan" == *"${STUB_SCAN_FAIL}"* ]]; then
+  echo "stub: ${consumer} scan of ${scan} failed" >&2; exit 1
+fi
 if [ -n "$report" ] && [ -n "${STUB_NORM_FAIL:-}" ] && [[ "$report" == *"${STUB_NORM_FAIL}"* ]]; then
   echo "::error::vex-consumer: stub: ${report} could not be normalised" >&2; exit 1
 fi
@@ -51,14 +61,16 @@ STUB
 #   gating   appends the section, a divergence as ::error::, exit 1 (gating on)
 #   refuse   writes nothing, exit 2 (the real script's "no block")
 #   silent   writes nothing, exit 0 (a crash that left no section)
+# Like the real script, it replaces --out unless --append is given.
 cat > "$SB/root/scripts/vex-portability.sh" <<'STUB'
 #!/usr/bin/env bash
 printf 'vex-portability %s\n' "$*" >> "${STUB_ARGV}"
-label="" out="" json=""
-while [ $# -gt 0 ]; do case "$1" in --label) label="$2"; shift 2 ;; --out) out="$2"; shift 2 ;; --json) json="$2"; shift 2 ;; --root) shift 2 ;; *) shift ;; esac; done
+label="" out="" json="" append=""
+while [ $# -gt 0 ]; do case "$1" in --label) label="$2"; shift 2 ;; --out) out="$2"; shift 2 ;; --json) json="$2"; shift 2 ;; --root) shift 2 ;; --append) append=1; shift ;; *) shift ;; esac; done
 mode=ok
 for pair in ${STUB_VP_MODES:-}; do [[ "$label" == "${pair%%:*}@"* ]] && mode="${pair#*:}"; done
 section() {
+  [ -n "$append" ] || : > "$out"
   grep -q '^#### VEX portability (Req 9.12)' "$out" 2>/dev/null || printf '#### VEX portability (Req 9.12)\n\n' >> "$out"
   printf -- '- %s: 1 statement(s) trivy suppressed; grype: %s\n\n' "$label" "$1" >> "$out"
   echo '{}' > "$json"
@@ -134,6 +146,41 @@ out=$(run); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q '^::error::' <<<"$out" && pass "divergence, gating off: exit 0, no ::error::" || fail "divergence, gating off: exit 0" "rc=$rc" "$out"
 [ "$(outv blocks)" = 2 ] && [ "$(outv divergences)" = 1 ] && pass "divergence, gating off: blocks=2, divergences=1" || fail "divergence, gating off: counts" "$(cat "$SB/outputs")"
 unset STUB_VP_MODES
+
+# 7 (cluster 3.9): two manifests, the first's section survives the second's;
+#    the step passes --append to every vex-portability.sh call
+fresh
+out=$(run); rc=$?
+n_vp=$(grep -c '^vex-portability ' "$STUB_ARGV"); n_app=$(grep '^vex-portability ' "$STUB_ARGV" | grep -c -- ' --append')
+[ "$n_vp" -eq 2 ] && [ "$n_app" -eq 2 ] && pass "append: every vex-portability.sh call carries --append" || fail "append: --append passed" "$(cat "$STUB_ARGV")"
+grep -q "^- grafana@${GRAFANA:0:19} (linux/amd64): " "$SB/out/portability/block.md" 2>/dev/null && grep -q "^- valkey@${VALKEY:0:19} (linux/amd64): " "$SB/out/portability/block.md" && [ "$(sections)" = 2 ] && pass "append: the first manifest's section is still in block.md after the second" || fail "append: both sections" "$(cat "$SB/out/portability/block.md" 2>/dev/null)" "$out"
+
+# 8 (cluster 3.9): another consumer's scan fails for one manifest: a warning,
+#    unmeasured=1, both blocks made, exit 0
+fresh; export STUB_SCAN_FAIL="grafana@"
+out=$(run); rc=$?
+unset STUB_SCAN_FAIL
+[ "$rc" -eq 0 ] && ! grep -q '^::error::' <<<"$out" && pass "grype failure: exit 0, no ::error::" || fail "grype failure: exit 0" "rc=$rc" "$out"
+grep -E '^::warning::portability: ' <<<"$out" | grep -qF "$GRAFANA" && pass "grype failure: a ::warning:: names the digest" || fail "grype failure: warning" "$out"
+[ "$(outv unmeasured)" = 1 ] && [ "$(outv blocks)" = 2 ] && pass "grype failure: unmeasured=1, blocks=2" || fail "grype failure: counts" "$(cat "$SB/outputs")"
+
+# 9 (cluster 3.9, F33): a report that is not JSON, has no ArtifactName, or a
+#    null one: an ::error:: naming the file, exit 1, no '<name>@null' block;
+#    the other manifest's block is still made and counted
+GBASE=grafana__aaaa00000000__linux-amd64
+for variant in notjson absent null; do
+  fresh
+  case "$variant" in
+    notjson) printf 'this is not json\n' > "$SB/out/trivy/$GBASE.json" ;;
+    absent)  printf '{"Results":[]}\n' > "$SB/out/trivy/$GBASE.json" ;;
+    null)    printf '{"ArtifactName":null,"Results":[]}\n' > "$SB/out/trivy/$GBASE.json" ;;
+  esac
+  out=$(run); rc=$?
+  [ "$rc" -eq 1 ] && pass "unreadable report ($variant): the step fails" || fail "unreadable report ($variant): the step fails" "rc=$rc" "$out"
+  grep -E '^::error::portability: ' <<<"$out" | grep -qF "$GBASE" && pass "unreadable report ($variant): an ::error:: names the file" || fail "unreadable report ($variant): named" "$out"
+  ! grep -q '@null' "$SB/out/portability/block.md" 2>/dev/null && ! grep -q '@null' "$STUB_ARGV" && pass "unreadable report ($variant): no '@null' block" || fail "unreadable report ($variant): @null block" "$(cat "$SB/out/portability/block.md" 2>/dev/null)"
+  [ "$(outv blocks)" = 1 ] && [ "$(sections)" = 1 ] && pass "unreadable report ($variant): the other manifest's block is made and counted (blocks=1)" || fail "unreadable report ($variant): other block" "$(cat "$SB/outputs")"
+done
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all portability-step tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
