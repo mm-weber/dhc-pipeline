@@ -1328,9 +1328,17 @@ check "a claim after the correction answers again" "fixed not_affected under_inv
 check "and all three source statements are carried unchanged" "0" "$(carried)"
 check "and nothing is derived" "0" "$(derived 'length')"
 
-# 46 (e): a correction cancels only the claim with the identical product @id
-#     and the identical subcomponent set. Another subcomponent, a wider set,
-#     another tag of the same build, or no tag at all leaves the claim answering.
+# 46 (e): a correction takes the answer back for the package it names, read
+#     as Trivy reads it once every surviving product is this build's digest:
+#     for one finding (CVE id and package) the newest surviving statement
+#     whose subcomponents name that package, or name none, decides. A
+#     correction for another subcomponent, or at a tag this build does not
+#     carry (dropped before anything reads it), leaves the claim answering.
+#     Replaced here: until F23's second round this case expected a wider
+#     subcomponent set, another tag of the same build (13-alpine3.23) and the
+#     versionless product to leave the claim answering. All three survive this
+#     build's tag check and name kin-openapi, so Trivy reads them as the newest
+#     statement for the finding and reports it again.
 not_cancelled() { # name, correction statement
   fresh
   vex_src "$CVEX.openvex.json" "$(claim 2026-10-21T00:00:00Z)" "$2"
@@ -1338,13 +1346,23 @@ not_cancelled() { # name, correction statement
   COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run_g7 >/dev/null
   check "$1" "0" "$(derived 'length')"
 }
+takes_back() { # name, correction statement
+  fresh
+  vex_src "$CVEX.openvex.json" "$(claim 2026-10-21T00:00:00Z)" "$2"
+  report_kin scan.json
+  COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run_g7 >/dev/null
+  check "$1" "under_investigation" "$(derived 'map(.status) | join(" ")')"
+}
+G1="pkg:oci/grafana@13.1.1-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
 not_cancelled "a correction for another subcomponent leaves the claim answering" \
   "$(correction 2026-12-01T00:00:00Z "$G7" "$TEMPO")"
-not_cancelled "a correction for a wider subcomponent set leaves the claim answering" \
+not_cancelled "a correction at a tag this build does not carry is dropped, the claim answers" \
+  "$(correction 2026-12-01T00:00:00Z "$G1" "$KIN")"
+takes_back "a correction for a wider subcomponent set naming the package takes the answer back" \
   "$(correction 2026-12-01T00:00:00Z "$G7" "$KIN $TEMPO")"
-not_cancelled "a correction at another tag of this build leaves the claim answering" \
+takes_back "a correction at the floating tag this build carries takes the answer back" \
   "$(correction 2026-12-01T00:00:00Z "$G13" "$KIN")"
-not_cancelled "a correction at the versionless product leaves the claim answering" \
+takes_back "a correction at the versionless product takes the answer back" \
   "$(correction 2026-12-01T00:00:00Z "$GRAFANA" "$KIN")"
 #     "Later" is an instant, never text. 2026-10-21T01:00:00+02:00 sorts after
 #     the claim's 2026-10-21T00:00:00Z as text and is an hour BEFORE it.
@@ -1397,6 +1415,108 @@ check "the cancelled claim's time is not first seen" "2026-12-01T06:00:00Z" "$(d
 prev_doc "$(claim 2026-10-21T00:00:00Z)" "$(stmt under_investigation 2026-11-15T00:00:00Z "$G7" "$KIN_AT" "uncovered at release time")"
 COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run_g7 >/dev/null
 check "a previous derived statement's first seen carries" "2026-11-15T00:00:00Z" "$(derived 'map(.timestamp) | join(" ")')"
+
+# 46 (h): the newest surviving statement for the finding decides, whatever
+#     product each one names. A versionless not_affected of 2026-11-15 beside
+#     the 13.1.7 claim, and only the 13.1.7 claim corrected on 2026-12-01: the
+#     correction is the newest statement naming kin-openapi, so the finding is
+#     no longer answered, and what the report lists is derived.
+fresh
+vex_src "$CVEX.openvex.json" "$(claim 2026-10-21T00:00:00Z)" "$(claim 2026-11-15T00:00:00Z "$GRAFANA")" \
+  "$(correction 2026-12-01T00:00:00Z)"
+report_kin scan.json
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run_g7 >/dev/null
+check "a versionless claim beside the corrected one does not keep answering" "under_investigation" "$(derived 'map(.status) | join(" ")')"
+check "and every source statement is carried unchanged" "0" "$(carried)"
+#     The same under a live exception: the derived statement is affected.
+fresh
+vex_src "$CVEX.openvex.json" "$(claim 2026-10-21T00:00:00Z)" "$(claim 2026-11-15T00:00:00Z "$GRAFANA")" \
+  "$(correction 2026-12-01T00:00:00Z)"
+exceptions "$CVEX" 2026-12-31 "transfer: waiting on a grafana release without the openapi3filter path" "" "$KIN"
+report_suppressed scan.json "$CVEX" "transfer: waiting on a grafana release without the openapi3filter path" "$KIN_AT"
+stamped scan.json 2026-12-01T06:00:00Z
+run_x_g7 >/dev/null
+check "and under a live exception it is published as affected" "affected" "$(derived 'map(.status) | join(" ")')"
+
+# 46 (i): a re-claim after the correction answers, at any surviving product:
+#     claim at 13.1.7, correction at the floating tag, re-claim versionless.
+fresh
+vex_src "$CVEX.openvex.json" "$(claim 2026-10-21T00:00:00Z)" "$(correction 2026-12-01T00:00:00Z "$G13")" \
+  "$(claim 2026-12-15T00:00:00Z "$GRAFANA")"
+report_kin scan.json
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run_g7 >/dev/null
+check "a re-claim after the correction answers" "0" "$(derived 'length')"
+#     Correction, re-claim, second correction: the second correction is the
+#     newest, so the finding is not answered.
+fresh
+vex_src "$CVEX.openvex.json" "$(claim 2026-10-21T00:00:00Z)" "$(correction 2026-12-01T00:00:00Z "$G13")" \
+  "$(claim 2026-12-15T00:00:00Z "$GRAFANA")" "$(correction 2026-12-20T00:00:00Z "$G13")"
+report_kin scan.json
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run_g7 >/dev/null
+check "correction, re-claim, second correction: not answered" "under_investigation" "$(derived 'map(.status) | join(" ")')"
+
+# 46 (j): another package's claim stays when the correction is at the
+#     floating tag: tempo is answered, only kin-openapi is derived.
+fresh
+vex_src "$CVEX.openvex.json" "$(claim 2026-10-21T00:00:00Z "$G7" "$KIN")" "$(claim 2026-10-21T00:00:00Z "$G7" "$TEMPO")" \
+  "$(correction 2026-12-01T00:00:00Z "$G13" "$KIN")"
+cat > "$SB/scan.json" <<JSON
+{"SchemaVersion":2,"CreatedAt":"2026-12-01T06:00:00Z",
+ "ArtifactName":"ghcr.io/mm-weber/dhc/grafana",
+ "Results":[{"Target":"$SERVER","Class":"lang-pkgs","Type":"gobinary","Vulnerabilities":[
+   {"VulnerabilityID":"$CVEX","PkgName":"github.com/getkin/kin-openapi","Severity":"HIGH","PkgIdentifier":{"PURL":"$KIN_AT"}},
+   {"VulnerabilityID":"$CVEX","PkgName":"github.com/grafana/tempo","Severity":"HIGH","PkgIdentifier":{"PURL":"$TEMPO_AT"}}]}]}
+JSON
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run_g7 >/dev/null
+check "a correction at the floating tag derives the corrected package alone" "$KIN_AT" "$(derived 'map(.products[0].subcomponents[0]."@id") | join(" ")')"
+
+# 46 (k): a SOURCE under_investigation carried in the previous document is a
+#     correction, not a statement the compiler wrote: its timestamp is not a
+#     first seen, and it is not the previous statement for the derived one.
+#     The derived statement reads as it would with no previous document.
+fresh
+vex_src "$CVEX.openvex.json" "$(claim 2026-10-21T00:00:00Z)" "$(correction 2026-11-20T00:00:00Z)"
+report_kin scan.json
+prev_doc "$(claim 2026-10-21T00:00:00Z)" "$(correction 2026-11-20T00:00:00Z)"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run_g7 >/dev/null
+check "a previous source correction's time is not first seen" "2026-12-01T06:00:00Z" "$(derived 'map(.timestamp) | join(" ")')"
+check "and it is not recorded as a change" "none" "$(derived 'map(.last_updated // "none") | join(" ")')"
+
+# 46 (l): equal instants. The lint refuses a correction at its claim's
+#     instant, but the compiler reads the array as Trivy 0.76.1 does
+#     (measured): at one instant the statement EARLIER in the array decides.
+#     Claim then correction: suppressed, so answered, nothing derived.
+#     Correction then claim: reported, so not answered, derived. "Later" for a
+#     correction is strictly later; at the same instant only the order counts.
+fresh
+vex_src "$CVEX.openvex.json" "$(claim 2026-12-01T00:00:00Z)" "$(correction 2026-12-01T00:00:00Z)"
+report_kin scan.json
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run_g7 >/dev/null
+check "same instant, claim first: answered" "0" "$(derived 'length')"
+fresh
+vex_src "$CVEX.openvex.json" "$(correction 2026-12-01T00:00:00Z)" "$(claim 2026-12-01T00:00:00Z)"
+report_kin scan.json
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run_g7 >/dev/null
+check "same instant, correction first: not answered" "under_investigation" "$(derived 'map(.status) | join(" ")')"
+
+# 46 (m): only under_investigation corrects. The compiler's own affected
+#     statement of 2026-11-20 in the previous document (a source affected is
+#     refused by the lint) is not a correction of the claim of 2026-10-21.
+fresh
+vex_src "$CVEX.openvex.json" "$(claim 2026-10-21T00:00:00Z)"
+report_kin scan.json
+prev_doc "$(claim 2026-10-21T00:00:00Z)" "$(stmt affected 2026-11-20T00:00:00Z "$G7" "$KIN_AT" "accepted-risk exception in grafana.yaml")"
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" COMPILE_VEX_PREVIOUS="$SB/previous.json" run_g7 >/dev/null
+check "a previous affected statement does not take the answer back" "0" "$(derived 'length')"
+
+# 46 (n): a claim whose timestamp does not read as an instant cannot be shown
+#     newer than a correction, so it does not outrank one: with a correction
+#     of 2026-12-01 at the same product the finding is not answered.
+fresh
+vex_src "$CVEX.openvex.json" "$(claim not-a-time)" "$(correction 2026-12-01T00:00:00Z)"
+report_kin scan.json
+COMPILE_VEX_SCAN_REPORTS="$SB/scan.json" run_g7 >/dev/null
+check "a claim with an unreadable timestamp does not outrank a correction" "under_investigation" "$(derived 'map(.status) | join(" ")')"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
