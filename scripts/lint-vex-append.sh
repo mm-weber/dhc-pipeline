@@ -49,7 +49,13 @@
 #       at the version, as text, of any base claim, in any file, about the same
 #       CVE and product (as A2 reads them), so a claim at an old tag can be
 #       followed at that tag. A claim of the base stays, whatever is published
-#       now.
+#       now. Nor is a new claim at a version, unless a base claim follows it so,
+#       at a floating tag (the owner's decision of 2026-12-01): one that another
+#       tag of the same definition extends, with the same text after the version
+#       (the suffix) and a version whose dot-separated components continue it,
+#       as 13.1.7-alpine3.23 extends 13-alpine3.23 and 13.1-alpine3.23. Such a
+#       claim would cover the next release behind the tag unexamined; its line
+#       names the exact tags behind it, those that float nowhere.
 #
 # A vulnerability name or @id, a product @id or a subcomponent @id of the head
 # holds no control character (0 to 31, or 127): its file is refused whole, in
@@ -120,6 +126,7 @@ definitions = [line.split("\t") for line in published_now.split("\n") if line]  
 GONE = {line.split("\t")[1] for line in removed.splitlines()} - {repo for repo, *_ in definitions}  # A3
 LANE = "triage/vex"
 ADVICE = "a published claim stays as it is; append a new statement with a later timestamp instead"
+TAG = re.compile(r"([0-9]+(?:\.[0-9]+)*)(.*)", re.S)  # a tag's version and its suffix
 RFC3339 = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})")
 
 
@@ -187,6 +194,16 @@ def same_product(purl):
         return purl
     path = re.split(r"[?#]", purl[len("pkg:"):], maxsplit=1)[0]
     return path.split("/")[0].lower(), path.split("/")[-1]
+
+
+def extends(other, tag):
+    """Whether the tag other continues tag: the same suffix and more version
+    components, the first ones those of tag."""
+    a, b = TAG.fullmatch(tag), TAG.fullmatch(other)
+    if not (a and b) or a[2] != b[2]:
+        return False
+    mine, theirs = a[1].split("."), b[1].split(".")
+    return len(theirs) > len(mine) and theirs[:len(mine)] == mine
 
 
 def cve_of(vuln):
@@ -390,6 +407,15 @@ for name, added in new.items():
                                   f"({'tags: ' + ', '.join(map(shown, tags)) if tags else 'no tags there'}); "
                                   f"a new claim names a published tag (Req 6.20) "
                                   f"or the version of a published claim about the same CVE and product")
+            continue
+        exact = []  # the tags floating nowhere that a definition holding the version moves it on to
+        for _, _, *listed in publishers:
+            if claim.version in listed:
+                exact += [t for t in listed if extends(t, claim.version) and not any(extends(u, t) for u in listed)]
+        if exact:
+            err(f"{LANE}/{name}", f"the new claim {claim} is at the floating tag {shown(claim.version)}, which moves on to "
+                                  f"{', '.join(map(shown, dict.fromkeys(exact)))}; a new claim names an exact tag, one of those, "
+                                  f"and a claim that holds for every release is written versionless, with its reason")
 
 if violations:
     print(f"lint-vex-append: {violations} violation(s)")
