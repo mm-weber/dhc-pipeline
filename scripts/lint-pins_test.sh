@@ -829,5 +829,59 @@ run_case "tarball pin: a url naming the arch by expression passes" 0
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
 run_case "tarball pin: the shipped grafana definition passes" 0
 
+# --- git sources read from the parsed YAML (review F6, cluster 3.12) --------
+# The shape check paired each git+ url with the NEXT checksum: line in the
+# file. A checksum written above its url in the same entry was never judged,
+# and a git source with no checksum borrowed the checksum of a later file. Each
+# mapping whose url: starts with git+ is now judged with its own sibling
+# checksum:, refused by name when it is missing or no commit hash.
+
+git_files() { # files-block -> a signed-tag definition holding those file entries
+  cat <<EOF
+$SYNTAX
+vars:
+  VERSION: 1.0.0
+contents:
+  repositories:
+    - https://dhi.io/apk/alpine/v3.23/main
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+  builds:
+    - name: app
+      contents:
+        files:
+$1
+EOF
+}
+
+# 96: a checksum written above its url in the same entry is still that
+#     source's checksum: 'main' there is refused, naming it
+fresh; git_files "          - path: /src
+            checksum: main
+            url: git+https://github.com/mm-weber/app.git#v1.0.0
+            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
+run_case "git pin: checksum 'main' above its url fails, naming it" 1 "'main'"
+# control: a commit hash above its url passes
+fresh; git_files "          - path: /src
+            checksum: $SHA40
+            url: git+https://github.com/mm-weber/app.git#v1.0.0
+            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
+run_case "git pin: a commit hash above its url passes" 0
+
+# 97: a git source without a checksum does not borrow the checksum of the
+#     file after it; refused, naming the url
+fresh; git_files "          - url: git+https://github.com/mm-weber/app.git#v1.0.0
+            # authenticity: signed-tag
+            path: /src
+          - url: https://dl.example.com/app/extra.tar.gz
+            checksum: $SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a git source without its own checksum fails, naming it" 1 "'git+https://github.com/mm-weber/app.git#v1.0.0'"
+
+# 98: the checksum is exactly 40 hex: a commit hash with characters after it
+#     is refused, naming it
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "${SHA40}xyz" > "$SB/image/app/image.yaml"
+run_case "git pin: a commit hash with trailing characters fails, naming it" 1 "'${SHA40}xyz'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "${SHA40}0" > "$SB/image/app/image.yaml"
+run_case "git pin: a 41-hex checksum fails, naming it" 1 "'${SHA40}0'"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
