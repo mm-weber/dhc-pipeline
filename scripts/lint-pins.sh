@@ -9,7 +9,9 @@
 # Each git+ source url carries a version ref and its own sibling checksum: is
 # a 40-hex commit hash, both read from the parsed YAML (Req 1.3, review F6). A cross-origin-checksum (tarball)
 # definition's url names the target architecture and a vars: value pins both
-# arches, amd64 and arm64, as 64 lower-case hex (review F6, tarball class).
+# arches, amd64 and arm64, as 64 lower-case hex (review F6, tarball class),
+# and a build step runs 'sha256sum -c' (or --check) on the downloaded file
+# (its files: path) with that pin var, so the build checks what it fetches.
 #
 # In a definition (image/*/image.yaml) every `uses:` value is read from the
 # parsed YAML (python3 with PyYAML, flow style included): it carries the
@@ -284,6 +286,10 @@ PY
         # (${target.arch} or a #{ } expression on it), and a vars: value
         # holds the per-arch idiom verify-arch-pins.sh reads, both halves 64
         # lower-case hex. Without them that script finds nothing to verify.
+        # Each pin var is used by a runs: line that pipes it with the
+        # downloaded file's path (its files: path) into 'sha256sum -c' (or
+        # --check); a pin no step checks leaves the build trusting whatever
+        # the url serves. A url with no files: path names no file to check.
         tar_out=$(python3 - "$file" "$rel" <<'PY'
 import re, sys
 import yaml
@@ -299,9 +305,18 @@ per_arch = re.compile(r'target\.arch\s*==\s*"amd64"\s*\?\s*"([^"]*)"\s*:\s*"([^"
 # arm64 first is a pin verify-arch-pins.sh does not read; refused by name
 swapped = re.compile(r'target\.arch\s*==\s*"arm64"\s*\?')
 sha = re.compile(r'^[0-9a-f]{64}$')
+check_cmd = re.compile(r'\bsha256sum\s+(-c|--check)\b')
+downloads = []  # files: path of every https url, the file a check must name
+runs_lines = []
 def walk(node):
     if isinstance(node, yaml.MappingNode):
+        url_v = next((v for k, v in node.value if isinstance(k, yaml.ScalarNode) and k.value == "url"), None)
+        path_v = next((v for k, v in node.value if isinstance(k, yaml.ScalarNode) and k.value == "path"), None)
+        if isinstance(url_v, yaml.ScalarNode) and re.match(r'^https?://', url_v.value.strip()) and isinstance(path_v, yaml.ScalarNode):
+            downloads.append(path_v.value.strip())
         for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "runs" and isinstance(v, yaml.ScalarNode):
+                runs_lines.extend(v.value.splitlines())
             if isinstance(k, yaml.ScalarNode) and k.value == "url" and isinstance(v, yaml.ScalarNode):
                 u = v.value.strip()
                 if re.match(r'^https?://', u) and not arch_url.search(u):
@@ -330,6 +345,14 @@ for name, line, amd, arm in pins:
     for arch, val in (("amd64", amd), ("arm64", arm)):
         if not sha.match(val):
             print(f"::error file={rel},line={line}::{conv}: vars: {name} pins {arch} as '{val}', not a sha256 (64 lower-case hex)")
+# Scoped to downloads that land at a files: path: that path is the file a
+# step can check, and without one there is no named file to hold it to.
+for name, line, _, _ in (pins if downloads else []):
+    var = "${" + name + "}"
+    ok = any(check_cmd.search(l) and var in l and any(d in l for d in downloads) for l in runs_lines)
+    if not ok:
+        files = ", ".join(f"'{d}'" for d in downloads)
+        print(f"::error file={rel},line={line}::{conv}: vars: {name} is checked by no build step; a runs: line must pipe '{var}' and the download {files} into 'sha256sum -c' (or --check)")
 PY
 )
         if [ -n "$tar_out" ]; then
