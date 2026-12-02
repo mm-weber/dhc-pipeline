@@ -131,6 +131,61 @@ TODAY=2026-12-02 run_case "decided_at after today fails by name" 1 "::error file
 fresh; compat 2026-12-24 2026-12-02
 TODAY=2026-12-02 run_case "decided_at today passes" 0 "decided 2026-12-02, review by 2026-12-24"
 
+# 9c: review_by moved against the base (F17, owner's option B of 2026-12-02;
+# cluster 3.11). Inside the ceiling review_by could still be moved alone, so
+# with a second argument, base-root (lint-compat.sh [root] [base-root]: the
+# base of a pull request or of a push, as the F8 step extracts it) a decision in both base and head (the same
+# chart/<name>/chart.yaml) whose review_by differs must carry a decided_at that
+# differs too and is later than the base's. A decision new in the head, one
+# removed, or one unchanged is not this rule's business. Without base-root the
+# lint is what it was (the control below). The base holds only chart/.
+base_compat() { # review_by decided_at -> $BASE/chart/valkey/chart.yaml
+  mkdir -p "$BASE/chart/valkey"
+  printf 'upstream:\n  name: valkey\n  repository: https://x\n  version: 0.11.0\ndeploys: [valkey-compat, valkey]\ncompat:\n  variant: valkey-compat\n  reason: a shell is needed\n  issue: triage/upstream/x.md\n  decided_at: %s\n  review_by: %s\n' "$2" "$1" > "$BASE/chart/valkey/chart.yaml"
+}
+fresh_base() { BASE=$(mktemp -d); base_compat 2026-12-24 2026-11-23; }
+run_base_case() { # name expected_exit [substring]; lints $SB against base-root $BASE
+  local name="$1" expected="$2" substr="${3:-}" out rc
+  out=$(DHC_TODAY="${TODAY:-2026-12-02}" "$LINT" "$SB" "$BASE" 2>&1); rc=$?
+  if [ "$rc" -ne "$expected" ]; then echo "FAIL $name: exit $rc, expected $expected"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); return; fi
+  if [ -n "$substr" ] && ! grep -qF "$substr" <<<"$out"; then echo "FAIL $name: output missing '$substr'"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); return; fi
+  echo "ok   $name"
+}
+# the owner's step-2 example: decided 2026-11-23, review_by 2026-12-24 moved to
+# 2027-02-23 (92 days, inside the ceiling) without a new decision
+fresh; fresh_base; compat 2027-02-23 2026-11-23
+TODAY=2026-12-02 run_case "without base-root the moved review_by still passes (today's behaviour, the control)" 0 "decided 2026-11-23, review by 2027-02-23"
+run_base_case "review_by moved alone fails by name against the base" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): review_by moved from 2026-12-24 to 2027-02-23 but decided_at stayed 2026-11-23; record a new decision"
+# the same move after the lapse (today past 2026-12-24): still not cleared
+fresh; fresh_base; compat 2027-02-22 2026-11-23
+TODAY=2026-12-30 run_base_case "a lapse cleared by moving review_by alone fails by name" 1 "review_by moved from 2026-12-24 to 2027-02-22 but decided_at stayed 2026-11-23; record a new decision"
+# a dated re-decision clears it
+fresh; fresh_base; compat 2027-03-20 2026-12-20
+TODAY=2026-12-20 run_base_case "review_by moved with a later decided_at passes" 0 "decided 2026-12-20, review by 2027-03-20"
+# decided_at moved earlier is no re-decision
+fresh; fresh_base; compat 2027-02-20 2026-11-20
+run_base_case "review_by moved with decided_at moved earlier fails by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): review_by moved from 2026-12-24 to 2027-02-20"
+# not this rule's business: unchanged, review_by unchanged, new, removed
+fresh; fresh_base; compat 2026-12-24 2026-11-23
+run_base_case "an unchanged decision passes against the base" 0 "decided 2026-11-23, review by 2026-12-24"
+fresh; fresh_base; compat 2026-12-24 2026-12-01
+run_base_case "a new decided_at with review_by unchanged passes against the base" 0 "decided 2026-12-01, review by 2026-12-24"
+fresh; BASE=$(mktemp -d); mkdir -p "$BASE/chart/valkey"; printf 'upstream:\n  name: valkey\n  repository: https://x\n  version: 0.11.0\ndeploys: [valkey]\n' > "$BASE/chart/valkey/chart.yaml"; compat 2027-02-23 2026-11-23
+run_base_case "a decision new in the head passes against the base" 0 "decided 2026-11-23, review by 2027-02-23"
+fresh; fresh_base; printf 'upstream:\n  name: valkey\n  repository: https://x\n  version: 0.11.0\ndeploys: [valkey]\n' > "$SB/chart/valkey/chart.yaml"
+run_base_case "a decision removed in the head passes against the base" 0 "0 compat decision(s)"
+# nothing to compare: exit 2 by name, never a pass
+fresh; fresh_base; compat 2027-02-23 2026-11-23; rm -rf "$BASE"
+run_base_case "a base-root that does not exist is refused by name" 2 "base-root"
+fresh; BASE=$(mktemp); compat 2027-02-23 2026-11-23
+run_base_case "a base-root that is a file is refused by name" 2 "base-root"
+fresh; BASE=$(mktemp -d); compat 2027-02-23 2026-11-23
+run_base_case "a base-root without chart/ is refused by name" 2 "base-root"
+fresh; fresh_base; printf 'compat: [unclosed\n' > "$BASE/chart/valkey/chart.yaml"; compat 2027-02-23 2026-11-23
+run_base_case "a base chart.yaml that is not valid YAML is refused by name" 2 "chart/valkey/chart.yaml"
+fresh; fresh_base; rm -f "$BASE/chart/valkey/chart.yaml"; mkdir "$BASE/chart/valkey/chart.yaml"; compat 2027-02-23 2026-11-23
+run_base_case "a base chart.yaml that is a directory is refused by name" 2 "chart/valkey/chart.yaml"
+
 # 10: the pin's shape (F15, Req 4.1; cluster 3.10): yamale with the real
 # schema. upstream.version is one exact chart version X.Y.Z (a semver
 # pre-release allowed, build metadata refused; one leading lower-case v
