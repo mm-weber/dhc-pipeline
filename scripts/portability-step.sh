@@ -12,6 +12,8 @@
 #
 # Failures by name (an ::error:: naming the digest, exit 1 at the end; the
 # other manifests are still compared):
+#   - the report is not JSON, or its ArtifactName is absent or null (the
+#     ::error:: names the report file);
 #   - the authoritative normalisation fails (not an unmeasured scan);
 #   - vex-portability.sh exits 2, or exits 0 or 1 without writing the
 #     manifest's section to block.md (no block);
@@ -38,9 +40,12 @@ for report in "$OUT"/trivy/*.json; do
   [ -f "$report" ] || continue
   base=$(basename "$report" .json)              # <name>__<d12>__<platform>
   name="${base%%__*}"; rest="${base#*__}"; d7="${rest%%__*}"; platform="${rest#*__}"; platform="${platform//-//}"
-  manifest=$(jq -r '.ArtifactName' "$report" | sed 's/.*@//')
-  repo=$(jq -r '.ArtifactName' "$report" | sed 's/@.*//')
-  [ -n "$manifest" ] && [ -n "$repo" ] || { echo "::warning::portability: ${base}: no ArtifactName in the report, skipped"; continue; }
+  artifact=$(jq -r '.ArtifactName // empty' "$report" 2>/dev/null)
+  manifest="${artifact##*@}"; repo="${artifact%%@*}"
+  if [ -z "$artifact" ] || [ -z "$manifest" ] || [ -z "$repo" ]; then
+    echo "::error::portability: ${base}.json: not JSON or no ArtifactName in the report, no block"
+    rc=1; continue
+  fi
   if ! "$HERE/vex-consumer.sh" "$auth" "$OUT/portability/${base}.${auth}.jsonl" --root . --report "$report" >/dev/null; then
     echo "::error::portability: ${repo}@${manifest} (${platform}): the ${auth} report could not be normalised, no block"
     rc=1; continue
