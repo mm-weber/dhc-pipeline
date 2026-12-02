@@ -40,6 +40,9 @@ run_case() { # name, expected_exit, expect_substring(optional) — sandbox in $S
 fresh() { SB=$(mktemp -d); mkdir -p "$SB/image/app" "$SB/chart/app/config" "$SB/policies/tests"; }
 DIGEST="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 SYNTAX="# syntax=dhi.io/build:2-alpine3.22@${DIGEST}"
+# per-arch tarball pins (grafana 13.1.7's, amd64 and arm64)
+SHA64_AMD=7c168c1fe147e5f3550fa15e5f59362bde5719ab98c905a91a37aa969203c92f
+SHA64_ARM=25a9f6d3eb090c6520a76fae2b20a2574e115b1faa40da8b0747e7b7211f6536
 
 # 1: digest-pinned definition + chart values pass
 fresh
@@ -200,12 +203,13 @@ vars:
   SEMVER_MAJOR_MINOR_VERSION: "${minor}"
   SEMVER_VERSION: ${v}
   VERSION: ${v}
+  APP_SHA256: '#{ target.arch == "amd64" ? "${SHA64_AMD}" : "${SHA64_ARM}" }'
 contents:
   builds:
     - name: app
       contents:
         files:
-          - url: https://dl.example.com/app/release/${v}/app_${v}_30900078095_linux_amd64.tar.gz
+          - url: https://dl.example.com/app/release/${v}/app_${v}_30900078095_linux_\${target.arch}.tar.gz
             spdx:
               name: app
               version: ${v}
@@ -341,11 +345,13 @@ $SYNTAX
 image: ghcr.io/mm-weber/dhc/app
 tags:
   - 9.9.9-alpine3.23
+vars:
+  APP_SHA256: '#{ target.arch == "amd64" ? "${SHA64_AMD}" : "${SHA64_ARM}" }'
 contents:
   builds:
     - contents:
         files:
-          - url: https://dl.example.com/app/9.9.9/app_9.9.9.tar.gz
+          - url: https://dl.example.com/app/9.9.9/app_9.9.9_linux_\${target.arch}.tar.gz
 EOF
 run_case "definition without VERSION skipped" 0
 
@@ -563,12 +569,43 @@ ${2:-}
 EOF
 }
 
+# A cross-origin-checksum definition in grafana's shape (image/grafana/image.yaml):
+# the url carries the target architecture and a per-arch sha256 var pins both
+# arches, amd64 first. Since review F6 (tarball class) a tarball without those
+# no longer passes, so case 71's tarball control is written in this shape.
+tar_def() { # [url-line] [pin-var-line] -> a cross-origin-checksum tarball definition
+  local arch_url='url: https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_${target.arch}.tar.gz'
+  local both_pins="  APP_SHA256: '#{ target.arch == \"amd64\" ? \"${SHA64_AMD}\" : \"${SHA64_ARM}\" }'"
+  local url="${1:-$arch_url}" pin="${2-$both_pins}"
+  cat <<EOF
+$SYNTAX
+vars:
+$pin
+  VERSION: 1.0.0
+contents:
+  repositories:
+    - https://dhi.io/apk/alpine/v3.23/main
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+  builds:
+    - name: app
+      contents:
+        files:
+          - $url
+            # authenticity: cross-origin-checksum
+            path: \${source.dir}/app.tar.gz
+      pipeline:
+        - name: verify checksum
+          runs: |
+            echo "\${APP_SHA256}  \${source.dir}/app.tar.gz" | sha256sum -c -
+EOF
+}
+
 # 71: a git source under signed-tag or signed-commit passes; a tarball under cross-origin-checksum passes
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
 run_case "authenticity: signed-tag on a git source passes" 0
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-commit" > "$SB/image/app/image.yaml"
 run_case "authenticity: signed-commit on a git source passes" 0
-fresh; auth_def "url: https://dl.example.com/app_1.0.0_linux_amd64.tar.gz" "            # authenticity: cross-origin-checksum" > "$SB/image/app/image.yaml"
+fresh; tar_def > "$SB/image/app/image.yaml"
 run_case "authenticity: cross-origin-checksum on a tarball passes" 0
 
 # 72: a missing marker, none, and an unknown class fail naming the definition
@@ -751,6 +788,46 @@ run_case "git pin: signed-commit with a version ref and commit hash passes" 0
 # 89: the real definitions under image/ keep passing with their git pins
 fresh; cp -r "$HERE/../image/." "$SB/image/"; rm -rf "$SB/image/app"
 run_case "git pin: the shipped definitions pass" 0
+
+# --- the shape of a tarball pin (review F6, tarball class; Req 1.3) ----------
+# A cross-origin-checksum definition was held only to its class marker: a url
+# naming one architecture, a pin var removed, or a pin that is no sha256 passed,
+# and verify-arch-pins.sh then said "nothing to verify". The shape grafana
+# carries is the rule: the url names the target architecture (${target.arch}
+# or an expression on it), and both per-arch pins, amd64 and arm64, are 64
+# lower-case hex. Each refusal names what is wrong.
+
+# 90: a url without the target architecture is refused, naming the url
+fresh; tar_def "url: https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_amd64.tar.gz" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a url without the target arch fails, naming it" 1 "'https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_amd64.tar.gz'"
+
+# 91: no per-arch pin at all is refused, naming both missing arches
+fresh; tar_def "" "  OTHER: x" > "$SB/image/app/image.yaml"
+run_case "tarball pin: no pin var fails, naming amd64" 1 "amd64"
+run_case "tarball pin: no pin var fails, naming arm64" 1 "arm64"
+
+# 92: one plain pin for both arches leaves arm64 unpinned; refused, naming it
+fresh; tar_def "" "  APP_SHA256: $SHA64_AMD" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a single unconditional pin fails, naming arm64" 1 "arm64"
+
+# 93: a pin that is not 64 lower-case hex is refused, naming the value
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"amd64\" ? \"${SHA64_AMD:0:63}\" : \"$SHA64_ARM\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a 63-hex amd64 pin fails, naming it" 1 "'${SHA64_AMD:0:63}'"
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"amd64\" ? \"$SHA64_AMD\" : \"${SHA64_ARM^^}\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: an upper-case arm64 pin fails, naming it" 1 "'${SHA64_ARM^^}'"
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"amd64\" ? \"PENDING\" : \"$SHA64_ARM\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a placeholder pin fails, naming it" 1 "'PENDING'"
+
+# 94: controls: the grafana shape passes, and so does a url naming the arch
+#     by an expression on target.arch
+fresh; tar_def > "$SB/image/app/image.yaml"
+run_case "tarball pin: arch url and both 64-hex pins pass" 0
+fresh; tar_def "url: 'https://dl.example.com/app/1.0.0/app-1.0.0-#{ target.arch == \"amd64\" ? \"x86_64\" : \"aarch64\" }.tar.gz'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a url naming the arch by expression passes" 0
+
+# 95: the real grafana definition passes
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+run_case "tarball pin: the shipped grafana definition passes" 0
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
