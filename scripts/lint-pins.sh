@@ -225,21 +225,40 @@ PY
     # Req 1.12: dhi.io package repositories are the /main lines only. The
     # security and els lines are entitlement-gated (the DHI terms memo, Q4);
     # a definition naming one builds for whoever holds the entitlement and
-    # nobody else.
+    # nobody else. Every repositories: list is read from the parsed YAML, so
+    # block and flow style are checked alike (review F7).
     while IFS=$'\t' read -r line_no repo_url; do
       if ! [[ "$repo_url" =~ ^https://dhi\.io/(apk/[^/]+/[^/]+|deb/[^/]+)/main/?$ ]]; then
         echo "::error file=${rel},line=${line_no}::authenticity convention (docs/CONVENTIONS.md): dhi.io package repository '${repo_url}' is not of shape dhi.io/apk/<distro>/<release>/main or dhi.io/deb/<distro>/main (Req 1.12)"
         violations=$((violations + 1))
       fi
-    done < <(awk '/^[[:space:]]*repositories:[[:space:]]*$/ { inrepo = 1; next }
-                  inrepo && match($0, /^[[:space:]]*-[[:space:]]*/) {
-                    val = substr($0, RSTART + RLENGTH)
-                    sub(/[[:space:]]*#.*$/, "", val); sub(/[[:space:]]+$/, "", val)
-                    gsub(/^["'\'']|["'\'']$/, "", val)
-                    if (val ~ /^https?:\/\/dhi\.io\//) printf "%d\t%s\n", NR, val
-                    next
-                  }
-                  inrepo { inrepo = 0 }' "$file")
+    done < <(python3 - "$file" <<'PY'
+import re, sys
+import yaml
+# A repositories: list read as parsed YAML, so a flow-style list
+# ([a, b]) is held to /main like a block one (review F7). A definition
+# that is not readable YAML is already reported by the uses: check above.
+try:
+    with open(sys.argv[1]) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError:
+    sys.exit(0)
+dhi = re.compile(r'^https?://dhi\.io/')
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "repositories" and isinstance(v, yaml.SequenceNode):
+                for item in v.value:
+                    if isinstance(item, yaml.ScalarNode) and dhi.match(item.value.strip()):
+                        print(f"{item.start_mark.line + 1}\t{item.value.strip()}")
+            walk(k); walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+if root is not None:
+    walk(root)
+PY
+)
   fi
 
   # A bump PR must leave the definition coherent (docs/CONVENTIONS.md
