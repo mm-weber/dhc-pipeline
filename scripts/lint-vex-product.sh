@@ -16,9 +16,18 @@
 #              That a new claim names a published tag is held by
 #              lint-vex-append.sh (A4), which has the base to tell new from old.
 #   Req 6.20 — a 'fixed' statement carries a version
-#   Req 6.39 — a source statement records not_affected or fixed, nothing else
-#              (a status holding a control character is neither, and is shown as
-#              its JSON text)
+#   Req 6.39: a source statement records not_affected or fixed, or, as a
+#              correction only, under_investigation (a status holding a control
+#              character is none of them, and is shown as its JSON text). VEX is
+#              additive (finding F23, 2026-12-01): a wrong claim is never removed
+#              but corrected by a LATER statement. A correction needs, in any file
+#              of the lane, a not_affected or fixed claim on the same
+#              vulnerability, the identical product @id (version included) and the
+#              identical set of subcomponents, strictly earlier by its own
+#              timestamp (the document's when it has none), compared as instants;
+#              the same instant is refused, because Trivy then decides by array
+#              order. It carries no justification, impact_statement or
+#              action_statement, and says in status_notes why the claim fell
 #   Req 6.20 — a versionless product says why its claim survives a bump
 #
 # A wrong product identifier produces no error of any kind. Trivy suppresses a
@@ -75,8 +84,9 @@ urldecode() { # percent-decode one purl qualifier value
   printf '%b' "${s//%/\\x}"
 }
 
-check_product() { # rel, cve, product purl, subcomponent count, status, status_notes
-  local rel="$1" cve="$2" purl="$3" nsubs="$4" status="$5" notes="${6:-}"
+check_product() { # rel, cve, product purl, subcomponent count, status, correction verdict, status_notes
+  local rel="$1" cve="$2" purl="$3" nsubs="$4" status="$5" corr="${6:-}" notes="${7:-}"
+  local c
   local rest type name version quals qrest q k v repo expected shown_defs
   local -a defs
 
@@ -125,8 +135,22 @@ check_product() { # rel, cve, product purl, subcomponent count, status, status_n
   # and under_investigation is what it derives from the attested report. Any
   # other status here is a decision written in the wrong lane, where nothing
   # time-boxes it and nothing publishes it with its reasoning, so it is named.
+  # The one exception is a correction (see the header): under_investigation
+  # written later than the claim it withdraws, which stays published beside it.
+  # jq judged it against every claim of the lane; corr holds what it found.
   case "$status" in
     not_affected|fixed) ;;
+    under_investigation)
+      for c in $corr; do
+        case "$c" in
+          none) report "$rel" 6.39 "$cve product '$purl' records under_investigation, which a source statement may only record as a correction, and there is no earlier claim: no not_affected or fixed statement in triage/vex/ on $cve, this product and these subcomponents, strictly earlier by its timestamp" ;;
+          same) report "$rel" 6.39 "$cve product '$purl' records under_investigation at the same time as the claim it corrects: Trivy then decides by array order, so the correction holds or not depending on where it was written. Give it a later timestamp" ;;
+          version) report "$rel" 6.39 "$cve product '$purl' records under_investigation, but the earlier claim on $cve is at another version of this image: another version is another product, so there is nothing here to correct. Name the claim's product @id exactly" ;;
+          subs) report "$rel" 6.39 "$cve product '$purl' records under_investigation, but the earlier claim on this product lists other subcomponents: a correction names exactly the set the claim names" ;;
+          notes) report "$rel" 6.39 "$cve product '$purl' records under_investigation without status_notes: a correction says why the earlier claim no longer holds" ;;
+          key:*) report "$rel" 6.39 "$cve product '$purl' records under_investigation and carries ${c#key:}, which OpenVEX allows on not_affected and affected only; a correction carries none of justification, impact_statement or action_statement" ;;
+        esac
+      done ;;
     *) report "$rel" 6.39 "$cve product '$purl' records status '${status:-<none>}': a source statement may only record not_affected or fixed. Accepted risk and transfers belong in triage/accepted-risk/ (Req 6.8) and are published as affected by the compiler; under_investigation is derived from the attested scan report" ;;
   esac
   # A remedy is always about particular versions, so a fixed claim has to name
@@ -214,10 +238,13 @@ check_subcomponent() { # rel, cve, product purl, subcomponent purl
 #      newline in an identifier would shift the fields and bash drops a NUL
 #   D — the document declares no statements
 #   N — a statement declares no products
-#   P — a product, with its subcomponent count and its statement's status
+#   P: a product, with its subcomponent count, its statement's status, the
+#       correction verdict (empty unless the status is under_investigation:
+#       ok, none, same, version or subs for the earlier claim, then notes and
+#       key:<member> for what the statement lacks or carries) and its notes
 #   S — one subcomponent of a product
 # shellcheck disable=SC2016  # $e/$cve/$p/$subs/$st are jq bindings, not shell vars
-JQ='
+JQ_DEFS='
 def vulnid:
   if (.vulnerability | type) == "string" then .vulnerability
   elif (.vulnerability | type) == "object" then (.vulnerability.name // .vulnerability["@id"] // "")
@@ -236,6 +263,34 @@ def control: any(.. | strings, (objects | keys[]); any(explode[]; . < 32 or . ==
 def plaintext: if . == null then "" elif type == "string" and (control | not) then . else tojson end;
 def rec: map(tostring) | join("\u001f");
 
+# An RFC 3339 timestamp as seconds since the epoch, offset applied, so that
+# instants compare as instants; null when it is not one.
+def instant:
+  ([strings | capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?<f>[.][0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-9]{2})$")] | first) as $m
+  | if $m == null then null
+    else try (($m.d + "Z" | fromdateiso8601) + ("0" + ($m.f // "") | tonumber)
+              - (if $m.z == "Z" then 0
+                 else ($m.z[0:1] | if . == "+" then 1 else -1 end)
+                      * (($m.z[1:3] | tonumber) * 3600 + ($m.z[4:6] | tonumber) * 60) end))
+         catch null end;
+def subids: (if type == "object" then (.subcomponents // []) else [] end)
+  | if type == "array" then . else [] end | map(ident) | unique;
+# A product @id without its version, so a claim at another tag can be named.
+def versionless: split("?") as $q | ($q[0] | sub("@[^/@]*$"; ""))
+  + (if ($q | length) > 1 then "?" + ($q[1:] | join("?")) else "" end);
+'
+# The claims of one document: every not_affected or fixed product, with its
+# vulnerability, @id, subcomponent set and instant, for a correction to find.
+# shellcheck disable=SC2016  # jq bindings, not shell vars
+CLAIMS='
+. as $doc
+| .statements[]? | objects
+| select(.status == "not_affected" or .status == "fixed")
+| vulnid as $v | ((.timestamp // $doc.timestamp) | instant) as $t
+| .products[]? | {v: $v, id: ident, subs: subids, t: $t}
+'
+# shellcheck disable=SC2016  # as above
+JQ='
 def identifiers:
   .statements[]? | objects
   | (.vulnerability | if type == "object" then .name, .["@id"] else . end | ["vulnerability", .]),
@@ -243,7 +298,8 @@ def identifiers:
      | ["product", identvalue],
        (objects | .subcomponents[]? | ["subcomponent", identvalue]));
 
-([identifiers | select(.[1] | control)] | first) as $held
+. as $doc
+| ([identifiers | select(.[1] | control)] | first) as $held
 | if $held then
   ["C", $held[0], ($held[1] | tojson)] | rec
 elif (.statements | type) != "array" or (.statements | length) == 0 then
@@ -263,11 +319,36 @@ else
       | ($p | ident) as $pid
       | (($p | if type == "object" then (.subcomponents // []) else [] end)
          | if type == "array" then . else [] end) as $subs
-      | (["P", $cve, $pid, ($subs | length), $st, $notes] | rec),
+      | (if $e.value.status != "under_investigation" then ""
+         else
+           ((($e.value.timestamp // $doc.timestamp) | instant) as $t
+            | ($p | subids) as $ps
+            | [$claims[] | select(.v == $v and .t != null)] as $c
+            | [ (if $t == null then "none"
+                 elif any($c[]; .id == $pid and .subs == $ps and .t == $t) then "same"
+                 elif any($c[]; .id == $pid and .subs == $ps and .t < $t) then "ok"
+                 elif any($c[]; .id == $pid and .t < $t) then "subs"
+                 elif any($c[]; (.id | versionless) == ($pid | versionless) and .t < $t) then "version"
+                 else "none" end),
+                (if (($e.value.status_notes // "") == "") then "notes" else empty end),
+                ("justification", "impact_statement", "action_statement"
+                 | select(. as $k | $e.value | has($k)) | "key:" + .) ]
+            | join(" "))
+         end) as $corr
+      | (["P", $cve, $pid, ($subs | length), $st, $corr, $notes] | rec),
         ($subs[] | ["S", $cve, $pid, ident] | rec)
     end
 end
 '
+
+# Every claim of the lane, first: a correction may stand in another file than
+# the claim it corrects. A file jq cannot read holds no claim here, and is
+# reported below.
+claims='[]'
+if [ -d "$ROOT/$LANE" ]; then
+  claims="$(find "$ROOT/$LANE" -type f -name '*.json' -exec jq -c "$JQ_DEFS$CLAIMS" {} \; 2>/dev/null | jq -cs . || true)"
+  [ -n "$claims" ] || claims='[]'
+fi
 
 if [ -d "$ROOT/$LANE" ]; then
   while IFS= read -r -d '' f; do
@@ -277,19 +358,19 @@ if [ -d "$ROOT/$LANE" ]; then
     # Unparseable JSON is loud, never skipped: skipping it would let a statement
     # stop being checked by breaking it, which is the one thing this lint cannot
     # allow. The other files are still checked.
-    if ! records=$(jq -r "$JQ" "$f" 2>&1); then
+    if ! records=$(jq -r --argjson claims "$claims" "$JQ_DEFS$JQ" "$f" 2>&1); then
       report "$rel" 6.17 "not readable as an OpenVEX document — $(printf '%s' "$records" | tr '\n\r\t' '   ')"
       continue
     fi
 
     file_products=0
     file_subs=0
-    while IFS=$'\x1f' read -r kind cve pid sub status notes; do
+    while IFS=$'\x1f' read -r kind cve pid sub status corr notes; do
       case "$kind" in
         C) report "$rel" 6.17 "$cve identifier $pid holds a control character, which no CVE name and no purl does. The document is refused whole and nothing else in it was checked" ;;
         D) report "$rel" 6.17 "document declares no 'statements' — committed weight that excuses nothing" ;;
         N) report "$rel" 6.17 "$cve declares no products — it names nothing, so it suppresses nothing" ;;
-        P) file_products=$((file_products + 1)); check_product "$rel" "$cve" "$pid" "$sub" "$status" "$notes" ;;
+        P) file_products=$((file_products + 1)); check_product "$rel" "$cve" "$pid" "$sub" "$status" "$corr" "$notes" ;;
         S) file_subs=$((file_subs + 1)); check_subcomponent "$rel" "$cve" "$pid" "$sub" ;;
       esac
     done <<<"$records"
