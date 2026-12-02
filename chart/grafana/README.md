@@ -1,21 +1,26 @@
 # grafana (hardened adaptation)
 
-Upstream chart `grafana` from https://grafana.github.io/helm-charts, at the version
-[`chart.yaml`](chart.yaml) pins (Renovate moves it, so it is not quoted here),
-consumed unmodified (Req 4.1). All deltas live in
+Upstream chart `grafana` from https://grafana.github.io/helm-charts, at the exact
+version and archive sha256 [`chart.yaml`](chart.yaml) pins (Renovate moves both,
+so they are not quoted here), consumed unmodified (Req 4.1; finding F15). All deltas live in
 [`config/values-hardened.yaml`](config/values-hardened.yaml) and are applied
 with `-f`; no upstream template is edited, forked, or patched.
 
-Render / install:
+Render: pull the pinned archive, check its sha256, render the checked file:
 
 ```bash
-helm template dhc-grafana grafana \
-  --repo https://grafana.github.io/helm-charts \
-  --version "$(yq '.upstream.version' chart/grafana/chart.yaml)" \
-  -f chart/grafana/config/values-hardened.yaml
+c=chart/grafana
+d=$(mktemp -d)
+helm pull grafana --repo https://grafana.github.io/helm-charts \
+  --version "$(yq -r '.upstream.version' $c/chart.yaml)" --destination "$d"
+tgz=$(ls "$d"/*.tgz)   # the single .tgz helm pull wrote
+echo "$(yq -r '.upstream.sha256' $c/chart.yaml)  $tgz" | sha256sum -c -
+helm template dhc-grafana "$tgz" -f $c/config/values-hardened.yaml
 ```
 
-(`scripts/render-chart.sh chart/grafana` is the same command, the way CI runs it.)
+(`scripts/render-chart.sh chart/grafana` does the same, the way CI runs it;
+the e2e installer installs the same checked file. The manual's "Bumping a chart
+pin by hand" says how the version and the sha256 move together.)
 
 **Version note:** the grafana Helm chart lags the app. The newest chart (10.5.15
 when this was written, 2026-08) shipped appVersion `12.3.1`, and no chart targets grafana 13.x. We pin the latest

@@ -1,21 +1,26 @@
 # valkey (hardened adaptation)
 
-Upstream chart `valkey` from https://valkey-io.github.io/valkey-helm, at the version
-[`chart.yaml`](chart.yaml) pins (Renovate moves it, so it is not quoted here),
-consumed unmodified (Req 4.1). All deltas live in
+Upstream chart `valkey` from https://valkey-io.github.io/valkey-helm, at the exact
+version and archive sha256 [`chart.yaml`](chart.yaml) pins (Renovate moves both,
+so they are not quoted here), consumed unmodified (Req 4.1; finding F15). All deltas live in
 [`config/values-hardened.yaml`](config/values-hardened.yaml) and are applied
 with `-f`; no upstream template is edited, forked, or patched.
 
-Render / install:
+Render: pull the pinned archive, check its sha256, render the checked file:
 
 ```bash
-helm template dhc-valkey valkey \
-  --repo https://valkey-io.github.io/valkey-helm \
-  --version "$(yq '.upstream.version' chart/valkey/chart.yaml)" \
-  -f chart/valkey/config/values-hardened.yaml
+c=chart/valkey
+d=$(mktemp -d)
+helm pull valkey --repo https://valkey-io.github.io/valkey-helm \
+  --version "$(yq -r '.upstream.version' $c/chart.yaml)" --destination "$d"
+tgz=$(ls "$d"/*.tgz)   # the single .tgz helm pull wrote
+echo "$(yq -r '.upstream.sha256' $c/chart.yaml)  $tgz" | sha256sum -c -
+helm template dhc-valkey "$tgz" -f $c/config/values-hardened.yaml
 ```
 
-(`scripts/render-chart.sh chart/valkey` is the same command, the way CI runs it.)
+(`scripts/render-chart.sh chart/valkey` does the same, the way CI runs it;
+the e2e installer installs the same checked file. The manual's "Bumping a chart
+pin by hand" says how the version and the sha256 move together.)
 
 **Version note:** this is the valkey project's own chart, so its appVersion
 follows the server release (0.11.0 ships `9.1.1`, 0.12.0 ships `9.1.2`). The

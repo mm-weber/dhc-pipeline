@@ -23,7 +23,7 @@ type Pin struct {
 	Name       string `json:"name"`
 	Repository string `json:"repository"`
 	Version    string `json:"version"`
-	Sha256     string `json:"sha256"` // sha256 of the <name>-<version>.tgz archive (F15)
+	Sha256     string `json:"sha256"` // sha256 of the chart archive, the single .tgz helm pull writes (F15)
 }
 
 // Spec describes one `helm install|upgrade` invocation.
