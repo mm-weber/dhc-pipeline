@@ -331,7 +331,8 @@ func answersFor(st VEXStatement, pkg string) bool {
 // statement means undecided with first seen from the report. Any
 // under_investigation statement that is no correction (F23, below) means
 // undecided, whatever the document order, and the statement returned is the
-// earliest such one. First seen is the earliest usable timestamp among all the statements
+// earliest such one, or, where there is a correction, the latest correction
+// (below). First seen is the earliest usable timestamp among all the statements
 // that answer for the package, decided or open. Where a statement is open
 // and none of the statements has a timestamp that parses, first seen is
 // the report's; a decided finding whose statements carry no usable
@@ -351,11 +352,16 @@ func answersFor(st VEXStatement, pkg string) bool {
 // not_affected or fixed is a correction. The corrections and the
 // not_affected and fixed statements strictly earlier than the latest of them
 // are not read for the decision; first seen still counts them, so the clock
-// does not restart. Where a decided statement is strictly later than the
-// latest correction, those later statements alone decide; otherwise what is
-// left decides as above. Nothing left is undecided, read from the earliest
-// correction, as before; where something is left, the correction is not
-// the statement read.
+// does not restart. At one and the same instant the statement earlier in the
+// document decides, as Trivy reads it (measured): a not_affected or fixed at
+// the latest correction's instant and after it in the document is corrected
+// too, a decided statement at that instant and before it counts as later.
+// Where a decided statement is later than the latest correction, those later
+// statements alone decide; otherwise what is left decides as above. Where
+// the package is undecided and there is a correction, the statement read is
+// the latest correction (the newest statement, the one Trivy reads), unless
+// an under_investigation left names a lapsed exception (namesLapse): that
+// one says why the finding is reported again and is read before it.
 func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 	c := digestClock{undecided: true}
 	if d == nil {
@@ -379,15 +385,14 @@ func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 			c.firstSeen = earlier(c.firstSeen, st.Timestamp)
 		}
 	}
+	latest := latestCorrection(all)
 	read := withoutCorrections(all)
 	if len(read) == 0 {
 		// only claims and their corrections: undecided, read from the
-		// earliest correction, as before F23
-		for _, st := range all {
-			if !isDecided(st.Status) && (c.statement == nil || strictlyLater(c.statement.Timestamp, st.Timestamp)) {
-				st := st
-				c.statement = &st
-			}
+		// latest correction
+		if latest >= 0 {
+			st := all[latest]
+			c.statement = &st
 		}
 		if _, ok := parseTime(c.firstSeen); !ok {
 			c.firstSeen = reportStamp
@@ -426,6 +431,19 @@ func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 		}
 	}
 	if open != nil {
+		if latest >= 0 {
+			// the latest correction is read, unless an open statement
+			// names a lapsed exception
+			st := all[latest]
+			open = &st
+			for _, o := range read {
+				if !isDecided(o.Status) && namesLapse(o) {
+					o := o
+					open = &o
+					break
+				}
+			}
+		}
 		// first seen stays the earliest usable timestamp of all the
 		// package's statements, decided or open; the report's stamp serves
 		// only when none of them has one
@@ -455,30 +473,48 @@ func strictlyLater(a, b string) bool {
 	return oka && okb && ta.After(tb)
 }
 
+// latestCorrection returns the index in all of the latest correction (an
+// under_investigation strictly later than a claim), the first in the
+// document among those at that instant; -1 with no correction.
+func latestCorrection(all []VEXStatement) int {
+	at := -1
+	for i, st := range all {
+		if !isDecided(st.Status) && isCorrection(st, all) && (at < 0 || strictlyLater(st.Timestamp, all[at].Timestamp)) {
+			at = i
+		}
+	}
+	return at
+}
+
+// namesLapse says whether an under_investigation is the one the compiler
+// writes for a finding whose accepted-risk exception expired (compile-vex,
+// Req 6.41): its status_notes name the lapse.
+func namesLapse(st VEXStatement) bool {
+	return strings.HasPrefix(st.StatusNotes, "accepted-risk exception (") && strings.Contains(st.StatusNotes, ") expired on ")
+}
+
 // withoutCorrections returns the statements readDigest decides from (F23):
 // without the corrections (an under_investigation strictly later than a
-// claim) and the claims strictly earlier than the latest correction; where
-// a decided statement is strictly later than that correction, only those
-// later statements. With no correction, the statements as they are.
+// claim) and the claims earlier than the latest correction (strictly
+// earlier, or at its instant and after it in the document); where a decided
+// statement is later than that correction (strictly later, or at its
+// instant and before it in the document), only those later statements.
+// With no correction, the statements as they are.
 func withoutCorrections(all []VEXStatement) []VEXStatement {
-	latest := "" // the timestamp of the latest correction
-	for _, st := range all {
-		if isDecided(st.Status) {
-			continue
-		}
-		if isCorrection(st, all) && (latest == "" || strictlyLater(st.Timestamp, latest)) {
-			latest = st.Timestamp
-		}
-	}
-	if latest == "" {
+	at := latestCorrection(all)
+	if at < 0 {
 		return all
 	}
+	latest := all[at].Timestamp // the timestamp of the latest correction
 	var after, left []VEXStatement
-	for _, st := range all {
+	for i, st := range all {
+		ts, ok := parseTime(st.Timestamp)
+		tl, okl := parseTime(latest)
+		sameInstant := ok && okl && ts.Equal(tl)
 		switch {
-		case isDecided(st.Status) && strictlyLater(st.Timestamp, latest):
+		case isDecided(st.Status) && (strictlyLater(st.Timestamp, latest) || sameInstant && i < at):
 			after = append(after, st)
-		case isClaim(st.Status) && strictlyLater(latest, st.Timestamp):
+		case isClaim(st.Status) && (strictlyLater(latest, st.Timestamp) || sameInstant && i > at):
 			// a corrected claim
 		case !isDecided(st.Status) && isCorrection(st, all):
 			// a correction
