@@ -31,7 +31,8 @@
 #      (go-vex v0.2.9 PurlMatches; owner's decision of 2026-12-02): purl
 #      type, namespace and name equal; a version compared only when the
 #      statement carries one (a leading v ignored); every qualifier of the
-#      statement present and equal on the finding; a statement without a
+#      statement present and equal on the finding (golang and apk namespace
+#      and name compared without case, as go-vex does); a statement without a
 #      subcomponent matches every package of its CVE. Not vex-consumer.sh's
 #      key for comparing scanners: our subcomponents carry no version (Req
 #      6.19), Trivy's findings do. Of the statements matching one finding the
@@ -165,6 +166,8 @@ def parse(purl):
         if version.startswith("v") and len(version) > 1 and version[1].isdigit(): version = version[1:]
     typ, _, path = p.partition("/")
     namespace, _, name = path.rpartition("/")
+    if typ.lower() in ("golang", "apk"):  # go-vex compares these without case
+        namespace, name = namespace.lower(), name.lower()
     quals = dict((unquote(k), unquote(v)) for k, _, v in (x.partition("=") for x in q.split("&") if x))
     return typ.lower(), namespace, name, version or None, quals
 def matches(stmt_purl, finding_purl):
@@ -182,7 +185,8 @@ affected = 0
 for i, s in enumerate(d.get("statements") or []):
     vuln = (s.get("vulnerability") or {}).get("name") or (s.get("vulnerability") or {}).get("@id") or ""
     status = s.get("status") or ""
-    subs = [sub.get("@id") for p in (s.get("products") or []) for sub in (p.get("subcomponents") or []) if sub.get("@id")]
+    # one product per digest, each with the same subcomponents: a subcomponent counts once per statement
+    subs = list(dict.fromkeys(sub.get("@id") for p in (s.get("products") or []) for sub in (p.get("subcomponents") or []) if sub.get("@id")))
     for sub in subs or [None]:
         entries.append((len(entries), vuln, sub, status, when(s)))
     if status == "affected":
