@@ -127,7 +127,8 @@ done
 # 9b: a decision dated in the future fails (F17): otherwise a decided_at moved
 # ahead with review_by would carry the ceiling past any lapse.
 fresh; compat 2026-12-24 2026-12-03
-TODAY=2026-12-02 run_case "decided_at after today fails by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.5): decided_at 2026-12-03 is after today 2026-12-02"
+# the message cites Req 4.8, which carries the rule (cluster 3.11; was Req 4.5)
+TODAY=2026-12-02 run_case "decided_at after today fails by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): decided_at 2026-12-03 is after today 2026-12-02"
 fresh; compat 2026-12-24 2026-12-02
 TODAY=2026-12-02 run_case "decided_at today passes" 0 "decided 2026-12-02, review by 2026-12-24"
 
@@ -162,6 +163,10 @@ TODAY=2026-12-30 run_base_case "a lapse cleared by moving review_by alone fails 
 # a dated re-decision clears it
 fresh; fresh_base; compat 2027-03-20 2026-12-20
 TODAY=2026-12-20 run_base_case "review_by moved with a later decided_at passes" 0 "decided 2026-12-20, review by 2027-03-20"
+# pinned: review_by moved EARLIER alone is refused too (the owner's rule: if
+# review_by changes, decided_at must change to a later date)
+fresh; fresh_base; compat 2026-12-10 2026-11-23
+run_base_case "review_by moved earlier alone fails by name against the base" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): review_by moved from 2026-12-24 to 2026-12-10 but decided_at stayed 2026-11-23; record a new decision"
 # decided_at moved earlier is no re-decision
 fresh; fresh_base; compat 2027-02-20 2026-11-20
 run_base_case "review_by moved with decided_at moved earlier fails by name" 1 "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): review_by moved from 2026-12-24 to 2027-02-20"
@@ -174,13 +179,18 @@ fresh; BASE=$(mktemp -d); mkdir -p "$BASE/chart/valkey"; printf 'upstream:\n  na
 run_base_case "a decision new in the head passes against the base" 0 "decided 2026-11-23, review by 2027-02-23"
 fresh; fresh_base; printf 'upstream:\n  name: valkey\n  repository: https://x\n  version: 0.11.0\ndeploys: [valkey]\n' > "$SB/chart/valkey/chart.yaml"
 run_base_case "a decision removed in the head passes against the base" 0 "0 compat decision(s)"
-# nothing to compare: exit 2 by name, never a pass
+# a chart new in the head, missing from the base (the base holds chart/ but no chart/valkey/)
+fresh; BASE=$(mktemp -d); mkdir -p "$BASE/chart/grafana"; compat 2027-02-23 2026-11-23
+run_base_case "a chart new in the head and missing from the base passes" 0 "decided 2026-11-23, review by 2027-02-23"
+# a base without chart/ (a fork, or the first change adding chart/) holds no
+# decision, so it compares nothing: exit 0, as a base without decisions
+fresh; BASE=$(mktemp -d); compat 2027-02-23 2026-11-23
+run_base_case "a base-root without chart/ compares nothing and passes" 0 "decided 2026-11-23, review by 2027-02-23"
+# a base-root that is not a directory: exit 2 by name, never a pass
 fresh; fresh_base; compat 2027-02-23 2026-11-23; rm -rf "$BASE"
 run_base_case "a base-root that does not exist is refused by name" 2 "base-root"
 fresh; BASE=$(mktemp); compat 2027-02-23 2026-11-23
 run_base_case "a base-root that is a file is refused by name" 2 "base-root"
-fresh; BASE=$(mktemp -d); compat 2027-02-23 2026-11-23
-run_base_case "a base-root without chart/ is refused by name" 2 "base-root"
 fresh; fresh_base; printf 'compat: [unclosed\n' > "$BASE/chart/valkey/chart.yaml"; compat 2027-02-23 2026-11-23
 run_base_case "a base chart.yaml that is not valid YAML is refused by name" 2 "chart/valkey/chart.yaml"
 fresh; fresh_base; rm -f "$BASE/chart/valkey/chart.yaml"; mkdir "$BASE/chart/valkey/chart.yaml"; compat 2027-02-23 2026-11-23
