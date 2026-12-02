@@ -127,7 +127,7 @@ for v in v1.2.3 v1.21.3; do
   pin "$v"
   schema_case "an exact version with one leading v ('$v') passes" pass
 done
-for v in '>=0.0.0' '~1.2' '^1.2.3' '1.2' '1.2.x' 'V1.2.3' 'vv1.2.3' 'v1.2' 'v>=1.0.0' '' '1.2.3 ' '1.2.3+build.1'; do
+for v in '>=0.0.0' '~1.2' '^1.2.3' '1.2' '1.2.x' 'V1.2.3' 'vv1.2.3' 'v1.2' 'v>=1.0.0' '' '1.2.3 ' '1.2.3+build.1' '01.2.3' '1.2.3-a+b'; do
   pin "$v"
   schema_case "version '$v' is refused by name" refuse upstream.version
 done
@@ -139,6 +139,9 @@ schema_case "an upper-case sha256 is refused by name" refuse upstream.sha256
 pin 10.5.15 "  sha256: $(printf 'a%.0s' $(seq 63))
 "
 schema_case "a short sha256 is refused by name" refuse upstream.sha256
+pin 10.5.15 "  sha256: $(printf 'a%.0s' $(seq 65))
+"
+schema_case "a 65-character sha256 is refused by name" refuse upstream.sha256
 pin 10.5.15 "  sha256: sha256:$SUM
 "
 schema_case "a prefixed sha256 is refused by name" refuse upstream.sha256

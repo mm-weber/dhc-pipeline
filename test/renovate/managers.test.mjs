@@ -416,6 +416,19 @@ check(
   check("chart digests: fixture drops the sha256 line", noDigest !== valkey);
   const nd = helmMgr ? extract(helmMgr, noDigest) : [];
   check("chart digests: a chart.yaml without a sha256 line yields no match", nd.length === 0, JSON.stringify(nd));
+
+  // Only comment lines may stand between version and sha256: any other line
+  // there means the sha256 is not this pin's, so the chart.yaml yields no match.
+  const interloper = valkey.replace(/^([ \t]*sha256:)/m, "  note: between\n$1");
+  check("chart digests: fixture puts a non-comment line above sha256", interloper !== valkey);
+  const il = helmMgr ? extract(helmMgr, interloper) : [];
+  check("chart digests: a non-comment line between version and sha256 yields no match", il.length === 0, JSON.stringify(il));
+
+  // A sha256 one digit short is not a sha256: no currentDigest is captured.
+  const short = valkey.replace(/^([ \t]*sha256:\s*"?)([a-f0-9]{64})/m, (_, p, h) => p + h.slice(0, 63));
+  check("chart digests: fixture shortens the sha256 to 63 digits", short !== valkey);
+  const sh = helmMgr ? extract(helmMgr, short) : [];
+  check("chart digests: a 63-character sha256 yields no currentDigest match", sh.every((d) => !d.currentDigest), JSON.stringify(sh));
 }
 
 // --- scanner pins (Req 7.5, 7.6) --------------------------------------------
