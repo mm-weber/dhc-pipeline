@@ -351,7 +351,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      with the action statement assembled from the exception's fields and its timestamp from
      a new required `decided_at` (Req 6.7, 6.11); hand-authored statuses other than
      `not_affected` and `fixed` fail the lint (Req 6.39), which also closes review A's
-     `wontfix` gap. Coverage is untouched: neither `affected` nor `under_investigation` ever
+     `wontfix` gap; since 2026-12-01 an `under_investigation` that corrects an earlier
+     claim is the one exception (finding F23). Coverage is untouched: neither `affected` nor `under_investigation` ever
      counts (Req 6.35). Re-attestation **replaces** (Req 6.43): ADR 0004 measured that with
      several OpenVEX attestations on a digest `trivy --vex oci` applies one chosen
      nondeterministically, so exactly one attestation per digest and platform manifest is an
@@ -1888,17 +1889,67 @@ compares `triage/vex/` with the base of a pull request or of a push to `main`:
 - **A claim about a removed repository may go** once the removed list names it
   and no definition of the head publishes to it. This follows from Req 6.17,
   which refuses a statement about an image no definition publishes.
-- **Open: a claim that was wrong from the start**, because the image is affected,
-  cannot be withdrawn. It may not change or go, and Req 6.39 admits only
-  `not_affected` and `fixed` in source, so no superseding statement can say it. A
-  versionless claim that a later release breaks is such a claim: it was about every
-  build. Corrections by a later `under_investigation` statement are the next pull
-  request (decided by the owner, 2026-12-01). Such a claim at an old tag can then be
-  followed at that tag.
-- **Open, the owner's decision: a floating tag.** A tag such as `13-alpine3.23` is in the
-  definition's `tags:`, so a new claim may name it. The claim then also applies to every
-  later release that carries the tag, and it cannot be moved to the release it was argued
-  about, because a published claim stays.
+- **A claim that was wrong from the start is corrected by a later statement**
+  (closed 2026-12-01, the owner's decision: VEX is additive). The claim may not change or
+  go; an `under_investigation` correction follows it, and Req 6.39 admits that status in
+  source as a correction only. `lint-vex-product.sh` holds the shape: the identical product
+  @id and subcomponent set as a `not_affected` or `fixed` claim in a file the compiler reads
+  (a top-level `*.json` of the lane, no dotfile), a strictly later timestamp, both read from
+  the statements' own timestamps because the compiler discards the document's (a correction
+  without one refused by name, a claim without one no earlier claim; the same instant refused,
+  because Trivy then decides by array order), `status_notes` saying why, and no
+  justification, impact or action statement.
+  Example: the `not_affected` of 2026-10-21 for CVE-2026-100349 on grafana
+  `13.1.7-alpine3.23`, subcomponent kin-openapi, and its correction of 2026-12-01. A
+  versionless claim that a later release breaks is corrected the same way, at its
+  versionless product. The correction needs no `version-independent:` reason: 6.20 asks it
+  of a claim, which hides findings on releases nobody examined, and a correction hides
+  nothing.
+- **What a correction does.** `compile-vex.sh` carries both statements into the document
+  unchanged and reads a finding as Trivy does. Every surviving product is rewritten to the
+  build's digest, so Trivy sees one product: for the finding (the CVE id on one package) the
+  surviving source statements whose subcomponents name that package, or name none, are read
+  together, whichever source product they named, and the newest decides, compared as
+  instants. A `not_affected` or `fixed` answers, an `under_investigation` takes the
+  answer back; at one and the same instant the statement earlier in the list decides
+  (below). A correction is the newest when written, because `lint-vex-append.sh` asks a new
+  statement to be later than every published one about the vulnerability and the image, so
+  the finding is reported again and published as any unanswered finding, `affected` under a
+  live exception, `under_investigation` from the scan report otherwise. A `fixed` or
+  `not_affected` later than the correction is a new claim and answers again. This is not
+  "as if the claim had never been written" when another claim covers the same finding: a
+  correction takes the answer back from every covering claim in a build where it survives,
+  and from none in a build where it does not. Example: CVE-2026-100349 with an earlier
+  versionless `not_affected` on kin-openapi beside the claim at `13.1.7-alpine3.23`, and
+  only the latter corrected. A build tagged `13.1.7-alpine3.23` keeps all three, the
+  correction is newest, the finding is reported. A build of another release drops both
+  statements at that tag (6.30), and the versionless claim, left alone, still hides the
+  finding. So every claim on the finding that is wrong is corrected, the versionless one at
+  its versionless product, where its correction survives in every build. The pull request
+  with a correction carries the exception or the fix where the finding is in the gate's
+  aperture, else the scan gate fails the build.
+- **The status data after a correction** (`triage/rescan/status.go`, `readDigest`). The
+  corrections and the claims before the latest correction are not the decision (at its own
+  instant, a claim after it in the list counts as before it, a decided statement before it
+  as later, as Trivy reads a tie): a decided statement later than the latest correction
+  decides; otherwise what is left (the derived `affected` or `under_investigation`)
+  decides, and nothing left is undecided. Where the package is undecided the statement read
+  is the latest correction, the one Trivy reads, unless a derived `under_investigation`
+  names a lapsed exception (6.41): that one says why the finding is reported again and is
+  read before it. First seen is still the
+  earliest timestamp among all the package's statements, the corrected ones included, so
+  the row on the status issue and the page reopens without its clock restarting.
+- **Grype reads the oldest statement.** Grype 0.120.1 takes the first matching statement,
+  so a Grype user still sees a corrected claim as hiding the finding. Noted in
+  `tasks/todo.md`; no wrapper, by the owner's decision of 2026-12-01.
+- **A new claim at a floating tag is refused** (closed 2026-12-01, the owner's decision,
+  option A). A tag such as `13-alpine3.23` is in the definition's `tags:`, and a claim
+  at it would apply to every later release that takes the tag over, unexamined.
+  `lint-vex-append.sh` (A4) refuses a new claim at a tag that another tag of the same
+  definition continues (the same suffix, more version components beginning with its own)
+  and names the exact tags behind it, `13.1.7-alpine3.23` here. A claim that holds for
+  every release is versionless with its reason; a published claim at a floating tag can
+  still be followed at that tag.
 - **Limits.** Four things pass this lint:
   - the published-tag check runs once, against the base: a claim at a version that is not
     published, merged over a red check, is red on that push only. From then on it is a
@@ -1907,8 +1958,8 @@ compares `triage/vex/` with the base of a pull request or of a push to `main`:
     moves the `image:` line with its entry and deletes the claim, the second
     moves the line back;
   - two new claims that contradict each other at one time, because a new claim
-    is compared with the base alone (both hide the finding today, 6.39 admits only
-    `not_affected` and `fixed`);
+    is compared with the base alone (a `not_affected` and a `fixed` both hide the
+    finding; a correction at the time of its claim is refused by the product lint);
   - aliases are not compared: a vulnerability under another of its names is
     another subject.
 
@@ -1931,7 +1982,7 @@ Trivy 0.76.1 on the published hardened-app 0.1.0 image and one real finding:
 
 So Trivy orders by `timestamp`, not by array position, and not "affected always
 wins". Only at one and the same time does the array decide: the later in the array
-lost. So a tie is refused: a new claim at the time of a published one fails the lint
+lost, the earlier decided. `compile-vex.sh` and the status data read a tie the same way. So a tie is refused: a new claim at the time of a published one fails the lint
 (two new ones at one time are a limit, above). Which means supersession is load-bearing rather than decorative: on the
 published 13.0.4 image the later `fixed` statement won over the earlier
 `not_affected`, and suppressed the finding under a claim that is false for that

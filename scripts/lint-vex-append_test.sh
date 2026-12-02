@@ -17,7 +17,9 @@
 #      definition of the head publishes may go.
 #   A4 a new claim (A2) at a version names a tag published in the head by a
 #      definition whose repository ends in the product's name (Req 6.20), or
-#      the version of a base claim about the same subject (A2).
+#      the version of a base claim about the same subject (A2). A tag another
+#      tag of its definition extends (same suffix, version continued by
+#      components) floats, and a new claim at it is refused (19).
 # A vulnerability name or @id, a product @id or a subcomponent @id of the head
 # holds no control character (17).
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
@@ -979,6 +981,71 @@ for PAIR in 1.0-RC=1.0-rc 1.0-rc=1.0-RC 1.0-compat=1.0%2Dcompat 1.0%2Dcompat=1.0
   bumped; both "s[1]['products'][0]['@id'] = 'pkg:oci/app@${PAIR%%=*}?$QUAL'"; at "${PAIR%%=*}"; passes "18 (c) the published ${PAIR%%=*} followed"
   bumped; both "s[1]['products'][0]['@id'] = 'pkg:oci/app@${PAIR%%=*}?$QUAL'"; at "${PAIR#*=}"; old "18 (c) at ${PAIR#*=}, published is ${PAIR%%=*}" CVE-2026-1002 "pkg:oci/app@${PAIR#*=}?$QUAL" "${PAIR#*=}"
 done
+
+# 19: A4, a new claim at a version names a tag that floats nowhere (the owner's
+#    decision of 2026-12-01, option A). A tag floats when another tag of the
+#    same definition extends it: the same text after the version (the suffix)
+#    and a version that the other's continues by components, as 13-alpine3.23
+#    and 13.1-alpine3.23 float to 13.1.7-alpine3.23. A claim at a floating tag
+#    would cover the next release behind it unexamined. The refusal is one line
+#    naming the CVE, the product, the floating tag and the exact tag(s) to use
+#    instead, and saying a claim for every release is written versionless with
+#    its reason. A published claim's version stays accepted (18).
+floating() { # label, CVE, product @id, floating tag, exact tag...
+  # Exit 1; exactly $LINES_WANTED ::error lines (one without it), and exactly
+  # one of them, about $ONE, names the CVE, the product and, outside the
+  # product's @id, the floating tag and every exact tag, says versionless and
+  # reason; none of $NOT.
+  local label="$1" start="::error file=$VEX/$ONE::lint-vex-append: " cve="$2" product="$3" l rest w found=0 ok; shift 3
+  run
+  while IFS= read -r l; do
+    [ "${l#"$start"}" != "$l" ] && grep -qF -- "$cve about $product" <<<"$l" || continue
+    rest="${l#"$start"}"; rest="${rest//"$product"/}"; ok=1
+    for w in "$@"; do holds "$rest" "$w" || ok=0; done
+    for w in ${NOT:-}; do ! holds "$rest" "$w" || ok=0; done
+    grep -qi 'versionless' <<<"$rest" && grep -qi 'reason' <<<"$rest" || ok=0
+    found=$((found + ok))
+  done <<<"$OUT"
+  [ "$RC" -eq 1 ] && [ "$found" -eq 1 ] && [ "$(grep -c '::error' <<<"$OUT")" -eq "${LINES_WANTED:-1}" ] && ! grep -q Traceback <<<"$OUT" && pass "$label" \
+    || fail "$label" "want: exit 1 and ${LINES_WANTED:-1} ::error line(s), one '$start...' naming $cve about $product, the floating tag and the exact tag(s) $*, saying versionless and reason${NOT:+; not: $NOT}" "exit=$RC" "got: $OUT"
+}
+# (a) the real tags: only the full version is accepted
+for SET in "13 13.1 13.1.7 -alpine3.23" "9 9.1 9.1.3 -alpine3.23-compat" "0 0.1 0.1.1 -alpine3.23"; do
+  read -r MAJOR MINOR FULL SUFFIX <<<"$SET"
+  LIST=('tags:' "  - $MAJOR$SUFFIX" "  - $MINOR$SUFFIX" "  - $FULL$SUFFIX")
+  fresh; tags app "${LIST[@]}"; at "$FULL$SUFFIX"; passes "19 (a) a claim at $FULL$SUFFIX"
+  fresh; tags app "${LIST[@]}"; at "$MAJOR$SUFFIX"
+  NOT="$MINOR$SUFFIX" floating "19 (a) a claim at $MAJOR$SUFFIX" CVE-2026-1002 "pkg:oci/app@$MAJOR$SUFFIX?$QUAL" "$MAJOR$SUFFIX" "$FULL$SUFFIX"
+  fresh; tags app "${LIST[@]}"; at "$MINOR$SUFFIX"
+  NOT="$MAJOR$SUFFIX" floating "19 (a) a claim at $MINOR$SUFFIX" CVE-2026-1002 "pkg:oci/app@$MINOR$SUFFIX?$QUAL" "$MINOR$SUFFIX" "$FULL$SUFFIX"
+done
+# the order of the list does not matter
+fresh; tags app 'tags:' '  - 13.1.7-alpine3.23' '  - 13-alpine3.23' '  - 13.1-alpine3.23'; at 13-alpine3.23
+NOT="13.1-alpine3.23" floating "19 (a) a claim at 13-alpine3.23, the full tag listed first" CVE-2026-1002 "pkg:oci/app@13-alpine3.23?$QUAL" 13-alpine3.23 13.1.7-alpine3.23
+# (b) without a suffix: the bump's 2.0 floats to 2.0.1
+fresh; tags app "${NEXT[@]}"; at 2.0; floating "19 (b) a bump, a claim at 2.0" CVE-2026-1002 "pkg:oci/app@2.0?$QUAL" 2.0 2.0.1
+# every exact tag behind it, and none that floats
+fresh; tags app 'tags:' '  - 2' '  - 2.0' '  - 2.0.1' '  - 2.1.0'; at 2
+NOT="2.0" floating "19 (b) a claim at 2, two releases behind it" CVE-2026-1002 "pkg:oci/app@2?$QUAL" 2 2.0.1 2.1.0
+fresh; tags app 'tags:' '  - 2' '  - 2.0' '  - 2.0.1' '  - 2.1.0'; at 2.0
+NOT="2.1.0" floating "19 (b) a claim at 2.0, one release behind it" CVE-2026-1002 "pkg:oci/app@2.0?$QUAL" 2.0 2.0.1
+fresh; tags app 'tags:' '  - 2' '  - 2.0' '  - 2.0.1' '  - 2.1.0'; at 2.1.0; passes "19 (b) a claim at 2.1.0"
+# A2 keeps its own line
+fresh; tags app "${NEXT[@]}"; at 2.0 "n['timestamp'] = '2026-11-01T00:00:00Z'"
+LINES_WANTED=2 floating "19 (b) a claim at 2.0, not later" CVE-2026-1002 "pkg:oci/app@2.0?$QUAL" 2.0 2.0.1
+# (c) nothing extends it: accepted
+for PAIR in "1.0 1.1" "13-alpine3.23 14-alpine3.23" "13-alpine3.23 14.1-alpine3.23" "13-alpine3.23 13.1-alpine3.22" "13 13.1-alpine3.23" "13-alpine3.23 13.1-alpine3.23-compat" "1 10.0" "1.1 1.10" "1.1 1.10.2"; do
+  read -r T U <<<"$PAIR"
+  for V in "$T" "$U"; do
+    fresh; tags app 'tags:' "  - $T" "  - $U"; at "$V"; passes "19 (c) of $T and $U, a claim at $V"
+  done
+done
+# a tag of another definition does not make it float
+fresh; tags app 'tags:' '  - 2.0'; tags app-compat 'tags:' '  - 2.0.1'; at 2.0; passes "19 (c) 2.0, the sibling has 2.0.1"
+# (d) the version of a published claim on the same CVE and product stays accepted
+fresh; tags app 'tags:' '  - 1.0' '  - 1.0.5'; at 1.0; passes "19 (d) the published 1.0 followed, though it floats"
+fresh; tags app 'tags:' '  - 1.0' '  - 1.0.5'; at 1.0 "$NAME = 'CVE-2026-3001'"
+floating "19 (d) another CVE at the floating 1.0" CVE-2026-3001 "pkg:oci/app@1.0?$QUAL" 1.0 1.0.5
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-append tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

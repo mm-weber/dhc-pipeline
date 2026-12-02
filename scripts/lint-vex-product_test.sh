@@ -64,9 +64,11 @@ refute_case() { # name, expected_exit, forbidden_substring
 # Two definitions, so a statement can name the wrong one of a pair that both
 # exist — the copy-paste that no "does this image exist" check would catch.
 NOTES=""   # per-case override for status_notes; see stmt_status
+STAMP=""   # per-case override for a statement's own timestamp; see stmt_status
 
 fresh() {
   NOTES=""
+  STAMP=""
   SB=$(mktemp -d)
   mkdir -p "$SB/image/grafana" "$SB/image/valkey" "$SB/triage/vex"
   # The tags are what a definition publishes today. This lint does not compare
@@ -136,7 +138,7 @@ stmt_status() { # status JSON (empty omits the key), CVE, [product JSON blobs…
   "products": [$products],
 $line
 $extra
-  "timestamp": "2026-07-26T00:00:00Z"
+  "timestamp": "${STAMP:-2026-07-26T00:00:00Z}"
 }
 EOF
 }
@@ -1017,6 +1019,274 @@ refused_case "a newline in a list product forges no line" "$CTL" product 000a
 # a number has no room for one, and stays what it was: not a purl
 fresh; write_doc "$SB/$CTL" "$(stmt "$CVE1" "{\"@id\": 5, \"subcomponents\": [{\"@id\": \"$TEMPO\"}]}")"
 run_case "a number as product @id is not a purl" 1 "product '5' is not a package URL"
+
+# --- Req 6.39 amended: under_investigation as a correction --------------------
+#
+# VEX is additive (owner's decision of 2026-12-01, finding F23): a published
+# claim is never removed, and a wrong one is corrected by a LATER statement. So
+# a source statement may record under_investigation, and only as that: there
+# is, in triage/vex (any file), a statement strictly earlier by its own
+# timestamp, compared as instants, recording not_affected or fixed for the same
+# vulnerability and a product with the identical @id (version included) and the
+# identical set of subcomponents. At the same time Trivy decides by array order
+# (measured), so that is refused as well. affected stays refused: exceptions are
+# its lane, and they carry the expiry. A correction carries no justification,
+# impact_statement or action_statement (OpenVEX's own validation), and says in
+# status_notes why the claim no longer holds.
+
+CVEX=CVE-2026-100349
+G7="pkg:oci/grafana@13.1.7-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+KIN="pkg:golang/github.com/getkin/kin-openapi"
+WHY='"status_notes": "The not_affected claim of 2026-10-21 rested on the server linking no openapi3filter; a plugin was found that links it, so the claim no longer holds."'
+
+claim() { # status JSON, CVE, own timestamp, product JSON
+  STAMP="$3" stmt_status "$1" "$2" "$4"
+}
+
+correction() { # CVE, own timestamp, product JSON, [member lines...]: an
+               # under_investigation statement written whole, so a case can
+               # leave out or add exactly one member
+  local cve="$1" ts="$2" p="$3" m extra=""; shift 3
+  for m in "$@"; do extra="$extra
+  $m,"; done
+  cat <<EOF
+{
+  "vulnerability": { "name": "$cve" },
+  "products": [$p],
+  "status": "under_investigation",$extra
+  "timestamp": "$ts"
+}
+EOF
+}
+
+# shellcheck disable=SC2001  # as above
+refusal_case() { # name, requirement, substring: exit 1, and one line under
+                 # that requirement says it
+  local name="$1" req="$2" substr="$3" out rc
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL $name: exit $rc, expected 1"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  if ! grep -F "(Req $req): " <<<"$out" | grep -qF "$substr"; then
+    echo "FAIL $name: no Req $req line saying '$substr'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  echo "ok   $name"
+}
+
+CORR="triage/vex/$CVEX.openvex.json"
+
+# 67: the example. not_affected at grafana 13.1.7-alpine3.23 on 2026-10-21,
+# corrected at the same product and subcomponent on 2026-12-01.
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+run_case "a correction of an earlier not_affected passes" 0 "$CORR"
+refute_case "a correction emits no annotation" 0 "::error"
+
+# 68: the earlier claim may stand in any file of the lane
+fresh
+write_doc "$SB/triage/vex/A.openvex.json" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")"
+write_doc "$SB/triage/vex/B.openvex.json" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+run_case "a correction of a claim in another file passes" 0
+refute_case "a correction across files emits no annotation" 0 "::error"
+
+# 69: a fixed claim is corrected the same way
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"fixed"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+run_case "a correction of an earlier fixed passes" 0
+refute_case "a correction of a fixed emits no annotation" 0 "::error"
+
+# 70: the timestamps decide, not where the statements stand in the array
+fresh
+write_doc "$SB/$CORR" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")"
+run_case "a correction written above its claim passes" 0
+refute_case "a correction above its claim emits no annotation" 0 "::error"
+
+# 71: subcomponents are a set: the same set in another order is identical
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN" "$TEMPO")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$TEMPO" "$KIN")" "$WHY")"
+run_case "the same subcomponents in another order pass" 0
+refute_case "the same subcomponents in another order emit no annotation" 0 "::error"
+
+# 72: compared as instants, not as text. 01:00 at +02:00 is 23:00 UTC the day
+# before, so this claim is earlier although its text sorts later.
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-12-01T01:00:00+02:00 "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+run_case "an earlier instant written with an offset passes" 0
+refute_case "an earlier instant with an offset emits no annotation" 0 "::error"
+
+# 73: no earlier claim, in each of its shapes
+fresh
+write_doc "$SB/$CORR" "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a correction with no claim at all is refused" 6.39 "no earlier claim"
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-12-02T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a correction before its claim is refused" 6.39 "no earlier claim"
+# 23:30 at -02:00 is 01:30 UTC on 2026-12-01: later, although its text sorts earlier
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-11-30T23:30:00-02:00 "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a claim later as an instant is no earlier claim" 6.39 "no earlier claim"
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVE1" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a claim about another vulnerability is no earlier claim" 6.39 "no earlier claim"
+# an earlier under_investigation is itself no claim to correct
+fresh
+write_doc "$SB/$CORR" \
+  "$(correction "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "an earlier under_investigation is no earlier claim" 6.39 "no earlier claim"
+
+# 74: the same time. Trivy then decides by array order (measured), so the
+# correction would hold or not depending on where it was written.
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a correction at the same time as its claim is refused" 6.39 "same time"
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-12-01T02:00:00+02:00 "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "the same instant spelled with an offset is the same time" 6.39 "same time"
+
+# 75: another version is another product
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$GRAFANA_TAGGED" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a claim at another tag is refused as another version" 6.39 "other version"
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a versionless claim is another version" 6.39 "other version"
+
+# 76: other subcomponents, a superset as well as a subset
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN" "$TEMPO")" "$WHY")"
+refusal_case "a correction adding a subcomponent is refused" 6.39 "other subcomponents"
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN" "$TEMPO")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a correction dropping a subcomponent is refused" 6.39 "other subcomponents"
+
+# 77: affected stays refused, an earlier claim or not
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(claim '"affected"' "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")")"
+refusal_case "affected after an earlier claim is still refused" 6.39 "records status 'affected'"
+
+# 78: what a correction may not carry, each refused by name
+for key in justification impact_statement action_statement; do
+  fresh
+  write_doc "$SB/$CORR" \
+    "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")" \
+    "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY" "\"$key\": \"vulnerable_code_not_in_execute_path\"")"
+  refusal_case "a correction carrying $key is refused" 6.39 "$key"
+done
+
+# 79: and what it must: why the claim no longer holds. The product is tagged,
+# so the note rule of Req 6.20 has nothing to say here.
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")")"
+refusal_case "a correction without status_notes is refused" 6.39 "status_notes"
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" '"status_notes": ""')"
+refusal_case "a correction with empty status_notes is refused" 6.39 "status_notes"
+
+# 80: a correction of a versionless claim needs no 'version-independent:'. The
+# note rule of Req 6.20 is about claims that hide a finding on every release; a
+# correction hides nothing, so the note is not asked of it. The example is
+# CVE-2026-84445: its versionless not_affected (notes 'version-independent: ...'),
+# then a later under_investigation on the same versionless product and
+# subcomponents saying why the claim fell.
+CV84=CVE-2026-84445
+GRPC="pkg:golang/google.golang.org/grpc"
+CORR84="triage/vex/$CV84.openvex.json"
+WHY84='"status_notes": "the claim no longer holds: the xDS server is started since 13.2"'
+fresh
+write_doc "$SB/$CORR84" \
+  "$(claim '"not_affected"' "$CV84" 2026-09-18T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$GRPC")")" \
+  "$(correction "$CV84" 2026-12-01T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$GRPC")" "$WHY84")"
+run_case "a correction of a versionless claim passes without a version-independence note" 0 "$CORR84"
+refute_case "a correction of a versionless claim emits no Req 6.20 annotation" 0 "Req 6.20"
+# a versionless under_investigation that corrects nothing stays refused (6.39)
+fresh
+write_doc "$SB/$CORR84" \
+  "$(correction "$CV84" 2026-12-01T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$GRPC")" "$WHY84")"
+refusal_case "a versionless under_investigation with no claim is still refused" 6.39 "no earlier claim"
+# and a versionless not_affected without the reason stays refused (6.20)
+fresh; NOTES="the claim no longer holds: the xDS server is started since 13.2"
+write_doc "$SB/$CORR84" \
+  "$(claim '"not_affected"' "$CV84" 2026-09-18T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$GRPC")")"
+refusal_case "a versionless not_affected without the reason is still refused" 6.20 "version-independent:"
+
+# 81: the earlier claim is looked for only where compile-vex.sh reads it, and
+# only by the claim's own timestamp. compile-vex.sh takes the top-level *.json
+# of triage/vex (no subfolders, no dotfiles) and keeps each statement's own
+# timestamp, discarding the document's; a claim it never reads, or reads with no
+# time, cannot be what a correction corrects, so the correction would stand
+# alone in the published document.
+fresh
+mkdir -p "$SB/triage/vex/sub"
+write_doc "$SB/triage/vex/sub/claim.json" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")"
+write_doc "$SB/$CORR" "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a claim in a subfolder of the lane is no earlier claim" 6.39 "no earlier claim"
+fresh
+write_doc "$SB/triage/vex/.old.json" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")"
+write_doc "$SB/$CORR" "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a claim in a dotfile of the lane is no earlier claim" 6.39 "no earlier claim"
+# A claim without its own timestamp: the document's (2026-07-26, write_doc) is
+# earlier than the correction, and still not the claim's.
+fresh
+write_doc "$SB/$CORR" \
+  "{ \"vulnerability\": { \"name\": \"$CVEX\" }, \"products\": [$(prod "$G7" "$KIN")], \"status\": \"not_affected\", \"status_notes\": \"reachable from no entrypoint\", \"justification\": \"vulnerable_code_not_in_execute_path\" }" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a claim without its own timestamp is no earlier claim" 6.39 "no earlier claim"
+# A correction without its own timestamp, after a claim earlier than the
+# document's 2026-07-26: by the document's time it would be later, but the
+# compiler keeps no time for it, so it is refused by name.
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-07-01T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "{ \"vulnerability\": { \"name\": \"$CVEX\" }, \"products\": [$(prod "$G7" "$KIN")], \"status\": \"under_investigation\", $WHY }"
+refusal_case "a correction without its own timestamp is refused by name" 6.39 "carries no timestamp"
+# Fractions count: half a second later is later.
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00.5Z "$(prod "$G7" "$KIN")" "$WHY")"
+run_case "a correction a fraction of a second later passes" 0 "$CORR"
+refute_case "a correction a fraction later emits no annotation" 0 "::error"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-product tests passed"; else echo "$FAILURES failing assertion(s)"; fi
