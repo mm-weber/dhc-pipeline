@@ -300,6 +300,8 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Severity:** medium (code); the document half r6a.18 is low.
 - **Sources:** r6a.5, r6a.18; re-check: confirmed (both).
 - **Disposition (owner, 2026-11-26):** option 1. govulncheck's findings stay non-gating (the build.yml:769-771 design); a later gating step fails the leg by name only when the tool did not install or produced no output for a binary, or the image export failed (no `|| true` on docker export). Candidates are every ELF file (magic bytes), not files over 1 MiB; the install retries. The documents say "every Go binary in the linux/amd64 image" and record that arm64 builds the same source and module versions and is not run through govulncheck. About three slices. Option 2 (arm64 on PRs) not taken: QEMU builds slow every image PR for a rare per-architecture difference.
+- **Done in the work, 2026-12-02 (cluster 3.9, branch scan-evidence):** the step "govulncheck evidence gate (Req 6.13)" after the scan gate fails the leg by name when the tool did not install, the export failed, the ELF files could not all be listed, or a binary gave no output; the findings stay non-gating. Candidates are every ELF file by its magic bytes (`scripts/go-candidates.sh`); `docker export` lost its `|| true`; the install is tried three times. The documents say "every Go binary in the linux/amd64 image" and that arm64 is not run through govulncheck.
+- **Decided (owner, 2026-12-01: 1A), done 2026-12-02 in cluster 3.9:** the tier check's gate mode refuses a scan report it cannot read as a Trivy report, by name and with exit 1, where it used to skip it; a clean report without `Results` stays readable, because Trivy omits the key.
 
 #### F22. Nothing stops a "not in execute path" statement on code govulncheck found reachable
 
@@ -311,6 +313,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Severity:** medium.
 - **Sources:** r6a.6; re-check: confirmed.
 - **Disposition (owner, 2026-11-26):** option 2. The govulncheck JSON is uploaded with the PR scan reports (build.yml:919-927) so the evidence outlives the run; the LOG entry behind every `vulnerable_code_not_in_execute_path` statement names its evidence kind, one of `govulncheck`, `function-table` (the pclntab measurement and its script) or `structural` (Req 6.15), and lint-log-anchors.sh refuses a statement without one. The six existing entries (kin-openapi x4, CVE-2026-42151, CVE-2026-84445) get their kind. Req 6.14 stays held by the maintainer at review (Decision 7), with the evidence in front of the review. Option 1 not taken: govulncheck on a stripped binary reports every known symbol (measured 2026-10-13, grafana 13.1.7), so it would fail correct statements. About two slices.
+- **Not yet, 2026-12-02 (cluster 3.9):** only the upload half is done: `gv/*.json` goes into the `scan-<image>` artifact. The evidence kind on every `vulnerable_code_not_in_execute_path` entry, its refusal in `lint-log-anchors.sh` and the six existing entries are still open.
 
 #### F23. Nothing keeps a superseded VEX statement, though the documents call the rule lint-enforced
 
@@ -440,6 +443,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Severity:** medium (code); the document half r9.18 is low. The re-check calls the r9.3 path narrow.
 - **Sources:** r9.2, r9.3, r9.18; re-check: confirmed (all three).
 - **Disposition (owner, 2026-11-28):** option 1. A difference between scanners never gates (`consumers.gating` as today), a missing block does. PR: every exit in the step is checked, and a later gating step fails the leg by name when no block was written. Rescan: `vex-portability.sh`'s own exit is read without the pipe, a block is counted only when its section exists, and a manifest whose normalisation fails is reported by name as a failure, not as "unmeasured". Docs (user-manual.md:290-291, CONVENTIONS.md:445, design.md:641) then hold as written; lanes.md:380's open item closes. Not taken: option 2 (warnings and a correct count, nothing red), option 3 (the documents say the block is best effort).
+- **Done in the work, 2026-12-02 (cluster 3.9):** PR leg: every exit in the step is read and the step "VEX portability gate (Req 9.12)" fails the leg by name when no block was written. Rescan: the step moved to `scripts/portability-step.sh`, has no `continue-on-error`, reads `vex-portability.sh`'s exit directly, counts a block only when its section exists, and fails naming the digest on a failed normalisation or a missing block. lanes.md's open item is closed.
 
 #### F34. consumers.gating is documented as failing a run on a divergence; no run can fail on it
 
@@ -451,6 +455,7 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 - **Severity:** medium.
 - **Sources:** r9.11 (narrowed); re-check: narrowed.
 - **Disposition (owner, 2026-11-28):** option 1. Each caller (build.yml PR leg, rescan.yml, consumer-smoke.sh) tells vex-portability.sh's exits apart: 0 clean, 1 a divergence under `consumers.gating`, 2 no block. Under the switch a divergence fails the PR leg by name, fails the rescan step naming the digest, and fails the smoke test; with the switch off nothing changes. Builds on F33's exit reading; a test per caller with the switch on. The five documents then hold; lanes.md:1170's note closes. Not taken: option 2 (drop the switch and its exit 1), option 3 (the documents say the switch only adds annotations).
+- **Done in the work, 2026-12-02 (cluster 3.9):** the PR leg's gate, `portability-step.sh` and `consumer-smoke.sh` each tell 0, 1 and 2 apart; under the switch a divergence fails each by name, with a test per caller. lanes.md's smoke-test note is closed.
 
 #### F35. The manual-steps register leaves out human steps
 

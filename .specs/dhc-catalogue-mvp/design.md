@@ -670,7 +670,14 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      release environment (a human approval point on nightly rebuilds is what
      a catalogue must not have), policy and advisories without the revocation
      record (improvised under pressure), and gating on consumer divergence
-     (informational first, like govulncheck; a fork flips it). Fork switches:
+     (informational first, like govulncheck's findings; a fork flips
+     `consumers.gating`, and then the pull request leg, the rescan's
+     portability step and the smoke test each fail on a divergence, finding
+     F34, as built 2026-12-02). A block that was not written is not
+     informational: those three callers fail by name on it whatever the
+     switch says (finding F33); for example, a rescan in which
+     `vex-portability.sh` crashed for one manifest is red naming that
+     digest, and the day's count leaves it out. Fork switches:
      `require_code_owner_review` in the committed ruleset, the consumer list,
      divergence gating, the register's rows.
    - **As built** (tasks 13.1 to 13.4, 2026-09-07 to 2026-09-08): as decided, with these
@@ -1706,16 +1713,31 @@ checkable, but weaker than a measurement, and useless against an advisory like
 kin-openapi's fail-open `ValidationHandler`, where applicability turns entirely
 on whether one symbol is wired in. `govulncheck -mode=binary` reads the Go
 binary's symbol table and distinguishes the two, so it runs on the PR path
-against every Go binary in the built image.
+against every Go binary in the linux/amd64 image: every ELF file of the
+exported filesystem, by its first four bytes and whatever its size, that
+`go version -m` reads (`scripts/go-candidates.sh`, finding F21, 2026-12-02;
+until then only files over 1 MiB were tried, so a small Go binary was never
+looked at). The arm64 image is built from the same source at the same module
+versions and is not run through govulncheck: a pull request builds
+linux/amd64 only, and building arm64 under QEMU on every image pull request
+was rejected for a rare per-architecture difference.
 
-It is **evidence, not a gate** — Trivy remains the only thing that fails a
-build. A reachability tool that can also break CI is a second gate nobody
-designed, and its false negatives would then silently pass images.
+Its findings are **evidence, not a gate**: Trivy remains the only thing that
+fails a build on a finding. A reachability tool whose findings can also break
+CI is a second gate nobody designed, and its false negatives would then
+silently pass images. That the evidence exists is gated (finding F21): the
+step "govulncheck evidence gate (Req 6.13)" fails the leg by name when the
+tool did not install after three attempts, the image could not be exported,
+its ELF files could not all be listed, or a Go binary produced no output. For
+example, a symbol-level finding in grafana's binary leaves the pull request
+green; a govulncheck that wrote nothing for that binary turns it red, naming
+the binary. The JSON per binary is uploaded with the scan reports.
 
 Split like `triage/rescan/`: `scripts/govulncheck-report.sh` is the pure,
 unit-tested part (govulncheck JSON → per-binary table of OSV, module and
 `symbol` / `package` / `module` level) and the workflow is the I/O around it
-(export the container rootfs, find Go binaries, run govulncheck, print). The
+(export the container rootfs, list its ELF files, keep the Go binaries, run
+govulncheck, print). The
 level is the discriminator: a finding whose trace names a function is reachable;
 one reported at module level only proves nothing either way — which is also what
 a stripped binary looks like, so the report says which it was.
@@ -2175,7 +2197,8 @@ ports: [3000/tcp]
 | Private vulnerability reporting found disabled | daily invariants step fails the rescan run naming it | 9.3 |
 | Committed ruleset differs from the live ruleset | daily invariants step fails the rescan run naming each difference | 9.9 |
 | A catalogue tag references a revoked digest | daily invariants step fails the rescan run naming that tag | 9.7 |
-| A suppression from the authoritative scanner does not land in a declared consumer | portability block names the divergence, informational; the daily smoke test fails the run only on a failed instruction step or a suppression missing in its authoritative consumer | 9.12, 9.13 |
+| A suppression from the authoritative scanner does not land in a declared consumer | portability block names the divergence, informational unless `consumers.gating` is true, when the pull request leg, the rescan and the smoke test fail on it (finding F34); the daily smoke test otherwise fails the run only on a failed instruction step or a suppression missing in its authoritative consumer | 9.12, 9.13 |
+| A portability block is not written (the authoritative report cannot be normalised, or `vex-portability.sh` writes no section) | the pull request leg, the rescan's portability step and the smoke test fail by name, naming the image or digest; a block is counted only when its section exists (finding F33) | 9.12 |
 | revocations.yaml violates its schema | validate.yml fails naming each violation | 9.6 |
 | An exception's reasoning reference or a statement's log citation resolves to no LOG.md heading | validate.yml fails naming that reference | 9.18 |
 | A pull request bumps a definition outside the active set, or a chart adaptation deploying no active definition | validate.yml fails naming it | 1.16 |

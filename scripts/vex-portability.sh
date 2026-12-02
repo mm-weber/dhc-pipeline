@@ -19,7 +19,11 @@
 #
 # Informational: exit 0 whatever the block says, unless catalogue-policy.yaml
 # sets consumers.gating true, in which case every divergence is an ::error::
-# and the exit is 1 (design Decision 10's fork switch). The markdown goes to
+# and the exit is 1 (design Decision 10's fork switch). Exit 2 is a refusal
+# with no block written. Every caller tells the three apart (findings F33,
+# F34): the PR leg's "VEX portability gate" step, scripts/portability-step.sh
+# in the rescan and consumer-smoke.sh fail by name on 1 and on 2; with the
+# switch off a divergence exits 0 and changes nothing. The markdown goes to
 # <block.md> (with --append, a new section under the one heading the file
 # already has), the counts and rows to <block.json>.
 #

@@ -172,9 +172,28 @@ published digests keep their scans, attestations and statuses.
 Trivy and Grype answer "is this module linked?". `govulncheck -mode=binary`
 reads the symbol table and answers "is the vulnerable code *called*?": the
 only question that can settle an advisory whose applicability turns on one
-symbol. It runs on every PR build over every Go binary in the image,
-**non-gating** (evidence, never a second gate; Req 6.13). The table's level
-column carries the rules:
+symbol. It runs on every PR build over every Go binary in the linux/amd64
+image: every ELF file of the exported filesystem, found by its first four
+bytes whatever its size (`scripts/go-candidates.sh`), that `go version -m`
+reads. For example, a Go helper of 800 KiB was never tried while only files
+over 1 MiB were; it is now, and a text file named `grafana` is not, because
+it does not start with the ELF bytes. The arm64 image is built from the same
+source at the same module versions and is not run through govulncheck: a
+pull request builds linux/amd64 only (finding F21; arm64 on pull requests
+was not taken, because QEMU builds would slow every image pull request for a
+rare per-architecture difference).
+
+Its **findings** are non-gating (evidence, never a second gate; Req 6.13).
+That the evidence exists is gated: the step "govulncheck evidence gate
+(Req 6.13)" fails the leg by name when govulncheck did not install after
+three attempts, the image filesystem could not be exported, the ELF files
+could not all be listed, or a Go binary produced no output (finding F21,
+2026-12-02). For example, a reachable symbol in grafana's binary leaves the
+pull request green and shows in the table below; a govulncheck that crashed
+on that binary turns it red, naming the binary. The JSON govulncheck wrote
+per binary is uploaded with the scan reports (`gv/*.json` in the
+`scan-<image>` artifact), so the evidence outlives the run. The table's
+level column carries the rules:
 
 | Level         | Meaning                                          | Consequence |
 |---------------|--------------------------------------------------|-------------|
