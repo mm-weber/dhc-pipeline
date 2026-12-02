@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          fetch-depth: 0 # three lints below compare with a base: a pull request's (task 14.2, F8, F23), a push's (F8, F23)
+          fetch-depth: 0 # the lints below that compare with a base: a pull request's (task 14.2, F8, F17, F23), a push's (F8, F17, F23)
 
       # Exact pins + hashes in the requirements file (Req 7.5, #74): pip
       # refuses any artifact whose sha256 is not recorded there.
@@ -195,11 +195,14 @@ jobs:
       # read this commit as a base refuses it now when it holds a symlink or a
       # submodule under the compared paths, so such a commit cannot reach main
       # over a green check and then block its own repair. Nothing else uses
-      # that directory; the two lints read the checkout.
+      # that directory; the three lints read the checkout.
       # Finding F23 (Req 6.22) reads the same base: lint-vex-append.sh fails when
       # a published VEX claim is changed or gone, or a new one is not later than
-      # the claims it follows. Both lints run and report, whichever of them fails.
-      - name: published pairs leave recorded, published VEX claims stay (F8, F23)
+      # the claims it follows. Finding F17 (Req 4.8) reads it too: lint-compat.sh
+      # fails when a compat decision's review_by moved without a later
+      # decided_at (its argument order is root, then base-root). All three
+      # lints run and report, whichever of them fails.
+      - name: published pairs leave recorded, published VEX claims stay, compat review dates move with a decision (F8, F17, F23)
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
           EVENT: ${{ github.event_name }}
@@ -236,6 +239,7 @@ jobs:
           rc=0
           scripts/lint-removed.sh "${RUNNER_TEMP}/base" . || rc=$?
           scripts/lint-vex-append.sh "${RUNNER_TEMP}/base" . || rc=$?
+          scripts/lint-compat.sh . "${RUNNER_TEMP}/base" || rc=$?
           exit "$rc"
 
       # Renovate reads no policy file, so the tracking scope reaches it as a
