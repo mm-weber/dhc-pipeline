@@ -351,7 +351,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      with the action statement assembled from the exception's fields and its timestamp from
      a new required `decided_at` (Req 6.7, 6.11); hand-authored statuses other than
      `not_affected` and `fixed` fail the lint (Req 6.39), which also closes review A's
-     `wontfix` gap. Coverage is untouched: neither `affected` nor `under_investigation` ever
+     `wontfix` gap; since 2026-12-01 an `under_investigation` that corrects an earlier
+     claim is the one exception (finding F23). Coverage is untouched: neither `affected` nor `under_investigation` ever
      counts (Req 6.35). Re-attestation **replaces** (Req 6.43): ADR 0004 measured that with
      several OpenVEX attestations on a digest `trivy --vex oci` applies one chosen
      nondeterministically, so exactly one attestation per digest and platform manifest is an
@@ -1888,17 +1889,44 @@ compares `triage/vex/` with the base of a pull request or of a push to `main`:
 - **A claim about a removed repository may go** once the removed list names it
   and no definition of the head publishes to it. This follows from Req 6.17,
   which refuses a statement about an image no definition publishes.
-- **Open: a claim that was wrong from the start**, because the image is affected,
-  cannot be withdrawn. It may not change or go, and Req 6.39 admits only
-  `not_affected` and `fixed` in source, so no superseding statement can say it. A
-  versionless claim that a later release breaks is such a claim: it was about every
-  build. Corrections by a later `under_investigation` statement are the next pull
-  request (decided by the owner, 2026-12-01). Such a claim at an old tag can then be
-  followed at that tag.
-- **Open, the owner's decision: a floating tag.** A tag such as `13-alpine3.23` is in the
-  definition's `tags:`, so a new claim may name it. The claim then also applies to every
-  later release that carries the tag, and it cannot be moved to the release it was argued
-  about, because a published claim stays.
+- **A claim that was wrong from the start is corrected by a later statement**
+  (closed 2026-12-01, the owner's decision: VEX is additive). The claim may not change or
+  go; an `under_investigation` correction follows it, and Req 6.39 admits that status in
+  source as a correction only. `lint-vex-product.sh` holds the shape: the identical product
+  @id and subcomponent set as a `not_affected` or `fixed` claim in any file of the lane, a
+  strictly later timestamp (the same instant refused, because Trivy then decides by array
+  order), `status_notes` saying why, and no justification, impact or action statement.
+  Example: the `not_affected` of 2026-10-21 for CVE-2026-100349 on grafana
+  `13.1.7-alpine3.23`, subcomponent kin-openapi, and its correction of 2026-12-01. A
+  versionless claim that a later release breaks is corrected the same way, at its
+  versionless product; its `status_notes` then need the `version-independent:` token
+  too, because the product lint asks it of every versionless product (6.20), the
+  correction included (measured on a scratch copy, 2026-12-01).
+- **What a correction does.** `compile-vex.sh` carries both statements into the document
+  unchanged, and a claim followed by a later correction at the same CVE, source product @id
+  and subcomponent set, compared as instants and in any file, answers nothing: the finding
+  is reported again and published as any unanswered finding, `affected` under a live
+  exception, `under_investigation` from the scan report otherwise. A `fixed` or
+  `not_affected` later than the correction is a new claim and answers again. So the pull
+  request with a correction carries the exception or the fix where the finding is in the
+  gate's aperture, else the scan gate fails the build.
+- **The status data after a correction** (`triage/rescan/status.go`, `readDigest`). A
+  correction and the claims strictly before it are not the decision: a decided statement
+  later than the latest correction decides; otherwise what is left (the derived `affected`
+  or `under_investigation`) decides, and nothing left is undecided. First seen is still the
+  earliest timestamp among all the package's statements, the corrected ones included, so
+  the row on the status issue and the page reopens without its clock restarting.
+- **Grype reads the oldest statement.** Grype 0.120.1 takes the first matching statement,
+  so a Grype user still sees a corrected claim as hiding the finding. Noted in
+  `tasks/todo.md`; no wrapper, by the owner's decision of 2026-12-01.
+- **A new claim at a floating tag is refused** (closed 2026-12-01, the owner's decision,
+  option A). A tag such as `13-alpine3.23` is in the definition's `tags:`, and a claim
+  at it would apply to every later release that takes the tag over, unexamined.
+  `lint-vex-append.sh` (A4) refuses a new claim at a tag that another tag of the same
+  definition continues (the same suffix, more version components beginning with its own)
+  and names the exact tags behind it, `13.1.7-alpine3.23` here. A claim that holds for
+  every release is versionless with its reason; a published claim at a floating tag can
+  still be followed at that tag.
 - **Limits.** Four things pass this lint:
   - the published-tag check runs once, against the base: a claim at a version that is not
     published, merged over a red check, is red on that push only. From then on it is a
@@ -1907,8 +1935,8 @@ compares `triage/vex/` with the base of a pull request or of a push to `main`:
     moves the `image:` line with its entry and deletes the claim, the second
     moves the line back;
   - two new claims that contradict each other at one time, because a new claim
-    is compared with the base alone (both hide the finding today, 6.39 admits only
-    `not_affected` and `fixed`);
+    is compared with the base alone (a `not_affected` and a `fixed` both hide the
+    finding; a correction at the time of its claim is refused by the product lint);
   - aliases are not compared: a vulnerability under another of its names is
     another subject.
 

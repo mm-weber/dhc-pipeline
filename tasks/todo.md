@@ -293,7 +293,9 @@ track (`conductor/tracks.md`).
   in 0.122.1), so after `not_affected` then `under_investigation` or
   `affected` in one document a Grype user still sees the finding hidden.
   Read in code, not run. Options later: report it upstream, or keep only the
-  newest statement before Grype reads the document.
+  newest statement before Grype reads the document. Since the correction rule
+  (finding F23, 2026-12-01) this is the case of every corrected claim: a Grype
+  user still sees it hiding the finding.
 - [ ] The "statements scoped to another release" list grows with every bump
   (2026-12-01, cluster 3.8, finding F23; by reading, not run). Since a bump
   appends a claim and leaves the old one, `rescan.yml`'s summary (step

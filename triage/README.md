@@ -339,7 +339,8 @@ things people conflate have to stay apart:
 | accepted risk, transfer | Real and reachable; we ship anyway, for a bounded time | exception under `accepted-risk/` + `LOG.md`, with an owner; published as `affected` |
 
 Only the first is a hand-authored VEX statement, and the lint refuses any other
-status under `vex/` (Req 6.39). Writing "low risk" or "we accept it" into a
+status under `vex/` (Req 6.39), with one exception: an `under_investigation`
+that corrects an earlier claim ([correcting a claim](#correcting-a-claim)). Writing "low risk" or "we accept it" into a
 VEX as `not_affected` is **VEX-washing** — it launders a business decision into
 a machine-readable claim of technical inapplicability, and every downstream
 consumer inherits it. EPSS and KEV order the queue; they never justify a status.
@@ -495,21 +496,30 @@ vexctl create \
     a current definition of the image lists, variants included, or the version
     of a published claim about the same vulnerability and product, so a claim
     at an old tag can be followed at that tag (Req 6.20).
+  - **Not at a floating tag** (the owner's decision of 2026-12-01): a new
+    claim does not name a tag that moves on to later releases. grafana's
+    definition lists `13-alpine3.23`, `13.1-alpine3.23` and
+    `13.1.7-alpine3.23`; the first two float, because the next 13.x release
+    takes them over, and a claim at `13-alpine3.23` would then cover that
+    release without anyone having looked at it. So a new claim for
+    CVE-2026-100349 names `13.1.7-alpine3.23`, the tag the lint's message
+    names. A tag floats when another tag of the same definition carries the
+    same text after the version and a version that continues it. A claim that
+    really holds for every release is written versionless, with its
+    `version-independent:` reason. A new claim may still follow a published
+    claim at that claim's own tag, floating or not.
   - **No control character** (code points 0 to 31, or 127) in a vulnerability,
     product or subcomponent identifier: both lints refuse such a file whole. In
-    a status it makes the status neither `not_affected` nor `fixed` (Req 6.39).
+    a status it makes the status none of `not_affected`, `fixed` or
+    `under_investigation` (Req 6.39).
   - **May go:** the claims about a repository that is in the `removed:` list of
     `catalogue-policy.yaml` and that no current definition publishes to, and the
     file with its last claim.
 - **A mistake is corrected by appending**, never in place: leave the wrong
   statement, add one that says what is right, with a later timestamp. That holds for the
-  texts too. The appended status is `not_affected` or `fixed`, because the source
-  lane admits no other (Req 6.39). So a claim that was wrong from the start,
-  because the image is affected, cannot be withdrawn yet, and it keeps
-  suppressing. A versionless claim that a later release breaks is such a claim:
-  it was about every build. Corrections by a later `under_investigation`
-  statement are the next pull request (the owner's decision of 2026-12-01). A
-  bump is described in
+  texts too. Where a `fixed` or another `not_affected` is the truth, append
+  that. Where the image is affected after all, append an `under_investigation`
+  correction ([below](#correcting-a-claim)). A bump is described in
   [the manual](../docs/user-manual.md#carrying-a-statement-over-a-version-bump).
 - Every behaviour above, the lints aside, was confirmed against Trivy before being
   written down here, not inferred from documentation.
@@ -520,11 +530,12 @@ The product-identifier rules, all lint-enforced (6.17, 6.19 and 6.20 by
 | Rule | Why | Req |
 |------|-----|-----|
 | Product is an OCI purl naming an image this repo defines, with `repository_url` equal to that definition's published repository | A wrong product produces *no error of any kind*; the statement is simply inert | 6.17 |
-| A product version, when present, has the form of a tag (`lint-vex-product.sh`), and that of a **new** claim is a **published tag** of that repository, a variant's tags counted, or the version of a published claim about the same vulnerability and product (`lint-vex-append.sh`) | Scopes the claim to a release the compiler can look up against the build; digests never belong in source. A published claim keeps its tag after the release | 6.20 |
+| A product version, when present, has the form of a tag (`lint-vex-product.sh`), and that of a **new** claim is a **published tag** of that repository, a variant's tags counted, and not a floating one, or the version of a published claim about the same vulnerability and product (`lint-vex-append.sh`) | Scopes the claim to a release the compiler can look up against the build; digests never belong in source. A published claim keeps its tag after the release. A floating tag would carry the claim to releases nobody examined | 6.20 |
 | `fixed` must carry a version | A remedy is always about particular releases; stated versionless it would claim every published tag carries the fix | 6.20 |
 | A **versionless** product requires a `version-independent:` note in `status_notes` saying why the claim survives a version change | Versionless claims every build ever, including releases nobody examined: that scope must be argued, not defaulted into | 6.20 |
 | Subcomponent purls carry **no version** | Go module versions move every rebuild; versionless still scopes to the one package | 6.19 |
 | A published claim is **kept** as it is, version and texts included; a new one is appended with a timestamp of its own, later than every published claim about the same vulnerability and product and no later than tomorrow | Consumers take the latest per (vuln, product); the document then carries what was argued, when, and what replaced it. Trivy orders by timestamp, so supersession is load-bearing | 6.22 |
+| A source statement records `not_affected` or `fixed`; `under_investigation` only as a correction: the identical product @id and subcomponents as an earlier claim, a strictly later timestamp, `status_notes` saying why, no justification, impact or action statement (`lint-vex-product.sh`) | Other decisions have their own lanes; a correction is the one way to take back a claim, and it has to point at exactly the claim it takes back | 6.39 |
 
 Statements are attached to the images they name as `openvex` attestations by
 `build.yml` on the main branch (Req 6.4) and re-attested by the rescan when the
@@ -535,3 +546,75 @@ Matching is anchored on the purl name, so a statement about `grafana` is never
 attached to some future `grafana-agent`. A PR touching `vex/` builds and
 rescans exactly the images its statements name, which is how a statement is
 proved to suppress what it claims.
+
+### Correcting a claim
+
+A published claim that turns out wrong, because the image is affected after
+all, is never edited and never deleted (Req 6.22). It is taken back by a later
+statement, because OpenVEX is a sequence of statements and the newest one
+about a product decides (measured with Trivy 0.76.1, design.md, "How Req 6.22
+is held"). The owner decided it on 2026-12-01. The worked example is
+CVE-2026-100349 on grafana: on 2026-10-21 we claimed `not_affected` for
+kin-openapi at `13.1.7-alpine3.23`, because the server links no response
+validator. Say that on 2026-12-01 a plugin turns up that does link it. The
+correction is one more statement in the same file:
+
+```json
+{
+  "vulnerability": {"name": "CVE-2026-100349"},
+  "products": [{
+    "@id": "pkg:oci/grafana@13.1.7-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana",
+    "subcomponents": [{"@id": "pkg:golang/github.com/getkin/kin-openapi"}]
+  }],
+  "status": "under_investigation",
+  "timestamp": "2026-12-01T00:00:00Z",
+  "status_notes": "Correction of the not_affected of 2026-10-21: a plugin links openapi3filter, so the claim no longer holds. See triage/LOG.md#<the entry of 2026-12-01>."
+}
+```
+
+What `lint-vex-product.sh` holds (Req 6.39), each rule with its own message
+([troubleshooting](../docs/user-manual.md#troubleshooting)):
+
+1. **The identical product and subcomponents.** The product @id is the claim's
+   exactly, version and `repository_url` included, and the subcomponent set
+   is the claim's set. Another tag is another product, so a correction at
+   `13-alpine3.23` corrects nothing; a correction without kin-openapi, or
+   with a second package beside it, is refused too. A versionless claim is
+   corrected at its versionless product, and then the correction's
+   `status_notes` carry `version-independent:` too, because the lint asks it
+   of every versionless product (Req 6.20).
+2. **Its own, later timestamp.** Strictly later than the claim's, compared as
+   instants. The same instant is refused, because Trivy then decides by array
+   order. `lint-vex-append.sh` asks, as of any new statement, that it is
+   later than every published one about the same vulnerability and product
+   and no later than tomorrow.
+3. **`status_notes` saying why** the claim no longer holds, with its
+   `triage/LOG.md` citation like every statement (Req 9.18).
+4. **No `justification`, `impact_statement` or `action_statement`**:
+   OpenVEX allows them on `not_affected` and `affected` only.
+
+An `under_investigation` with no earlier claim to correct is still refused:
+the compiler derives that status from the scan report, nobody writes it.
+
+**What happens then.** Both statements stay published. The compiler carries
+both into the document unchanged, and the corrected claim answers nothing any
+more: the finding is open again, exactly as if the claim had never been
+written. So in the same pull request comes the decision that follows. Where
+the finding is in the gate's aperture (HIGH or CRITICAL here), that is an
+exception under `accepted-risk/`, published as `affected`, or the fix;
+without one the scan gate fails the build of the image on the finding. Where
+nothing else is decided, the compiler publishes the finding as
+`under_investigation`, derived from the scan report, as for any open finding.
+grafana is inactive, so no pull request gate builds it: the daily rescan
+reports the finding, files its issue and shows it undecided.
+
+**On the status issue and the page**, the correction and the claims before it
+are not the decision: the row reopens, read from what follows (an exception's
+`affected`, or undecided). First seen does not restart: it stays the
+earliest time among all the package's statements, the corrected claim
+included. A `fixed` or `not_affected` written later than the correction is
+a new claim and decides again.
+
+**Grype reads the other way round.** Grype 0.120.1 takes the oldest matching
+statement, so a Grype user still sees the corrected claim hiding the finding.
+The owner's decision of 2026-12-01: noted in `tasks/todo.md`, no wrapper.
