@@ -329,9 +329,9 @@ func answersFor(st VEXStatement, pkg string) bool {
 // readDigest reads one finding's statements from the digest's own document
 // (the compiler already scoped every statement to this digest). No
 // statement means undecided with first seen from the report. Any
-// under_investigation statement means undecided, whatever the document
-// order, and the statement returned is the earliest under_investigation
-// one. First seen is the earliest usable timestamp among all the statements
+// under_investigation statement that is no correction (F23, below) means
+// undecided, whatever the document order, and the statement returned is the
+// earliest such one. First seen is the earliest usable timestamp among all the statements
 // that answer for the package, decided or open. Where a statement is open
 // and none of the statements has a timestamp that parses, first seen is
 // the report's; a decided finding whose statements carry no usable
@@ -346,28 +346,57 @@ func answersFor(st VEXStatement, pkg string) bool {
 //
 // Only the statements that answer for the package are read (answersFor):
 // a statement for another package of the same id is no statement here.
+//
+// VEX is additive (F23): an under_investigation strictly later than a
+// not_affected or fixed is a correction. The corrections and the
+// not_affected and fixed statements strictly earlier than the latest of them
+// are not read for the decision; first seen still counts them, so the clock
+// does not restart. Where a decided statement is strictly later than the
+// latest correction, those later statements alone decide; otherwise what is
+// left decides as above. Nothing left is undecided, read from the earliest
+// correction, as before; where something is left, the correction is not
+// the statement read.
 func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 	c := digestClock{undecided: true}
 	if d == nil {
 		c.firstSeen = reportStamp
 		return c
 	}
-	found := false
-	var open *VEXStatement // the earliest under_investigation statement
-	weakest := 0           // the weakest decided status seen so far
+	var all []VEXStatement // the statements that answer for the package
 	for _, st := range d.Statements {
-		if st.Vulnerability.Name != cve {
-			continue
+		if st.Vulnerability.Name == cve && answersFor(st, pkg) {
+			all = append(all, st)
 		}
-		if !answersFor(st, pkg) {
-			continue
-		}
-		found = true
+	}
+	if len(all) == 0 {
+		c.firstSeen = reportStamp
+		return c
+	}
+	for _, st := range all {
 		if c.firstSeen == "" {
 			c.firstSeen = st.Timestamp
 		} else {
 			c.firstSeen = earlier(c.firstSeen, st.Timestamp)
 		}
+	}
+	read := withoutCorrections(all)
+	if len(read) == 0 {
+		// only claims and their corrections: undecided, read from the
+		// earliest correction, as before F23
+		for _, st := range all {
+			if !isDecided(st.Status) && (c.statement == nil || strictlyLater(c.statement.Timestamp, st.Timestamp)) {
+				st := st
+				c.statement = &st
+			}
+		}
+		if _, ok := parseTime(c.firstSeen); !ok {
+			c.firstSeen = reportStamp
+		}
+		return c
+	}
+	var open *VEXStatement // the earliest under_investigation statement
+	weakest := 0           // the weakest decided status seen so far
+	for _, st := range read {
 		var at string
 		var weak int // how weak the answer is: the higher, the weaker
 		switch st.Status {
@@ -396,10 +425,6 @@ func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 			c.decided, c.decision, c.weak, c.statement = at, st.Status, weak, &st
 		}
 	}
-	if !found {
-		c.firstSeen = reportStamp
-		return c
-	}
 	if open != nil {
 		// first seen stays the earliest usable timestamp of all the
 		// package's statements, decided or open; the report's stamp serves
@@ -412,6 +437,69 @@ func readDigest(d *VEXDocument, cve, pkg, reportStamp string) digestClock {
 	}
 	c.undecided = false
 	return c
+}
+
+// isClaim says whether a status is a claim a later under_investigation
+// corrects: not_affected or fixed.
+func isClaim(status string) bool { return status == "not_affected" || status == "fixed" }
+
+// isDecided says whether a status is a decision: affected, not_affected or
+// fixed.
+func isDecided(status string) bool { return status == "affected" || isClaim(status) }
+
+// strictlyLater says whether timestamp a is strictly later than b; an
+// unparsable one is never later.
+func strictlyLater(a, b string) bool {
+	ta, oka := parseTime(a)
+	tb, okb := parseTime(b)
+	return oka && okb && ta.After(tb)
+}
+
+// withoutCorrections returns the statements readDigest decides from (F23):
+// without the corrections (an under_investigation strictly later than a
+// claim) and the claims strictly earlier than the latest correction; where
+// a decided statement is strictly later than that correction, only those
+// later statements. With no correction, the statements as they are.
+func withoutCorrections(all []VEXStatement) []VEXStatement {
+	latest := "" // the timestamp of the latest correction
+	for _, st := range all {
+		if isDecided(st.Status) {
+			continue
+		}
+		if isCorrection(st, all) && (latest == "" || strictlyLater(st.Timestamp, latest)) {
+			latest = st.Timestamp
+		}
+	}
+	if latest == "" {
+		return all
+	}
+	var after, left []VEXStatement
+	for _, st := range all {
+		switch {
+		case isDecided(st.Status) && strictlyLater(st.Timestamp, latest):
+			after = append(after, st)
+		case isClaim(st.Status) && strictlyLater(latest, st.Timestamp):
+			// a corrected claim
+		case !isDecided(st.Status) && isCorrection(st, all):
+			// a correction
+		default:
+			left = append(left, st)
+		}
+	}
+	if len(after) > 0 {
+		return after
+	}
+	return left
+}
+
+// isCorrection says whether an open statement is strictly later than a claim.
+func isCorrection(st VEXStatement, all []VEXStatement) bool {
+	for _, claim := range all {
+		if isClaim(claim.Status) && strictlyLater(st.Timestamp, claim.Timestamp) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- BuildStatus ----
