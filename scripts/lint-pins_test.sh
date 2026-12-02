@@ -694,5 +694,63 @@ run_case "dhi.io: a flow-style list with an entitlement-gated line fails, naming
 fresh; flow_repos "https://dhi.io/apk/alpine/v3.23/main, https://dl-cdn.alpinelinux.org/alpine/v3.23/main" > "$SB/image/app/image.yaml"
 run_case "dhi.io: a flow-style list of the /main line passes" 0
 
+# --- the shape of a git source pin (review F6, git classes; Req 1.3) --------
+# The rule read only counts: as many checksum: lines as git+ urls. A url with
+# no ref or a branch ref, and a checksum that is no commit hash, passed and were
+# caught only by the daily authenticity re-check, after main had built and
+# signed. Each git+ url now carries a version ref, judged as
+# check-authenticity.sh judges it (#v?[0-9]...), and its checksum: is a 40-hex
+# lower-case commit hash. The count rule (case 13) stays.
+
+git_pin() { # url-line checksum -> the auth_def fixture (signed-tag) with that url and checksum
+  auth_def "url: $1" "            # authenticity: signed-tag" \
+    | sed "s|^            checksum: .*|            checksum: $2|"
+}
+SHA40=73f83dfd5f84221455606ad7c3813d4f0ec1330d
+
+# 85: a git+ url with no ref, or a branch ref, is refused, naming the url
+fresh; git_pin "git+https://github.com/mm-weber/app.git" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a url with no #ref fails, naming it" 1 "'git+https://github.com/mm-weber/app.git'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#main" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a #main ref fails, naming it" 1 "'git+https://github.com/mm-weber/app.git#main'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#master" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a #master ref fails, naming it" 1 "'git+https://github.com/mm-weber/app.git#master'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#release-1.0" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a branch-name ref fails, naming it" 1 "'git+https://github.com/mm-weber/app.git#release-1.0'"
+
+# 86: a checksum: that is not a 40-hex lower-case commit hash is refused, naming it
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "main" > "$SB/image/app/image.yaml"
+run_case "git pin: checksum 'main' fails, naming it" 1 "'main'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "abc" > "$SB/image/app/image.yaml"
+run_case "git pin: checksum 'abc' fails, naming it" 1 "'abc'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "${SHA40:0:39}" > "$SB/image/app/image.yaml"
+run_case "git pin: a 39-hex checksum fails, naming it" 1 "'${SHA40:0:39}'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "${SHA40^^}" > "$SB/image/app/image.yaml"
+run_case "git pin: an upper-case checksum fails, naming it" 1 "'${SHA40^^}'"
+
+# 87: every git+ source is held, not only the first: a second source with a
+#     branch ref and a non-hash checksum is refused beside a good first one
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "$SHA40" > "$SB/image/app/image.yaml"
+cat >> "$SB/image/app/image.yaml" <<EOF
+          - url: git+https://github.com/mm-weber/lib.git#develop
+            checksum: abc
+EOF
+run_case "git pin: a second source's branch ref fails, naming it" 1 "'git+https://github.com/mm-weber/lib.git#develop'"
+run_case "git pin: a second source's non-hash checksum fails, naming it" 1 "'abc'"
+
+# 88: controls, the shapes the shipped definitions carry: a v-prefixed tag
+#     (cert-manager #v1.21.3, hardened-app #v0.1.1) and a bare version tag
+#     (valkey #9.1.3), each with a 40-hex commit hash, pass under either git class
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a v-prefixed version ref with a commit hash passes" 0
+fresh; git_pin "git+https://github.com/mm-weber/app.git#1.0.0" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a bare version ref with a commit hash passes" 0
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "$SHA40" | sed 's/authenticity: signed-tag/authenticity: signed-commit/' > "$SB/image/app/image.yaml"
+run_case "git pin: signed-commit with a version ref and commit hash passes" 0
+
+# 89: the real definitions under image/ keep passing with their git pins
+fresh; cp -r "$HERE/../image/." "$SB/image/"; rm -rf "$SB/image/app"
+run_case "git pin: the shipped definitions pass" 0
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
