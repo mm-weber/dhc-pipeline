@@ -16,10 +16,13 @@ import "testing"
 //
 // A source under_investigation strictly later than a not_affected or fixed
 // for the same package is a correction: it and the claims it corrects are
-// not the decision, and the correction is not itself the open finding. What
-// is left decides: a derived affected is decided at its
-// action_statement_timestamp, a derived under_investigation is undecided,
-// nothing left is undecided, and a claim later than the correction decides.
+// not the decision. What is left decides: a derived affected is decided at
+// its action_statement_timestamp, a derived under_investigation is
+// undecided, nothing left is undecided, and a claim later than the
+// correction decides. Where the package is undecided, the statement read is
+// the correction (the newest statement, the one Trivy reads), not the
+// compiler's own under_investigation dated with first seen; only one naming
+// a lapsed exception is read before it (TestReadDigest_TheLatestCorrection).
 // First seen stays the earliest timestamp of all the package's statements,
 // the corrected ones included: the clock does not restart. Today any
 // under_investigation makes the package undecided for ever.
@@ -78,9 +81,11 @@ func TestReadDigest_ALaterUnderInvestigationCorrectsAnEarlierClaim(t *testing.T)
 		{"fixed corrected, the derived affected decides",
 			[]VEXStatement{sourceClaim("fixed", claimDay), sourceCorrection(), derivedAffected()},
 			false, "affected", exceptionDay, firstSeenDay, "affected " + firstSeenDay},
-		{"not_affected corrected, the derived under_investigation is the open finding",
+		// changed: this case pinned the derived under_investigation as the
+		// statement read; it is now the correction, as Trivy reads it
+		{"not_affected corrected, the derived under_investigation leaves it open, the correction is read",
 			[]VEXStatement{sourceClaim("not_affected", claimDay), sourceCorrection(), derivedOpen()},
-			true, "", "", firstSeenDay, "under_investigation " + firstSeenDay},
+			true, "", "", firstSeenDay, "under_investigation " + correctionDay},
 		{"not_affected corrected, nothing left is undecided",
 			[]VEXStatement{sourceClaim("not_affected", claimDay), sourceCorrection()},
 			true, "", "", claimDay, ""},
@@ -178,7 +183,9 @@ func TestBuildStatus_ACorrectedClaimReopensTheRowWithoutRestartingItsClock(t *te
 		neighboursKeepTheirDecisions(t, s)
 	})
 
-	t.Run("the derived under_investigation is the open finding", func(t *testing.T) {
+	// changed: this subtest pinned the derived statement as the attested
+	// one; the correction is now the statement read
+	t.Run("the derived under_investigation leaves the row open, the correction is attested", func(t *testing.T) {
 		s := build(derivedOpen())
 		f, ok := packageClock(s, grafanaRepo, correctionCVE, kinOpenAPI)
 		if !ok {
@@ -190,9 +197,121 @@ func TestBuildStatus_ACorrectedClaimReopensTheRowWithoutRestartingItsClock(t *te
 		if f.FirstSeen != firstSeenDay || f.AgeDays == nil || *f.AgeDays != 62 {
 			t.Errorf("first seen does not restart, age 62 days; got %+v", f)
 		}
-		if f.Attested == nil || f.Attested.Status != "under_investigation" || f.Attested.Notes == correctionNotes {
-			t.Errorf("the open statement is the derived one, not the correction; got %+v", f.Attested)
+		if f.Attested == nil || f.Attested.Status != "under_investigation" || f.Attested.Notes != correctionNotes {
+			t.Errorf("the open statement read is the correction, not the derived one; got %+v", f.Attested)
 		}
 		neighboursKeepTheirDecisions(t, s)
 	})
+}
+
+// ---- F23: a re-claim corrected again ----
+//
+// The worked example continued: the not_affected of 2026-10-21 is corrected
+// on 2026-12-01, claimed again on 2026-12-05 and corrected again on
+// 2026-12-10. Trivy 0.76.1 (measured) reads the newest statement for the
+// finding; at one and the same instant the array order decides (measured:
+// not_affected first, then under_investigation, suppressed; the other
+// order, reported). readDigest agrees: the latest correction later than the
+// latest claim leaves the package undecided and is the statement read, a
+// claim strictly later than it decides, a claim at its very instant is not
+// cancelled by it (strictly earlier only) and meets it by array order. An
+// under_investigation the compiler wrote naming a lapsed exception says why
+// the finding is reported again and is read before the correction.
+
+const (
+	secondCorrectionDay   = "2026-12-10T00:00:00Z" // the correction of the re-claim
+	secondCorrectionNotes = "Correction of the not_affected of 2026-12-05: the claim no longer holds."
+	lapseNotes            = "accepted-risk exception (accept, decided 2026-12-01) expired on 2026-12-08; the finding is still listed in this digest's attested scan report (scan.json); awaiting a new decision"
+)
+
+func secondCorrection() VEXStatement {
+	s := onKin(stmt(correctionCVE, "under_investigation", secondCorrectionDay), kinOpenAPI)
+	s.StatusNotes = secondCorrectionNotes
+	return s
+}
+
+// derivedLapse is the compiler's under_investigation for a finding whose
+// exception expired (compile-vex, Req 6.41): dated with first seen, its
+// notes naming the lapse.
+func derivedLapse() VEXStatement {
+	s := derivedOpen()
+	s.StatusNotes = lapseNotes
+	return s
+}
+
+func TestReadDigest_TheLatestCorrection(t *testing.T) {
+	claim := func() VEXStatement { return sourceClaim("not_affected", claimDay) }
+	reClaim := func() VEXStatement { return sourceClaim("not_affected", laterClaimDay) }
+	for _, tc := range []struct {
+		name          string
+		statements    []VEXStatement
+		wantUndecided bool
+		wantDecision  string
+		wantDecided   string
+		wantFirstSeen string
+		wantStatement string // status and timestamp of the statement read
+		wantNotes     string // its status_notes
+	}{
+		// (1) the re-claim corrected again
+		{"a re-claim corrected again: undecided, the latest correction is read",
+			[]VEXStatement{claim(), sourceCorrection(), reClaim(), secondCorrection(), derivedOpen()},
+			true, "", "", firstSeenDay, "under_investigation " + secondCorrectionDay, secondCorrectionNotes},
+		{"the same, whatever the document order",
+			[]VEXStatement{derivedOpen(), secondCorrection(), reClaim(), sourceCorrection(), claim()},
+			true, "", "", firstSeenDay, "under_investigation " + secondCorrectionDay, secondCorrectionNotes},
+		{"the same, nothing derived: the latest correction, not the earliest",
+			[]VEXStatement{claim(), sourceCorrection(), reClaim(), secondCorrection()},
+			true, "", "", claimDay, "under_investigation " + secondCorrectionDay, secondCorrectionNotes},
+		// (2) the re-claim stands
+		{"a re-claim after the correction, not corrected again: it decides",
+			[]VEXStatement{claim(), sourceCorrection(), reClaim(), derivedOpen()},
+			false, "not_affected", laterClaimDay, firstSeenDay, "not_affected " + laterClaimDay, ""},
+		{"the same, nothing derived",
+			[]VEXStatement{claim(), sourceCorrection(), reClaim()},
+			false, "not_affected", laterClaimDay, claimDay, "not_affected " + laterClaimDay, ""},
+		// (3) the lapse is read before the correction
+		{"an expired exception: the under_investigation naming the lapse is read, not the correction",
+			[]VEXStatement{claim(), sourceCorrection(), reClaim(), secondCorrection(), derivedLapse()},
+			true, "", "", firstSeenDay, "under_investigation " + firstSeenDay, lapseNotes},
+		{"the same with one correction",
+			[]VEXStatement{claim(), sourceCorrection(), derivedLapse()},
+			true, "", "", firstSeenDay, "under_investigation " + firstSeenDay, lapseNotes},
+		// (4) strictly earlier only: a claim at the correction's instant,
+		// before it in the array, is not cancelled and decides (Trivy:
+		// suppressed)
+		{"a claim at the correction's very instant, first in the array, is not cancelled",
+			[]VEXStatement{claim(), sourceClaim("fixed", correctionDay), sourceCorrection()},
+			false, "fixed", correctionDay, claimDay, "fixed " + correctionDay, ""},
+		// (5) a decided statement at the latest correction's instant: the
+		// array order decides, as in Trivy
+		{"a claim at the latest correction's instant, before it in the array: decided (Trivy: suppressed)",
+			[]VEXStatement{claim(), sourceCorrection(), reClaim(), sourceClaim("not_affected", secondCorrectionDay), secondCorrection()},
+			false, "not_affected", secondCorrectionDay, claimDay, "not_affected " + secondCorrectionDay, ""},
+		{"a claim at the latest correction's instant, after it in the array: undecided (Trivy: reported)",
+			[]VEXStatement{claim(), sourceCorrection(), reClaim(), secondCorrection(), sourceClaim("not_affected", secondCorrectionDay)},
+			true, "", "", claimDay, "under_investigation " + secondCorrectionDay, secondCorrectionNotes},
+		{"a claim at the only correction's instant, after it in the array: undecided (Trivy: reported)",
+			[]VEXStatement{claim(), sourceCorrection(), sourceClaim("not_affected", correctionDay)},
+			true, "", "", claimDay, "under_investigation " + correctionDay, correctionNotes},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := readDigest(doc(tc.statements...), correctionCVE, kinOpenAPIAt, "2026-12-11T06:20:00Z")
+			if c.undecided != tc.wantUndecided {
+				t.Errorf("undecided: want %v, got %v (%+v)", tc.wantUndecided, c.undecided, c)
+			}
+			if c.decision != tc.wantDecision || c.decided != tc.wantDecided {
+				t.Errorf("decision: want %q at %q, got %q at %q", tc.wantDecision, tc.wantDecided, c.decision, c.decided)
+			}
+			if c.firstSeen != tc.wantFirstSeen {
+				t.Errorf("first seen is the earliest of all the package's statements: want %s, got %s", tc.wantFirstSeen, c.firstSeen)
+			}
+			got, notes := "", ""
+			if c.statement != nil {
+				got, notes = c.statement.Status+" "+c.statement.Timestamp, c.statement.StatusNotes
+			}
+			if got != tc.wantStatement || notes != tc.wantNotes {
+				t.Errorf("the statement read: want %q (notes %q), got %q (notes %q)", tc.wantStatement, tc.wantNotes, got, notes)
+			}
+		})
+	}
 }
