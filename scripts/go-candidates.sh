@@ -7,8 +7,9 @@
 # line, the path below <dir>, sorted (LC_ALL=C). Symlinks are not followed. A
 # <dir> that does not exist or cannot be read: exit 2 by name. A file inside
 # that cannot be read, or a directory inside that cannot be walked: exit 1 by
-# name, never skipped. Every failure is an ::error::go-candidates: line on
-# stderr and leaves stdout empty.
+# name, never skipped; the ELF files that were read are still printed, sorted,
+# so a caller can still check them. Every failure is an ::error::go-candidates:
+# line on stderr; an exit 2 leaves stdout empty.
 set -uo pipefail
 die() { echo "::error::go-candidates: $2" >&2; exit "$1"; } # <exit code> <message>
 
@@ -37,5 +38,5 @@ while IFS= read -r -d '' f; do
   [ "${hex//[[:space:]]/}" = 7f454c46 ] && FOUND+=("${f#"$DIR"/}")
 done < "$LIST"
 
-[ "$BAD" -eq 0 ] || exit 1
 [ ${#FOUND[@]} -eq 0 ] || printf '%s\n' "${FOUND[@]}" | LC_ALL=C sort
+[ "$BAD" -eq 0 ] || exit 1

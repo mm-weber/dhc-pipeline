@@ -52,8 +52,10 @@
 # Every other declared consumer's result goes into the VEX portability block
 # (vex-portability.sh), informational (Req 9.12, 9.13) unless
 # catalogue-policy.yaml sets consumers.gating true: then a divergence it
-# reports (its exit 1) fails the run naming it. A block it does not write
-# (its exit 2, a refusal) fails the run in either case. cosign, jq, trivy,
+# reports (its exit 1) fails the run naming it, and its lines are printed on
+# stdout; an exit 1 that names no divergence (a crash) fails the run saying
+# so. A block it does not write (its exit 2, a refusal) fails the run in
+# either case. cosign, jq, trivy,
 # grype and docker come from PATH; the tests stub them.
 #
 # Exit 0: recipe ran, suppressions landed. Exit 1: a failed step, a recipe
@@ -282,12 +284,17 @@ done
 port_ok=1
 if [ -n "$measured" ]; then
   "$HERE/vex-portability.sh" --root "$ROOT" --label "smoke ${REF}" --out "$OUT" --append --json "$WORK/portability.json" "${records[@]}" >"$WORK/portability.out"; port_rc=$?
+  cat "$WORK/portability.out"
   if [ "$port_rc" -eq 1 ]; then
-    # consumers.gating true and a divergence: each one named on its ::error:: line
+    # consumers.gating true and a divergence: each one named on its ::error:: line;
+    # an exit 1 with no such line (a crash) names no divergence and fails by name as well
     port_ok=0
+    named=0
     while IFS= read -r m; do
+      named=1
       err "VEX portability (consumers.gating true): ${m#::error::vex-portability: }"
     done < <(grep '^::error::' "$WORK/portability.out")
+    [ "$named" -eq 1 ] || err "vex-portability.sh exited 1 without naming a divergence: no VEX portability result to read (Req 9.12, 9.13)"
   elif [ "$port_rc" -ne 0 ]; then
     port_ok=0
     err "no VEX portability block written: vex-portability.sh exited ${port_rc} (Req 9.12, 9.13)"
