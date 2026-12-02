@@ -7,6 +7,10 @@
 # definition states must be the one its `vars: VERSION` declares (Req 7.4,
 # docs/CONVENTIONS.md "Upstream tracking").
 #
+# In a definition (image/*/image.yaml) every `uses:` value is read from the
+# parsed YAML (python3 with PyYAML, flow style included): it carries the
+# digest unless it has the frontend's action form, name/name@vN (review F5).
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -32,8 +36,9 @@ scan_dirs=()
 while IFS= read -r -d '' file; do
   rel="${file#"$ROOT"/}"
 
-  # Keyed references: image:/base: always need a digest; uses: only when it
-  # names a registry image (first path segment contains a dot). Bare actions
+  # Keyed references: image:/base: always need a digest. Outside definitions,
+  # uses: only when it names a registry image (first path segment contains a
+  # dot); in a definition uses: is judged from the parsed YAML below. Bare actions
   # like go/build@v1 resolve inside the pinned frontend — nothing to fetch,
   # nothing to pin (see docs/user-manual.md, "The frontend and its actions").
   while IFS=$'\t' read -r key line_no top ref; do
@@ -59,6 +64,7 @@ while IFS= read -r -d '' file; do
       continue
     fi
     if [ "$key" = "uses" ]; then
+      [[ "$file" == "$ROOT"/image/*/image.yaml ]] && continue
       [[ "$ref" != */* ]] && continue
       first="${ref%%/*}"
       [[ "$first" != *.* ]] && continue
@@ -74,6 +80,50 @@ while IFS= read -r -d '' file; do
                   val = substr($0, RSTART + RLENGTH)
                   if (val != "") printf "%s\t%d\t%d\t%s\n", key, NR, top, val
                 }' "$file")
+
+  # Every uses: value anywhere in a definition, read as YAML so a flow-style
+  # step ({name: build, uses: ...}) is seen like a block one. The one exemption
+  # is the frontend's action form (go/build@v1): no registry dot, resolved
+  # inside the pinned frontend. A Docker Hub short name (golang:1.25) or a
+  # library/ path is an image and needs its digest like any other (Req 1.2, 1.6).
+  if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
+    uses_out=$(python3 - "$file" "$rel" "$DIGEST_RE" <<'PY'
+import re, sys
+import yaml
+path, rel, digest_re = sys.argv[1:4]
+action = re.compile(r'^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_-]*@v[0-9]+$')
+pinned = re.compile(digest_re + r'$')
+conv = "pinning convention (docs/CONVENTIONS.md)"
+try:
+    with open(path) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError as e:
+    print(f"::error file={rel}::{conv}: definition is not readable YAML, so its uses: values cannot be checked ({str(e).splitlines()[0]})")
+    sys.exit(0)
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "uses":
+                line = v.start_mark.line + 1
+                if not isinstance(v, yaml.ScalarNode):
+                    print(f"::error file={rel},line={line}::{conv}: uses: holds no reference string")
+                else:
+                    ref = v.value.strip()
+                    if not action.match(ref) and not pinned.search(ref):
+                        print(f"::error file={rel},line={line}::{conv}: floating reference '{ref}', pin by @sha256 digest (64 hex); only the frontend action form name/name@vN goes without one")
+            walk(k); walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+if root is not None:
+    walk(root)
+PY
+)
+    if [ -n "$uses_out" ]; then
+      printf '%s\n' "$uses_out"
+      violations=$((violations + $(printf '%s\n' "$uses_out" | wc -l)))
+    fi
+  fi
 
   # Frontend pin (ADR 0001): any '# syntax=' line carries a digest
   while IFS=: read -r line_no rest; do
