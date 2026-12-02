@@ -120,5 +120,105 @@ exception "$SB/triage/accepted-risk/grafana.yaml" "LOG.md#x"
 out=$(run all); rc=$?
 [ "$rc" -eq 2 ] && grep -q "no triage/LOG.md" <<<"$out" && pass "a missing LOG refuses" || fail "missing LOG" "rc=$rc" "$out"
 
+# 9: F22 (Req 6.14, option 2, the owner's option A of 2026-12-02): a statement whose justification
+#    is vulnerable_code_not_in_execute_path needs an evidence kind, one of govulncheck,
+#    function-table, structural, found either in the LOG section it cites (the cited heading up to
+#    the next heading of the same or a higher level) as 'Evidence kind: <kind>', or in any LOG
+#    section as 'Evidence kind (<CVE id>): <kind>'. Statements with other justifications are not asked.
+H349='2026-10-21: not affected, CVE-2026-100349, the grafana server links no response validator (#287)'
+S349='2026-10-21-not-affected-cve-2026-100349-the-grafana-server-links-no-response-validator-287'
+nie_log() { # line in the cited section, line in its subsection, line in the next same-level section
+  fresh
+  cat >> "$SB/triage/LOG.md" <<EOF
+
+## $H349
+
+reasoning
+
+$1
+
+### Measured, the function table
+
+$2
+
+## 2026-10-22: a later entry
+
+$3
+EOF
+}
+nie() { # justification notes (written into the current sandbox)
+  cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349"},"status":"not_affected","justification":"$1","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"$2"}]}
+EOF
+}
+refused_by_name() { # label out rc: exit 1, exactly one ::error line, naming the file, the CVE and the cited heading
+  local label="$1" out="$2" rc="$3" errs n
+  errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+  if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
+     && grep -qF "::error file=triage/vex/CVE-2026-100349.openvex.json::" <<<"$errs" \
+     && grep -qF "CVE-2026-100349" <<<"${errs#*::error file=triage/vex/CVE-2026-100349.openvex.json::}" \
+     && { grep -qF "$H349" <<<"$errs" || grep -qF "$S349" <<<"$errs"; }; then
+    pass "$label"
+  else
+    fail "$label" "rc=$rc errors=$n" "$out"
+  fi
+}
+cite349="the pclntab measurement; see triage/LOG.md#$S349."
+
+# 9a: the kind in the cited section passes
+nie_log "Evidence kind: function-table" "" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "an execute-path statement with 'Evidence kind: function-table' in its cited section passes" || fail "kind in cited section" "rc=$rc" "$out"
+
+# 9b: the cited section runs through its subsections: a kind under a ### of the cited ## counts
+nie_log "" "Evidence kind: govulncheck" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "a kind in a subsection of the cited heading counts" || fail "kind in subsection" "rc=$rc" "$out"
+
+# 9c: a kind line naming this CVE in another section counts (the dated entry option A adds)
+nie_log "" "" "Evidence kind (CVE-2026-100349): structural"
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "'Evidence kind (CVE-2026-100349): structural' in a later section counts" || fail "CVE kind elsewhere" "rc=$rc" "$out"
+
+# 9d: a dated citation reads the day heading's section
+nie_log "Evidence kind: function-table" "" ""
+nie vulnerable_code_not_in_execute_path "the pclntab measurement; see triage/LOG.md 2026-10-21."
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "a dated citation finds the kind in that day's section" || fail "kind via dated citation" "rc=$rc" "$out"
+
+# 9e: no kind anywhere is refused by name
+nie_log "" "" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+refused_by_name "an execute-path statement with no evidence kind anywhere is refused by name" "$out" "$rc"
+
+# 9f: an unknown kind is refused
+nie_log "Evidence kind: reachability" "" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+refused_by_name "an unknown evidence kind ('reachability') is refused by name" "$out" "$rc"
+
+# 9g: a kind line for another CVE only is refused
+nie_log "" "" "Evidence kind (CVE-2026-100351): function-table"
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+refused_by_name "a kind line for another CVE only is refused by name" "$out" "$rc"
+
+# 9h: a bare kind line in the next same-level section is outside the cited section: refused
+nie_log "" "" "Evidence kind: function-table"
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+refused_by_name "a bare kind line after the cited section ends is refused by name" "$out" "$rc"
+
+# 9i: other justifications are not asked
+nie_log "" "" ""
+nie component_not_present "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "a statement with another justification needs no evidence kind" || fail "other justification" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
