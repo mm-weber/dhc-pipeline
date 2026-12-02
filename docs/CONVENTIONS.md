@@ -442,8 +442,14 @@ rewrites the catalogue status issue with every finding's clocks (Req 6.46,
   scanner), every other one an adapter case in `scripts/vex-consumer.sh`
   emitting the same shape (vulnerability, purl, suppressed). A statement is
   written for the authoritative matcher; whether it lands elsewhere is the
-  VEX portability block's measurement in every scan summary (Req 9.12),
-  informational unless `consumers.gating` is flipped. The README recipe
+  VEX portability block's measurement in every scan summary (Req 9.12). A
+  divergence is informational unless `consumers.gating` is flipped; then
+  the pull request leg, the rescan's portability step and the smoke test
+  each fail on it (finding F34). A block that was not written fails those
+  three by name whatever the switch says (finding F33). Example: the
+  catalogue keeps the switch off, so a statement Grype does not honour is a
+  DIVERGENCE row and a green run; a Trivy report that could not be
+  normalised leaves no block and a red run. The README recipe
   carries one scan step per declared consumer, rendered from the list, and
   the rescan runs that recipe verbatim daily against one supported digest
   (Req 9.13): a step that fails or a suppression the authoritative consumer
@@ -488,7 +494,7 @@ the step altogether.
 | M16 | Merge a pull request over the one-review rule, the recorded bypass (SECURITY.md, Governance) | deliberate | With one maintainer a review nobody else can give is theatre; the required checks are the gate | A second maintainer in `CODEOWNERS` and `require_code_owner_review: true` in the committed ruleset | none |
 | M17 | Dispatch a build (a release) or a rescan by hand | deliberate | A human asking for a release gets one: the dispatch path never runs the publish-on-change comparator | none | none |
 | M18 | Decide what a supply-chain signal means (the rescan's `supply-chain` issue: a tag that moved, a rotated key, a compromise, a changed origin; Req 3.10) | deliberate | The rescan can measure a mismatch, not its cause; it fails daily and keeps the issue open until someone decides, while every other daily assertion and the status issue keep running (D1) | none | none |
-| M19 | Read the VEX portability block and decide whether a divergence matters (Req 9.12) | deliberate | Matcher semantics differ across scanners; a divergence is information about portability, not a defect in the statement, until someone says otherwise | `consumers.gating: true` in `catalogue-policy.yaml` fails a run on a divergence | none |
+| M19 | Read the VEX portability block and decide whether a divergence matters (Req 9.12) | deliberate | Matcher semantics differ across scanners; a divergence is information about portability, not a defect in the statement, until someone says otherwise | `consumers.gating: true` in `catalogue-policy.yaml` fails a run on a divergence: the pull request leg, the rescan's portability step and the smoke test (finding F34, 2026-12-02) | none |
 | M20 | Review chart image-pin tag bumps (a new image release reaching a chart; digest-only bumps automerge, Req 3.12) | deliberate | A tag move is a release reaching the deployed chart; the upgrade e2e runs, a human reads its result | `matchUpdateTypes` on the digest automerge rule | none |
 | M21 | When forking, edit the registry-namespace literals in `renovate.json5` by hand: the two chart-pin managers' `matchStrings`, the cert-manager chart-pins group's `matchDepNames`, the digest-automerge rule's `matchPackageNames` (four sites), plus the expectations in `test/renovate/managers.test.mjs` that name them | deliberate | Renovate reads no policy file and a regex manager's match strings take no value from one; the tracking block covers what can be rendered (task 14.2), the namespace cannot be (review 4.7) | `verification.registry` in `catalogue-policy.yaml` is the value; the literals follow it once, and the fixtures fail when a manager stops matching the catalogue's own images | none |
 | M22 | When forking, edit the reference namespace in the Kyverno fixture `policies/tests/resources.yaml` | deliberate | A fixture states its expected values as literals; one that read the value under test would prove nothing. The policy itself renders from the policy file (task 14.1) | `verification.registry`; the fixture follows it once | none |

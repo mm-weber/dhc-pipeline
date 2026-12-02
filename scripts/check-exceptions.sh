@@ -21,6 +21,15 @@
 # because severity is re-rated and KEV lists grow after the decision
 # (Req 6.51). Both fail on any breach, naming file, exception and tier.
 #
+# The gate's one report must be readable as a Trivy report (owner's decision
+# 1A of 2026-12-01, cluster 3.9): a JSON object with SchemaVersion whose
+# Results, when present, is a list of objects. Trivy writes Results with
+# omitempty, so a clean image's report may carry no Results key, and that is a
+# readable report with no findings. Anything else (missing, empty, not JSON,
+# not an object, no SchemaVersion, malformed Results) is an error by name with
+# exit 1 after the tiers are printed, never skipped: skipped, its findings would
+# be unseen and the exception would pass on the largest ceiling.
+#
 # Which reports belong to an exception file <def>.yaml in rescan mode (F25):
 # the report file key is the repository's short name, and two definitions can
 # publish to one repository (image/valkey-compat publishes to .../valkey), so
@@ -139,22 +148,30 @@ if wrong:
     err(f"no usable KEV set at {kev_path}: {wrong}; the tiers cannot be evaluated, refusing rather than evaluating without it (Req 6.59, 6.60)")
     sys.exit(2)
 
+def gate_shape(doc):
+    """Gate mode: is the parsed report a Trivy report? An object with
+    SchemaVersion; Results, when present (Trivy writes it with omitempty), is a
+    list of objects."""
+    if not isinstance(doc, dict) or "SchemaVersion" not in doc:
+        return False
+    results = doc.get("Results", [])
+    return isinstance(results, list) and all(isinstance(r, dict) for r in results)
+
 def severities(paths):
     """cve -> highest severity (by aperture rank) across reports, from both uncovered
     and ignorefile-suppressed findings. A report that is not readable JSON is
-    collected in 'unreadable' in rescan mode; gate mode skips it. One that is JSON
-    but not an object is collected too in rescan mode; gate mode does not skip
-    that one, it crashes on it, so the gate stays closed."""
+    collected in 'unreadable'. In rescan mode so is one that is JSON but not an
+    object; in gate mode so is one that is not a Trivy report (gate_shape)."""
     rank = {s: len(aperture) - i for i, s in enumerate(aperture)}
     best = {}
     for p in paths:
         try:
             doc = json.load(open(p))
         except Exception:
-            if mode == "rescan" and p not in unreadable:
+            if p not in unreadable:
                 unreadable.append(p)
             continue
-        if mode == "rescan" and not isinstance(doc, dict):
+        if (mode == "rescan" and not isinstance(doc, dict)) or (mode == "gate" and not gate_shape(doc)):
             if p not in unreadable:
                 unreadable.append(p)
             continue
@@ -169,7 +186,7 @@ def severities(paths):
 
 today = as_day(sys.argv[10])
 unpaired = []  # rescan mode: compile reports and Trivy reports that cannot be paired
-unreadable = []  # rescan mode: paired Trivy reports that are not a readable JSON object
+unreadable = []  # Trivy reports that cannot be read (rescan: paired ones; gate: the one report)
 lane = os.path.join(root, "triage", "accepted-risk")
 if mode == "gate":
     files = [os.path.join(lane, f"{image}.yaml")]

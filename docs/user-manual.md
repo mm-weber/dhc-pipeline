@@ -295,9 +295,18 @@ that list. Whether a statement written for Trivy's matcher also lands in
 Grype is measured, not promised: every PR scan and every rescan publishes a
 **VEX portability** block (Req 9.12) that names, per statement Trivy
 suppressed, each other consumer's result: agree, DIVERGENCE (still reported
-there) or absent (that consumer's database does not carry the advisory). It
-is informational; a fork that wants a divergence to fail the run flips
-`consumers.gating`. Expect the first divergences on Go standard-library
+there) or absent (that consumer's database does not carry the advisory). A
+divergence is informational; a block that was not written is not: the pull
+request leg, the rescan and the daily smoke test each fail by name when it
+is missing (finding F33). A fork that wants a divergence to fail the run
+sets `consumers.gating: true`: then the pull request leg fails in the step
+"VEX portability gate (Req 9.12)", the rescan's portability step fails
+naming the digest, and the smoke test fails (finding F34). For example, a
+statement Trivy suppresses and Grype still reports is one DIVERGENCE row in
+the block and a green run with the switch off, as this catalogue has it;
+with the switch on, the same row also prints
+`::error::vex-portability: <label>: <CVE> (<package>) suppressed by trivy is reported by grype (consumers.gating is true)`
+and the run is red. Expect the first divergences on Go standard-library
 statements, where the two scanners spell the package differently; the block
 joins on a canonical package key so a spelling difference reads as agree or
 absent, never as a false divergence. If your scanner is neither, the block
@@ -391,12 +400,18 @@ The heart of the PR path. For each affected definition (matrix), the job:
    applicability claims) and `--ignorefile triage/accepted-risk/<image>.yaml`
    (time-boxed risk decisions). `--show-suppressed` keeps both visible.
 6. **Collects reachability evidence.** govulncheck in binary mode over every
-   Go binary found in the exported image filesystem — *evidence, not a second
-   gate* (`continue-on-error`); see
+   Go binary in the linux/amd64 image: every ELF file of the exported
+   filesystem, by its first four bytes and whatever its size, that
+   `go version -m` reads. Its findings are *evidence, not a second gate*
+   (`continue-on-error`); see
    [Reachability evidence](#reachability-evidence-govulncheck) (Req 6.13).
-   A tool that did not install or produced no output for a binary fails the
-   step by name (the build goes on, the red step stays), so "no Go binaries
-   found" is never said about an image nobody looked at (review D3).
+   A tool that did not install after three attempts, an image that could not
+   be exported, ELF files that could not all be listed, or a binary without
+   output fails the step by name, and the evidence gate in item 9 fails the
+   leg on it, so "no Go binaries found" is never said about an image nobody
+   looked at (review D3, finding F21). The arm64 image is built from the same
+   source at the same module versions and is not run through govulncheck: a
+   pull request builds linux/amd64 only.
 7. **Grype second opinion** whenever a CRITICAL survives — different DB,
    different matcher, informational. (Its criterion, Req 6.6, was retired on
    2026-08-26 in favour of the declared consumers, Req 9.11 to 9.13, under
@@ -406,7 +421,18 @@ The heart of the PR path. For each affected definition (matrix), the job:
    error message that names each finding (id, package, installed and fixed
    version) and the four ways out, strongest first: avoid · fix · prove it
    does not apply · accept/transfer for a bounded time. Scan reports upload
-   as artifacts either way.
+   as artifacts either way, with the govulncheck JSON of each binary
+   (`gv/*.json`).
+9. **Evidence gates.** Two steps after the gate fail the job when evidence
+   is missing, never on what the evidence says. "govulncheck evidence gate
+   (Req 6.13)" fails when step 6 did not produce its evidence (finding F21).
+   "VEX portability gate (Req 9.12)" fails when no portability block was
+   written for the image, or, under `consumers.gating: true`, on a
+   divergence (findings F33, F34). For example, a pull request on which
+   Grype's portability scan produced no record still gets its block, with Grype "not measured" and a
+   warning, and stays green; one on which Trivy's report could not be
+   normalised gets no block and is red, the reason named. The lines and what
+   to do: [Troubleshooting](#troubleshooting).
 
 Measured, not inferred: the local-registry step exists because it was
 measured — with no RepoDigest, *every* OpenVEX product form (digest-pinned,
@@ -1418,7 +1444,9 @@ to choose a statement's scope:
 
 Practical flow: copy the product purl from the failed gate's job summary
 (drop the digest), copy a subcomponent purl from the same summary, write the
-statement, add the `LOG.md` entry, open the PR. The PR will automatically
+statement, add the `LOG.md` entry (for the execute-path justification, with
+its `Evidence kind: <kind>` line, [the three kinds](#reachability-evidence-govulncheck)),
+open the PR. The PR will automatically
 **rebuild the images the statement names** and prove it suppresses what it
 claims — that is the affected-detection rule, not a coincidence.
 
@@ -1608,8 +1636,30 @@ passes on its own day and fails the day after.
 What govulncheck measures, and what each level of its result permits a
 statement to claim: [triage/README.md](../triage/README.md#reachability-evidence-govulncheck).
 
-Every `not_affected` with the execute-path justification must cite a symbol-
-or package-level govulncheck result for that binary in its `LOG.md` entry.
+A `not_affected` with the execute-path justification
+(`vulnerable_code_not_in_execute_path`) cites a `LOG.md` entry that names
+its evidence kind in a line `Evidence kind: <kind>` (Req 6.14, 6.15; finding
+F22), and validate's step "VEX statement LOG citations (Req 9.18)" refuses the
+statement by name without one:
+
+- `govulncheck`: govulncheck's report on the shipped binary finds no reachable
+  vulnerable symbol (the JSON is in the pull request's `scan-<image>`
+  artifact, `gv/*.json`)
+- `function-table`: the binary's own tables (pclntab, symbol table,
+  disassembly), read with a named instrument, show the vulnerable functions
+  absent or never called; the kind for a stripped binary, where govulncheck
+  reports every known symbol
+- `structural`: the shipped entrypoint never starts the affected component,
+  for every version, measuring no binary
+
+Where an entry names both an instrument and a structural basis, the kind is
+the instrument. For example, an entry that read the server's pclntab with
+`debug/gosym` and found the vulnerable package absent carries
+`Evidence kind: function-table`; an entry written before the rule gets its
+kind from a later entry as `Evidence kind (<CVE id>): <kind>`, as the entry
+of 2026-12-02 does for the six existing statements. The lint checks that the
+kind is named; whether the measurement holds is the reviewer's call
+([triage/README.md, Authoring a statement](../triage/README.md#authoring-a-statement)).
 
 ### The triage log
 
@@ -2401,7 +2451,7 @@ documentation — each states what it enforces and why it exists.
 | `lint-compat.sh` | `[root]` | A chart deploying a compat variant records the decision for it, and every decision's review-by date is in the future (Req 4.5, 4.8). `decided_at` and `review_by` are plain `YYYY-MM-DD` dates: a value with a time of day is refused as not a date. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
 | `days.py` | *imported* | The shared reader of calendar days, the one place the time rule is implemented: `as_day` reads a written day (a plain `YYYY-MM-DD` date, anything else is no day) and `today` reads `DHC_TODAY` or the UTC wall clock. Imported by `lint-accepted-risk.sh`, `check-exceptions.sh`, `compile-vex.sh` and `lint-compat.sh`; its cases run in those four suites, it has no suite of its own |
 | `lint-time.sh` | `[root]` | The checkable part of the time rule, read as text in `scripts/*.sh`, `scripts/*.py` and the workflows: every call of the `date` command carries `-u` (T1), Python reads no naive clock (T2), only `days.py` defines a day reader (T3), no newest timestamp is taken as text in the shape `max(...stamps)` (T4). It does not check the format of written values, the seam of a clock, or a clock or a comparison written another way; its header lists what it misses |
-| `lint-log-anchors.sh` | `[refs\|statements\|all] [root]` | Every exception ref and statement citation resolves to a `triage/LOG.md` heading (Req 9.18) |
+| `lint-log-anchors.sh` | `[refs\|statements\|all] [root]` | Every exception ref and statement citation resolves to a `triage/LOG.md` heading (Req 9.18); a `vulnerable_code_not_in_execute_path` statement's entry names its evidence kind (Req 6.14, finding F22) |
 | `lint-live-evidence.sh` | `[root]` | Every criterion in `requirements.md` has exactly one row in `docs/live-evidence.md`, no row names a retired number, every row carries a status, a mechanism and evidence or a reason (Req 7.11, task 16.1) |
 | `lint-workflow-policy.sh` | `[root]` | Every workflow's cron and permissions equal the policy file's declarations, both directions (Req 7.10) |
 | `lint-rescan-steps.sh` | `[workflow]` | Every rescan step after the scan runs regardless of earlier failures (review D1) |
@@ -2494,6 +2544,7 @@ three-day minimum release age first.
 | VEX product lint: `::error file=triage/vex/<file>::VEX product identifier (Req 6.39): <CVE> product '<product>' records under_investigation without status_notes: a correction says why the earlier claim no longer holds` | No `status_notes`, or an empty one | Say why the claim falls, with the `triage/LOG.md` citation |
 | VEX product lint: `::error file=triage/vex/<file>::VEX product identifier (Req 6.39): <CVE> product '<product>' records under_investigation and carries <member>, which OpenVEX allows on not_affected and affected only; a correction carries none of justification, impact_statement or action_statement` | The correction was copied from the claim with its `justification` or `impact_statement` left in | Remove the member named |
 | `validate`, step "published pairs leave recorded, published VEX claims stay (F8, F23)": `::error file=triage/vex/<file>::lint-vex-append: the new claim <CVE> about <product> is at the floating tag <tag>, which moves on to <tags>; a new claim names an exact tag, one of those, and a claim that holds for every release is written versionless, with its reason` | A new statement names a tag another tag of the same definition continues (`13-alpine3.23`, which moves on to `13.1.7-alpine3.23`); a correction at such a tag is reported here too | Name the exact tag the message lists, or write the claim versionless with a `version-independent:` reason ([carrying a statement over a bump](#carrying-a-statement-over-a-version-bump)) |
+| `validate`, step "VEX statement LOG citations (Req 9.18)": `::error file=triage/vex/<file>::LOG anchor (Req 9.18): statement <CVE> (not_affected, vulnerable_code_not_in_execute_path) cites '<citation>', and neither that section nor any 'Evidence kind (<CVE>): <kind>' line names an evidence kind (govulncheck, function-table, structural) (Req 6.14)`, then `lint-log-anchors: <n> vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, function-table or structural (Req 6.14)` | The `LOG.md` section the statement cites (its heading down to the next heading of the same or a higher level) has no `Evidence kind: <kind>` line, or names a kind that is not one of the three, and no line `Evidence kind (<CVE>): <kind>` anywhere in the log names one for this CVE. With several citations they are listed, comma-separated | Add `Evidence kind: govulncheck`, `function-table` or `structural` to the entry you are writing; for an entry already merged, add a new dated entry with `Evidence kind (<CVE>): <kind>` and do not edit the old one ([the three kinds](#reachability-evidence-govulncheck)) |
 | The scan gate fails on a pull request that appends a correction | The correction is the newest statement for the finding in that build, so no claim answers for it there any more and the finding counts again (Req 6.39) | Add the exception or the fix in the same pull request ([correcting a published claim](#correcting-a-published-claim)) |
 | The gate reports a finding after a version bump that a VEX claim covered before | The claim names the old tag and the compiler drops it for the new build (Req 6.30), which is how it should be | Decide for the new release: append a claim for the new tag if one holds, else the finding is open ([carrying a statement over a bump](#carrying-a-statement-over-a-version-bump)). Do not edit the old claim (Req 6.22) |
 | Scan gate red on a PR that changed nothing related | An accepted-risk exception reached its `expired_at`, the first day without coverage: Trivy dropped the entry at midnight UTC and the finding decayed back to un-triaged | Make the fresh decision; the rescan had been warning for 14 days, the last time with "expires in 1 days" on the last covered day |
@@ -2514,6 +2565,18 @@ three-day minimum release age first.
 | The invariants step fails with `::error::check-exceptions: compile report <file> cannot be read or names no definition in 'image', so its digest's reports cannot be tiered against any exception file`, followed by `::error::check-exceptions: <n> report(s) could not be paired with a definition, so the tiers are not fully evaluated (Req 6.51)` | A file `rescan-out/vex/<name>__<12 hex>.report.json` is not readable JSON or lacks the field `image`, so the tier check cannot say which definition that digest belongs to. `compile-vex.sh` writes the file in the scan step. Until the review of 2026-12-01 this was a warning and the digest's reports were left out, which rated an exception whose finding is reported on that digest alone as if it had no finding. Now it is an error: `check-exceptions.sh` exits 1 and the invariants step fails. The lines are printed after the tier results, and a tier breach does not hide them: on a day with a breach the breach lines and the pairing errors are printed in the same run | Read the scan step's group for that digest and the file in the run's artifact; re-dispatch rescan. If it recurs for the same digest, the compile is writing a broken report: bring the file to the owner |
 | The invariants step fails with `::error::check-exceptions: report <file> is claimed by no compile report in <dir>, so its findings cannot be tiered against any exception file`, followed by the same `… could not be paired with a definition …` line | A Trivy report `rescan-out/trivy/<name>__<12 hex>__<platform>.json` has no compile report `rescan-out/vex/<name>__<12 hex>.report.json` beside it, so nothing says which definition its digest belongs to and its findings would be tiered against no exception file. The scan step writes the compile report before it scans, so this means the compile report was lost or a file of another name sits in the reports directory. `check-exceptions.sh` exits 1 and the invariants step fails, with the same order as the row above: after the tier results, and in the same run as any breach lines | Compare `rescan-out/trivy/` and `rescan-out/vex/` in the run's artifact and read the scan step's group for that digest; re-dispatch rescan |
 | The invariants step fails with `::error::check-exceptions: report <file> cannot be read, so its findings are missing from the tiers`, followed by `::error::check-exceptions: <n> report(s) could not be read, so the tiers are not fully evaluated (Req 6.51)` | A Trivy report `rescan-out/trivy/<name>__<12 hex>__<platform>.json` is paired with the definition of an exception file, but it is not readable JSON (cut short, for one) or is JSON and not an object. Until the review of 2026-12-01 such a report was skipped without a line when it was not readable JSON, so an exception whose finding is in that report alone was held to the largest applicable ceiling. Now `check-exceptions.sh` exits 1 and the invariants step fails. The lines come last, after the tier results, any breach lines and any pairing errors, all in the same run. Only the reports of a definition with an exception file are read here | Read the file in the run's artifact and the scan step's group for that digest; re-dispatch rescan. If it recurs for the same digest, bring the file to the owner |
+| A pull request's step "exception tiers against KEV (Req 6.50)" fails with `::error::check-exceptions: report trivy.json cannot be read, so its findings are missing from the tiers`, followed by `::error::check-exceptions: 1 report(s) could not be read, so the tiers are not fully evaluated (Req 6.51)` | The scan report is not a Trivy report: missing, empty, not JSON, not an object, an object without `SchemaVersion` (`{}`), or `Results` that is not a list of objects. Before 2026-12-01 the gate skipped such a report and held every exception to the largest ceiling (the owner's decision 1A). A clean report without `Results` is readable and passes: Trivy omits the key when there is nothing to list | Read the Trivy step's log above; for example a `trivy.json` holding `Internal Server Error` means the scan itself failed, so re-run the job once the cause is fixed. Do not hand-edit the report |
+| `::error::govulncheck <version> did not install after 3 attempts; no reachability evidence was produced for <ref> (Req 6.13)`, then the step "govulncheck evidence gate (Req 6.13)" fails with `::error::<image>: govulncheck did not install, so no reachability evidence was produced (Req 6.13, finding F21)` | `go install golang.org/x/vuln/cmd/govulncheck@<version>` failed three times, 10 and 30 seconds apart: the Go proxy unreachable, or a `GOVULNCHECK_VERSION` that does not exist | Read the `go install` error in the step log. A blip: re-run the job. A bad version, for example `v1.6.9` that was never released: correct `GOVULNCHECK_VERSION` in `build.yml` |
+| `::error::the filesystem of <ref> could not be exported; no reachability evidence was produced (Req 6.13)`, then the evidence gate fails with `::error::<image>: the image filesystem could not be exported, so no reachability evidence was produced (Req 6.13, finding F21)` | `docker create`, `docker export` or the unpack failed, for example on a full runner disk. Before 2026-12-02 the export's failure was ignored (`\|\| true`) and a partial filesystem read as measured | Read the docker or tar error above the line; re-run the job; a full disk is a step that leaves too much behind |
+| `::error::go-candidates: <path>: cannot be read` (or a `find` error after `::error::go-candidates:`), then `::error::the ELF files of <ref> could not all be listed (scripts/go-candidates.sh above names them); the evidence is incomplete (Req 6.13)` and the evidence gate's `::error::<image>: the ELF files of the image could not all be listed, so the reachability evidence is incomplete (Req 6.13, finding F21)` | A file or directory in the exported filesystem the runner could not read, for example one with mode `000`. It is never skipped: a skipped file could be the Go binary | Find the path in the image definition and give it a readable mode, or ask why the image ships an unreadable file |
+| `::error::govulncheck produced no output for <n> Go binary(ies) in <ref>; the reachability evidence for them was not produced (Req 6.13): <binary>: <its error>`, then the evidence gate's `::error::<image>: govulncheck produced no output for <n> Go binary(ies); the step above names them (Req 6.13, finding F21)` | govulncheck ran on a file `go version -m` reads as a Go binary and wrote nothing, for example on a binary built by a Go release newer than govulncheck supports. That is the tool not running, not absence of findings | Read the error after the binary's name; a version mismatch is a `GOVULNCHECK_VERSION` bump |
+| The evidence gate fails with `::error::<image>: the govulncheck step ended before it recorded a result, so no reachability evidence is known to exist (Req 6.13, finding F21)` | The govulncheck step stopped before it wrote `installed=`, for example cancelled or killed by the runner | Re-run the job; if it repeats, read the step's last lines |
+| A pull request's portability step: `::error::VEX portability: <ref>: <reason>; no block (Req 9.12)`, then the step "VEX portability gate (Req 9.12)" fails with `::error::<image>: no VEX portability block was written: <reason> (Req 9.12, finding F33)` | No block for this image. The reason says which: `the policy names no authoritative consumer`, `the policy's other consumers could not be read`, `the trivy report trivy.json could not be normalised`, or `vex-portability.sh exited <n> and wrote no section for <image> (<ref>)`. When the gate says `the step ended before it recorded a result`, the step stopped before it wrote anything | A policy reason: run `scripts/triage-policy.sh . consumers` locally and fix `consumers:` in `catalogue-policy.yaml`. A normalisation: read the Trivy step, the report is probably not one. `vex-portability.sh` exiting 2: its own `::error::vex-portability:` line above says why, for example `first record must be the authoritative consumer's (trivy), got grype`. A divergence alone never causes this line |
+| The portability gate fails with `::error::<image>: a VEX portability divergence under consumers.gating; the step above names each one (Req 9.12, finding F34)`, the step above holding lines like `::error::vex-portability: <label>: <CVE> (<package>) suppressed by trivy is reported by grype (consumers.gating is true)` | `consumers.gating: true` in `catalogue-policy.yaml` and a statement Trivy honours that another consumer does not. This catalogue keeps the switch off; a fork turns it on | Read the divergence (register row M19). Fix the statement so both matchers honour it, or, if the difference is the other scanner's, turn the switch off |
+| The rescan's step "VEX portability over the supported set (Req 9.12)" fails with `::error::portability: <repo>@<digest> (<platform>): the trivy report could not be normalised, no block` | The day's Trivy report for that manifest cannot be read by `vex-consumer.sh`. Before 2026-12-02 it was counted as an unmeasured consumer scan and the run stayed green | Read the scan step's line for the same digest; the other manifests were still compared and are in the block |
+| The same step fails with `::error::portability: <repo>@<digest> (<platform>): vex-portability.sh exited <n> and wrote no section to block.md, no block` | `vex-portability.sh` refused (exit 2, its own `::error::vex-portability:` line just above) or ended without writing the manifest's section. The summary's "n supported platform manifest(s) compared" leaves that manifest out: a block is counted only when its section exists. Before 2026-12-02 it was counted and the run was green | Read the `vex-portability.sh` line above; for example `no authoritative record at …` means the normalised Trivy record is missing |
+| The same step fails with `::error::portability: <repo>@<digest> (<platform>): divergence under consumers.gating`, or with `::error::portability: no authoritative consumer in the policy` | The first: `consumers.gating: true` and a divergence on that manifest, named on the `::error::vex-portability:` line above it. The second: the policy's `consumers:` block names no authoritative consumer | The first as for the pull request's portability gate above. The second: fix `consumers:` in `catalogue-policy.yaml` |
+| The consumer smoke test fails with `::error::consumer-smoke: VEX portability (consumers.gating true): <label>: <CVE> (<package>) suppressed by trivy is reported by grype (consumers.gating is true)`, or with `::error::consumer-smoke: no VEX portability block written: vex-portability.sh exited <n> (Req 9.12, 9.13)` | The first: a divergence on the smoke digest with `consumers.gating: true`. The second: `vex-portability.sh` refused or failed, whatever the switch says; before 2026-12-02 its exit was discarded | The first as for the pull request's portability gate. The second: read the `::error::vex-portability:` line in the same step log |
 | `validate`, step "published pairs leave recorded, published VEX claims stay (F8, F23)": `::error file=catalogue-policy.yaml::lint-removed: image/<dir>/ published <repository> in the base and no longer does; add an entry with that definition and repository to the removed list` | The pull request, or the push to `main`, deletes or renames a definition directory, or changes its `image:` line | Add the entry in the same pull request ([a published pair that leaves the tree](#a-published-pair-that-leaves-the-tree)), or put the directory and its line back. Red on `main`: add it in the next pull request, no later run repeats the report |
 | The same step: `::error file=catalogue-policy.yaml::lint-removed: the base's entry for image/<dir>/ and <repository> is gone from the removed list; an entry leaves only when the pair is published again` | An entry was dropped or its definition or repository edited | Put it back as it was |
 | The same step: `::error file=catalogue-policy.yaml::lint-removed: the removed list has an entry for image/<dir>/ and <repository>, a pair the tree publishes; drop the entry` | The pair is published again, or an entry names one that never left | Drop the entry; the rescan covers the repository |

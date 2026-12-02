@@ -172,9 +172,28 @@ published digests keep their scans, attestations and statuses.
 Trivy and Grype answer "is this module linked?". `govulncheck -mode=binary`
 reads the symbol table and answers "is the vulnerable code *called*?": the
 only question that can settle an advisory whose applicability turns on one
-symbol. It runs on every PR build over every Go binary in the image,
-**non-gating** (evidence, never a second gate; Req 6.13). The table's level
-column carries the rules:
+symbol. It runs on every PR build over every Go binary in the linux/amd64
+image: every ELF file of the exported filesystem, found by its first four
+bytes whatever its size (`scripts/go-candidates.sh`), that `go version -m`
+reads. For example, a Go helper of 800 KiB was never tried while only files
+over 1 MiB were; it is now, and a text file named `grafana` is not, because
+it does not start with the ELF bytes. The arm64 image is built from the same
+source at the same module versions and is not run through govulncheck: a
+pull request builds linux/amd64 only (finding F21; arm64 on pull requests
+was not taken, because QEMU builds would slow every image pull request for a
+rare per-architecture difference).
+
+Its **findings** are non-gating (evidence, never a second gate; Req 6.13).
+That the evidence exists is gated: the step "govulncheck evidence gate
+(Req 6.13)" fails the leg by name when govulncheck did not install after
+three attempts, the image filesystem could not be exported, the ELF files
+could not all be listed, or a Go binary produced no output (finding F21,
+2026-12-02). For example, a reachable symbol in grafana's binary leaves the
+pull request green and shows in the table below; a govulncheck that crashed
+on that binary turns it red, naming the binary. The JSON govulncheck wrote
+per binary is uploaded with the scan reports (`gv/*.json` in the
+`scan-<image>` artifact), so the evidence outlives the run. The table's
+level column carries the rules:
 
 | Level         | Meaning                                          | Consequence |
 |---------------|--------------------------------------------------|-------------|
@@ -413,6 +432,48 @@ vexctl create \
   --impact-statement="why the code cannot execute here" \
   --file=triage/vex/CVE-….openvex.json
 ```
+
+**An execute-path statement names its evidence kind (Req 6.14, 6.15;
+finding F22).** A statement with
+`--justification="vulnerable_code_not_in_execute_path"` claims the vulnerable
+code never runs in this image, and the claim is only as strong as what was
+measured. So the `LOG.md` entry it cites carries a line
+`Evidence kind: <kind>`, one of three kinds:
+
+- `govulncheck`: govulncheck's binary-mode report for the CVE, read on the
+  shipped binary, finds no reachable vulnerable symbol (a `package`-level
+  result in [the table above](#reachability-evidence-govulncheck)). The JSON
+  is in the pull request's `scan-<image>` artifact (`gv/*.json`).
+- `function-table`: the binary's own tables (the pclntab function and file
+  table, the symbol table, a disassembly), read with a named instrument or
+  script, show the vulnerable functions absent or never called. This is the
+  kind for a stripped binary, where govulncheck reports every known symbol and
+  cannot tell.
+- `structural`: what the image runs, its shipped entrypoint against the
+  advisory's affected component, shows that component is never started. It
+  holds for every version and measures no binary.
+
+Where an entry names both an instrument and a structural basis, the kind is
+the instrument: it says what was measured. The line sits anywhere in the cited
+section (its heading down to the next heading of the same or a higher level;
+for a dated citation, that day's section), or anywhere in the log as
+`Evidence kind (<CVE id>): <kind>`, the form a later entry uses for a
+statement whose own entry predates the rule (entries already written are not
+edited). `scripts/lint-log-anchors.sh` refuses by name a statement with this
+justification whose kind is missing or not one of the three; other
+justifications are not asked. The lint checks that a kind is named, not that
+the measurement behind it is right: that stays with the reviewer (Req 6.14,
+design Decision 7), who now has the kind and the uploaded govulncheck JSON in
+front of the review.
+
+For example, the statement on CVE-2026-100349 cites
+`triage/LOG.md#2026-10-21-not-affected-cve-2026-100349-the-grafana-server-links-no-response-validator-287`.
+That entry predates the rule, so the entry of 2026-12-02 carries
+`Evidence kind (CVE-2026-100349): function-table`: the pclntab function and
+file table, read with `debug/gosym` by
+`triage/upstream/checks/grafana-kin-openapi-symbols.sh`, show the package
+absent from the server, and govulncheck had no report for the CVE. A new entry
+writes the bare line `Evidence kind: function-table` in its own section.
 
 - **What you write here is source. A scanner never sees it.** `scripts/compile-vex.sh`
   renders these documents per build: it replaces the product version with the

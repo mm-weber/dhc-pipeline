@@ -281,6 +281,8 @@ jobs:
 
       - name: govulncheck-report unit tests (Req 6.13)
         run: scripts/govulncheck-report_test.sh
+      - name: go-candidates unit tests (Req 6.13, finding F21)
+        run: scripts/go-candidates_test.sh
 
       - name: install-scanners unit tests (Req 7.5)
         run: scripts/install-scanners_test.sh
@@ -365,6 +367,8 @@ jobs:
         run: scripts/vex-consumer_test.sh
       - name: vex-portability block unit tests (Req 9.12)
         run: scripts/vex-portability_test.sh
+      - name: rescan portability step unit tests (Req 9.12, findings F33, F34)
+        run: scripts/portability-step_test.sh
       - name: consumer-smoke unit tests (Req 9.13)
         run: scripts/consumer-smoke_test.sh
       - name: lint-log-anchors unit tests (Req 9.18)

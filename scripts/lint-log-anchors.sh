@@ -25,6 +25,15 @@
 # is named with the nearest heading; a decision with no citation at all is
 # named too, because that is the rot F13 called out. Exit 1 on any failure,
 # exit 2 when there is no LOG to resolve against.
+#
+# F22 (Req 6.14): a statement whose justification is
+# vulnerable_code_not_in_execute_path also needs an evidence kind, one of
+# govulncheck, function-table, structural: written 'Evidence kind: <kind>' in
+# a section it cites (the cited heading up to the next heading of the same or
+# a higher level; a dated citation reads its day heading's section), or
+# 'Evidence kind (<CVE id>): <kind>' anywhere in the LOG. Missing or unknown
+# is named with the statement and its cited heading. Other justifications are
+# not asked.
 set -uo pipefail
 MODE="${1:-all}"; ROOT="${2:-.}"
 case "$MODE" in refs|statements|all) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root]" >&2; exit 2 ;; esac
@@ -44,17 +53,41 @@ def gh_slug(text):
     return t.replace(" ", "-")
 
 headings, days = [], set()
-for line in open(log, encoding="utf-8"):
+lines = open(log, encoding="utf-8").read().splitlines()
+marks = []  # (line index, level, slug, day or None) per heading
+for i, line in enumerate(lines):
     m = re.match(r"^(#{1,6})\s+(.*\S)\s*$", line)
     if not m:
         continue
     text = m.group(2)
     headings.append((gh_slug(text), text))
     d = re.match(r"^(\d{4}-\d{2}-\d{2})\b", text)
-    if d and len(m.group(1)) == 2:
-        days.add(d.group(1))
+    day = d.group(1) if d and len(m.group(1)) == 2 else None
+    if day:
+        days.add(day)
+    marks.append((i, len(m.group(1)), gh_slug(text), day))
+
+KINDS = {"govulncheck", "function-table", "structural"}
+def section_text(kind, key):
+    """The cited heading's lines up to the next heading of the same or a higher level."""
+    out = []
+    for n, (i, lvl, slug, day) in enumerate(marks):
+        if (kind == "slug" and slug == key) or (kind == "date" and day == key):
+            end = next((j for j, l2, _, _ in marks[n + 1:] if l2 <= lvl), len(lines))
+            out.extend(lines[i:end])
+    return "\n".join(out)
+def has_kind(vuln, cited):
+    for c in cited:
+        kind, key, _ = resolve(c.rstrip("."))
+        if any(k in KINDS for k in re.findall(r"Evidence kind:\s*`?([\w-]+)", section_text(kind, key))):
+            return True
+    for cve, k in re.findall(r"Evidence kind \((CVE-[\d-]+)\):\s*`?([\w-]+)", "\n".join(lines)):
+        if cve == vuln and k in KINDS:
+            return True
+    return False
 slugs = {s for s, _ in headings}
 failures = 0
+no_kind = 0  # the failures that are a missing or unknown evidence kind (F22); the rest are citations
 def error(rel, msg):
     global failures
     failures += 1
@@ -117,6 +150,9 @@ if mode in ("statements", "all"):
             if not found:
                 error(rel, f"statement {vuln} ({status}) cites no triage/LOG.md heading; every decision has one")
                 continue
+            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not has_kind(vuln, found):
+                no_kind += 1
+                error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and neither that section nor any 'Evidence kind ({vuln}): <kind>' line names an evidence kind (govulncheck, function-table, structural) (Req 6.14)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
                 if ok:
@@ -127,7 +163,12 @@ if mode in ("statements", "all"):
                     error(rel, f"statement {vuln} ({status}) cites '{c}', which resolves to no heading in triage/LOG.md{nearest(key)}")
 
 if failures:
-    print(f"lint-log-anchors: {failures} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
+    said = []
+    if failures - no_kind:
+        said.append(f"{failures - no_kind} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
+    if no_kind:
+        said.append(f"{no_kind} vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, function-table or structural (Req 6.14)")
+    print("lint-log-anchors: " + "; ".join(said))
     sys.exit(1)
 parts = []
 if mode in ("refs", "all"): parts.append(f"{refs} exception ref(s)")

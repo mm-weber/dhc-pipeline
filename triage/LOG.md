@@ -4706,3 +4706,86 @@ within the month; the next re-decision reads where #263 stands.
 
 **Not changed.** The variant's cost stays as recorded in the chart README: the
 deployed valkey has a shell, and busybox's CVEs are scanned and triaged with it.
+
+## 2026-12-02: the six execute-path statements name their evidence kind (F22)
+
+*Images: grafana (no rebuild: only this log changes). Finding F22 of the
+requirements check, track requirements-check_20261122, cluster 3.9; the
+owner's decision of 2026-12-02, option A: the six entries stay as written, and
+this entry names their kinds.*
+
+**What changed.** `scripts/lint-log-anchors.sh` now refuses a
+`vulnerable_code_not_in_execute_path` statement whose cited section names no
+evidence kind and for which no line of this log names one (Req 6.14). There are
+three kinds. `govulncheck`: govulncheck's binary-mode report for the CVE,
+read on the shipped binary, finds no reachable vulnerable symbol.
+`function-table`: the binary's own tables (the pclntab function and file
+table, the symbol table, a disassembly) read with a named instrument show the
+vulnerable functions absent or never called. `structural`: an analysis of
+what the image runs, its entrypoint against the advisory's affected component,
+that holds for every version and measures no binary. Where an entry names
+both an instrument and a structural basis, the kind is the instrument: it
+says what was measured.
+
+Evidence kind (CVE-2026-100349): function-table
+
+Cited heading: 2026-10-21: not affected: CVE-2026-100349, the grafana server
+links no response validator (#287). The pclntab function and file table read
+with `debug/gosym`, `go tool nm` and `strings`; script
+`triage/upstream/checks/grafana-kin-openapi-symbols.sh`.
+
+> The symbol and file tables are the instrument, and the case is the strong
+> one for the third time: an absent package.
+
+Evidence kind (CVE-2026-100351): function-table
+
+Cited heading: 2026-10-21: not affected: CVE-2026-100351, the grafana server
+links no request-validation middleware (#274). The same script.
+
+> The symbol table is the instrument, as it was on 2026-10-13, and this time
+> it is the stronger case: not a present symbol with an absent caller, but an
+> absent package.
+
+Evidence kind (CVE-2026-100352): function-table
+
+Cited heading: 2026-10-23: not affected: CVE-2026-100352, the grafana server
+never selects kin-openapi's JSON Schema 2020-12 validator (#275). `go tool
+objdump` on the whole server; script
+`triage/upstream/checks/grafana-kin-openapi-callers.sh`. That entry also
+states a structural basis ("The disassembly and the symbol table are the
+instrument, and the basis is structural (Req 6.15)"); the kind names the
+instrument, the measurement it rests on.
+
+> Presence is not reachability, and Req 6.14 speaks of a reachable symbol; the
+> measurement for this entry is who calls them.
+
+Evidence kind (CVE-2026-100353): function-table
+
+Cited heading: 2026-10-21: not affected: CVE-2026-100353, the grafana server
+links no request decoder (#276). The pclntab file table read with
+`debug/gosym`.
+
+> The symbol and file tables are the instrument, and the case is the strong
+> one again: an absent package.
+
+Evidence kind (CVE-2026-42151): structural
+
+Cited heading: the day heading of 2026-07-26, "2026-07-26 [...] first triage
+pass (task 7.3, Req 6.4 / 6.5)". Architectural analysis of the shipped
+entrypoint and the advisory's affected component.
+
+> The two `not_affected` statements rest on **architectural** analysis [...]
+> not on symbol-level proof.
+
+Evidence kind (CVE-2026-84445): function-table
+
+Cited heading: 2026-09-18: not affected: CVE-2026-84445, no binary in the
+grafana image builds an xDS server (#186, #225). A caveat: the evidence is a
+symbol-table read (`go tool nm`, 497,941 symbols on the server) and package
+paths read with `strings` from the two stripped plugins; no script was
+recorded for it. The statement's own note calls its claim structural in the
+sense that it holds for every version, but what was measured is the binaries'
+tables.
+
+> Measured on the published 13.1.5 binaries (index digest 9228cff90ec4,
+> linux/amd64), pulled from ghcr.io and read in place:
