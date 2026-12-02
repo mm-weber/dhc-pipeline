@@ -6,6 +6,8 @@
 # Definitions additionally get a version-coherence check: every version a
 # definition states must be the one its `vars: VERSION` declares (Req 7.4,
 # docs/CONVENTIONS.md "Upstream tracking").
+# Each git+ source url carries a version ref and its checksum: is a 40-hex
+# commit hash (Req 1.3, review F6).
 #
 # In a definition (image/*/image.yaml) every `uses:` value is read from the
 # parsed YAML (python3 with PyYAML, flow style included): it carries the
@@ -30,6 +32,11 @@ violations=0
 # while resolving to nothing — the same hole the kyverno digest policy carried
 # (task 8.4).
 DIGEST_RE='@sha256:[a-f0-9]{64}'
+
+# A git source ref that is a version: the pattern check-authenticity.sh
+# (signed-tag, signed-commit) reads the pinned tag with, so the lint and the
+# daily re-check judge one shape (review F6).
+GIT_REF_RE='git\+https://[^#"]+#v?[0-9][^ "'"'"']*'
 
 scan_dirs=()
 [ -d "$ROOT/image" ] && scan_dirs+=("$ROOT/image")
@@ -190,6 +197,30 @@ PY
     echo "::error file=${rel}::pinning convention (docs/CONVENTIONS.md): ${c_git} git+ source(s) but ${c_sum} checksum line(s) — every git source pins a commit checksum"
     violations=$((violations + 1))
   fi
+
+  # The shape of each git+ pin (review F6, git classes; Req 1.3): the url
+  # carries a version ref, judged by the pattern check-authenticity.sh reads
+  # the ref with (GIT_REF_RE), so no ref, #main or a branch name is refused;
+  # the next checksum: after it is a 40-hex lower-case commit hash.
+  while IFS=$'\t' read -r line_no kind val; do
+    if [ "$kind" = "url" ] && ! [[ "$val" =~ ^${GIT_REF_RE}$ ]]; then
+      echo "::error file=${rel},line=${line_no}::pinning convention (docs/CONVENTIONS.md): git source '${val}' carries no version ref (#v1.2.3 or #1.2.3); a branch or a missing ref is not a pin"
+      violations=$((violations + 1))
+    elif [ "$kind" = "checksum" ] && ! [[ "$val" =~ ^[0-9a-f]{40}$ ]]; then
+      echo "::error file=${rel},line=${line_no}::pinning convention (docs/CONVENTIONS.md): git source checksum '${val}' is not a commit hash (40 lower-case hex)"
+      violations=$((violations + 1))
+    fi
+  done < <(awk 'function clean(v) {
+                  sub(/[[:space:]]+#.*$/, "", v); sub(/[[:space:]]+$/, "", v)
+                  gsub(/^["'\'']|["'\'']$/, "", v); return v
+                }
+                match($0, /url:[[:space:]]*["'\'']?git\+/) {
+                  v = $0; sub(/^.*url:[[:space:]]*/, "", v)
+                  printf "%d\turl\t%s\n", NR, clean(v); pending = 1; next
+                }
+                pending && match($0, /^[[:space:]]*checksum:[[:space:]]*/) {
+                  printf "%d\tchecksum\t%s\n", NR, clean(substr($0, RSTART + RLENGTH)); pending = 0
+                }' "$file")
 
   # Req 1.10, 1.11 (task 11.2): every definition declares how its upstream's
   # authenticity is established, and the class fits the archetype: a git
