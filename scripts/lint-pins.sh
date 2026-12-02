@@ -6,8 +6,8 @@
 # Definitions additionally get a version-coherence check: every version a
 # definition states must be the one its `vars: VERSION` declares (Req 7.4,
 # docs/CONVENTIONS.md "Upstream tracking").
-# Each git+ source url carries a version ref and its checksum: is a 40-hex
-# commit hash (Req 1.3, review F6). A cross-origin-checksum (tarball)
+# Each git+ source url carries a version ref and its own sibling checksum: is
+# a 40-hex commit hash, both read from the parsed YAML (Req 1.3, review F6). A cross-origin-checksum (tarball)
 # definition's url names the target architecture and a vars: value pins both
 # arches, amd64 and arm64, as 64 lower-case hex (review F6, tarball class).
 #
@@ -192,37 +192,59 @@ PY
                   }' "$file")
   fi
 
-  # Every git+ source pins a commit checksum (Req 1.3)
+  # How many git+ sources the file names, for the authenticity check below
   c_git=$(grep -cE 'url:[[:space:]]*["'\'']?git\+' "$file" || true)
-  c_sum=$(grep -cE '^[[:space:]]*checksum:' "$file" || true)
-  if [ "$c_git" -gt "$c_sum" ]; then
-    echo "::error file=${rel}::pinning convention (docs/CONVENTIONS.md): ${c_git} git+ source(s) but ${c_sum} checksum line(s) — every git source pins a commit checksum"
-    violations=$((violations + 1))
-  fi
 
-  # The shape of each git+ pin (review F6, git classes; Req 1.3): the url
-  # carries a version ref, judged by the pattern check-authenticity.sh reads
-  # the ref with (GIT_REF_RE), so no ref, #main or a branch name is refused;
-  # the next checksum: after it is a 40-hex lower-case commit hash.
-  while IFS=$'\t' read -r line_no kind val; do
-    if [ "$kind" = "url" ] && ! [[ "$val" =~ ^${GIT_REF_RE}$ ]]; then
-      echo "::error file=${rel},line=${line_no}::pinning convention (docs/CONVENTIONS.md): git source '${val}' carries no version ref (#v1.2.3 or #1.2.3); a branch or a missing ref is not a pin"
-      violations=$((violations + 1))
-    elif [ "$kind" = "checksum" ] && ! [[ "$val" =~ ^[0-9a-f]{40}$ ]]; then
-      echo "::error file=${rel},line=${line_no}::pinning convention (docs/CONVENTIONS.md): git source checksum '${val}' is not a commit hash (40 lower-case hex)"
-      violations=$((violations + 1))
-    fi
-  done < <(awk 'function clean(v) {
-                  sub(/[[:space:]]+#.*$/, "", v); sub(/[[:space:]]+$/, "", v)
-                  gsub(/^["'\'']|["'\'']$/, "", v); return v
-                }
-                match($0, /url:[[:space:]]*["'\'']?git\+/) {
-                  v = $0; sub(/^.*url:[[:space:]]*/, "", v)
-                  printf "%d\turl\t%s\n", NR, clean(v); pending = 1; next
-                }
-                pending && match($0, /^[[:space:]]*checksum:[[:space:]]*/) {
-                  printf "%d\tchecksum\t%s\n", NR, clean(substr($0, RSTART + RLENGTH)); pending = 0
-                }' "$file")
+  # The shape of each git+ pin (review F6, git classes; Req 1.3), read from
+  # the parsed YAML: every mapping whose url: starts with git+ is one source,
+  # judged with its own sibling checksum:, wherever that key sits in the entry
+  # (above or below the url). The url carries a version ref, judged by the
+  # pattern check-authenticity.sh reads the ref with (GIT_REF_RE), so no ref,
+  # #main or a branch name is refused; the checksum: is exactly 40 lower-case
+  # hex, and a source without one is refused by its url (review F6, 3.12).
+  git_out=$(python3 - "$file" "$rel" "$GIT_REF_RE" <<'PY'
+import re, sys
+import yaml
+path, rel, git_ref_re = sys.argv[1:4]
+conv = "pinning convention (docs/CONVENTIONS.md)"
+ref = re.compile(git_ref_re)
+commit = re.compile(r'[0-9a-f]{40}')
+try:
+    with open(path) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError:
+    sys.exit(0)  # a definition's unreadable YAML is reported by the uses: check
+def scalar(node, key):
+    for k, v in node.value:
+        if isinstance(k, yaml.ScalarNode) and k.value == key:
+            return v
+    return None
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        url = scalar(node, "url")
+        if isinstance(url, yaml.ScalarNode) and url.value.strip().startswith("git+"):
+            u = url.value.strip()
+            line = url.start_mark.line + 1
+            if not ref.fullmatch(u):
+                print(f"::error file={rel},line={line}::{conv}: git source '{u}' carries no version ref (#v1.2.3 or #1.2.3); a branch or a missing ref is not a pin")
+            sum_node = scalar(node, "checksum")
+            if not isinstance(sum_node, yaml.ScalarNode) or sum_node.value.strip() == "":
+                print(f"::error file={rel},line={line}::{conv}: git source '{u}' has no checksum: of its own; every git source pins a commit checksum (40 lower-case hex)")
+            elif not commit.fullmatch(sum_node.value):
+                print(f"::error file={rel},line={sum_node.start_mark.line + 1}::{conv}: git source checksum '{sum_node.value}' is not a commit hash (40 lower-case hex)")
+        for k, v in node.value:
+            walk(k); walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+if root is not None:
+    walk(root)
+PY
+)
+  if [ -n "$git_out" ]; then
+    printf '%s\n' "$git_out"
+    violations=$((violations + $(printf '%s\n' "$git_out" | wc -l)))
+  fi
 
   # Req 1.10, 1.11 (task 11.2): every definition declares how its upstream's
   # authenticity is established, and the class fits the archetype: a git
