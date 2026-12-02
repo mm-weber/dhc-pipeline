@@ -240,13 +240,18 @@ named; a rule naming none is a convention held at review):
   the order `verify-arch-pins.sh` reads. The lint also reads the pipeline:
   each per-arch pin var must appear on a `runs:` line that also names the
   download's `files:` path and runs `sha256sum -c` (or `--check`), so a pin
-  no step checks fails. Example: the url
+  no step checks fails. Every https download of such a definition carries a
+  `path:`, the file the step checks: a url without one is refused by name,
+  and the step rule applies whether or not a `path:` is there (without one,
+  the `runs:` line needs only the pin var and `sha256sum -c`). Example: the url
   `https://dl.grafana.com/oss/release/grafana-13.1.7.linux-amd64.tar.gz`
   fails the lint; grafana with `GRAFANA_SHA256` removed fails both; grafana
   with its `verify checksum` step removed, or with the step piping the pin
   into `> /dev/null`, onto another file, or with the hash written in place
   of `${GRAFANA_SHA256}`, fails the lint naming `GRAFANA_SHA256`; grafana
-  as shipped, with
+  with its `path: ${source.dir}/grafana.tar.gz` line removed fails naming
+  its url, and with the step removed as well fails naming both the url and
+  `GRAFANA_SHA256`; grafana as shipped, with
   `echo "${GRAFANA_SHA256}  ${source.dir}/grafana.tar.gz" | sha256sum -c -`,
   passes.
 - Version state lives in `vars:` with the catalog's names (`VERSION`,
