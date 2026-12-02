@@ -403,8 +403,8 @@ flowchart TB
     NS[/"verification.registry<br/>rendered into restrict-registries · Req 7.8"/]
     PR(["A pull request"])
     TL["Install helm, ct and kyverno,<br/>each pinned and checksum-verified · Req 7.5"]
-    RD["Render each chart: an owned chart from its<br/>own directory, an adapted one from its pinned<br/>upstream plus the overlay · Req 4.1, 4.2 · Decision 4"]
-    KY["Kyverno: digest pinned, allowed registry,<br/>non-root · Req 4.6 · Decision 4"]
+    RD["Render each chart: an owned chart from its<br/>own directory, an adapted one from its pulled<br/>upstream archive, checked against the pinned<br/>sha256, plus the overlay · Req 4.1, 4.2 · Decision 4"]
+    KY["Kyverno: digest pinned, allowed registry,<br/>restricted Pod Security Standard on the pod<br/>and every container · Req 4.6 · Decision 4"]
     OW{"An owned chart,<br/>with a Chart.yaml?"}
     CT["ct lint<br/>no criterion of its own"]
     OK(["render + policy gate green"])
@@ -421,7 +421,7 @@ flowchart TB
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Tools | [`chart.yml`](../.github/workflows/chart.yml), job "render + policy gate", step "install helm + ct + kyverno"; [`install-tool.sh`](../scripts/install-tool.sh) | [the six workflows](user-manual.md#the-six-workflows) | Req 7.5 |
-| Render and check | `chart.yml`, step "render every chart and gate with kyverno (Req 4.6)"; [`render-chart.sh`](../scripts/render-chart.sh), the three policies `require-image-digest`, `restrict-registries`, `require-nonroot` under [`policies/`](../policies/) | [chart, render + policy gate](user-manual.md#chart--render--policy-gate) | Req 4.1, 4.2, 4.6; Decision 4 |
+| Render and check | `chart.yml`, step "render every chart and gate with kyverno (Req 4.6)"; [`render-chart.sh`](../scripts/render-chart.sh), the three policies `require-image-digest`, `restrict-registries`, `require-nonroot` under [`policies/`](../policies/) | [chart, render + policy gate](user-manual.md#chart--render--policy-gate) | Req 4.1, 4.2, 4.6; Decision 4. An adapted chart is rendered from its archive, pulled at the exact pinned version and checked against `upstream.sha256` (finding F15); example: an archive republished under the same version fails the step with `::error::render-chart: <name> <version>: sha256 mismatch, expected <pinned>, got <served>`. `require-nonroot` is Kyverno's `validate.podSecurity` at level restricted, version v1.32 (finding F16): a root container in a pod that says `runAsNonRoot: true` fails |
 | ct lint | `chart.yml`, step "ct lint owned charts" | [chart, render + policy gate](user-manual.md#chart--render--policy-gate) | No criterion of its own: the chart-testing tool's lint, for the charts this repository owns |
 
 ### e2e: the touched charts on a real cluster
@@ -469,7 +469,7 @@ flowchart TB
 | Cluster | `e2e.yml`, job "e2e ${{ matrix.component }}", steps "install helm + kind", "create kind cluster", "give kind nodes ghcr pull credentials" | [e2e, the kind suite](user-manual.md#e2e--the-kind-suite) | Req 5.1, 5.2: the charts pin the index digest, which a loaded image cannot match |
 | Image store and probe image | `e2e.yml`, steps "runner image and image store (kind issue 3795)", [`check-runner-image-store.sh`](../scripts/check-runner-image-store.sh), and "load probe image into kind": pulled by the pinned digest, tagged, and loaded into kind by that tag, because a loaded image cannot match a digest | [e2e, the kind suite](user-manual.md#e2e--the-kind-suite) | Req 5.5 (the probe's image); the job is pinned to `ubuntu-24.04` until kind can load from the containerd store |
 | Bump or not | `e2e.yml`, step "compute upgrade-from on a bump": an adapted chart's `upstream.version` in `chart/<name>/chart.yaml`, or its deployed values file, differs from the base branch | [e2e, the kind suite](user-manual.md#e2e--the-kind-suite) | Req 5.6 |
-| The suite | `e2e.yml`, step "run e2e suite", `go test ./e2e/` with `DHC_E2E=1`; the Ginkgo specs under [`test/e2e/`](../test/e2e/) | [e2e, the kind suite](user-manual.md#e2e--the-kind-suite) | Req 5.3 to 5.6; Decision 14: one probe per chart, standing for every definition it deploys |
+| The suite | `e2e.yml`, step "run e2e suite", `go test ./e2e/` with `DHC_E2E=1`; the Ginkgo specs under [`test/e2e/`](../test/e2e/) | [e2e, the kind suite](user-manual.md#e2e--the-kind-suite) | Req 5.3 to 5.6; Decision 14: one probe per chart, standing for every definition it deploys. An adapted chart is installed from its archive, checked against `upstream.sha256` first (`install.Deploy`, finding F15); the base state of a chart-version bump is installed from `--repo/--version`, unchecked, because only the proposed version's sha256 is in the pull request's `chart.yaml` |
 | Diagnostics | `e2e.yml`, steps "collect diagnostics on failure", "upload diagnostics", then "delete kind cluster" | [e2e, the kind suite](user-manual.md#e2e--the-kind-suite) | Req 5.7 |
 | The fan-in | `e2e.yml`, job "e2e gate", its one step (no `name:`) | [branch protection](user-manual.md#branch-protection) | Req 9.8 |
 

@@ -65,7 +65,7 @@ are this repository's own.
 | `chart/<name>/`               | Chart adaptations: `chart.yaml` pin manifest + `config/values-hardened.yaml` overlay + README; `hardened-app/` is the one owned chart (real `Chart.yaml`) |
 | `test/`                       | Go module: Ginkgo v2 + Gomega + e2e-framework suite (`e2e/`), reusable assertions (`checks/`), install/harness helpers, Renovate manager fixtures (`renovate/`) |
 | `triage/`                     | The CVE lane: `vex/` (OpenVEX source), `accepted-risk/` (time-boxed exceptions), `LOG.md` (every decision), `upstream/` (drafts for other trackers), `rescan/` (the unit-tested issue-filing Go tool) |
-| `policies/`                   | Kyverno policies: digest pins, allowed registry, non-root — plus `tests/` fixtures |
+| `policies/`                   | Kyverno policies: digest pins, allowed registry, the restricted Pod Security Standard; `tests/` holds their fixtures |
 | `scripts/`                    | Tested glue; every script has an `x_test.sh`, and validate checks both ways |
 | `.github/workflows/`          | The six workflows; `.github/requirements-ci.txt` beside them holds the hash-pinned Python deps |
 | `.specs/dhc-catalogue-mvp/`   | EARS requirements, design, task ledger |
@@ -219,18 +219,22 @@ What each artifact gives you:
 ### Deploy the charts
 
 Adapted charts consume the upstream chart **unmodified** at a pinned version
-and apply one overlay file (Req 4.1). Rendering locally is one command per
-chart, reading the version from `chart/<name>/chart.yaml`, which Renovate
-moves and which is therefore never quoted here (a quoted version rots the
-day after a chart bump; three did, review 2026-09-09):
+and apply one overlay file (Req 4.1). The pin in `chart/<name>/chart.yaml`
+is one exact version and the sha256 of the chart archive (finding F15), both
+moved by Renovate and therefore never quoted here (a quoted version rots the
+day after a chart bump; three did, review 2026-09-09). Rendering locally pulls
+the archive, checks it and renders the checked file:
 
 ```sh
 # an adapted chart: cert-manager, grafana or valkey
 c=cert-manager
-helm template "dhc-$c" "$(yq '.upstream.name' chart/$c/chart.yaml)" \
-  --repo "$(yq '.upstream.repository' chart/$c/chart.yaml)" \
-  --version "$(yq '.upstream.version' chart/$c/chart.yaml)" \
-  -f chart/$c/config/values-hardened.yaml
+n=$(yq -r '.upstream.name' chart/$c/chart.yaml)
+v=$(yq -r '.upstream.version' chart/$c/chart.yaml)
+d=$(mktemp -d)
+helm pull "$n" --repo "$(yq -r '.upstream.repository' chart/$c/chart.yaml)" \
+  --version "$v" --destination "$d"
+echo "$(yq -r '.upstream.sha256' chart/$c/chart.yaml)  $d/$n-$v.tgz" | sha256sum -c -
+helm template "dhc-$c" "$d/$n-$v.tgz" -f chart/$c/config/values-hardened.yaml
 
 # hardened-app — owned chart, hardening baked into defaults
 helm template hardened-app chart/hardened-app
@@ -443,12 +447,23 @@ doubt, read `build.yml` — it is deliberately over-commented.
 ### chart — render + policy gate
 
 *Every* chart is rendered on *every* PR (`render-chart.sh` handles both
-shapes — owned `Chart.yaml` charts via `helm template <dir>`, adapted charts
-via `--repo/--version` + overlay) and the manifests are evaluated by all three
-Kyverno policies: `require-image-digest` (a real 64-hex digest — placeholders
+shapes: owned `Chart.yaml` charts via `helm template <dir>`; adapted charts
+by `helm pull` at the exact pinned version, the archive's sha256 checked
+against `upstream.sha256`, then `helm template` of that local file with the
+overlay, Req 4.1, finding F15) and the manifests are evaluated by all three
+Kyverno policies: `require-image-digest` (a real 64-hex digest; placeholders
 fail), `restrict-registries` (only the declared registry namespace,
 rendered from `catalogue-policy.yaml`), and
-`require-nonroot` (Req 4.6). Owned charts additionally get `ct lint`.
+`require-nonroot` (Req 4.6): Kyverno's built-in `validate.podSecurity` at
+level restricted, version v1.32, which reads the pod and every container,
+init container and ephemeral container (finding F16). For example, a pod
+with `runAsNonRoot: true` whose container sets `runAsUser: 0` fails it, and
+so does a non-root pod with no seccomp profile. Restricted does not check the
+exact UID and GID 65532 or a read-only root filesystem: the e2e asserts those
+on live pods (Req 5.4). The version is pinned, not `latest`, so a Kyverno
+upgrade cannot change the standard unseen; v1.32 is the newest Kyverno 1.18
+and 1.19 accept, while the kind e2e runs Kubernetes v1.37. Owned charts
+additionally get `ct lint`.
 Install-level verification is deliberately *not* here — that is the e2e
 suite's job.
 
@@ -487,12 +502,20 @@ definitions.
   reason, printed by name on every run (`scripts/lint-probes.sh`, Req 5.8 to
   5.10); a Go unit test holds every declared name to a registration and
   every registration to a chart.
-- **Upgrade path on bumps** (Req 5.6): two bump shapes are detected — a
+- **Upgrade path on bumps** (Req 5.6): two bump shapes are detected, a
   chart-version bump (`chart/<c>/chart.yaml` `upstream.version` changed vs the
   base branch) and an image/values bump (the deployed values file changed; the
   base branch's copy is snapshotted). The suite then installs the base state
   first, upgrades to the proposed one, waits for *rollout completion* (so old
   pods can't pass the assertions), and re-asserts everything.
+- **The chart archive is checked** (Req 4.1, finding F15): an adapted chart is
+  installed or upgraded from its archive, pulled at the exact pinned version
+  and checked against `upstream.sha256` before helm runs
+  (`install.Deploy` in `test/install`). The one exception is the base state
+  of a chart-version bump: it is installed from `--repo/--version`,
+  unchecked, because the pull request's `chart.yaml` holds only the proposed
+  version's sha256. The version the pull request ships is always the checked
+  archive.
 - **Diagnostics on failure** (Req 5.7): the suite dumps
   pods/events/deployments per spec failure, and the workflow adds
   cluster-wide describes, per-pod logs, and `kind export logs` — all uploaded
@@ -900,7 +923,7 @@ different automation and a different reviewer job:
 | **grafana repackage bump** | `refresh-grafana.sh` resolved the opaque build id from three sources (versions API, apt index, GitHub assets; all answering sources must agree), confirmed both arch tarballs are actually served, re-pinned both per-arch SHA-256s from the `dl.grafana.com` sidecars (ADR 0002) | **Never**: it swaps a binary we did not build | Review version sanity + chart implications; the product lint no longer stops a version bump with VEX claims, only the scan gate does, when a finding is open (register M8): [carrying a statement over a bump](#carrying-a-statement-over-a-version-bump) |
 | **Build-layer bump** (`syntax=` frontend, `dhi.io/golang` builder) | Tag + digest moved in every definition; source checksums untouched by design | No | Review; expect scan-gate deltas — a newer Go toolchain moves stdlib CVEs in every compiled image (register M2) |
 | **Chart pin bump** | Tag and/or digest moved in chart values (same-tag rebuilds reach charts too); triggers the e2e *upgrade* path (Req 5.6) | Digest-only moves: yes, on green required checks (Req 3.12); tag moves: no | Review the upgrade e2e result (register M20) |
-| **Chart version bump** (cert-manager, grafana, valkey) | `upstream.version` in `chart/<name>/chart.yaml` moved by the helm-datasource manager against the chart repository; triggers the e2e *upgrade* path | **Never** (Req 3.11): a chart release can change what its values mean | Read the chart's changelog against the overlay's keys, then the upgrade e2e result (register M7) |
+| **Chart version bump** (cert-manager, grafana, valkey) | `upstream.version` and `upstream.sha256` in `chart/<name>/chart.yaml` moved together by the helm-datasource manager against the chart repository (the sha256 is the index's digest for that version); the chart gate and the e2e check the pulled archive against it; triggers the e2e *upgrade* path | **Never** (Req 3.11): a chart release can change what its values mean | Read the chart's changelog against the overlay's keys, then the upgrade e2e result (register M7) |
 | **Tool pin bump** (trivy/grype/kind/kyverno/helm/ct) | Bumped the `_VERSION` in the install script — **and left the recorded sha256 stale on purpose** | No | Complete the pin by hand — below (register M1) |
 
 **Operator action, completing a tool-pin bump (register M1).** A scanner/tool bump PR
@@ -924,6 +947,47 @@ name* rather than guessing. Wait, or feed the id via
 `REFRESH_GRAFANA_BUILD_ID` once you've confirmed it — the pin is still the
 sidecar checksum, so a wrong id can only produce a refusal or a verified
 artifact.
+
+#### Bumping a chart pin by hand
+
+Renovate moves a chart pin's version and sha256 together. When you move one
+by hand (a Renovate branch that failed, a pin Renovate does not offer yet),
+the same rule holds: `upstream.version` and `upstream.sha256` change in the
+same commit, never one without the other (finding F15).
+
+1. **Choose one exact version**: `X.Y.Z`, one leading `v` only where the
+   chart repository writes it (cert-manager's `v1.21.3`). A range
+   (`>=0.0.0`, `~1.21`) or build metadata fails validate.
+2. **Read the digest from the repository's index.** It is the sha256 the
+   chart repository publishes for that version:
+
+   ```sh
+   c=valkey
+   n=$(yq -r '.upstream.name' chart/$c/chart.yaml)
+   r=$(yq -r '.upstream.repository' chart/$c/chart.yaml)
+   v=0.12.1
+   curl -fsSL "$r/index.yaml" | yq -r ".entries.\"$n\"[] | select(.version == \"$v\") | .digest"
+   ```
+
+3. **Cross-check it against the archive** itself; both must print the same
+   64 hex characters:
+
+   ```sh
+   d=$(mktemp -d)
+   helm pull "$n" --repo "$r" --version "$v" --destination "$d"
+   sha256sum "$d/$n-$v.tgz"
+   ```
+
+   EXAMPLE: valkey 0.12.1 gives
+   `4ffe1a53f2902ddefd3774c1aab5bd60bfdc4b74cc670614899967972b153f7d` both
+   ways (measured 2026-12-02), the value in `chart/valkey/chart.yaml`.
+   If the two differ, stop: the index and the archive it serves disagree,
+   which is the republished-chart case the check exists for, and the
+   decision is the owner's, not a copy of either value.
+4. **Write both into `chart/<name>/chart.yaml`** and run
+   `scripts/render-chart.sh chart/<name>` locally: it repeats the check and
+   renders the checked file. The pull request then runs the chart gate and
+   the e2e upgrade path (Req 5.6) like a Renovate bump.
 
 ### Rescan CVE issues
 
@@ -2057,15 +2121,18 @@ check each mark before merging.
 ### Adapt a chart
 
 1. **Pin the upstream chart** in `chart/<name>/chart.yaml` (upstream name,
-   repo URL, exact version). Renovate tracks that version against the chart
+   repo URL, exact version, and `sha256`, the archive's checksum, read as in
+   [bumping a chart pin by hand](#bumping-a-chart-pin-by-hand); finding F15). Renovate tracks that version against the chart
    repository and opens a never-automerged bump PR that runs the e2e upgrade
    path (Req 3.11); the image pins in the overlay are tracked separately
    (Req 3.12). Upstream templates are never edited, forked, or patched
    (Req 4.1).
 2. **Write the overlay**, `config/values-hardened.yaml`: digest-pinned
-   catalogue image (Req 4.2), the canonical restricted block (Req 4.3) — pod
-   level unless the chart only exposes container level, and note
-   `require-nonroot` reads `runAsNonRoot` at *pod* level:
+   catalogue image (Req 4.2), the canonical restricted block (Req 4.3), pod
+   level unless the chart only exposes container level. `require-nonroot`
+   holds the pod and every container, init and ephemeral container to the
+   restricted standard (finding F16), so a container value that undoes the
+   pod's (`runAsNonRoot: false`, `runAsUser: 0`) fails the gate:
 
    ```yaml
    securityContext:
@@ -2109,9 +2176,10 @@ check each mark before merging.
 ### Policies
 
 Three Kyverno policies gate every rendered chart: `require-image-digest`
-(foreach + regex over containers, initContainers, *and* ephemeralContainers —
+(foreach + regex over containers, initContainers, *and* ephemeralContainers:
 a full 64-hex digest, so `@sha256:PENDING` fails), `restrict-registries`,
-`require-nonroot`. Fixtures live in `policies/tests/` and run via
+`require-nonroot` (Kyverno's `validate.podSecurity`, level restricted,
+version v1.32: the pod and every container; finding F16). Fixtures live in `policies/tests/` and run via
 `kyverno test` in validate. `restrict-registries` is rendered, not edited:
 its allowed-image glob is `verification.registry` from
 `catalogue-policy.yaml`, and validate fails on a hand edit (Req 7.9); change
@@ -2439,7 +2507,7 @@ documentation — each states what it enforces and why it exists.
 | `check-visibility.sh` | `<root> <enumeration.tsv>` | Daily invariant: anonymous pull token per repository and anonymous manifest GET per tag, bare curl, every failure named (Req 2.21) |
 | `check-removed.sh` | `<root>` | Daily invariant: every repository of the removed list that no current definition publishes to is asked for its tags anonymously (one of which every entry is marked `served_by: upstream` is not asked, one plain line), bare curl, every page; a tag left, or a list that cannot be read after its retries, fails by name; only the registry's own refusal (a 401, 403 or 404 with JSON errors `DENIED`, `UNAUTHORIZED` or `NAME_UNKNOWN`, no `Retry-After`, the quota not exhausted) means no anonymous consumer can pull (Req 2.32). Exit 2 on a list `removed_pairs` refuses |
 | `verify-catalogue.sh` | `<root> <enumeration.tsv> <report.json>` | Daily admission proof: the rendered policy through the kyverno CLI against the live registry over every tag-referenced digest (must admit) and the declared control (must reject) (Req 2.24) |
-| `render-chart.sh` | `<chart-dir>` | Render either chart shape to stdout for the policy gate |
+| `render-chart.sh` | `<chart-dir>` | Render either chart shape to stdout for the policy gate; an adapted chart from its archive, pulled and checked against `upstream.sha256` first |
 | `accepted-risk-report.sh` | `<trivy.json> <file>` | Per-binary suppression table + dead-entry report (Req 6.26, 6.27) |
 | `govulncheck-report.sh` | `label=file …` | Reachability table; module-level collapses to "not measured" (Req 6.16) |
 | `lint-accounts.sh` | `[root]` | Every definition runs as a non-root account with uid 65532 (Req 1.4) |
@@ -2490,7 +2558,7 @@ surface; every regex manager is fixture-tested in both directions:
 | grafana repackage | versioned tarball URL (custom `versioningTemplate` — semver build metadata ordered as a 4th component, so `+security-NN` releases rank); patches on the adopted line flow, minors wait in the dashboard, one PR per minor stream: the definition rides Grafana's stable maintenance track (register row M24) | github-releases | `refresh-grafana.sh` |
 | Build layer | `syntax=` / `uses:` / `GOLANG_REFERENCE` tag@digest | docker (dhi.io, authenticated) | none — reviewed by hand |
 | Chart image pins | digest-keyed values (cert-manager ×3, hardened-app) and tag@digest values (grafana, valkey), capturing tag *and* digest so same-tag rebuilds propagate | docker (ghcr.io) | none; digest-only bumps automerge (Req 3.12) |
-| Chart versions | `upstream:` block in `chart/<name>/chart.yaml` (name, repository, version) | helm (the chart repository) | none; never automerged (Req 3.11) |
+| Chart versions | `upstream:` block in `chart/<name>/chart.yaml` (name, repository, version, and `sha256` captured as the digest, so it moves with the version; a block without it is not matched) | helm (the chart repository; its index digest for the new version) | none; never automerged (Req 3.11) |
 | Tool pins | `*_VERSION=` blocks in the two install scripts (trivy, grype; kind, kyverno, helm, ct, syft, crane, vexctl, cosign, lychee) | github-releases | none: the sha256 refresh is human |
 | Workflow env pins | `# renovate:`-marked `*_VERSION:` (govulncheck, renovate, json5) | go / npm | none |
 | Probe image | `PROBE_IMAGE:` tag@digest in `e2e.yml` (test scaffolding) | docker (ghcr.io) | none; reviewed |
@@ -2627,6 +2695,13 @@ three-day minimum release age first.
 | `rescan`: the fill-in step's log shows *"rescan-report: epss: … (leaving the EPSS cells alone)"* | The EPSS file on disk is no score list: it cannot be read, does not parse, or parses but holds no `data` list (the middle of the line says which). A warning: the KEV cells are still refreshed and no EPSS cell is rewritten, so an `unavailable` cell is not turned into `n/a` by a file that holds no answer | None; the next run whose file holds a data list fills the cells in |
 | Rescan summary: *"unresolved — no VEX applied"* for an image | The registry digest lookup failed; the scan ran unsuppressed (safe direction — may refile issues) | Check the image/tag exists on ghcr; re-dispatch rescan |
 | Kyverno gate fails `require-image-digest` on a new chart | Tag-only or placeholder image reference | Pin the real digest; if the image hasn't published yet, leave it unpinned and land the image first (never placeholder) |
+| `validate` fails at "chart pins and compat decisions (Req 4.5, 4.8)" with *"upstream.version: '>=0.0.0' is not a regex match."* | The chart pin is not one exact version: a range, a wildcard or build metadata (finding F15). Helm would read it as a constraint and could render a newer chart | Pin one exact version (`X.Y.Z`, one leading `v` only where the repository writes it) and its sha256: [bumping a chart pin by hand](#bumping-a-chart-pin-by-hand) |
+| `validate` fails at the same step with *"upstream.sha256: Required field missing"*, or *"upstream.sha256: '…' is not a regex match."* | The pin has no archive checksum, or one in another shape (upper case, too short, a `sha256:` prefix) | Record the 64 lower-case hex of the archive: [bumping a chart pin by hand](#bumping-a-chart-pin-by-hand) |
+| `chart` fails with *"::error::render-chart: <name> <version>: chart.yaml has no upstream.sha256"* | An adapted chart's pin without its checksum reached the render (validate refuses it too) | As the row above |
+| `chart` fails with *"::error::render-chart: <name> <version>: helm pull failed"* | helm could not download that version: the version does not exist in the repository, or the repository did not answer. helm's own message is in the lines above | Check the version against the repository's index; re-run when the repository answers |
+| `chart` fails with *"::error::render-chart: <name> <version>: sha256 mismatch, expected <pinned>, got <served>"* | The archive the repository serves is not the one pinned: the version was republished upstream under the same number, or the recorded sha256 is wrong (a hand edit, or an index digest that differs from its archive) | Never copy `<served>` into the pin on its own. Compare the index digest with `sha256sum` of the pulled archive ([bumping a chart pin by hand](#bumping-a-chart-pin-by-hand)); a republished version is the owner's decision |
+| `e2e` fails with *"<component>: <name> <version>: chart.yaml has no upstream.sha256"*, *"… helm pull failed: …"*, *"… reading the pulled archive: …"* or *"… sha256 mismatch, expected <pinned>, got <served>"* | The same checks in the e2e installer (`install.Deploy`, `test/install`), before helm installs or upgrades the proposed chart; helm's output follows a failed pull | As the `chart` rows above |
+| Kyverno gate fails `require-nonroot`: *"Validation rule 'autogen-check-run-as-nonroot' failed. It violates PodSecurity "restricted:v1.32": (Forbidden reason: runAsNonRoot != true, field error list: [spec.template.spec.containers[0].securityContext.runAsNonRoot is forbidden, forbidden values found: false])"* (or another `Forbidden reason`) | A pod or one of its containers, init containers or ephemeral containers breaks the restricted Pod Security Standard (finding F16); each reason names the field, for example `allowPrivilegeEscalation != false`, `unrestricted capabilities`, `seccompProfile`, `runAsUser=0` | Set the named field in `config/values-hardened.yaml` at the level the field list names; the canonical block is in [Adapt a chart](#adapt-a-chart) |
 | e2e fails before any spec runs: `chart "<name>" is in the harness registry (test/harness) but has no entry in componentSpecs (test/e2e/components_test.go): no spec would run for it` | The chart was added to `harness.Components` only; the specs iterate `componentSpecs`, so nothing would install or probe it | Add the chart's entry to `componentSpecs` in `test/e2e/components_test.go`: its pod selector, the replica count readiness waits on, any extra install arguments |
 | e2e pods stuck `ImagePullBackOff` locally | Chart pins the index digest; a `kind load`-ed image can't match it | Let pods pull from ghcr (public), or mirror the workflow's kubelet-credential step |
 | grafana bump PR never opens for a release you can see | No public index carries its build id yet (recurring upstream gap on 13.x) | Wait, or confirm the id and pass `REFRESH_GRAFANA_BUILD_ID`; the refresh refuses rather than guesses |

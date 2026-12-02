@@ -372,6 +372,12 @@ track (`conductor/tracks.md`).
   tiered by the largest ceiling, exit 0. Older than cluster 3.7, which
   closed the same hole in rescan mode (2026-12-01); cluster 3.9 (scan
   evidence fails by name) is the place for it.
+- [ ] Raise the Pod Security Standard version in
+      `policies/require-nonroot.yaml` from v1.32 to v1.37, the Kubernetes
+      version the kind e2e runs, once the pinned Kyverno accepts v1.37
+      (cluster 3.10, finding F16; on 2026-12-02 v1.32 is the newest Kyverno
+      1.18 and 1.19 accept). Re-run `kyverno test policies/tests/` and the
+      four rendered charts against the new version before the bump merges.
 
 ## Calendar (owner-side)
 
