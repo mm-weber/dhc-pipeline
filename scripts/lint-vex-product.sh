@@ -20,12 +20,15 @@
 #              correction only, under_investigation (a status holding a control
 #              character is none of them, and is shown as its JSON text). VEX is
 #              additive (finding F23, 2026-12-01): a wrong claim is never removed
-#              but corrected by a LATER statement. A correction needs, in any file
-#              of the lane, a not_affected or fixed claim on the same
-#              vulnerability, the identical product @id (version included) and the
-#              identical set of subcomponents, strictly earlier by its own
-#              timestamp (the document's when it has none), compared as instants;
-#              the same instant is refused, because Trivy then decides by array
+#              but corrected by a LATER statement. A correction needs, in a file
+#              compile-vex.sh reads (a top-level *.json of the lane, no dotfile),
+#              a not_affected or fixed claim on the same vulnerability, the
+#              identical product @id (version included) and the identical set of
+#              subcomponents, strictly earlier by its own timestamp, compared as
+#              instants. Only a statement's own timestamp counts, because the
+#              compiler discards the document's: a claim without one is no
+#              earlier claim, and a correction without one is refused by name.
+#              The same instant is refused, because Trivy then decides by array
 #              order. It carries no justification, impact_statement or
 #              action_statement, and says in status_notes why the claim fell
 #   Req 6.20: a versionless product says why its claim survives a bump; a
@@ -144,7 +147,8 @@ check_product() { # rel, cve, product purl, subcomponent count, status, correcti
     under_investigation)
       for c in $corr; do
         case "$c" in
-          none) report "$rel" 6.39 "$cve product '$purl' records under_investigation, which a source statement may only record as a correction, and there is no earlier claim: no not_affected or fixed statement in triage/vex/ on $cve, this product and these subcomponents, strictly earlier by its timestamp" ;;
+          none) report "$rel" 6.39 "$cve product '$purl' records under_investigation, which a source statement may only record as a correction, and there is no earlier claim: no not_affected or fixed statement in a top-level triage/vex/*.json on $cve, this product and these subcomponents, strictly earlier by its own timestamp" ;;
+          stamp) report "$rel" 6.39 "$cve product '$purl' records under_investigation but carries no timestamp of its own: compile-vex.sh keeps only a statement's own timestamp, so nothing says the correction is later than the claim. Give it one" ;;
           same) report "$rel" 6.39 "$cve product '$purl' records under_investigation at the same time as the claim it corrects: Trivy then decides by array order, so the correction holds or not depending on where it was written. Give it a later timestamp" ;;
           version) report "$rel" 6.39 "$cve product '$purl' records under_investigation, but the earlier claim on $cve is at another version of this image: another version is another product, so there is nothing here to correct. Name the claim's product @id exactly" ;;
           subs) report "$rel" 6.39 "$cve product '$purl' records under_investigation, but the earlier claim on this product lists other subcomponents: a correction names exactly the set the claim names" ;;
@@ -244,7 +248,7 @@ check_subcomponent() { # rel, cve, product purl, subcomponent purl
 #   N — a statement declares no products
 #   P: a product, with its subcomponent count, its statement's status, the
 #       correction verdict (empty unless the status is under_investigation:
-#       ok, none, same, version or subs for the earlier claim, then notes and
+#       ok, stamp, none, same, version or subs for the earlier claim, then notes and
 #       key:<member> for what the statement lacks or carries) and its notes
 #   S — one subcomponent of a product
 # shellcheck disable=SC2016  # $e/$cve/$p/$subs/$st are jq bindings, not shell vars
@@ -284,13 +288,13 @@ def versionless: split("?") as $q | ($q[0] | sub("@[^/@]*$"; ""))
   + (if ($q | length) > 1 then "?" + ($q[1:] | join("?")) else "" end);
 '
 # The claims of one document: every not_affected or fixed product, with its
-# vulnerability, @id, subcomponent set and instant, for a correction to find.
+# vulnerability, @id, subcomponent set and the instant of the statement's own
+# timestamp (null without one), for a correction to find.
 # shellcheck disable=SC2016  # jq bindings, not shell vars
 CLAIMS='
-. as $doc
-| .statements[]? | objects
+.statements[]? | objects
 | select(.status == "not_affected" or .status == "fixed")
-| vulnid as $v | ((.timestamp // $doc.timestamp) | instant) as $t
+| vulnid as $v | (.timestamp | instant) as $t
 | .products[]? | {v: $v, id: ident, subs: subids, t: $t}
 '
 # shellcheck disable=SC2016  # as above
@@ -325,10 +329,11 @@ else
          | if type == "array" then . else [] end) as $subs
       | (if $e.value.status != "under_investigation" then ""
          else
-           ((($e.value.timestamp // $doc.timestamp) | instant) as $t
+           (($e.value.timestamp | instant) as $t
             | ($p | subids) as $ps
             | [$claims[] | select(.v == $v and .t != null)] as $c
-            | [ (if $t == null then "none"
+            | [ (if $e.value.timestamp == null then "stamp"
+                 elif $t == null then "none"
                  elif any($c[]; .id == $pid and .subs == $ps and .t == $t) then "same"
                  elif any($c[]; .id == $pid and .subs == $ps and .t < $t) then "ok"
                  elif any($c[]; .id == $pid and .t < $t) then "subs"
@@ -346,11 +351,13 @@ end
 '
 
 # Every claim of the lane, first: a correction may stand in another file than
-# the claim it corrects. A file jq cannot read holds no claim here, and is
-# reported below.
+# the claim it corrects. Only the files compile-vex.sh reads hold a claim (its
+# glob is the top-level *.json, which skips dotfiles): a claim it never reads
+# is not published beside the correction. A file jq cannot read holds no claim
+# here, and is reported below.
 claims='[]'
 if [ -d "$ROOT/$LANE" ]; then
-  claims="$(find "$ROOT/$LANE" -type f -name '*.json' -exec jq -c "$JQ_DEFS$CLAIMS" {} \; 2>/dev/null | jq -cs . || true)"
+  claims="$(find "$ROOT/$LANE" -maxdepth 1 -type f -name '*.json' ! -name '.*' -exec jq -c "$JQ_DEFS$CLAIMS" {} \; 2>/dev/null | jq -cs . || true)"
   [ -n "$claims" ] || claims='[]'
 fi
 
