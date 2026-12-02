@@ -187,7 +187,9 @@ run_case "chart-side tags: not treated as OCI tags" 0
 # vars: VERSION declares.
 
 # A definition coherent at $1 — every version-bearing field agreeing. The cases
-# below each break exactly one, so a failure names the field that drifted.
+# below each break exactly one, so a failure names the field that drifted. Its
+# tarball download carries a path: and a sha256sum -c step on it (review F6,
+# cluster 3.12): a cross-origin-checksum definition without them is refused.
 coherent_defn() { # version -> definition on stdout
   local v="$1" tag="${1//+/_}" major minor
   major="${v%%.*}"; minor="$(printf '%s' "$v" | cut -d. -f1,2)"
@@ -210,12 +212,17 @@ contents:
       contents:
         files:
           - url: https://dl.example.com/app/release/${v}/app_${v}_30900078095_linux_\${target.arch}.tar.gz
+            path: \${source.dir}/app.tar.gz
             spdx:
               name: app
               version: ${v}
               packages:
                 - name: app
                   purl: pkg:generic/app@${v}
+      pipeline:
+        - name: verify checksum
+          runs: |
+            echo "\${APP_SHA256}  \${source.dir}/app.tar.gz" | sha256sum -c -
 environment:
   APP_VERSION: ${v}
 EOF
@@ -352,6 +359,11 @@ contents:
     - contents:
         files:
           - url: https://dl.example.com/app/9.9.9/app_9.9.9_linux_\${target.arch}.tar.gz
+            path: \${source.dir}/app.tar.gz
+      pipeline:
+        - name: verify checksum
+          runs: |
+            echo "\${APP_SHA256}  \${source.dir}/app.tar.gz" | sha256sum -c -
 EOF
 run_case "definition without VERSION skipped" 0
 
@@ -1006,6 +1018,36 @@ sed -i '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.ya
 grep -q 'sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 111 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
 run_case "checksum step: grafana without its sha256sum -c step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
 run_case "checksum step: grafana without its sha256sum -c step fails, naming the file" 1 "image/grafana/image.yaml"
+
+# --- every tarball download names its file (review F6, cluster 3.12) ---------
+# The checksum-step rule (cases 106 to 111) ran only when the https download had
+# a files: path, so a cross-origin-checksum definition that dropped both its
+# path: and its 'sha256sum -c' step still passed: no named file, nothing to hold
+# a step to. Every https url: in such a definition carries a path: (the file the
+# checksum step checks), refused by name otherwise, and the checksum-step rule
+# applies whether or not a path: is there.
+TAR_URL='https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_${target.arch}.tar.gz'
+
+# 112: neither path: nor a checksum step is refused, naming the url, the
+#      missing path: and the pin var no step checks
+fresh; tar_def | sed -e '/^            path: /d' -e '/^      pipeline:/,$d' > "$SB/image/app/image.yaml"
+grep -qE 'path:|sha256sum' "$SB/image/app/image.yaml" && { echo "FAIL case 112 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "download path: a tarball without path: or checksum step fails, naming the url" 1 "'$TAR_URL'"
+run_case "download path: a tarball without path: or checksum step fails, naming path:" 1 "path:"
+run_case "download path: a tarball without path: or checksum step fails, naming the var" 1 "APP_SHA256"
+
+# 113: a dropped path: is refused on its own, the checksum step kept
+fresh; tar_def | sed '/^            path: /d' > "$SB/image/app/image.yaml"
+grep -q 'path:' "$SB/image/app/image.yaml" && { echo "FAIL case 113 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "download path: a tarball without path: fails, naming the url" 1 "'$TAR_URL'"
+
+# 114: the real grafana without its path: and its verify step is refused,
+#      naming its url and GRAFANA_SHA256; as shipped it passes (case 95)
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+sed -i -e '/^            path: \${source.dir}\/grafana.tar.gz/d' -e '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
+grep -qE 'path: .*grafana.tar.gz|sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 114 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'https://dl.grafana.com/grafana/release/13.1.7/grafana_13.1.7_36414001255_linux_\${target.arch}.tar.gz'"
+run_case "download path: grafana without path: or checksum step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
