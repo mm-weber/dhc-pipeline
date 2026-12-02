@@ -6,7 +6,9 @@
 # 1 MiB, so a small Go binary was never looked at. The list is printed one
 # path per line, below the directory given, sorted (LC_ALL=C). Symlinks are
 # not followed. A directory that does not exist or cannot be read: exit 2 by
-# name. A file inside that cannot be read: exit 1 by name, never skipped.
+# name. A file inside that cannot be read, or a directory inside that cannot
+# be walked: exit 1 by name, never skipped; the ELF files that were read are
+# still printed, sorted, so a caller can still check them (findings F21, F33).
 #
 # Self-contained sandbox: fixture files are written by the cases, no Go, no
 # docker, no network.
@@ -115,7 +117,32 @@ else
   [ "$RC" -eq 1 ] && pass "unreadable file: exit 1" || fail "unreadable file: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
   grep -q '^::error::go-candidates: .*usr/bin/locked' <<<"$ERR" && pass "unreadable file: an ::error::go-candidates: line names it" \
     || fail "unreadable file: no ::error::go-candidates: line naming it" "stderr: $ERR"
+  [ "$OUT" = "usr/bin/small" ] && pass "unreadable file: the readable ELF beside it is still printed" \
+    || fail "unreadable file: the readable ELF beside it is not printed" "want: usr/bin/small" "got: $OUT"
 fi
+
+# 5: a directory inside cannot be walked (mode 000; skipped when the user reads
+#    it anyway, as root does): exit 1, an ::error::go-candidates: line naming
+#    that directory; the ELF files that were readable are still printed on
+#    stdout, sorted, so a caller can still check them.
+fresh
+elf "$ROOT/zz/last" 200
+elf "$ROOT/usr/bin/small" 200
+elf "$ROOT/a/first" 200
+elf "$ROOT/usr/lib/locked/inner" 200
+chmod 000 "$ROOT/usr/lib/locked"
+if [ -r "$ROOT/usr/lib/locked" ]; then
+  echo "skip unreadable inner dir: this user reads a mode-000 directory (root)"
+else
+  run "$ROOT"
+  [ "$RC" -eq 1 ] && pass "unreadable inner dir: exit 1" || fail "unreadable inner dir: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
+  grep -q '^::error::go-candidates: .*usr/lib/locked' <<<"$ERR" && pass "unreadable inner dir: an ::error::go-candidates: line names it" \
+    || fail "unreadable inner dir: no ::error::go-candidates: line naming it" "stderr: $ERR"
+  WANT=$(printf '%s\n' "zz/last" "usr/bin/small" "a/first" | LC_ALL=C sort)
+  [ "$OUT" = "$WANT" ] && pass "unreadable inner dir: the readable ELF files are still printed, sorted" \
+    || fail "unreadable inner dir: the readable ELF files are not printed, sorted" "want:" "$WANT" "got:" "$OUT"
+fi
+chmod 755 "$ROOT/usr/lib/locked"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all go-candidates tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

@@ -600,6 +600,39 @@ smoke_on "$SB/vex-gate.json" "$SB/trivy-gate.json"
   && grep '::error::consumer-smoke:' <<<"$out" | grep -qi 'portability block' \
   && pass "no portability block (vex-portability exit 2): the smoke run fails naming it" \
   || fail "no portability block (vex-portability exit 2): expected exit 1 and an ::error::consumer-smoke: line naming the missing portability block" "rc=$rc" "$out"
+
+# 25: consumers.gating true: the divergence lines vex-portability printed reach the smoke run's stdout (finding
+#     F34 of the requirements check), not only the ::error:: lines re-emitted on stderr: read with stderr
+#     discarded, CVE-2026-100349 is there
+with_gating true
+export STUB_VEXDOC="$SB/vex-gate.json" STUB_TRIVY_JSON="$SB/trivy-gate.json"
+stdout_only=$(cd "$SB/root" && PATH="$SB/bin:$PATH" "$SMOKE" --root . --readme README.md --ref "$REF" --out "$SB/smoke.md" --json "$SB/smoke.json" 2>/dev/null); rc=$?
+export STUB_VEXDOC="$SB/vexdoc.json" STUB_TRIVY_JSON="$SB/trivy-good.json"
+[ "$rc" -eq 1 ] && grep -q 'CVE-2026-100349' <<<"$stdout_only" \
+  && pass "consumers.gating true: the divergence on CVE-2026-100349 is printed on stdout" \
+  || fail "consumers.gating true: the divergence lines are printed on stdout, expected exit 1 and CVE-2026-100349 on stdout" "rc=$rc" "stdout: $stdout_only"
+
+# 26: vex-portability crashes (exit 1, a Python traceback, no ::error:: line; findings F33, F34): exit 1 alone
+#     is not read as "a divergence under gating". The smoke run fails (exit 1) with an ::error::consumer-smoke:
+#     line saying vex-portability exited 1 without naming a divergence. consumer-smoke runs from a copy beside
+#     a vex-portability.sh that crashes; consumers.gating as published (false).
+cp "$SB/policy-plain.yaml" "$SB/root/catalogue-policy.yaml"
+cp "$HERE/consumer-smoke.sh" "$SB/root/scripts/"
+cat > "$SB/root/scripts/vex-portability.sh" <<'STUB'
+#!/usr/bin/env bash
+printf 'Traceback (most recent call last):\n  File "<stdin>", line 64, in <module>\nKeyError: %s\n' "'key'" >&2
+exit 1
+STUB
+chmod +x "$SB/root/scripts/vex-portability.sh"
+SMOKE_REAL="$SMOKE"; SMOKE="$SB/root/scripts/consumer-smoke.sh"
+smoke_on "$SB/vex-gate.json" "$SB/trivy-gate.json"
+SMOKE="$SMOKE_REAL"
+cp "$HERE/vex-portability.sh" "$SB/root/scripts/"; rm -f "$SB/root/scripts/consumer-smoke.sh"
+crash_line=$(grep '^::error::consumer-smoke:' <<<"$out" | grep 'vex-portability' | grep 'exited 1' | grep 'without naming a divergence')
+[ "$rc" -eq 1 ] && [ -n "$crash_line" ] \
+  && pass "vex-portability crashing (exit 1, no ::error:: line) fails the smoke run by name" \
+  || fail "vex-portability crashing: expected exit 1 and an ::error::consumer-smoke: line saying vex-portability exited 1 without naming a divergence" "rc=$rc" "$out"
+
 cp "$SB/policy-plain.yaml" "$SB/root/catalogue-policy.yaml"
 export STUB_GRYPE_JSON="$SB/grype.json"
 
