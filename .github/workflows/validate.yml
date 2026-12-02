@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          fetch-depth: 0 # the active-set lint diffs a pull request against its base (task 14.2)
+          fetch-depth: 0 # three lints below compare with a base: a pull request's (task 14.2, F8, F23), a push's (F8, F23)
 
       # Exact pins + hashes in the requirements file (Req 7.5, #74): pip
       # refuses any artifact whose sha256 is not recorded there.
@@ -158,6 +158,10 @@ jobs:
       # an inactive definition or under a chart deploying no active
       # definition fails naming it (Req 1.16). The pull request's paths come
       # from the diff against its base; a push to main has nothing to refuse.
+      # The base is fetched whole, here and in the next step: --depth=1 would
+      # mark the base's tip as a commit without parents in this full clone, and
+      # once the base has moved past the commit the pull request was merged
+      # onto, no merge base is left, for this step or any later one.
       - name: active-set coherence and scope (Req 1.16, 1.18, 1.19)
         env:
           EVENT: ${{ github.event_name }}
@@ -165,12 +169,74 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT" = "pull_request" ]; then
-            git fetch --no-tags --depth=1 origin "$BASE_REF"
+            git fetch --no-tags origin "$BASE_REF"
             git diff --name-only "origin/${BASE_REF}...HEAD" > "${RUNNER_TEMP}/changed"
             scripts/lint-active-set.sh --changed "${RUNNER_TEMP}/changed" .
           else
             scripts/lint-active-set.sh .
           fi
+
+      # Finding F8: a published pair (definition directory, the repository its
+      # image: line names) leaves the tree only with an entry in the policy
+      # file's removed list, because the daily checks build their repository
+      # list from the tree. A pull request is compared with its merge base. A push
+      # to main (the only branch whose pushes run this workflow) is compared
+      # with the commit main pointed at before it, so a merge over a red check
+      # or a direct push is reported on main, after the fact, in that push's
+      # own run: the next push starts from the tree without the pair.
+      # base-tree.sh extracts the merge base of the ref it is given and HEAD,
+      # which is the commit before the push only when HEAD descends from it. A
+      # push that rewrote main is therefore refused by name before that: from
+      # the common ancestor, a pair only the overwritten commits held would not
+      # be compared. A push whose previous commit is not known, or cannot be
+      # fetched, fails by name too. Any other event skips this step.
+      # Before that, on both events, base-tree.sh extracts HEAD itself (the merge
+      # base of HEAD with itself is HEAD). The one extraction that will later
+      # read this commit as a base refuses it now when it holds a symlink or a
+      # submodule under the compared paths, so such a commit cannot reach main
+      # over a green check and then block its own repair. Nothing else uses
+      # that directory; the two lints read the checkout.
+      # Finding F23 (Req 6.22) reads the same base: lint-vex-append.sh fails when
+      # a published VEX claim is changed or gone, or a new one is not later than
+      # the claims it follows. Both lints run and report, whichever of them fails.
+      - name: published pairs leave recorded, published VEX claims stay (F8, F23)
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            base="origin/${BASE_REF}"
+          else
+            if [ -z "${BEFORE//0/}" ]; then
+              echo "::error::validate: base unknown: the push event names no commit before it (before: '${BEFORE}'), so nothing can be compared (F8, F23)" >&2
+              exit 1
+            fi
+            # an overwritten commit is on no branch, so it is fetched by its id
+            if ! git fetch --no-tags origin "$BEFORE"; then
+              echo "::error::validate: base unknown: the commit main pointed at before the push, ${BEFORE}, cannot be fetched, so nothing can be compared (F8, F23)" >&2
+              exit 1
+            fi
+            rc=0
+            git merge-base --is-ancestor "$BEFORE" HEAD || rc=$?
+            if [ "$rc" -eq 1 ]; then
+              echo "::error::validate: main was rewritten: ${BEFORE}, the commit it pointed at before the push, is not an ancestor of HEAD, so nothing can be compared (F8, F23)" >&2
+              exit 1
+            elif [ "$rc" -ne 0 ]; then
+              echo "::error::validate: base unknown: git cannot tell whether ${BEFORE}, the commit main pointed at before the push, is an ancestor of HEAD, so nothing can be compared (F8, F23)" >&2
+              exit 1
+            fi
+            base="$BEFORE"
+          fi
+          scripts/base-tree.sh HEAD "${RUNNER_TEMP}/head"
+          scripts/base-tree.sh "$base" "${RUNNER_TEMP}/base"
+          rc=0
+          scripts/lint-removed.sh "${RUNNER_TEMP}/base" . || rc=$?
+          scripts/lint-vex-append.sh "${RUNNER_TEMP}/base" . || rc=$?
+          exit "$rc"
 
       # Renovate reads no policy file, so the tracking scope reaches it as a
       # rendered ignorePaths block; a hand edit or a stale render goes red
@@ -306,6 +372,18 @@ jobs:
 
       - name: active-set lint unit tests (Req 1.16, 1.18, 1.19)
         run: scripts/lint-active-set_test.sh
+
+      - name: base of a pull request as files, unit tests (F8)
+        run: scripts/base-tree_test.sh
+
+      - name: removed-pairs lint unit tests (F8)
+        run: scripts/lint-removed_test.sh
+
+      - name: published VEX claims lint unit tests (F23; Req 6.22)
+        run: scripts/lint-vex-append_test.sh
+
+      - name: removed repositories' tags unit tests (F8; stub curl)
+        run: scripts/check-removed_test.sh
 
       - name: tracking-scope rendering unit tests (Req 1.14)
         run: scripts/render-tracking_test.sh

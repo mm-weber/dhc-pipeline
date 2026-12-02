@@ -93,6 +93,34 @@ active_set:
   - valkey
   - valkey-compat
 
+# Finding F8 (requirements check): the published pairs that left the tree.
+# The daily checks build their repository list from image/*/image.yaml, so a
+# deleted or renamed definition directory, or a changed image: line, takes its
+# old repository out of every one of them while its tags can still be pulled.
+# An entry records one such pair: the definition directory, the full
+# repository its image: line named (no tag, no digest), the day it left and
+# why. On a pull request scripts/lint-removed.sh compares the tree with the
+# pull request's base, on a push to main with the commit before the push, and
+# fails when a pair disappears without an entry; the
+# daily scripts/check-removed.sh asks every repository listed here for its
+# tags as an anonymous consumer and fails the rescan naming any still served
+# (a repository a current definition publishes to is the rescan's own). An
+# entry may carry served_by: upstream, its one value: the repository is
+# upstream's, in a fork that moved its image: lines. The daily check does not
+# ask a repository of which every entry is marked. Nothing checks the mark: on
+# a repository of the fork's own it hides the tags still served there. An
+# entry is never dropped, with one exception: publishing the same pair again
+# removes it, and the lint refuses an entry for a pair the tree publishes. No
+# check knows whether a pair ever existed, and a wrong entry cannot be dropped
+# once merged, so a new entry is checked before the merge.
+# scripts/definition-lib.sh's removed_pairs and removed_upstream read the list
+# through one validation.
+removed:
+  - definition: drill-app
+    repository: ghcr.io/mm-weber/dhc/drill-app
+    date: 2026-11-08
+    reason: the live-drill fixture, retired with pull request 378 (task 16.16)
+
 # Req 5.8 to 5.10 (task 17.2; design Decision 14): how each active definition
 # is proved functional. No entry means chart: a chart under chart/ names the
 # definition under deploys: and declares the probe the e2e suite runs once

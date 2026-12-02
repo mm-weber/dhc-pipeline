@@ -272,7 +272,7 @@ track (`conductor/tracks.md`).
       therefore not match the valkey-compat scan image, and the gate would
       apply no statement to it. To verify first: one pull request build of
       valkey-compat with a statement that should suppress.
-- [ ] A definition deleted while it is the only publisher of its repository
+- [x] A definition deleted while it is the only publisher of its repository
       makes the repository vanish from the rescan silently (found
       2026-12-01 by the second review of cluster 3.7, finding F25, by reading;
       it was so before that cluster, not fixed):
@@ -281,6 +281,50 @@ track (`conductor/tracks.md`).
       its digests are neither scanned nor refused, with no error line. A
       changed `image:` line does the same. The manual says to keep the
       directory ("Deactivate a definition"); nothing enforces it.
+      Closed 2026-12-01 (cluster 3.8, finding F8): a published pair leaves
+      the tree only with an entry in the `removed:` list of
+      `catalogue-policy.yaml` (`lint-removed.sh` in validate, on a pull
+      request and on a push to `main`, Req 2.31), and
+      the daily `check-removed.sh` fails the rescan while a removed
+      repository serves tags (Req 2.32).
+- [ ] Grype reads a VEX history the other way round (2026-12-01, owner: note it,
+  build no wrapper now). Trivy 0.76.1 takes the newest matching statement,
+  Grype 0.120.1 the oldest (`findMatchingStatement`, `stmts[0]`; the same line
+  in 0.122.1), so after `not_affected` then `under_investigation` or
+  `affected` in one document a Grype user still sees the finding hidden.
+  Read in code, not run. Options later: report it upstream, or keep only the
+  newest statement before Grype reads the document.
+- [ ] The "statements scoped to another release" list grows with every bump
+  (2026-12-01, cluster 3.8, finding F23; by reading, not run). Since a bump
+  appends a claim and leaves the old one, `rescan.yml`'s summary (step
+  "summary", the block "VEX compilation") lists one line per drop of kind
+  `tag`: for every digest it compiles, superseded ones too, each claim about
+  that image whose tag the digest does not carry. So every newer digest lists
+  every old-version claim, every older digest every newer one, and the list
+  grows with bumps times claims; the line a reader should see (a claim that
+  ought to apply) drowns in it, and "every statement for these images applied"
+  no longer appears once one claim is at another tag. `build.yml`'s release
+  summary lists none of them, it shows one number, "products dropped", which
+  grows with each bump and counts the claims of other images too; the pull
+  request gate prints each drop only in its step log. To decide: list one line per claim
+  that applied to no scanned digest, and only count the rest (Req 6.33 wants
+  them reported).
+- [ ] What the VEX lints read more narrowly or loosely than they should
+  (2026-12-01, cluster 3.8, finding F23). `published_tags`
+  (`scripts/definition-lib.sh`) reads fewer spellings of `tags:` than YAML:
+  `tags: # x` and a quoted key read as no list, a comment at column 0 ends
+  the list; a duplicate key is read as a union. `lint-pins.sh` should refuse
+  these, as it refuses a flow-style list. A4 of `lint-vex-append.sh` compares
+  the product's last name segment only, not its `repository_url` with the
+  publisher's `image:` line. A product spelled with a namespace or an
+  upper-case type is inert and passes both lints.
+- [ ] `build.yml` and `e2e.yml` fetch the base with `--depth=1` (found
+      2026-12-01 in cluster 3.8; `validate.yml` had it too and now fetches
+      the base whole). It marks the base's tip as a commit without parents
+      in the full clone, so once the base has moved past the commit the
+      pull request was merged onto, the merge base can be unresolvable and
+      `git diff origin/<base>...HEAD` fails. The job then fails, it does
+      not pass. The fix is to drop `--depth=1` in each.
 - [ ] The tier check's gate mode skips a scan report that is not readable
   JSON (`scripts/check-exceptions.sh`, `severities()`): the exception is
   tiered by the largest ceiling, exit 0. Older than cluster 3.7, which

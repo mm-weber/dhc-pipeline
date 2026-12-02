@@ -438,9 +438,10 @@ vexctl create \
   every drop is recorded and reported (6.32/6.33): inert must never look correct
   ```
 
-- **A version in the product purl is a published tag, or nothing** (Req 6.20).
-  A tag means the claim is about that release, and the compiler applies it only
-  when building it. No version means the claim holds for every build of that
+- **A version in the product purl is a tag, published when the claim is added,
+  or nothing** (Req 6.20). A tag means the claim is about that release, and the
+  compiler applies it only to a digest that carries the tag. The claim keeps it
+  after a bump, when no definition publishes it any more. No version means the claim holds for every build of that
   image. A digest belongs in compiler output and never in source: nobody can
   review it, and it goes stale at the next rebuild of the same release.
 - **`fixed` must carry one** (Req 6.20), because a remedy is always about
@@ -463,29 +464,67 @@ vexctl create \
 - **A `fixed` product names a released version, not a build.** Prefer the
   published tag (`pkg:oci/grafana@13.1.1-alpine3.23?repository_url=…`) over a
   digest: every build of 13.1.1 carries the fix, so a digest would be wrong by
-  being narrower than the claim. The lint accepts either.
+  being narrower than the claim. The lint refuses a digest.
 - **No version in the subcomponent purl** either — Go module versions move on
   every rebuild, and a versionless subcomponent still scopes the suppression to
   that one package rather than the whole image.
-- **A superseded statement is kept, not deleted** (Req 6.22). OpenVEX documents
-  hold several timestamped statements and consumers take the latest per
-  (vulnerability, product), so when a bump resolves a finding the `not_affected`
-  claim stays in the document and a `fixed` statement is appended with a later
-  timestamp and the document `version` bumped. The artifact then carries what we
-  argued, when, and what replaced it — deleting it would leave only the outcome.
-- Every behaviour above was confirmed against Trivy before being written down
-  here, not inferred from documentation.
+- **A published claim is kept, not changed and not deleted** (Req 6.22).
+  OpenVEX documents hold several timestamped statements and consumers take the
+  latest per (vulnerability, product). VEX is additive: a version bump leaves the
+  old claims as they are, at their tag, and **appends** a claim for the new tag
+  where one holds (`not_affected` again, or `fixed` when the bump brings the
+  fix), with a later timestamp of its own. Where none holds, nothing is appended:
+  the compiler drops the old tag's claim for the new digest (Req 6.30), so the
+  finding is open on the new version. The document then carries what we argued, when, and
+  what replaced it; deleting the claim would leave only the outcome. Since
+  2026-12-01 validate enforces it (`scripts/lint-vex-append.sh`, finding F23), on
+  a pull request and on a push to `main`, against the base:
+  - **Frozen:** for each statement and product, every field: the vulnerability,
+    the status, the justification, `status_notes` and `impact_statement`, the
+    statement's own timestamp (whether there is one, too; the document's never
+    counts, because the compiler discards it), the product with its version,
+    and the subcomponents. The file keeps its name.
+  - **New:** a claim the base does not have carries a timestamp of its own, in
+    the statement: RFC 3339 with an upper-case `T` and `Z` (or a numeric
+    offset), later than every published claim about the same vulnerability and
+    the same product, and of a UTC day no later than tomorrow. The same
+    vulnerability is the same name in any case (the `@id` where there is no
+    name; aliases are not compared). The same product is the same purl type and
+    name, in any file, whatever the version and the qualifiers
+    (`repository_url` included). A version it names is a published tag, one that
+    a current definition of the image lists, variants included, or the version
+    of a published claim about the same vulnerability and product, so a claim
+    at an old tag can be followed at that tag (Req 6.20).
+  - **No control character** (code points 0 to 31, or 127) in a vulnerability,
+    product or subcomponent identifier: both lints refuse such a file whole. In
+    a status it makes the status neither `not_affected` nor `fixed` (Req 6.39).
+  - **May go:** the claims about a repository that is in the `removed:` list of
+    `catalogue-policy.yaml` and that no current definition publishes to, and the
+    file with its last claim.
+- **A mistake is corrected by appending**, never in place: leave the wrong
+  statement, add one that says what is right, with a later timestamp. That holds for the
+  texts too. The appended status is `not_affected` or `fixed`, because the source
+  lane admits no other (Req 6.39). So a claim that was wrong from the start,
+  because the image is affected, cannot be withdrawn yet, and it keeps
+  suppressing. A versionless claim that a later release breaks is such a claim:
+  it was about every build. Corrections by a later `under_investigation`
+  statement are the next pull request (the owner's decision of 2026-12-01). A
+  bump is described in
+  [the manual](../docs/user-manual.md#carrying-a-statement-over-a-version-bump).
+- Every behaviour above, the lints aside, was confirmed against Trivy before being
+  written down here, not inferred from documentation.
 
-The product-identifier rules, all lint-enforced:
+The product-identifier rules, all lint-enforced (6.17, 6.19 and 6.20 by
+`lint-vex-product.sh`, 6.22 and 6.20's published tag by `lint-vex-append.sh`):
 
 | Rule | Why | Req |
 |------|-----|-----|
 | Product is an OCI purl naming an image this repo defines, with `repository_url` equal to that definition's published repository | A wrong product produces *no error of any kind*; the statement is simply inert | 6.17 |
-| A product version, when present, is a **published tag** of that repository (a variant's tags count) | Scopes the claim to a release the compiler can look up against the build; digests never belong in source | 6.20 |
+| A product version, when present, has the form of a tag (`lint-vex-product.sh`), and that of a **new** claim is a **published tag** of that repository, a variant's tags counted, or the version of a published claim about the same vulnerability and product (`lint-vex-append.sh`) | Scopes the claim to a release the compiler can look up against the build; digests never belong in source. A published claim keeps its tag after the release | 6.20 |
 | `fixed` must carry a version | A remedy is always about particular releases; stated versionless it would claim every published tag carries the fix | 6.20 |
 | A **versionless** product requires a `version-independent:` note in `status_notes` saying why the claim survives a version change | Versionless claims every build ever, including releases nobody examined: that scope must be argued, not defaulted into | 6.20 |
 | Subcomponent purls carry **no version** | Go module versions move every rebuild; versionless still scopes to the one package | 6.19 |
-| A superseded statement is **kept**; the new one is appended with a later timestamp and a bumped document version | Consumers take the latest per (vuln, product); the document then carries what was argued, when, and what replaced it. Trivy orders by timestamp, so supersession is load-bearing | 6.22 |
+| A published claim is **kept** as it is, version and texts included; a new one is appended with a timestamp of its own, later than every published claim about the same vulnerability and product and no later than tomorrow | Consumers take the latest per (vuln, product); the document then carries what was argued, when, and what replaced it. Trivy orders by timestamp, so supersession is load-bearing | 6.22 |
 
 Statements are attached to the images they name as `openvex` attestations by
 `build.yml` on the main branch (Req 6.4) and re-attested by the rescan when the

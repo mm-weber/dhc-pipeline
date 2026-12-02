@@ -227,8 +227,8 @@ the manual's walkthrough).
 
 **Deactivating a definition means removing its line, and only that** (a
 definition that declared a `none` proof takes its `proofs:` entry along). The
-directory stays (the reference demonstrates the switch; a fork may delete),
-and from that moment:
+directory stays (the reference demonstrates the switch; deleting it needs an
+entry in the removed list, under Pull requests below), and from that moment:
 
 - No new digest is pushed and no new tag applied for it (Req 1.15); the
   nightly does not rebuild it, a dispatch naming it is refused, Renovate
@@ -496,7 +496,8 @@ the step altogether.
 | M24 | Approve a grafana minor stream in the Dependency Dashboard when it has become the stable maintenance track, that is, when the next minor has shipped (triage/LOG.md 2026-09-10) | deliberate | Grafana runs a feature track and a maintenance track in parallel and patches both; the definition rides the maintenance track, so a minor is a decision, not an update. 13.2.1 measured 32 CVEs across eleven newly bundled plugin binaries against the stable line's 14 | the two `grafana/grafana` rules in `renovate.json5` (`separateMultipleMinor`, `dependencyDashboardApproval` on minors) | none |
 | M25 | Dismiss a Dependabot alert on a repository dependency, with its reason, when its fix PR is declined (Req 3.15) | deliberate | The repository's own dependencies (the test harness, the rescan tool, the CI pins) have no VEX lane and need none: a reported alert opens a fix PR by default (Req 3.14), and declining it is a dismissal that carries name, reason and date, which Renovate honours by opening nothing. Measured 2026-09-20: the harness never executes the code the two open alerts name, and the fixes were still taken, a CI-proven bump costing less than a defended analysis | none: the fix PR is the default | per alert |
 | M26 | Dispatch the rescan with a drill input (`drill: kev-outage` or `kev-synthetic`; task 16.8, Req 6.59, 6.60) | deliberate | The declared substitute (`triage.drills` in `catalogue-policy.yaml`) replaces the KEV feed address for that run alone, on the same code path; a run attests today's reports as any dispatch does; with `kev-outage` the fetch fails, the run is red by name and publishes no issue set, status or page (observed 2026-10-23); with `kev-synthetic` the feed is read, the issue set, the status and the page publish with the KEV column from that feed, and the run is red only when an exception breaches the 14-day KEV tier, by name (observed 2026-10-25); the next scheduled run reads the declared feed and publishes | none: a fork declares its own substitutes | none |
-| P2 | Re-scope version-scoped VEX statements on a grafana bump: the product lint demands re-scoped statements (Req 6.20), and today a person re-stamps each one in a triage session (2026-09-03 for 13.1.5) | pending automation | The mechanical half is scriptable: a statement whose module version is unchanged by the bump is carried forward under the new product; only a changed module version needs a person | none: the intended mechanism is a postUpgradeTask beside `refresh-grafana.sh` | none |
+| M27 | Remove what a retired repository still serves: when the rescan names a repository on the removed list with tags left, delete those versions or the package (Req 2.31, 2.32) | deliberate | Deleting published bytes breaks whoever pins them, so a person decides it; the entry is demanded by validate and the tags left are reported by the rescan every day | none: an entry leaves the `removed:` list only when its pair is published again | none |
+| P2 | Append VEX claims for the new tag on a grafana bump: a published claim stays at its tag (Req 6.22), so a person appends, in a triage session, a statement for the new tag where the claim holds, with its own later timestamp (2026-09-03 for 13.1.5 they were still moved in place, which finding F23 ended on 2026-12-01) | pending automation | The mechanical half is scriptable: a claim whose module version is unchanged by the bump is appended for the new tag; only a changed module version needs a person | none: the intended mechanism is a postUpgradeTask beside `refresh-grafana.sh` | none |
 
 **Automated since the register was decided** (F13's three automations and
 the ones cluster C added), kept here so the list of human steps reads
@@ -532,7 +533,17 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   file under its directory, or under a chart deploying no active definition,
   fails validation naming it (Req 1.16). Activate the definition in the same
   pull request (`active_set` in `catalogue-policy.yaml`) or leave it; deleting
-  the directory passes, since a deletion changes nothing frozen.
+  the directory passes this check, since a deletion changes nothing frozen.
+- A published pair (definition directory, the repository its `image:` line
+  names) leaves the tree only with an entry in the `removed:` list of
+  `catalogue-policy.yaml`, in the same pull request: a deleted directory, a
+  renamed one and a changed `image:` line all count (Req 2.31,
+  `scripts/lint-removed.sh`). The daily check then fails the rescan while the
+  repository serves tags to an anonymous consumer (Req 2.32,
+  `scripts/check-removed.sh`). An entry leaves only when its pair is
+  published again, so one for a pair that never existed stays: check it
+  before merging. A push to `main` is compared with the commit before it, so
+  a merge over a red check or a direct push is reported after the fact.
 - The ruleset that enforces the gates is code: `.github/rulesets/main_sec.json`
   (GitHub's export format) is compared daily against the live ruleset
   through anonymous reads, both directions (Req 9.8, 9.9); `CODEOWNERS` names

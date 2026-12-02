@@ -179,12 +179,14 @@ These steps hold the repository to what `catalogue-policy.yaml` declares. Each f
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
 flowchart LR
     SET[/"active_set<br/>Req 1.13"/]
+    RMV[/"removed<br/>Req 2.31"/]
     PRF[/"proofs<br/>Req 5.9"/]
     VER[/"verification<br/>Req 7.8"/]
     WFS[/"workflows<br/>Req 7.10"/]
     REL[/"release<br/>Req 7.7"/]
     TRI[/"triage<br/>Req 6.49"/]
     AS["Active set well formed, no group split;<br/>the pull request touches no inactive definition<br/>and no chart deploying none<br/>Req 1.16, 1.18, 1.19 · Decision 11"]
+    RP["No published pair (directory, repository)<br/>of the base (pull request or push)<br/>left without an entry<br/>Req 2.31"]
     TS["Renovate's rendered tracking scope<br/>equals a fresh render<br/>Req 1.14 · Decision 11"]
     PB["Every active definition has a chart probe<br/>or a proof of kind none with a reason<br/>Req 5.8 to 5.10 · Decision 14"]
     VR["The Kyverno policies and README block<br/>equal a fresh render<br/>Req 7.8, 7.9 · Decision 6"]
@@ -193,6 +195,7 @@ flowchart LR
     AR["Accepted-risk files complete, no expiry<br/>past the largest ceiling, no ignore file elsewhere<br/>Req 6.11, 6.12 · Decision 7"]
     FAIL(["validate fails, naming the value or entry"])
     SET --> AS
+    RMV --> RP
     SET --> TS
     SET --> PB
     PRF --> PB
@@ -201,6 +204,7 @@ flowchart LR
     REL --> RW
     TRI --> AR
     AS -.->|refused| FAIL
+    RP -.->|refused| FAIL
     TS -.->|differs| FAIL
     PB -.->|differs| FAIL
     VR -.->|differs| FAIL
@@ -212,6 +216,7 @@ flowchart LR
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Active set | `validate.yml`, step "active-set coherence and scope (Req 1.16, 1.18, 1.19)"; [`lint-active-set.sh`](../scripts/lint-active-set.sh) with `--changed`, the files the pull request changes against its base | [deactivate a definition](user-manual.md#deactivate-a-definition) | Req 1.16, 1.18, 1.19; Decision 11 |
+| Removed pairs | `validate.yml`, step "published pairs leave recorded, published VEX claims stay (F8, F23)", on a pull request and on a push to `main`; [`base-tree.sh`](../scripts/base-tree.sh) extracts HEAD, to refuse what it could not extract as a later base, then the merge base of HEAD and the base branch, or the commit `main` pointed at before the push, [`lint-removed.sh`](../scripts/lint-removed.sh) compares | [a published pair that leaves the tree](user-manual.md#a-published-pair-that-leaves-the-tree) | Req 2.31; finding F8 of the requirements check: the daily checks take their repositories from the definitions, so a pair that leaves without an entry leaves its repository unwatched. A merge over a red check or a direct push is reported on `main`, after the fact, by that push's run; a push that rewrote `main` (the commit before it is not an ancestor) fails by name, and so does a symlink or a submodule under the compared paths in the head. Without a base to compare with the step fails, it does not pass. The same step runs the VEX claims lint on the same base ([below](#validate-conventions-and-suites)); both report |
 | Tracking scope | `validate.yml`, step "tracking scope rendering drift check (Req 1.14)"; [`render-tracking.sh --check`](../scripts/render-tracking.sh) | [Renovate managers](user-manual.md#renovate-managers) | Req 1.14; Decision 11 |
 | Functional proofs | `validate.yml`, step "every active definition declares a functional proof (Req 5.8 to 5.10)"; [`lint-probes.sh`](../scripts/lint-probes.sh), which also prints each kind none entry by name | [e2e, the kind suite](user-manual.md#e2e--the-kind-suite) | Req 5.8 to 5.10; Decision 14 |
 | Verification renderings | `validate.yml`, step "verification renderings drift check (Req 7.8, 7.9)"; [`render-verification.sh --check`](../scripts/render-verification.sh) | [policies](user-manual.md#policies) | Req 7.8, 7.9; Decision 6 |
@@ -233,7 +238,7 @@ flowchart TB
     PL["Definition lint: digest pins, checksums,<br/>authenticity class, package repositories<br/>Req 1.3, 1.6, 1.10 to 1.12, 7.4 · Decision 8"]
     AC["Runtime account uid 65532 · Req 1.4"]
     KT["Kyverno policy self-tests · Req 4.6"]
-    VX["VEX product identity and LOG citations<br/>Req 6.17, 6.19, 6.20, 9.18"]
+    VX["VEX product identity and LOG citations,<br/>published claims kept<br/>Req 6.17, 6.19, 6.20, 6.22, 9.18"]
     RC["Records: revocations schema, links and<br/>anchors, live-evidence ledger<br/>Req 9.6, 9.20, 7.11"]
     TM["Time rule: clocks in UTC, one reader<br/>for calendar days · rule of 2026-12-01"]
     SL["Workflow step conditions: rescan steps<br/>always run, release steps stop on a failed scan;<br/>the rescan's reads of the open issues and<br/>of the status issue and its record of<br/>unscanned manifests stay closed<br/>Req 2.26 · review D1"]
@@ -259,6 +264,7 @@ The boxes group the job's steps by subject; in the workflow they run in a slight
 | Runtime account | `validate.yml`, step "runtime account lint (Req 1.4)"; [`lint-accounts.sh`](../scripts/lint-accounts.sh) | [add an image definition](user-manual.md#add-an-image-definition) | Req 1.4 |
 | Kyverno self-tests | `validate.yml`, step "kyverno policy tests (Req 4.6 gate self-test)" | [policies](user-manual.md#policies) | Req 4.6 |
 | VEX lints | `validate.yml`, steps "VEX product identity lint (Req 6.17, 6.19, 6.20)" and "VEX statement LOG citations (Req 9.18)"; [`lint-vex-product.sh`](../scripts/lint-vex-product.sh), [`lint-log-anchors.sh`](../scripts/lint-log-anchors.sh) | [writing a VEX statement](user-manual.md#writing-a-vex-statement) | Req 6.17, 6.19, 6.20, 9.18 |
+| VEX claims kept | `validate.yml`, step "published pairs leave recorded, published VEX claims stay (F8, F23)", on a pull request and on a push to `main`; [`lint-vex-append.sh`](../scripts/lint-vex-append.sh) on the base [`base-tree.sh`](../scripts/base-tree.sh) extracted, after `lint-removed.sh` and whatever it answered | [carrying a statement over a version bump](user-manual.md#carrying-a-statement-over-a-version-bump) | Req 6.20, 6.22; finding F23 of the requirements check: a published claim is not changed or dropped, its version and texts included, so a version bump appends a claim for the new tag; a new claim is later than those it follows by its own timestamp (never the document's), of a UTC day no later than tomorrow, and names a published tag, or the version of a published claim about the same CVE and product, if it names a version (Req 6.20); a file with a control character in an identifier is refused |
 | Records | `validate.yml`, steps "revocation record (Req 9.6)", "relative links and heading anchors resolve (Req 9.20)", "live-evidence ledger covers every criterion (Req 7.11)" | [revoke a digest](user-manual.md#revoke-a-digest), [validate, the lint battery](user-manual.md#validate--the-lint-battery), [live-evidence.md](live-evidence.md) | Req 9.6, 9.20, 7.11 |
 | Time rule | `validate.yml`, step "time rule, clocks in UTC and one day reader (T1 to T4)"; [`lint-time.sh`](../scripts/lint-time.sh), which reads the scripts, their suites and the workflows as text | [scripts](user-manual.md#scripts) | The time rule of 2026-12-01 (`conductor/code_styleguides/general.md`), no criterion: every call of the `date` command carries `-u`, Python reads no naive clock, only [`days.py`](../scripts/days.py) defines a day reader, no newest timestamp is taken as text. The format of written values and the test seam of a clock are not checked here; the suites of the scripts hold them |
 | Step conditions | `validate.yml`, steps "rescan steps run regardless of earlier failures (D1)", "rescan reads fail closed, the unscanned record is written and read back, a digest's definition is read (F4, F9, F18, F19, F24, F25)" and "release steps stay stopped by a failed scan (Req 2.26)"; [`lint-rescan-steps.sh`](../scripts/lint-rescan-steps.sh), [`lint-rescan-reads.sh`](../scripts/lint-rescan-reads.sh), [`lint-release-steps.sh`](../scripts/lint-release-steps.sh) | [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.26; review D1 of 2026-09-09; findings F9, F18, F19, F24 and F25 of the requirements check: `lint-rescan-reads.sh` holds the three reads of the open cve issues (the map, the ids, and the bodies for the fill-in step) to `open-cve-issues.sh` with no fallback and the re-attestation and the reporter to their read's success, holds the fill-in step's `--asked "$OUT/cves.txt"` beside its `--epss` and the enrich step's lookup to the same list (rule R7), and holds the record of unscanned platform manifests, written by the scan step and checked by the job's last step; finding 5 of the time rule review of 2026-12-01 (rule R8): it holds the scan step's call of `compile-vex.sh` to no fallback and to the inside of `if ! `, so a failed VEX compile is a branch the step takes by name (what the branch does is not read by the lint); finding F25 (rule R9): it holds the scan step's read of a digest's definition to [`definition-of.sh`](../scripts/definition-of.sh) as the exact command `if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then` with no fallback, every call of `compile-vex.sh` to `"$definition" "$digest"`, a call of `scan-image.sh` to exist and every one to `"$ref" "$definition"`, so neither is handed the repository's name, and the workflow file never to hold the text `REATTEST_DEFINITION_OF`, the tests' seam for replacing the helper in the re-attestation (what the branch does, that the read comes before both calls, and that nothing overwrites the variable between them, is not read by the lint); finding F4 (rule R6): it holds the read of the one open status issue to the exact command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")` with no fallback, after a `set -e...` line and with no `gh issue list` and no `gh issue view` of the step's own, and the status step to that read's success |
@@ -842,15 +848,19 @@ flowchart TB
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
 flowchart TB
     IN(["The daily rescan, whatever failed above"])
+    REMV[/"removed<br/>Req 2.31, 2.32"/]
     WIN[/"triage.expiry_warning<br/>Req 6.10, 6.49"/]
+    LEFT["No removed repository serves<br/>a tag to an anonymous consumer<br/>Req 2.32"]
     AUTH["Each active definition's authenticity signal<br/>against its origin; lapsed compat review dates<br/>Req 3.10, 3.13, 4.9 · Decision 8"]
     EXP["Accepted-risk expiries: lapsed,<br/>or lapsing within the window · Req 6.10"]
     POST["Posture: rulesets equal the live ones,<br/>private reporting on, no tag<br/>on a revoked digest; drawn in the posture lane<br/>Req 9.3, 9.7, 9.9 · Decision 10"]
     SCI(["One supply-chain issue per definition,<br/>kept open while the mismatch lasts · Req 3.10"])
     EXPL(["Listed in the summary,<br/>never fails the run · Req 6.10"])
     RED(["The run fails, naming each check<br/>that did not hold"])
-    IN --> AUTH & EXP & POST
+    IN --> LEFT & AUTH & EXP & POST
+    REMV --> LEFT
     WIN --> EXP --> EXPL
+    LEFT -.->|a tag left, or a list<br/>that cannot be read| RED
     AUTH -.->|mismatch| SCI
     AUTH -.->|mismatch, or origin not measured| RED
     POST -.-> RED
@@ -858,6 +868,7 @@ flowchart TB
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
+| Removed repositories | `rescan.yml`, step "removed repositories serve no tag (F8; Req 2.32)", right after the invariants step; [`check-removed.sh`](../scripts/check-removed.sh) | [a published pair that leaves the tree](user-manual.md#a-published-pair-that-leaves-the-tree) | Req 2.32; finding F8 (2026-12-01): the removed list's repositories that no current definition publishes to are asked for every page of their tags with no credentials; a tag left, or a list that cannot be read after its retries, fails by name every day. Only the registry's own refusal means nobody can pull: a 401, 403 or 404 with JSON errors DENIED, UNAUTHORIZED or NAME_UNKNOWN, no Retry-After and the quota not exhausted; anything else is retried and fails by name. It needs neither the enumeration nor a scan |
 | Authenticity | `rescan.yml`, step "authenticity signals (Req 3.10, 3.13, 4.9)"; [`check-authenticity.sh`](../scripts/check-authenticity.sh) | [SECURITY.md, upstream authenticity](../SECURITY.md#upstream-authenticity-per-definition), [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.10, 3.13, 4.9; Decision 8: an origin that did not answer files no issue. Only active definitions are checked; an inactive one is counted, not re-verified |
 | Expiries | `rescan.yml`, step "accepted-risk expiries (Req 6.10)"; [`lint-accepted-risk.sh`](../scripts/lint-accepted-risk.sh) | [expiries](user-manual.md#expiries) | Req 6.10. The gate's "expired" is Trivy's and the notice's is the lint's; both read `expired_at` as the first day without coverage (the lint through `expired()` in [`days.py`](../scripts/days.py), decided 2026-12-01), so an entry is listed as lapsed on the day the gate counts its finding. Warnings count down from 14 to 1 |
 | Posture | `rescan.yml`, step "posture invariants (Req 9.3, 9.7, 9.9)"; [`check-governance.sh`](../scripts/check-governance.sh), [`check-revocations.sh`](../scripts/check-revocations.sh) | [branch protection](user-manual.md#branch-protection), [revoke a digest](user-manual.md#revoke-a-digest) | Req 9.3, 9.7, 9.9; Decision 10: it runs last so a governance failure never starves the issues and status |

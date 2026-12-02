@@ -112,6 +112,19 @@ for t in (yaml.safe_load(open(sys.argv[1])) or {}).get("tags") or []:
 PY
 }
 
+# published_tags <image.yaml> -> the same list as text: an unquoted 2.10 stays
+# 2.10, where definition_tags reads a YAML number (2.1). For comparing a tag by
+# its spelling. Block style only; lint-pins.sh refuses a flow-style tags:.
+published_tags() { # definition path
+  awk '/^tags:[[:space:]]*$/ { intags = 1; next }
+       intags && sub(/^[[:space:]]*-[[:space:]]*/, "") {
+         sub(/[[:space:]]*#.*$/, ""); sub(/[[:space:]]+$/, "")
+         gsub(/^["'\'']|["'\'']$/, "")
+         print; next
+       }
+       intags && /^[^[:space:]]/ { intags = 0 }' "$1"
+}
+
 # chart_deploys <chart.yaml> -> the definition directories the chart declares
 # it deploys (task 14.2's `deploys:` list), one per line, declared order;
 # nothing when the list is absent. The e2e matrix and 14.3's probe lint map
@@ -235,6 +248,103 @@ proof_of() { # root, definition
     [ "${line%%$'\t'*}" = "$2" ] && { printf '%s\n' "$line"; return 0; }
   done <<<"$entries"
   echo chart
+}
+
+# --- the removed list (requirements check, finding F8) -----------------------
+# catalogue-policy.yaml's `removed:` list records each published pair
+# (definition directory, repository) that left the tree, one entry per pair: a
+# map with exactly the keys definition, repository (a full reference, host and
+# path, without tag or digest), date (a calendar day, read through days.py's
+# as_day) and reason, and optionally served_by, whose one value is the string
+# upstream: the repository is upstream's, in a fork that moved its image:
+# lines. removed_entries is its one reader, with one validation behind two
+# functions: removed_pairs prints every entry, removed_upstream the ones marked
+# served_by: upstream. Both print definition and repository, tab-separated, one
+# line per entry, in declared order. No section, or an empty list, prints
+# nothing. Anything else it cannot read is a refusal (exit
+# 2, one ::error line naming the entry's number, counted from 1, and the
+# problem), never an empty answer: an empty answer drops the repository out of
+# the daily checks. Refused: no policy file, or one that is not a YAML map; a
+# section that is not a list (a bare `removed:` included); an entry that is not
+# a map, or has a missing, extra or malformed key (a served_by that is not
+# upstream included); a pair declared twice; a
+# second top-level `removed:`, or a key repeated in an entry (PyYAML would keep
+# the last one silently).
+# Every entry is checked before any is printed.
+DEFINITION_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" # where days.py is
+removed_pairs() { # root -> "<definition>\t<repository>" per removed entry, declared order
+  removed_entries "$1" all
+}
+removed_upstream() { # root -> the same, of the entries marked served_by: upstream alone
+  removed_entries "$1" upstream
+}
+removed_entries() { # root, all|upstream -> the lines of the two above
+  local root="${1%/}"
+  if [ ! -f "$root/catalogue-policy.yaml" ]; then
+    printf '::error::removed_pairs: no catalogue-policy.yaml under %s\n' "$root" >&2
+    return 2
+  fi
+  python3 - "$root" "$DEFINITION_LIB_DIR" "$2" <<'PY'
+import os, re, sys, yaml
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[2])
+from days import as_day
+KEYS = ("definition", "repository", "date", "reason")
+MARK = "served_by"  # optional
+HOST = r"(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)+|[a-z0-9-]+(?=:))(?::[0-9]+)?"
+SEGMENT = r"[a-z0-9]+(?:(?:\.|__?|-+)[a-z0-9]+)*"
+def refuse(msg):
+    print(f"::error file=catalogue-policy.yaml::removed_pairs: {msg}", file=sys.stderr)
+    sys.exit(2)
+try:
+    with open(os.path.join(sys.argv[1], "catalogue-policy.yaml"), encoding="utf-8") as f:
+        loader = yaml.SafeLoader(f)
+        # the nodes beside the document: they still hold a key written twice
+        node = loader.get_single_node()
+        doc = None if node is None else loader.construct_document(node)
+except (yaml.YAMLError, ValueError) as e:
+    refuse("the file is not readable as YAML: " + " ".join(str(e).split()))
+if not isinstance(doc, dict):
+    refuse("the file is not a YAML map")
+sections = [v for k, v in node.value if k.value == "removed"]
+if len(sections) > 1:
+    refuse("the file has the key removed more than once; only the last would be read")
+entries = doc.get("removed", [])
+if not isinstance(entries, list):
+    refuse(f"removed must be a list of entries, not a {type(entries).__name__}")
+pairs, marked = [], []
+for i, e in enumerate(entries, 1):
+    if not isinstance(e, dict):
+        refuse(f"removed entry {i} must be a map with the keys {', '.join(KEYS)}, got {e!r}")
+    written = [k.value for k, _ in sections[0].value[i - 1].value]
+    for k in KEYS:
+        if k not in e:
+            refuse(f"removed entry {i} has no {k}")
+    for k in (*KEYS, MARK):
+        if written.count(k) > 1:
+            refuse(f"removed entry {i} has the key {k} more than once; only the last would be read")
+    for k in e:
+        if k not in (*KEYS, MARK):
+            refuse(f"removed entry {i} has an unknown key {k!r}; the keys are {', '.join(KEYS)} and, optionally, {MARK}")
+    d, r = e["definition"], e["repository"]
+    if not isinstance(d, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", d) or d in (".", ".."):
+        refuse(f"removed entry {i}: definition {d!r} is not a definition directory name")
+    if not isinstance(r, str) or not re.fullmatch(f"{HOST}(?:/{SEGMENT})+", r):
+        refuse(f"removed entry {i}: repository {r!r} is not a full reference (host/path) without tag or digest")
+    if as_day(e["date"]) is None:
+        refuse(f"removed entry {i}: date {str(e['date'])!r} is not a plain ISO date (YYYY-MM-DD)")
+    if not isinstance(e["reason"], str) or not e["reason"].strip():
+        refuse(f"removed entry {i}: reason must be a non-empty string")
+    if MARK in e and e[MARK] != "upstream":
+        refuse(f"removed entry {i}: {MARK} {e[MARK]!r} is not upstream, its one accepted value")
+    if (d, r) in pairs:
+        refuse(f"removed entry {i} declares {d} and {r} twice")
+    pairs.append((d, r))
+    if MARK in e:
+        marked.append((d, r))
+for d, r in marked if sys.argv[3] == "upstream" else pairs:
+    print(f"{d}\t{r}")
+PY
 }
 
 # --- authenticity (Req 1.10, 1.11, 3.8; task 11.2) ---------------------------

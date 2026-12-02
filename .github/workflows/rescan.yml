@@ -501,6 +501,20 @@ jobs:
           scripts/check-revocations.sh triage/revocations.yaml "$OUT/enumeration.tsv" "$OUT/revocations.json" || true
           exit "$rc"
 
+      # F8 (Req 2.32): every check that starts from the definitions is blind to
+      # a repository that left the tree. Each one in the policy file's removed
+      # list is asked for its tags as an anonymous consumer would ask, and a
+      # tag still served fails the run by name. The ghcr login above is in
+      # docker's config, which curl does not read. A step of its own: it needs
+      # neither the enumeration nor a scan, so a failed scan step, which skips
+      # the invariants above, does not skip it.
+      - name: removed repositories serve no tag (F8; Req 2.32)
+        id: removed
+        if: always() # reads the policy file, the definitions and the registry, nothing from this run
+        run: |
+          set -euo pipefail
+          scripts/check-removed.sh .
+
       # Task 11.3 (Req 3.10, 4.9): every definition's declared authenticity
       # signal re-verified against its origin, daily. A mismatch (a tag that
       # moved, a signature that no longer verifies, two checksum origins that
@@ -1125,6 +1139,7 @@ jobs:
             else
               echo "- open cve issues with an EPSS or KEV cell filled in: the fill-in step did not run or did not finish (F18, F19)"
             fi
+            echo "- removed repositories (F8, Req 2.32): ${{ steps.removed.outcome == 'success' && 'no unpublished one serves a tag to an anonymous consumer' || steps.removed.outcome == 'failure' && 'the check failed, the step names why' || 'not checked' }}"
             echo "- authenticity signals: ${{ steps.authenticity.outputs.verified || 0 }} verified, ${{ steps.authenticity.outputs.mismatched || 0 }} mismatched, ${{ steps.authenticity.outputs.unmeasured || 0 }} not measured, ${{ steps.authenticity.outputs.lapsed || 0 }} lapsed compat review-by date(s)"
             echo "- governance: private vulnerability reporting ${{ steps.governance.outputs.reporting || 'not checked' }}, ${{ steps.governance.outputs.compared || 0 }} committed ruleset(s) compared, ${{ steps.governance.outputs.differences || 0 }} difference(s), ${{ steps.governance.outputs.live_only || 0 }} live-only ruleset(s)"
             echo "- revocations: ${{ steps.governance.outputs.revoked || 0 }} recorded, ${{ steps.governance.outputs.revoked_referenced || 0 }} still referenced by a catalogue tag"

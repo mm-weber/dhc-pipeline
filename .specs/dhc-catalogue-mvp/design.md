@@ -262,7 +262,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      `validate` lints them against the file (Req 7.10; the inputs since task 16.8). Rejected: repository variables (outside git, no
      pull request, invisible in a fork's diff) and per-workflow `env:` blocks (policy
      scattered across files, snippets hand-transcribed). A fork's switches are then one
-     file's values.
+     file's values. Sections that joined since are `active_set`, `proofs`, `consumers` and
+     `workflows`, and on 2026-12-01 `removed`, the published pairs that left the tree (Rescan
+     flow, the removed list; 2.31, 2.32).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -274,7 +276,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      vulnerability reporting and no tag on a revoked digest from cluster D, Req 9.3, 9.7,
      9.9), the last placed after the day's issues and status so a governance failure never
      starves them. One convention, three report shapes, and a fork adds an invariant to the
-     step whose inputs it shares.
+     step whose inputs it shares. Since 2026-12-01 one more stands on its own, `removed
+     repositories serve no tag` (Req 2.32): it shares no input with the others, it needs
+     neither the enumeration nor a scan.
 
    - **As built, corrected 2026-09-08 (task 9.2)**: from 2026-09-02 to 2026-09-08 every
      nightly rebuild published every definition. Not a package-set change: build.yml
@@ -450,7 +454,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      shape, citation and scope of a statement being what CI holds (lint-vex-product,
      lint-log-anchors, compile-vex); nothing in CI compares a govulncheck result to a
      statement or checks that a superseded statement was retained, and the criteria do not
-     ask it to. Req 5.2 says the published images are installed (a definition change is
+     ask it to (6.22's half changed on 2026-12-01: `lint-vex-append.sh` holds that a
+     published claim stays whole and that a new one is later, finding F23). Req 5.2 says the published images are installed (a definition change is
      exercised after its release, through the chart-pin bump, Req 5.6); Req 5.5 and 5.8 say
      the probe is the chart's declaration standing for every definition it deploys (task
      14.3). Req 6.1 names Trivy as the authoritative consumer, the coupling Decision 10
@@ -787,6 +792,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      repository (what Renovate groups under Req 3.3), so no group list is
      maintained by hand; its Req 1.16 half reads the pull request's diff and
      counts only paths that still exist, so deleting a retired directory passes
+     (there; since 2026-12-01 `lint-removed.sh` asks for the entry in the removed list, 2.31)
      and activating in the same pull request passes. check-authenticity.sh is
      scoped to the set (Req 3.10 as amended), the inactive count in its summary.
      The rescan's enumeration, the chart gate and the convention lints keep
@@ -1368,8 +1374,8 @@ scanned and tiered against valkey's exception file. The effect was latent: on 20
   of a definition that does not exist or publishes elsewhere come only while another
   definition directory still publishes to that repository: the enumeration takes its
   repositories from `image/*/image.yaml`, so with none left the repository is no longer
-  enumerated and its digests drop out of the rescan with no error line (an open item in
-  `tasks/todo.md`).
+  enumerated. Since 2026-12-01 such a pair leaves the tree only with an entry in the removed
+  list, and the daily check names the tags left there (the removed list, below).
 - **The wiring (option A of the cluster's inventory).** The key of a digest's files stays the
   repository's short name, `<name>__<12 hex>` (VEX directory, compile report, scan reports,
   the re-attestation's work directory), because the re-attestation, the status and the
@@ -1388,6 +1394,77 @@ scanned and tiered against valkey's exception file. The effect was latent: on 20
   findings would be tiered against nothing. So does a paired scan report that cannot be read
   or is not an object, by name and with its own count line, because its findings would be
   missing from the tiers.
+
+**The removed list (finding F8 of the requirements check; decided 2026-11-24, extended
+2026-12-01; 2.31, 2.32).** Every daily check builds its repositories from the `image:` lines
+under `image/`, so a repository whose last publisher left the tree dropped out of all of
+them with a green run, its tags still pulled by anyone. Measured on 2026-11-24: drill-app,
+retired on 2026-11-08, still served three tags on a digest nothing scanned. Measured on
+2026-12-01: the registry answers DENIED to an anonymous token request for it, so nobody can
+pull without credentials and the first rescan of the check is expected clean.
+
+- **Decision (owner, 2026-11-24).** A `removed:` list in `catalogue-policy.yaml`; validate
+  compares a pull request with its base and fails on a removal without an entry; the daily
+  checks list the tags of every removed repository anonymously, every page, and report any
+  tag still there.
+- **Extended (owner, 2026-12-01).** What is compared is the published pair, the definition
+  directory and the repository its `image:` line names, not the directory. A changed `image:`
+  line leaves the directory in place and takes the old repository out of the checks in the
+  same way, and a comparison of directories would not see it. An entry of the base's list is
+  kept too, unless its pair is published again, or one pull request could record a removal
+  and the next drop the record.
+- **The base** is the merge base of the pull request, extracted as files by
+  `scripts/base-tree.sh` (`image/`, `catalogue-policy.yaml`, `triage/vex/`), so what `main`
+  gained since is not read as a removal. Without a merge base it fails; it never compares
+  against nothing. Each file is the commit's blob byte for byte, so no git attribute and no
+  line-end setting drops or changes one; a symlink or a submodule at or under the three
+  paths, or at `triage`, is refused by name. On both events the step first runs
+  `base-tree.sh` on HEAD itself (the merge base of HEAD with itself is HEAD), so the
+  extraction that will later read the commit as a base refuses such a head, symlinks and
+  submodules alike: it fails its own pull request and cannot reach `main` over a green
+  check and block its own repair. Nothing else uses that extraction.
+- **A push to `main`** is compared too, with the commit `main` pointed at before it
+  (`github.event.before`), so a merge over a red check or a direct push is reported on
+  `main`, after the fact. It is reported once, by that push's run: the next push starts from
+  the tree without the pair. The base is again a merge base, and from a common ancestor a pair
+  that only the overwritten commits held would not be compared. So a push whose previous
+  commit is not an ancestor of the new one fails by name, saying that `main` was rewritten,
+  and the comparison is made by hand; the committed ruleset refuses such a push to everyone
+  but its bypass role. An empty or all-zero previous commit, one that cannot be fetched and
+  one whose ancestry git cannot tell each fail as base unknown.
+- **The same base holds published VEX claims** (finding F23, Req 6.22). The step that
+  extracts it runs `scripts/lint-removed.sh` and then `scripts/lint-vex-append.sh` on it, on
+  a pull request and on a push to `main`. Both run and report when the first fails, and the
+  step fails if either does. Without a base neither runs and the step has already failed.
+- **A wrong entry stays.** No check knows whether a pair ever existed, so an entry for one
+  that never did is accepted, and the rule that keeps entries then keeps it: it is checked
+  before the merge.
+- **An entry may be marked `served_by: upstream`** (2026-12-01), the key's one value, for a
+  fork: the repository is upstream's. The daily check skips a repository of which every entry
+  is marked, in one plain line; one unmarked entry and it is asked. `lint-removed.sh` reads a
+  marked entry like any other. Nothing checks the mark, so on a repository of the fork's own
+  it hides tags still served there.
+- **One reader of the list**, `removed_pairs` and `removed_upstream` with one validation in `scripts/definition-lib.sh`, refuses
+  anything it cannot read (a missing, unknown or repeated key, a pair declared twice), because
+  an empty answer would drop the repository again. `published_repository` stays the one
+  reader of an `image:` line.
+- **Daily**, `scripts/check-removed.sh` runs in a step of its own right after the invariants
+  step, under `if: always()`, with no credentials, as the visibility check does. It needs
+  neither the enumeration nor a scan, so a failed scan step, which skips the invariants, does
+  not skip it. A repository a current definition publishes to is left to the
+  rescan. A refusal of the token request or of the first page by the registry itself is an
+  answer, nobody can pull: a 401, 403 or 404 whose JSON body has a non-empty `errors` list
+  with every code DENIED, UNAUTHORIZED or NAME_UNKNOWN, with no Retry-After header and no
+  x-ratelimit-remaining of 0. Anything else under those statuses (a rate limit, a proxy's
+  page), a refused later page and every other failure is retried and then fails by name,
+  never read as "no tags". The
+  first page alone is not enough: measured on 2026-11-26, one page hid the newest valkey tags
+  among 530.
+- **Trade-offs.** The run stays red until the tags are gone or anonymous pulls are refused,
+  and the check cannot remove a tag. A fork that moves its `image:` lines records the
+  upstream pairs, each marked `served_by: upstream`, or its daily check asks upstream's
+  repositories, red while they serve tags. Not taken: listing the whole registry namespace (kept for later, I1), and documenting
+  the limit with a manual step.
 
 `scripts/lint-rescan-reads.sh` holds the shape of all these reads in the workflow (rules R1
 to R9). The three reads of the open cve issues, the map, the ids and the bodies, each go
@@ -1647,9 +1724,15 @@ A product name is resolved through each definition's `image:`, never through its
 directory — Trivy builds the name from the scanned image's RepoDigest, and a
 built variant publishes under its runtime sibling's repository
 (docs/CONVENTIONS.md, "Naming"; the tag carries the variant per Req 2.3). So one name can resolve to more than one
-definition, which is why 6.20 scopes a version against the tags of every
-definition publishing that repository; the tag is then what separates them, and
-`scripts/compile-vex.sh` is what enforces it per build (6.30). One reader for
+definition, which is why 6.20 holds a new claim's version against the tags of
+every definition publishing that repository (or the version of a published claim it follows); the tag is then what separates them,
+and `scripts/compile-vex.sh` is what enforces it per build (6.30). Whether the tag
+is published is asked of a new claim alone, by `scripts/lint-vex-append.sh`, which
+has a base to tell new from old; `lint-vex-product.sh` asks that it has the form of
+a tag, because a published claim keeps its tag after the bump (6.22, finding F23).
+Both refuse a file whole when an identifier in it holds a control character (0 to 31,
+or 127), which could shift the fields of a record or forge an output line; a status
+with one is neither `not_affected` nor `fixed` (6.39). One reader for
 that mapping, `scripts/definition-lib.sh`, shared by the two lints, the compiler
 and `build.yml`'s affected-definitions step: a reader that misses resolves to the
 directory name, which Trivy never produces, and reports as a clean compile.
@@ -1678,7 +1761,7 @@ writes a tag, the compiler emits the digest.
 
 Version in *source* is therefore a scope, not an identifier:
 
-- **a published tag** means the claim is about that release. `fixed` must carry
+- **a tag**, published when the claim is added, means the claim is about that release. `fixed` must carry
   one (6.21), because a remedy is always about particular versions.
 - **no version** means the claim holds for every build of that image.
 
@@ -1771,17 +1854,85 @@ makes that work, because both statements now compile to the *same* product
 identity — the build's digest — so the later timestamp actually supersedes.
 Under the old split they named different products and superseded nothing.
 
-That ordering is measured, not assumed, against the published image with one
-real finding:
+**How Req 6.22 is held (finding F23, 2026-12-01).** `scripts/lint-vex-append.sh`
+compares `triage/vex/` with the base of a pull request or of a push to `main`:
+
+- **The claim is frozen whole** (the owner's decision of 2026-12-01, the strict rule
+  of F23; it replaced option A of the same day, under which the version and the texts
+  could move). Everything a statement says about a product stays: the version,
+  `status_notes`, `impact_statement` and its own timestamp included. VEX is
+  additive: an OpenVEX document is a sequence of statements, each overriding the
+  previous, and vexctl replays them in time order. The rule fails 4 of the 10 commits
+  to `triage/vex/`, version bumps, and that is the point: they rewrote published
+  claims.
+- **A version bump appends.** The old claim stays at its tag, and the compiler goes on
+  applying it to a digest that carries the tag. Where a claim holds on the new version
+  a new statement names the new tag, with a later timestamp. Where none holds, nothing
+  is appended: the compiler drops the old one for the new digest (6.30) and the finding
+  is open. Retiring one of two definitions of a repository (valkey, valkey-compat)
+  changes nothing either: the claim stays at its tag.
+- **A new claim names a published tag**, if it names a version (6.20): one that a
+  definition of the head lists and whose repository ends in the product's name. Or the
+  version of a base claim, in any file, about the same vulnerability and product, so a
+  claim at an old tag can be followed at that tag. A base claim is never asked, its
+  release may be gone from the definitions.
+- **A new claim is later**, by the statement's own timestamp, than every published
+  claim about the same vulnerability and product, in any file. The document's
+  timestamp never counts, because `compile-vex.sh` discards it. The product is the
+  purl's type and name: version, qualifiers and subpath are ignored, because the
+  compiler drops them. A new claim of a UTC day later than tomorrow is refused,
+  because it would lock its subject until that day.
+- **A base that cannot be read fails** with exit 2: a file that is no OpenVEX
+  document, or a `triage` or `triage/vex` that is there and is no readable
+  directory. An absent one has no claim to lose.
+- **A claim about a removed repository may go** once the removed list names it
+  and no definition of the head publishes to it. This follows from Req 6.17,
+  which refuses a statement about an image no definition publishes.
+- **Open: a claim that was wrong from the start**, because the image is affected,
+  cannot be withdrawn. It may not change or go, and Req 6.39 admits only
+  `not_affected` and `fixed` in source, so no superseding statement can say it. A
+  versionless claim that a later release breaks is such a claim: it was about every
+  build. Corrections by a later `under_investigation` statement are the next pull
+  request (decided by the owner, 2026-12-01). Such a claim at an old tag can then be
+  followed at that tag.
+- **Open, the owner's decision: a floating tag.** A tag such as `13-alpine3.23` is in the
+  definition's `tags:`, so a new claim may name it. The claim then also applies to every
+  later release that carries the tag, and it cannot be moved to the release it was argued
+  about, because a published claim stays.
+- **Limits.** Four things pass this lint:
+  - the published-tag check runs once, against the base: a claim at a version that is not
+    published, merged over a red check, is red on that push only. From then on it is a
+    claim of the base, which is not asked and which a later claim may follow;
+  - two pull requests can drop a claim through the removed exemption: the first
+    moves the `image:` line with its entry and deletes the claim, the second
+    moves the line back;
+  - two new claims that contradict each other at one time, because a new claim
+    is compared with the base alone (both hide the finding today, 6.39 admits only
+    `not_affected` and `fixed`);
+  - aliases are not compared: a vulnerability under another of its names is
+    another subject.
+
+That ordering is measured, not assumed. The first three rows are against the
+published image with one real finding; the others were measured on 2026-12-01 with
+Trivy 0.76.1 on the published hardened-app 0.1.0 image and one real finding:
 
 | Document | Result |
 |---|---|
 | earlier `not_affected`, later `affected` | reported, not suppressed |
 | same, array order reversed | reported, not suppressed |
 | earlier `affected`, later `not_affected` | suppressed |
+| earlier `not_affected`, later `under_investigation` | reported, not suppressed |
+| same, array order reversed | reported, not suppressed |
+| earlier `fixed`, later `under_investigation` | reported, not suppressed |
+| `not_affected`, then `under_investigation`, then `fixed` | suppressed |
+| `not_affected`, then `under_investigation`, then `not_affected` | suppressed |
+| same time, `not_affected` first in the array, then `under_investigation` | suppressed |
+| same time, `under_investigation` first in the array, then `not_affected` | reported, not suppressed |
 
-So Trivy orders by `timestamp` — not by array position, and not "affected always
-wins". Which means supersession is load-bearing rather than decorative: on the
+So Trivy orders by `timestamp`, not by array position, and not "affected always
+wins". Only at one and the same time does the array decide: the later in the array
+lost. So a tie is refused: a new claim at the time of a published one fails the lint
+(two new ones at one time are a limit, above). Which means supersession is load-bearing rather than decorative: on the
 published 13.0.4 image the later `fixed` statement won over the earlier
 `not_affected`, and suppressed the finding under a claim that is false for that
 release. Getting 6.30's tag set right is what stops that.
@@ -1939,6 +2090,10 @@ ports: [3000/tcp]
 | Scheduled rebuild with an unchanged package set | discarded before any push under the `on-change` publish policy; digest equality logged as the reproducibility measurement | 2.15 |
 | A tool the publish-on-change comparator needs (docker, cosign, jq) is missing from PATH | the comparator refuses (exit 2) naming the tool, the rebuild leg fails, nothing is published or discarded; a missing tool never reads as a package-set difference | 2.15, 2.16 |
 | Repository or catalogue tag refuses an anonymous pull | daily invariants step fails the rescan run naming it | 2.21 |
+| A pull request, or a push to `main`, takes a published pair (definition directory, repository) out of the tree without an entry in the removed list, drops an entry whose pair is not published again, or keeps one for a pair the tree publishes | validate.yml fails naming the directory and the repository; a removed list that cannot be read fails naming the entry | 2.31 |
+| The base of a pull request or of a push is unknown, cannot be extracted (no merge base, a symlink or a submodule in it), has a removed list that cannot be read, or publishes no pair; or a push rewrote `main`, so the commit before it is not an ancestor; or the head holds a symlink or a submodule at or under the compared paths or at `triage` | the step fails by name, nothing is compared and nothing passes | 2.31 |
+| A repository of the removed list that no current definition publishes to still serves a tag to an anonymous consumer | the daily step "removed repositories serve no tag" fails the rescan run naming the repository, the count and the first five tags, every day until the tags are gone or it refuses anonymous pulls | 2.32 |
+| The tags of a removed repository cannot be read (a 401, 403 or 404 that is not the registry's own refusal included) | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
 | Tag-referenced digest rejected by the verification policy, or the control digest admitted | daily invariants step fails the rescan run | 2.24 |
 | Rendered verification artifact, workflow cron, job permissions or dispatch inputs drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |

@@ -348,5 +348,129 @@ case "$out" in *"app"*"smoke"*"Req 5.10"*) check "proof_of: the refusal is the r
   *) check "proof_of: the refusal is the reader's, naming the entry" "names app, smoke and Req 5.10" "$out" ;; esac
 check "proof_of: a refused map prints no answer" "" "$(proof_of "$SB" app 2>/dev/null)"
 
+# --- the removed list (requirements check, finding F8) -----------------------
+# catalogue-policy.yaml's `removed:` list records each published pair
+# (definition directory, repository) that left the tree; removed_pairs is its
+# one reader. A list it cannot read is a refusal by name, never an empty
+# answer: an empty answer drops the repository out of the daily checks, which
+# is the finding itself.
+
+# 32: removed_pairs: two entries print definition and repository, tab-separated,
+#     in declared order (a date quoted or not; one definition may have left two
+#     repositories); no section, or an empty list, prints nothing; a malformed
+#     section is refused: exit 2, nothing on stdout (not even the well-formed
+#     first entry), one ::error line on stderr and no other, naming the entry's
+#     number and the problem
+REMOVED_1=('removed:' '  - definition: db' '    repository: ghcr.io/acme/imgs/zeta' '    date: 2026-11-24' '    reason: renamed')
+removed_refused() { # label, what the ::error line names (a regular expression), policy lines
+  local label="$1" names="$2" out err rc; shift 2
+  policy 'active_set: [app]' "$@"
+  out=$(removed_pairs "$SB" 2>"$SB/stderr"); rc=$?; err=$(cat "$SB/stderr")
+  check "removed_pairs: $label: exit 2, nothing on stdout, one line on stderr" "rc=2 stdout= lines=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ')"
+  if grep -qE "^::error.*($names)" <<<"$err"; then check "removed_pairs: $label: the ::error line names it" "ok" "ok"
+  else check "removed_pairs: $label: the ::error line names it" "::error naming $names" "$err"; fi
+}
+removed_second() { # label, what the line names after the entry's number, the second entry's lines
+  local label="$1" names="$2"; shift 2
+  removed_refused "$label" "entry #?2[^0-9].*($names)" "${REMOVED_1[@]}" "$@"
+}
+E_DEF='  - definition: app'; E_REPO='    repository: ghcr.io/acme/imgs/app'; E_DATE='    date: 2026-12-01'; E_REASON='    reason: retired'
+fresh
+def app 'image: ghcr.io/acme/imgs/app'
+policy 'active_set: [app]' "${REMOVED_1[@]}" '  - definition: db' '    repository: ghcr.io/acme/imgs/alpha' '    date: "2026-12-01"' '    reason: retired'
+check "removed_pairs: two entries in declared order, exit 0" "$(printf 'db\tghcr.io/acme/imgs/zeta\ndb\tghcr.io/acme/imgs/alpha\nrc=0')" "$(removed_pairs "$SB" 2>/dev/null; echo "rc=$?")"
+policy 'active_set: [app]'
+check "removed_pairs: no section prints nothing, exit 0" "rc=0" "$(removed_pairs "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [app]' 'removed: []'
+check "removed_pairs: an empty list prints nothing, exit 0" "rc=0" "$(removed_pairs "$SB" 2>&1; echo "rc=$?")"
+removed_refused "a section that is not a list" "removed.*list" 'removed:' '  db: ghcr.io/acme/imgs/db'
+removed_second "an entry that is not a map" "map" '  - ghcr.io/acme/imgs/app'
+removed_second "no definition" "definition" "  - repository: ghcr.io/acme/imgs/app" "$E_DATE" "$E_REASON"
+removed_second "no repository" "repository" "$E_DEF" "$E_DATE" "$E_REASON"
+removed_second "no date" "date" "$E_DEF" "$E_REPO" "$E_REASON"
+removed_second "no reason" "reason" "$E_DEF" "$E_REPO" "$E_DATE"
+removed_second "an extra key" "successor" "$E_DEF" "$E_REPO" "$E_DATE" "$E_REASON" '    successor: other'
+removed_second "a definition that is a path" "definition" '  - definition: image/app' "$E_REPO" "$E_DATE" "$E_REASON"
+removed_second "the definition .." "definition" '  - definition: ..' "$E_REPO" "$E_DATE" "$E_REASON"
+removed_second "a repository with a tag" "repository" "$E_DEF" '    repository: ghcr.io/acme/imgs/app:1.0.0' "$E_DATE" "$E_REASON"
+removed_second "a repository with a digest" "repository" "$E_DEF" "    repository: ghcr.io/acme/imgs/app@sha256:$A" "$E_DATE" "$E_REASON"
+removed_second "a repository without a host" "repository" "$E_DEF" '    repository: app' "$E_DATE" "$E_REASON"
+removed_second "a date with a time" "date" "$E_DEF" "$E_REPO" '    date: 2026-12-01T10:00:00Z' "$E_REASON"
+removed_second "a quoted date with a time" "date" "$E_DEF" "$E_REPO" '    date: "2026-12-01T10:00:00Z"' "$E_REASON"
+removed_second "an empty reason" "reason" "$E_DEF" "$E_REPO" "$E_DATE" '    reason: ""'
+removed_second "a blank reason" "reason" "$E_DEF" "$E_REPO" "$E_DATE" '    reason: "  "'
+removed_second "a duplicate pair" "twice|duplicate" '  - definition: db' '    repository: ghcr.io/acme/imgs/zeta' "$E_DATE" "$E_REASON"
+
+# 33: removed_pairs: a key written twice is refused, for PyYAML keeps the last
+#     value silently: a second top-level section hides the first one's entries,
+#     a repeated key in an entry hides the repository it names. Nor is a missing
+#     policy file, a section without a value or the definition . an empty answer
+TWICE='twice|duplicate|repeat|more than once'
+removed_refused "two removed sections, the second empty" "removed_pairs: .*removed.*($TWICE)|removed_pairs: .*($TWICE).*removed" "${REMOVED_1[@]}" 'removed: []'
+removed_refused "two removed sections, the first empty" "removed_pairs: .*removed.*($TWICE)|removed_pairs: .*($TWICE).*removed" 'removed: []' "${REMOVED_1[@]}"
+removed_second "an entry with two repositories" "repository.*($TWICE)|($TWICE).*repository" "$E_DEF" "$E_REPO" '    repository: ghcr.io/acme/imgs/other' "$E_DATE" "$E_REASON"
+removed_second "an entry with two definitions" "definition.*($TWICE)|($TWICE).*definition" "$E_DEF" '    definition: other' "$E_REPO" "$E_DATE" "$E_REASON"
+removed_refused "a section without a value" "removed_pairs: .*removed.*list" 'removed:'
+removed_second "the definition ." "definition" '  - definition: .' "$E_REPO" "$E_DATE" "$E_REASON"
+rm "$SB/catalogue-policy.yaml"
+out=$(removed_pairs "$SB" 2>"$SB/stderr"); rc=$?
+check "removed_pairs: no policy file: exit 2, nothing on stdout, one ::error line naming it" "rc=2 stdout= lines=1 named=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ') named=$(grep -c '^::error.*catalogue-policy\.yaml' "$SB/stderr")"
+
+# 34: removed_pairs: what a repository's host is (a dot, a port or localhost) and
+#     what its path is; a value of another type; a file that is no policy. An
+#     impossible date is the YAML reader's own error and is refused like one.
+removed_second "a repository that is only a host" "repository" "$E_DEF" '    repository: ghcr.io' "$E_DATE" "$E_REASON"
+removed_second "a host without dot, port or localhost" "repository" "$E_DEF" '    repository: app/x' "$E_DATE" "$E_REASON"
+removed_second "upper case in a repository's path" "repository" "$E_DEF" '    repository: ghcr.io/acme/Imgs/app' "$E_DATE" "$E_REASON"
+removed_second "a reason that is a number" "reason" "$E_DEF" "$E_REPO" "$E_DATE" '    reason: 5'
+removed_second "a definition that is a number" "definition" '  - definition: 5' "$E_REPO" "$E_DATE" "$E_REASON"
+removed_refused "an impossible date, unquoted" "removed_pairs: .*(month|calendar day)" "${REMOVED_1[@]}" "$E_DEF" "$E_REPO" '    date: 2026-13-45' "$E_REASON"
+removed_refused "broken YAML" "removed_pairs: .*YAML" "${REMOVED_1[@]}" '  - definition: [app'
+policy '- active_set' '- removed'
+out=$(removed_pairs "$SB" 2>"$SB/stderr"); rc=$?
+check "removed_pairs: a policy that is a list: exit 2, nothing on stdout, one ::error line naming it" "rc=2 stdout= lines=1 named=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ') named=$(grep -c '^::error.*removed_pairs: .*map' "$SB/stderr")"
+for R in registry.acme.io:5000/imgs/app registry:5000/app localhost:5000/app localhost/app; do
+  policy 'active_set: [app]' 'removed:' "$E_DEF" "    repository: $R" "$E_DATE" "$E_REASON"
+  check "removed_pairs: the repository $R is accepted" "$(printf 'app\t%s\nrc=0' "$R")" "$(removed_pairs "$SB" 2>&1; echo "rc=$?")"
+done
+
+# 35: an entry may carry served_by, whose one value is the string upstream (a
+#     fork's record of upstream's repository): removed_pairs prints a marked
+#     entry like any other, removed_upstream prints the marked ones alone, in
+#     the same form. Any other value, or the key twice, is refused by both, as
+#     is every other malformed list: removed_upstream has no validation of its own
+E_UP='    served_by: upstream'
+policy 'active_set: [app]' "${REMOVED_1[@]}" "$E_DEF" "$E_REPO" "$E_DATE" "$E_REASON" "$E_UP" \
+  '  - served_by: "upstream"' '    definition: db' '    repository: ghcr.io/acme/imgs/alpha' "$E_DATE" "$E_REASON"
+check "removed_pairs: marked entries print like the others" "$(printf 'db\tghcr.io/acme/imgs/zeta\napp\tghcr.io/acme/imgs/app\ndb\tghcr.io/acme/imgs/alpha\nrc=0')" "$(removed_pairs "$SB" 2>&1; echo "rc=$?")"
+check "removed_upstream: the marked entries alone, declared order" "$(printf 'app\tghcr.io/acme/imgs/app\ndb\tghcr.io/acme/imgs/alpha\nrc=0')" "$(removed_upstream "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [app]' "${REMOVED_1[@]}"
+check "removed_upstream: no marked entry prints nothing, exit 0" "rc=0" "$(removed_upstream "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [app]'
+check "removed_upstream: no section prints nothing, exit 0" "rc=0" "$(removed_upstream "$SB" 2>&1; echo "rc=$?")"
+upstream_refused() { # label, the policy just refused by removed_pairs: removed_upstream's refusal is the same one
+  local out rc
+  out=$(removed_upstream "$SB" 2>"$SB/stderr2"); rc=$?
+  check "removed_upstream: $1: exit 2, nothing on stdout, removed_pairs' line" "rc=2 stdout= $(cat "$SB/stderr")" "rc=$rc stdout=$out $(cat "$SB/stderr2")"
+}
+marked() { printf '%s\n' "${REMOVED_1[@]}" "$E_UP" "$E_DEF" "$E_REPO" "$E_DATE" "$E_REASON" "$@"; } # further lines of the second entry
+for V in mirror Upstream '"upstream "' '"upstream\n"' '""' null '' true '[upstream]' '{upstream: true}'; do
+  removed_refused "served_by: $V" "entry #?2[^0-9].*served_by" "$(marked "    served_by: $V")"
+  upstream_refused "served_by: $V"
+done
+removed_refused "served_by twice" "entry #?2[^0-9].*(served_by.*($TWICE)|($TWICE).*served_by)" "$(marked "$E_UP" "$E_UP")"
+upstream_refused "served_by twice"
+removed_refused "served_by twice, the first another value" "entry #?2[^0-9].*served_by" "$(marked '    served_by: mirror' "$E_UP")"
+upstream_refused "served_by twice, the first another value"
+removed_refused "an extra key beside served_by" "entry #?2[^0-9].*successor" "$(marked "$E_UP" '    successor: other')"
+upstream_refused "an extra key beside served_by"
+removed_refused "an unmarked entry without a reason after a marked one" "entry #?2[^0-9].*reason" "${REMOVED_1[@]}" "$E_UP" "$E_DEF" "$E_REPO" "$E_DATE"
+upstream_refused "an unmarked entry without a reason after a marked one"
+removed_refused "a pair declared twice, marked once" "entry #?2[^0-9].*(twice|duplicate)" "${REMOVED_1[@]}" '  - definition: db' '    repository: ghcr.io/acme/imgs/zeta' "$E_DATE" "$E_REASON" "$E_UP"
+upstream_refused "a pair declared twice, marked once"
+rm "$SB/catalogue-policy.yaml"
+out=$(removed_upstream "$SB" 2>"$SB/stderr"); rc=$?
+check "removed_upstream: no policy file: exit 2, nothing on stdout, one ::error line naming it" "rc=2 stdout= lines=1 named=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ') named=$(grep -c '^::error.*catalogue-policy\.yaml' "$SB/stderr")"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
