@@ -138,6 +138,16 @@ removed:
 # adds entries here; onboarding adds one and removes it with the chart.
 proofs: {}
 
+# Finding F17 (requirements check; the owner's decision of 2026-11-24): how
+# far a compat decision's review_by may run from its decided_at (Req 4.8),
+# whole days written as <n>d. The accepted-risk pattern: an exception's
+# expired_at is bounded from its decided_at, so moving the date alone never
+# clears a lapse, and scripts/lint-compat.sh holds chart/*/chart.yaml's
+# compat: block to the same rule; only a new decided_at, a dated
+# re-decision, moves the clock. A decided_at after today is refused too. A
+# missing or malformed value is refused by name, never read as a default.
+compat_ceiling: 92d
+
 verification:
   # The registry namespace the four registry criteria bind through (Req 2.2,
   # 2.7, 2.21, 2.23): build.yml refuses a definition publishing outside it,

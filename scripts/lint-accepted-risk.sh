@@ -28,6 +28,14 @@
 # seam) or, without it, the UTC day of the wall clock; a DHC_TODAY that is
 # not a plain ISO date is refused by name with exit 2.
 #
+# Three outcomes (Req 6.10, review F20), so the daily rescan can tell a lane
+# that was judged from one that was not: exit 0, the lane was read and holds
+# no violation; exit 1, it was read and holds at least one. Both close with
+# 'lint-accepted-risk: N exception(s) checked' as the last line, N the entries
+# read across the lane. Exit 2, the lint could not evaluate (a policy value
+# missing or malformed, PyYAML not importable, an exceptions file it cannot
+# read, a bad DHC_TODAY): the cause is named and no closing line is printed.
+#
 # The reasoning stays in triage/LOG.md; this file carries only the fields the
 # gate and a reviewer need. See triage/README.md.
 set -euo pipefail
@@ -35,11 +43,20 @@ set -euo pipefail
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 LANE="triage/accepted-risk"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# PyYAML reads the policy and every exceptions file: without it nothing can be
+# judged, which is exit 2, not a violation.
+if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+  echo "::error::lint-accepted-risk: PyYAML is not importable, so neither the policy nor the accepted-risk lane can be read (pip install -r .github/requirements-ci.txt)"
+  exit 2
+fi
 # The clocks are declared, not constants (Req 6.49): the largest ceiling
 # bounds every entry, the warning window is what the rescan reports in.
-MAX_DAYS=$("$HERE/triage-policy.sh" "$ROOT" largest-ceiling)
-NOTICE_DAYS=$("$HERE/triage-policy.sh" "$ROOT" expiry-warning)
+# A clock that cannot be read leaves nothing to judge: exit 2, the cause
+# named by triage-policy.sh.
+MAX_DAYS=$("$HERE/triage-policy.sh" "$ROOT" largest-ceiling) || exit 2
+NOTICE_DAYS=$("$HERE/triage-policy.sh" "$ROOT" expiry-warning) || exit 2
 violations=0
+checked=0
 
 # Today is a calendar day: DHC_TODAY (a plain YYYY-MM-DD, the test seam) or,
 # without it, the UTC day of the wall clock. Anything else is refused by name.
@@ -83,7 +100,7 @@ try:
     import yaml
 except ImportError:
     print(f"::error file={rel}::risk treatment (Req 6.11): PyYAML is required to lint the accepted-risk lane")
-    sys.exit(1)
+    sys.exit(2)
 
 REQUIRED = ["id", "treatment", "owner", "ref", "blocked", "statement", "decided_at", "expired_at"]
 TREATMENTS = ("accept", "transfer")
@@ -98,17 +115,25 @@ WHY = {
     "expired_at": "the date this decision stops applying",
 }
 
-text = open(path, encoding="utf-8").read()
+# Exit 2: a file that cannot be read was never judged. Exit 0 or 1 end with
+# the number of entries read on a line of its own, for the closing line.
+try:
+    text = open(path, encoding="utf-8").read()
+except (OSError, UnicodeDecodeError) as exc:
+    print(f"::error file={rel}::lint-accepted-risk: cannot read this exceptions file, so it was not checked ({exc})")
+    sys.exit(2)
 lines = text.splitlines()
 
 try:
     doc = yaml.safe_load(text) or {}
 except yaml.YAMLError as exc:
     print(f"::error file={rel}::risk treatment (Req 6.11): not valid YAML — {exc}")
+    print(0)
     sys.exit(1)
 
 if not isinstance(doc, dict):
     print(f"::error file={rel}::risk treatment (Req 6.11): expected a mapping with a 'vulnerabilities' list")
+    print(0)
     sys.exit(1)
 
 entries = doc.get("vulnerabilities") or []
@@ -203,6 +228,7 @@ for index, entry in enumerate(entries):
         owner = entry.get("owner", "?")
         print(f"::warning file={rel},line={line}::risk treatment: {label} expires in {days} days ({expiry}) — owner {owner}")
 
+print(len(entries) if isinstance(entries, list) else 0)
 sys.exit(1 if errors else 0)
 PY
 )
@@ -222,9 +248,17 @@ if [ -d "$ROOT/$LANE" ]; then
       continue
     fi
 
-    if out=$(python3 -c "$PYSRC" "$f" "$rel" "$MAX_DAYS" "$NOTICE_DAYS" "$TODAY" "$HERE" 2>&1); then
-      :
-    else
+    rc=0
+    out=$(python3 -c "$PYSRC" "$f" "$rel" "$MAX_DAYS" "$NOTICE_DAYS" "$TODAY" "$HERE") || rc=$?
+    n="${out##*$'\n'}"
+    if [ "$rc" -gt 1 ] || ! [[ "$n" =~ ^[0-9]+$ ]]; then
+      [ -n "$out" ] && printf '%s\n' "$out"
+      echo "::error file=${rel}::lint-accepted-risk: this exceptions file could not be evaluated (exit ${rc}), so the lane was not judged"
+      exit 2
+    fi
+    checked=$((checked + n))
+    out="${out%"$n"}"; out="${out%$'\n'}"
+    if [ "$rc" -eq 1 ]; then
       violations=$((violations + 1))
     fi
     if [ -n "$out" ]; then
@@ -244,6 +278,8 @@ fi
 
 if [ "$violations" -gt 0 ]; then
   echo "lint-accepted-risk: ${violations} violation(s) — see triage/README.md (risk treatment)"
+  echo "lint-accepted-risk: ${checked} exception(s) checked"
   exit 1
 fi
 echo "lint-accepted-risk: risk-treatment lane satisfied"
+echo "lint-accepted-risk: ${checked} exception(s) checked"

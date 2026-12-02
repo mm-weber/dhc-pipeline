@@ -2,8 +2,10 @@
 # Tests for scripts/base-tree.sh: the one extraction of a pull request's base
 # that the checks comparing against it share (finding F8). Inside a git
 # checkout it resolves the merge base of <base-ref> and HEAD, writes image/,
-# catalogue-policy.yaml and triage/vex/ of that commit under <out-dir>, and
-# prints the commit id.
+# catalogue-policy.yaml, triage/vex/ and chart/ of that commit under
+# <out-dir>, and prints the commit id. chart/ is there for lint-compat.sh,
+# which compares the compat decisions in chart/*/chart.yaml with the base
+# (cluster 3.11, findings F17 and F20).
 #
 # Every case works in a real temporary git repository; nothing uses the
 # network, and neither the user's nor the system's git configuration is read.
@@ -60,15 +62,15 @@ stub() { # <name>: stdin is a stub of that command in $SB/bin; @REAL@ in it is t
   mkdir -p "$SB/bin"; sed "s|@REAL@|$(command -v "$1")|g" > "$SB/bin/$1"; chmod +x "$SB/bin/$1"
 }
 
-blobs() { # <commit> -> every file of the three paths in it, NUL-terminated '<blob id> <path>', sorted
-  git -C "$REPO" ls-tree -r -z "$1" image catalogue-policy.yaml triage/vex | sed -zE 's/^[0-7]+ [a-z]+ ([0-9a-f]+)\t/\1 /' | LC_ALL=C sort -z
+blobs() { # <commit> -> every file of the four paths in it, NUL-terminated '<blob id> <path>', sorted
+  git -C "$REPO" ls-tree -r -z "$1" image catalogue-policy.yaml triage/vex chart | sed -zE 's/^[0-7]+ [a-z]+ ([0-9a-f]+)\t/\1 /' | LC_ALL=C sort -z
 }
 written() { # -> every file or link under the out-dir, NUL-terminated '<blob id of its bytes> <path>', sorted
   [ -d "$OUTDIR" ] || return 0
   find "$OUTDIR" -mindepth 1 ! -type d -printf '%P\0' \
     | while IFS= read -r -d '' f; do printf '%s %s\0' "$(git -C "$REPO" hash-object --no-filters --stdin < "$OUTDIR/$f")" "$f"; done | LC_ALL=C sort -z
 }
-exact() { # <label> <commit>: the run just made gave exit 0, the commit's id, and the three paths byte for byte, nothing beside them
+exact() { # <label> <commit>: the run just made gave exit 0, the commit's id, and the four paths byte for byte, nothing beside them
   blobs "$2" > "$SB/want"; written > "$SB/got"
   [ -s "$SB/want" ] && [ "$RC" -eq 0 ] && [ "$OUT" = "$(id "$2")" ] && cmp -s "$SB/want" "$SB/got" \
     && pass "$1: exit 0, the id, every blob byte for byte" \
@@ -78,13 +80,14 @@ exact() { # <label> <commit>: the run just made gave exit 0, the commit's id, an
 # 1: the base branch moved on after the pull request branched off, and the
 #    head changed the same files: the base tree is the merge base's, not the
 #    base branch's tip and not the head's. Exit 0, the merge base's id alone
-#    on stdout, and the three paths under <out-dir> with the merge base's
+#    on stdout, and the four paths under <out-dir> with the merge base's
 #    content, nothing beside them (README.md and triage/LOG.md stay out).
 fresh
 put README.md "readme"
 put image/app/image.yaml "app at the merge base"
 put catalogue-policy.yaml "policy at the merge base"
 put triage/vex/app.json "vex at the merge base"
+put chart/app/chart.yaml "chart at the merge base"
 put triage/LOG.md "log"
 commit "the merge base"
 WANT_ID=$(id HEAD)
@@ -92,22 +95,24 @@ git -C "$REPO" checkout -q -b feature
 put image/app/image.yaml "app at the head"
 put catalogue-policy.yaml "policy at the head"
 put triage/vex/app.json "vex at the head"
+put chart/app/chart.yaml "chart at the head"
 commit "the head"
 git -C "$REPO" checkout -q main
 put image/app/image.yaml "app at the base's tip"
 put image/later/image.yaml "added on the base later"
 put catalogue-policy.yaml "policy at the base's tip"
 put triage/vex/app.json "vex at the base's tip"
+put chart/app/chart.yaml "chart at the base's tip"
 commit "the base moved on"
 git -C "$REPO" checkout -q feature
 run main "$OUTDIR"
-WANT_TREE=$'catalogue-policy.yaml: policy at the merge base\nimage/app/image.yaml: app at the merge base\ntriage/vex/app.json: vex at the merge base'
+WANT_TREE=$'catalogue-policy.yaml: policy at the merge base\nchart/app/chart.yaml: chart at the merge base\nimage/app/image.yaml: app at the merge base\ntriage/vex/app.json: vex at the merge base'
 GOT_TREE=$(tree "$OUTDIR")
 [ "$RC" -eq 0 ] && pass "base moved on: exit 0" || fail "base moved on: rc=$RC, want 0" "stderr: $ERR"
 [ "$OUT" = "$WANT_ID" ] && pass "base moved on: stdout is the merge base's commit id" \
   || fail "base moved on: stdout is not the merge base's commit id" "want: $WANT_ID" "got: $OUT" "stderr: $ERR"
-[ "$GOT_TREE" = "$WANT_TREE" ] && pass "base moved on: the three paths hold the merge base's content, nothing beside them" \
-  || fail "base moved on: the out-dir does not hold the merge base's three paths" "want:" "$WANT_TREE" "got:" "$GOT_TREE" "stderr: $ERR"
+[ "$GOT_TREE" = "$WANT_TREE" ] && pass "base moved on: the four paths hold the merge base's content, nothing beside them" \
+  || fail "base moved on: the out-dir does not hold the merge base's four paths" "want:" "$WANT_TREE" "got:" "$GOT_TREE" "stderr: $ERR"
 
 # 2: a definition the head deleted is in the base tree: the case the check
 #    exists for.
@@ -128,23 +133,23 @@ GOT_TREE=$(tree "$OUTDIR")
   && pass "deleted at the head: the file is in the base tree" \
   || fail "deleted at the head: want exit 0, the id and the deleted file in the base tree" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got:" "$GOT_TREE"
 
-# 3: a path the merge base does not have is left out and the other two are
-#    written (triage/vex/ is the one a real base can lack).
-for missing in triage/vex image catalogue-policy.yaml; do
+# 3: a path the merge base does not have is left out and the other three are
+#    written (triage/vex/ and chart/ are the ones a real base can lack).
+for missing in triage/vex image catalogue-policy.yaml chart; do
   fresh
-  put image/app/image.yaml "app"; put catalogue-policy.yaml "policy"; put triage/vex/app.json "vex"
+  put image/app/image.yaml "app"; put catalogue-policy.yaml "policy"; put triage/vex/app.json "vex"; put chart/app/chart.yaml "chart"
   rm -r "${REPO:?}/$missing"
   commit "the merge base"
   WANT_ID=$(id HEAD)
   git -C "$REPO" checkout -q -b feature
-  put image/app/image.yaml "app at the head"; put catalogue-policy.yaml "policy at the head"; put triage/vex/app.json "vex at the head"
+  put image/app/image.yaml "app at the head"; put catalogue-policy.yaml "policy at the head"; put triage/vex/app.json "vex at the head"; put chart/app/chart.yaml "chart at the head"
   commit "the head"
   run main "$OUTDIR"
-  WANT_TREE=$(printf 'catalogue-policy.yaml: policy\nimage/app/image.yaml: app\ntriage/vex/app.json: vex\n' | grep -v "^$missing")
+  WANT_TREE=$(printf 'catalogue-policy.yaml: policy\nchart/app/chart.yaml: chart\nimage/app/image.yaml: app\ntriage/vex/app.json: vex\n' | grep -v "^$missing")
   GOT_TREE=$(tree "$OUTDIR")
   [ "$RC" -eq 0 ] && [ "$OUT" = "$WANT_ID" ] && [ "$GOT_TREE" = "$WANT_TREE" ] \
-    && pass "base without $missing: exit 0, the id, the other two paths" \
-    || fail "base without $missing: want exit 0, the id, the other two paths" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "want:" "$WANT_TREE" "got:" "$GOT_TREE"
+    && pass "base without $missing: exit 0, the id, the other three paths" \
+    || fail "base without $missing: want exit 0, the id, the other three paths" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "want:" "$WANT_TREE" "got:" "$GOT_TREE"
 done
 
 # 4: run from a subdirectory of the checkout it writes the same tree. A
@@ -190,8 +195,9 @@ REPO="$SB/shallow"
 run origin/main "$OUTDIR"
 refused "shallow clone" origin/main
 
-# 6: a merge base that holds none of the three paths is no base to compare
-#    with: refused by name, never an empty tree with exit 0.
+# 6: a merge base that holds none of the four paths is no base to compare
+#    with: refused by name, never an empty tree with exit 0. One that holds
+#    chart/ alone is a base: chart/ is written, exit 0.
 fresh
 put README.md "readme"
 commit "the merge base"
@@ -199,7 +205,15 @@ git -C "$REPO" checkout -q -b feature
 put image/app/image.yaml "app"
 commit "the head"
 run main "$OUTDIR"
-refused "none of the three paths"
+refused "none of the four paths"
+fresh
+put README.md "readme"; put chart/app/chart.yaml "chart"
+commit "the merge base"
+git -C "$REPO" checkout -q -b feature
+put image/app/image.yaml "app"
+commit "the head"
+run main "$OUTDIR"
+exact "chart/ alone in the merge base" main
 
 # 7: the extraction fails part way: refused by name, and what was extracted
 #    before the failure is gone. A git that gives everything and then fails, a
@@ -338,13 +352,13 @@ attributes none < /dev/null
 run main "$OUTDIR"
 exact "odd names and contents" main
 
-# 11: a symlink or a submodule under the three paths in the merge base has no
+# 11: a symlink or a submodule under the four paths in the merge base has no
 #     content there to extract: refused by the name of its path, wherever it
-#     points; one of the three paths may itself be it.
-for path in image/app image/app/image.yaml image catalogue-policy.yaml triage/vex triage/vex/app.json; do
+#     points; one of the four paths may itself be it.
+for path in image/app image/app/image.yaml image catalogue-policy.yaml triage/vex triage/vex/app.json chart chart/app chart/app/chart.yaml; do
   for kind in "symlink out of the paths" "symlink within the paths" "dangling symlink" submodule; do
     fresh
-    put image/kept/image.yaml "kept"; put catalogue-policy.yaml "policy"; put triage/vex/kept.json "vex"
+    put image/kept/image.yaml "kept"; put catalogue-policy.yaml "policy"; put triage/vex/kept.json "vex"; put chart/kept/chart.yaml "chart"
     put elsewhere/image.yaml "elsewhere"
     rm -rf "$REPO/${path:?}"; mkdir -p "$(dirname "$REPO/$path")"
     up=$(dirname "$path" | sed 's|^\.$||; s|[^/][^/]*|..|g')
@@ -363,7 +377,7 @@ for path in image/app image/app/image.yaml image catalogue-policy.yaml triage/ve
     refused "$kind at $path" "$path"
   done
 done
-# a symlink outside the three paths, or one only the head has, is none of the base's
+# a symlink outside the four paths, or one only the head has, is none of the base's
 fresh
 put image/app/image.yaml "app"; put triage/LOG.md "log"
 ln -s image/app/image.yaml "$REPO/README.md"; ln -s LOG.md "$REPO/triage/latest"

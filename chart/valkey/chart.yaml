@@ -34,7 +34,10 @@ probe: set-get
 # Req 4.5 (task 11.4): the compat-variant decision as structured metadata.
 # Shape validated by chart/chart.schema.yaml (yamale, validate.yml); the
 # clock by scripts/lint-compat.sh, which fails validate once review_by has
-# passed (Req 4.8), and the rescan reports a lapse daily (Req 4.9). The
+# passed, when review_by is more than compat_ceiling (92 days) after
+# decided_at, when decided_at is after today, and when review_by moved
+# against the base of a pull request or a push without a later decided_at
+# (Req 4.8, finding F17); the rescan reports a lapse daily (Req 4.9). The
 # README below carries the reasoning; this block carries the decision. A
 # transfer: the ask sits with upstream (issue), and the date is when we
 # re-decide whether to keep shipping a shell.

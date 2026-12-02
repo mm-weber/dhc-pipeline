@@ -1674,7 +1674,10 @@ lapsed, and the compiler publishes `under_investigation` naming the lapse. A spa
 equal to its ceiling still passes: the covered days run from `decided_at` through
 the day before `expired_at`, exactly `expired_at` minus `decided_at` days. A
 chart's compat `review_by` is not part of this: it is a deadline that still passes
-on its own day and fails the day after (Req 4.8).
+on its own day and fails the day after (Req 4.8). It is also at most
+`compat_ceiling` (92 days) after its `decided_at`, the `decided_at` is not after
+today, and on a pull request or a push to `main` a `review_by` moved against the
+base needs a later `decided_at` (finding F17, the owner's option B of 2026-12-02).
 
 Each entry carries a `blocked:` field stating why avoid and mitigate were
 unavailable — presence machine-enforced, content judged at review. It is what
@@ -2210,6 +2213,7 @@ ports: [3000/tcp]
 | Daily authenticity re-verification mismatch | rescan run fails; issue filed labelled as a supply-chain signal | 3.10 |
 | Daily authenticity re-verification cannot read an origin | rescan run fails naming the definition, the origin and the HTTP status or transport error; the record says not measured (`ok: null`); no issue filed | 3.13 |
 | Compat review-by date passes | validate.yml fails on any PR until re-decided; rescan reports it daily | 4.8, 4.9 |
+| Compat review-by date more than the compat ceiling (92 days) after its decision date, a decision date after today, or a review-by date moved against the base of a pull request or a push without a later decision date | validate.yml fails naming the decision (lint-compat.sh; the base comparison in the F8 step) | 4.8 |
 | Definition names a dhi.io repository off the /main path | validate.yml fails naming the repository | 1.12 |
 | Private vulnerability reporting found disabled | daily invariants step fails the rescan run naming it | 9.3 |
 | Committed ruleset differs from the live ruleset | daily invariants step fails the rescan run naming each difference | 9.9 |

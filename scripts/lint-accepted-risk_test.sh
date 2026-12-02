@@ -410,5 +410,137 @@ fi
 on_day_case "DHC_TODAY=tomorrow is refused with exit 2" tomorrow 2 "DHC_TODAY"
 on_day_case "DHC_TODAY=20261224 is refused with exit 2" 20261224 2 "DHC_TODAY"
 
+# --- Req 6.10 (F20): a run that could not judge says so, a run that did says how much -
+
+# 33: the daily rescan step (rescan.yml, "accepted-risk expiries") reports the
+#     lint's expiry lines and reads every other outcome as a failure, and the
+#     status step requires the lint's closing line. So the lint has three
+#     outcomes, never two: exit 0 (the lane was read and holds no violation),
+#     exit 1 (the lane was read and holds one), both closing with exactly
+#     'lint-accepted-risk: N exception(s) checked' as the last line, N the
+#     entries read across the lane; and exit 2 (the lint could not evaluate:
+#     a policy value missing or malformed, PyYAML not importable, an
+#     exceptions file it cannot read), naming the cause and printing no
+#     closing line. Before: with expiry_warning removed or PyYAML unimportable
+#     the daily report printed '_none_' and its step exited 0 (review F20).
+summary_case() { # name, expected_exit, entries_checked, [env assignments]
+  local name="$1" expected="$2" n="$3" out rc last; shift 3
+  out=$(env "$@" "$LINT" "$SB" 2>&1); rc=$?
+  last=$(tail -n 1 <<<"$out")
+  if [ "$rc" -ne "$expected" ]; then
+    echo "FAIL $name: exit $rc, expected $expected"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  if [ "$last" != "lint-accepted-risk: $n exception(s) checked" ]; then
+    echo "FAIL $name: last line is '$last', expected 'lint-accepted-risk: $n exception(s) checked'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  echo "ok   $name"
+}
+cannot_evaluate_case() { # name, expect_substring, [env assignments]
+  local name="$1" substr="$2" out rc; shift 2
+  out=$(env "$@" "$LINT" "$SB" 2>&1); rc=$?
+  if [ "$rc" -ne 2 ]; then
+    echo "FAIL $name: exit $rc, expected 2"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  if ! grep -qF "$substr" <<<"$out"; then
+    echo "FAIL $name: output missing '$substr'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  if grep -qE '^lint-accepted-risk: [0-9]+ exception\(s\) checked$' <<<"$out"; then
+    echo "FAIL $name: a run that could not evaluate printed the closing line"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  echo "ok   $name"
+}
+
+# 33a: the closing line on exit 0 and exit 1, counting the entries read
+fresh
+summary_case "an empty lane closes with 0 exception(s) checked" 0 0
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
+summary_case "a clean lane closes with 1 exception(s) checked" 0 1
+fresh
+{ echo "vulnerabilities:"; valid_body "$SOON_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
+summary_case "a lane with an expiry warning closes with 1 exception(s) checked" 0 1
+fresh
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"
+  valid_body "$OK_DATE" | sed 's/CVE-2026-33186/CVE-2026-99999/;s/^    owner: .*//'; } \
+  > "$SB/triage/accepted-risk/grafana.yaml"
+summary_case "a lane with a violation closes with 2 exception(s) checked" 1 2
+fresh
+{ echo "vulnerabilities:"; valid_body "$PAST_DATE" "$OLD_DECISION"; } > "$SB/triage/accepted-risk/grafana.yaml"
+summary_case "a lane with a lapsed entry closes with 1 exception(s) checked" 1 1
+
+# 33b: the warning window missing or malformed: nothing can be called
+#      expiring, so the run judged nothing and names the value
+fresh
+{ echo "vulnerabilities:"; valid_body "$SOON_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
+sed -i '/expiry_warning:/d' "$SB/catalogue-policy.yaml"
+cannot_evaluate_case "expiry_warning missing exits 2 by name" "expiry_warning"
+fresh
+{ echo "vulnerabilities:"; valid_body "$SOON_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
+sed -i 's/expiry_warning: 14d/expiry_warning: two weeks/' "$SB/catalogue-policy.yaml"
+cannot_evaluate_case "expiry_warning malformed exits 2 by name" "expiry_warning"
+
+# 33c: PyYAML not importable (a shim on PYTHONPATH whose yaml module fails to
+#      import, as in a runner where the pip install did not happen)
+NOYAML=$(mktemp -d)
+printf 'raise ImportError("No module named yaml (simulated by lint-accepted-risk_test.sh)")\n' > "$NOYAML/yaml.py"
+fresh
+{ echo "vulnerabilities:"; valid_body "$SOON_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
+cannot_evaluate_case "PyYAML not importable exits 2 by name" "PyYAML" \
+  PYTHONPATH="$NOYAML" PYTHONDONTWRITEBYTECODE=1
+fresh
+cannot_evaluate_case "PyYAML not importable exits 2 by name, even with an empty lane" "PyYAML" \
+  PYTHONPATH="$NOYAML" PYTHONDONTWRITEBYTECODE=1
+rm -rf "$NOYAML"
+
+# 33d: an exceptions file the lint cannot read is not a violation in it: the
+#      file was never judged. (Under root a mode-000 file stays readable, so
+#      the case says so rather than passing on a file that was read.)
+fresh
+{ echo "vulnerabilities:"; valid_body "$SOON_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
+chmod 000 "$SB/triage/accepted-risk/grafana.yaml"
+if [ -r "$SB/triage/accepted-risk/grafana.yaml" ]; then
+  echo "FAIL an unreadable exceptions file exits 2 by name: the file stays readable (run as root?), so the case cannot be set up"
+  FAILURES=$((FAILURES+1))
+else
+  cannot_evaluate_case "an unreadable exceptions file exits 2 by name" "triage/accepted-risk/grafana.yaml"
+fi
+chmod 644 "$SB/triage/accepted-risk/grafana.yaml"
+
+# --- review F17, F20 (cluster 3.11): pins on the three outcomes ---------------
+
+# 33e: an exceptions file that is not valid YAML is a violation in a lane that
+#      was read (exit 1), named by its file; its entries could not be read, so
+#      they count as none and the run closes with 0 exception(s) checked.
+fresh
+printf 'vulnerabilities:\n  - id: CVE-2026-33186\n    paths: [unclosed\n' > "$SB/triage/accepted-risk/grafana.yaml"
+run_case "an exceptions file that is not valid YAML fails by name" 1 "triage/accepted-risk/grafana.yaml"
+summary_case "an exceptions file that is not valid YAML closes with 0 exception(s) checked" 1 0
+
+# 33f: the largest ceiling missing from the policy (HIGH, 90d here, the
+#      bound every entry is measured against): no span can be judged, so the
+#      run judged nothing, exits 2 and names the missing ceiling.
+fresh
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
+sed -i 's/ceilings: {CRITICAL: 30d, HIGH: 90d}/ceilings: {CRITICAL: 30d}/' "$SB/catalogue-policy.yaml"
+cannot_evaluate_case "the largest ceiling missing from the policy exits 2 by name" "HIGH has no ceiling"
+
+# 33g: the closing count is the sum across the lane, not the last file's:
+#      two exceptions files with 2 and 3 entries close with 5.
+fresh
+mkdir -p "$SB/image/cert-manager"
+printf 'image: ghcr.io/mm-weber/dhc/cert-manager\n' > "$SB/image/cert-manager/image.yaml"
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"
+  valid_body "$OK_DATE" | sed 's/CVE-2026-33186/CVE-2026-99999/'; } \
+  > "$SB/triage/accepted-risk/grafana.yaml"
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"
+  valid_body "$OK_DATE" | sed 's/CVE-2026-33186/CVE-2026-99998/'
+  valid_body "$OK_DATE" | sed 's/CVE-2026-33186/CVE-2026-99997/'; } \
+  > "$SB/triage/accepted-risk/cert-manager.yaml"
+summary_case "two exceptions files with 2 and 3 entries close with 5 exception(s) checked" 0 5
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
