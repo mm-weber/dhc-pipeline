@@ -554,5 +554,54 @@ smoke_on "$SB/vex-case.json" "$SB/trivy-case.json"
   && pass "namespace and name compare without case (BurntSushi/toml matches burntsushi/toml@v1.4.0): missing by name" \
   || fail "namespace and name compare without case: expected CVE-2026-170001 missing by name" "rc=$rc missing named: '$(missing_named)'" "$out" "$(jq -c .authoritative "$SB/smoke.json")"
 
+# 22-24: consumer-smoke tells vex-portability.sh's exits apart (finding F34 of the requirements check; owner's
+#     disposition of 2026-11-28, option 1): 0 clean; 1 a divergence under consumers.gating, the smoke run fails
+#     naming it; 2 no portability block written, the smoke run fails naming that. With consumers.gating off a
+#     divergence (vex-portability exits 0) changes nothing. One fixture for all three: trivy (authoritative)
+#     suppresses CVE-2026-100349 on kin-openapi, grype reports it (the owner's example).
+vex3 "$SB/vex-gate.json" "CVE-2026-100349 not_affected pkg:golang/github.com/getkin/kin-openapi"
+cat > "$SB/trivy-gate.json" <<'EOF'
+{"Results":[{"Vulnerabilities":[],
+ "ExperimentalModifiedFindings":[
+  {"Type":"vulnerability","Status":"not_affected","Source":"openvex.json","Finding":{"VulnerabilityID":"CVE-2026-100349","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}}}]}]}
+EOF
+cat > "$SB/grype-gate.json" <<'EOF'
+{"matches":[{"vulnerability":{"id":"CVE-2026-100349","severity":"High"},"artifact":{"purl":"pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}}],"ignoredMatches":[]}
+EOF
+cp "$SB/root/catalogue-policy.yaml" "$SB/policy-plain.yaml"
+with_gating() { sed "s/^  gating: false$/  gating: $1/" "$SB/policy-plain.yaml" > "$SB/root/catalogue-policy.yaml"; }
+gate_errors() { grep '::error::' <<<"$out" | grep 'CVE-2026-100349' | grep 'grype'; }
+export STUB_GRYPE_JSON="$SB/grype-gate.json"
+
+# 22: consumers.gating false (as published): the divergence is in the block, the run passes, no error names it
+with_gating false
+smoke_on "$SB/vex-gate.json" "$SB/trivy-gate.json"
+[ "$(grep -c '^  gating: false$' "$SB/root/catalogue-policy.yaml")" -eq 1 ] && [ "$rc" -eq 0 ] && [ -z "$(gate_errors)" ] \
+  && grep -q 'grype: 0 agree, 1 DIVERGENCE, 0 absent' "$SB/smoke.md" \
+  && jq -e '.portability.consumers.grype.divergence == 1' "$SB/smoke.json" >/dev/null \
+  && pass "consumers.gating false: a grype divergence on CVE-2026-100349 is in the block and changes nothing (exit 0, no error)" \
+  || fail "consumers.gating false: a divergence changes nothing" "rc=$rc errors: '$(gate_errors)'" "$out" "$(grep -A3 '^- smoke' "$SB/smoke.md")"
+
+# 23: consumers.gating true: the same divergence fails the smoke run (exit 1) naming it; the block is still written
+with_gating true
+smoke_on "$SB/vex-gate.json" "$SB/trivy-gate.json"
+[ "$(grep -c '^  gating: true$' "$SB/root/catalogue-policy.yaml")" -eq 1 ] && [ "$rc" -eq 1 ] && [ -n "$(gate_errors)" ] \
+  && grep -q 'grype: 0 agree, 1 DIVERGENCE, 0 absent' "$SB/smoke.md" \
+  && jq -e '.portability.consumers.grype.divergence == 1 and .authoritative.missing == 0' "$SB/smoke.json" >/dev/null \
+  && pass "consumers.gating true: a grype divergence on CVE-2026-100349 fails the smoke run by name (exit 1)" \
+  || fail "consumers.gating true: a divergence fails the smoke run by name, expected exit 1 and an ::error:: line naming CVE-2026-100349 and grype" "rc=$rc errors: '$(gate_errors)'" "$out"
+
+# 24: vex-portability exits 2 and writes no block (here: consumers.gating holds no boolean, so it refuses
+#     before writing): the smoke run fails naming that no portability block exists
+with_gating maybe
+smoke_on "$SB/vex-gate.json" "$SB/trivy-gate.json"
+[ "$(grep -c '^  gating: maybe$' "$SB/root/catalogue-policy.yaml")" -eq 1 ] && [ "$rc" -eq 1 ] \
+  && ! grep -q '#### VEX portability' "$SB/smoke.md" \
+  && grep '::error::consumer-smoke:' <<<"$out" | grep -qi 'portability block' \
+  && pass "no portability block (vex-portability exit 2): the smoke run fails naming it" \
+  || fail "no portability block (vex-portability exit 2): expected exit 1 and an ::error::consumer-smoke: line naming the missing portability block" "rc=$rc" "$out"
+cp "$SB/policy-plain.yaml" "$SB/root/catalogue-policy.yaml"
+export STUB_GRYPE_JSON="$SB/grype.json"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
