@@ -97,7 +97,9 @@ today_refused 20261224
 
 # 10: the pin's shape (F15, Req 4.1; cluster 3.10): yamale with the real
 # schema. upstream.version is one exact chart version X.Y.Z (a semver
-# pre-release allowed, build metadata refused), never a range Helm would
+# pre-release allowed, build metadata refused; one leading lower-case v
+# allowed, as Jetstack's cert-manager chart carries it: 'version: v1.21.3',
+# which helm accepts), never a range Helm would
 # resolve to a newer chart; upstream.sha256 records the sha256 of the upstream
 # chart archive, 64 lower-case hex. Each refusal names the field. The sha256
 # below is a fixture value, not the real archive's.
@@ -121,7 +123,11 @@ pin 10.5.15
 schema_case "an exact version with its archive's sha256 passes" pass
 pin 1.2.3-rc.1
 schema_case "an exact pre-release version passes" pass
-for v in '>=0.0.0' '~1.2' '^1.2.3' '1.2' '1.2.x' 'v1.2.3' '' '1.2.3 ' '1.2.3+build.1'; do
+for v in v1.2.3 v1.21.3; do
+  pin "$v"
+  schema_case "an exact version with one leading v ('$v') passes" pass
+done
+for v in '>=0.0.0' '~1.2' '^1.2.3' '1.2' '1.2.x' 'V1.2.3' 'vv1.2.3' 'v1.2' 'v>=1.0.0' '' '1.2.3 ' '1.2.3+build.1'; do
   pin "$v"
   schema_case "version '$v' is refused by name" refuse upstream.version
 done
