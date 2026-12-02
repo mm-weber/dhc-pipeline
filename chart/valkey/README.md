@@ -132,9 +132,13 @@ never simply forgotten. `review_by` is at most `compat_ceiling` days after
 `decided_at` (`catalogue-policy.yaml`, 92 today) and `decided_at` is not
 after today (finding F17): today's record, 2026-11-23 to 2026-12-24 (31
 days), passes; moving `review_by` to 2027-03-01 without a new `decided_at`
-fails. The ceiling bounds the date and does not force a re-decision inside
-it: after the lapse on 2026-12-25, `review_by` moved alone to 2027-02-23
-still passes; from 2027-02-24 on only a new `decided_at` clears the lapse.
+fails. Inside the ceiling a moved `review_by` needs a new decision too:
+validate compares each pull request and each push to `main` with its base
+(the owner's option B of 2026-12-02), so 2026-12-24 moved alone to
+2027-02-23, `decided_at` still 2026-11-23, is refused with "review_by moved
+from 2026-12-24 to 2027-02-23 but decided_at stayed 2026-11-23; record a new
+decision"; a re-decision with `decided_at` 2026-12-20 and `review_by`
+2027-03-20 passes.
 
 **Re-decided 2026-11-23, for one month.** The first decision (2026-08-25)
 ran to 2026-11-24. Measured again on the chart's 1.0.0 release (2026-11-13,
