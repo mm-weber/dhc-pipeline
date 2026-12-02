@@ -28,7 +28,8 @@
 #              the same instant is refused, because Trivy then decides by array
 #              order. It carries no justification, impact_statement or
 #              action_statement, and says in status_notes why the claim fell
-#   Req 6.20 — a versionless product says why its claim survives a bump
+#   Req 6.20: a versionless product says why its claim survives a bump; a
+#              correction (under_investigation) claims nothing, so it is not asked
 #
 # A wrong product identifier produces no error of any kind. Trivy suppresses a
 # finding only when the product AND the subcomponent match, and a statement that
@@ -165,7 +166,10 @@ check_product() { # rel, cve, product purl, subcomponent count, status, correcti
   # keeps excusing the finding after a bump that changed what it links. Left to
   # a default every statement drifts here, because versionless suppresses most
   # and costs least to write — the note is what turns it back into a decision.
-  if [ -z "$version" ] && [[ "$notes" != *"version-independent:"* ]]; then
+  # A correction hides no finding on any release, so the note is not asked of
+  # it; whether it corrects anything is Req 6.39's question above.
+  if [ -z "$version" ] && [ "$status" != "under_investigation" ] \
+     && [[ "$notes" != *"version-independent:"* ]]; then
     report "$rel" 6.20 "$cve product '$purl' carries no version, so it claims every build of this image — including releases nobody has examined yet — and its 'status_notes' does not say why the claim survives a version change. Either scope it to the published tag it was argued about, or write 'version-independent: <why>' into status_notes (triage/README.md)"
   fi
 
