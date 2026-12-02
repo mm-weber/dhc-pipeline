@@ -609,5 +609,42 @@ fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "         
 sed -i 's|^  builds:|  keyring:\n    - https://dhi.io/keyring/dhi-apk@docker-0F81AD7700D99184.rsa.pub\n  builds:|' "$SB/image/app/image.yaml"
 run_case "dhi.io: a keyring url under keyring: is outside repositories: and is not judged" 0
 
+# --- every uses: value is pinned (review F5, part 1; Req 1.2, 1.6) -----------
+# The lint read uses: only in block style and only when its first segment held
+# a registry dot, so a Docker Hub short name, a library/ path and any flow-style
+# step passed unpinned. The one exemption is the frontend's action form, the
+# name/name@vN the definitions under image/ use (go/build@v1, go/bump@v2).
+
+uses_def() { # builds-body -> a definition around one builds: list
+  printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ncontents:\n  builds:\n%s\n' "$SYNTAX" "$1"
+}
+
+# 77: a Docker Hub short name is a floating builder, refused by name
+fresh; uses_def "    - name: build
+      uses: golang:1.25-alpine" > "$SB/image/app/image.yaml"
+run_case "uses: a Docker Hub short name fails, naming it" 1 "'golang:1.25-alpine'"
+
+# 78: a library/ path has no dot in its first segment and is still an image
+fresh; uses_def "    - name: build
+      uses: library/golang:1.25-alpine" > "$SB/image/app/image.yaml"
+run_case "uses: a library/ path fails, naming it" 1 "'library/golang:1.25-alpine'"
+
+# 79: flow style is read as YAML, not skipped
+fresh; uses_def '    - {name: build, uses: "dhi.io/golang:1.27"}' > "$SB/image/app/image.yaml"
+run_case "uses: a flow-style floating reference fails, naming it" 1 "'dhi.io/golang:1.27'"
+
+# 80: controls. Block style unpinned is refused as before; pinned passes in
+#     either style, beside the action forms the shipped definitions use.
+fresh; uses_def "    - name: build
+      uses: dhi.io/golang:1.27" > "$SB/image/app/image.yaml"
+run_case "uses: block-style unpinned dhi.io still fails" 1 "'dhi.io/golang:1.27'"
+fresh; uses_def "    - name: build
+      uses: dhi.io/golang:1.27@$DIGEST
+      pipeline:
+        - uses: go/bump@v2
+        - uses: go/build@v1
+    - {name: other, uses: \"dhi.io/golang:1.27@$DIGEST\"}" > "$SB/image/app/image.yaml"
+run_case "uses: digest-pinned (block and flow) and action forms pass" 0
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
