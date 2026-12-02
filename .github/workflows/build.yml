@@ -789,10 +789,11 @@ jobs:
       # reachability tool whose findings can also break CI is a second gate
       # nobody designed, and its false negatives would then be silently
       # passing images. That the evidence exists is gated (finding F21): the
-      # step records installed, export, listed and broken, and the step
-      # "govulncheck evidence gate" further down fails the leg by name when
-      # the tool did not install, the image export failed, the candidates
-      # could not be listed, or a Go binary produced no output.
+      # step records installed, export, listed, broken and reported, and the
+      # step "govulncheck evidence gate" further down fails the leg by name
+      # when the tool did not install, the image export failed, the
+      # candidates could not all be listed, a Go binary produced no output,
+      # or the report could not be written.
       - name: govulncheck reachability (Req 6.13)
         id: govulncheck
         if: github.event_name == 'pull_request'
@@ -843,8 +844,23 @@ jobs:
             export_ok=true
             docker export "$cid" | tar -x --no-same-owner --no-same-permissions \
               --exclude 'dev/*' --exclude 'proc/*' --exclude 'sys/*' -C rootfs || export_ok=false
-            docker rm -f "$cid" >/dev/null
+            # Removing the temporary container is cleanup, not evidence: a
+            # failed rm (for example a daemon hiccup after the export already
+            # finished) is a warning and never ends the step under bash -e, nor
+            # turns a complete export into a failed one.
+            docker rm -f "$cid" >/dev/null || echo "::warning::the temporary container ${cid} of ${ref} could not be removed; the export itself is not affected"
           fi
+          # The unpack keeps the image's modes, so a file the image ships as
+          # mode 000 (for example /etc/shadow on a CIS-hardened image) or a
+          # mode-000 directory is unreadable to this runner user: go-candidates
+          # would name it as unreadable and the rm -rf below could not delete
+          # inside such a directory. The files are ours (--no-same-owner), so
+          # give the owner read and write on everything and search on
+          # directories (write too: rm needs it on a mode-000 or 555 directory
+          # to delete what is inside). A
+          # chmod that still fails is left to go-candidates, which names what
+          # it cannot read (listed=false).
+          chmod -R u+rwX rootfs || echo "::warning::some files of ${ref} could not be made readable; go-candidates below names them"
           echo "export=${export_ok}" >> "$GITHUB_OUTPUT"
           if [ "$export_ok" != true ]; then
             rm -rf rootfs
@@ -859,6 +875,10 @@ jobs:
           # -m` is the actual test of a Go binary, and it fails fast on
           # anything that is not one (no execute-bit filter: the bit is not
           # what makes a file a Go binary, review D3).
+          # On exit 1 go-candidates still prints every ELF file it could read
+          # (for example all of /usr/bin when only one file in /root was
+          # unreadable): those are still checked below, and listed=false keeps
+          # the evidence gate red for the ones it could not read.
           if elves=$(scripts/go-candidates.sh rootfs); then listed=true; else listed=false; fi
           echo "listed=${listed}" >> "$GITHUB_OUTPUT"
           args=(); candidates=0; broken=()
@@ -886,6 +906,17 @@ jobs:
           rm -rf rootfs
           df -h / | tail -1
 
+          # The report is written before the summary so that its failure is
+          # recorded (reported=false) and named by the evidence gate, rather
+          # than lost inside the summary pipeline. For example a JSON file that
+          # jq cannot parse: govulncheck-report.sh still prints the other
+          # binaries and an input error where that table would be, and exits 1.
+          reported=true
+          if [ "${#args[@]}" -gt 0 ]; then
+            scripts/govulncheck-report.sh "${args[@]}" > gv/report.md || reported=false
+          fi
+          echo "reported=${reported}" >> "$GITHUB_OUTPUT"
+
           {
             echo "### govulncheck — ${ref}"
             echo
@@ -898,12 +929,15 @@ jobs:
               printf -- '- %s\n' "${broken[@]}"
               echo
             fi
-            if [ "${candidates}" -eq 0 ]; then
+            if [ "${candidates}" -eq 0 ] && [ "$listed" != true ]; then
+              echo "_no Go binary among the files that could be read; not all files could be listed, so this does not show the image has none._"
+            elif [ "${candidates}" -eq 0 ]; then
               echo "_no Go binaries found in this image (no ELF file that \`go version -m\` reads)._"
             elif [ "${#args[@]}" -eq 0 ]; then
               echo "_${candidates} Go binary(ies) found, none measured._"
             else
-              scripts/govulncheck-report.sh "${args[@]}"
+              cat gv/report.md
+              [ "$reported" = true ] || { echo; echo "_the govulncheck report could not be written in full; the input errors above name what is missing._"; }
               echo
               echo "> \`symbol\` forbids a \`not_affected\` /"
               echo "> \`vulnerable_code_not_in_execute_path\` statement (Req 6.14)."
@@ -915,6 +949,7 @@ jobs:
             exit 1
           fi
           [ "$listed" = true ] || { echo "::error::the ELF files of ${ref} could not all be listed (scripts/go-candidates.sh above names them); the evidence is incomplete (Req 6.13)"; exit 1; }
+          [ "$reported" = true ] || { echo "::error::the govulncheck report could not be written for ${ref} (govulncheck-report.sh above names the input); the evidence is incomplete (Req 6.13)"; exit 1; }
 
       - name: Grype second opinion (CRITICAL present)
         if: github.event_name == 'pull_request' && steps.trivy.outputs.crit != '0'
@@ -987,6 +1022,7 @@ jobs:
           EXPORTED: ${{ steps.govulncheck.outputs.export }}
           LISTED: ${{ steps.govulncheck.outputs.listed }}
           BROKEN: ${{ steps.govulncheck.outputs.broken }}
+          REPORTED: ${{ steps.govulncheck.outputs.reported }}
           NAME: ${{ matrix.name }}
         run: |
           set -euo pipefail
@@ -996,6 +1032,8 @@ jobs:
           [ "$EXPORTED" = true ] || { echo "::error::${NAME}: the image filesystem could not be exported, so no reachability evidence was produced (Req 6.13, finding F21)"; exit 1; }
           [ "$LISTED" = true ] || { echo "::error::${NAME}: the ELF files of the image could not all be listed, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
           [ "$BROKEN" = 0 ] || { echo "::error::${NAME}: govulncheck produced no output for ${BROKEN:-an unknown number of} Go binary(ies); the step above names them (Req 6.13, finding F21)"; exit 1; }
+          [ -n "$REPORTED" ] || { echo "::error::${NAME}: the govulncheck step ended before it recorded whether the report was written, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
+          [ "$REPORTED" = true ] || { echo "::error::${NAME}: the govulncheck report could not be written, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
           echo "${NAME}: govulncheck ran over every Go binary it found"
 
       - name: VEX portability gate (Req 9.12)
