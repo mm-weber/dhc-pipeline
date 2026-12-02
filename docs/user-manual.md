@@ -565,11 +565,28 @@ README's verify recipe run verbatim against one supported digest, each
 step's result (ok or failed), a missing opening line named, each
 suppressing statement counted as suppressed a
 reported finding, nothing to suppress (the finding is not reported at
-all) or missing, and
+all) or missing (Trivy still reports the finding, which fails the run), and
 the `--vex oci` reading compared with the extracted document) and the **VEX
 portability block** (Req 9.12: per statement the authoritative scanner
 suppressed on a supported platform manifest, each other consumer's result);
-PR scans carry the same block for the image under review. Then the **VEX
+PR scans carry the same block for the image under review.
+
+How the smoke test finds the finding a statement answers: it matches the
+two the way OpenVEX itself does (go-vex v0.2.9 `PurlMatches`, the owner's
+decision of 2026-12-02). The package's type, namespace and name must be
+equal; a version is compared only when the statement names one (then it
+must be equal, Trivy's leading `v` ignored); every qualifier the statement
+names must be on the finding with the same value. Our statements name the
+package without a version (Req 6.19) and Trivy's findings carry one, so the
+statement on CVE-2026-100349 about `pkg:golang/github.com/getkin/kin-openapi`
+matches the finding on `pkg:golang/github.com/getkin/kin-openapi@v0.133.0`.
+A statement without a subcomponent matches every package of its CVE. When
+several statements match one finding, the newest by its own timestamp
+decides, so a claim corrected by a later statement is not expected to
+suppress. Until 2026-12-02 the test compared the exact package key the
+portability block uses, version included: no statement ever matched a
+finding, every one counted as nothing to suppress, and missing could not
+happen. Then the **VEX
 compilation report** (Req 6.33):
 per image, the scanned digest, statements applied, statements dropped — with
 "digest unresolved, no VEX applied" called out. This is what distinguishes

@@ -690,7 +690,16 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      wrote nothing), fixed in the renderer with braces. ADR 0004's `--vex oci` check
      rides inside the smoke test: fewer suppressions through the attestation than through
      the extracted document is a missing suppression in the authoritative consumer and
-     fails the run; more is reported. Grype's real matching is first measured by the
+     fails the run; more is reported. As built, corrected 2026-12-02 (the owner's decision
+     A): the smoke test matches a statement to a Trivy finding by OpenVEX's own rule (go-vex
+     v0.2.9 `PurlMatches`), not by the portability block's canonical key: type, namespace
+     and name equal, a version compared only when the statement names one, every qualifier
+     of the statement present on the finding; the newest matching statement decides, so a
+     corrected claim is not expected to suppress. The statements' subcomponents carry no
+     version (Req 6.19) and Trivy's findings do, so under the key no statement ever matched
+     (the one on CVE-2026-100349 about `pkg:golang/github.com/getkin/kin-openapi` against
+     the finding at `@v0.133.0`) and a missing suppression could never fail the run.
+     Grype's real matching is first measured by the
      first rescan after the merge (its database is unreachable from the devcontainer);
      the rehearsal used a stub that honours the statements.
      The register (13.5) had twenty deliberate rows and two pending automation at that

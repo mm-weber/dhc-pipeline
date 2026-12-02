@@ -27,7 +27,19 @@
 #      because the consumer does not report that finding at all (a toolchain
 #      bump removed it, or the database never had it); or it is MISSING, the
 #      finding still reported. Only missing fails the run, naming the
-#      statement. The first real run (2026-09-08, cert-manager-cainjector)
+#      statement. A statement is matched to a finding by OpenVEX's own rule
+#      (go-vex v0.2.9 PurlMatches; owner's decision of 2026-12-02): purl
+#      type, namespace and name equal; a version compared only when the
+#      statement carries one (a leading v ignored); every qualifier of the
+#      statement present and equal on the finding (golang and apk namespace
+#      and name compared without case, as go-vex does); a statement without a
+#      subcomponent matches every package of its CVE. Not vex-consumer.sh's
+#      key for comparing scanners: our subcomponents carry no version (Req
+#      6.19), Trivy's findings do. Of the statements matching one finding the
+#      newest by its own timestamp decides (a later statement corrects an
+#      earlier claim, which stays published), at one instant the one earlier
+#      in the list; a corrected claim is not expected to suppress.
+#      The first real run (2026-09-08, cert-manager-cainjector)
 #      counted the middle bucket as "landed" beside "0 suppressions" and read
 #      as a contradiction; the buckets are told apart since. An affected
 #      statement suppresses nothing by design.
@@ -139,32 +151,68 @@ if [ -s "$doc" ] && "$HERE/vex-consumer.sh" "$AUTH" "$WORK/auth.jsonl" --root "$
   measured=1
   python3 - "$doc" "$WORK/auth.jsonl" "$WORK/verdict" <<'PY'
 import json, sys
+from datetime import datetime
+from urllib.parse import unquote
 doc, rec, out = sys.argv[1:4]
 d = json.load(open(doc))
-def key(purl):
-    base = (purl or "").split("?")[0]
-    if "@" in base:
-        n, _, v = base.rpartition("@")
-        if v.startswith("v") and len(v) > 1 and v[1].isdigit(): v = v[1:]
-        base = f"{n}@{v}"
-    return base
-statements = []  # (vuln, key, status)
+def parse(purl):
+    # pkg:type/namespace/name@version?qualifiers#subpath, split the way go-vex v0.2.9 PurlMatches reads it
+    p = (purl or "").split("#")[0]
+    p, _, q = p.partition("?")
+    p = p[4:] if p.startswith("pkg:") else p
+    version = None
+    if "@" in p:
+        p, _, version = p.rpartition("@")
+        if version.startswith("v") and len(version) > 1 and version[1].isdigit(): version = version[1:]
+    typ, _, path = p.partition("/")
+    namespace, _, name = path.rpartition("/")
+    if typ.lower() in ("golang", "apk"):  # go-vex compares these without case
+        namespace, name = namespace.lower(), name.lower()
+    quals = dict((unquote(k), unquote(v)) for k, _, v in (x.partition("=") for x in q.split("&") if x))
+    return typ.lower(), namespace, name, version or None, quals
+def matches(stmt_purl, finding_purl):
+    # OpenVEX's rule: type, namespace, name equal; the version only when the statement has one;
+    # every qualifier of the statement present and equal on the finding
+    st, sn, sname, sv, sq = parse(stmt_purl)
+    ft, fn, fname, fv, fq = parse(finding_purl)
+    return (st, sn, sname) == (ft, fn, fname) and (sv is None or sv == fv) and all(fq.get(k) == v for k, v in sq.items())
+def when(s):
+    t = s.get("timestamp") or d.get("timestamp") or ""
+    try: return datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
+    except ValueError: return float("-inf")
+entries = []  # (index, vuln, subcomponent or None, status, time): one per statement and subcomponent
 affected = 0
-for s in d.get("statements") or []:
+for i, s in enumerate(d.get("statements") or []):
     vuln = (s.get("vulnerability") or {}).get("name") or (s.get("vulnerability") or {}).get("@id") or ""
     status = s.get("status") or ""
-    subs = [sub.get("@id") for p in (s.get("products") or []) for sub in (p.get("subcomponents") or []) if sub.get("@id")]
-    if status in ("not_affected", "fixed"):
-        for sub in subs or [""]:
-            statements.append((vuln, key(sub), status))
-    elif status == "affected":
+    # one product per digest, each with the same subcomponents: a subcomponent counts once per statement
+    subs = list(dict.fromkeys(sub.get("@id") for p in (s.get("products") or []) for sub in (p.get("subcomponents") or []) if sub.get("@id")))
+    for sub in subs or [None]:
+        entries.append((len(entries), vuln, sub, status, when(s)))
+    if status == "affected":
         affected += 1
 rows = [json.loads(l) for l in open(rec) if l.strip()]
-reported = {(r["vulnerability"], r["key"]) for r in rows if not r["suppressed"]}
+# of the statements matching one finding, the newest by its own timestamp decides (a later statement corrects
+# an earlier claim); at one and the same instant the one earlier in the list
+outcome = {}  # entry index -> "missing" | "suppressed"
+for r in rows:
+    if r["suppressed"] and r["by"] != "vex":
+        continue
+    hits = [e for e in entries if e[1] == r["vulnerability"] and (e[2] is None or matches(e[2], r["purl"]))]
+    if not hits:
+        continue
+    decider = max(hits, key=lambda e: (e[4], -e[0]))
+    if decider[3] not in ("not_affected", "fixed"):
+        continue
+    if not r["suppressed"]:
+        outcome[decider[0]] = "missing"
+    else:
+        outcome.setdefault(decider[0], "suppressed")
+statements = [e for e in entries if e[3] in ("not_affected", "fixed")]
+missing = [(e[1], e[2] or "", e[3]) for e in statements if outcome.get(e[0]) == "missing"]
+suppressed = [e for e in statements if outcome.get(e[0]) == "suppressed"]
+unneeded = [e for e in statements if e[0] not in outcome]
 suppressed_set = {(r["vulnerability"], r["key"]) for r in rows if r["suppressed"] and r["by"] == "vex"}
-missing = [s for s in statements if (s[0], s[1]) in reported]
-suppressed = [s for s in statements if (s[0], s[1]) in suppressed_set and (s[0], s[1]) not in reported]
-unneeded = [s for s in statements if (s[0], s[1]) not in reported and (s[0], s[1]) not in suppressed_set]
 json.dump({"suppressing": len(statements), "affected": affected, "suppressed_count": len(suppressed),
            "unneeded": len(unneeded), "missing": missing, "suppressed": sorted(suppressed_set)}, open(out, "w"))
 PY

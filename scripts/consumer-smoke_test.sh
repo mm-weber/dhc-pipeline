@@ -343,5 +343,216 @@ md_pub=$(cat "$SB/smoke.md"); json_pub=$(jq -c .recipe "$SB/smoke.json")
   || fail "second set line: the block and the JSON say so" "twice: rc=$rc (fixture: $(tr '\n' ';' <<<"$fx"))" "$(grep -E '^- recipe' <<<"$md_twice")" "$json_twice" "published: rc=$rc_pub" "$(grep -E '^- recipe' <<<"$md_pub")" "$json_pub"
 cp "$SB/README-plain.md" "$SB/root/README.md"
 
+# 14-17: a statement is matched to a finding by OpenVEX's own rule (go-vex v0.2.9 PurlMatches; owner's
+#     decision of 2026-12-02, A), not by the key vex-consumer.sh builds for comparing scanners: purl type,
+#     namespace and name equal; a version compared only when the statement carries one (then equal, Trivy's
+#     leading v on the finding ignored); every qualifier of the statement present and equal on the finding,
+#     extra qualifiers on the finding fine. Our statements' subcomponents carry no version (Req 6.19) and
+#     Trivy's findings do, so with the exact key 'missing' could never fire. Each case runs its own document
+#     and trivy JSON; the error line naming a missing statement is read by its CVE only.
+smoke_on() { # <vex document> <trivy JSON>: one run, its output in $out and its exit code in $rc
+  export STUB_VEXDOC="$1" STUB_TRIVY_JSON="$2"
+  out=$(run "$REF"); rc=$?
+  export STUB_VEXDOC="$SB/vexdoc.json" STUB_TRIVY_JSON="$SB/trivy-good.json"
+}
+missing_named() { grep -oE '::error::consumer-smoke: CVE-[0-9]+-[0-9]+ \(.*\) is still reported by trivy' <<<"$out" | grep -oE 'CVE-[0-9]+-[0-9]+' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
+KIN='pkg:golang/github.com/getkin/kin-openapi@v0.133.0'
+SSL='pkg:apk/alpine/libssl3@3.5.7-r1?arch=x86_64&distro=3.23.1'
+
+# 14: the real shape, versionless subcomponents. A not_affected statement whose finding trivy still reports
+#     is MISSING and fails the run by name (CVE-2026-100349, the owner's example); one whose finding trivy hid
+#     is suppressed; one whose finding trivy does not report at all had nothing to suppress.
+cat > "$SB/vex-real.json" <<'EOF'
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","statements":[
+ {"vulnerability":{"name":"CVE-2026-100349"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi"}]}]},
+ {"vulnerability":{"name":"CVE-2026-100350"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/grafana/tempo"}]}]},
+ {"vulnerability":{"name":"CVE-2026-100351"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/golang.org/x/net"}]}]}]}
+EOF
+cat > "$SB/trivy-real.json" <<'EOF'
+{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-2026-100349","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}}],
+ "ExperimentalModifiedFindings":[
+  {"Type":"vulnerability","Status":"not_affected","Source":"openvex.json","Finding":{"VulnerabilityID":"CVE-2026-100350","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/github.com/grafana/tempo@v1.5.1"}}}]}]}
+EOF
+smoke_on "$SB/vex-real.json" "$SB/trivy-real.json"
+[ "$rc" -eq 1 ] && [ "$(missing_named)" = "CVE-2026-100349" ] \
+  && jq -e '.authoritative.suppressing == 3 and .authoritative.suppressed == 1 and .authoritative.unneeded == 1 and .authoritative.missing == 1' "$SB/smoke.json" >/dev/null \
+  && grep -q "trivy (authoritative): 3 suppressing statement(s): 1 suppressed a reported finding, 1 had nothing to suppress (finding not reported), 1 missing" "$SB/smoke.md" \
+  && pass "versionless subcomponents: a reported finding is missing by name, a hidden one suppressed, an unreported one nothing to suppress" \
+  || fail "versionless subcomponents: missing, suppressed and nothing to suppress told apart" "rc=$rc missing named: '$(missing_named)'" "$out" "$(jq -c .authoritative "$SB/smoke.json")"
+
+# 15: the matching rule, one CVE per shape, every finding reported: a statement that matches its finding is
+#     missing, one that does not had nothing to suppress.
+#     match:    01 versionless, finding at v0.133.0; 02 statement at 0.133.0, finding at v0.133.0 (the v
+#               ignored); 03 statement at v0.133.0; 07 statement qualifier arch=x86_64, the finding carries
+#               arch and distro (extra qualifiers fine)
+#     no match: 04 statement at v0.132.0; 05 another namespace; 06 another name; 08 a statement qualifier
+#               (os) the finding lacks; 09 a statement qualifier with another value; 10 another purl type
+cat > "$SB/vex-rule.json" <<'EOF'
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","statements":[
+ {"vulnerability":{"name":"CVE-2026-110001"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi"}]}]},
+ {"vulnerability":{"name":"CVE-2026-110002"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi@0.133.0"}]}]},
+ {"vulnerability":{"name":"CVE-2026-110003"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}]}]},
+ {"vulnerability":{"name":"CVE-2026-110004"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi@v0.132.0"}]}]},
+ {"vulnerability":{"name":"CVE-2026-110005"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/other/kin-openapi"}]}]},
+ {"vulnerability":{"name":"CVE-2026-110006"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi3"}]}]},
+ {"vulnerability":{"name":"CVE-2026-110007"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:apk/alpine/libssl3?arch=x86_64"}]}]},
+ {"vulnerability":{"name":"CVE-2026-110008"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:apk/alpine/libssl3?arch=x86_64&os=linux"}]}]},
+ {"vulnerability":{"name":"CVE-2026-110009"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:apk/alpine/libssl3?arch=aarch64"}]}]},
+ {"vulnerability":{"name":"CVE-2026-110010"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:generic/github.com/getkin/kin-openapi"}]}]}]}
+EOF
+python3 - "$SB/trivy-rule.json" "$KIN" "$SSL" <<'PY'
+import json, sys
+out, kin, ssl = sys.argv[1:4]
+pkg = {1: kin, 2: kin, 3: kin, 4: kin, 5: kin, 6: kin, 7: ssl, 8: ssl, 9: ssl, 10: kin}
+vulns = [{"VulnerabilityID": f"CVE-2026-1100{n:02d}", "Severity": "HIGH", "PkgIdentifier": {"PURL": p}} for n, p in pkg.items()]
+json.dump({"Results": [{"Vulnerabilities": vulns}]}, open(out, "w"))
+PY
+smoke_on "$SB/vex-rule.json" "$SB/trivy-rule.json"
+[ "$rc" -eq 1 ] && [ "$(missing_named)" = "CVE-2026-110001 CVE-2026-110002 CVE-2026-110003 CVE-2026-110007" ] \
+  && jq -e '.authoritative.suppressing == 10 and .authoritative.missing == 4 and .authoritative.unneeded == 6 and .authoritative.suppressed == 0' "$SB/smoke.json" >/dev/null \
+  && pass "matching rule: versionless matches any version, a version matches only itself (v ignored), namespace, name and type must match, a statement qualifier must be on the finding, extra finding qualifiers are fine" \
+  || fail "matching rule (PurlMatches): expected missing 110001 110002 110003 110007, the other six nothing to suppress" "rc=$rc missing named: '$(missing_named)'" "$out" "$(jq -c .authoritative "$SB/smoke.json")"
+
+# 16: a statement with no subcomponent matches every package of its CVE: CVE-2026-120001 is reported on
+#     two packages and is missing by name; CVE-2026-120002, hidden by trivy, is suppressed.
+cat > "$SB/vex-nosub.json" <<'EOF'
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","statements":[
+ {"vulnerability":{"name":"CVE-2026-120001"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","products":[{"@id":"pkg:oci/grafana@sha256:aaaa"}]},
+ {"vulnerability":{"name":"CVE-2026-120002"},"timestamp":"2026-10-21T00:00:00Z","status":"fixed","products":[{"@id":"pkg:oci/grafana@sha256:aaaa"}]}]}
+EOF
+cat > "$SB/trivy-nosub.json" <<'EOF'
+{"Results":[{"Vulnerabilities":[
+  {"VulnerabilityID":"CVE-2026-120001","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}},
+  {"VulnerabilityID":"CVE-2026-120001","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:apk/alpine/libssl3@3.5.7-r1?arch=x86_64&distro=3.23.1"}}],
+ "ExperimentalModifiedFindings":[
+  {"Type":"vulnerability","Status":"fixed","Source":"openvex.json","Finding":{"VulnerabilityID":"CVE-2026-120002","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:apk/alpine/libssl3@3.5.7-r1?arch=x86_64&distro=3.23.1"}}}]}]}
+EOF
+smoke_on "$SB/vex-nosub.json" "$SB/trivy-nosub.json"
+[ "$rc" -eq 1 ] && [ "$(missing_named)" = "CVE-2026-120001" ] \
+  && jq -e '.authoritative.suppressing == 2 and .authoritative.missing == 1 and .authoritative.suppressed == 1 and .authoritative.unneeded == 0' "$SB/smoke.json" >/dev/null \
+  && pass "no subcomponent: the statement matches every package of its CVE (reported: missing by name; hidden: suppressed)" \
+  || fail "no subcomponent: the statement matches every package of its CVE" "rc=$rc missing named: '$(missing_named)'" "$out" "$(jq -c .authoritative "$SB/smoke.json")"
+
+# 17: a CORRECTED claim is not expected to suppress (owner's decisions of 2026-12-01: a wrong claim is
+#     corrected by a later statement, never removed). Of the statements on one CVE and package the newest by
+#     its own timestamp decides, as Trivy reads it; at one and the same instant the one earlier in the list.
+#     (a) corrected, both findings reported, the run passes: CVE-2026-100349 versionless (the real shape),
+#         CVE-2026-130002 versioned at v0.133.0; each a not_affected claim, then a later under_investigation.
+#     (b) the same instant: CVE-2026-130001, the claim listed first, decides and is missing by name;
+#         CVE-2026-130003, the under_investigation listed first, decides and is not missing.
+cat > "$SB/vex-corrected.json" <<'EOF'
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","statements":[
+ {"vulnerability":{"name":"CVE-2026-100349"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi"}]}]},
+ {"vulnerability":{"name":"CVE-2026-130002"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}]}]},
+ {"vulnerability":{"name":"CVE-2026-100349"},"timestamp":"2026-12-01T00:00:00Z","status":"under_investigation","status_notes":"the claim no longer holds","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi"}]}]},
+ {"vulnerability":{"name":"CVE-2026-130002"},"timestamp":"2026-12-01T00:00:00Z","status":"under_investigation","status_notes":"the claim no longer holds","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}]}]}]}
+EOF
+cat > "$SB/vex-tie.json" <<'EOF'
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","statements":[
+ {"vulnerability":{"name":"CVE-2026-130001"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi"}]}]},
+ {"vulnerability":{"name":"CVE-2026-130001"},"timestamp":"2026-10-21T00:00:00Z","status":"under_investigation","status_notes":"the claim no longer holds","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi"}]}]},
+ {"vulnerability":{"name":"CVE-2026-130003"},"timestamp":"2026-10-21T00:00:00Z","status":"under_investigation","status_notes":"the claim no longer holds","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi"}]}]},
+ {"vulnerability":{"name":"CVE-2026-130003"},"timestamp":"2026-10-21T00:00:00Z","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@sha256:aaaa","subcomponents":[{"@id":"pkg:golang/github.com/getkin/kin-openapi"}]}]}]}
+EOF
+python3 - "$SB/trivy-corrected.json" "$KIN" CVE-2026-100349 CVE-2026-130002 CVE-2026-130001 CVE-2026-130003 <<'PY'
+import json, sys
+out, kin, *cves = sys.argv[1:]
+json.dump({"Results": [{"Vulnerabilities": [{"VulnerabilityID": c, "Severity": "HIGH", "PkgIdentifier": {"PURL": kin}} for c in cves]}]}, open(out, "w"))
+PY
+smoke_on "$SB/vex-corrected.json" "$SB/trivy-corrected.json"
+rc_c=$rc out_c=$out; named_c=$(missing_named); auth_c=$(jq -c .authoritative "$SB/smoke.json")
+smoke_on "$SB/vex-tie.json" "$SB/trivy-corrected.json"
+[ "$rc_c" -eq 0 ] && [ -z "$named_c" ] && jq -e '.missing == 0' <<<"$auth_c" >/dev/null \
+  && pass "corrected claim: a later under_investigation decides, its reported finding is not missing (versionless and versioned)" \
+  || fail "corrected claim: a later under_investigation decides, its reported finding is not missing" "rc=$rc_c missing named: '$named_c'" "$out_c" "$auth_c"
+[ "$rc" -eq 1 ] && [ "$(missing_named)" = "CVE-2026-130001" ] && jq -e '.authoritative.missing == 1' "$SB/smoke.json" >/dev/null \
+  && pass "corrected claim at the same instant: the statement earlier in the list decides (claim first: missing by name; correction first: not missing)" \
+  || fail "corrected claim at the same instant: the statement earlier in the list decides" "rc=$rc missing named: '$(missing_named)'" "$out" "$(jq -c .authoritative "$SB/smoke.json")"
+
+# 18-21: the shape compile-vex.sh publishes, and how trivy's rows are read (owner's decision of 2026-12-02, A).
+#     Every statement names one product per digest (the index and each platform manifest, here three:
+#     pkg:oci/grafana@sha256:aaaa, @sha256:bbbb, @sha256:cccc), each with the same subcomponents. vex3 writes
+#     such a document from "CVE status subcomponent" lines, all at one timestamp.
+vex3() { # <out> <"CVE status subcomponent">...: a document whose statements each carry the three products
+  local out="$1"; shift
+  python3 - "$out" "$@" <<'PY'
+import json, sys
+out, *lines = sys.argv[1:]
+products = lambda sub: [{"@id": f"pkg:oci/grafana@sha256:{d}", "subcomponents": [{"@id": sub}]} for d in ("aaaa", "bbbb", "cccc")]
+st = []
+for l in lines:
+    cve, status, sub = l.split()
+    s = {"vulnerability": {"name": cve}, "timestamp": "2026-10-21T00:00:00Z", "status": status, "products": products(sub)}
+    if status == "not_affected": s["justification"] = "vulnerable_code_not_in_execute_path"
+    st.append(s)
+json.dump({"@context": "https://openvex.dev/ns/v0.2.0", "@id": "x", "statements": st}, open(out, "w"))
+PY
+}
+
+# 18: each statement is counted ONCE, however many products it names: two statements, kin-openapi hidden by
+#     trivy and x/net not reported, are 2 suppressing statements, 1 suppressed, 1 nothing to suppress (not 6).
+vex3 "$SB/vex-3p.json" "CVE-2026-140001 not_affected pkg:golang/github.com/getkin/kin-openapi" "CVE-2026-140002 not_affected pkg:golang/golang.org/x/net"
+cat > "$SB/trivy-3p.json" <<'EOF'
+{"Results":[{"Vulnerabilities":[],
+ "ExperimentalModifiedFindings":[
+  {"Type":"vulnerability","Status":"not_affected","Source":"openvex.json","Finding":{"VulnerabilityID":"CVE-2026-140001","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}}}]}]}
+EOF
+smoke_on "$SB/vex-3p.json" "$SB/trivy-3p.json"
+[ "$rc" -eq 0 ] && [ -z "$(missing_named)" ] \
+  && grep -qF "2 suppressing statement(s), 1 suppressed, 1 nothing to suppress, 0 missing" <<<"$out" \
+  && grep -q "statements in the attested document: 2 suppressing (not_affected or fixed), 0 affected" "$SB/smoke.md" \
+  && grep -q "trivy (authoritative): 2 suppressing statement(s): 1 suppressed a reported finding, 1 had nothing to suppress (finding not reported), 0 missing" "$SB/smoke.md" \
+  && jq -e '.authoritative.suppressing == 2 and .authoritative.suppressed == 1 and .authoritative.unneeded == 1 and .authoritative.missing == 0' "$SB/smoke.json" >/dev/null \
+  && pass "one product per digest: each statement counted once (2 suppressing, 1 suppressed, 1 nothing to suppress), not once per product" \
+  || fail "one product per digest: each statement counted once, expected 2 suppressing, 1 suppressed, 1 nothing to suppress" "rc=$rc missing named: '$(missing_named)'" "$out" "$(jq -c .authoritative "$SB/smoke.json")"
+
+# 19: a finding reported in one binary and hidden in another (two rows, one CVE and package, one suppressed by
+#     vex, one not) is MISSING: the statement did not land where the finding is reported. Both row orders.
+vex3 "$SB/vex-2bin.json" "CVE-2026-150001 not_affected pkg:golang/github.com/getkin/kin-openapi"
+two_bin() { # <out> <first: reported|hidden>: the two rows, each in a Result of its own, in the order given
+  python3 - "$@" <<'PY'
+import json, sys
+out, first = sys.argv[1:3]
+f = {"VulnerabilityID": "CVE-2026-150001", "Severity": "HIGH", "PkgIdentifier": {"PURL": "pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}}
+reported = {"Target": "usr/bin/a", "Vulnerabilities": [f]}
+hidden = {"Target": "usr/bin/b", "ExperimentalModifiedFindings": [{"Type": "vulnerability", "Status": "not_affected", "Source": "openvex.json", "Finding": f}]}
+json.dump({"Results": [reported, hidden] if first == "reported" else [hidden, reported]}, open(out, "w"))
+PY
+}
+for first in reported hidden; do
+  two_bin "$SB/trivy-2bin-$first.json" "$first"
+  smoke_on "$SB/vex-2bin.json" "$SB/trivy-2bin-$first.json"
+  [ "$rc" -eq 1 ] && [ "$(missing_named)" = "CVE-2026-150001" ] \
+    && jq -e '.authoritative.suppressing == 1 and .authoritative.missing == 1 and .authoritative.suppressed == 0 and .authoritative.unneeded == 0' "$SB/smoke.json" >/dev/null \
+    && pass "reported in one binary, hidden in another ($first row first): missing by name" \
+    || fail "reported in one binary, hidden in another ($first row first): expected missing by name" "rc=$rc missing named: '$(missing_named)'" "$out" "$(jq -c .authoritative "$SB/smoke.json")"
+done
+
+# 20: a row hidden by an accepted-risk exception (by: exception) gives our statement no credit: with only
+#     that row the statement is not suppressed (and not missing: nothing is reported).
+vex3 "$SB/vex-exc.json" "CVE-2026-160001 not_affected pkg:golang/github.com/getkin/kin-openapi"
+cat > "$SB/trivy-exc.json" <<'EOF'
+{"Results":[{"Vulnerabilities":[],
+ "ExperimentalModifiedFindings":[
+  {"Type":"vulnerability","Status":"ignored","Source":"accepted-risk.trivyignore.yaml","Finding":{"VulnerabilityID":"CVE-2026-160001","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/github.com/getkin/kin-openapi@v0.133.0"}}}]}]}
+EOF
+smoke_on "$SB/vex-exc.json" "$SB/trivy-exc.json"
+jq -e '.authoritative.suppressing == 1 and .authoritative.suppressed == 0 and .authoritative.missing == 0 and .authoritative.unneeded == 1' "$SB/smoke.json" >/dev/null \
+  && pass "a row hidden by an accepted-risk exception gives the statement no credit (not suppressed)" \
+  || fail "a row hidden by an accepted-risk exception gives the statement no credit" "rc=$rc" "$out" "$(jq -c .authoritative "$SB/smoke.json")"
+
+# 21: as go-vex does for golang and apk purls, namespace and name compare without case: the statement on
+#     pkg:golang/github.com/BurntSushi/toml matches the reported finding pkg:golang/github.com/burntsushi/toml@v1.4.0
+#     and is missing by name.
+vex3 "$SB/vex-case.json" "CVE-2026-170001 not_affected pkg:golang/github.com/BurntSushi/toml"
+cat > "$SB/trivy-case.json" <<'EOF'
+{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-2026-170001","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/github.com/burntsushi/toml@v1.4.0"}}]}]}
+EOF
+smoke_on "$SB/vex-case.json" "$SB/trivy-case.json"
+[ "$rc" -eq 1 ] && [ "$(missing_named)" = "CVE-2026-170001" ] \
+  && jq -e '.authoritative.suppressing == 1 and .authoritative.missing == 1 and .authoritative.unneeded == 0' "$SB/smoke.json" >/dev/null \
+  && pass "namespace and name compare without case (BurntSushi/toml matches burntsushi/toml@v1.4.0): missing by name" \
+  || fail "namespace and name compare without case: expected CVE-2026-170001 missing by name" "rc=$rc missing named: '$(missing_named)'" "$out" "$(jq -c .authoritative "$SB/smoke.json")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
