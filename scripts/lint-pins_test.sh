@@ -646,5 +646,34 @@ fresh; uses_def "    - name: build
     - {name: other, uses: \"dhi.io/golang:1.27@$DIGEST\"}" > "$SB/image/app/image.yaml"
 run_case "uses: digest-pinned (block and flow) and action forms pass" 0
 
+# --- vars: values that name an image are pinned (review F5, part 2) ----------
+# A definition hands a builder image to its steps through vars: (the shipped
+# GOLANG_REFERENCE), where no image:/base:/uses: key reads it, so a floating
+# tag there reached the build unchecked. A value is an image reference when it
+# has a registry host with a dot, a path, and a tag or digest; plain versions,
+# tarball urls (https://...), commit shas and checksums are not and pass.
+
+vars_def() { # vars-body -> a definition around one vars: block
+  printf '%s\nimage: ghcr.io/mm-weber/dhc/app\nvars:\n%s\n' "$SYNTAX" "$1"
+}
+
+# 81: a tag-only image reference in vars: is refused, naming the var and the ref
+fresh; vars_def "  VERSION: 1.0.0
+  GOLANG_REFERENCE: dhi.io/golang:1.27" > "$SB/image/app/image.yaml"
+run_case "vars: a floating image reference fails, naming it" 1 "'dhi.io/golang:1.27'"
+run_case "vars: a floating image reference fails, naming the var" 1 "GOLANG_REFERENCE"
+
+# 82: controls, the shapes the shipped definitions carry: a pinned reference,
+#     versions, a commit sha, a tarball url and a checksum expression pass.
+fresh; vars_def "  VERSION: 1.0.0
+  SEMVER_MAJOR_MINOR_VERSION: \"1.0\"
+  SEMVER_MAJOR_VERSION: \"1\"
+  SEMVER_VERSION: 1.0.0
+  COMMIT_SHA: 925c22283de556172d48d96a165dc2fa27f7a6ff
+  GOLANG_REFERENCE: dhi.io/golang:1.27.4-alpine3.23-dev@$DIGEST
+  SOURCE_TARBALL: https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_amd64.tar.gz
+  APP_SHA256: '#{ target.arch == \"amd64\" ? \"7c168c1fe147e5f3550fa15e5f59362bde5719ab98c905a91a37aa969203c92f\" : \"25a9f6d3eb090c6520a76fae2b20a2574e115b1faa40da8b0747e7b7211f6536\" }'" > "$SB/image/app/image.yaml"
+run_case "vars: pinned reference, versions, sha, tarball url and checksum pass" 0
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
