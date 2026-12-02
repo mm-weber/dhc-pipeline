@@ -580,12 +580,17 @@ What `lint-vex-product.sh` holds (Req 6.39), each rule with its own message
    is the claim's set. Another tag is another product, so a correction at
    `13-alpine3.23` corrects nothing; a correction without kin-openapi, or
    with a second package beside it, is refused too. A versionless claim is
-   corrected at its versionless product, and then the correction's
-   `status_notes` carry `version-independent:` too, because the lint asks it
-   of every versionless product (Req 6.20).
+   corrected at its versionless product. That correction needs no
+   `version-independent:` reason: the lint asks it of a claim, because a
+   claim hides findings on releases nobody examined, and a correction hides
+   nothing (Req 6.20).
 2. **Its own, later timestamp.** Strictly later than the claim's, compared as
-   instants. The same instant is refused, because Trivy then decides by array
-   order. `lint-vex-append.sh` asks, as of any new statement, that it is
+   instants. Only the statements' own timestamps count, never the document's,
+   because the compiler discards it: a correction without one is refused by
+   name, and a claim without one is no earlier claim. The claim is looked for
+   where the compiler reads, in a top-level `triage/vex/*.json` (not in a
+   subfolder, not in a dotfile). The same instant is refused, because Trivy
+   then decides by array order. `lint-vex-append.sh` asks, as of any new statement, that it is
    later than every published one about the same vulnerability and product
    and no later than tomorrow.
 3. **`status_notes` saying why** the claim no longer holds, with its
@@ -597,9 +602,36 @@ An `under_investigation` with no earlier claim to correct is still refused:
 the compiler derives that status from the scan report, nobody writes it.
 
 **What happens then.** Both statements stay published. The compiler carries
-both into the document unchanged, and the corrected claim answers nothing any
-more: the finding is open again, exactly as if the claim had never been
-written. So in the same pull request comes the decision that follows. Where
+both into the document unchanged and reads the finding as Trivy does. Every
+product that survives for a build is rewritten to that build's digest, so a
+consumer sees one product: for the finding (the CVE on one package), the
+surviving statements whose subcomponents name that package, or name none, are
+read together, and the newest of them decides. A `not_affected` or `fixed`
+hides the finding, an `under_investigation` reports it; at one and the same
+instant the statement earlier in the list decides (measured with Trivy
+0.76.1). A correction is the newest when it is written, because
+`lint-vex-append.sh` asks it to be later than every published statement
+about the vulnerability and the image, so the finding is open again.
+
+That is not the same as deleting the claim. A correction takes the answer
+back in every build where it survives, from every claim on that finding, not
+only from the claim it names; and it takes nothing back in a build where it
+does not survive. Example: suppose CVE-2026-100349 had, beside the
+`not_affected` at `13.1.7-alpine3.23`, an earlier versionless
+`not_affected` on kin-openapi, and only the `13.1.7-alpine3.23` claim is
+corrected:
+
+- a build tagged `13.1.7-alpine3.23` keeps all three statements, the
+  correction is the newest, and the finding is reported: the versionless
+  claim hides nothing there either;
+- a build of another release drops both statements at `13.1.7-alpine3.23`
+  (Req 6.30), so the versionless claim is the only one left and still hides
+  the finding.
+
+So correct every claim on the finding that is wrong, here the versionless
+one as well, at its versionless product: a versionless correction survives in
+every build and is the newest there. In the same pull request comes the
+decision that follows. Where
 the finding is in the gate's aperture (HIGH or CRITICAL here), that is an
 exception under `accepted-risk/`, published as `affected`, or the fix;
 without one the scan gate fails the build of the image on the finding. Where
@@ -608,12 +640,17 @@ nothing else is decided, the compiler publishes the finding as
 grafana is inactive, so no pull request gate builds it: the daily rescan
 reports the finding, files its issue and shows it undecided.
 
-**On the status issue and the page**, the correction and the claims before it
-are not the decision: the row reopens, read from what follows (an exception's
-`affected`, or undecided). First seen does not restart: it stays the
+**On the status issue and the page**, the status data reads the compiled
+document the same way. The latest correction and the claims before it are not
+the decision (at the correction's own instant, a claim after it in the list
+counts as before it): the row reopens, read from what follows (an exception's
+`affected`, or undecided). While the row is undecided the statement shown is
+the latest correction, the newest statement and the one Trivy reads; only the
+compiler's note on a lapsed exception (Req 6.41) is shown before it, because
+it says why the finding is reported again. First seen does not restart: it stays the
 earliest time among all the package's statements, the corrected claim
 included. A `fixed` or `not_affected` written later than the correction is
-a new claim and decides again.
+a new claim and decides again, on the page as in the compiler.
 
 **Grype reads the other way round.** Grype 0.120.1 takes the oldest matching
 statement, so a Grype user still sees the corrected claim hiding the finding.

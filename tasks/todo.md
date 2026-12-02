@@ -296,6 +296,25 @@ track (`conductor/tracks.md`).
   newest statement before Grype reads the document. Since the correction rule
   (finding F23, 2026-12-01) this is the case of every corrected claim: a Grype
   user still sees it hiding the finding.
+- [ ] The status page recognises a lapsed exception by the wording of the
+  compiler's note (2026-12-01, finding F23; by reading). `readDigest` in
+  `triage/rescan/status.go` reads the compiler's `under_investigation`
+  naming the lapse before the latest correction, and `namesLapse` finds it
+  by text: `status_notes` starting `accepted-risk exception (` and holding
+  `) expired on `, the words `compile-vex.sh` writes (Req 6.41). If that
+  wording changes, nothing fails: the status page reads the correction in
+  place of the lapse note, the wrong statement. A field the compiler sets on
+  the lapse statement, or one constant both read, would be firmer.
+- [ ] `consumer-smoke.sh` can never flag a missing suppression (2026-12-01,
+  finding F23; read in code, not run). It joins the attested document's
+  subcomponents, versionless by Req 6.19 (`pkg:golang/github.com/getkin/kin-openapi`),
+  against the consumer's keys from `vex-consumer.sh`, which carry the
+  version (`pkg:golang/stdlib@1.26.4`). No pair matches, so every
+  `not_affected` or `fixed` lands in "nothing to suppress", none in
+  "suppressed" or "missing", and Req 9.13's check cannot fail. Once the join
+  is fixed, every corrected claim must be left out: its finding is reported
+  by design, so it would count as missing and fail the run, a false Req 9.13
+  failure.
 - [ ] The "statements scoped to another release" list grows with every bump
   (2026-12-01, cluster 3.8, finding F23; by reading, not run). Since a bump
   appends a claim and leaves the old one, `rescan.yml`'s summary (step
