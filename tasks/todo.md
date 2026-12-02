@@ -305,7 +305,7 @@ track (`conductor/tracks.md`).
   wording changes, nothing fails: the status page reads the correction in
   place of the lapse note, the wrong statement. A field the compiler sets on
   the lapse statement, or one constant both read, would be firmer.
-- [ ] `consumer-smoke.sh` can never flag a missing suppression (2026-12-01,
+- [x] `consumer-smoke.sh` can never flag a missing suppression (2026-12-01,
   finding F23; read in code, not run). It joins the attested document's
   subcomponents, versionless by Req 6.19 (`pkg:golang/github.com/getkin/kin-openapi`),
   against the consumer's keys from `vex-consumer.sh`, which carry the
@@ -315,6 +315,17 @@ track (`conductor/tracks.md`).
   is fixed, every corrected claim must be left out: its finding is reported
   by design, so it would count as missing and fail the run, a false Req 9.13
   failure.
+  FIXED on branch `smoke-match` (2026-12-02; the owner chose option A): a
+  statement is matched to a finding by OpenVEX's own rule (go-vex v0.2.9
+  `PurlMatches`): type, namespace and name equal, a version compared only
+  when the statement names one, the statement's qualifiers on the finding.
+  So the statement on CVE-2026-100349 about
+  `pkg:golang/github.com/getkin/kin-openapi` matches the finding at
+  `@v0.133.0`. Of the statements matching one finding the newest decides,
+  so a corrected claim is not counted as missing. `vex-consumer.sh`'s key
+  for comparing scanners is unchanged. Cases 14 to 17 of
+  `consumer-smoke_test.sh`; the first rescan after the merge is the first
+  run on real data.
 - [ ] The "statements scoped to another release" list grows with every bump
   (2026-12-01, cluster 3.8, finding F23; by reading, not run). Since a bump
   appends a claim and leaves the old one, `rescan.yml`'s summary (step

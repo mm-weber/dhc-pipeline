@@ -1183,7 +1183,7 @@ flowchart TB
     CON[/"consumers.list<br/>trivy authoritative, grype · Req 9.11"/]
     PICK["Pick the first supported full-release tag<br/>in the enumeration, as a digest · Req 9.13"]
     RUN["Extract the README recipe, set REF<br/>to that digest, run each step as published,<br/>in a scratch directory<br/>Req 9.13 · Decision 10"]
-    SUP["Count each not_affected or fixed statement<br/>in the authoritative consumer: suppressed,<br/>nothing to suppress, or missing · Req 9.13"]
+    SUP["Count each not_affected or fixed statement<br/>in the authoritative consumer, matched to<br/>its finding as OpenVEX matches: suppressed,<br/>nothing to suppress, or missing · Req 9.13"]
     OCI["Trivy reading the attestation itself, --vex oci:<br/>at least the same suppressions · Req 6.44 · ADR 0004"]
     OTH(["Each other consumer's result in the<br/>portability block, never fails the run<br/>Req 9.12, 9.13 · Decision 10"])
     OK(["Summary: the smoke line, each step<br/>with its result, the three counts"])
@@ -1202,6 +1202,7 @@ flowchart TB
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | The smoke test | `rescan.yml`, step "consumer smoke test (Req 9.13)", run when the enumeration succeeded; [`consumer-smoke.sh`](../scripts/consumer-smoke.sh); its tests: `validate.yml`, step "consumer-smoke unit tests (Req 9.13)" | [reading job summaries](user-manual.md#reading-job-summaries) | Req 9.13; Decision 10: the README section becomes a tested contract. It reads the README's copy; the drift check keeps the manual's equal |
+| The suppression count | the same script: a statement is matched to a Trivy finding by OpenVEX's own rule (go-vex v0.2.9 `PurlMatches`): type, namespace and name equal, a version compared only when the statement names one (Trivy's leading `v` ignored), every qualifier of the statement on the finding; the newest matching statement decides, so a corrected claim is not expected to suppress | [reading job summaries](user-manual.md#reading-job-summaries) | Req 9.13; the owner's decision of 2026-12-02 (A): the versionless statement on CVE-2026-100349 about `pkg:golang/github.com/getkin/kin-openapi` matches the finding at `@v0.133.0`. Until then the test used the exact key `vex-consumer.sh` builds for comparing scanners, version included, so no statement matched and missing could not fire |
 | The `--vex oci` check | the same script, only when Trivy is the authoritative consumer; more suppressions through the attestation are reported, not failed | [reading job summaries](user-manual.md#reading-job-summaries) | ADR 0004; Req 6.44 |
 | The other consumers | the same script, then [`vex-portability.sh`](../scripts/vex-portability.sh), its exit code discarded (`\|\| true`) | [what VEX means for you](user-manual.md#what-vex-means-for-you) | Req 9.12, 9.13; Decision 10: informational while `consumers.gating` is false. Today it stays informational whatever `consumers.gating` says, because the exit code is discarded; recorded as an open item |
 | The summary | `rescan.yml`, step "summary", the line "consumer smoke test:" and the smoke block | [reading job summaries](user-manual.md#reading-job-summaries) | Req 9.13 |
