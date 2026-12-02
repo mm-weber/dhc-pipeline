@@ -10,6 +10,9 @@
 # In a definition (image/*/image.yaml) every `uses:` value is read from the
 # parsed YAML (python3 with PyYAML, flow style included): it carries the
 # digest unless it has the frontend's action form, name/name@vN (review F5).
+# A top-level `vars:` value that is an image reference (a registry host with
+# a dot, a path, and a tag or digest, as GOLANG_REFERENCE) carries the digest
+# too; versions, shas, tarball urls and checksums are not references (F5).
 #
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
@@ -86,6 +89,8 @@ while IFS= read -r -d '' file; do
   # is the frontend's action form (go/build@v1): no registry dot, resolved
   # inside the pinned frontend. A Docker Hub short name (golang:1.25) or a
   # library/ path is an image and needs its digest like any other (Req 1.2, 1.6).
+  # The same read covers the top-level vars: block, where a builder image is
+  # handed to the steps by name and no image:/base:/uses: key would see it.
   if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
     uses_out=$(python3 - "$file" "$rel" "$DIGEST_RE" <<'PY'
 import re, sys
@@ -117,6 +122,20 @@ def walk(node):
             walk(item)
 if root is not None:
     walk(root)
+# host with a dot (optional port), a path, then a tag and/or a digest; a url
+# (https://...) has a scheme and never matches
+image_ref = re.compile(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]+)?(/[a-z0-9._-]+)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(@sha256:[A-Za-z0-9]+)?$')
+if isinstance(root, yaml.MappingNode):
+    for k, v in root.value:
+        if not (isinstance(k, yaml.ScalarNode) and k.value == "vars" and isinstance(v, yaml.MappingNode)):
+            continue
+        for vk, vv in v.value:
+            if not isinstance(vv, yaml.ScalarNode):
+                continue
+            ref = vv.value.strip()
+            m = image_ref.match(ref)
+            if m and (m.group(4) or m.group(5)) and not pinned.search(ref):
+                print(f"::error file={rel},line={vv.start_mark.line + 1}::{conv}: vars: {vk.value} holds the floating image reference '{ref}', pin by @sha256 digest (64 hex)")
 PY
 )
     if [ -n "$uses_out" ]; then
