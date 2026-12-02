@@ -1248,6 +1248,46 @@ write_doc "$SB/$CORR84" \
   "$(claim '"not_affected"' "$CV84" 2026-09-18T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$GRPC")")"
 refusal_case "a versionless not_affected without the reason is still refused" 6.20 "version-independent:"
 
+# 81: the earlier claim is looked for only where compile-vex.sh reads it, and
+# only by the claim's own timestamp. compile-vex.sh takes the top-level *.json
+# of triage/vex (no subfolders, no dotfiles) and keeps each statement's own
+# timestamp, discarding the document's; a claim it never reads, or reads with no
+# time, cannot be what a correction corrects, so the correction would stand
+# alone in the published document.
+fresh
+mkdir -p "$SB/triage/vex/sub"
+write_doc "$SB/triage/vex/sub/claim.json" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")"
+write_doc "$SB/$CORR" "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a claim in a subfolder of the lane is no earlier claim" 6.39 "no earlier claim"
+fresh
+write_doc "$SB/triage/vex/.old.json" \
+  "$(claim '"not_affected"' "$CVEX" 2026-10-21T00:00:00Z "$(prod "$G7" "$KIN")")"
+write_doc "$SB/$CORR" "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a claim in a dotfile of the lane is no earlier claim" 6.39 "no earlier claim"
+# A claim without its own timestamp: the document's (2026-07-26, write_doc) is
+# earlier than the correction, and still not the claim's.
+fresh
+write_doc "$SB/$CORR" \
+  "{ \"vulnerability\": { \"name\": \"$CVEX\" }, \"products\": [$(prod "$G7" "$KIN")], \"status\": \"not_affected\", \"status_notes\": \"reachable from no entrypoint\", \"justification\": \"vulnerable_code_not_in_execute_path\" }" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" "$WHY")"
+refusal_case "a claim without its own timestamp is no earlier claim" 6.39 "no earlier claim"
+# A correction without its own timestamp, after a claim earlier than the
+# document's 2026-07-26: by the document's time it would be later, but the
+# compiler keeps no time for it, so it is refused by name.
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-07-01T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "{ \"vulnerability\": { \"name\": \"$CVEX\" }, \"products\": [$(prod "$G7" "$KIN")], \"status\": \"under_investigation\", $WHY }"
+refusal_case "a correction without its own timestamp is refused by name" 6.39 "carries no timestamp"
+# Fractions count: half a second later is later.
+fresh
+write_doc "$SB/$CORR" \
+  "$(claim '"not_affected"' "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")")" \
+  "$(correction "$CVEX" 2026-12-01T00:00:00.5Z "$(prod "$G7" "$KIN")" "$WHY")"
+run_case "a correction a fraction of a second later passes" 0 "$CORR"
+refute_case "a correction a fraction later emits no annotation" 0 "::error"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-product tests passed"; else echo "$FAILURES failing assertion(s)"; fi
 exit $((FAILURES > 0))
