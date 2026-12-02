@@ -340,10 +340,17 @@ against values recorded in this repository (Req 7.5) — see
 ### validate — the lint battery
 
 Fast, deterministic, no Docker. The `conventions` job runs, in order: yamllint
-(hash-pinned install, Req 7.2); `lint-pins.sh` — every image reference
+(hash-pinned install, Req 7.2); `lint-pins.sh`: every `image:` and `base:`
+reference, and in a definition every `uses:` value and every `vars:` value
+that is an image reference, read from the parsed YAML in block or flow style,
 digest-pinned with a real 64-hex digest, no floating tags (failing output
-names the offending reference, Req 1.6, Req 7.4), plus version-coherence
-across a definition's derived fields; the link check (Req 9.20): lychee,
+names the offending reference, Req 1.2, 1.6, 7.4; `go/build@v1`, the
+frontend's action form, is the one `uses:` without a digest), every `git+`
+source at a version ref (`#v0.1.1`, never `#main`) with a 40-hex commit
+`checksum:`, a tarball definition's url naming `${target.arch}` with both
+arches' 64-hex pins in `vars:` (Req 1.3), `dhi.io` package repositories on
+`/main` only in either style (Req 1.12; review F5, F6, F7), plus
+version-coherence across a definition's derived fields; the link check (Req 9.20): lychee,
 pinned in `install-tool.sh`, reads every tracked Markdown file offline and
 fails naming the file, the line and the link when a relative link or a
 heading anchor leads nowhere (remote addresses are not fetched); the Kyverno
@@ -1871,41 +1878,68 @@ When no fixed upstream exists and the definition cannot ship at all. Record
 A definition is one file: `image/<name>/image.yaml`, in native DHI syntax,
 built by the pinned `dhi.io/build` frontend
 ([ADR 0001](decisions/0001-build-layer.md)). The anatomy, using hardened-app
-as the skeleton:
+as the skeleton, in block style throughout (the lint reads every list either
+way, but refuses `tags: [...]` and `vars: {...}`):
 
 ```yaml
 # syntax=dhi.io/build:2-alpine3.23@sha256:<digest>   ← frontend pin, digest-pinned
 name: Hardened App 0.1.x        # display name carries <major.minor>.x
-image: ghcr.io/mm-weber/dhc/hardened-app   # publish repo — bare, no digest
+image: ghcr.io/mm-weber/dhc/hardened-app   # publish repo, bare, no digest
 variant: runtime
-tags: [0-alpine3.23, 0.1-alpine3.23, 0.1.0-alpine3.23]   # the alias fan
-platforms: [linux/amd64, linux/arm64]      # declared; main builds every declared platform the policy admits
-vars:                           # THE BUMP SURFACE — Renovate rewrites this block
+tags:                           # the alias fan, block style: tags: [...] is refused
+  - 0-alpine3.23
+  - 0.1-alpine3.23
+  - 0.1.0-alpine3.23
+platforms:                      # declared; main builds every declared platform the policy admits
+  - linux/amd64
+  - linux/arm64
+vars:                           # THE BUMP SURFACE, Renovate rewrites this block (block style, as tags:)
   COMMIT_SHA: 90a8da0c…
-  GOLANG_REFERENCE: dhi.io/golang:1.26.5-alpine3.23-dev@sha256:…  # builder, pinned
+  GOLANG_REFERENCE: dhi.io/golang:1.26.5-alpine3.23-dev@sha256:…  # builder, pinned: an image reference here needs its digest
   SEMVER_MAJOR_MINOR_VERSION: "0.1"
   VERSION: 0.1.0
 contents:
-  repositories: [https://dhi.io/apk/…]     # hardened repo first, Alpine fallback
-  packages: [alpine-baselayout-data, ca-certificates-bundle]   # deliberately tiny
+  repositories:                 # hardened repo first, Alpine fallback; a dhi.io line is /main only
+    - https://dhi.io/apk/alpine/v3.23/main
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+  packages:                     # deliberately tiny
+    - alpine-baselayout-data
+    - ca-certificates-bundle
   builds:
     - name: hardened-app
       uses: dhi.io/golang:…-dev@sha256:…   # toolchain stage, digest-pinned
       contents:
         files:
-          - url: git+https://github.com/….git#v0.1.0
-            checksum: 90a8da0c…            # the trust anchor beside every git+ source
-            spdx: {…}                      # feeds the SBOM: name, version, purl
+          - url: git+https://github.com/….git#v0.1.0   # a version ref, never a branch
+            checksum: 90a8da0c…            # the commit hash, 40 hex: the trust anchor beside every git+ source
+            spdx:                          # feeds the SBOM: name, version, purl
+              name: hardened-app
+              version: 0.1.0
       pipeline:
-        - {name: test,  runs: "go test ./..."}       # runs: = computation, never acquisition
-        - {name: build, uses: go/build@v1, with: {…}} # actions are frontend macros
-      outputs: [{source: …, target: /usr/local/bin/…}] # the ONLY bridge to runtime
-accounts:                       # nonroot 65532 — Req 1.4, every runtime image
+        - name: test
+          runs: go test ./...              # runs: = computation, never acquisition
+        - name: build
+          uses: go/build@v1                # actions are frontend macros, the one uses: without a digest
+          with:
+            packages: .
+      outputs:                             # the ONLY bridge to runtime
+        - source: ${target.dir}/usr/local/bin/hardened-app
+          target: /usr/local/bin/hardened-app
+accounts:                       # nonroot 65532, Req 1.4, every runtime image
   run-as: nonroot
-  users:  [{name: nonroot, uid: 65532, gid: 65532}]
-  groups: [{name: nonroot, gid: 65532, members: [nonroot]}]
-os-release: {…}                 # scanners read this to pick the advisory DB
-entrypoint: [hardened-app]
+  users:
+    - name: nonroot
+      uid: 65532
+      gid: 65532
+  groups:
+    - name: nonroot
+      gid: 65532
+      members:
+        - nonroot
+os-release:                     # scanners read this to pick the advisory DB
+  id: alpine
+entrypoint:
+  - hardened-app
 ```
 
 The walkthrough:
@@ -2523,7 +2557,7 @@ documentation — each states what it enforces and why it exists.
 
 | Script | Invocation | Role |
 |--------|------------|------|
-| `lint-pins.sh` | `[root]` | Digest pins everywhere (64-hex, anchored), no floating tags, definition version-coherence, variant source parity (Req 1.2, 1.6) |
+| `lint-pins.sh` | `[root]` | Digest pins everywhere (64-hex, anchored): `image:`, `base:`, and a definition's every `uses:` (the action form `go/build@v1` exempt) and image reference in `vars:`, read as YAML, flow style included; `git+` sources at a version ref with a 40-hex commit `checksum:`; a tarball url naming `${target.arch}` with both 64-hex pins in `vars:`; `dhi.io` repositories on `/main` in either style; no floating tags, definition version-coherence, variant source parity (Req 1.2, 1.3, 1.6, 1.12; review F5, F6, F7) |
 | `lint-vex-product.sh` | `[root]` | VEX product identity + status/version rules (Req 6.17, 6.19, 6.20, 6.39). `under_investigation` only as a correction: the identical product @id and subcomponents as a claim in a top-level `triage/vex/*.json`, strictly later by both statements' own timestamps, with `status_notes` and without justification, impact or action statement. A file with a control character in an identifier is refused whole. A version must have the form of a tag; whether it is published is asked of a new claim only, by `lint-vex-append.sh` |
 | `lint-accepted-risk.sh` | `[root]` | Exception fields incl. `decided_at`, the policy's largest ceiling from the decision date, per-binary paths, no stray ignore files; doubles as the expiry reporter (Req 6.7, 6.10–6.12). `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name. `expired_at` is the first day without coverage: the lint warns on the 14 days before it and fails from that day on. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2. Three outcomes (finding F20): exit 0, no violation; exit 1, at least one; both close with the line `lint-accepted-risk: N exception(s) checked`. Exit 2, the lint could not evaluate the lane (a policy value missing or malformed, PyYAML not importable, an exceptions file it cannot read): the cause is named and no closing line is printed. Example: with `expiry_warning` removed from `catalogue-policy.yaml` it prints `::error::triage-policy: expiry_warning is missing (catalogue-policy.yaml triage section, Req 6.49)` and exits 2 |
 | `triage-policy.sh` | `<root> <query>` | The one reader of the policy's `triage` section: aperture, ceilings, KEV ceiling, warning window, feed URL, the support statement; refuses a section with holes (Req 6.49) |
@@ -2532,7 +2566,7 @@ documentation — each states what it enforces and why it exists.
 | `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`) and the removed list (`removed_pairs`, and `removed_upstream` for the entries marked `served_by: upstream`); every consumer goes through it |
 | `refresh-definition.sh` | `<dir>` | postUpgradeTask, from-source archetype: recompute checksum/vars/tags/ldflags from the bumped ref |
 | `refresh-grafana.sh` | `<dir>` | postUpgradeTask, repackage archetype: three-source build-id resolution, per-arch sha re-pin, existence-gated (ADR 0002) |
-| `verify-arch-pins.sh` | `<dir>` | Fetch + verify every per-arch pin against upstream's actual bytes (Req 1.3) |
+| `verify-arch-pins.sh` | `<dir>` | Fetch + verify every per-arch pin against upstream's actual bytes (Req 1.3); a `cross-origin-checksum` definition with no per-arch url and pin fails by name instead of "nothing to verify" (review F6) |
 | `install-scanners.sh` | `[destdir]` | trivy + grype, exact version + recorded sha256, both verified before either installs (Req 7.5) |
 | `install-tool.sh` | `<kind\|kyverno\|helm\|ct\|syft\|crane\|vexctl\|cosign\|lychee> [destdir]` | One pinned, verified tool per call (deliberate sibling, not a generalisation) |
 | `scan-image.sh` | `<ref> <definition> <vex-dir> <out.json> [--remote] [--platform P]` | The one Trivy invocation both arms call: compiled VEX + accepted-risk file, `--show-suppressed`, refuses on a failed scan or a missing report (Req 2.8, 2.26) |
@@ -2632,6 +2666,16 @@ three-day minimum release age first.
 |---------|--------------|-----|
 | Gate summary: *"Statements exist but suppressed nothing here"* | Inert VEX — wrong product purl, or a statement scoped to a tag this build is not | Copy the product identifier printed in the same summary; check the compile report's drop reasons |
 | `validate` fails on a scanner/tool bump PR: *"no sha256 pinned for …"* | By design — the hash refresh is the human half of the pin | Complete the pin from upstream's checksums file ([Handling Renovate PRs](#handling-renovate-prs)) |
+| `validate`, step "pin + definition lint against docs/CONVENTIONS.md (Req 1.6, 7.2, 7.4)": `::error file=image/<name>/image.yaml,line=<n>::pinning convention (docs/CONVENTIONS.md): floating reference '<ref>', pin by @sha256 digest (64 hex); only the frontend action form name/name@vN goes without one` | A `uses:` in the definition names an image without its digest, in block or flow style, for example `uses: golang:1.25-alpine`, `uses: library/golang:1.25-alpine` or `- {name: build, uses: dhi.io/golang:1.27}`. A Docker Hub short name is an image, not an action (review F5) | Pin the reference: `uses: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:<64 hex>`. An action is written `<name>/<name>@v<N>`, `go/build@v1` |
+| The same step: `::error file=image/<name>/image.yaml,line=<n>::pinning convention (docs/CONVENTIONS.md): vars: <KEY> holds the floating image reference '<ref>', pin by @sha256 digest (64 hex)` | A `vars:` value is an image reference (a registry host with a dot, a path, a tag) without its digest, for example `GOLANG_REFERENCE: dhi.io/golang:1.27` (review F5) | Pin it as the `uses:` that reads it is pinned: `GOLANG_REFERENCE: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:<64 hex>` |
+| The same step: `::error file=image/<name>/image.yaml::pinning convention (docs/CONVENTIONS.md): definition is not readable YAML, so its uses: values cannot be checked (<parser message>)` | PyYAML cannot parse the definition, for example a flow list followed by indented block items. Its `uses:`, `vars:`, `repositories:` and tarball checks did not run | Fix the YAML (`python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' image/<name>/image.yaml` shows the line), then run `scripts/lint-pins.sh` again |
+| The same step: `::error file=image/<name>/image.yaml,line=<n>::pinning convention (docs/CONVENTIONS.md): git source '<url>' carries no version ref (#v1.2.3 or #1.2.3); a branch or a missing ref is not a pin` | The `git+` url ends in a branch (`#main`) or has no `#` at all (review F6) | Name the release tag: `git+https://github.com/mm-weber/hardened-app.git#v0.1.1` |
+| The same step: `::error file=image/<name>/image.yaml,line=<n>::pinning convention (docs/CONVENTIONS.md): git source checksum '<value>' is not a commit hash (40 lower-case hex)` | The `checksum:` after a `git+` url is not a full commit hash, for example `checksum: main` or `checksum: abc` (review F6) | The commit the tag points at, 40 lower-case hex: `checksum: 4a12e725a55a520476eac1a4c123e8461024bbef` |
+| The same step: `::error file=image/<name>/image.yaml,line=<n>::pinning convention (docs/CONVENTIONS.md): tarball url '<url>' does not name the target architecture; use ${target.arch} so each arch fetches its own pinned artifact` | A `cross-origin-checksum` definition's https url names one arch or none, for example grafana's alias `https://dl.grafana.com/oss/release/grafana-13.1.7.linux-amd64.tar.gz` (review F6) | The per-build url with `${target.arch}`: `https://dl.grafana.com/grafana/release/13.1.7/grafana_13.1.7_36414001255_linux_${target.arch}.tar.gz` |
+| The same step: `::error file=image/<name>/image.yaml::pinning convention (docs/CONVENTIONS.md): no per-arch sha256 pin; a vars: value must pin amd64 and arm64 as '#{ target.arch == "amd64" ? "<64 hex>" : "<64 hex>" }'` | A `cross-origin-checksum` definition has no per-arch pin in `vars:`, for example grafana with `GRAFANA_SHA256` removed (review F6) | Put the pin back with both arches' sha256 from upstream's sidecars, and keep the `sha256sum -c` step that reads it |
+| The same step: `::error file=image/<name>/image.yaml,line=<n>::pinning convention (docs/CONVENTIONS.md): vars: <KEY> pins <arch> as '<value>', not a sha256 (64 lower-case hex)` | One half of the per-arch pin is not a full sha256, for example `"abc"` or an upper-case hash (review F6) | The arch's sha256 in 64 lower-case hex |
+| The same step: `::error file=image/<name>/image.yaml,line=<n>::authenticity convention (docs/CONVENTIONS.md): dhi.io package repository '<url>' is not of shape dhi.io/apk/<distro>/<release>/main or dhi.io/deb/<distro>/main (Req 1.12)` | A `repositories:` list, in block or flow style, names an entitlement-gated dhi.io line, for example `repositories: [https://dhi.io/apk/alpine/v3.23/security]` (review F7) | Use the `/main` line, `https://dhi.io/apk/alpine/v3.23/main` |
+| `build`, step "verify per-arch pinned checksums": `::error file=image/<name>/image.yaml::<name>: authenticity class cross-origin-checksum (a repackaged tarball) needs per-arch pins, but no per-arch pinned url and checksum were found (review F6)` | A tarball definition has no url with `${target.arch}` or no pin of two 64-hex halves, so there is nothing to fetch and compare. Before 2026-12-02 the step printed "nothing to verify" and passed. `validate` names the same cause | As for the two rows above: the `${target.arch}` url and the per-arch pin |
 | A release is out upstream but no Renovate PR appears for days | The three-day minimum release age (Req 3.7); the Dependency Dashboard lists it as pending | Wait; if it never ages, the datasource returned no timestamp, which is the point of `timestamp-required` |
 | The nightly publishes every definition every night, and the chart-pin PRs carry digests whose package sets are identical | A tool the comparator reads the published SBOM with is missing at comparator time (measured 2026-09-08: cosign installed later in the job), so every attestation read as unreadable, which publishes by design | Fixed by installing the tool before the comparator; the comparator now refuses on a missing tool. If it recurs, the run is red and names the tool |
 | `rescan` warns *"cosign attest … failed (attempt 1 of 3)"* | A Sigstore blip. Measured 2026-09-04: Rekor said the upload already existed (cosign's client had retried it), then answered 404 for that entry from a lagging replica | None. The write is tried again with fresh keys, up to three attempts; three failures fail the run and name the digest |

@@ -47,9 +47,10 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
 ## Pinning (Req 1.2, 1.3, 1.6)
 
 - Every base image reference carries `@sha256:<digest>`. No exceptions.
-- Every compile-from-source upstream is `git+https://...#<ref>` plus a
-  `checksum:` line; a repackaged tarball pins its per-architecture sha256 in
-  `vars:` and verifies it in the build (the Definitions section below).
+- Every compile-from-source upstream is `git+https://...#<version ref>` plus a
+  `checksum:` line holding the commit hash; a repackaged tarball pins its
+  per-architecture sha256 in `vars:` and verifies it in the build (the
+  Definitions section below says what `lint-pins.sh` checks of each shape).
 - Every definition declares, beside its source url, how its upstream's
   authenticity is established: `# authenticity: signed-tag` (an annotated tag
   GitHub verifies: cert-manager), `signed-commit` (a lightweight tag on a
@@ -60,6 +61,12 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   verified and when to the marker (Req 3.8). dhi.io package repositories are
   the `/main` lines only, `dhi.io/apk/<distro>/<release>/main` or
   `dhi.io/deb/<distro>/main`; the others are entitlement-gated (Req 1.12).
+  `lint-pins.sh` reads every `repositories:` list from the parsed YAML, so
+  block and flow style are held alike (review F7). Example:
+  `repositories: [https://dhi.io/apk/alpine/v3.23/security]` fails as
+  `- https://dhi.io/apk/alpine/v3.23/security` does;
+  `https://dhi.io/apk/alpine/v3.23/main` passes, and a non-dhi.io line such as
+  `https://dl-cdn.alpinelinux.org/alpine/v3.23/main` is not judged.
 - Every upstream chart is pinned to an exact version in `chart/<name>/chart.yaml`,
   and Renovate tracks that version against the chart repository through the
   native helm datasource: a new chart release opens a PR that is never
@@ -70,6 +77,16 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   bump that moves only the digest automerges behind green required checks,
   a tag move waits for a human (Req 3.12).
 - Floating tags (`latest`, bare majors like `:1`, digestless tags) fail CI.
+  `lint-pins.sh` reads every `image:` and `base:` reference under `image/`
+  and `chart/` and, in a definition, every `uses:` value and every `vars:`
+  value that is an image reference, from the parsed YAML, flow style included
+  (review F5; the rules are in the Definitions section below). Example:
+  `uses: golang:1.25-alpine`, `uses: library/golang:1.25-alpine`,
+  `- {name: build, uses: dhi.io/golang:1.27}` and
+  `GOLANG_REFERENCE: dhi.io/golang:1.27` each fail naming the reference;
+  `dhi.io/golang:1.27.4-alpine3.23-dev@sha256:<64 hex>` passes. Split
+  repository, tag and digest keys in chart values are not read here; the
+  rendered manifests go through `policies/require-image-digest.yaml`.
 - A digest is 64 lowercase hex characters, and both gates read them:
   `scripts/lint-pins.sh` over the sources and `policies/require-image-digest.yaml`
   over rendered manifests. `@sha256:PENDING` is a floating reference wearing the
@@ -156,19 +173,50 @@ named; a rule naming none is a convention held at review):
 - Top-level `image:` is the publish name — a bare repository reference
   (`ghcr.io/mm-weber/dhc/<name>`): its digest cannot exist before the build,
   and release tags live under `tags:`.
-- Builder images in `uses:` (e.g. `dhi.io/golang:*-dev`) are digest-pinned.
-  Pipeline actions (`go/build@v1`, `go/bump@v2`) carry interface versions
-  only — they resolve inside the pinned frontend, nothing to checksum.
-- Every `git+` source line has a sibling `checksum:` (commit hash).
-- **Prebuilt-tarball archetype** (grafana): the source is a versioned vendor
-  URL (`https://…/<name>-<ver>.linux-${ARCH}.tar.gz`) pinned by version. A
-  per-arch release has a different SHA-256 per arch, so it can't use one
-  `checksum:` line — instead pin the arch's SHA-256 in `vars:` via the
-  catalog's arch-select expression
-  (`#{ target.arch == "amd64" ? "<amd64>" : "<arm64>" }`) and verify it in a
-  pipeline `sha256sum -c` step. `${target.arch}` goes directly in the tarball
-  URL. That pinned-and-verified hash is the content pin (Req 1.3) for this
-  archetype.
+- Every `uses:` value is digest-pinned unless it has the frontend's action
+  form, `<name>/<name>@v<N>`: pipeline actions (`go/build@v1`, `go/bump@v2`)
+  carry interface versions only, they resolve inside the pinned frontend and
+  there is nothing to checksum. The definition is read as YAML, so a step in
+  flow style is held like one in block style (review F5). Example:
+  `uses: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:<64 hex>` and
+  `uses: go/build@v1` pass; `uses: golang:1.25-alpine` (a Docker Hub short
+  name is an image, not an action) and
+  `- {name: build, uses: dhi.io/golang:1.27}` fail.
+- A top-level `vars:` value that is an image reference (a registry host with
+  a dot, a path, and a tag or a digest) is digest-pinned too: the steps read
+  the builder from it by name, where no `uses:` key shows it (review F5).
+  Example: `GOLANG_REFERENCE: dhi.io/golang:1.27` fails; `VERSION: 0.1.1`, a
+  commit hash and an `https://` url are not image references and are not
+  judged as one. A value without a registry host (`golang:1.27`) is not read
+  as a reference either.
+- Every `git+` source url carries a version ref, and the `checksum:` after
+  it is the commit hash, 40 lower-case hex (review F6). The ref is judged by
+  the pattern `check-authenticity.sh` reads the tag with, `#` then an
+  optional `v` and a digit. Example:
+  `git+https://github.com/mm-weber/hardened-app.git#v0.1.1` with
+  `checksum: 4a12e725a55a520476eac1a4c123e8461024bbef` passes; `#main`, a url
+  with no `#`, `checksum: main` and `checksum: abc` fail. Whether the hash
+  is still the commit upstream's tag names is the daily
+  `check-authenticity.sh`'s question, not the lint's: the lint is offline.
+- **Prebuilt-tarball archetype** (grafana, authenticity class
+  `cross-origin-checksum`): the source is a versioned vendor URL naming the
+  target architecture, the per-build path upstream does not rewrite
+  (`https://dl.grafana.com/grafana/release/<ver>/grafana_<ver>_<build-id>_linux_${target.arch}.tar.gz`),
+  never the `/oss/release/grafana-<ver>.linux-<arch>.tar.gz` alias, whose
+  bytes upstream replaced about 20 hours after a release
+  (image/grafana/image.yaml, triage/LOG.md 2026-07-26). A per-arch release
+  has a different SHA-256 per arch, so it can't use one `checksum:` line:
+  instead pin both arches' SHA-256 in `vars:` via the catalog's arch-select
+  expression (`#{ target.arch == "amd64" ? "<amd64>" : "<arm64>" }`, each
+  half 64 lower-case hex) and verify it in a pipeline `sha256sum -c` step.
+  That pinned-and-verified hash is the content pin (Req 1.3) for this
+  archetype. `lint-pins.sh` holds the url's `${target.arch}` and both
+  hashes (review F6), and build's `verify-arch-pins.sh` fetches both arches
+  and fails a definition of this class in which it finds no per-arch url and
+  pin, where it used to print "nothing to verify" and pass. Example: the url
+  `https://dl.grafana.com/oss/release/grafana-13.1.7.linux-amd64.tar.gz`
+  fails the lint; grafana with `GRAFANA_SHA256` removed fails both. The
+  `sha256sum -c` step itself is held at review: no lint reads the pipeline.
 - Version state lives in `vars:` with the catalog's names (`VERSION`,
   `SEMVER_*`, `COMMIT_SHA`) — that block is the Renovate bump surface.
 - Runtime `accounts:` declare `nonroot` 65532 with `run-as` (Req 1.4;

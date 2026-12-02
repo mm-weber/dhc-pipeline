@@ -2148,22 +2148,48 @@ compiling each changed definition in CI. Abridged from `image/grafana/image.yaml
 name: Grafana 13.1.x
 image: ghcr.io/mm-weber/dhc/grafana                # publish repository (VEX product identity)
 variant: runtime
-tags: [13-alpine3.23, 13.1-alpine3.23, 13.1.3-alpine3.23]
-platforms: [linux/amd64, linux/arm64]              # release path currently ships amd64 (task 9.3)
+tags:                                              # block style: lint-pins refuses tags: [...]
+  - 13-alpine3.23
+  - 13.1-alpine3.23
+  - 13.1.3-alpine3.23
+platforms:                                         # release path currently ships amd64 (task 9.3)
+  - linux/amd64
+  - linux/arm64
 vars:
-  GRAFANA_SHA256: '#{ target.arch == "amd64" ? "…" : "…" }'   # per-arch pin, Renovate-managed
+  GRAFANA_SHA256: '#{ target.arch == "amd64" ? "…" : "…" }'   # per-arch pin, Renovate-managed, each half 64 hex
   VERSION: 13.1.3
 contents:
-  repositories: [https://dhi.io/apk/alpine/v3.23/main, …]     # apk repos + keyring
-  packages: [alpine-baselayout-data, ca-certificates-bundle, tzdata]
+  repositories:                                    # apk repos + keyring; a dhi.io line is /main only
+    - https://dhi.io/apk/alpine/v3.23/main
+    - …
+  packages:
+    - alpine-baselayout-data
+    - ca-certificates-bundle
+    - tzdata
   builds:                                          # build stages: files (pinned URL + spdx),
     - name: grafana                                # pipeline (runs), outputs (uid/gid targets)
-      pipeline: [verify checksum, extract and stage]
-accounts: {run-as: nonroot, users: [{name: nonroot, uid: 65532, gid: 65532}]}
-os-release: {…}                                    # image identity
-paths: [{path: /var/lib/grafana, uid: 65532, …}]   # writable-path inventory → chart emptyDirs
-entrypoint: [grafana, server, …]
-ports: [3000/tcp]
+      contents:
+        files:
+          - url: https://dl.grafana.com/grafana/release/13.1.3/grafana_13.1.3_<build-id>_linux_${target.arch}.tar.gz
+      pipeline:
+        - name: verify checksum                    # sha256sum -c against GRAFANA_SHA256
+        - name: extract and stage
+accounts:
+  run-as: nonroot
+  users:
+    - name: nonroot
+      uid: 65532
+      gid: 65532
+os-release: …                                      # image identity
+paths:                                             # writable-path inventory → chart emptyDirs
+  - path: /var/lib/grafana
+    uid: 65532
+entrypoint:
+  - grafana
+  - server
+  - …
+ports:
+  - 3000/tcp
 ```
 
 ## Error Handling
@@ -2245,7 +2271,7 @@ ports: [3000/tcp]
 ## Security Considerations
 
 - Non-root 65532 everywhere; restricted PSS enforced twice (chart overrides + kyverno gate). The gate (`policies/require-nonroot.yaml`, Kyverno's `validate.podSecurity` at level restricted, version v1.32) reads the pod and every container, init and ephemeral container included (finding F16); the exact UID and GID 65532 and the read-only root filesystem are asserted by the e2e on live pods (Req 5.4)
-- Everything digest/checksum-pinned; floating tags fail CI (Req 1.6)
+- Everything digest/checksum-pinned; floating tags fail CI (Req 1.6). `lint-pins.sh` reads a definition as YAML, flow style included: every `uses:` value and every image reference in `vars:` needs its digest (`uses: golang:1.25-alpine` and `GOLANG_REFERENCE: dhi.io/golang:1.27` fail, `go/build@v1` is the frontend's action form and passes); a `git+` source needs a version ref and a 40-hex commit `checksum:` (`#main` fails); a tarball url needs `${target.arch}` and both 64-hex pins, and `verify-arch-pins.sh` fails such a definition when it finds nothing to verify (review F5, F6)
 - cosign keyless via GitHub OIDC — no long-lived signing keys; PAT stays in `.keys/` (gitignored)
 - What a signature means (review F1, F6): the `build.yml` release job on `refs/heads/main`
   built, scanned and signed this digest; an OpenVEX attestation from `rescan.yml` on
