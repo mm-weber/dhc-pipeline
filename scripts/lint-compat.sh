@@ -22,20 +22,24 @@
 #   compat_ceiling (whole days written as <n>d), the pattern of an
 #   accepted-risk entry's ceiling (F17, Req 4.8). Example: decided_at
 #   2026-11-23 with review_by 2027-03-01 fails, 98 days. The ceiling bounds
-#   the date, it does not force a re-decision inside it: within compat_ceiling
-#   days of decided_at a lapsed review_by can still be moved alone; after
-#   them only a new decided_at clears the lapse. A missing policy file, a
+#   the date, it does not by itself force a re-decision inside it: without
+#   base-root a lapsed review_by can still be moved alone within
+#   compat_ceiling days of decided_at, and after them only a new decided_at
+#   clears the lapse; with base-root (the next question) a review_by moved
+#   alone is refused at any distance. A missing policy file, a
 #   missing compat_ceiling or one not written as <n>d is refused by name with
 #   exit 2, never read as a default.
 # - With base-root (the base of a pull request or of a push, as the F8 step
-#   extracts it; it must hold chart/), was review_by moved alone? A decision
+#   extracts it), was review_by moved alone? A decision
 #   in both base and head (the same chart/<name>/chart.yaml) whose review_by
 #   differs must carry a decided_at later than the base's, so inside the
 #   ceiling a review date is never moved without a new decision (F17). A
 #   decision new in the head, one removed, one unchanged, or one the base does
-#   not hold with both dates readable is not compared. A base-root that is
-#   not a directory holding chart/, or a base chart.yaml that is there and
-#   cannot be read, is refused by name with exit 2. Without base-root this
+#   not hold with both dates readable is not compared; a base without chart/
+#   (a fork, or the first change adding chart/) holds no decision, so it
+#   compares nothing. A base-root that is not a directory, or a base
+#   chart.yaml that is there and cannot be read, is refused by name with
+#   exit 2. Without base-root this
 #   question is not asked.
 # "Today" is DHC_TODAY (a plain YYYY-MM-DD, the test seam) or, without it,
 # the UTC day of the wall clock; a DHC_TODAY that is not a plain ISO date is
@@ -56,8 +60,8 @@ from days import as_day
 
 root = sys.argv[1]
 base = sys.argv[3]
-if base and not os.path.isdir(os.path.join(base, "chart")):
-    print(f"::error::lint-compat: base-root {base} is not a directory holding chart/, so nothing can be compared", file=sys.stderr)
+if base and not os.path.isdir(base):
+    print(f"::error::lint-compat: base-root {base} is not a directory, so nothing can be compared", file=sys.stderr)
     sys.exit(2)
 
 def base_dates(rel):
@@ -157,7 +161,7 @@ for path in sorted(glob.glob(os.path.join(root, "chart", "*", "chart.yaml"))):
         errors += 1
         continue
     if decided > today:
-        print(f"::error file={rel}::compat decision (Req 4.5): decided_at {decided} is after today {today}; a decision is dated the day it is made")
+        print(f"::error file={rel}::compat decision (Req 4.8): decided_at {decided} is after today {today}; a decision is dated the day it is made")
         errors += 1
         continue
     if review < decided:
