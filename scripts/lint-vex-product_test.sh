@@ -1221,6 +1221,33 @@ write_doc "$SB/$CORR" \
   "$(correction "$CVEX" 2026-12-01T00:00:00Z "$(prod "$G7" "$KIN")" '"status_notes": ""')"
 refusal_case "a correction with empty status_notes is refused" 6.39 "status_notes"
 
+# 80: a correction of a versionless claim needs no 'version-independent:'. The
+# note rule of Req 6.20 is about claims that hide a finding on every release; a
+# correction hides nothing, so the note is not asked of it. The example is
+# CVE-2026-84445: its versionless not_affected (notes 'version-independent: ...'),
+# then a later under_investigation on the same versionless product and
+# subcomponents saying why the claim fell.
+CV84=CVE-2026-84445
+GRPC="pkg:golang/google.golang.org/grpc"
+CORR84="triage/vex/$CV84.openvex.json"
+WHY84='"status_notes": "the claim no longer holds: the xDS server is started since 13.2"'
+fresh
+write_doc "$SB/$CORR84" \
+  "$(claim '"not_affected"' "$CV84" 2026-09-18T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$GRPC")")" \
+  "$(correction "$CV84" 2026-12-01T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$GRPC")" "$WHY84")"
+run_case "a correction of a versionless claim passes without a version-independence note" 0 "$CORR84"
+refute_case "a correction of a versionless claim emits no Req 6.20 annotation" 0 "Req 6.20"
+# a versionless under_investigation that corrects nothing stays refused (6.39)
+fresh
+write_doc "$SB/$CORR84" \
+  "$(correction "$CV84" 2026-12-01T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$GRPC")" "$WHY84")"
+refusal_case "a versionless under_investigation with no claim is still refused" 6.39 "no earlier claim"
+# and a versionless not_affected without the reason stays refused (6.20)
+fresh; NOTES="the claim no longer holds: the xDS server is started since 13.2"
+write_doc "$SB/$CORR84" \
+  "$(claim '"not_affected"' "$CV84" 2026-09-18T00:00:00Z "$(prod "$GRAFANA_PRODUCT" "$GRPC")")"
+refusal_case "a versionless not_affected without the reason is still refused" 6.20 "version-independent:"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-product tests passed"; else echo "$FAILURES failing assertion(s)"; fi
 exit $((FAILURES > 0))
