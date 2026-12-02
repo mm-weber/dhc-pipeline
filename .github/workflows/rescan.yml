@@ -566,48 +566,18 @@ jobs:
       # no second trivy run), each other declared consumer scans the same
       # manifest with the same compiled documents and its result is named:
       # agree, DIVERGENCE (reported there), absent (unknown to its database).
-      # Informational, never fails the run (consumers.gating is the switch);
-      # the cost is one scan per other consumer per supported platform
-      # manifest, owned in design Decision 10. Superseded digests are out of
-      # scope, like issues and clocks (review 3.7).
+      # A difference between scanners never fails the run unless a fork sets
+      # consumers.gating; a missing block does, naming the digest (a failed
+      # authoritative normalisation, or vex-portability.sh writing no
+      # section), and a block is counted only when its section exists
+      # (findings F33, F34; scripts/portability-step.sh). The cost is one
+      # scan per other consumer per supported platform manifest, owned in
+      # design Decision 10. Superseded digests are out of scope, like issues
+      # and clocks (review 3.7).
       - name: VEX portability over the supported set (Req 9.12)
         id: portability
         if: always() && steps.scan.outcome == 'success'
-        continue-on-error: true
-        run: |
-          set -uo pipefail
-          mkdir -p "$OUT/portability"
-          auth=$(scripts/triage-policy.sh . authoritative-consumer)
-          mapfile -t others < <(scripts/triage-policy.sh . other-consumers)
-          blocks=0; divergences=0; unmeasured=0
-          for report in "$OUT"/trivy/*.json; do
-            [ -f "$report" ] || continue
-            base=$(basename "$report" .json)              # <name>__<d12>__<platform>
-            name="${base%%__*}"; rest="${base#*__}"; d7="${rest%%__*}"; platform="${rest#*__}"; platform="${platform//-//}"
-            manifest=$(jq -r '.ArtifactName' "$report" | sed 's/.*@//')
-            repo=$(jq -r '.ArtifactName' "$report" | sed 's/@.*//')
-            [ -n "$manifest" ] && [ -n "$repo" ] || { echo "::warning::portability: ${base}: no ArtifactName in the report, skipped"; continue; }
-            scripts/vex-consumer.sh "$auth" "$OUT/portability/${base}.${auth}.jsonl" --root . --report "$report" >/dev/null || { unmeasured=$((unmeasured + 1)); continue; }
-            records=("$OUT/portability/${base}.${auth}.jsonl")
-            for consumer in "${others[@]}"; do
-              if scripts/vex-consumer.sh "$consumer" "$OUT/portability/${base}.${consumer}.jsonl" --root . --scan "${repo}@${manifest}" --vex-dir "$OUT/vex/${name}__${d7}" --remote >/dev/null 2>"$OUT/portability/${base}.${consumer}.err"; then
-                records+=("$OUT/portability/${base}.${consumer}.jsonl")
-              else
-                echo "::warning::portability: ${consumer} produced no record for ${repo}@${manifest} (${platform}): $(tr -d '\n' < "$OUT/portability/${base}.${consumer}.err" | cut -c1-200)"
-                unmeasured=$((unmeasured + 1))
-                records+=("$OUT/portability/${base}.${consumer}.missing.jsonl")
-              fi
-            done
-            scripts/vex-portability.sh --root . --label "${name}@${manifest:0:19} (${platform})" --out "$OUT/portability/block.md" --append --json "$OUT/portability/${base}.json" "${records[@]}" | grep -c 'is reported by' >> "$OUT/portability/divergences" || true
-            blocks=$((blocks + 1))
-          done
-          divergences=$(awk '{s+=$1} END{print s+0}' "$OUT/portability/divergences" 2>/dev/null || echo 0)
-          {
-            echo "blocks=${blocks}"
-            echo "divergences=${divergences}"
-            echo "unmeasured=${unmeasured}"
-          } >> "$GITHUB_OUTPUT"
-          echo "portability: ${blocks} manifest(s) compared, ${divergences} divergence(s), ${unmeasured} consumer scan(s) not measured"
+        run: scripts/portability-step.sh "$OUT" "$GITHUB_OUTPUT"
 
       # Task 13.4 (Req 9.13): the published consumer recipe, run verbatim
       # against one supported digest every day, so README's verify section

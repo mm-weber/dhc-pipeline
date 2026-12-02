@@ -727,14 +727,18 @@ jobs:
 
       # ---- PR-only: VEX portability (task 13.4, Req 9.12) ----
       # The statements are written for the authoritative scanner's matcher;
-      # whether they land in every other declared consumer is measured here,
-      # never gated (catalogue-policy.yaml consumers.gating is the switch).
-      # The authoritative side is the scan above, normalised from its report
-      # (no second trivy run); each other consumer scans the same image with
-      # the same compiled documents. continue-on-error for the same reason as
-      # govulncheck below: a second scanner that can break CI is a second
-      # gate nobody designed.
+      # whether they land in every other declared consumer is measured here.
+      # A difference between scanners never gates unless a fork sets
+      # catalogue-policy.yaml consumers.gating; a missing block always does
+      # (findings F33, F34). The authoritative side is the scan above,
+      # normalised from its report (no second trivy run); each other consumer
+      # scans the same image with the same compiled documents. A consumer
+      # that produced no record is a warning and "not measured" in the block.
+      # continue-on-error: this step measures and records; the step
+      # "VEX portability gate" further down reads what it recorded (block,
+      # vp_rc, why) and fails the leg by name.
       - name: VEX portability (Req 9.12)
+        id: portability
         if: github.event_name == 'pull_request'
         continue-on-error: true
         env:
@@ -744,7 +748,13 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p .portability
-          scripts/vex-consumer.sh "$(scripts/triage-policy.sh . authoritative-consumer)" .portability/authoritative.jsonl --root . --report trivy.json
+          rm -f .portability/block.md
+          label="${NAME} (${REF})"
+          nothing() { echo "why=$1" >> "$GITHUB_OUTPUT"; echo "::error::VEX portability: ${REF}: $1; no block (Req 9.12)"; exit 1; }
+          auth=$(scripts/triage-policy.sh . authoritative-consumer) || nothing "the policy names no authoritative consumer"
+          others=$(scripts/triage-policy.sh . other-consumers) || nothing "the policy's other consumers could not be read"
+          scripts/vex-consumer.sh "$auth" .portability/authoritative.jsonl --root . --report trivy.json \
+            || nothing "the ${auth} report trivy.json could not be normalised"
           records=(.portability/authoritative.jsonl)
           while read -r consumer; do
             [ -n "$consumer" ] || continue
@@ -754,9 +764,18 @@ jobs:
               echo "::warning::VEX portability: ${consumer} did not produce a record for ${REF}; reported as not measured"
               records+=(".portability/${consumer}.missing.jsonl")
             fi
-          done < <(scripts/triage-policy.sh . other-consumers)
-          scripts/vex-portability.sh --root . --label "${NAME} (${REF})" --out .portability/block.md --json .portability/block.json "${records[@]}"
+          done <<<"$others"
+          vp_rc=0
+          scripts/vex-portability.sh --root . --label "$label" --out .portability/block.md --json .portability/block.json "${records[@]}" || vp_rc=$?
+          # 0 clean; 1 a divergence under consumers.gating; 2 no block. A block
+          # is counted only when its section is in the file this run wrote.
+          # (vp_rc is read with ||: this job's shell is the default bash -e.)
+          block=false
+          if [ -f .portability/block.md ] && awk -v p="- ${label}: " 'index($0, p) == 1 { f = 1 } END { exit !f }' .portability/block.md; then block=true; fi
+          { echo "vp_rc=${vp_rc}"; echo "block=${block}"; } >> "$GITHUB_OUTPUT"
+          [ "$block" = true ] || nothing "vex-portability.sh exited ${vp_rc} and wrote no section for ${label}"
           cat .portability/block.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$vp_rc"
 
       # ---- PR-only: reachability evidence (Req 6.13) ----
       # Trivy and Grype answer "is this module linked". govulncheck -mode=binary
@@ -765,10 +784,15 @@ jobs:
       # applicability turns on one wired-in symbol, and the one Req 6.14 hangs a
       # prohibition on.
       #
-      # continue-on-error is the declaration that this is EVIDENCE, NOT A GATE.
-      # Trivy is the only thing that fails a build. A reachability tool that can
-      # also break CI is a second gate nobody designed, and its false negatives
-      # would then be silently passing images.
+      # continue-on-error is the declaration that the FINDINGS are EVIDENCE,
+      # NOT A GATE. Trivy is the only thing that fails a build on a finding. A
+      # reachability tool whose findings can also break CI is a second gate
+      # nobody designed, and its false negatives would then be silently
+      # passing images. That the evidence exists is gated (finding F21): the
+      # step records installed, export, listed and broken, and the step
+      # "govulncheck evidence gate" further down fails the leg by name when
+      # the tool did not install, the image export failed, the candidates
+      # could not be listed, or a Go binary produced no output.
       - name: govulncheck reachability (Req 6.13)
         id: govulncheck
         if: github.event_name == 'pull_request'
@@ -789,28 +813,58 @@ jobs:
           # say "no Go binaries" about an image nobody looked at. The step
           # stays non-gating (continue-on-error above): the build goes on,
           # the red step and its annotation stay.
-          if ! go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"; then
-            echo "::error::govulncheck ${GOVULNCHECK_VERSION} did not install; no reachability evidence was produced for ${ref} (Req 6.13)"
-            { echo "### govulncheck — ${ref}"; echo; echo "_govulncheck did not install; no reachability evidence today (Req 6.13)._"; } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+          # The install is retried: three attempts, resting 10s and 30s
+          # between them (definition-lib.sh's retry_rest, DHC_RETRY_RESTS).
+          . scripts/definition-lib.sh
+          attempt=1
+          until go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"; do
+            if ! rest=$(DHC_RETRY_RESTS="10 30" retry_rest "$attempt"); then
+              echo "installed=false" >> "$GITHUB_OUTPUT"
+              echo "::error::govulncheck ${GOVULNCHECK_VERSION} did not install after ${attempt} attempts; no reachability evidence was produced for ${ref} (Req 6.13)"
+              { echo "### govulncheck: ${ref}"; echo; echo "_govulncheck did not install; no reachability evidence today (Req 6.13)._"; } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            echo "retrying go install govulncheck@${GOVULNCHECK_VERSION} in ${rest%%|*}s (attempt ${attempt} of 3)"
+            sleep "${rest%%|*}"
+          done
+          echo "installed=true" >> "$GITHUB_OUTPUT"
           PATH="$(go env GOPATH)/bin:$PATH"; export PATH
 
           # Export the image filesystem rather than guessing paths: which Go
           # binaries an upstream tarball ships is exactly what we do not know in
           # advance — bundled plugins are how the last three findings arrived.
-          cid=$(docker create "$ref")
+          # A failed create, export or unpack is recorded and ends the step:
+          # a partial filesystem would read as "measured" (finding F21).
           mkdir -p rootfs gv
-          docker export "$cid" | tar -x --no-same-owner --no-same-permissions \
-            --exclude 'dev/*' --exclude 'proc/*' --exclude 'sys/*' -C rootfs || true
-          docker rm -f "$cid" >/dev/null
+          if ! cid=$(docker create "$ref"); then
+            export_ok=false
+          else
+            export_ok=true
+            docker export "$cid" | tar -x --no-same-owner --no-same-permissions \
+              --exclude 'dev/*' --exclude 'proc/*' --exclude 'sys/*' -C rootfs || export_ok=false
+            docker rm -f "$cid" >/dev/null
+          fi
+          echo "export=${export_ok}" >> "$GITHUB_OUTPUT"
+          if [ "$export_ok" != true ]; then
+            rm -rf rootfs
+            echo "::error::the filesystem of ${ref} could not be exported; no reachability evidence was produced (Req 6.13)"
+            { echo "### govulncheck: ${ref}"; echo; echo "_the image filesystem could not be exported; no reachability evidence today (Req 6.13)._"; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
-          # -size +1M skips the shell utilities and keeps this to plausible Go
-          # binaries; `go version -m` is the actual test, and it fails fast on
+          # The candidates are every ELF file, by its first four bytes,
+          # whatever its size (scripts/go-candidates.sh, finding F21); a file
+          # it cannot read is a failure by name, never skipped. `go version
+          # -m` is the actual test of a Go binary, and it fails fast on
           # anything that is not one (no execute-bit filter: the bit is not
           # what makes a file a Go binary, review D3).
+          if elves=$(scripts/go-candidates.sh rootfs); then listed=true; else listed=false; fi
+          echo "listed=${listed}" >> "$GITHUB_OUTPUT"
           args=(); candidates=0; broken=()
-          while IFS= read -r f; do
+          while IFS= read -r rel; do
+            [ -n "$rel" ] || continue
+            f="rootfs/${rel}"
             go version -m "$f" >/dev/null 2>&1 || continue
             candidates=$((candidates + 1))
             rel=${f#rootfs/}
@@ -821,7 +875,8 @@ jobs:
             # messages for a binary it could read.
             govulncheck -mode=binary -format json "$f" > "$out" 2>"$out.err" || true
             if [ -s "$out" ]; then args+=("${rel}=${out}"); else broken+=("${rel}: $(tr -d '\n' < "$out.err" | cut -c1-160)"); fi
-          done < <(find rootfs -type f -size +1M 2>/dev/null)
+          done <<<"$elves"
+          echo "broken=${#broken[@]}" >> "$GITHUB_OUTPUT"
 
           # Drop the export before anything else runs. A repackage image is
           # ~1.1 GB and this doubles it on disk; the first run left 94 MB free
@@ -834,13 +889,17 @@ jobs:
           {
             echo "### govulncheck — ${ref}"
             echo
+            if [ "$listed" != true ]; then
+              echo "_the ELF files of this image could not all be listed (scripts/go-candidates.sh names them in the log); what follows is incomplete._"
+              echo
+            fi
             if [ "${#broken[@]}" -gt 0 ]; then
               echo "_govulncheck produced no output for ${#broken[@]} Go binary(ies); that is the tool not running, not absence of findings:_"
               printf -- '- %s\n' "${broken[@]}"
               echo
             fi
             if [ "${candidates}" -eq 0 ]; then
-              echo "_no Go binaries found in this image (no file over 1 MiB that \`go version -m\` reads)._"
+              echo "_no Go binaries found in this image (no ELF file that \`go version -m\` reads)._"
             elif [ "${#args[@]}" -eq 0 ]; then
               echo "_${candidates} Go binary(ies) found, none measured._"
             else
@@ -855,6 +914,7 @@ jobs:
             echo "::error::govulncheck produced no output for ${#broken[@]} Go binary(ies) in ${ref}; the reachability evidence for them was not produced (Req 6.13): ${broken[*]}"
             exit 1
           fi
+          [ "$listed" = true ] || { echo "::error::the ELF files of ${ref} could not all be listed (scripts/go-candidates.sh above names them); the evidence is incomplete (Req 6.13)"; exit 1; }
 
       - name: Grype second opinion (CRITICAL present)
         if: github.event_name == 'pull_request' && steps.trivy.outputs.crit != '0'
@@ -916,14 +976,58 @@ jobs:
           fi
           echo "${NAME}: nothing uncovered within the aperture ✓"
 
+      # The two evidence gates (findings F21, F33, F34). Both run after the
+      # scan gate so that a red one never hides the steps before it, and
+      # only when the step they judge ran; each reads that step's recorded
+      # outputs, so a step that ended before recording is a failure too.
+      - name: govulncheck evidence gate (Req 6.13)
+        if: always() && github.event_name == 'pull_request' && steps.govulncheck.outcome != 'skipped'
+        env:
+          INSTALLED: ${{ steps.govulncheck.outputs.installed }}
+          EXPORTED: ${{ steps.govulncheck.outputs.export }}
+          LISTED: ${{ steps.govulncheck.outputs.listed }}
+          BROKEN: ${{ steps.govulncheck.outputs.broken }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          # The findings never gate; that the evidence exists does.
+          [ -n "$INSTALLED" ] || { echo "::error::${NAME}: the govulncheck step ended before it recorded a result, so no reachability evidence is known to exist (Req 6.13, finding F21)"; exit 1; }
+          [ "$INSTALLED" = true ] || { echo "::error::${NAME}: govulncheck did not install, so no reachability evidence was produced (Req 6.13, finding F21)"; exit 1; }
+          [ "$EXPORTED" = true ] || { echo "::error::${NAME}: the image filesystem could not be exported, so no reachability evidence was produced (Req 6.13, finding F21)"; exit 1; }
+          [ "$LISTED" = true ] || { echo "::error::${NAME}: the ELF files of the image could not all be listed, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
+          [ "$BROKEN" = 0 ] || { echo "::error::${NAME}: govulncheck produced no output for ${BROKEN:-an unknown number of} Go binary(ies); the step above names them (Req 6.13, finding F21)"; exit 1; }
+          echo "${NAME}: govulncheck ran over every Go binary it found"
+
+      - name: VEX portability gate (Req 9.12)
+        if: always() && github.event_name == 'pull_request' && steps.portability.outcome != 'skipped'
+        env:
+          BLOCK: ${{ steps.portability.outputs.block }}
+          VP_RC: ${{ steps.portability.outputs.vp_rc }}
+          WHY: ${{ steps.portability.outputs.why }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          # 0 clean; 1 a divergence under consumers.gating; 2 no block. With
+          # consumers.gating off a divergence exits 0 and changes nothing.
+          [ "$BLOCK" = true ] || { echo "::error::${NAME}: no VEX portability block was written: ${WHY:-the step ended before it recorded a result} (Req 9.12, finding F33)"; exit 1; }
+          case "$VP_RC" in
+            0) echo "${NAME}: VEX portability block written" ;;
+            1) echo "::error::${NAME}: a VEX portability divergence under consumers.gating; the step above names each one (Req 9.12, finding F34)"; exit 1 ;;
+            *) echo "::error::${NAME}: vex-portability.sh exited ${VP_RC:-without a recorded exit} (Req 9.12, finding F33)"; exit 1 ;;
+          esac
+
       - name: upload scan reports
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: scan-${{ matrix.name }}
+          # gv/*.json: the govulncheck JSON per binary, kept beyond the run
+          # as the evidence a vulnerable_code_not_in_execute_path review
+          # reads (finding F22, Req 6.14).
           path: |
             trivy.json
             grype.txt
+            gv/*.json
           if-no-files-found: ignore
 
       # ---- release path on main: scan the pushed digest, then sign, attest, tag ----
