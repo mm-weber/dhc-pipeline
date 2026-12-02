@@ -117,11 +117,12 @@ func Args(spec Spec) []string {
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
 // Deploy runs the helm invocation spec describes. An owned chart runs Args as
-// is. An adapted chart needs upstream.sha256: Deploy pulls
-// <name>-<version>.tgz into dir at the exact pinned version, checks its sha256
-// and installs or upgrades from that checked local archive, never from
-// --repo/--version (F15, Req 4.1). A missing sha256, a failed pull or a digest
-// mismatch fails naming the chart before helm install or upgrade runs.
+// is. An adapted chart needs upstream.sha256: Deploy pulls the pinned version
+// into dir, a fresh directory, takes the single .tgz the pull wrote there
+// whatever its name, checks its sha256 and installs or upgrades from that
+// checked local archive, never from --repo/--version (F15, Req 4.1). A missing
+// sha256, a failed pull, zero or several .tgz files or a digest mismatch fails
+// naming the chart before helm install or upgrade runs.
 //
 // A Version override other than the pinned one (the base state of a chart-bump
 // upgrade, Req 5.6) has no digest in this pin: the base branch's chart.yaml
@@ -142,7 +143,14 @@ func Deploy(ctx context.Context, spec Spec, dir string, run Runner) error {
 	if out, err := run(ctx, "helm", "pull", p.Name, "--repo", p.Repository, "--version", p.Version, "--destination", dir); err != nil {
 		return fmt.Errorf("%s %s: helm pull failed: %w\n%s", p.Name, p.Version, err, out)
 	}
-	tgz := filepath.Join(dir, p.Name+"-"+p.Version+".tgz")
+	tgzs, err := filepath.Glob(filepath.Join(dir, "*.tgz"))
+	if err != nil {
+		return err
+	}
+	if len(tgzs) != 1 {
+		return fmt.Errorf("%s %s: helm pull wrote %d .tgz files into %s, want exactly one: %v", p.Name, p.Version, len(tgzs), dir, tgzs)
+	}
+	tgz := tgzs[0]
 	b, err := os.ReadFile(tgz)
 	if err != nil {
 		return fmt.Errorf("%s %s: reading the pulled archive: %w", p.Name, p.Version, err)
