@@ -95,5 +95,49 @@ fresh; compat 2026-12-24
 today_refused tomorrow
 today_refused 20261224
 
+# 10: the pin's shape (F15, Req 4.1; cluster 3.10): yamale with the real
+# schema. upstream.version is one exact chart version X.Y.Z (a semver
+# pre-release allowed, build metadata refused), never a range Helm would
+# resolve to a newer chart; upstream.sha256 records the sha256 of the upstream
+# chart archive, 64 lower-case hex. Each refusal names the field. The sha256
+# below is a fixture value, not the real archive's.
+SCHEMA="$HERE/../chart/chart.schema.yaml"
+SUM=$(printf 'a%.0s' $(seq 64))
+pin() { # version [sha256 line] -> $SB/chart.yaml
+  printf 'upstream:\n  name: grafana\n  repository: https://grafana.github.io/helm-charts\n  version: "%s"\n%sdeploys: [grafana]\n' "$1" "${2-  sha256: $SUM
+}" > "$SB/chart.yaml"
+}
+schema_case() { # name expected(pass|refuse) [field the refusal names]
+  local name="$1" expected="$2" field="${3:-}" out rc
+  if ! command -v yamale >/dev/null 2>&1; then echo "FAIL $name: yamale is not installed, the schema case did not run"; FAILURES=$((FAILURES+1)); return; fi
+  out=$(yamale -s "$SCHEMA" "$SB/chart.yaml" 2>&1); rc=$?
+  if [ "$expected" = pass ] && [ "$rc" -ne 0 ]; then echo "FAIL $name: refused"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); return; fi
+  if [ "$expected" = refuse ] && [ "$rc" -eq 0 ]; then echo "FAIL $name: passed"; FAILURES=$((FAILURES+1)); return; fi
+  if [ -n "$field" ] && ! grep -qF "$field:" <<<"$out"; then echo "FAIL $name: the refusal does not name $field"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); return; fi
+  echo "ok   $name"
+}
+SB=$(mktemp -d)
+pin 10.5.15
+schema_case "an exact version with its archive's sha256 passes" pass
+pin 1.2.3-rc.1
+schema_case "an exact pre-release version passes" pass
+for v in '>=0.0.0' '~1.2' '^1.2.3' '1.2' '1.2.x' 'v1.2.3' '' '1.2.3 ' '1.2.3+build.1'; do
+  pin "$v"
+  schema_case "version '$v' is refused by name" refuse upstream.version
+done
+pin 10.5.15 ''
+schema_case "a pin without sha256 is refused by name" refuse upstream.sha256
+pin 10.5.15 "  sha256: $(printf 'A%.0s' $(seq 64))
+"
+schema_case "an upper-case sha256 is refused by name" refuse upstream.sha256
+pin 10.5.15 "  sha256: $(printf 'a%.0s' $(seq 63))
+"
+schema_case "a short sha256 is refused by name" refuse upstream.sha256
+pin 10.5.15 "  sha256: sha256:$SUM
+"
+schema_case "a prefixed sha256 is refused by name" refuse upstream.sha256
+printf 'deploys: [hardened-app]\n' > "$SB/chart.yaml"
+schema_case "the owned chart without an upstream pin still passes" pass
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all lint-compat tests passed"
