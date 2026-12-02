@@ -50,12 +50,16 @@
 #      fails the run naming the statements. Suppressing more is reported.
 #
 # Every other declared consumer's result goes into the VEX portability block
-# (vex-portability.sh), informational (Req 9.12, 9.13). cosign, jq, trivy,
+# (vex-portability.sh), informational (Req 9.12, 9.13) unless
+# catalogue-policy.yaml sets consumers.gating true: then a divergence it
+# reports (its exit 1) fails the run naming it. A block it does not write
+# (its exit 2, a refusal) fails the run in either case. cosign, jq, trivy,
 # grype and docker come from PATH; the tests stub them.
 #
 # Exit 0: recipe ran, suppressions landed. Exit 1: a failed step, a recipe
 # without its opening 'set -euo pipefail', a recipe with more than one 'set'
-# line, or a missing suppression.
+# line, a missing suppression, a divergence under consumers.gating, or no
+# portability block written.
 # Exit 2: no recipe to run.
 set -uo pipefail
 ROOT=. README="" REF="" OUT="" JSON=""
@@ -275,8 +279,19 @@ for o in "${OTHERS[@]}"; do
     records+=("$WORK/${o}.missing.jsonl")
   fi
 done
+port_ok=1
 if [ -n "$measured" ]; then
-  "$HERE/vex-portability.sh" --root "$ROOT" --label "smoke ${REF}" --out "$OUT" --append --json "$WORK/portability.json" "${records[@]}" >/dev/null || true
+  "$HERE/vex-portability.sh" --root "$ROOT" --label "smoke ${REF}" --out "$OUT" --append --json "$WORK/portability.json" "${records[@]}" >"$WORK/portability.out"; port_rc=$?
+  if [ "$port_rc" -eq 1 ]; then
+    # consumers.gating true and a divergence: each one named on its ::error:: line
+    port_ok=0
+    while IFS= read -r m; do
+      err "VEX portability (consumers.gating true): ${m#::error::vex-portability: }"
+    done < <(grep '^::error::' "$WORK/portability.out")
+  elif [ "$port_rc" -ne 0 ]; then
+    port_ok=0
+    err "no VEX portability block written: vex-portability.sh exited ${port_rc} (Req 9.12, 9.13)"
+  fi
 fi
 
 for i in "${!step_names[@]}"; do printf '%s\t%s\n' "${step_results[$i]}" "${step_names[$i]}"; done > "$WORK/steps.tsv"
@@ -291,4 +306,4 @@ json.dump({"ref": ref, "recipe": {"ran": int(ran), "failed": int(failed), "opens
            "portability": p}, open(out, "w"), indent=1)
 PY
 echo "consumer-smoke: ${REF}: recipe ${ran} step(s) (${failed} failed), ${AUTH}: ${suppressing} suppressing statement(s), ${landed} suppressed, ${unneeded} nothing to suppress, ${missing} missing; ${oci_note}"
-[ "$failed" -eq 0 ] && [ "$opening" -eq 1 ] && [ "$one_set" -eq 1 ] && [ "$missing" -eq 0 ] && [ -n "$measured" ] && [ "${#oci_missing[@]}" -eq 0 ] || exit 1
+[ "$failed" -eq 0 ] && [ "$opening" -eq 1 ] && [ "$one_set" -eq 1 ] && [ "$missing" -eq 0 ] && [ -n "$measured" ] && [ "${#oci_missing[@]}" -eq 0 ] && [ "$port_ok" -eq 1 ] || exit 1
