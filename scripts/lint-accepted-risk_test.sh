@@ -510,5 +510,37 @@ else
 fi
 chmod 644 "$SB/triage/accepted-risk/grafana.yaml"
 
+# --- review F17, F20 (cluster 3.11): pins on the three outcomes ---------------
+
+# 33e: an exceptions file that is not valid YAML is a violation in a lane that
+#      was read (exit 1), named by its file; its entries could not be read, so
+#      they count as none and the run closes with 0 exception(s) checked.
+fresh
+printf 'vulnerabilities:\n  - id: CVE-2026-33186\n    paths: [unclosed\n' > "$SB/triage/accepted-risk/grafana.yaml"
+run_case "an exceptions file that is not valid YAML fails by name" 1 "triage/accepted-risk/grafana.yaml"
+summary_case "an exceptions file that is not valid YAML closes with 0 exception(s) checked" 1 0
+
+# 33f: the largest ceiling missing from the policy (HIGH, 90d here, the
+#      bound every entry is measured against): no span can be judged, so the
+#      run judged nothing, exits 2 and names the missing ceiling.
+fresh
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"; } > "$SB/triage/accepted-risk/grafana.yaml"
+sed -i 's/ceilings: {CRITICAL: 30d, HIGH: 90d}/ceilings: {CRITICAL: 30d}/' "$SB/catalogue-policy.yaml"
+cannot_evaluate_case "the largest ceiling missing from the policy exits 2 by name" "HIGH has no ceiling"
+
+# 33g: the closing count is the sum across the lane, not the last file's:
+#      two exceptions files with 2 and 3 entries close with 5.
+fresh
+mkdir -p "$SB/image/cert-manager"
+printf 'image: ghcr.io/mm-weber/dhc/cert-manager\n' > "$SB/image/cert-manager/image.yaml"
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"
+  valid_body "$OK_DATE" | sed 's/CVE-2026-33186/CVE-2026-99999/'; } \
+  > "$SB/triage/accepted-risk/grafana.yaml"
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"
+  valid_body "$OK_DATE" | sed 's/CVE-2026-33186/CVE-2026-99998/'
+  valid_body "$OK_DATE" | sed 's/CVE-2026-33186/CVE-2026-99997/'; } \
+  > "$SB/triage/accepted-risk/cert-manager.yaml"
+summary_case "two exceptions files with 2 and 3 entries close with 5 exception(s) checked" 0 5
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
