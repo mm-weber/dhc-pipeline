@@ -5,9 +5,10 @@
 #   - adapted chart (has chart.yaml pin manifest + config/values-hardened.yaml):
 #       helm pull <upstream> --repo <repo> --version <ver> into a temporary
 #       directory, the archive's sha256 checked against upstream.sha256, then
-#       helm template dhc-<name> <that .tgz> -f overlay (F15). A pin without
-#       sha256, a failed pull or a digest mismatch fails with exit 1 and
-#       renders nothing.
+#       helm template dhc-<name> <that .tgz> -f overlay (F15). The archive is
+#       the one .tgz the pull wrote, whatever its name. A pin without sha256
+#       (checked before any download), a failed pull, zero or several
+#       archives, or a digest mismatch fails with exit 1 and renders nothing.
 # tr strips quotes so this works under either yq (mikefarah on CI, python-yq
 # locally).
 set -euo pipefail
@@ -33,7 +34,12 @@ elif [ -f "$dir/chart.yaml" ]; then
     echo "::error::render-chart: $uname $ver: helm pull failed" >&2
     exit 1
   fi
-  tgz="$tmp/$uname-$ver.tgz"
+  tgzs=("$tmp"/*.tgz)
+  if [ "${#tgzs[@]}" -ne 1 ] || [ ! -f "${tgzs[0]}" ]; then
+    echo "::error::render-chart: $uname $ver: helm pull did not leave exactly one .tgz archive" >&2
+    exit 1
+  fi
+  tgz="${tgzs[0]}"
   got=$(sha256sum "$tgz" | cut -d' ' -f1)
   if [ "$got" != "$sha" ]; then
     echo "::error::render-chart: $uname $ver: sha256 mismatch, expected $sha, got $got" >&2
