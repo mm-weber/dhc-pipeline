@@ -171,18 +171,21 @@ def package_identity(purl):
         purl = purl.split(sep)[0]
     head, at, version = purl.rpartition("@")
     return head if at and "/" not in version else purl
+# Read here, filled into first_seen and previous_written once the source is
+# read: a SOURCE under_investigation (an F23 correction) carried in the
+# previous document is a decision, not a statement this compiler wrote.
+previous_statements = []
 if previous:
     if not os.path.isfile(previous):
         print(f"compile-vex: previously attested document '{previous}' does not exist", file=sys.stderr)
         sys.exit(2)
     with open(previous) as fh:
-        for st in (json.load(fh).get("statements") or []):
-            name = vuln_name(st)
-            ts = st.get("timestamp")
-            if name and st.get("status") in ("affected", "under_investigation"):
-                if ts:
-                    first_seen.setdefault((name, package_identity(first_subcomponent(st))), ts)
-                previous_written.setdefault((name, st["status"], first_subcomponent(st)), st)
+        previous_statements = json.load(fh).get("statements") or []
+def signature(st):
+    """A statement as the source wrote it, whatever digest it was compiled to."""
+    return (vuln_name(st), st.get("status"), st.get("timestamp"), st.get("status_notes"),
+            frozenset(sub.get("@id", "") for p in (st.get("products") or [])
+                      for sub in (p.get("subcomponents") or [])))
 def previous_for(cve, status, purl):
     """The statement this compiler wrote last time for the same finding and
     package, its own kind first: an `affected` and an `under_investigation`
@@ -261,15 +264,16 @@ merged = []          # every surviving source statement, in file then document o
 # package purls its not_affected and fixed statements name as subcomponents,
 # or to None once any surviving product of one of them names none: that
 # product excuses the id as it stands, so the statement answers for the whole id.
-# Filled once every file is read (F23): a claim answers only while no later
-# correction cancels it, and the correction may sit in any file.
-covered = {}
 # F23, owner's decisions of 2026-12-01: VEX is additive, a wrong claim is never
-# removed but corrected by a LATER under_investigation statement. Each surviving
-# product of a source statement, keyed by its SOURCE product @id (before the
-# digest rewrite) and its subcomponent set, with the statement's timestamp.
-claims = []          # (cve, source @id, subcomponents, timestamp) of not_affected and fixed
-corrections = []     # the same, of under_investigation
+# removed but corrected by a LATER under_investigation statement. Every
+# surviving product is this build's digest once compiled, so Trivy reads them
+# all as one product: for a finding (CVE id and package) the newest surviving
+# statement whose subcomponents name that package, or name none, decides,
+# whichever source product it named. The correction may sit in any file.
+# (cve, subcomponents, timestamp, position in the compiled list, answers) of
+# every surviving not_affected, fixed and under_investigation statement.
+verdicts = []
+source_signatures = set()
 author = "dhc-pipeline triage"
 
 for path in sorted(glob.glob(os.path.join(src, "*.json"))):
@@ -302,20 +306,28 @@ for path in sorted(glob.glob(os.path.join(src, "*.json"))):
             # consumer pinning the index or a platform manifest reads the same
             # claim.
             subs = frozenset(sub["@id"] for sub in (product.get("subcomponents") or []) if sub.get("@id"))
-            if st.get("status") in ("not_affected", "fixed"):
-                claims.append((cve, pid, subs, st.get("timestamp")))
-            elif st.get("status") == "under_investigation":
-                corrections.append((cve, pid, subs, st.get("timestamp")))
+            if st.get("status") in ("not_affected", "fixed", "under_investigation"):
+                verdicts.append((cve, subs, st.get("timestamp"), compiled,
+                                 st.get("status") != "under_investigation"))
             for d in digests:
                 copy = dict(product)
                 copy["@id"] = f"pkg:oci/{image}@{d}"
                 products.append(copy)
         if products:
+            source_signatures.add(signature(st))
             st["products"] = products
             statements.append(st)
             compiled += 1
 
     merged.extend(statements)
+
+for st in previous_statements:
+    name = vuln_name(st)
+    ts = st.get("timestamp")
+    if name and st.get("status") in ("affected", "under_investigation") and signature(st) not in source_signatures:
+        if ts:
+            first_seen.setdefault((name, package_identity(first_subcomponent(st))), ts)
+        previous_written.setdefault((name, st["status"], first_subcomponent(st)), st)
 
 # Req 6.38 / 6.41. The exceptions: real findings we ship anyway, for a bounded
 # time. Each unexpired one that the attested report lists as suppressed is
@@ -358,25 +370,6 @@ def instant(stamp):
     if when.tzinfo is None:
         when = when.replace(tzinfo=datetime.timezone.utc)
     return when.astimezone(datetime.timezone.utc)
-def cancelled(claim):
-    """F23. A claim is cancelled by a correction for the same CVE id, the
-    identical source product @id and the identical subcomponent set, whose
-    timestamp is a later instant (the time rule: never compared as text). The
-    newest statement decides, as Trivy reads it; a fixed or not_affected after
-    the correction is a new claim and answers again."""
-    cve, pid, subs, ts = claim
-    when = instant(ts)
-    return when is not None and any(
-        c[:3] == (cve, pid, subs) and instant(c[3]) is not None and instant(c[3]) > when
-        for c in corrections)
-for claim in claims:
-    if cancelled(claim):
-        continue
-    cve, _, subs, _ = claim
-    if not subs or covered.get(cve, set()) is None:
-        covered[cve] = None
-    else:
-        covered.setdefault(cve, set()).update(subs)
 def written(when):
     """The time rule: an instant is written in UTC to the second."""
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -401,13 +394,19 @@ def scoped_to(entry, target, purl):
         return False
     return True
 def answered(cve, purl):
-    """Req 2.12 and 6.38. A source statement that names subcomponents answers for those
-    packages only; the same CVE id on another package is still an open
-    question. One that names none answers for the CVE id."""
-    if cve not in covered:
-        return False
-    subs = covered[cve]
-    return subs is None or any(names_package(p, purl) for p in subs)
+    """Req 2.12 and 6.38, as Trivy reads the compiled list (F23). Of the
+    surviving source statements for the CVE id whose subcomponents name this
+    package, or name none, the newest decides: a not_affected or fixed answers,
+    an under_investigation (a correction) takes the answer back. "Newest" is
+    an instant (the time rule: never compared as text); a timestamp that does
+    not read as one cannot be shown newer than anything and ranks oldest. At
+    one instant the statement EARLIER in the compiled list decides (measured
+    with Trivy 0.76.1)."""
+    oldest = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    mine = [(instant(ts) or oldest, -position, answers)
+            for c, subs, ts, position, answers in verdicts
+            if c == cve and (not subs or any(names_package(p, purl) for p in subs))]
+    return bool(mine) and max(mine)[2]
 def action_statement(entry):
     treatment = entry.get("treatment", "accept")
     text = str(entry.get("statement", "")).strip()
