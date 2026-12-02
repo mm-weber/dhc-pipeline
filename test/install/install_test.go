@@ -235,11 +235,15 @@ func sha256Hex(b []byte) string {
 
 // fakeHelm records every helm call Deploy makes and answers `helm pull` by
 // writing archive into the --destination directory under helm's own file
-// name (<chart>-<version>.tgz), or failing with pullErr. No network, no helm.
+// name (<chart>-<version>.tgz), or failing with pullErr. A non-nil names
+// writes archive under each of those names instead (none for an empty list),
+// the way a chart whose archive name differs from <chart>-<version> pulls.
+// No network, no helm.
 type fakeHelm struct {
 	calls   [][]string
 	archive []byte
 	pullErr error
+	names   []string
 }
 
 func (f *fakeHelm) run(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -261,6 +265,14 @@ func (f *fakeHelm) run(_ context.Context, name string, args ...string) ([]byte, 
 	}
 	if dest == "" {
 		return nil, errors.New("fake helm: pull without --destination")
+	}
+	if f.names != nil {
+		for _, n := range f.names {
+			if err := os.WriteFile(filepath.Join(dest, n), f.archive, 0o644); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
 	}
 	return nil, os.WriteFile(filepath.Join(dest, args[1]+"-"+version+".tgz"), f.archive, 0o644)
 }
@@ -368,6 +380,113 @@ func TestDeployAdaptedChecksArchive(t *testing.T) {
 		}
 		if f.call("install") != nil {
 			t.Errorf("helm install ran after a failed pull: %v", f.calls)
+		}
+	})
+}
+
+// TestDeployAdaptedUpgradeAndArchiveName exercises the rest of the adapted
+// deploy (F15, Req 4.1, Req 5.6; cluster 3.10): an upgrade to the pinned
+// version is checked like an install; the upgrade base (a Version other than
+// the pin) has no digest in this pin and installs from --repo/--version,
+// unchecked; and the archive is the single .tgz helm pull wrote into the fresh
+// destination, whatever its name, so zero or two of them fail naming the chart
+// before helm installs anything.
+func TestDeployAdaptedUpgradeAndArchiveName(t *testing.T) {
+	t.Run("an upgrade pulls, checks and upgrades from the local archive", func(t *testing.T) {
+		spec := grafanaSpec()
+		spec.Verb = "upgrade"
+		f := &fakeHelm{archive: grafanaArchive}
+		if err := Deploy(context.Background(), spec, t.TempDir(), f.run); err != nil {
+			t.Fatalf("Deploy returned error: %v", err)
+		}
+		pull := f.call("pull")
+		if pull == nil || !containsPair(pull, "--version", "10.5.15") {
+			t.Fatalf("no helm pull of grafana 10.5.15 among calls %v", f.calls)
+		}
+		up := f.call("upgrade")
+		if up == nil {
+			t.Fatalf("no helm upgrade among calls %v", f.calls)
+		}
+		if len(up) < 4 || up[2] != "grafana" || !strings.HasSuffix(up[3], "grafana-10.5.15.tgz") || !filepath.IsAbs(up[3]) {
+			t.Errorf("upgrade = %v, want helm upgrade grafana <abs path>/grafana-10.5.15.tgz ...", up)
+		}
+		if contains(up, "--repo") || contains(up, "--version") {
+			t.Errorf("upgrade must use the checked local archive, not the repository: %v", up)
+		}
+		if contains(up, "--create-namespace") {
+			t.Errorf("upgrade must not create the namespace: %v", up)
+		}
+		if f.call("install") != nil {
+			t.Errorf("an upgrade ran helm install: %v", f.calls)
+		}
+	})
+
+	t.Run("a version override installs the upgrade base from the repository, unchecked", func(t *testing.T) {
+		spec := grafanaSpec()
+		spec.Version = "10.5.14"
+		f := &fakeHelm{archive: grafanaArchive}
+		if err := Deploy(context.Background(), spec, t.TempDir(), f.run); err != nil {
+			t.Fatalf("Deploy returned error: %v", err)
+		}
+		if f.call("pull") != nil {
+			t.Errorf("the upgrade base has no digest to check, yet helm pull ran: %v", f.calls)
+		}
+		inst := f.call("install")
+		if inst == nil {
+			t.Fatalf("no helm install among calls %v", f.calls)
+		}
+		if len(inst) < 3 || inst[2] != "grafana" || !containsPair(inst, "--repo", "https://grafana.github.io/helm-charts") || !containsPair(inst, "--version", "10.5.14") {
+			t.Errorf("install = %v, want helm install grafana grafana --repo https://grafana.github.io/helm-charts --version 10.5.14 ...", inst)
+		}
+		if contains(inst, "10.5.15") {
+			t.Errorf("the override must win: pinned version 10.5.15 must not appear in %v", inst)
+		}
+	})
+
+	t.Run("a pull that writes chart.tgz installs that archive", func(t *testing.T) {
+		f := &fakeHelm{archive: grafanaArchive, names: []string{"chart.tgz"}}
+		if err := Deploy(context.Background(), grafanaSpec(), t.TempDir(), f.run); err != nil {
+			t.Fatalf("Deploy returned error: %v", err)
+		}
+		inst := f.call("install")
+		if inst == nil {
+			t.Fatalf("no helm install among calls %v", f.calls)
+		}
+		if len(inst) < 4 || filepath.Base(inst[3]) != "chart.tgz" || !filepath.IsAbs(inst[3]) {
+			t.Errorf("install = %v, want helm install grafana <abs path>/chart.tgz ...", inst)
+		}
+		if contains(inst, "--repo") || contains(inst, "--version") {
+			t.Errorf("install must use the checked local archive, not the repository: %v", inst)
+		}
+	})
+
+	t.Run("a pull that writes no .tgz fails naming the chart before install", func(t *testing.T) {
+		f := &fakeHelm{archive: grafanaArchive, names: []string{}}
+		err := Deploy(context.Background(), grafanaSpec(), t.TempDir(), f.run)
+		if err == nil {
+			t.Fatal("Deploy returned nil error for a pull that wrote no archive")
+		}
+		if !strings.Contains(err.Error(), "grafana") || !strings.Contains(err.Error(), ".tgz") {
+			t.Errorf("error %q does not name the chart and the missing .tgz", err)
+		}
+		if f.call("install") != nil {
+			t.Errorf("helm install ran without an archive: %v", f.calls)
+		}
+	})
+
+	t.Run("a pull that writes two .tgz fails naming the chart and both files before install", func(t *testing.T) {
+		f := &fakeHelm{archive: grafanaArchive, names: []string{"grafana-10.5.15.tgz", "chart.tgz"}}
+		err := Deploy(context.Background(), grafanaSpec(), t.TempDir(), f.run)
+		if err == nil {
+			t.Fatal("Deploy returned nil error for a pull that wrote two archives")
+		}
+		for _, want := range []string{"grafana", "grafana-10.5.15.tgz", "chart.tgz"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not name %q", err, want)
+			}
+		}
+		if f.call("install") != nil {
+			t.Errorf("helm install ran with two archives: %v", f.calls)
 		}
 	})
 }
