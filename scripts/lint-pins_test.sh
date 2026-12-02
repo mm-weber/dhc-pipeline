@@ -675,5 +675,24 @@ fresh; vars_def "  VERSION: 1.0.0
   APP_SHA256: '#{ target.arch == \"amd64\" ? \"7c168c1fe147e5f3550fa15e5f59362bde5719ab98c905a91a37aa969203c92f\" : \"25a9f6d3eb090c6520a76fae2b20a2574e115b1faa40da8b0747e7b7211f6536\" }'" > "$SB/image/app/image.yaml"
 run_case "vars: pinned reference, versions, sha, tarball url and checksum pass" 0
 
+# --- repositories: read as YAML, either style (review F7; Req 1.12) ----------
+# The /main check read repositories only under a line that was exactly
+# `repositories:`, so a flow-style list (the style of the manual's anatomy
+# sketch) let an entitlement-gated line through unchecked. Read as parsed YAML,
+# a flow list is held to /main exactly as the block list in case 75 is.
+
+flow_repos() { # flow-list-body -> the auth_def fixture with repositories: in flow style
+  auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" \
+    | sed "/^  repositories:$/,/dl-cdn/c\\  repositories: [$1]"
+}
+
+# 83: a flow-style list holding the /security line is refused, naming it
+fresh; flow_repos "https://dhi.io/apk/alpine/v3.23/security, https://dhi.io/apk/alpine/v3.23/main" > "$SB/image/app/image.yaml"
+run_case "dhi.io: a flow-style list with an entitlement-gated line fails, naming it" 1 "dhi.io package repository 'https://dhi.io/apk/alpine/v3.23/security' is not of shape"
+
+# 84: control, a flow-style list holding only /main beside a non-dhi.io line passes
+fresh; flow_repos "https://dhi.io/apk/alpine/v3.23/main, https://dl-cdn.alpinelinux.org/alpine/v3.23/main" > "$SB/image/app/image.yaml"
+run_case "dhi.io: a flow-style list of the /main line passes" 0
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
