@@ -1444,7 +1444,9 @@ to choose a statement's scope:
 
 Practical flow: copy the product purl from the failed gate's job summary
 (drop the digest), copy a subcomponent purl from the same summary, write the
-statement, add the `LOG.md` entry, open the PR. The PR will automatically
+statement, add the `LOG.md` entry (for the execute-path justification, with
+its `Evidence kind: <kind>` line, [the three kinds](#reachability-evidence-govulncheck)),
+open the PR. The PR will automatically
 **rebuild the images the statement names** and prove it suppresses what it
 claims — that is the affected-detection rule, not a coincidence.
 
@@ -1634,8 +1636,30 @@ passes on its own day and fails the day after.
 What govulncheck measures, and what each level of its result permits a
 statement to claim: [triage/README.md](../triage/README.md#reachability-evidence-govulncheck).
 
-Every `not_affected` with the execute-path justification must cite a symbol-
-or package-level govulncheck result for that binary in its `LOG.md` entry.
+A `not_affected` with the execute-path justification
+(`vulnerable_code_not_in_execute_path`) cites a `LOG.md` entry that names
+its evidence kind in a line `Evidence kind: <kind>` (Req 6.14, 6.15; finding
+F22), and validate's step "VEX statement LOG citations (Req 9.18)" refuses the
+statement by name without one:
+
+- `govulncheck`: govulncheck's report on the shipped binary finds no reachable
+  vulnerable symbol (the JSON is in the pull request's `scan-<image>`
+  artifact, `gv/*.json`)
+- `function-table`: the binary's own tables (pclntab, symbol table,
+  disassembly), read with a named instrument, show the vulnerable functions
+  absent or never called; the kind for a stripped binary, where govulncheck
+  reports every known symbol
+- `structural`: the shipped entrypoint never starts the affected component,
+  for every version, measuring no binary
+
+Where an entry names both an instrument and a structural basis, the kind is
+the instrument. For example, an entry that read the server's pclntab with
+`debug/gosym` and found the vulnerable package absent carries
+`Evidence kind: function-table`; an entry written before the rule gets its
+kind from a later entry as `Evidence kind (<CVE id>): <kind>`, as the entry
+of 2026-12-02 does for the six existing statements. The lint checks that the
+kind is named; whether the measurement holds is the reviewer's call
+([triage/README.md, Authoring a statement](../triage/README.md#authoring-a-statement)).
 
 ### The triage log
 
@@ -2427,7 +2451,7 @@ documentation — each states what it enforces and why it exists.
 | `lint-compat.sh` | `[root]` | A chart deploying a compat variant records the decision for it, and every decision's review-by date is in the future (Req 4.5, 4.8). `decided_at` and `review_by` are plain `YYYY-MM-DD` dates: a value with a time of day is refused as not a date. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2 |
 | `days.py` | *imported* | The shared reader of calendar days, the one place the time rule is implemented: `as_day` reads a written day (a plain `YYYY-MM-DD` date, anything else is no day) and `today` reads `DHC_TODAY` or the UTC wall clock. Imported by `lint-accepted-risk.sh`, `check-exceptions.sh`, `compile-vex.sh` and `lint-compat.sh`; its cases run in those four suites, it has no suite of its own |
 | `lint-time.sh` | `[root]` | The checkable part of the time rule, read as text in `scripts/*.sh`, `scripts/*.py` and the workflows: every call of the `date` command carries `-u` (T1), Python reads no naive clock (T2), only `days.py` defines a day reader (T3), no newest timestamp is taken as text in the shape `max(...stamps)` (T4). It does not check the format of written values, the seam of a clock, or a clock or a comparison written another way; its header lists what it misses |
-| `lint-log-anchors.sh` | `[refs\|statements\|all] [root]` | Every exception ref and statement citation resolves to a `triage/LOG.md` heading (Req 9.18) |
+| `lint-log-anchors.sh` | `[refs\|statements\|all] [root]` | Every exception ref and statement citation resolves to a `triage/LOG.md` heading (Req 9.18); a `vulnerable_code_not_in_execute_path` statement's entry names its evidence kind (Req 6.14, finding F22) |
 | `lint-live-evidence.sh` | `[root]` | Every criterion in `requirements.md` has exactly one row in `docs/live-evidence.md`, no row names a retired number, every row carries a status, a mechanism and evidence or a reason (Req 7.11, task 16.1) |
 | `lint-workflow-policy.sh` | `[root]` | Every workflow's cron and permissions equal the policy file's declarations, both directions (Req 7.10) |
 | `lint-rescan-steps.sh` | `[workflow]` | Every rescan step after the scan runs regardless of earlier failures (review D1) |
@@ -2520,6 +2544,7 @@ three-day minimum release age first.
 | VEX product lint: `::error file=triage/vex/<file>::VEX product identifier (Req 6.39): <CVE> product '<product>' records under_investigation without status_notes: a correction says why the earlier claim no longer holds` | No `status_notes`, or an empty one | Say why the claim falls, with the `triage/LOG.md` citation |
 | VEX product lint: `::error file=triage/vex/<file>::VEX product identifier (Req 6.39): <CVE> product '<product>' records under_investigation and carries <member>, which OpenVEX allows on not_affected and affected only; a correction carries none of justification, impact_statement or action_statement` | The correction was copied from the claim with its `justification` or `impact_statement` left in | Remove the member named |
 | `validate`, step "published pairs leave recorded, published VEX claims stay (F8, F23)": `::error file=triage/vex/<file>::lint-vex-append: the new claim <CVE> about <product> is at the floating tag <tag>, which moves on to <tags>; a new claim names an exact tag, one of those, and a claim that holds for every release is written versionless, with its reason` | A new statement names a tag another tag of the same definition continues (`13-alpine3.23`, which moves on to `13.1.7-alpine3.23`); a correction at such a tag is reported here too | Name the exact tag the message lists, or write the claim versionless with a `version-independent:` reason ([carrying a statement over a bump](#carrying-a-statement-over-a-version-bump)) |
+| `validate`, step "VEX statement LOG citations (Req 9.18)": `::error file=triage/vex/<file>::LOG anchor (Req 9.18): statement <CVE> (not_affected, vulnerable_code_not_in_execute_path) cites '<citation>', and neither that section nor any 'Evidence kind (<CVE>): <kind>' line names an evidence kind (govulncheck, function-table, structural) (Req 6.14)`, then `lint-log-anchors: <n> vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, function-table or structural (Req 6.14)` | The `LOG.md` section the statement cites (its heading down to the next heading of the same or a higher level) has no `Evidence kind: <kind>` line, or names a kind that is not one of the three, and no line `Evidence kind (<CVE>): <kind>` anywhere in the log names one for this CVE. With several citations they are listed, comma-separated | Add `Evidence kind: govulncheck`, `function-table` or `structural` to the entry you are writing; for an entry already merged, add a new dated entry with `Evidence kind (<CVE>): <kind>` and do not edit the old one ([the three kinds](#reachability-evidence-govulncheck)) |
 | The scan gate fails on a pull request that appends a correction | The correction is the newest statement for the finding in that build, so no claim answers for it there any more and the finding counts again (Req 6.39) | Add the exception or the fix in the same pull request ([correcting a published claim](#correcting-a-published-claim)) |
 | The gate reports a finding after a version bump that a VEX claim covered before | The claim names the old tag and the compiler drops it for the new build (Req 6.30), which is how it should be | Decide for the new release: append a claim for the new tag if one holds, else the finding is open ([carrying a statement over a bump](#carrying-a-statement-over-a-version-bump)). Do not edit the old claim (Req 6.22) |
 | Scan gate red on a PR that changed nothing related | An accepted-risk exception reached its `expired_at`, the first day without coverage: Trivy dropped the entry at midnight UTC and the finding decayed back to un-triaged | Make the fresh decision; the rescan had been warning for 14 days, the last time with "expires in 1 days" on the last covered day |

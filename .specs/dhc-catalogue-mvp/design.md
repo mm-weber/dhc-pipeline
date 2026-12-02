@@ -476,6 +476,22 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      rather than a hand-kept package list, and validate's suite completeness check runs
      both ways (a script without a suite, a suite without a live `run:` line);
      `render-chart.sh` got the suite it lacked, a stub helm recording its argv.
+   - **As built, 2026-12-02 (finding F22 of the requirements check, cluster 3.9)**: Req
+     6.14 stays held by the maintainer at review, as above; what changed is the evidence in
+     front of that review. The LOG entry behind every `vulnerable_code_not_in_execute_path`
+     statement names its evidence kind, `govulncheck` (no reachable symbol in govulncheck's
+     report on the shipped binary), `function-table` (the binary's own tables, pclntab,
+     symbol table or disassembly, read with a named instrument) or `structural` (the
+     shipped entrypoint never starts the affected component, Req 6.15), and
+     `lint-log-anchors.sh` refuses such a statement without one; where an entry names an
+     instrument and a structural basis, the kind is the instrument. The govulncheck JSON
+     per binary is uploaded with the PR scan reports (`gv/*.json` in `scan-<image>`), so
+     it outlives the run. For example, the statement on CVE-2026-100349 reads as
+     `function-table`: its entry measured the server's pclntab with `debug/gosym`, and
+     govulncheck had no report for the CVE. CI still compares no govulncheck result to a
+     statement: on a stripped binary govulncheck reports every known symbol (measured
+     2026-10-13), so a mechanical comparison would refuse correct statements. The lint
+     holds that a kind is named, the reviewer that the measurement holds.
 8. **Upstream trust: quarantine, declared authenticity, tracked charts (Req 1.3, 1.10 to 1.12, 3.5, 3.7 to 3.12, 4.5, 4.8, 4.9; review F2, F10, F8, F13 ii and iii, F12 d; ADR 0002 amendment; 2026-08-25; as built 2026-09-07, tasks 11.1 to 11.5)**
    - **Context**: from-source patch bumps automerged while their checksum was recomputed
      from whatever upstream served at that instant, so an adversary publishing a

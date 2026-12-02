@@ -87,6 +87,7 @@ def has_kind(vuln, cited):
     return False
 slugs = {s for s, _ in headings}
 failures = 0
+no_kind = 0  # the failures that are a missing or unknown evidence kind (F22); the rest are citations
 def error(rel, msg):
     global failures
     failures += 1
@@ -150,6 +151,7 @@ if mode in ("statements", "all"):
                 error(rel, f"statement {vuln} ({status}) cites no triage/LOG.md heading; every decision has one")
                 continue
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not has_kind(vuln, found):
+                no_kind += 1
                 error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and neither that section nor any 'Evidence kind ({vuln}): <kind>' line names an evidence kind (govulncheck, function-table, structural) (Req 6.14)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
@@ -161,7 +163,12 @@ if mode in ("statements", "all"):
                     error(rel, f"statement {vuln} ({status}) cites '{c}', which resolves to no heading in triage/LOG.md{nearest(key)}")
 
 if failures:
-    print(f"lint-log-anchors: {failures} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
+    said = []
+    if failures - no_kind:
+        said.append(f"{failures - no_kind} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
+    if no_kind:
+        said.append(f"{no_kind} vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, function-table or structural (Req 6.14)")
+    print("lint-log-anchors: " + "; ".join(said))
     sys.exit(1)
 parts = []
 if mode in ("refs", "all"): parts.append(f"{refs} exception ref(s)")
