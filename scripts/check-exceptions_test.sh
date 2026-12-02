@@ -47,7 +47,7 @@ entry() { # id decided expiry -> one yaml entry
     expired_at: $3
 YAML
 }
-# A Trivy report: uncovered findings under Vulnerabilities, ignorefile-suppressed
+# A Trivy report (SchemaVersion 2, as Trivy writes it): uncovered findings under Vulnerabilities, ignorefile-suppressed
 # ones under ExperimentalModifiedFindings (where an exception's own finding
 # shows up when the exception works).
 report() { # file, then "ID:SEV:uncovered|suppressed"...
@@ -60,7 +60,7 @@ for spec in sys.argv[2:]:
     if where == "uncovered": vulns.append({"VulnerabilityID": cve, "Severity": sev, "PkgName": "x"})
     else: mods.append({"Type": "vulnerability", "Status": "ignored", "Source": "triage/accepted-risk/grafana.yaml",
                        "Finding": {"VulnerabilityID": cve, "Severity": sev, "PkgName": "x"}})
-json.dump({"Results": [{"Vulnerabilities": vulns, "ExperimentalModifiedFindings": mods}]}, open(sys.argv[1], "w"))
+json.dump({"SchemaVersion": 2, "Results": [{"Vulnerabilities": vulns, "ExperimentalModifiedFindings": mods}]}, open(sys.argv[1], "w"))
 PY
 }
 gate()   { "$CE" gate   "$SB/root" grafana "$SB/report.json" "${1:-$SB/kev.json}" 2>&1; }
@@ -487,29 +487,44 @@ out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
 #     skipped (owner's decision 1A of 2026-12-01; F21, F22, F33, F34). Skipped,
 #     its findings are unseen and the exception passes on the largest ceiling:
 #     a trivy.json holding 'Internal Server Error' would pass the tier check in
-#     silence. Missing, empty, not JSON, JSON but not an object, an object
-#     without a readable Results list: each is one ::error line naming the
-#     file, exit 1 (the gate stays closed), no traceback. The exception here
-#     (60 days, no finding, largest ceiling 90) passes on a readable report.
+#     silence. A Trivy report is an object with SchemaVersion; Trivy 0.76.1
+#     writes Results with omitempty (pkg/types/report.go), so a clean image's
+#     report may carry no Results key at all, and that is a readable report
+#     with no findings. Refused: missing, empty, not JSON, JSON but not an
+#     object, an object without SchemaVersion ({} or {"Results": []}: not a
+#     Trivy report), Results present but not a list, a Results entry that is
+#     not an object. Each is one ::error line naming the file, exit 1 (the
+#     gate stays closed), no traceback. The exception here (60 days, no
+#     finding, largest ceiling 90) passes on a readable report.
 bad=""
-for kind in missing empty text array no-results results-not-list; do
+for kind in missing empty text array empty-object results-no-schema results-not-list result-not-object; do
   fresh
   { echo "vulnerabilities:"; entry CVE-2026-0019 "$TODAY" "$(d '+60 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
   case "$kind" in
-    missing)          : ;;
-    empty)            : > "$SB/report.json" ;;
-    text)             echo 'Internal Server Error' > "$SB/report.json" ;;
-    array)            echo '[]' > "$SB/report.json" ;;
-    no-results)       echo '{"SchemaVersion": 2}' > "$SB/report.json" ;;
-    results-not-list) echo '{"SchemaVersion": 2, "Results": "none"}' > "$SB/report.json" ;;
+    missing)           : ;;
+    empty)             : > "$SB/report.json" ;;
+    text)              echo 'Internal Server Error' > "$SB/report.json" ;;
+    array)             echo '[]' > "$SB/report.json" ;;
+    empty-object)      echo '{}' > "$SB/report.json" ;;
+    results-no-schema) echo '{"Results": []}' > "$SB/report.json" ;;
+    results-not-list)  echo '{"SchemaVersion": 2, "Results": "none"}' > "$SB/report.json" ;;
+    result-not-object) echo '{"SchemaVersion": 2, "Results": ["x"]}' > "$SB/report.json" ;;
   esac
   out=$(gate); rc=$?
   named=$(grep -F "::error::check-exceptions:" <<<"$out" | grep -cF "$SB/report.json")
   [ "$rc" -eq 1 ] && [ "$named" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
     || bad="$bad"$'\n'"$kind: rc=$rc, error lines naming the report=$named"$'\n'"$out"
 done
-[ -z "$bad" ] && pass "gate mode refuses a missing, empty, non-JSON, non-object or Results-less report by name (exit 1, no traceback)" \
-  || fail "gate mode refuses a missing, empty, non-JSON, non-object or Results-less report by name (exit 1, no traceback)" "$bad"
+[ -z "$bad" ] && pass "gate mode refuses a missing, empty, non-JSON, non-object, SchemaVersion-less or malformed-Results report by name (exit 1, no traceback)" \
+  || fail "gate mode refuses a missing, empty, non-JSON, non-object, SchemaVersion-less or malformed-Results report by name (exit 1, no traceback)" "$bad"
+fresh
+{ echo "vulnerabilities:"; entry CVE-2026-0019 "$TODAY" "$(d '+60 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+echo '{"SchemaVersion": 2, "ArtifactName": "grafana"}' > "$SB/report.json"
+out=$(gate); rc=$?
+[ "$rc" -eq 0 ] && ! grep -qF "::error::" <<<"$out" \
+  && grep -qxF "check-exceptions: ok grafana CVE-2026-0019: 60 days within the 90-day ceiling (no finding matched, largest applicable ceiling)" <<<"$out" \
+  && pass "a clean report with SchemaVersion and no Results key is readable: the exception passes (exit 0)" \
+  || fail "a clean report with SchemaVersion and no Results key is readable: the exception passes (exit 0)" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
