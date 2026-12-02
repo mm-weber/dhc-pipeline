@@ -483,6 +483,34 @@ out=$(DHC_TODAY=2031-03-05 rescan); rc=$?
   && pass "a claimed Trivy report that is JSON but not an object is the same error by name, no traceback (exit 1)" \
   || fail "a claimed Trivy report that is JSON but not an object is the same error by name, no traceback (exit 1)" "rc=$rc" "$out"
 
+# 23: in gate mode a scan report that cannot be read is refused by name, never
+#     skipped (owner's decision 1A of 2026-12-01; F21, F22, F33, F34). Skipped,
+#     its findings are unseen and the exception passes on the largest ceiling:
+#     a trivy.json holding 'Internal Server Error' would pass the tier check in
+#     silence. Missing, empty, not JSON, JSON but not an object, an object
+#     without a readable Results list: each is one ::error line naming the
+#     file, exit 1 (the gate stays closed), no traceback. The exception here
+#     (60 days, no finding, largest ceiling 90) passes on a readable report.
+bad=""
+for kind in missing empty text array no-results results-not-list; do
+  fresh
+  { echo "vulnerabilities:"; entry CVE-2026-0019 "$TODAY" "$(d '+60 days')"; } > "$SB/root/triage/accepted-risk/grafana.yaml"
+  case "$kind" in
+    missing)          : ;;
+    empty)            : > "$SB/report.json" ;;
+    text)             echo 'Internal Server Error' > "$SB/report.json" ;;
+    array)            echo '[]' > "$SB/report.json" ;;
+    no-results)       echo '{"SchemaVersion": 2}' > "$SB/report.json" ;;
+    results-not-list) echo '{"SchemaVersion": 2, "Results": "none"}' > "$SB/report.json" ;;
+  esac
+  out=$(gate); rc=$?
+  named=$(grep -F "::error::check-exceptions:" <<<"$out" | grep -cF "$SB/report.json")
+  [ "$rc" -eq 1 ] && [ "$named" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
+    || bad="$bad"$'\n'"$kind: rc=$rc, error lines naming the report=$named"$'\n'"$out"
+done
+[ -z "$bad" ] && pass "gate mode refuses a missing, empty, non-JSON, non-object or Results-less report by name (exit 1, no traceback)" \
+  || fail "gate mode refuses a missing, empty, non-JSON, non-object or Results-less report by name (exit 1, no traceback)" "$bad"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all check-exceptions tests passed"
