@@ -166,6 +166,54 @@ run_case "missing statement fails" 1 "could not read the version statement for 1
 fresh; write_def "$SHA_AMD" "$SHA_ARM"; unset DHC_VERSIONS_API
 run_case "unknown origin fails closed" 1 "no version statement origin is known"
 
+# --- review F6, tarball class: nothing to verify is a failure by class -------
+
+# 13: grafana with GRAFANA_SHA256 and the sha256sum -c step removed. Its
+# authenticity class (cross-origin-checksum, a repackaged tarball) needs
+# per-arch pins, so finding nothing to verify fails, naming the definition.
+SB=$(mktemp -d)/grafana; mkdir -p "$SB"
+cat > "$SB/image.yaml" <<'EOF'
+name: Grafana 13.1.x
+image: ghcr.io/mm-weber/dhc/grafana
+vars:
+  SEMVER_VERSION: 13.1.7
+  VERSION: 13.1.7
+contents:
+  builds:
+    - name: grafana
+      contents:
+        files:
+          - url: https://dl.grafana.com/grafana/release/13.1.7/grafana_13.1.7_36414001255_linux_${target.arch}.tar.gz
+            # authenticity: cross-origin-checksum, verified 13.1.7, 2026-10-05
+            path: ${source.dir}/grafana.tar.gz
+      pipeline:
+        - name: extract and stage
+          runs: |
+            tar -xzf ${source.dir}/grafana.tar.gz
+EOF
+run_case "tarball class with no per-arch pin fails" 1
+run_case "tarball class failure names the definition" 1 "grafana"
+refute_case "tarball class failure is not reported as nothing to verify" 1 "nothing to verify"
+
+# 14: a definition of another class with nothing to verify keeps today's
+# behaviour: skipped, not failed.
+SB=$(mktemp -d)/valkey; mkdir -p "$SB"
+cat > "$SB/image.yaml" <<'EOF'
+name: Valkey
+image: ghcr.io/mm-weber/dhc/valkey
+vars:
+  VERSION: 9.0.0
+contents:
+  builds:
+    - name: valkey
+      contents:
+        files:
+          - url: git+https://github.com/valkey-io/valkey#9.0.0
+            # authenticity: signed-tag, verified 9.0.0, 2026-10-05
+            checksum: 0123456789abcdef0123456789abcdef01234567
+EOF
+run_case "signed-tag class with nothing to verify is skipped" 0 "nothing to verify"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all verify-arch-pins tests passed"; else echo "$FAILURES failing assertion(s)"; fi
 exit $((FAILURES > 0))
