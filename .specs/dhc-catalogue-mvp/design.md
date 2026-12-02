@@ -135,7 +135,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
    - **Trade-offs**: First builds are of slightly-old versions; acceptable, honest, and itself demonstrates the bump flow.
 
 4. **Hardening via overrides, never forked charts (Req 4)**
-   - **Decision**: Pin upstream chart version; all changes live in `config/values-hardened.yaml` + per-chart README rationale; compat decisions documented when a chart assumes a shell.
+   - **Decision**: Pin the upstream chart at one exact version with the sha256 of its archive, checked before every render and install (finding F15); all changes live in `config/values-hardened.yaml` + per-chart README rationale; compat decisions documented when a chart assumes a shell.
 
 5. **VEX-gated scanning (Req 6)**
    - **Decision**: Trivy PR gate fails only on findings not covered by our OpenVEX; triage outcomes are commits (VEX statement or bump PR), giving auditable history.
@@ -529,7 +529,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      PR time with the API statement included, closing the hand-feed seam; the rescan's
      invariants re-verify every declared signal daily and file a supply-chain issue on
      mismatch. (c) A helm-datasource manager tracks `upstream.version` in the three
-     upstream charts' chart.yaml, never automerged (a chart bump runs the e2e upgrade
+     upstream charts' chart.yaml, moving `upstream.sha256` with it (finding F15), never automerged (a chart bump runs the e2e upgrade
      path); digest-only updates from the chart-pin managers automerge behind green
      required checks, so a same-tag rebuild reaches the deployed chart without a human
      in the loop while every tag move keeps one. (d) The valkey compat decision becomes
@@ -1547,7 +1547,8 @@ state before upgrading — `DHC_UPGRADE_VALUES_FROM`). Upgrade re-asserts wait o
 the old ReplicaSet's pods are still Ready and still backing the Service, so without
 that gate a crash-looping bumped image passes the exact assertions Req 5.6 exists
 for. Chart *versions* (`chart.yaml`) are tracked by a third manager against the native
-`helm` datasource (Req 3.11, Decision 8), never automerged; digest-only chart-pin
+`helm` datasource (Req 3.11, Decision 8), never automerged; it captures `upstream.sha256`
+as the digest, so the archive checksum moves with the version (finding F15); digest-only chart-pin
 updates automerge behind the required checks (Req 3.12). Before cluster C they were
 hand-pinned and untracked, the gap `chart/cert-manager/chart.yaml` recorded.
 
@@ -1586,7 +1587,7 @@ digest is read from the digest's build record (Rescan flow, cluster 3.7).
 Consumed by: CI build workflow; watched by: Renovate regex managers.
 
 ### chart/<name>/ — adaptations (Req 4)
-`chart.yaml` (pinned upstream chart source+version), `config/values-hardened.yaml` (image swap to
+`chart.yaml` (pinned upstream chart source, exact version and archive sha256), `config/values-hardened.yaml` (image swap to
 digest-pinned refs + restricted-PSS securityContext + emptyDir mounts), `README.md` (every
 deviation + rationale + compat decision). Consumed by: ct, kind e2e, kyverno gate.
 Additionally `chart/hardened-app/` carries the owner's lab chart over unchanged — an owned chart,
@@ -2231,7 +2232,7 @@ ports: [3000/tcp]
 - Req 5 suite: per-chart install on kind → Ready ≤5min → live securityContext assertions → each deployed active definition's declared functional probe (reference registrations: Certificate issued; grafana HTTP health; valkey SET/GET; hardened-app 200) → upgrade path on bump PRs (both shapes, chart-version and image/values, re-asserts gated on rollout completion).
 
 ### E2E / Pipeline
-- kyverno CLI over every chart's rendered manifests (digest, registry, nonroot) on each PR, `ct lint` on owned charts only — install-level verification lives in the kind e2e suite, not `ct install`; trivy gate with compiled VEX; full bump-flow rehearsal via one deliberately stale pin per component.
+- kyverno CLI over every chart's rendered manifests (digest, registry, the restricted Pod Security Standard on the pod and every container) on each PR, `ct lint` on owned charts only: install-level verification lives in the kind e2e suite, not `ct install`; trivy gate with compiled VEX; full bump-flow rehearsal via one deliberately stale pin per component.
 
 ### Live drills (Req 7.11, Decision 13)
 - `docs/live-evidence.md`: one row per mechanism the criteria name, its first live exercise and the evidence (run, issue, pull request, registry state). Task group 16 fills the empty rows through the drill definition and one-run switch flips; a row no drill reaches without harming consumers names its reason instead.
@@ -2239,7 +2240,7 @@ ports: [3000/tcp]
 
 ## Security Considerations
 
-- Non-root 65532 everywhere; restricted PSS enforced twice (chart overrides + kyverno gate)
+- Non-root 65532 everywhere; restricted PSS enforced twice (chart overrides + kyverno gate). The gate (`policies/require-nonroot.yaml`, Kyverno's `validate.podSecurity` at level restricted, version v1.32) reads the pod and every container, init and ephemeral container included (finding F16); the exact UID and GID 65532 and the read-only root filesystem are asserted by the e2e on live pods (Req 5.4)
 - Everything digest/checksum-pinned; floating tags fail CI (Req 1.6)
 - cosign keyless via GitHub OIDC — no long-lived signing keys; PAT stays in `.keys/` (gitignored)
 - What a signature means (review F1, F6): the `build.yml` release job on `refs/heads/main`

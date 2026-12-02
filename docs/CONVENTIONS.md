@@ -350,6 +350,25 @@ tool pins, workflow and CI dependency pins) carry one manager each:
 ## Chart override style (Req 4)
 
 - Upstream chart templates are never edited, forked, or patched (Req 4.1).
+- **A chart pin is one exact version and the sha256 of its archive** (Req 4.1;
+  finding F15). `upstream.version` in `chart/<name>/chart.yaml` is `X.Y.Z`,
+  with an optional pre-release and one optional leading `v` (Jetstack's
+  cert-manager chart carries it); a range such as `>=0.0.0` or `~1.21`, or
+  build metadata, fails the schema (`chart/chart.schema.yaml`, validate).
+  `upstream.sha256` is the sha256 of the chart archive, the single `.tgz`
+  `helm pull` writes whatever its name, 64 lower-case hex without a prefix, and is required. `render-chart.sh` and
+  the e2e installer pull the archive, check it against that value and render
+  or install the checked local file, never `--repo/--version`. The version
+  and the sha256 always move together, by Renovate or by hand (the manual,
+  "Handling Renovate PRs"). EXAMPLE:
+
+  ```yaml
+  upstream:
+    name: valkey
+    repository: https://valkey-io.github.io/valkey-helm
+    version: 0.12.1
+    sha256: 4ffe1a53f2902ddefd3774c1aab5bd60bfdc4b74cc670614899967972b153f7d
+  ```
 - All deltas live in `chart/<name>/config/values-hardened.yaml`.
 - Canonical securityContext block (Req 4.3) — pod level unless the chart only
   exposes container level:
@@ -387,8 +406,14 @@ tool pins, workflow and CI dependency pins) carry one manager each:
 
 Rendered manifests of every chart are evaluated by the Kyverno policies in
 `policies/`: images referenced by digest, only from the declared registry
-namespace (`catalogue-policy.yaml` `verification.registry`), workloads
-non-root. The registry policy is rendered from that value by
+namespace (`catalogue-policy.yaml` `verification.registry`), and every pod
+meeting the restricted Pod Security Standard (`require-nonroot.yaml`, Kyverno's
+`validate.podSecurity` at level restricted, version v1.32; finding F16): the
+pod and every container, init container and ephemeral container. EXAMPLE: a
+pod with `runAsNonRoot: true` whose container sets `runAsUser: 0` fails, and
+so does a non-root pod with no seccomp profile. What restricted does not
+check, the exact UID and GID 65532 and a read-only root filesystem, the e2e
+asserts on live pods (Req 5.4), on pull requests only. The registry policy is rendered from that value by
 `scripts/render-verification.sh` and drift-checked like the verification
 policy (Req 7.8, 7.9; task 14.1), so a fork's gate admits the fork's
 namespace by editing one line; `policies/tests/resources.yaml` names the

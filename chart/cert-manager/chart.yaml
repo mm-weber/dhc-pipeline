@@ -10,6 +10,8 @@ upstream:
   name: cert-manager
   repository: https://charts.jetstack.io
   version: v1.21.3
+  # archive sha256, equal to the repository index digest (measured 2026-12-02)
+  sha256: 9ec67938b2981d8b333af61b3fcf53e26b4f6f5deb7ccda3de4ea116bb373a17
 
 # The definitions this chart deploys (task 14.2, Req 1.14, 5.2): the e2e
 # matrix maps a changed definition to its chart-backed component through this

@@ -9,7 +9,7 @@
 // Emulates Renovate's regex extraction: each matchString is a global regex with
 // named groups; datasource comes from the manager's datasourceTemplate.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
@@ -367,6 +367,68 @@ check(
   }
   check("charts: hardened-app's own Chart.yaml is not captured (case differs, it is ours)", !!helmMgr && !filePatternMatches(helmMgr, "chart/hardened-app/Chart.yaml"));
   check("charts: a values file is not a chart pin", !!helmMgr && !filePatternMatches(helmMgr, "chart/grafana/config/values-hardened.yaml"));
+}
+
+// --- upstream chart archive digests (Req 4.1; review F15, option 2) ---------
+// chart.yaml records the sha256 of the upstream chart archive beside its
+// version, and a bump has to move both or the checked download fails. The
+// helm datasource of the pinned Renovate returns each release's repository
+// index digest as newDigest, and auto-replace swaps currentDigest for it, so
+// the manager captures the sha256 line as currentDigest (comment lines between
+// version and sha256 allowed). Values are read out of each file, never written
+// here, for the reason the block above gives (#167, #168).
+{
+  const pinnedVersion = (text) => (text.match(/^\s*version:\s*"?([^\s"'#]+)/m) ?? [])[1];
+  const pinnedDigest = (text) => (text.match(/^\s*sha256:\s*"?([a-f0-9]{64})\b/m) ?? [])[1];
+  // Every chart directory whose chart.yaml carries an upstream block, found
+  // rather than listed, so a fourth upstream chart is covered when it lands.
+  const upstreamCharts = readdirSync(join(root, "chart"), { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => `chart/${e.name}/chart.yaml`)
+    .filter((f) => existsSync(join(root, f)) && /^upstream:/m.test(read(f)));
+  check("chart digests: three upstream charts found", upstreamCharts.length === 3, JSON.stringify(upstreamCharts));
+  for (const file of upstreamCharts) {
+    const text = read(file);
+    const version = pinnedVersion(text);
+    const digest = pinnedDigest(text);
+    check(`chart digests: ${file} records a sha256 of 64 hex digits`, !!digest, `${digest}`);
+    const deps = helmMgr ? extract(helmMgr, text) : [];
+    check(`chart digests: ${file} yields exactly one dep`, deps.length === 1, `${deps.length}`);
+    const d = deps[0] ?? {};
+    check(`chart digests: ${file} currentValue is the pinned version (${version})`, d.currentValue === version, `${d.currentValue}`);
+    check(`chart digests: ${file} currentDigest is the recorded sha256`, !!digest && d.currentDigest === digest, `${d.currentDigest}`);
+  }
+
+  // The sha256 line directly under version (no comment between) is read too.
+  const valkey = read("chart/valkey/chart.yaml");
+  const noComment = valkey.replace(/^[ \t]*#[^\n]*\n(?=[ \t]*sha256:)/m, "");
+  check("chart digests: fixture drops the comment above sha256", noComment !== valkey);
+  const nc = helmMgr ? extract(helmMgr, noComment) : [];
+  check(
+    "chart digests: sha256 right under version is captured",
+    nc.length === 1 && nc[0].currentValue === pinnedVersion(valkey) && nc[0].currentDigest === pinnedDigest(valkey),
+    JSON.stringify(nc),
+  );
+
+  // A chart.yaml without a sha256 line is not a pin this manager can keep
+  // whole (version moved, checksum left behind), so it yields no match.
+  const noDigest = valkey.replace(/^[ \t]*sha256:[^\n]*\n/m, "");
+  check("chart digests: fixture drops the sha256 line", noDigest !== valkey);
+  const nd = helmMgr ? extract(helmMgr, noDigest) : [];
+  check("chart digests: a chart.yaml without a sha256 line yields no match", nd.length === 0, JSON.stringify(nd));
+
+  // Only comment lines may stand between version and sha256: any other line
+  // there means the sha256 is not this pin's, so the chart.yaml yields no match.
+  const interloper = valkey.replace(/^([ \t]*sha256:)/m, "  note: between\n$1");
+  check("chart digests: fixture puts a non-comment line above sha256", interloper !== valkey);
+  const il = helmMgr ? extract(helmMgr, interloper) : [];
+  check("chart digests: a non-comment line between version and sha256 yields no match", il.length === 0, JSON.stringify(il));
+
+  // A sha256 one digit short is not a sha256: no currentDigest is captured.
+  const short = valkey.replace(/^([ \t]*sha256:\s*"?)([a-f0-9]{64})/m, (_, p, h) => p + h.slice(0, 63));
+  check("chart digests: fixture shortens the sha256 to 63 digits", short !== valkey);
+  const sh = helmMgr ? extract(helmMgr, short) : [];
+  check("chart digests: a 63-character sha256 yields no currentDigest match", sh.every((d) => !d.currentDigest), JSON.stringify(sh));
 }
 
 // --- scanner pins (Req 7.5, 7.6) --------------------------------------------

@@ -9,9 +9,15 @@ spec:
   securityContext:
     runAsNonRoot: true
     runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
   containers:
     - name: app
       image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
 ---
 apiVersion: v1
 kind: Pod
@@ -58,12 +64,22 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: init
           image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
       containers:
         - name: app
           image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
 ---
 # A reference ending in a placeholder resolves to nothing, but ends in
 # "@sha256:" all the same — the shape the old glob matched (task 8.4).
@@ -130,3 +146,42 @@ spec:
       containers:
         - name: valkey
           image: ghcr.io/mm-weber/dhc/valkey@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+---
+# F16 probe (review r4.3): the pod says runAsNonRoot, its container says
+# root. A pod-only check passes it; the restricted standard reads every
+# container.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: container-root-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        runAsNonRoot: false
+        runAsUser: 0
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# Non-root, but privilege escalation left unset and no seccomp profile:
+# the restricted standard requires both (F16, owner disposition 2026-11-24).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: escalation-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        capabilities:
+          drop: [ALL]

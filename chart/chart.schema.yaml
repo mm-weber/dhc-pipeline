@@ -25,10 +25,16 @@ deploys: list(str(), min=1)
 probe: str(required=False)
 compat: include('compat', required=False)
 ---
+# upstream.version is one exact chart version (F15, Req 4.1; cluster 3.10):
+# X.Y.Z with an optional semver pre-release, one optional leading lower-case
+# v (Jetstack's cert-manager chart carries it), no build metadata and never
+# a range Helm would resolve to a newer chart. upstream.sha256 is the sha256
+# of the upstream chart archive, 64 lower-case hex without a prefix.
 upstream:
   name: str()
   repository: str()
-  version: str()
+  version: regex('v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\Z')
+  sha256: regex('[0-9a-f]{64}\Z')
 compat:
   variant: str()
   reason: str()

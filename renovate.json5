@@ -291,11 +291,15 @@
       // is never automerged (the rule below): its values change runs the e2e
       // upgrade path (Req 5.6) and a human reads that verdict, since a chart
       // release can change what the values mean; grafana's version-skew note
-      // in its chart.yaml governs that review.
+      // in its chart.yaml governs that review. The sha256 line under version
+      // (comment lines between allowed) is captured as currentDigest (Req 4.1;
+      // review F15): the helm datasource returns each release's index digest
+      // as newDigest, so a bump moves the checksum with the version, and a
+      // chart.yaml without a sha256 line is not matched at all.
       customType: "regex",
       managerFilePatterns: ["/^chart/.+/chart\\.yaml$/"],
       matchStrings: [
-        "upstream:\\s*\\n\\s*name:\\s*(?<depName>[^\\s\"']+)\\s*\\n\\s*repository:\\s*(?<registryUrl>https?://[^\\s\"']+)\\s*\\n\\s*version:\\s*\"?(?<currentValue>[^\\s\"'#]+)",
+        "upstream:\\s*\\n\\s*name:\\s*(?<depName>[^\\s\"']+)\\s*\\n\\s*repository:\\s*(?<registryUrl>https?://[^\\s\"']+)\\s*\\n\\s*version:\\s*\"?(?<currentValue>[^\\s\"'#]+)[^\\n]*\\n(?:[ \\t]*#[^\\n]*\\n)*[ \\t]*sha256:\\s*\"?(?<currentDigest>[a-f0-9]{64})",
       ],
       datasourceTemplate: "helm",
     },

@@ -1,21 +1,26 @@
 # valkey (hardened adaptation)
 
-Upstream chart `valkey` from https://valkey-io.github.io/valkey-helm, at the version
-[`chart.yaml`](chart.yaml) pins (Renovate moves it, so it is not quoted here),
-consumed unmodified (Req 4.1). All deltas live in
+Upstream chart `valkey` from https://valkey-io.github.io/valkey-helm, at the exact
+version and archive sha256 [`chart.yaml`](chart.yaml) pins (Renovate moves both,
+so they are not quoted here), consumed unmodified (Req 4.1; finding F15). All deltas live in
 [`config/values-hardened.yaml`](config/values-hardened.yaml) and are applied
 with `-f`; no upstream template is edited, forked, or patched.
 
-Render / install:
+Render: pull the pinned archive, check its sha256, render the checked file:
 
 ```bash
-helm template dhc-valkey valkey \
-  --repo https://valkey-io.github.io/valkey-helm \
-  --version "$(yq '.upstream.version' chart/valkey/chart.yaml)" \
-  -f chart/valkey/config/values-hardened.yaml
+c=chart/valkey
+d=$(mktemp -d)
+helm pull valkey --repo https://valkey-io.github.io/valkey-helm \
+  --version "$(yq -r '.upstream.version' $c/chart.yaml)" --destination "$d"
+tgz=$(ls "$d"/*.tgz)   # the single .tgz helm pull wrote
+echo "$(yq -r '.upstream.sha256' $c/chart.yaml)  $tgz" | sha256sum -c -
+helm template dhc-valkey "$tgz" -f $c/config/values-hardened.yaml
 ```
 
-(`scripts/render-chart.sh chart/valkey` is the same command, the way CI runs it.)
+(`scripts/render-chart.sh chart/valkey` does the same, the way CI runs it;
+the e2e installer installs the same checked file. The manual's "Bumping a chart
+pin by hand" says how the version and the sha256 move together.)
 
 **Version note:** this is the valkey project's own chart, so its appVersion
 follows the server release (0.11.0 ships `9.1.1`, 0.12.0 ships `9.1.2`). The
@@ -40,7 +45,7 @@ notes say plainly when auth and persistence are off.
 |---|---|---|
 | `image` → digest-pinned `ghcr.io/mm-weber/dhc/valkey:9.1.x-alpine3.23-compat@sha256:…` | Deploy the hardened catalogue build, not upstream `docker.io/valkey/valkey`; digest-pinned. The chart composes `registry/repository:tag` and strips a trailing `@sha` for its version label, so the digest rides on `tag` | Req 4.2 |
 | `podSecurityContext.runAsUser/runAsGroup/fsGroup: 65532` | The chart defaults to **1000**, an account no catalogue image has | Req 4.3 |
-| `podSecurityContext.runAsNonRoot: true` | Not a chart default at pod level, and `policies/require-nonroot.yaml` reads it exactly there. The container context already sets it; the policy gate does not look at the container | Req 4.3, Req 4.6 |
+| `podSecurityContext.runAsNonRoot: true` | Not a chart default at pod level. The container context already sets it, and `policies/require-nonroot.yaml` (the restricted Pod Security Standard since 2026-12-02, finding F16) accepts it at either level as long as no container sets it false; stated at pod level so the pod says it once, as the gate before that date required | Req 4.3, Req 4.6 |
 | `securityContext.runAsUser/runAsGroup: 65532` | Same UID move for the containers. The rest of the container-level restricted set (drop-ALL caps, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `runAsNonRoot: true`) is already upstream default and merges in — this chart arrives harder-by-default than grafana's. `seccompProfile: RuntimeDefault` is upstream default too, but at **pod** level only, and covers both containers from there | Req 4.3 |
 | `readinessProbe.enabled: true` | Readiness is opt-in upstream (the container had none before 0.11.0), so the Service would route to a pod that has not answered yet. The handler is the chart's `valkey-cli ping` exec | Req 4.3 |
 | `dataStorage.enabled: false` | Stated, not inherited — see below | Req 4.4 |
