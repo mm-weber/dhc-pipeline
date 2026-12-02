@@ -20,8 +20,11 @@
 # - Is review_by at most compat_ceiling days after decided_at, and is
 #   decided_at not after today? The ceiling is catalogue-policy.yaml's
 #   compat_ceiling (whole days written as <n>d), the pattern of an
-#   accepted-risk entry's ceiling: moving review_by alone cannot clear a
-#   lapse, only a new decided_at can (F17, Req 4.8). A missing policy file, a
+#   accepted-risk entry's ceiling (F17, Req 4.8). Example: decided_at
+#   2026-11-23 with review_by 2027-03-01 fails, 98 days. The ceiling bounds
+#   the date, it does not force a re-decision inside it: within compat_ceiling
+#   days of decided_at a lapsed review_by can still be moved alone; after
+#   them only a new decided_at clears the lapse. A missing policy file, a
 #   missing compat_ceiling or one not written as <n>d is refused by name with
 #   exit 2, never read as a default.
 # "Today" is DHC_TODAY (a plain YYYY-MM-DD, the test seam) or, without it,

@@ -127,8 +127,14 @@ with the measurement re-runnable by
 [`checks/valkey-helm-init-container.sh`](../../triage/upstream/checks/valkey-helm-init-container.sh));
 once upstream ships it, the runtime image can carry this chart and the variant
 retires. `scripts/lint-compat.sh` fails validate the day after `review_by`
-until a dated re-decision lands (Req 4.8), and the daily rescan reports the
-lapse (Req 4.9), so the shell is never simply forgotten.
+(Req 4.8), and the daily rescan reports the lapse (Req 4.9), so the shell is
+never simply forgotten. `review_by` is at most `compat_ceiling` days after
+`decided_at` (`catalogue-policy.yaml`, 92 today) and `decided_at` is not
+after today (finding F17): today's record, 2026-11-23 to 2026-12-24 (31
+days), passes; moving `review_by` to 2027-03-01 without a new `decided_at`
+fails. The ceiling bounds the date and does not force a re-decision inside
+it: after the lapse on 2026-12-25, `review_by` moved alone to 2027-02-23
+still passes; from 2027-02-24 on only a new `decided_at` clears the lapse.
 
 **Re-decided 2026-11-23, for one month.** The first decision (2026-08-25)
 ran to 2026-11-24. Measured again on the chart's 1.0.0 release (2026-11-13,

@@ -624,7 +624,17 @@ jobs:
           # Exact pins + hashes (Req 7.5, #74) — one pin surface for every
           # python package CI installs, even though only pyyaml is used here.
           pip install --quiet --require-hashes -r .github/requirements-ci.txt
-          scripts/lint-accepted-risk.sh > "$OUT/accepted-risk.txt" 2>&1 || true
+          # Three outcomes of the lint (finding F20): exit 0, the lane was read
+          # and holds no violation; exit 1, it was read and holds at least one
+          # (a lapsed entry is one, and validate already fails every pull
+          # request on it); both are a judged lane and are reported below. Any
+          # other exit (2: a policy value missing, PyYAML not importable, an
+          # exceptions file it cannot read) judged nothing: the summary says
+          # "not evaluated", the lint's own lines name the cause in the log,
+          # and the step fails by name. Before F20 an "|| true" here printed
+          # "none" for a lane nobody read.
+          rc=0
+          scripts/lint-accepted-risk.sh > "$OUT/accepted-risk.txt" 2>&1 || rc=$?
           # The lint's two lines: "expires in" is an entry lapsing within the
           # warning window, "has lapsed" one whose expired_at (the first day
           # without coverage) has come.
@@ -632,7 +642,9 @@ jobs:
           {
             echo "### Accepted risk — expiring"
             echo
-            if [ -n "$expiring" ]; then
+            if [ "$rc" -gt 1 ]; then
+              echo "_not evaluated: lint-accepted-risk.sh exited ${rc}; the step log names the cause_"
+            elif [ -n "$expiring" ]; then
               printf '%s\n' "$expiring" \
                 | sed -E 's/^::(warning|error) file=([^,:]+)[^:]*:://' \
                 | sed 's/^/- /'
@@ -642,6 +654,11 @@ jobs:
               echo "_none_ ✓"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -gt 1 ]; then
+            cat "$OUT/accepted-risk.txt"
+            echo "::error::accepted-risk expiries: lint-accepted-risk.sh exited ${rc} and could not evaluate the lane, so no expiry is reported today (Req 6.10, finding F20)"
+            exit 1
+          fi
           printf '%s\n' "$expiring"
 
       - name: enrich — EPSS + CISA KEV
@@ -955,6 +972,9 @@ jobs:
           # when missing rather than drawn as "not checked".
           [ -s "$OUT/verify-catalogue.json" ] || { echo "::error::catalogue page: ${OUT}/verify-catalogue.json is missing (the invariants step reports why); no page rendered today (Req 6.61)"; exit 1; }
           [ -e "$OUT/accepted-risk.txt" ] || { echo "::error::catalogue page: ${OUT}/accepted-risk.txt is missing (the expiries step reports why); no page rendered today (Req 6.61)"; exit 1; }
+          # The file alone is not a report: the lint closes with this line only
+          # when it judged the lane, on exit 0 or 1 (finding F20).
+          grep -qE '^lint-accepted-risk: [0-9]+ exception\(s\) checked$' "$OUT/accepted-risk.txt" || { echo "::error::catalogue page: ${OUT}/accepted-risk.txt has no closing line 'lint-accepted-risk: N exception(s) checked', so the lint did not judge the lane (the expiries step reports why); no page rendered today (Req 6.61, finding F20)"; exit 1; }
           # One card per definition: the list the page draws from, through
           # definition-lib's readers (the active set, the published
           # repository, the declared tags), active ones in the policy file's
