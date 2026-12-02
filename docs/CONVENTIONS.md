@@ -66,7 +66,15 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   `repositories: [https://dhi.io/apk/alpine/v3.23/security]` fails as
   `- https://dhi.io/apk/alpine/v3.23/security` does;
   `https://dhi.io/apk/alpine/v3.23/main` passes, and a non-dhi.io line such as
-  `https://dl-cdn.alpinelinux.org/alpine/v3.23/main` is not judged.
+  `https://dl-cdn.alpinelinux.org/alpine/v3.23/main` is not judged. The host
+  is recognised in any case, with a port, over http or https, and only the
+  exact lower-case `https://dhi.io/` spelling passes; a `repositories:` value
+  written as one string is read as one entry. Example:
+  `https://DHI.io/apk/alpine/v3.23/security`,
+  `https://dhi.io:443/apk/alpine/v3.23/security`,
+  `http://dhi.io/apk/alpine/v3.23/security` and
+  `repositories: https://dhi.io/apk/alpine/v3.23/security` each fail naming
+  the line.
 - Every upstream chart is pinned to an exact version in `chart/<name>/chart.yaml`,
   and Renovate tracks that version against the chart repository through the
   native helm datasource: a new chart release opens a PR that is never
@@ -79,7 +87,8 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
 - Floating tags (`latest`, bare majors like `:1`, digestless tags) fail CI.
   `lint-pins.sh` reads every `image:` and `base:` reference under `image/`
   and `chart/` and, in a definition, every `uses:` value and every `vars:`
-  value that is an image reference, from the parsed YAML, flow style included
+  value that is an image reference or is named `*_REFERENCE` or `*_IMAGE`,
+  from the parsed YAML, flow style included
   (review F5; the rules are in the Definitions section below). Example:
   `uses: golang:1.25-alpine`, `uses: library/golang:1.25-alpine`,
   `- {name: build, uses: dhi.io/golang:1.27}` and
@@ -182,20 +191,32 @@ named; a rule naming none is a convention held at review):
   `uses: go/build@v1` pass; `uses: golang:1.25-alpine` (a Docker Hub short
   name is an image, not an action) and
   `- {name: build, uses: dhi.io/golang:1.27}` fail.
-- A top-level `vars:` value that is an image reference (a registry host with
-  a dot, a path, and a tag or a digest) is digest-pinned too: the steps read
-  the builder from it by name, where no `uses:` key shows it (review F5).
-  Example: `GOLANG_REFERENCE: dhi.io/golang:1.27` fails; `VERSION: 0.1.1`, a
-  commit hash and an `https://` url are not image references and are not
-  judged as one. A value without a registry host (`golang:1.27`) is not read
-  as a reference either.
-- Every `git+` source url carries a version ref, and the `checksum:` after
-  it is the commit hash, 40 lower-case hex (review F6). The ref is judged by
-  the pattern `check-authenticity.sh` reads the tag with, `#` then an
-  optional `v` and a digit. Example:
+- A `vars:` value, top-level or under a build, is digest-pinned too when it
+  is an image reference (a registry host with a dot, a path, and a tag or a
+  digest) or when its var's name ends in `_REFERENCE` or `_IMAGE`: the steps
+  read the builder from it by name, where no `uses:` key shows it (review F5).
+  A var named that way is judged by its name, whatever its value looks like.
+  Example: `GOLANG_REFERENCE: dhi.io/golang:1.27`,
+  `GOLANG_REFERENCE: golang:1.25-alpine` (a Docker Hub short name),
+  `GOLANG_REFERENCE: dhi.io/golang` (no tag),
+  `GOLANG_REFERENCE: localhost:5000/golang:1.25`,
+  `BUILDER_IMAGE: golang:1.25-alpine` and
+  `GOLANG_REFERENCE: dhi.io/golang@sha256:abc` (not 64 hex) each fail naming
+  the var; `VERSION: 0.1.1`, a commit hash and an `https://` url are not
+  image references and are not judged as one. A value without a registry
+  host under any other name (`BUILDER: golang:1.27`) is not read as a
+  reference: name a builder var `*_REFERENCE` or `*_IMAGE`.
+- Every `git+` source url carries a version ref, and the `checksum:` of its
+  own entry (the same `files:` item, above or below the url) is the commit
+  hash, exactly 40 lower-case hex (review F6). Both are read from the parsed
+  YAML, so a source never borrows the `checksum:` of another file. The ref
+  is judged by the pattern `check-authenticity.sh` reads the tag with, `#`
+  then an optional `v` and a digit. Example:
   `git+https://github.com/mm-weber/hardened-app.git#v0.1.1` with
-  `checksum: 4a12e725a55a520476eac1a4c123e8461024bbef` passes; `#main`, a url
-  with no `#`, `checksum: main` and `checksum: abc` fail. Whether the hash
+  `checksum: 4a12e725a55a520476eac1a4c123e8461024bbef` passes, written above
+  or below the url; `#main`, a url with no `#`, `checksum: main`,
+  `checksum: abc`, a 41-hex checksum and a `git+` entry with no `checksum:`
+  of its own (even when a later file has one) fail. Whether the hash
   is still the commit upstream's tag names is the daily
   `check-authenticity.sh`'s question, not the lint's: the lint is offline.
 - **Prebuilt-tarball archetype** (grafana, authenticity class
@@ -208,15 +229,26 @@ named; a rule naming none is a convention held at review):
   has a different SHA-256 per arch, so it can't use one `checksum:` line:
   instead pin both arches' SHA-256 in `vars:` via the catalog's arch-select
   expression (`#{ target.arch == "amd64" ? "<amd64>" : "<arm64>" }`, each
-  half 64 lower-case hex) and verify it in a pipeline `sha256sum -c` step.
+  half 64 lower-case hex, amd64 first) and verify it in a pipeline
+  `sha256sum -c` step.
   That pinned-and-verified hash is the content pin (Req 1.3) for this
   archetype. `lint-pins.sh` holds the url's `${target.arch}` and both
   hashes (review F6), and build's `verify-arch-pins.sh` fetches both arches
   and fails a definition of this class in which it finds no per-arch url and
-  pin, where it used to print "nothing to verify" and pass. Example: the url
+  pin, where it used to print "nothing to verify" and pass. A pin written
+  arm64 first (`target.arch == "arm64" ? ...`) is refused by name: it is not
+  the order `verify-arch-pins.sh` reads. The lint also reads the pipeline:
+  each per-arch pin var must appear on a `runs:` line that also names the
+  download's `files:` path and runs `sha256sum -c` (or `--check`), so a pin
+  no step checks fails. Example: the url
   `https://dl.grafana.com/oss/release/grafana-13.1.7.linux-amd64.tar.gz`
-  fails the lint; grafana with `GRAFANA_SHA256` removed fails both. The
-  `sha256sum -c` step itself is held at review: no lint reads the pipeline.
+  fails the lint; grafana with `GRAFANA_SHA256` removed fails both; grafana
+  with its `verify checksum` step removed, or with the step piping the pin
+  into `> /dev/null`, onto another file, or with the hash written in place
+  of `${GRAFANA_SHA256}`, fails the lint naming `GRAFANA_SHA256`; grafana
+  as shipped, with
+  `echo "${GRAFANA_SHA256}  ${source.dir}/grafana.tar.gz" | sha256sum -c -`,
+  passes.
 - Version state lives in `vars:` with the catalog's names (`VERSION`,
   `SEMVER_*`, `COMMIT_SHA`) — that block is the Renovate bump surface.
 - Runtime `accounts:` declare `nonroot` 65532 with `run-as` (Req 1.4;
