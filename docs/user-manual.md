@@ -233,8 +233,9 @@ v=$(yq -r '.upstream.version' chart/$c/chart.yaml)
 d=$(mktemp -d)
 helm pull "$n" --repo "$(yq -r '.upstream.repository' chart/$c/chart.yaml)" \
   --version "$v" --destination "$d"
-echo "$(yq -r '.upstream.sha256' chart/$c/chart.yaml)  $d/$n-$v.tgz" | sha256sum -c -
-helm template "dhc-$c" "$d/$n-$v.tgz" -f chart/$c/config/values-hardened.yaml
+tgz=$(ls "$d"/*.tgz)   # the single .tgz helm pull wrote, whatever its name
+echo "$(yq -r '.upstream.sha256' chart/$c/chart.yaml)  $tgz" | sha256sum -c -
+helm template "dhc-$c" "$tgz" -f chart/$c/config/values-hardened.yaml
 
 # hardened-app — owned chart, hardening baked into defaults
 helm template hardened-app chart/hardened-app
@@ -975,7 +976,7 @@ same commit, never one without the other (finding F15).
    ```sh
    d=$(mktemp -d)
    helm pull "$n" --repo "$r" --version "$v" --destination "$d"
-   sha256sum "$d/$n-$v.tgz"
+   sha256sum "$d"/*.tgz   # the single .tgz helm pull wrote
    ```
 
    EXAMPLE: valkey 0.12.1 gives

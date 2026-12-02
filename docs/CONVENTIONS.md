@@ -355,8 +355,8 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   with an optional pre-release and one optional leading `v` (Jetstack's
   cert-manager chart carries it); a range such as `>=0.0.0` or `~1.21`, or
   build metadata, fails the schema (`chart/chart.schema.yaml`, validate).
-  `upstream.sha256` is the sha256 of the `<name>-<version>.tgz` archive,
-  64 lower-case hex without a prefix, and is required. `render-chart.sh` and
+  `upstream.sha256` is the sha256 of the chart archive, the single `.tgz`
+  `helm pull` writes whatever its name, 64 lower-case hex without a prefix, and is required. `render-chart.sh` and
   the e2e installer pull the archive, check it against that value and render
   or install the checked local file, never `--repo/--version`. The version
   and the sha256 always move together, by Renovate or by hand (the manual,
