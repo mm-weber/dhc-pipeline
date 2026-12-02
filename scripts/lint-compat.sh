@@ -17,6 +17,13 @@
 #   expired_at (lint-accepted-risk.sh): a decision without a date it must be
 #   revisited by is indistinguishable from a decision nobody is making. A
 #   review_by before decided_at is a clock running backwards (Req 4.8).
+# - Is review_by at most compat_ceiling days after decided_at, and is
+#   decided_at not after today? The ceiling is catalogue-policy.yaml's
+#   compat_ceiling (whole days written as <n>d), the pattern of an
+#   accepted-risk entry's ceiling: moving review_by alone cannot clear a
+#   lapse, only a new decided_at can (F17, Req 4.8). A missing policy file, a
+#   missing compat_ceiling or one not written as <n>d is refused by name with
+#   exit 2, never read as a default.
 # "Today" is DHC_TODAY (a plain YYYY-MM-DD, the test seam) or, without it,
 # the UTC day of the wall clock; a DHC_TODAY that is not a plain ISO date is
 # refused by name with exit 2.
@@ -39,6 +46,21 @@ try:
 except ValueError as e:
     print(f"::error::lint-compat: {e}", file=sys.stderr)
     sys.exit(2)
+
+# F17: the ceiling is declared in catalogue-policy.yaml, never a constant.
+policy_path = os.path.join(root, "catalogue-policy.yaml")
+try:
+    policy = yaml.safe_load(open(policy_path, encoding="utf-8")) or {}
+except (OSError, yaml.YAMLError) as exc:
+    print(f"::error::lint-compat: catalogue-policy.yaml cannot be read ({exc}), so the compat ceiling is unknown", file=sys.stderr)
+    sys.exit(2)
+raw_ceiling = policy.get("compat_ceiling") if isinstance(policy, dict) else None
+m = re.fullmatch(r"([0-9]+)d", raw_ceiling) if isinstance(raw_ceiling, str) else None
+if m is None:
+    print(f"::error::lint-compat: catalogue-policy.yaml compat_ceiling is {raw_ceiling!r}; it is required, whole days written as <n>d", file=sys.stderr)
+    sys.exit(2)
+ceiling = int(m.group(1))
+
 errors = 0
 charts = 0
 
@@ -100,8 +122,16 @@ for path in sorted(glob.glob(os.path.join(root, "chart", "*", "chart.yaml"))):
         print(f"::error file={rel}::compat decision (Req 4.5): decided_at is missing or not a YYYY-MM-DD date, so the clock has no start")
         errors += 1
         continue
+    if decided > today:
+        print(f"::error file={rel}::compat decision (Req 4.5): decided_at {decided} is after today {today}; a decision is dated the day it is made")
+        errors += 1
+        continue
     if review < decided:
         print(f"::error file={rel}::compat decision (Req 4.8): review_by {review} is before decided_at {decided}, a clock running backwards")
+        errors += 1
+        continue
+    if (review - decided).days > ceiling:
+        print(f"::error file={rel}::compat decision (Req 4.8): review_by {review} is more than {ceiling} days after decided_at {decided} (compat_ceiling); a lapse clears only with a dated re-decision, a new decided_at")
         errors += 1
         continue
     if review < today:
