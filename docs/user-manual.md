@@ -605,11 +605,20 @@ design (Req 2.7 to 2.13; "look first, sign what you looked at, label last"):
    cosign's attestation manifest, and `check-provenance.sh` verifies each
    digest before any tag (Req 2.9, 2.27). A stop here is described in
    [A release stopped at the provenance steps](#a-release-stopped-at-the-provenance-steps).
-9. **Tags last.** The definition-derived tags move to the new digest, and the
-   run re-reads each tag and asserts it resolves to the digest that was
-   signed; any mismatch is a red run with the tags untouched.
+9. **Tags last.** One `docker buildx imagetools create` call moves every
+   definition-derived tag to the new digest; only then does the run re-read
+   each tag and check that it resolves to the digest that was signed. The
+   check comes after the move: a mismatch fails the step (exit 1) with the
+   tags already moved, and a create that fails partway can leave some tags
+   moved and others where they were. Example: valkey's tags `9-alpine3.23`,
+   `9.1-alpine3.23` and `9.1.3-alpine3.23` move in one call; if the re-read
+   of `9.1-alpine3.23` named a digest other than the signed one, the run
+   would go red at that tag after all three had moved, and `9.1-alpine3.23`
+   would serve that unsigned digest until the next release moves it. This is
+   the one step where a failed leg can still have published.
 
-A failed step publishes nothing from its leg and reports itself (Req 2.5).
+A failure at any step before the tag step publishes nothing from its leg and
+reports itself (Req 2.5).
 Each definition is its own leg of the build matrix (`fail-fast: false`),
 so the other legs of the run go on and release: in the nightly run one
 broken image does not hold back another image's security fix. Example: in a
