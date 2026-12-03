@@ -87,6 +87,15 @@
 # (test/renovate/package-lock.json, packages["node_modules/renovate"].version)
 # or that lockfile is missing. Read from the parsed workflow YAML.
 #
+# Definitions are alpine only for now (review F28, ADR 0001; docs/CONVENTIONS.md
+# Naming and Definitions): a definition's base OS is where its packages come
+# from, so every repositories: line (top-level contents: or a build's), read
+# from the parsed YAML, naming a debian, ubuntu, wolfi or distroless source,
+# an os-release: id: other than alpine, and a base: naming a distroless (or
+# debian, ubuntu, wolfi) image fail by file:line, naming the base, the
+# convention and ADR 0001. The '# syntax=' frontend tag is the build tool's
+# OS, not the image's, and is not read.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -624,6 +633,61 @@ PY
         printf '%s\n' "$incoherent"
         violations=$((violations + $(printf '%s\n' "$incoherent" | wc -l)))
       fi
+    fi
+  fi
+
+  # Definitions are alpine only for now (review F28, docs/CONVENTIONS.md
+  # Naming and Definitions, ADR 0001: the deb path is unverified). Read from
+  # the parsed YAML: every repositories: line (the top-level contents: or a
+  # build's, block or flow list or a single string) naming a debian, ubuntu,
+  # wolfi or distroless package source, a top-level os-release: id: other than
+  # alpine, and a base: naming such an image are refused by file:line. The
+  # frontend tag on the '# syntax=' line is the build tool's OS, not read.
+  if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
+    os_out=$(python3 - "$file" "$rel" <<'PY'
+import re, sys
+import yaml
+path, rel = sys.argv[1:3]
+try:
+    with open(path) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError:
+    sys.exit(0)  # already reported by the uses: check
+# distroless first: its image names carry the debian they build on
+bases = [(b, re.compile(b, re.I)) for b in ("distroless", "wolfi", "ubuntu", "debian")]
+def named(value):
+    for b, pat in bases:
+        if pat.search(value):
+            return b
+    return None
+def refuse(node, base):
+    ln = node.start_mark.line + 1
+    print(f"::error file={rel},line={ln}::{rel}:{ln}: base is {base}, not alpine (CONVENTIONS alpine-only, ADR 0001)")
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            key = k.value if isinstance(k, yaml.ScalarNode) else None
+            if key in ("repositories", "base"):
+                items = v.value if isinstance(v, yaml.SequenceNode) else [v]
+                for item in items:
+                    if isinstance(item, yaml.ScalarNode) and named(item.value):
+                        refuse(item, named(item.value))
+            walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+if isinstance(root, yaml.MappingNode):
+    walk(root)
+    for k, v in root.value:
+        if isinstance(k, yaml.ScalarNode) and k.value == "os-release" and isinstance(v, yaml.MappingNode):
+            for ik, iv in v.value:
+                if isinstance(ik, yaml.ScalarNode) and ik.value == "id" and isinstance(iv, yaml.ScalarNode) and iv.value.strip() != "alpine":
+                    refuse(iv, iv.value.strip())
+PY
+)
+    if [ -n "$os_out" ]; then
+      printf '%s\n' "$os_out"
+      violations=$((violations + $(printf '%s\n' "$os_out" | wc -l)))
     fi
   fi
 done < <([ ${#scan_dirs[@]} -gt 0 ] && find "${scan_dirs[@]}" -type f -name '*.yaml' -print0)
