@@ -415,9 +415,17 @@
       // Req 3.2: Renovate bumps only the source ref; this recomputes the
       // checksum and regenerates every version-derived field (vars, tags,
       // ldflags) so the bumped definition is coherent. Scoped to github-tags
-      // so docker digest bumps don't trigger it. The command is allowlisted in
-      // renovate.yml via RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS (self-hosted).
+      // so docker digest bumps don't trigger it, and to definitions under
+      // image/ because the github-actions manager resolves every `uses:`
+      // through github-tags too: on an Actions branch the script exits 1 ("no
+      // image.yaml in .github/workflows") and the pull request opens with a
+      // failed renovate/artifacts status (measured 2026-11-24: #441, #442;
+      // review F12). The fileFilters below only pick which changed files are
+      // committed; they do not stop the command running. The command is
+      // allowlisted in renovate.yml via RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS
+      // (self-hosted).
       matchDatasources: ["github-tags"],
+      matchFileNames: ["image/**"],
       postUpgradeTasks: {
         commands: ["scripts/refresh-definition.sh {{{packageFileDir}}}"],
         fileFilters: ["image/**/image.yaml"],
