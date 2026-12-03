@@ -86,10 +86,16 @@ STUB
 }
 
 run() { # run [name...]: apply-tags.sh with IMAGE, DIGEST, TAGS, NAME taken from I, D, T, N, the names given left unset
-  local unset=() v
+  # a name given is removed with env -u and its assignment left out: env
+  # applies the assignments after the removals, so one given would set it again
+  local unset=() assign=() v src
   for v in "$@"; do unset+=(-u "$v"); done
+  for v in IMAGE:I DIGEST:D TAGS:T NAME:N; do
+    src="${v#*:}"; v="${v%%:*}"
+    case " $* " in *" $v "*) ;; *) assign+=("$v=${!src}") ;; esac
+  done
   env "${unset[@]}" PATH="$SB/bin:$PATH" GITHUB_STEP_SUMMARY="$SB/summary" \
-    IMAGE="$I" DIGEST="$D" TAGS="$T" NAME="$N" \
+    "${assign[@]}" \
     bash "$APPLY" > "$SB/stdout" 2> "$SB/stderr"
   echo $? > "$SB/rc"
 }
