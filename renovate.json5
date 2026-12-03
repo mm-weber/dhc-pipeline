@@ -8,8 +8,11 @@
   // built-ins are on (review D4, 2026-09-09): github-actions, so the
   // SHA-pinned actions receive bumps (they never did, Req 7.6), and gomod
   // for the two Go modules (test/, triage/rescan), whose dependencies were
-  // untracked since task 6.1 added the first.
-  enabledManagers: ["custom.regex", "github-actions", "gomod"],
+  // untracked since task 6.1 added the first. A third is on since review F29
+  // (owner, 2026-11-28): npm, for test/renovate/package.json alone (the
+  // packageRule below turns every other package.json off), so the validator's
+  // renovate and json5 move with their lockfile in one PR.
+  enabledManagers: ["custom.regex", "github-actions", "gomod", "npm"],
   // gomod: update go.sum with the bump (the Renovate image installs the Go
   // version go.mod names), so a module PR arrives buildable rather than
   // with a stale sum the go job would fail on.
@@ -178,8 +181,9 @@
     {
       // Workflow-installed tools whose checksum control is NOT a digest in
       // this repo (Req 7.5, 7.6): govulncheck compiles from the module proxy
-      // under the Go sumdb (build.yml), and the renovate/json5 test installs
-      // are verified by npm against registry integrity hashes (validate.yml).
+      // under the Go sumdb (build.yml). (The renovate/json5 test installs
+      // were pinned here too until review F29; they live in
+      // test/renovate/package.json now, which the npm manager reads.)
       // Their pins are workflow env vars — `NAME_VERSION: value` under the
       // same `# renovate:` comment convention the pin scripts use, YAML
       // assignment instead of shell.
@@ -302,6 +306,44 @@
         "upstream:\\s*\\n\\s*name:\\s*(?<depName>[^\\s\"']+)\\s*\\n\\s*repository:\\s*(?<registryUrl>https?://[^\\s\"']+)\\s*\\n\\s*version:\\s*\"?(?<currentValue>[^\\s\"'#]+)[^\\n]*\\n(?:[ \\t]*#[^\\n]*\\n)*[ \\t]*sha256:\\s*\"?(?<currentDigest>[a-f0-9]{64})",
       ],
       datasourceTemplate: "helm",
+    },
+    {
+      // build.yml's BuildKit and binfmt images (review F30; owner
+      // 2026-11-28: each pin gets a Renovate rule), pinned by tag@digest.
+      // Both are Docker Hub images, so the docker datasource dates their tags
+      // and the three-day rule below applies; their versioning is set below
+      // too, since binfmt publishes build-numbered tags (qemu-v10.2.3-68)
+      // beside the release tags.
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/build\\.yml$/"],
+      matchStrings: [
+        "image=(?<depName>moby/buildkit):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
+        "image:\\s*(?<depName>tonistiigi/binfmt):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
+      ],
+      datasourceTemplate: "docker",
+    },
+    {
+      // The GOTOOLCHAIN env of the Go jobs (review F30): lint-pins.sh requires
+      // each to equal the go.mod toolchain line it builds, so they move in the
+      // go.mod toolchain group below. The "go" stays outside the capture: the
+      // golang-version datasource reports bare versions (1.26.11), so no
+      // extractVersion is needed, and Renovate rewrites only the number.
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      matchStrings: ["GOTOOLCHAIN:\\s*go(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      depNameTemplate: "go",
+      datasourceTemplate: "golang-version",
+    },
+    {
+      // The Renovate bot image (renovate.yml's renovate-version, pinned by
+      // version@digest): lint-pins.sh requires its version to equal the one
+      // the validator lockfile holds, so it moves in one group with the npm
+      // renovate update (below).
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/renovate\\.yml$/"],
+      matchStrings: ["renovate-version:\\s*(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      depNameTemplate: "ghcr.io/renovatebot/renovate",
+      datasourceTemplate: "docker",
     },
   ],
 
@@ -528,6 +570,62 @@
       // the tool's own tag counts; every other pinned tool keeps the template.
       matchDepNames: ["lycheeverse/lychee"],
       extractVersion: "^lychee-v(?<version>\\d+\\.\\d+\\.\\d+)$",
+    },
+    {
+      // npm reads test/renovate/package.json and nothing else (review F29).
+      // The validator's renovate and json5 are pinned there once; Renovate
+      // rewrites test/renovate/package-lock.json in the same branch with the
+      // pinned version's npm post-update (npm install --package-lock-only
+      // --ignore-scripts, scripts not being allowed to this bot), so the lock
+      // and its integrity hashes arrive with the bump and validate.yml's
+      // npm ci checks them.
+      matchManagers: ["npm"],
+      matchFileNames: ["!test/renovate/package.json"],
+      enabled: false,
+    },
+    {
+      // The bot image and the validator's renovate name one version
+      // (lint-pins.sh), so they move as one PR: Renovate 41.180.0 arrives as
+      // one pull request changing package.json, package-lock.json and
+      // renovate.yml's renovate-version with its new digest.
+      matchDatasources: ["npm", "docker"],
+      matchPackageNames: ["renovate", "ghcr.io/renovatebot/renovate"],
+      groupName: "renovate bot and validator",
+    },
+    {
+      // The go.mod toolchain lines and the workflows' GOTOOLCHAIN move as one
+      // PR, since lint-pins.sh requires them equal (review F30).
+      matchManagers: ["gomod"],
+      matchDepTypes: ["toolchain"],
+      groupName: "go toolchain",
+    },
+    {
+      matchManagers: ["custom.regex"],
+      matchDatasources: ["golang-version"],
+      groupName: "go toolchain",
+    },
+    {
+      // Versionings for build.yml's images: buildkit tags its releases
+      // vX.Y.Z; binfmt's release tags are qemu-vX.Y.Z, beside build-numbered
+      // (qemu-v10.2.3-68), desktop- and latest tags this versioning rejects.
+      matchDatasources: ["docker"],
+      matchPackageNames: ["moby/buildkit"],
+      versioning: "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+    },
+    {
+      matchDatasources: ["docker"],
+      matchPackageNames: ["tonistiigi/binfmt"],
+      versioning: "regex:^qemu-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+    },
+    {
+      // Req 3.7 for the third-party images review F30 pinned: docker is exempt
+      // from the datasource-wide age rule (its reasons are the catalogue's
+      // own digests, the build layer and the probe image), so these named
+      // pins carry the same age in a rule of their own.
+      matchDatasources: ["docker"],
+      matchPackageNames: ["moby/buildkit", "tonistiigi/binfmt", "ghcr.io/renovatebot/renovate"],
+      minimumReleaseAge: "3 days",
+      minimumReleaseAgeBehaviour: "timestamp-required",
     },
   ],
 }

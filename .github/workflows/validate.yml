@@ -491,16 +491,7 @@ jobs:
         run: npm audit signatures
 
       - name: renovate config + manager fixtures
-        env:
-          # The versions test/renovate/package.json pins exactly; npm ls
-          # fails the step when the installed tree is not these, so a bump
-          # here without the lockfile regenerated cannot pass.
-          # renovate: datasource=npm depName=renovate
-          RENOVATE_VERSION: 41.173.1
-          # renovate: datasource=npm depName=json5
-          JSON5_VERSION: 2.2.3
         run: |
-          npm ls --prefix test/renovate "renovate@${RENOVATE_VERSION}" "json5@${JSON5_VERSION}"
           test/renovate/node_modules/.bin/renovate-config-validator --strict renovate.json5
           NODE_PATH="$PWD/test/renovate/node_modules" node test/renovate/managers.test.mjs
 
