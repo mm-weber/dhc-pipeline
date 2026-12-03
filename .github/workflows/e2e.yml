@@ -114,6 +114,9 @@ jobs:
         component: ${{ fromJSON(needs.affected.outputs.names) }}
     env:
       CLUSTER: dhc-e2e
+      # The Go that runs here is the test/go.mod toolchain line, exactly
+      # (review F30, Req 7.5; lint-pins.sh holds the two equal).
+      GOTOOLCHAIN: go1.26.11
       # The HTTP probe's image (task 6.5): curl's own container from the curl
       # project's registry, pinned by digest (review D4: it was a mutable
       # Docker Hub tag, the CVE-2026-33634 re-publication shape). Pulled by

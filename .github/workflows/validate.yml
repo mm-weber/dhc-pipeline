@@ -507,6 +507,10 @@ jobs:
   go-unit:
     name: go modules (e2e + rescan tool)
     runs-on: ubuntu-latest
+    env:
+      # The Go that runs here is the test/go.mod toolchain line, exactly
+      # (review F30, Req 7.5; lint-pins.sh holds the two equal).
+      GOTOOLCHAIN: go1.26.11
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 

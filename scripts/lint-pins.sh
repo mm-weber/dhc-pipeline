@@ -42,6 +42,16 @@
 # tonistiigi/binfmt:<version>@sha256:<64 hex>. Read from the parsed workflow
 # YAML; the line named is the step's uses:.
 #
+# The Go toolchain comes through the module proxy (review F30, Req 7.5):
+# actions/setup-go installs a Go from its own download, outside any checksum
+# here. Every go.mod carries a 'toolchain go1.x.y' line (missing or of another
+# shape fails by file:line), and a job using setup-go sets GOTOOLCHAIN (the
+# step's, the job's or the workflow's env) to exactly the toolchain line of
+# the go.mod its go-version-file names, or without one of the go.mod beside
+# the job's go commands; missing, different, 'local', 'auto', 'path' or a
+# '+' suffix fails by the step's file:line, as does a step with no go.mod to
+# read. Read from the parsed workflow YAML.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -752,6 +762,97 @@ PY
     printf '%s\n' "$bk_out"
     violations=$((violations + $(printf '%s\n' "$bk_out" | wc -l)))
   fi
+fi
+
+# --- the Go toolchain comes through the module proxy (review F30, Req 7.5) --
+gt_out=$(python3 - "$ROOT" <<'PY'
+import os, re, sys, glob
+import yaml
+root = sys.argv[1]
+version = re.compile(r'go1\.\d+\.\d+')
+gocmd = re.compile(r'(^|[\s;&|(])go\s')
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def text(node):
+    return node.value.strip() if isinstance(node, yaml.ScalarNode) else ""
+def wdir(node):
+    return text(scalar(scalar(scalar(node, "defaults"), "run"), "working-directory")) or None
+# every go.mod: its toolchain line, or None when it has none fit to pin
+toolchain = {}
+for dirpath, dirs, files in os.walk(root):
+    dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "node_modules")
+    if "go.mod" not in files:
+        continue
+    path = os.path.join(dirpath, "go.mod")
+    rel = os.path.relpath(path, root)
+    lines = open(path).read().splitlines()
+    tc = [(n + 1, l.split()) for n, l in enumerate(lines) if re.match(r'\s*toolchain(\s|$)', l)]
+    toolchain[rel] = None
+    if not tc:
+        ln = next((n + 1 for n, l in enumerate(lines) if re.match(r'\s*go\s', l)), 1)
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: no 'toolchain go1.x.y' line (Req 7.5): the go command fetches that toolchain through the module proxy, checked by the checksum database")
+    elif len(tc[0][1]) != 2 or not version.fullmatch(tc[0][1][1]):
+        ln = tc[0][0]
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: toolchain line is not 'toolchain go1.x.y' (Req 7.5)")
+    else:
+        toolchain[rel] = tc[0][1][1]
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
+    rel = os.path.relpath(path, root)
+    try:
+        with open(path) as f:
+            doc = yaml.compose(f)
+    except yaml.YAMLError:
+        continue  # yamllint and actionlint report an unreadable workflow
+    jobs = scalar(doc, "jobs")
+    if not isinstance(jobs, yaml.MappingNode):
+        continue
+    wf_env, wf_dir = text(scalar(scalar(doc, "env"), "GOTOOLCHAIN")), wdir(doc)
+    for _, job in jobs.value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        job_env, job_dir = text(scalar(scalar(job, "env"), "GOTOOLCHAIN")), wdir(job) or wf_dir
+        # the go.mod files the job's go commands run beside
+        built = set()
+        for step in steps.value:
+            if gocmd.search(text(scalar(step, "run"))):
+                d = os.path.normpath(text(scalar(step, "working-directory")) or job_dir or ".")
+                built.add(os.path.normpath(os.path.join(d, "go.mod")))
+        for step in steps.value:
+            uses = scalar(step, "uses")
+            if not text(uses).startswith("actions/setup-go@"):
+                continue
+            where = f"{rel}:{uses.start_mark.line + 1}"
+            err = f"::error file={rel},line={uses.start_mark.line + 1}::{where}: setup-go"
+            vf = text(scalar(scalar(step, "with"), "go-version-file"))
+            mods = [os.path.normpath(vf)] if vf else sorted(m for m in built if m in toolchain)
+            if not mods or any(m not in toolchain for m in mods):
+                print(f"{err} with no go.mod to read the toolchain line from (go-version-file, or a go.mod the job builds) (Req 7.5)")
+                continue
+            if any(toolchain[m] is None for m in mods):
+                continue  # the go.mod is reported above by its file:line
+            want = {toolchain[m] for m in mods}
+            if len(want) > 1:
+                print(f"{err} builds go.mod files with different toolchain lines ({', '.join(mods)}): one GOTOOLCHAIN cannot match them (Req 7.5)")
+                continue
+            want = want.pop()
+            src = f"({', '.join(mods)} toolchain line)"
+            got = text(scalar(scalar(step, "env"), "GOTOOLCHAIN")) or job_env or wf_env
+            if not got:
+                print(f"{err} without GOTOOLCHAIN={want} {src} (Req 7.5)")
+            elif got in ("local", "auto", "path") or "+" in got:
+                print(f"{err} with GOTOOLCHAIN={got}, refused: it lets a toolchain the proxy did not serve run; set GOTOOLCHAIN={want} {src} (Req 7.5)")
+            elif got != want:
+                print(f"{err} with GOTOOLCHAIN={got}, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+PY
+)
+if [ -n "$gt_out" ]; then
+  printf '%s\n' "$gt_out"
+  violations=$((violations + $(printf '%s\n' "$gt_out" | wc -l)))
 fi
 
 if [ "$violations" -gt 0 ]; then

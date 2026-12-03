@@ -95,6 +95,9 @@ jobs:
       OUT: ${{ github.workspace }}/rescan-out
       # The drill input, `none` on a scheduled run (task 16.8).
       DRILL: ${{ github.event.inputs.drill || 'none' }}
+      # The Go that runs here is the triage/rescan/go.mod toolchain line, exactly
+      # (review F30, Req 7.5; lint-pins.sh holds the two equal).
+      GOTOOLCHAIN: go1.25.14
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
