@@ -27,9 +27,20 @@
 # reason Req 7.11 admits, or 'awaiting: <event>', allowed until the track's
 # cut; any other reason, or a kind with no text after it, fails by row id.
 # With --cut (run by task 12.1, which cuts the successor) every awaiting row
-# fails too, naming its event. Every
-# failure is reported, not just the first. Exit 1 on any failure, exit 2 when
-# either input is missing.
+# fails too, naming its event.
+#
+# Every exercised or defect row cites, in its evidence cell, at least one
+# triage/LOG.md heading (F31, owner 2026-11-28): 'LOG <date>' as the ledger
+# writes it, or the forms lint-log-anchors.sh reads ('LOG.md <date>',
+# 'LOG.md#<slug>', each with or without 'triage/'). Every such citation is
+# resolved by that script's resolver (its resolve mode; 'LOG <date>' is
+# handed over as 'LOG.md <date>'); a row with none fails by row id, and a
+# citation that resolves to no heading fails by row id, naming it. Drill and
+# unexercised rows need none. A third input is read for this:
+#   triage/LOG.md the headings the citations resolve against
+#
+# Every failure is reported, not just the first. Exit 1 on any failure, exit
+# 2 when any input is missing.
 set -euo pipefail
 CUT=0
 if [ "${1:-}" = "--cut" ]; then CUT=1; shift; fi
@@ -40,11 +51,16 @@ REQS="$ROOT/.specs/dhc-catalogue-mvp/requirements.md"
 LEDGER="$ROOT/docs/live-evidence.md"
 [ -f "$LEDGER" ] || { echo "::error::lint-live-evidence: no docs/live-evidence.md under ${ROOT}; nothing to hold against the criteria (Req 7.11)" >&2; exit 2; }
 [ -f "$REQS" ] || { echo "::error::lint-live-evidence: no .specs/dhc-catalogue-mvp/requirements.md under ${ROOT}; no criteria to cover (Req 7.11)" >&2; exit 2; }
+[ -f "$ROOT/triage/LOG.md" ] || { echo "::error::lint-live-evidence: no triage/LOG.md under ${ROOT}; nothing to resolve the ledger's LOG citations against (Req 7.11)" >&2; exit 2; }
+ANCHORS="$(cd "$(dirname "$0")" && pwd)/lint-log-anchors.sh"
 
-python3 - "$REQS" "$LEDGER" "$CUT" <<'PY'
-import re, sys
+python3 - "$REQS" "$LEDGER" "$CUT" "$ROOT" "$ANCHORS" <<'PY'
+import re, subprocess, sys
 
 reqs, ledger, cut = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+root, anchors = sys.argv[4], sys.argv[5]
+# a LOG citation: 'LOG <date>' (the ledger's form) or the forms lint-log-anchors.sh reads
+CITE = re.compile(r"(?<![\w/])(?:triage/)?(?:LOG\.md#[A-Za-z0-9._-]+|LOG(?:\.md)?\s+\d{4}-\d{2}-\d{2})")
 REL = "docs/live-evidence.md"
 CELLS = 6  # criterion, mechanism, status, first live exercise, evidence, induced by
 KINDS = ("harms consumers:", "awaiting:")  # the two kinds of an unexercised reason
@@ -72,6 +88,7 @@ def error(msg):
 # the rows, in file order: every table row whose first cell is a criterion number
 rows = {}  # criterion number -> how many rows carry it
 counts = {"exercised": 0, "defect": 0, "drill": 0, "unexercised": 0}
+cited = []  # (row, the citation as written) for every exercised or defect row's LOG citation
 for line in open(ledger, encoding="utf-8"):
     m = re.match(r"^\| (\d+\.\d+) \|", line)
     if not m:
@@ -93,6 +110,11 @@ for line in open(ledger, encoding="utf-8"):
         counts[status.split(" ")[0]] += 1  # `drill 16.4` counts as drill
     else:
         error(f"row {name} status '{status}' is not exercised, defect, drill 16.N or unexercised")
+    if status in ("exercised", "defect"):
+        found = list(dict.fromkeys(c.rstrip(".") for c in CITE.findall(evidence)))
+        if not found:
+            error(f"row {name} {status} cites no LOG <date> heading (Req 7.11)")
+        cited.extend((name, c) for c in found)
     if not evidence:
         error(f"row {name} carries no evidence or reason")
     elif status == "unexercised":
@@ -105,6 +127,19 @@ for line in open(ledger, encoding="utf-8"):
         elif cut and kind == "awaiting:":
             error(f"{name} is still awaiting: {text} at the cut (Req 7.11)")
 
+# every citation, through lint-log-anchors.sh's resolver ('LOG <date>' handed over as 'LOG.md <date>')
+if cited:
+    asked = [re.sub(r"^((?:triage/)?LOG)(?=\s)", r"\1.md", c) for _, c in cited]
+    p = subprocess.run(["bash", anchors, "resolve", root, *asked], capture_output=True, text=True)
+    answers = p.stdout.splitlines()
+    if p.returncode != 0 or len(answers) != len(asked):
+        sys.stderr.write(p.stdout + p.stderr)
+        print("::error::lint-live-evidence: lint-log-anchors.sh resolve gave no answer for the ledger's LOG citations (Req 7.11)", file=sys.stderr)
+        sys.exit(2)
+    for (name, c), answer in zip(cited, answers):
+        if not answer.startswith("ok\t"):
+            error(f"row {name} cites '{c}', which resolves to no heading in triage/LOG.md")
+
 # every criterion has exactly one row, in numeric order
 for name in sorted(criteria, key=lambda c: tuple(int(x) for x in c.split("."))):
     n = rows.get(name, 0)
@@ -114,7 +149,7 @@ for name in sorted(criteria, key=lambda c: tuple(int(x) for x in c.split("."))):
         error(f"criterion {name} has {n} ledger rows")
 
 if failures:
-    print(f"lint-live-evidence: {failures} failure(s); every criterion has one ledger row, every row a known status and its evidence or reason, every unexercised reason harms consumers or awaits an event (Req 7.11)")
+    print(f"lint-live-evidence: {failures} failure(s); every criterion has one ledger row, every row a known status and its evidence or reason, every unexercised reason harms consumers or awaits an event, every exercised or defect row a LOG heading that resolves (Req 7.11)")
     sys.exit(1)
 print(f"lint-live-evidence: {len(criteria)} criteria, one ledger row each ({counts['exercised']} exercised, {counts['defect']} defect, {counts['drill']} drill, {counts['unexercised']} unexercised)")
 PY

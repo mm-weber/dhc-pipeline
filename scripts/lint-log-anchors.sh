@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # lint-log-anchors.sh [refs|statements|all] [root]
+# lint-log-anchors.sh resolve root <citation>...
 #
 # F13's mechanical link (task 13.6, Req 9.18). triage/LOG.md is prose and
 # stays prose; the records the machines read cite it, and this lint holds
@@ -12,6 +13,10 @@
 #                lint-accepted-risk.sh, Req 6.7, 6.11)
 #   statements   every VEX source statement's log citation, read from
 #                status_notes (validate runs this half beside the product lint)
+# A third mode shares the resolver and lints nothing: 'resolve root
+# <citation>...' prints one line per citation given, 'ok' or 'no', a tab and
+# the citation, and exits 0 (lint-live-evidence.sh reads the ledger's LOG
+# citations through it, F31).
 #
 # Two citation forms, the ones the records already use:
 #   LOG.md#<slug>       a heading's GitHub slug: lowercased, everything but
@@ -36,11 +41,12 @@
 # not asked.
 set -uo pipefail
 MODE="${1:-all}"; ROOT="${2:-.}"
-case "$MODE" in refs|statements|all) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root]" >&2; exit 2 ;; esac
+case "$MODE" in refs|statements|all|resolve) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root]" >&2; exit 2 ;; esac
+shift $(( $# < 2 ? $# : 2 ))  # what is left: the citations of the resolve mode
 LOG="$ROOT/triage/LOG.md"
 [ -f "$LOG" ] || { echo "::error::lint-log-anchors: no triage/LOG.md under ${ROOT}; nothing to resolve citations against (Req 9.18)" >&2; exit 2; }
 
-python3 - "$MODE" "$ROOT" <<'PY'
+python3 - "$MODE" "$ROOT" "$@" <<'PY'
 import difflib, glob, json, os, re, sys
 import yaml
 
@@ -107,6 +113,11 @@ def resolve(citation):
 def nearest(slug):
     cands = difflib.get_close_matches(slug, list(slugs), n=1, cutoff=0.5)
     return f"; nearest: LOG.md#{cands[0]}" if cands else ""
+
+if mode == "resolve":
+    for c in sys.argv[3:]:
+        print(f"{'ok' if resolve(c)[2] else 'no'}\t{c}")
+    sys.exit(0)
 
 refs = citations = 0
 if mode in ("refs", "all"):
