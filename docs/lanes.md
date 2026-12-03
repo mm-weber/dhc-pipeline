@@ -595,8 +595,8 @@ flowchart TB
     SIGN["Sign the index and every manifest<br/>each manifest: SPDX, CycloneDX, OpenVEX<br/>the index: each SPDX, the same OpenVEX<br/>Req 2.9 · Decision 6 · ADR 0003"]
     PROV["SLSA provenance, unless its mode is off<br/>drawn in the SLSA provenance lane<br/>Req 2.27 to 2.30 · Decision 15"]
     TIP{"Has a newer commit on main changed<br/>this definition (push_selection,<br/>read from GitHub's compare)?<br/>Req 2.34"}
-    NEWER{"Does a tag already serve a build of a newer<br/>commit? (BuildKit's provenance record of its<br/>digest, ordered by GitHub's compare)<br/>Req 2.34"}
-    HOLD(["No tag moves, the leg is green;<br/>the tag and the newer build's commit<br/>named in the summary · Req 2.34"])
+    NEWER{"Does a tag already serve a newer build:<br/>of a newer commit, or of the same commit<br/>by a later run? (BuildKit's provenance record<br/>of its digest; commits ordered by GitHub's<br/>compare, run ids compared as numbers)<br/>Req 2.34"}
+    HOLD(["No tag moves, the leg is green;<br/>the tag and the newer build's commit<br/>or run named in the summary · Req 2.34"])
     TAG["Copy each tag with crane, full version first,<br/>then major.minor, then major; read each<br/>back before the next · Req 2.7, 2.9, 2.35 · Decision 6"]
     SKIP(["No tag moves, the leg is green;<br/>the skip and the changed path named<br/>in the summary; that commit's push run<br/>releases it · Req 2.34"])
     PUB(["Published: tagged, signed, attested<br/>Req 2.10; the daily rescan takes over"])
@@ -607,9 +607,9 @@ flowchart TB
     FC --> FCD
     FCD -->|no| ATTR --> VEX --> SIGN --> PROV --> TIP
     TIP -->|"no: main is still the leg's commit,<br/>or moved without changing it"| NEWER
-    NEWER -->|"no: older, the same commit, a first publish,<br/>or no record (a warning, treated as older)"| TAG --> PUB
+    NEWER -->|"no: an older commit, the same or an earlier run<br/>of the same commit, a first publish, or no commit<br/>or no run id in the record (a warning, treated as older)"| TAG --> PUB
     NEWER -.->|yes| HOLD
-    NEWER -.->|"a tag or the compare cannot be read,<br/>or the histories diverged"| STOP
+    NEWER -.->|"a tag, its build record or the compare<br/>cannot be read, or the histories diverged"| STOP
     TIP -.->|yes| SKIP
     TIP -.->|"cannot be read,<br/>or the compare may be incomplete"| STOP
     FCD -.->|yes| WITH
