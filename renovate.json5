@@ -338,11 +338,18 @@
       // The Renovate bot image (renovate.yml's renovate-version, pinned by
       // version@digest): lint-pins.sh requires its version to equal the one
       // the validator lockfile holds, so it moves in one group with the npm
-      // renovate update (below).
+      // renovate update (below). It is looked up as renovate/renovate on
+      // Docker Hub, the only registry the pinned docker datasource dates
+      // releases on ("Only supported on Docker Hub"), so the three-day age
+      // can pass; renovate.yml keeps pulling ghcr.io/renovatebot/renovate by
+      // the digest written back (Docker Hub's index digest, equal to ghcr's
+      // for 41.173.1, measured), and docker run fails loudly if the two
+      // registries ever disagree.
       customType: "regex",
       managerFilePatterns: ["/^\\.github/workflows/renovate\\.yml$/"],
       matchStrings: ["renovate-version:\\s*(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
       depNameTemplate: "ghcr.io/renovatebot/renovate",
+      packageNameTemplate: "renovate/renovate",
       datasourceTemplate: "docker",
     },
   ],
@@ -589,7 +596,7 @@
       // one pull request changing package.json, package-lock.json and
       // renovate.yml's renovate-version with its new digest.
       matchDatasources: ["npm", "docker"],
-      matchPackageNames: ["renovate", "ghcr.io/renovatebot/renovate"],
+      matchPackageNames: ["renovate", "renovate/renovate"],
       groupName: "renovate bot and validator",
     },
     {
@@ -623,7 +630,7 @@
       // own digests, the build layer and the probe image), so these named
       // pins carry the same age in a rule of their own.
       matchDatasources: ["docker"],
-      matchPackageNames: ["moby/buildkit", "tonistiigi/binfmt", "ghcr.io/renovatebot/renovate"],
+      matchPackageNames: ["moby/buildkit", "tonistiigi/binfmt", "renovate/renovate"],
       minimumReleaseAge: "3 days",
       minimumReleaseAgeBehaviour: "timestamp-required",
     },
