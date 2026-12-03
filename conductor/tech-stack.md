@@ -61,4 +61,4 @@ yamllint (`.yamllint`), gofmt and go vet, yamale schemas for chart pin manifests
 
 ## Decision log
 
-Kept in `.specs/dhc-catalogue-mvp/design.md` (Decisions 1 to 16) and `docs/decisions/` (ADR 0001 build layer, 0002 grafana upstream tracking, 0003 and 0004 attestation shape, 0005 the SLSA provenance verifier). The most recent: Decision 16, the documentation map (2026-11-20).
+Kept in `.specs/dhc-catalogue-mvp/design.md` (Decisions 1 to 16) and `docs/decisions/` (ADR 0001 build layer, 0002 grafana upstream tracking, 0003 and 0004 attestation shape, 0005 the SLSA provenance verifier; [RFC 0001](../docs/decisions/rfc-0001-modularity.md), modules inside one repository, proposed and not decided). The most recent: Decision 16, the documentation map (2026-11-20).
