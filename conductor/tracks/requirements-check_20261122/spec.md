@@ -60,6 +60,38 @@ THE Repository SHALL record the reading and its outcome in `triage/LOG.md` and t
 - [ ] The LOG entry: the counts, the clusters and their pull requests, what was kept and why
 - [ ] `scripts/lint-live-evidence.sh .` green; the track listed under Completed
 
+## Cluster 3.17b: the tag step (added 2026-12-03)
+
+The owner's go of 2026-12-03 (finding F10, inside pull request #471): four new criteria, Req 2.33 to 2.36, with an amendment note in `requirements.md`; documents first, the code in later slices.
+
+**The problem.** build.yml's step "apply definition-derived tags" moves every tag of a leg in one `docker buildx imagetools create` call, the aliases first in image.yaml's order (valkey: `9-alpine3.23`, `9.1-alpine3.23`, `9.1.3-alpine3.23`), and only then reads them back. build.yml has no concurrency group, so the nightly, a push to main, a dispatch and a re-run can tag one definition at the same time; the re-run on 2026-10-20 of nightly 39402331027, on its original commit, moved all 21 tags. The copy is byte for byte, so tags land on signed digests, but a racing or older run can move them to another signed build.
+
+**The criteria** (requirements.md, Requirement 2):
+
+- 2.33: WHILE a release leg is tagging a definition THE CI Pipeline SHALL run no other release leg for that definition.
+- 2.34: IF the commit a leg was built from is no longer the tip of main when tagging starts THEN THE CI Pipeline SHALL move no tag and SHALL name the skip in the run's summary.
+- 2.35: WHEN a leg tags a definition THE CI Pipeline SHALL copy the signed manifest's bytes to each tag in turn, the full version tag first, then major.minor, then major, and SHALL read each tag back before writing the next.
+- 2.36: IF a tag read back does not resolve to the signed digest THEN THE CI Pipeline SHALL move no further tag and SHALL fail the leg naming the tag, the digest read and the signed digest.
+
+**The design.**
+
+1. A per-definition concurrency group on build.yml's release job, keyed by the matrix name on main (a pull request's legs keyed apart, so they never wait on a release), without cancel-in-progress. GitHub keeps one pending run per group, so a third run arriving cancels the one waiting; the newer commit wins, and 2.34 would skip the older one anyway.
+2. A new `scripts/apply-tags.sh`: it compares the leg's commit with the tip of main and, when they differ, moves nothing and writes the skip to the summary; otherwise it copies the signed digest to each tag with crane (already installed in the release job), the full version tag first, then major.minor, then major, and reads each back with crane before the next, stopping and failing at the first that resolves elsewhere.
+3. The tag step calls that script in place of its inline create and loop.
+
+**Slices, test-first** (a failing test by one agent, the code by another, one behaviour each; crane and git stubbed in the test's sandbox):
+
+1. Tip check: a commit that is not the tip moves no tag, exits 0 and names the skip in the summary.
+2. Order: the copies run full version, major.minor, major, each read back before the next copy.
+3. Mismatch: a read-back that names another digest stops the copies and fails naming the tag, the digest read and the signed digest.
+4. The step: build.yml's tag step calls the script; the existing workflow lints stay green.
+5. The concurrency group on the release job, held by a check reading build.yml.
+6. The documents and the ledger: the manual's release path, docs/lanes.md's release lane and Tags row, live-evidence rows 2.33 to 2.36 brought to the code.
+
+**Not taken: rollback.** Moving the tags back after a failure is itself a set of tag writes that can fail the way the write it undoes did; with the order of 2.35 a failure halfway leaves every tag on a signed release, the full tag on the new one and the aliases on the last good one, which the next release moves on.
+
+**What it cannot guarantee.** An outage halfway leaves the full tag moved and the aliases on the last good release; a window of seconds stays between the tip check and the write; a tag moved by hand is not seen until the next release reads it back.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.

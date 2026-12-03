@@ -613,9 +613,11 @@ design (Req 2.7 to 2.13; "look first, sign what you looked at, label last"):
    moved and others where they were. Example: valkey's tags `9-alpine3.23`,
    `9.1-alpine3.23` and `9.1.3-alpine3.23` move in one call; if the re-read
    of `9.1-alpine3.23` named a digest other than the signed one, the run
-   would go red at that tag after all three had moved, and `9.1-alpine3.23`
-   would serve that unsigned digest until the next release moves it. This is
-   the one step where a failed leg can still have published.
+   would go red at that tag after all three had moved. The copy is byte for
+   byte, so that tag still names a signed digest, but of another build: a
+   release racing this one or an older run re-run (Req 2.33 to 2.36, specified
+   2026-12-03, close it). This is the one step where a failed leg can still
+   have published.
 
 A failure at any step before the tag step publishes nothing from its leg and
 reports itself (Req 2.5).
