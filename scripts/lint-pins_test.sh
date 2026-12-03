@@ -1273,7 +1273,7 @@ fresh; npm_dir test/renovate lock; audit_wf '        run: npm audit signatures |
 run_case "npm audit: npm audit signatures || true fails" 1 "npm audit signatures"
 
 # 187: || : after the audit is refused
-fresh; npm_dir test/renovate lock; audit_wf '        run: npm audit signatures || :'
+fresh; npm_dir test/renovate lock; audit_wf "        run: 'npm audit signatures || :'"
 run_case "npm audit: npm audit signatures || : fails" 1 "npm audit signatures"
 
 # 188: continue-on-error: true on the audit step is refused
