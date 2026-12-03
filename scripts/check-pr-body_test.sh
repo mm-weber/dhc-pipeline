@@ -34,10 +34,14 @@
 # Fixtures: the bodies of #467 and #468 (the last two merged pull requests,
 # read from the GitHub API on 2026-12-03) must pass as they are.
 #
-# The last case reads the real .github/workflows/validate.yml with PyYAML:
-# the step runs in the conventions job on pull_request events only, with the
-# body and the login passed through env, and validate re-runs when a body is
-# edited.
+# The last cases read the real workflows and ruleset (review 3.15, point 4):
+# the check runs in its own workflow, .github/workflows/pr-body.yml ('PR
+# body'), on pull_request opened, edited, synchronize and reopened, with the
+# body and the login passed through env and contents: read only, so a body
+# edit re-runs this one job and not validate's three (9 to 15 minutes). The
+# validate workflow no longer runs the check and its pull_request trigger
+# takes GitHub's default types again, but still runs this suite; the main_sec
+# ruleset requires 'PR body', seven checks in all.
 # shellcheck disable=SC2016  # the injection payloads are single-quoted on purpose
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -292,44 +296,107 @@ expect "PR_BODY unset is a usage error" 2 "$RC" "$OUT" "PR_BODY"
 OUT=$(cd "$SB" && env -u PR_AUTHOR PR_BODY=$'## TL;DR\n\nF28.' timeout 30 "$CHECK" </dev/null 2>&1); RC=$?
 expect "PR_AUTHOR unset is a usage error" 2 "$RC" "$OUT" "PR_AUTHOR"
 
-# 18: the wiring in the real validate.yml
+# 18: the real validate.yml no longer runs the check, takes GitHub's default
+# pull_request types again (no 'edited'), and still runs this suite (replaces
+# the case that pinned the step in the conventions job and the 'edited' type)
 OUT=$(python3 - "$ROOT/.github/workflows/validate.yml" <<'PY' 2>&1
 import sys, yaml
 wf = yaml.safe_load(open(sys.argv[1]))
 on = wf.get("on", wf.get(True)) or {}
 bad = []
+if "pull_request" not in on:
+    bad.append("validate.yml has no pull_request trigger")
 pr = on.get("pull_request") or {}
-types = set(pr.get("types") or [])
-want = {"opened", "synchronize", "reopened", "edited"}
-if not want <= types:
-    bad.append(f"pull_request types {sorted(types)} lack {sorted(want - types)} (an edited body must re-run the check, and listing types drops the defaults)")
-job = (wf.get("jobs") or {}).get("conventions") or {}
-if job.get("name") != "yamllint, pin lint, policy tests":
-    bad.append("job conventions is not 'yamllint, pin lint, policy tests'")
-steps = job.get("steps") or []
-uses = [s for s in steps if "scripts/check-pr-body.sh" in str(s.get("run", ""))]
-if len(uses) != 1:
-    bad.append(f"{len(uses)} step(s) of the conventions job run scripts/check-pr-body.sh, want 1")
-else:
-    s = uses[0]
-    cond = str(s.get("if", "")).replace('"', "'")
-    if "github.event_name == 'pull_request'" not in cond:
-        bad.append(f"the step's if is {s.get('if')!r}, want it to run on pull_request events only")
-    env = s.get("env") or {}
-    if str(env.get("PR_BODY", "")).replace(" ", "") != "${{github.event.pull_request.body}}":
-        bad.append(f"PR_BODY is {env.get('PR_BODY')!r}")
-    if str(env.get("PR_AUTHOR", "")).replace(" ", "") != "${{github.event.pull_request.user.login}}":
-        bad.append(f"PR_AUTHOR is {env.get('PR_AUTHOR')!r}")
-    if "${{" in str(s.get("run", "")):
-        bad.append("the step's run: interpolates an expression")
+if "types" in pr:
+    bad.append(f"validate.yml's pull_request lists types {pr.get('types')!r}: an edited body would re-run all of validate, want GitHub's defaults (no types: list)")
+steps = [s for j in (wf.get("jobs") or {}).values() for s in (j.get("steps") or [])]
+runs = [s for s in steps if "scripts/check-pr-body.sh" in str(s.get("run", ""))]
+if runs:
+    bad.append(f"{len(runs)} step(s) of validate.yml run scripts/check-pr-body.sh, want 0 (it moved to pr-body.yml)")
 if not any(str(s.get("run", "")).strip() == "scripts/check-pr-body_test.sh" for s in steps):
-    bad.append("no step runs scripts/check-pr-body_test.sh")
+    bad.append("no step of validate.yml runs scripts/check-pr-body_test.sh")
 for b in bad:
     print(b)
 sys.exit(1 if bad else 0)
 PY
 ); RC=$?
-expect "validate.yml runs the check on pull_request with env, re-runs on edited, runs this suite" 0 "$RC" "$OUT"
+expect "validate.yml runs no check-pr-body.sh, lists no pull_request types, runs this suite" 0 "$RC" "$OUT"
+
+# 19: the real pr-body.yml: its own workflow and job 'PR body', on the four
+# pull_request types only, contents: read only, a pinned checkout without
+# persisted credentials, and the check with body and login through env
+OUT=$(python3 - "$ROOT/.github/workflows/pr-body.yml" "$ROOT/.github/workflows/validate.yml" <<'PY' 2>&1
+import os, re, sys, yaml
+if not os.path.isfile(sys.argv[1]):
+    print(f"{sys.argv[1]} does not exist"); sys.exit(1)
+wf = yaml.safe_load(open(sys.argv[1])) or {}
+val = yaml.safe_load(open(sys.argv[2]))
+bad = []
+if wf.get("name") != "PR body":
+    bad.append(f"the workflow's name is {wf.get('name')!r}, want 'PR body'")
+on = wf.get("on", wf.get(True)) or {}
+if not isinstance(on, dict) or set(on) != {"pull_request"}:
+    bad.append(f"the workflow's triggers are {sorted(on) if isinstance(on, dict) else on!r}, want pull_request only")
+else:
+    pr = on.get("pull_request") or {}
+    types = pr.get("types") or []
+    if sorted(types) != sorted(["opened", "edited", "synchronize", "reopened"]):
+        bad.append(f"pull_request types are {types!r}, want exactly opened, edited, synchronize, reopened")
+if wf.get("permissions") != {"contents": "read"}:
+    bad.append(f"the workflow's permissions are {wf.get('permissions')!r}, want contents: read only")
+jobs = wf.get("jobs") or {}
+if len(jobs) != 1:
+    bad.append(f"{len(jobs)} job(s), want 1")
+for jid, job in jobs.items():
+    if job.get("name") != "PR body":
+        bad.append(f"job {jid}'s name is {job.get('name')!r}, want 'PR body' (the required check)")
+    if "permissions" in job and job.get("permissions") != {"contents": "read"}:
+        bad.append(f"job {jid} widens permissions to {job.get('permissions')!r}")
+    steps = job.get("steps") or []
+    want_co = next(s["uses"] for s in val["jobs"]["conventions"]["steps"] if str(s.get("uses", "")).startswith("actions/checkout@"))
+    co = [k for k, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/checkout@")]
+    if len(co) != 1:
+        bad.append(f"{len(co)} checkout step(s) in job {jid}, want 1")
+    else:
+        s = steps[co[0]]
+        if s.get("uses") != want_co or not re.fullmatch(r"actions/checkout@[0-9a-f]{40}", str(s.get("uses"))):
+            bad.append(f"checkout is {s.get('uses')!r}, want {want_co!r} as validate.yml pins it")
+        if (s.get("with") or {}).get("persist-credentials") is not False:
+            bad.append("the checkout does not set persist-credentials: false")
+    runs = [k for k, s in enumerate(steps) if "scripts/check-pr-body.sh" in str(s.get("run", ""))]
+    if len(runs) != 1:
+        bad.append(f"{len(runs)} step(s) of job {jid} run scripts/check-pr-body.sh, want 1")
+    else:
+        s = steps[runs[0]]
+        if co and runs[0] < co[0]:
+            bad.append("the check runs before the checkout")
+        env = s.get("env") or {}
+        if str(env.get("PR_BODY", "")).replace(" ", "") != "${{github.event.pull_request.body}}":
+            bad.append(f"PR_BODY is {env.get('PR_BODY')!r}")
+        if str(env.get("PR_AUTHOR", "")).replace(" ", "") != "${{github.event.pull_request.user.login}}":
+            bad.append(f"PR_AUTHOR is {env.get('PR_AUTHOR')!r}")
+        if "${{" in str(s.get("run", "")):
+            bad.append("the step's run: interpolates an expression")
+for b in bad:
+    print(b)
+sys.exit(1 if bad else 0)
+PY
+); RC=$?
+expect "pr-body.yml runs the check alone, on the four pull_request types, contents: read, env only" 0 "$RC" "$OUT"
+
+# 20: the real main_sec ruleset requires 'PR body', seven checks in all
+OUT=$(python3 - "$ROOT/.github/rulesets/main_sec.json" <<'PY' 2>&1
+import json, sys
+rs = json.load(open(sys.argv[1]))
+got = [c.get("context") for r in rs.get("rules", []) if r.get("type") == "required_status_checks"
+       for c in (r.get("parameters") or {}).get("required_status_checks", [])]
+want = ["yamllint, pin lint, policy tests", "go module (e2e)", "go module (rescan tool)",
+        "render + policy gate", "e2e gate", "build gate", "PR body"]
+if sorted(got) != sorted(want):
+    print(f"required checks are {got!r}, want the seven {want!r}"); sys.exit(1)
+PY
+); RC=$?
+expect "the main_sec ruleset requires 'PR body', seven checks in all" 0 "$RC" "$OUT"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
