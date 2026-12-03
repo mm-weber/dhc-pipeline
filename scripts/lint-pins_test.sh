@@ -1139,6 +1139,162 @@ rm -f "$SB/test/renovate/package-lock.json"
 run_case "npm lockfile: the real validate.yml without the lockfile fails, naming the file" 1 ".github/workflows/validate.yml:"
 run_case "npm lockfile: the real validate.yml without the lockfile fails, naming package-lock.json" 1 "package-lock.json"
 
+# --- workflow rules read every workflow (review findings 3 and 4, 3.14) -----
+# The workflow rules above read each workflow as one parsed YAML document. A
+# file that is not exactly one document (two documents, a YAML error, no
+# document at all) was skipped by every rule with no word, so a step in it went
+# unchecked. It now fails by name and line, once.
+wfn() { mkdir -p "$SB/.github/workflows"; cat > "$SB/.github/workflows/$1"; }
+
+# 171: a workflow of two documents fails by name and the second one's line
+fresh; printf 'name: a\non: push\njobs: {}\n---\nname: b\n' | wfn build.yml
+run_case "workflow yaml: two documents fail, naming file and line" 1 "::error file=.github/workflows/build.yml,line=4::"
+run_case "workflow yaml: two documents fail, saying lint-pins cannot check it" 1 ".github/workflows/build.yml: not one YAML document (lint-pins cannot check it)"
+run_case "workflow yaml: two documents are reported once" 1 "lint-pins: 1 violation(s)"
+
+# 172: a .yaml workflow with a YAML error fails by name and the error's line
+fresh; printf 'name: a\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps: run: x\n' | wfn build.yaml
+run_case "workflow yaml: a YAML error fails, naming file and line" 1 "::error file=.github/workflows/build.yaml,line=6::"
+run_case "workflow yaml: a YAML error fails, saying lint-pins cannot check it" 1 ".github/workflows/build.yaml: not one YAML document (lint-pins cannot check it)"
+
+# 173: an empty workflow (no document) fails by name, line 1
+fresh; printf '' | wfn build.yml
+run_case "workflow yaml: an empty workflow fails, naming file and line" 1 "::error file=.github/workflows/build.yml,line=1::"
+run_case "workflow yaml: an empty workflow fails, saying lint-pins cannot check it" 1 ".github/workflows/build.yml: not one YAML document (lint-pins cannot check it)"
+
+# --- every npm subcommand but ci and audit, and every other package runner ---
+# The npm rule matched 'npm install', 'npm i', 'npm add', 'npm exec' and 'npx'
+# right behind the word npm. An option before the subcommand, a backslash line
+# break, another subcommand that resolves packages, or another runner (yarn,
+# pnpm, npx, bunx, corepack) went through. Only 'npm ci' and 'npm audit' pass;
+# a '#' comment on a shell line is not a command.
+
+# 174: options before the subcommand are skipped: npm --prefix dir install
+fresh; { wf_head; printf '      - run: npm --prefix test/renovate install renovate@41.173.1\n'; } | wf
+run_case "npm runner: npm --prefix dir install fails, naming file:line" 1 "$WF:7"
+run_case "npm runner: npm --prefix dir install fails, citing Req 7.5" 1 "Req 7.5"
+
+# 175: npm -C dir i
+fresh; { wf_head; printf '      - run: npm -C test/renovate i renovate@41.173.1\n'; } | wf
+run_case "npm runner: npm -C dir i fails, naming file:line" 1 "$WF:7"
+
+# 176: npm continued over a backslash line break, named by the npm line
+fresh; { wf_head; cat <<'EOF'
+      - name: renovate config
+        run: |
+          npm \
+            install renovate@41.173.1
+EOF
+} | wf
+run_case "npm runner: npm \\ newline install fails, naming file:line" 1 "$WF:9"
+
+# 177: another npm subcommand that resolves packages (npm update)
+fresh; { wf_head; printf '      - run: npm update renovate\n'; } | wf
+run_case "npm runner: npm update fails, naming file:line" 1 "$WF:7"
+
+# 178: yarn, pnpm, bunx and corepack, each on its own (a frozen lockfile too)
+for cmd in 'yarn install --frozen-lockfile' 'pnpm install --frozen-lockfile' 'bunx renovate@41.173.1' 'corepack enable'; do
+  fresh; { wf_head; printf '      - run: %s\n' "$cmd"; } | wf
+  run_case "npm runner: '$cmd' fails, naming file:line" 1 "$WF:7"
+done
+
+# 179: yarn after && in a block run, named by its line
+fresh; { wf_head; cat <<'EOF'
+      - name: deps
+        run: |
+          echo deps
+          cd test/renovate && yarn add renovate@41.173.1
+EOF
+} | wf
+run_case "npm runner: yarn after && fails, naming file:line" 1 "$WF:10"
+
+# 180: control: npm install inside a comment, whole-line and trailing, passes
+fresh; { wf_head; cat <<'EOF'
+      - name: note
+        run: |
+          # npm install renovate@41.173.1 would resolve at run time
+          echo ok # npm install renovate@41.173.1
+EOF
+} | wf
+run_case "npm runner: npm install in a comment passes" 0
+
+# --- the working directory of npm ci and npm audit signatures --------------
+# It comes from the step's working-directory, the job's or the workflow's
+# defaults: run: working-directory, and a leading 'cd <dir> &&' in the same
+# run line.
+
+# 181: control: the job's defaults: run: working-directory places both
+fresh; npm_dir test/renovate lock; cat <<'EOF' | wf
+name: ci
+on: push
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: test/renovate
+    steps:
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm audit signatures
+EOF
+run_case "npm dir: job defaults working-directory with lockfile and audit passes" 0
+
+# 182: cd dir && npm ci && npm audit signatures in one step passes
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '      - run: cd test/renovate && npm ci --ignore-scripts --no-audit --no-fund && npm audit signatures\n'; } | wf
+run_case "npm dir: cd test/renovate && npm ci && npm audit signatures passes" 0
+
+# 183: cd dir && npm ci, then an audit step with that working-directory, passes
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '      - run: cd test/renovate && npm ci --ignore-scripts --no-audit --no-fund\n%s\n' "$AUDIT_STEP"; } | wf
+run_case "npm dir: cd test/renovate && npm ci with a later audit step there passes" 0
+
+# 184: cd dir && npm ci where dir has no lockfile fails, though the
+#      workflow's root has one and an audit there
+fresh; npm_dir . lock; mkdir -p "$SB/sub"
+{ wf_head; printf '      - run: cd sub && npm ci --ignore-scripts\n      - run: npm audit signatures\n'; } | wf
+run_case "npm dir: cd sub && npm ci without a lockfile in sub fails, naming file:line" 1 "$WF:7"
+run_case "npm dir: cd sub && npm ci without a lockfile in sub fails, naming sub/" 1 "npm ci in sub/"
+
+# 185: cd dir && npm ci with no audit in dir fails, naming dir
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '      - run: cd test/renovate && npm ci --ignore-scripts\n'; } | wf
+run_case "npm dir: cd test/renovate && npm ci without audit fails, naming the directory" 1 "npm ci in test/renovate/ is not followed"
+
+# --- the audit step can fail the job ---------------------------------------
+# npm audit signatures only guards the tree when its failure fails the job.
+
+audit_wf() { # run-lines (each '        key: value' after the step name) -> CI_STEPS, then the audit step
+  { wf_head; printf '%s\n      - name: signatures\n        working-directory: test/renovate\n%s\n' "$CI_STEPS" "$1"; } | wf
+}
+
+# 186: || true after the audit is refused
+fresh; npm_dir test/renovate lock; audit_wf '        run: npm audit signatures || true'
+run_case "npm audit: npm audit signatures || true fails" 1 "npm audit signatures"
+
+# 187: || : after the audit is refused
+fresh; npm_dir test/renovate lock; audit_wf '        run: npm audit signatures || :'
+run_case "npm audit: npm audit signatures || : fails" 1 "npm audit signatures"
+
+# 188: continue-on-error: true on the audit step is refused
+fresh; npm_dir test/renovate lock
+audit_wf '        continue-on-error: true
+        run: npm audit signatures'
+run_case "npm audit: continue-on-error: true on the audit step fails" 1 "npm audit signatures"
+
+# 189: set +e before the audit in its run block is refused
+fresh; npm_dir test/renovate lock
+audit_wf '        run: |
+          set +e
+          npm audit signatures'
+run_case "npm audit: set +e before the audit fails" 1 "npm audit signatures"
+
+# 190: control: if: always() on the audit step passes
+fresh; npm_dir test/renovate lock
+audit_wf '        if: always()
+        run: npm audit signatures'
+run_case "npm audit: if: always() on the audit step passes" 0
+
 # --- BuildKit and binfmt pinned by digest (review F30, Req 7.5) ------------
 # docker/setup-buildx-action and docker/setup-qemu-action pick their images by
 # moving tags when no 'with:' names one (moby/buildkit:buildx-stable-1 and
