@@ -6,7 +6,9 @@
 # version tag first, then major.minor, then major, each copied from the signed
 # digest with crane and read back with crane before the next is written; a
 # read-back that names another digest, or a write that fails, stops the run
-# with the tags not yet written left where they were.
+# with the tags not yet written left where they were. Every TAGS line names
+# IMAGE's own repository (IMAGE:<tag>); any other line is refused before any
+# crane call.
 # crane is stubbed, a directory stands in for the registry: registry/<tag>
 # holds the digest the tag resolves to. docker is stubbed too, only to see
 # that it is never called (no docker buildx imagetools). git is stubbed: its
@@ -41,19 +43,22 @@ fresh() {
   # ends here, the stub would be laid down in /bin
   SB=$(mktemp -d "$TOP/sandbox.XXXXXX") \
     || { echo "FAIL a sandbox for the case could not be made under '$TOP': the suite ends here"; exit 1; }
-  mkdir -p "$SB/bin" "$SB/registry" "$SB/divert" "$SB/fail-write"
+  mkdir -p "$SB/bin" "$SB/registry" "$SB/divert" "$SB/fail-write" "$SB/fail-read"
   : > "$SB/crane.log"; : > "$SB/summary"; : > "$SB/events"
   # crane, every call logged as written ('crane <args>') and as an event:
   #   'write <tag> from <source>' for 'crane tag <source> <tag>' (crane's
-  #   syntax: the second argument is a tag, not a reference) and for
-  #   'crane copy <source> <repo>:<tag>'; the tag then resolves to the
+  #   syntax: the second argument is a bare tag, not a reference: one holding
+  #   '/' or ':' is refused with exit 2, so a reference given there fails);
+  #   'crane copy' is not expected (exit 2); the tag then resolves to the
   #   source's digest (the part after '@'), or, where the case put a file
   #   divert/<tag>, to the digest in that file (another writer moved the tag
   #   right after the write); where the case made a file fail-write/<tag> the
   #   write fails the way crane does (a line on stderr, exit 1) and the tag
   #   stays where it was.
   #   'read <tag>' for 'crane digest <ref>': prints the digest the tag
-  #   resolves to, or fails with MANIFEST_UNKNOWN where nothing is there.
+  #   resolves to, or fails with MANIFEST_UNKNOWN where nothing is there;
+  #   where the case made a file fail-read/<tag> the read fails the way crane
+  #   does without the registry (a line on stderr, nothing on stdout, exit 1).
   # Flags (words beginning '-') are left out of the reading.
   cat > "$SB/bin/crane" <<'STUB'
 #!/usr/bin/env bash
@@ -61,8 +66,9 @@ SB="$(cd "$(dirname "$0")/.." && pwd)"
 printf 'crane %s\n' "$*" >> "$SB/crane.log"
 args=(); for a in "$@"; do case "$a" in -*) ;; *) args+=("$a") ;; esac; done
 case "${args[0]}" in
-  tag|copy)
-    src="${args[1]}"; dst="${args[2]}"; tag="${dst##*:}"
+  tag)
+    src="${args[1]}"; tag="${args[2]}"
+    case "$tag" in */*|*:*) echo "stub: crane tag takes a bare tag, got '$tag'" >&2; exit 2 ;; esac
     printf 'write %s from %s\n' "$tag" "$src" >> "$SB/events"
     if [ -e "$SB/fail-write/$tag" ]; then
       echo "Error: PUT https://ghcr.io/v2/.../manifests/$tag: unexpected status code 503 Service Unavailable" >&2; exit 1
@@ -72,6 +78,9 @@ case "${args[0]}" in
   digest)
     ref="${args[1]}"; tag="${ref##*:}"
     printf 'read %s\n' "$tag" >> "$SB/events"
+    if [ -e "$SB/fail-read/$tag" ]; then
+      echo "Error: GET https://ghcr.io/v2/.../manifests/$tag: unexpected status code 502 Bad Gateway" >&2; exit 1
+    fi
     if [ ! -f "$SB/registry/$tag" ]; then
       echo "Error: GET https://ghcr.io/v2/.../manifests/$tag: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1
     fi
@@ -87,7 +96,10 @@ exit 1
 STUB
   # git: 'git ls-remote <url> refs/heads/main' prints '<tip>\trefs/heads/main'
   # from the file tip (nothing when the file is empty); where the case made
-  # a file git-fail it fails the way ls-remote does without a network. Every
+  # a file git-fail it fails the way ls-remote does without a network; the
+  # lines of a file ls-before, where the case made one, are printed before
+  # main's line and those of ls-after after it (other refs the server lists).
+  # Every
   # call is logged in git.log with the number of crane calls made before it.
   cat > "$SB/bin/git" <<'STUB'
 #!/usr/bin/env bash
@@ -98,7 +110,9 @@ if [ -e "$SB/git-fail" ]; then
   echo "fatal: unable to access '$2/': Could not resolve host: github.com" >&2; exit 128
 fi
 [ "$3" = refs/heads/main ] || exit 0
+[ -f "$SB/ls-before" ] && cat "$SB/ls-before"
 tip=$(cat "$SB/tip"); [ -n "$tip" ] && printf '%s\trefs/heads/main\n' "$tip"
+[ -f "$SB/ls-after" ] && cat "$SB/ls-after"
 exit 0
 STUB
   chmod +x "$SB/bin/crane" "$SB/bin/docker" "$SB/bin/git"
@@ -111,17 +125,17 @@ STUB
   done
 }
 
-run() { # run [name...]: apply-tags.sh with IMAGE, DIGEST, TAGS, NAME, RUN_SHA taken from I, D, T, N, R, the names given left unset
+run() { # run [name...]: apply-tags.sh with IMAGE, DIGEST, TAGS, NAME, RUN_SHA taken from I, D, T, N, R and GITHUB_SERVER_URL, GITHUB_REPOSITORY from SERVER, REPO, the names given left unset
   # a name given is removed with env -u and its assignment left out: env
   # applies the assignments after the removals, so one given would set it again
   local unset=() assign=() v src
   for v in "$@"; do unset+=(-u "$v"); done
-  for v in IMAGE:I DIGEST:D TAGS:T NAME:N RUN_SHA:R; do
+  for v in IMAGE:I DIGEST:D TAGS:T NAME:N RUN_SHA:R GITHUB_SERVER_URL:SERVER GITHUB_REPOSITORY:REPO; do
     src="${v#*:}"; v="${v%%:*}"
     case " $* " in *" $v "*) ;; *) assign+=("$v=${!src}") ;; esac
   done
   env "${unset[@]}" PATH="$SB/bin:$PATH" GITHUB_STEP_SUMMARY="$SB/summary" \
-    GITHUB_SERVER_URL="$SERVER" GITHUB_REPOSITORY="$REPO" DHC_RETRY_RESTS="0 0 0" \
+    DHC_RETRY_RESTS="0 0 0" \
     "${assign[@]}" \
     bash "$APPLY" > "$SB/stdout" 2> "$SB/stderr"
   echo $? > "$SB/rc"
@@ -132,7 +146,7 @@ writes() { sed -n 's/^write \([^ ]*\) from .*/\1/p' "$SB/events"; }
 show() { if [ -s "$1" ]; then sed 's/^/  /' "$1"; else echo "  (empty)"; fi; }
 
 # --- 1. a missing variable: exit 2 naming it, nothing written ---------------
-for v in IMAGE DIGEST TAGS NAME RUN_SHA; do
+for v in IMAGE DIGEST TAGS NAME RUN_SHA GITHUB_SERVER_URL GITHUB_REPOSITORY; do
   fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey
   run "$v"
   if [ "$(rc)" = 2 ] && both | grep -q "$v" && [ ! -s "$SB/crane.log" ]; then
@@ -300,6 +314,125 @@ grep -qE "^git ls-remote ${SERVER}/${REPO}(\.git)? refs/heads/main \(crane calls
 [ "$(writes | wc -l)" -eq 3 ] || problems+=("writes: $(writes | tr '\n' ' '), wanted three")
 if [ ${#problems[@]} -eq 0 ]; then pass "10 built from main's tip: tip read before any crane call, the three tags written"
 else fail "10 built from main's tip: tip read before any crane call, the three tags written" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
+
+# --- 11. a TAGS line outside IMAGE's repository: exit 2 naming it, before any crane call
+# the meta step always writes <image>:<tag>; a bare '9.1.3' would have gone to
+# Docker Hub's library/9.1.3 by 'crane copy'
+for bad in "9.1.3" "docker.io/library/valkey:9.1.3" "ghcr.io/mm-weber/valkey-compat:9.1.3" "${IMAGE}" "ghcr.io/other/valkey:9.1.3-alpine3.23"; do
+  fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$bad" "$MAJOR") N=valkey
+  run
+  problems=()
+  [ "$(rc)" = 2 ] || problems+=("exit: $(rc), wanted 2")
+  both | grep -qF -- "'$bad'" || problems+=("no line names the line in quotes, '$bad'")
+  [ ! -s "$SB/crane.log" ] || problems+=("crane called:" "$(show "$SB/crane.log")")
+  for t in 9.1.3-alpine3.23 9.1-alpine3.23 9-alpine3.23; do
+    [ "$(cat "$SB/registry/$t")" = "$OLD" ] || problems+=("tag $t moved to $(cat "$SB/registry/$t"), wanted it left on $OLD")
+  done
+  if [ ${#problems[@]} -eq 0 ]; then pass "11 TAGS line '$bad' (not ${IMAGE}:<tag>) refused: exit 2 naming it, no crane call"
+  else fail "11 TAGS line '$bad' (not ${IMAGE}:<tag>) refused: exit 2 naming it, no crane call" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
+done
+
+# --- 12. a failed read-back stops the leg naming the read, never an empty digest
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$MAJOR" "$MINOR" "$FULL") N=valkey
+: > "$SB/fail-read/9.1-alpine3.23"
+run
+problems=()
+[ "$(rc)" = 1 ] || problems+=("exit: $(rc), wanted 1")
+[ "$(writes | tr '\n' ' ')" = "9.1.3-alpine3.23 9.1-alpine3.23 " ] || problems+=("writes: '$(writes | tr '\n' ' ')', wanted 9.1.3-alpine3.23 9.1-alpine3.23 (major never written)")
+[ "$(cat "$SB/registry/9-alpine3.23")" = "$OLD" ] || problems+=("major tag moved to $(cat "$SB/registry/9-alpine3.23"), wanted it left on $OLD")
+prefix="::error::valkey: reading tag ${MINOR} back failed"
+errline=$(both | grep -F -- "$prefix" | head -1)
+if [ -z "$errline" ]; then problems+=("no line beginning '$prefix'")
+else grep -qF "$MAJOR" <<<"${errline#"$prefix"}" || problems+=("error line does not name the tag not moved ($MAJOR): $errline"); fi
+both | grep -qF "resolves to , not" && problems+=("a line says the tag resolves to an empty digest:" "$(both | grep -F "resolves to , not" | sed 's/^/  /')")
+grep -q "published" "$SB/summary" && problems+=("summary says published after a stop:" "$(show "$SB/summary")")
+if [ ${#problems[@]} -eq 0 ]; then pass "12 the major.minor read-back fails: stop naming the read and the tag not moved, no empty digest"
+else fail "12 the major.minor read-back fails: stop naming the read and the tag not moved, no empty digest" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
+
+# --- 13. after a mismatch the summary's moved and not moved lines share no tag
+summary_case() { # label divert-tag want-moved want-not-moved
+  local label="$1" problems=() t m n
+  fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$MAJOR" "$MINOR" "$FULL") N=valkey
+  printf '%s\n' "$OTHER" > "$SB/divert/$2"
+  run
+  [ "$(rc)" = 1 ] || problems+=("exit: $(rc), wanted 1")
+  grep -qxF "moved: $3" "$SB/summary" || problems+=("summary has no line 'moved: $3'")
+  grep -qxF "not moved: $4" "$SB/summary" || problems+=("summary has no line 'not moved: $4'")
+  m=$(sed -n 's/^moved: //p' "$SB/summary"); n=$(sed -n 's/^not moved: //p' "$SB/summary")
+  for t in $m; do
+    grep -qwF -- "$t" <<<"$n" && problems+=("$t is on both the moved and the not moved line")
+  done
+  if [ ${#problems[@]} -eq 0 ]; then pass "13 $label"
+  else fail "13 $label" "${problems[@]}" "summary:" "$(show "$SB/summary")"; fi
+}
+summary_case "(a) major.minor reads back elsewhere: moved full and major.minor, not moved major only" 9.1-alpine3.23 "$FULL $MINOR" "$MAJOR"
+summary_case "(b) the full tag reads back elsewhere: moved full, not moved major.minor and major" 9.1.3-alpine3.23 "$FULL" "$MINOR $MAJOR"
+
+# --- 14. the tip is compared in full: a tip sharing the first 7 characters skips
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey
+near="${TIP:0:7}$(printf '0%.0s' $(seq 33))"
+printf '%s\n' "$near" > "$SB/tip"
+run
+problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+[ ! -s "$SB/crane.log" ] || problems+=("crane called:" "$(show "$SB/crane.log")")
+grep -q "not tagged" "$SB/summary" || problems+=("summary does not name the skip:" "$(show "$SB/summary")")
+if [ ${#problems[@]} -eq 0 ]; then pass "14 main at $near (same first 7 characters as RUN_SHA): skipped, no crane call"
+else fail "14 main at $near (same first 7 characters as RUN_SHA): skipped, no crane call" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
+
+# --- 15. only exactly refs/heads/main is read from the listing --------------
+# (a) other refs on the leg's commit listed around a main that has moved on: skip
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey
+printf '%s\trefs/heads/main-old\n%s\trefs/heads/mainline\n' "$TIP" "$TIP" > "$SB/ls-before"
+printf '%s\trefs/heads/main-old\n' "$TIP" > "$SB/ls-after"
+printf '%s\n' "$BEHIND" > "$SB/tip"
+run
+problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+[ ! -s "$SB/crane.log" ] || problems+=("crane called:" "$(show "$SB/crane.log")")
+grep -qF "main is now at ${BEHIND:0:7}" "$SB/summary" || problems+=("summary does not name main at ${BEHIND:0:7}:" "$(show "$SB/summary")")
+if [ ${#problems[@]} -eq 0 ]; then pass "15 (a) main-old and mainline on the leg's commit, main elsewhere: skipped"
+else fail "15 (a) main-old and mainline on the leg's commit, main elsewhere: skipped" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
+# (b) other refs elsewhere listed before main on the leg's commit: tagged
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey
+printf '%s\trefs/heads/main-old\n%s\trefs/heads/mainline\n' "$BEHIND" "$BEHIND" > "$SB/ls-before"
+run
+problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+[ "$(writes | wc -l)" -eq 3 ] || problems+=("writes: '$(writes | tr '\n' ' ')', wanted three")
+if [ ${#problems[@]} -eq 0 ]; then pass "15 (b) main-old and mainline elsewhere, main on the leg's commit: the three tags written"
+else fail "15 (b) main-old and mainline elsewhere, main on the leg's commit: the three tags written" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
+# (c) only main-old and mainline listed, no main: exit 1, no crane call
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey
+printf '%s\trefs/heads/main-old\n%s\trefs/heads/mainline\n' "$TIP" "$TIP" > "$SB/ls-before"
+: > "$SB/tip"
+run
+extra=()
+tip_unknown_case "(c) ls-remote lists main-old and mainline but no main: exit 1 naming the read, no crane call"
+
+# --- 16. tags with the same number of parts keep their input order -----------
+same_case() { # label tags-in-input-order...
+  local label="$1"; shift
+  fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$@") N=valkey
+  run
+  local want="" t problems=()
+  for t in "$@"; do want+="${t##*:} "; done
+  [ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+  [ "$(writes | tr '\n' ' ')" = "$want" ] || problems+=("writes: '$(writes | tr '\n' ' ')', wanted '$want'")
+  if [ ${#problems[@]} -eq 0 ]; then pass "16 $label"; else fail "16 $label" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
+}
+same_case "(a) 9.1-alpine3.23 then 9.1-alpine3.23-dev: written in that order" "$MINOR" "$IMAGE:9.1-alpine3.23-dev"
+same_case "(b) 9.1-alpine3.23-dev then 9.1-alpine3.23: written in that order" "$IMAGE:9.1-alpine3.23-dev" "$MINOR"
+
+# --- 17. blank lines in TAGS are skipped -------------------------------------
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '\n%s\n\n%s\n\n%s\n\n' "$MAJOR" "$MINOR" "$FULL") N=valkey
+run
+problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+[ "$(writes | tr '\n' ' ')" = "9.1.3-alpine3.23 9.1-alpine3.23 9-alpine3.23 " ] || problems+=("writes: '$(writes | tr '\n' ' ')', wanted 9.1.3-alpine3.23 9.1-alpine3.23 9-alpine3.23")
+grep -qxF "valkey: published 3 tag(s) on ${SIGNED}" "$SB/summary" || problems+=("summary line 'valkey: published 3 tag(s) on ${SIGNED}' missing:" "$(show "$SB/summary")")
+if [ ${#problems[@]} -eq 0 ]; then pass "17 blank lines in TAGS skipped: the three tags written, 3 published"
+else fail "17 blank lines in TAGS skipped: the three tags written, 3 published" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
