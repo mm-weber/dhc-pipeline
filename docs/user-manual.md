@@ -332,10 +332,21 @@ tells you how portable the statements have proven to be so far, and
 | `rescan.yml`   | daily 06:17 UTC + dispatch (`drill` input: `none`, `kev-outage`, `kev-synthetic`; task 16.8) | Enumerate every catalogue tag; visibility invariant, the tags left in removed repositories and admission proof; scan every platform manifest by digest; attest today's reports and re-attest the OpenVEX document on change, replacing (exactly one per digest, proven daily); file new-CVE issues for the supported set, close them on evidence with graded labels and reopen them on recurrence; the clocks over the supported set to the catalogue status issue and the catalogue page to GitHub Pages; expiry warnings; the VEX portability block over the supported set and the consumer smoke test (the README recipe run verbatim against one digest) |
 
 Every GitHub Action is pinned to a full commit SHA, and every third-party
-executable a workflow installs is exact-version-pinned and checksum-verified
-against values recorded in this repository (Req 7.5) — see
-[`install-scanners.sh`](../scripts/install-scanners.sh) /
-[`install-tool.sh`](../scripts/install-tool.sh).
+executable a workflow installs is pinned to an exact version and checked
+against a checksum (Req 7.5): the CI tools against a sha256 recorded in
+[`install-scanners.sh`](../scripts/install-scanners.sh) and
+[`install-tool.sh`](../scripts/install-tool.sh); the Python packages against
+the hashes in `.github/requirements-ci.txt`; the Renovate validator's npm
+tree with `npm ci` from `test/renovate/package-lock.json` and then
+`npm audit signatures` (review F29); the images the Actions run, BuildKit,
+binfmt and the Renovate bot, by digest (review F30); and the Go toolchain,
+named by each go.mod's `toolchain` line and the job's `GOTOOLCHAIN`, against
+the Go checksum database (`actions/setup-go` installs only the bootstrap Go
+that fetches it). For example `build.yml` runs BuildKit as
+`moby/buildkit:v0.35.1@sha256:baf6138e…`, where the action's default is the
+moving tag `buildx-stable-1`. `lint-pins.sh` fails a workflow that drops one
+of these pins; the [trust-boundary table](#trust-boundary-who-owns-what-and-where-the-seams-are)
+has a row for each.
 
 ### validate — the lint battery
 
@@ -354,7 +365,18 @@ source at a version ref (`#v0.1.1`, never `#main`) with a 40-hex commit
 https download carrying the `path:` that step checks (Req 1.3),
 `dhi.io` package repositories on `/main` only in either style, the host
 matched in any case and with a port (Req 1.12; review F5, F6, F7), plus
-version-coherence across a definition's derived fields; the link check (Req 9.20): lychee,
+version-coherence across a definition's derived fields, and in the workflows
+the pins of review F29 and F30 (an npm tree only through `npm ci` from a
+lockfile followed by `npm audit signatures`, BuildKit and binfmt by digest,
+`GOTOOLCHAIN` equal to the go.mod `toolchain` line, the Renovate bot image by
+digest at the validator lockfile's version); `lint-trust-table.sh`: every
+dependency the repository declares (a workflow's `uses:` and images, the
+tools of `install-tool.sh`, the packages of `.github/requirements-ci.txt`, the
+`feeds:` of `catalogue-policy.yaml`) has a row in the
+[trust-boundary table](#trust-boundary-who-owns-what-and-where-the-seams-are),
+for example a new `uses: actions/cache@…` fails with
+`.github/workflows/<file>:<line>: actions/cache has no row in the trust-boundary table (docs/user-manual.md)`
+(Req 9.15, review F36); the link check (Req 9.20): lychee,
 pinned in `install-tool.sh`, reads every tracked Markdown file offline and
 fails naming the file, the line and the link when a relative link or a
 heading anchor leads nowhere (remote addresses are not fetched); the Kyverno
@@ -368,13 +390,16 @@ claims with the same base (Req 6.22), and `lint-compat.sh`, which refuses a
 compat `review_by` moved against that base without a later `decided_at`
 (Req 4.8, finding F17; all three run and report, whichever fails); `lint-time.sh`, the time rule (clocks in UTC, one
 reader for calendar days; see [Scripts](#scripts)); and the unit tests of every script in `scripts/`. Then
+the validator's npm tree installed with `npm ci` from
+`test/renovate/package-lock.json`, `npm audit signatures` over it, and
 `renovate-config-validator --strict` plus the manager fixtures
 (`test/renovate/managers.test.mjs`), which prove each regex manager still
 extracts its dependencies — and does not capture anyone else's.
 
 The `go-unit` job gofmt/vets/builds the e2e module and runs its pure helper
-tests, and does the same for the `triage/rescan` reporter — so a broken helper
-or a broken issue-filing tool can never merge.
+tests, and the `go-rescan` job does the same for the `triage/rescan`
+reporter, each on its own module's Go toolchain (one `GOTOOLCHAIN` per job),
+so a broken helper or a broken issue-filing tool can never merge.
 
 ### build — the scan gate
 
@@ -2295,6 +2320,7 @@ rebuilding.
 ```sh
 # The full lint battery, exactly as validate runs it
 scripts/lint-pins.sh
+scripts/lint-trust-table.sh
 scripts/lint-accepted-risk.sh
 scripts/lint-vex-product.sh
 for t in scripts/*_test.sh; do "$t"; done
@@ -2315,10 +2341,10 @@ kyverno test policies/tests/
 ( cd test && go vet ./... && go test ./... )   # ./e2e/ skips without a cluster
 ( cd triage/rescan && go test ./... )
 
-# Renovate config + manager fixtures (pins: validate.yml env block)
-npm install --no-save renovate@<pinned> json5@<pinned>
-./node_modules/.bin/renovate-config-validator --strict renovate.json5
-NODE_PATH="$PWD/node_modules" node test/renovate/managers.test.mjs
+# Renovate config + manager fixtures (pins: test/renovate/package-lock.json)
+( cd test/renovate && npm ci --ignore-scripts --no-audit --no-fund && npm audit signatures )
+test/renovate/node_modules/.bin/renovate-config-validator --strict renovate.json5
+NODE_PATH="$PWD/test/renovate/node_modules" node test/renovate/managers.test.mjs
 
 # e2e locally — creates and destroys its own kind cluster.
 # Without DHC_E2E=1 the suite is a cluster-free no-op, so plain
@@ -2555,7 +2581,16 @@ there.
 | Upstream charts (jetstack cert-manager, grafana community, valkey project) | upstream-inherited, none declared | exact version pinned in `chart.yaml`, tracked by the helm datasource, never automerged; templates never edited | a fork's chart source; the overlay is the only delta |
 | Definitions, overlays, Kyverno policies, triage records (VEX, exceptions, LOG), scripts, workflows, the rescan tool, tests | own | git history under the committed ruleset; every change a pull request | the operating model is the product; forks change declared values in `catalogue-policy.yaml` |
 | Trivy (authoritative scanner and VEX consumer) | upstream-inherited, exact version plus recorded sha256 (Req 7.5) | the PR gate and the rescan | Grype as the measured second consumer and the daily consumer smoke test as migration insurance (task 13.4); a fork flips the authoritative consumer in the policy file |
-| Grype, syft, govulncheck, kind, kyverno, helm, ct, crane, cosign, renovate | upstream-inherited, exact version plus recorded sha256, Go sumdb or npm integrity (Req 7.5, 7.6) | tool pins with Renovate managers; the checksum half is human | each is a rendering of a declared value: cosign to notation and Kyverno to policy-controller are declared renderings, not built |
+| Grype, syft, kind, kyverno, helm, ct, crane, cosign, vexctl, lychee (CI tools of `scripts/install-scanners.sh` and `scripts/install-tool.sh`) | upstream-inherited, exact version plus a sha256 recorded in the script (Req 7.5, 7.6) | each download is checked against that sha256 before it is installed; a Renovate custom manager bumps the version, the checksum half is human (a bump without it fails). Example: `install-tool.sh lychee` refuses an archive whose sha256 differs from the one recorded beside `LYCHEE_VERSION` | each is a rendering of a declared value: cosign to notation and Kyverno to policy-controller are declared renderings, not built |
+| Go toolchain (`toolchain` line of `test/go.mod` and `triage/rescan/go.mod`) and govulncheck | upstream-inherited, exact version, checked against the Go checksum database (Req 7.5; review F30, F84) | `actions/setup-go` installs only a bootstrap Go at the module's `go` line from its own download, which nothing here checks; the go command then fetches the toolchain the job's `GOTOOLCHAIN` names (equal to the `toolchain` line, held by `lint-pins.sh`) through the module proxy, verified by sum.golang.org, and a step fails unless `go version` names it. govulncheck is `go install golang.org/x/vuln/cmd/govulncheck@v1.6.0` under the same database. Example: `toolchain go1.26.11` with `GOTOOLCHAIN: go1.26.11` in the go-unit job; Renovate moves both in one pull request | none needed; another toolchain source would need its own checksum |
+| Validator npm tree: renovate, json5 and their dependencies (about 830 packages, `test/renovate/package.json`) | upstream-inherited, exact versions in `test/renovate/package-lock.json` (Req 7.5; review F29) | `npm ci --ignore-scripts` installs every package at its locked version and checks its sha512 from the lockfile, then `npm audit signatures` fails on an invalid npm registry signature and verifies the provenance attestations present (renovate carries one, json5 2.2.3 none). Renovate's npm manager rewrites the lockfile in the bump's pull request. Example: renovate 41.173.1 and json5 2.2.3 | the bot image below holds the same renovate version |
+| CI Python packages: yamllint, yamale, pathspec, PyYAML (`.github/requirements-ci.txt`) | upstream-inherited, exact version plus sha256 hashes recorded in the file (Req 7.5) | `pip install --require-hashes -r` refuses an artifact whose hash is not listed and any package not listed, so the dependencies of yamllint and yamale are pinned too; Renovate's pypi datasource bumps the version, the hash refresh is human. Example: `yamllint==1.38.0` with two `--hash=sha256:` lines | none needed |
+| Images the Actions run: BuildKit `moby/buildkit` (runs every release build), binfmt `tonistiigi/binfmt` (registers the arm64 emulator), the Renovate bot `ghcr.io/renovatebot/renovate` | upstream-inherited, version plus digest (Req 7.5; review F30) | by tag and digest in the workflow, held by `lint-pins.sh`: `driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138e…` of `setup-buildx-action` and `image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873…` of `setup-qemu-action` in `build.yml`, `renovate-version: 41.173.1@sha256:e998e121…` in `renovate.yml`, whose version must equal the renovate of the validator lockfile; unpinned, the actions pull moving tags. Renovate custom managers bump each after three days, the bot image dated on Docker Hub as `renovate/renovate` (the same index digest as ghcr.io for 41.173.1) | none needed; a fork's own mirror by digest |
+| Actions run as workflow steps: `actions/checkout`, `actions/setup-go`, `actions/upload-artifact`, `actions/upload-pages-artifact`, `actions/deploy-pages`, `docker/setup-qemu-action`, `docker/setup-buildx-action`, `docker/login-action`, `docker/build-push-action`, `renovatebot/github-action` | upstream-inherited, pinned by full commit SHA (Req 7.5, 7.6) | `uses: owner/repo@<40 hex> # vX.Y.Z`; Renovate's github-actions manager bumps them after a three-day wait, reviewed, never automerged; an alert on one becomes an issue filed by the daily rescan (review F14). Example: `actions/checkout@9c091bb1… # v7.0.0` | none needed; a fork pins its own SHAs |
+| CISA KEV feed (`cisa-kev`): the list of vulnerabilities known to be exploited | upstream-inherited, service (CISA), HTTPS only, no signature | fetched fresh with `curl -fsSL --max-time 60` from `triage.kev_feed` by each pull request's scan gate and once per rescan; trusted to decide which exceptions get the 14-day KEV ceiling and the KEV cell of each issue. Failure: an unreachable feed fails the gate (Req 6.59) and the rescan (Req 6.60) by name, and the rescan then builds no issue set and no status; a file that parses but is not the catalogue (no non-empty `vulnerabilities` list, or a `count` that differs from its length) is refused by `check-exceptions.sh` and the Go reader `ParseKEV` (review F26). Stale: the KEV cell of every open issue is re-read daily (review F19). Example: the drill run 40024066594 failed by name on the unresolvable `kev-outage` address | another KEV source at `triage.kev_feed`; the drills substitute one for a run (`triage.drills`) |
+| FIRST EPSS API (`first-epss`): exploit probability scores | upstream-inherited, service (FIRST.org), HTTPS only, no signature | one bulk request per rescan through `scripts/epss-lookup.sh` (three retries, time-bounded); informational, it gates nothing. Failure: no answer, or an answer that is not a JSON object with a `data` list or is cut by the page size, counts as failed: the day's issues are filed with `EPSS: unavailable (lookup failed on <date>)`, the run warns, and a later run fills the cell in on the open issue (review F18) | none declared; the address is fixed in `scripts/epss-lookup.sh` |
+| Trivy vulnerability database (`trivy-db`, `ghcr.io/aquasecurity/trivy-db:2`) | upstream-inherited, Aqua Security; an OCI artifact by tag, no digest (it is rebuilt several times a day by design; the scanner version is the pin) | pulled by trivy on each fresh runner from the one repository `TRIVY_DB_REPOSITORY` declares in `build.yml` and `rescan.yml`, not trivy's default pair with `mirror.gcr.io` first; trusted to decide what is a known vulnerability in both scan arms. Its origin and `UpdatedAt` are written into every attested vuln predicate (`scripts/fill-scanner-db.sh`, Req 6.55), so a consumer sees which database matched. Failure: trivy exits non-zero and `scan-image.sh` refuses by name: the gate fails, and the rescan counts the manifest unscanned and fails the run at its last step (review F9) | Grype's database below, through the declared second consumer |
+| Grype vulnerability database (`grype-db`) | upstream-inherited, Anchore; HTTPS, grype's default `https://grype.anchore.io/databases` (no workflow sets it) | downloaded by grype on each fresh runner; by its defaults grype checks the database against its known hash on every start and refuses a database built more than 120 hours ago (read with `grype config`, grype 0.116.0 locally, 0.120.1 in CI); trusted only for the second opinion and the VEX portability block. Failure: the rescan's second opinion warns and goes on; in the pull request leg the portability block reports grype as not measured, and the second-opinion step, which runs only when Trivy found a CRITICAL, fails the job | none needed; informational |
 | Sigstore public-good instance (Fulcio, Rekor) | upstream-inherited, service | identities pinned in the verification policy; keyless signing | a private Sigstore or a key with notation; the transparency-log disclosure fact changes with it |
 | GitHub: Actions (builds, OIDC identities), the provenance service (`actions/attest-build-provenance`, the SLSA provenance statement of each release), GHCR (registry), Issues (lifecycle, status), Pages (the catalogue page, an artifact deployment), rulesets (governance) | upstream-inherited, platform coupling accepted deliberately | owner, repository and registry names are declared values (Req 1.13 to 1.19); the OIDC issuer is pinned; the provenance action pinned by commit, its statement held against the five declared expectations (Req 2.27, 2.28) | another forge with OIDC, a registry and an issue tracker; the coupling is listed, not abstracted. For provenance: on another forge, signing the build backend's own provenance per platform manifest (design Decision 15, option A); for Build L3 on GitHub, an isolated reusable workflow (option D); neither is built |
 
@@ -2567,7 +2602,7 @@ documentation — each states what it enforces and why it exists.
 
 | Script | Invocation | Role |
 |--------|------------|------|
-| `lint-pins.sh` | `[root]` | Digest pins everywhere (64-hex, anchored): `image:`, `base:`, and a definition's every `uses:` (the action form `go/build@v1` exempt) and image reference or `*_REFERENCE`/`*_IMAGE` var in `vars:`, read as YAML, flow style included; `git+` sources at a version ref with a 40-hex commit `checksum:` in the same entry; a tarball url naming `${target.arch}` with both 64-hex pins in `vars:`, amd64 first, each checked by a `sha256sum -c` step on the download, whose `path:` is required; `dhi.io` repositories on `/main` in either style, the host in any case or with a port; no floating tags, definition version-coherence, variant source parity (Req 1.2, 1.3, 1.6, 1.12; review F5, F6, F7) |
+| `lint-pins.sh` | `[root]` | Digest pins everywhere (64-hex, anchored): `image:`, `base:`, and a definition's every `uses:` (the action form `go/build@v1` exempt) and image reference or `*_REFERENCE`/`*_IMAGE` var in `vars:`, read as YAML, flow style included; `git+` sources at a version ref with a 40-hex commit `checksum:` in the same entry; a tarball url naming `${target.arch}` with both 64-hex pins in `vars:`, amd64 first, each checked by a `sha256sum -c` step on the download, whose `path:` is required; `dhi.io` repositories on `/main` in either style, the host in any case or with a port; no floating tags, definition version-coherence, variant source parity (Req 1.2, 1.3, 1.6, 1.12; review F5, F6, F7); in the workflows, an npm tree only through `npm ci` beside a `package-lock.json` and followed by `npm audit signatures`, `setup-buildx-action` and `setup-qemu-action` only with a BuildKit and a binfmt image by digest, a `toolchain` line in every go.mod with each setup-go job's `GOTOOLCHAIN` equal to it and setup-go's `go-version` equal to the `go` line, and `renovatebot/github-action` only with `renovate-version: <version>@sha256:<64 hex>` at the renovate version of `test/renovate/package-lock.json` (Req 7.5; review F29, F30) |
 | `lint-vex-product.sh` | `[root]` | VEX product identity + status/version rules (Req 6.17, 6.19, 6.20, 6.39). `under_investigation` only as a correction: the identical product @id and subcomponents as a claim in a top-level `triage/vex/*.json`, strictly later by both statements' own timestamps, with `status_notes` and without justification, impact or action statement. A file with a control character in an identifier is refused whole. A version must have the form of a tag; whether it is published is asked of a new claim only, by `lint-vex-append.sh` |
 | `lint-accepted-risk.sh` | `[root]` | Exception fields incl. `decided_at`, the policy's largest ceiling from the decision date, per-binary paths, no stray ignore files; doubles as the expiry reporter (Req 6.7, 6.10–6.12). `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name. `expired_at` is the first day without coverage: the lint warns on the 14 days before it and fails from that day on. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2. Three outcomes (finding F20): exit 0, no violation; exit 1, at least one; both close with the line `lint-accepted-risk: N exception(s) checked`. Exit 2, the lint could not evaluate the lane (a policy value missing or malformed, PyYAML not importable, an exceptions file it cannot read): the cause is named and no closing line is printed. Example: with `expiry_warning` removed from `catalogue-policy.yaml` it prints `::error::triage-policy: expiry_warning is missing (catalogue-policy.yaml triage section, Req 6.49)` and exits 2 |
 | `triage-policy.sh` | `<root> <query>` | The one reader of the policy's `triage` section: aperture, ceilings, KEV ceiling, warning window, feed URL, the support statement; refuses a section with holes (Req 6.49) |
@@ -2597,6 +2632,7 @@ documentation — each states what it enforces and why it exists.
 | `lint-compat.sh` | `[root] [base-root]` | A chart deploying a compat variant records the decision for it (Req 4.5); every decision's `review_by` is today or later, at most `compat_ceiling` days (`catalogue-policy.yaml`, 92 today) after its `decided_at`, and its `decided_at` is not after today (Req 4.8, finding F17). Example: decided 2026-11-23, `review_by` 2026-12-24 passes; `review_by` 2027-03-01 with the same `decided_at` fails, 98 days after it. `decided_at` and `review_by` are plain `YYYY-MM-DD` dates: a value with a time of day is refused as not a date. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date, a missing `catalogue-policy.yaml` or a `compat_ceiling` that is missing or not written as `<n>d` is refused with exit 2. With `base-root` (the base the F8 step extracts), a decision in both whose `review_by` differs needs a `decided_at` later than the base's (the owner's option B of 2026-12-02); a base without `chart/` (a fork, or the first change adding `chart/`) holds no decision and compares nothing; a `base-root` that is not a directory, or a base `chart.yaml` that is there and cannot be read, is refused with exit 2 |
 | `days.py` | *imported* | The shared reader of calendar days, the one place the time rule is implemented: `as_day` reads a written day (a plain `YYYY-MM-DD` date, anything else is no day) and `today` reads `DHC_TODAY` or the UTC wall clock. Imported by `lint-accepted-risk.sh`, `check-exceptions.sh`, `compile-vex.sh` and `lint-compat.sh`; its cases run in those four suites, it has no suite of its own |
 | `lint-time.sh` | `[root]` | The checkable part of the time rule, read as text in `scripts/*.sh`, `scripts/*.py` and the workflows: every call of the `date` command carries `-u` (T1), Python reads no naive clock (T2), only `days.py` defines a day reader (T3), no newest timestamp is taken as text in the shape `max(...stamps)` (T4). It does not check the format of written values, the seam of a clock, or a clock or a comparison written another way; its header lists what it misses |
+| `lint-trust-table.sh` | `[root]` | Every dependency the repository declares has a row in the trust-boundary table (Req 9.15, review F36): each `uses:` of a workflow as `owner/repo`, each image a workflow names (`image:`, a `driver-opts` `image=` line, the Renovate bot image), each tool of `install-tool.sh`, each package of `.github/requirements-ci.txt` and each name under `feeds:` in `catalogue-policy.yaml`, matched as a whole name in a row's first or second cell. A missing one fails with `<file>:<line>: <name> has no row in the trust-boundary table (docs/user-manual.md)`; a missing manual, heading or table fails by name; exit 2 on usage |
 | `lint-log-anchors.sh` | `[refs\|statements\|all] [root]` | Every exception ref and statement citation resolves to a `triage/LOG.md` heading (Req 9.18); a `vulnerable_code_not_in_execute_path` statement's entry names its evidence kind (Req 6.14, finding F22) |
 | `lint-live-evidence.sh` | `[root]` | Every criterion in `requirements.md` has exactly one row in `docs/live-evidence.md`, no row names a retired number, every row carries a status, a mechanism and evidence or a reason (Req 7.11, task 16.1) |
 | `lint-workflow-policy.sh` | `[root]` | Every workflow's cron and permissions equal the policy file's declarations, both directions (Req 7.10) |
@@ -2627,9 +2663,10 @@ documentation — each states what it enforces and why it exists.
 
 ### Renovate managers
 
-`renovate.json5` — `enabledManagers: ["custom.regex", "github-actions", "gomod"]`
-(review D4): the regex managers below, the built-in one for the SHA-pinned
-Actions and the built-in one for the two Go modules. One manager per pin
+`renovate.json5`: `enabledManagers: ["custom.regex", "github-actions", "gomod", "npm"]`
+(review D4; npm since review F29): the regex managers below, the built-in one for the SHA-pinned
+Actions, the built-in one for the two Go modules and the built-in npm one for
+`test/renovate/package.json` alone. One manager per pin
 surface; every regex manager is fixture-tested in both directions:
 
 | Surface | Shape | Datasource | postUpgradeTask |
@@ -2640,7 +2677,10 @@ surface; every regex manager is fixture-tested in both directions:
 | Chart image pins | digest-keyed values (cert-manager ×3, hardened-app) and tag@digest values (grafana, valkey), capturing tag *and* digest so same-tag rebuilds propagate | docker (ghcr.io) | none; digest-only bumps automerge (Req 3.12) |
 | Chart versions | `upstream:` block in `chart/<name>/chart.yaml` (name, repository, version, and `sha256` captured as the digest, so it moves with the version; a block without it is not matched) | helm (the chart repository; its index digest for the new version) | none; never automerged (Req 3.11) |
 | Tool pins | `*_VERSION=` blocks in the two install scripts (trivy, grype; kind, kyverno, helm, ct, syft, crane, vexctl, cosign, lychee) | github-releases | none: the sha256 refresh is human |
-| Workflow env pins | `# renovate:`-marked `*_VERSION:` (govulncheck, renovate, json5) | go / npm | none |
+| Workflow env pins | `# renovate:`-marked `*_VERSION:` (govulncheck) | go | none |
+| Validator npm tree | `test/renovate/package.json` (renovate, json5; built-in `npm`, the lockfile rewritten in the same pull request), grouped with the bot image below, whose version `lint-pins.sh` holds equal (review F29) | npm | none; reviewed |
+| Images the Actions run (review F30) | `image=moby/buildkit:<tag>@<digest>` and `image: tonistiigi/binfmt:<tag>@<digest>` in `build.yml`; `renovate-version: <version>@<digest>` in `renovate.yml`, looked up as `renovate/renovate` on Docker Hub so its release date is known; each waits three days | docker | none; reviewed |
+| Go toolchain (review F30) | `GOTOOLCHAIN: go<version>` in the workflows, grouped with the go.mod `toolchain` lines (`gomod`), which `lint-pins.sh` holds equal | golang-version | none; reviewed |
 | Probe image | `PROBE_IMAGE:` tag@digest in `e2e.yml` (test scaffolding); not aged, it publishes no release timestamp (Req 3.7) | docker (ghcr.io) | none; reviewed |
 | GitHub Actions | every `uses: owner/repo@<sha> # vX.Y.Z` (built-in `github-actions` manager); versioned runners (`runs-on: ubuntu-24.04`) through the same manager, not aged (no release timestamp, Req 3.7); a vulnerability alert on an Action opens no PR, the daily rescan files an issue `actions alert: <package> <GHSA id>` instead (Req 3.14, review F14) | github-tags (runners: github-runners) | none: the refresh rule matches files under `image/` only (review F12; before, `actions/checkout` v7.0.1, #441, opened with a failed renovate/artifacts status from `refresh-definition.sh .github/workflows`); reviewed, never automerged |
 | Go modules | `test/go.mod`, `triage/rescan/go.mod` (built-in `gomod`, `gomodTidy`); the `go` directive (golang-version datasource) waits three days like every version (review F13); `k8s.io/**` not offered on its own, the harness's client libraries follow `sigs.k8s.io/e2e-framework` (PR #200, 2026-09-10); a GitHub vulnerability alert on any Go module, direct or indirect, opens a `[SECURITY]` fix PR outside the limits (`vulnerabilityAlerts`, Req 3.14) | go, golang-version | none; reviewed |

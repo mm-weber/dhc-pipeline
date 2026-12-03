@@ -42,6 +42,14 @@ jobs:
       - name: pin + definition lint against docs/CONVENTIONS.md (Req 1.6, 7.2, 7.4)
         run: scripts/lint-pins.sh
 
+      # Req 9.15 (review F36): every dependency the repository declares (a
+      # workflow's uses: and images, install-tool.sh's tools, the packages of
+      # .github/requirements-ci.txt, the feeds: of catalogue-policy.yaml) has
+      # a row in the trust-boundary table of docs/user-manual.md. PyYAML comes
+      # from the yamllint step above.
+      - name: trust-boundary table names every dependency (Req 9.15)
+        run: scripts/lint-trust-table.sh
+
       # Req 9.20 (task 19.3): every relative link and heading anchor in every
       # tracked Markdown file resolves. lychee runs offline: no remote address
       # is fetched, so the answer never depends on another site being up, and
@@ -261,6 +269,9 @@ jobs:
 
       - name: pin-linter unit tests
         run: scripts/lint-pins_test.sh
+
+      - name: trust-table lint unit tests (Req 9.15)
+        run: scripts/lint-trust-table_test.sh
 
       - name: accepted-risk linter unit tests
         run: scripts/lint-accepted-risk_test.sh

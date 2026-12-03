@@ -7,9 +7,9 @@ The authoritative table with rationale is `.specs/dhc-catalogue-mvp/design.md` (
 | Language | Where | Notes |
 | --- | --- | --- |
 | Bash | `scripts/*.sh`, every lint, check, reader and refresh tool | each script has a `<name>_test.sh` suite and validate runs every suite (the "every script has a test suite" step); YAML is read through python3 and PyYAML, never yq (two yq dialects between runner and devcontainer) |
-| Go | `test/` (Ginkgo, Gomega, sigs.k8s.io/e2e-framework, k8s.io) and `triage/rescan` (stdlib only) | versions in `test/go.mod` and `triage/rescan/go.mod`, which `actions/setup-go` reads (`go-version-file`); gofmt, go vet, and go.mod held equal to what `go mod tidy` writes |
+| Go | `test/` (Ginkgo, Gomega, sigs.k8s.io/e2e-framework, k8s.io) and `triage/rescan` (stdlib only) | versions in `test/go.mod` and `triage/rescan/go.mod`: `actions/setup-go` installs the `go` line as a bootstrap, and the go command fetches the `toolchain` line (the job's `GOTOOLCHAIN`) through the module proxy, checked against the Go checksum database (review F30); gofmt, go vet, and go.mod held equal to what `go mod tidy` writes |
 | Python 3 | glue inside shell scripts, CI helpers | PyYAML, yamllint, yamale, pinned with hashes in `.github/requirements-ci.txt` |
-| Node | Renovate config validation and manager fixtures (`test/renovate/managers.test.mjs`) | renovate and json5, pinned in `validate.yml`'s env block (`RENOVATE_VERSION`, `JSON5_VERSION`) |
+| Node | Renovate config validation and manager fixtures (`test/renovate/managers.test.mjs`) | renovate and json5, pinned in `test/renovate/package.json` with the whole tree in `test/renovate/package-lock.json`; validate installs it with `npm ci` and runs `npm audit signatures` (review F29) |
 | YAML | definitions (`image/`), charts (`chart/`), the policy file, workflows | definitions compile with the `dhi.io/build` frontend, digest-pinned in each definition's `# syntax=` line |
 
 ## Build and release

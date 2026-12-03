@@ -225,7 +225,7 @@ triage:
   expiry_warning: 14d
   # The KEV catalogue both arms fetch; an outage fails the pull request and
   # the rescan by name rather than evaluating without it (Req 6.59, 6.60).
-  kev_feed: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+  kev_feed: &kev_feed https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
   # Task 16.8: the substitutes a dispatched rescan fetches in place of the
   # KEV feed, by the `drill` input's name, read through `triage-policy.sh
   # drill-feed` and nowhere else. kev-outage names an address under .invalid
@@ -256,6 +256,27 @@ triage:
   support:
     supported_set: "the digests each definition's current tags: reference"
     superseded: "scanned and attested daily; outside issue scope"
+
+# Finding F36 (requirements check; the owner's decision of 2026-11-29): the
+# feeds the catalogue reads at run time, each name with the address the code
+# fetches it from. scripts/lint-trust-table.sh reads the names and fails when
+# one has no row in the trust-boundary table of docs/user-manual.md; nothing
+# reads an address from here, each is a copy of the one place the code holds
+# it (named per entry), so an entry is edited together with that place.
+# Example: a fork that mirrors the Trivy database changes TRIVY_DB_REPOSITORY
+# in build.yml and rescan.yml and the trivy-db line below.
+feeds:
+  # The CISA KEV catalogue: the same node as triage.kev_feed above, which is
+  # what both scan arms fetch (Req 6.59, 6.60).
+  cisa-kev: *kev_feed
+  # FIRST's EPSS API, asked once per rescan (scripts/epss-lookup.sh, F18).
+  first-epss: https://api.first.org/data/v1/epss
+  # Trivy's vulnerability database, an OCI artifact (TRIVY_DB_REPOSITORY in
+  # build.yml and rescan.yml, Req 6.55).
+  trivy-db: ghcr.io/aquasecurity/trivy-db:2
+  # Grype's vulnerability database: grype's own default update-url, which no
+  # workflow sets (read with 'grype config' on 2026-12-03).
+  grype-db: https://grype.anchore.io/databases
 
 # Req 9.11 (task 13.4): the VEX consumers, a declared list with exactly one
 # authoritative. The authoritative consumer is the one both scan arms gate
