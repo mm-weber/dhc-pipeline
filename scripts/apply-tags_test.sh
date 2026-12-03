@@ -27,6 +27,20 @@
 # beyond the fixtures of case 18. curl is
 # stubbed: it answers the compare url from the sandbox's file compare.json
 # and logs its arguments, so the token is seen never to be in them.
+# A tag already on a build of a newer commit is never moved back (Req 2.34,
+# the backwards-move hole of decision B): before any tag is written, each tag
+# that exists on a digest other than DIGEST has that digest's build commit
+# read from BuildKit's provenance record (the index's attestation-manifest
+# entry, its layer of predicate type https://slsa.dev/provenance/v1, the
+# statement's .predicate.runDetails.metadata.buildkit_metadata.vcs.revision,
+# else .predicate.buildDefinition.internalParameters.github_workflow_sha),
+# and RUN_SHA...<that commit> is read through the same compare: ahead (the
+# tag's build is newer) moves no tag, exit 0, the notice naming it; behind
+# or identical moves the tags; diverged moves none, exit 1. A tag not there
+# yet is a first publish; a digest without a record is treated as older,
+# with a warning. crane manifest and crane blob read the sandbox's
+# manifests/<digest> and blobs/<digest>; the curl stub answers
+# compare/<base>...<head> from compares/<head>.json where the case wrote one.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APPLY="$HERE/apply-tags.sh"
@@ -47,6 +61,8 @@ OLD="sha256:$(printf 'c%.0s' $(seq 64))"
 # commits: main's tip as the stub lists it, and an older commit of main
 TIP="4a12e725a55a520476eac1a4c123e8461024bbef"
 BEHIND="5076ef4694884edd1d0c12ae890bf96bec08d528"
+# the commit the last good release (OLD) was built from, older than both
+OLDSHA="91c3b07d2e4f5a6b8c9d0e1f2a3b4c5d6e7f8091"
 SERVER="https://github.com"; REPO="mm-weber/dhc-pipeline"
 API="https://api.github.com"; TOKEN="ghs_stubtoken0123456789abcdefSECRET"
 FULL="$IMAGE:9.1.3-alpine3.23"
@@ -58,7 +74,7 @@ fresh() {
   # ends here, the stub would be laid down in /bin
   SB=$(mktemp -d "$TOP/sandbox.XXXXXX") \
     || { echo "FAIL a sandbox for the case could not be made under '$TOP': the suite ends here"; exit 1; }
-  mkdir -p "$SB/bin" "$SB/registry" "$SB/divert" "$SB/fail-write" "$SB/fail-read"
+  mkdir -p "$SB/bin" "$SB/registry" "$SB/divert" "$SB/fail-write" "$SB/fail-read" "$SB/manifests" "$SB/blobs" "$SB/compares"
   : > "$SB/crane.log"; : > "$SB/summary"; : > "$SB/events"
   # crane, every call logged as written ('crane <args>') and as an event:
   #   'write <tag> from <source>' for 'crane tag <source> <tag>' (crane's
@@ -74,6 +90,10 @@ fresh() {
   #   resolves to, or fails with MANIFEST_UNKNOWN where nothing is there;
   #   where the case made a file fail-read/<tag> the read fails the way crane
   #   does without the registry (a line on stderr, nothing on stdout, exit 1).
+  #   'crane manifest <image>@<digest>' (or <image>:<tag>, resolved through
+  #   registry/<tag>) prints manifests/<digest>, 'crane blob <image>@<digest>'
+  #   prints blobs/<digest>; either fails with MANIFEST_UNKNOWN or
+  #   BLOB_UNKNOWN where the file is not there. Neither is an event.
   # Flags (words beginning '-') are left out of the reading.
   cat > "$SB/bin/crane" <<'STUB'
 #!/usr/bin/env bash
@@ -100,6 +120,22 @@ case "${args[0]}" in
       echo "Error: GET https://ghcr.io/v2/.../manifests/$tag: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1
     fi
     cat "$SB/registry/$tag" ;;
+  manifest)
+    ref="${args[1]}"; dig=""
+    case "$ref" in
+      *@*) dig="${ref##*@}" ;;
+      *) [ -f "$SB/registry/${ref##*:}" ] && dig=$(cat "$SB/registry/${ref##*:}") ;;
+    esac
+    if [ -z "$dig" ] || [ ! -f "$SB/manifests/$dig" ]; then
+      echo "Error: GET https://ghcr.io/v2/.../manifests/${ref##*[:@]}: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1
+    fi
+    cat "$SB/manifests/$dig" ;;
+  blob)
+    ref="${args[1]}"; dig="${ref##*@}"
+    if [ ! -f "$SB/blobs/$dig" ]; then
+      echo "Error: GET https://ghcr.io/v2/.../blobs/$dig: BLOB_UNKNOWN: blob unknown to registry" >&2; exit 1
+    fi
+    cat "$SB/blobs/$dig" ;;
   *) echo "stub: unexpected $*" >&2; exit 2 ;;
 esac
 STUB
@@ -136,7 +172,8 @@ STUB
   #   from stdin (-H @-, -K -, --config -) or from a file (-H @<file>,
   #   -K <file>) is copied to curl.secrets, so the token is seen to arrive
   #   there. The url ending compare/<base>...<head> answers 200 with
-  #   compare.json; any other url 404. Where the case made a file curl-fail,
+  #   compares/<head>.json where the case wrote one, else compare.json; any
+  #   other url 404. Where the case made a file curl-fail,
   #   every call fails the way curl does without a network (exit 6); with
   #   -f/--fail a status of 400 or more exits 22.
   cat > "$SB/bin/curl" <<'STUB'
@@ -169,7 +206,8 @@ if [ -e "$SB/curl-fail" ]; then
   echo "curl: (6) Could not resolve host: api.github.com" >&2; exit 6
 fi
 case "$url" in
-  */compare/*...*) code=200; body="$SB/compare.json" ;;
+  */compare/*...*) code=200; body="$SB/compare.json"
+    [ -f "$SB/compares/${url##*...}.json" ] && body="$SB/compares/${url##*...}.json" ;;
   *) code=404; body=$(mktemp); printf '{"message":"Not Found"}' > "$body" ;;
 esac
 printf 'HTTP/2 %s\r\ncontent-type: application/json\r\n\r\n' "$code" > "${hdr:-/dev/null}"
@@ -185,10 +223,76 @@ STUB
   compare_files image/valkey/image.yaml
   # main's tip is the commit the leg was built from, unless the case says otherwise
   printf '%s\n' "$TIP" > "$SB/tip"; R="$TIP"
-  # every tag starts on the last good release
+  # every tag starts on the last good release, built from OLDSHA, which the
+  # compare puts behind any RUN_SHA of the cases
   for t in 9.1.3-alpine3.23 9.1-alpine3.23 9-alpine3.23 9.1.3-alpine3.23-compat 9.1-alpine3.23-compat 9-alpine3.23-compat; do
     printf '%s\n' "$OLD" > "$SB/registry/$t"
   done
+  record "$OLD" "$OLDSHA" vcs
+  compare_to "$OLDSHA" behind
+}
+
+record() { # record <digest> <commit> vcs|wfsha|none: the registry holds <digest>'s index, shaped as
+  # ghcr.io/mm-weber/dhc/valkey:9-alpine3.23 read on 2026-12-03 (two platform
+  # manifests, each with an attestation-manifest entry); each attestation
+  # manifest carries an SPDX layer and BuildKit's SLSA v1 provenance layer
+  # whose statement names <commit> in buildkit_metadata.vcs.revision and in
+  # internalParameters.github_workflow_sha (vcs), in github_workflow_sha only
+  # (wfsha); none: the index lists no attestation (published before
+  # provenance mode=max)
+  python3 -I - "$SB" "$@" <<'PY'
+import hashlib, json, sys
+sb, digest, commit, mode = sys.argv[1:5]
+def put(kind, obj):
+    raw = json.dumps(obj, indent=2).encode()
+    d = "sha256:" + hashlib.sha256(raw).hexdigest()
+    open(f"{sb}/{kind}/{d}", "wb").write(raw)
+    return d, len(raw)
+entries = []
+for arch, fill in (("amd64", "5"), ("arm64", "7")):
+    entries.append({"mediaType": "application/vnd.oci.image.manifest.v1+json",
+                    "digest": "sha256:" + fill * 64, "size": 4910,
+                    "platform": {"architecture": arch, "os": "linux"}})
+if mode != "none":
+    for plat in list(entries):
+        internal = {"github_workflow_sha": commit}
+        meta = {"buildkit_metadata": {"vcs": {"localdir:context": "image/valkey", "revision": commit,
+                                              "source": "https://github.com/mm-weber/dhc-pipeline"}}}
+        if mode == "wfsha":
+            meta = {"buildkit_metadata": {}}
+        stmt = {"_type": "https://in-toto.io/Statement/v1", "predicateType": "https://slsa.dev/provenance/v1",
+                "subject": [{"name": "pkg:docker/x", "digest": {"sha256": plat["digest"][7:]}}],
+                "predicate": {"buildDefinition": {"buildType": "https://github.com/moby/buildkit/blob/master/docs/attestations/slsa-definitions.md",
+                                                  "externalParameters": {}, "internalParameters": internal,
+                                                  "resolvedDependencies": []},
+                              "runDetails": {"builder": {"id": ""}, "metadata": meta}}}
+        spdx = {"_type": "https://in-toto.io/Statement/v1", "predicateType": "https://spdx.dev/Document",
+                "predicate": {"spdxVersion": "SPDX-2.3", "creationInfo": {"comment": commit[::-1]}}}
+        sd, ss = put("blobs", spdx)
+        pd, ps = put("blobs", stmt)
+        att = {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+               "artifactType": "application/vnd.docker.attestation.manifest.v1+json",
+               "config": {"mediaType": "application/vnd.oci.empty.v1+json", "size": 2,
+                          "digest": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a", "data": "e30="},
+               "layers": [{"mediaType": "application/vnd.in-toto+json", "digest": sd, "size": ss,
+                           "annotations": {"in-toto.io/predicate-type": "https://spdx.dev/Document"}},
+                          {"mediaType": "application/vnd.in-toto+json", "digest": pd, "size": ps,
+                           "annotations": {"in-toto.io/predicate-type": "https://slsa.dev/provenance/v1"}}],
+               "subject": {"mediaType": plat["mediaType"], "digest": plat["digest"], "size": 4910}}
+        ad, asz = put("manifests", att)
+        entries.append({"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": ad, "size": asz,
+                        "annotations": {"vnd.docker.reference.digest": plat["digest"],
+                                        "vnd.docker.reference.type": "attestation-manifest"},
+                        "platform": {"architecture": "unknown", "os": "unknown"}})
+index = {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": entries}
+open(f"{sb}/manifests/{digest}", "w").write(json.dumps(index, indent=2))
+PY
+}
+
+compare_to() { # compare_to <head> ahead|behind|identical|diverged: the compare of any base with <head> answers that status
+  local ahead=0 behind=0
+  case "$2" in ahead) ahead=1 ;; behind) behind=1 ;; diverged) ahead=1; behind=1 ;; esac
+  printf '{"status":"%s","ahead_by":%d,"behind_by":%d,"total_commits":%d,"files":[]}\n' "$2" "$ahead" "$behind" "$ahead" > "$SB/compares/$1.json"
 }
 
 compare_files() { # compare_files [path...]: compare.json lists these files, status ahead by one commit
@@ -216,6 +320,9 @@ rc() { cat "$SB/rc"; }
 both() { cat "$SB/stdout" "$SB/stderr"; }
 writes() { sed -n 's/^write \([^ ]*\) from .*/\1/p' "$SB/events"; }
 show() { if [ -s "$1" ]; then sed 's/^/  /' "$1"; else echo "  (empty)"; fi; }
+# the crane events from the first write on: the reads of the tags' current
+# digests before any write (Req 2.34) are not part of the write order
+tag_events() { sed -n '/^write /,$p' "$SB/events"; }
 
 # --- 1. a missing variable: exit 2 naming it, nothing written ---------------
 for v in IMAGE DIGEST TAGS NAME RUN_SHA GITHUB_SERVER_URL GITHUB_REPOSITORY; do
@@ -247,7 +354,7 @@ order_case() { # label name tags-in-input-order...; the wanted order is WANT (fu
   local want_events="" t named problems=()
   for t in "${WANT[@]}"; do want_events+="write ${t##*:} from ${IMAGE}@${SIGNED}"$'\n'"read ${t##*:}"$'\n'; done
   [ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
-  [ "$(cat "$SB/events")"$'\n' = "$want_events" ] || problems+=("crane events (each write from ${IMAGE}@${SIGNED}, then its read, before the next write):" "$(show "$SB/events")" "wanted:" "$(printf '%s' "$want_events" | sed 's/^/  /')")
+  [ "$(tag_events)"$'\n' = "$want_events" ] || problems+=("crane events (each write from ${IMAGE}@${SIGNED}, then its read, before the next write):" "$(show "$SB/events")" "wanted:" "$(printf '%s' "$want_events" | sed 's/^/  /')")
   for t in "${WANT[@]}"; do
     [ "$(cat "$SB/registry/${t##*:}")" = "$SIGNED" ] || problems+=("tag ${t##*:} resolves to $(cat "$SB/registry/${t##*:}"), wanted $SIGNED")
   done
@@ -275,7 +382,7 @@ want_events="write 9.1.3-alpine3.23 from ${IMAGE}@${SIGNED}
 read 9.1.3-alpine3.23
 write 9.1-alpine3.23 from ${IMAGE}@${SIGNED}
 read 9.1-alpine3.23"
-[ "$(cat "$SB/events")" = "$want_events" ] || problems+=("crane events (major never written):" "$(show "$SB/events")" "wanted:" "$(sed 's/^/  /' <<<"$want_events")")
+[ "$(tag_events)" = "$want_events" ] || problems+=("crane events (major never written):" "$(show "$SB/events")" "wanted:" "$(sed 's/^/  /' <<<"$want_events")")
 [ "$(cat "$SB/registry/9-alpine3.23")" = "$OLD" ] || problems+=("major tag moved to $(cat "$SB/registry/9-alpine3.23"), wanted it left on $OLD")
 prefix="::error::valkey: tag ${MINOR} resolves to ${OTHER}, not the signed digest ${SIGNED}; stopped before "
 errline=$(both | grep -F -- "$prefix" | head -1)
@@ -314,7 +421,7 @@ problems=()
 want_events="write 9.1.3-alpine3.23 from ${IMAGE}@${SIGNED}
 read 9.1.3-alpine3.23
 write 9.1-alpine3.23 from ${IMAGE}@${SIGNED}"
-[ "$(cat "$SB/events")" = "$want_events" ] || problems+=("crane events (no read of the failed tag, major never written):" "$(show "$SB/events")" "wanted:" "$(sed 's/^/  /' <<<"$want_events")")
+[ "$(tag_events)" = "$want_events" ] || problems+=("crane events (no read of the failed tag, major never written):" "$(show "$SB/events")" "wanted:" "$(sed 's/^/  /' <<<"$want_events")")
 both | grep -F "::error::" | grep -F "valkey" | grep -qF "$MINOR" || problems+=("no ::error:: line naming valkey and $MINOR")
 grep -i "not moved" "$SB/summary" | grep -qF "$MAJOR" || problems+=("summary has no 'not moved' line naming $MAJOR:" "$(show "$SB/summary")")
 grep -q "published" "$SB/summary" && problems+=("summary says published after a stop:" "$(show "$SB/summary")")
@@ -385,7 +492,7 @@ problems=()
 grep -qE "^git ls-remote ${SERVER}/${REPO}(\.git)? refs/heads/main \(crane calls before: 0\)$" "$SB/git.log" \
   || problems+=("main's tip not read with ls-remote before the first crane call; git calls:" "$(show "$SB/git.log")")
 [ "$(writes | wc -l)" -eq 3 ] || problems+=("writes: $(writes | tr '\n' ' '), wanted three")
-[ ! -s "$SB/curl.log" ] || problems+=("GitHub asked for a compare although main's tip is RUN_SHA:" "$(show "$SB/curl.log")")
+! grep -qE "/compare/[0-9a-f]{40}\.\.\.${TIP}( |$)" "$SB/curl.log" || problems+=("GitHub asked for a compare with main's tip although it is RUN_SHA:" "$(show "$SB/curl.log")")
 if [ ${#problems[@]} -eq 0 ]; then pass "10 built from main's tip: tip read before any crane call, the three tags written"
 else fail "10 built from main's tip: tip read before any crane call, the three tags written" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
 
@@ -607,6 +714,112 @@ unknown_case "(h) the compare answer carries no files list: exit 1 naming it, no
 # (i) grafana's own definition among 40 docs files: found wherever it is listed
 grafana_case $(for i in $(seq 20); do printf 'docs/page-%03d.md\n' "$i"; done) image/grafana/image.yaml $(for i in $(seq 21 40); do printf 'docs/page-%03d.md\n' "$i"; done)
 skipped_case "(i) main moved by image/grafana/image.yaml among 40 docs files: not tagged, the notice naming the path" image/grafana/image.yaml
+
+# --- 19. a tag already on a build of a newer commit is never moved back (Req 2.34)
+# Monday's nightly (commit MON) rebuilt grafana with a package security fix
+# and moved its tags; a re-run of Sunday's failed grafana leg (RUN_SHA
+# BEHIND, older) finds main moved by docs only, so decision B alone would
+# move the tags back to Sunday's unpatched build. Before any write each tag
+# on another digest has its build commit read from the provenance record and
+# compared with RUN_SHA: ahead keeps every tag where it is.
+MON="e0ad2f0483e3277a7f2352880a1687c30e8df77e"
+NEWER="sha256:$(printf 'd%.0s' $(seq 64))"
+GTAGS="12.3.1-alpine3.23 12.3-alpine3.23 12-alpine3.23"
+served_case() { # served_case <commit the served build was made from> vcs|wfsha|none [compare status]: grafana built from BEHIND, main at TIP moved by docs only, its three tags on NEWER
+  fresh; I="$GIMAGE" D="$SIGNED" T=$(printf '%s\n' "$GMAJOR" "$GMINOR" "$GFULL") N=grafana R="$BEHIND"
+  compare_files docs/user-manual.md
+  local t
+  for t in $GTAGS; do printf '%s\n' "$NEWER" > "$SB/registry/$t"; done
+  record "$NEWER" "$1" "$2"
+  [ -z "${3:-}" ] || compare_to "$1" "$3"
+}
+stays() { # the three tags still on NEWER, nothing written
+  local t
+  [ -z "$(writes)" ] || problems+=("writes: '$(writes | tr '\n' ' ')', wanted none")
+  for t in $GTAGS; do
+    [ "$(cat "$SB/registry/$t")" = "$NEWER" ] || problems+=("tag $t moved to $(cat "$SB/registry/$t"), wanted it left on $NEWER")
+  done
+}
+moves() { # the three tags written in order and on SIGNED, the run published
+  [ "$(writes | tr '\n' ' ')" = "$GTAGS " ] || problems+=("writes: '$(writes | tr '\n' ' ')', wanted $GTAGS")
+  grep -qxF "grafana: published 3 tag(s) on ${SIGNED}" "$SB/summary" || problems+=("summary line 'grafana: published 3 tag(s) on ${SIGNED}' missing:" "$(show "$SB/summary")")
+  grep -q "not tagged" "$SB/summary" && problems+=("summary says not tagged:" "$(show "$SB/summary")")
+}
+asked_before_write() { # <head>: the compare BEHIND...<head> was asked before the first crane tag
+  local line before first
+  line=$(grep -E "/compare/${BEHIND}\.\.\.$1( |$)" "$SB/curl.log" | head -1)
+  if [ -z "$line" ]; then problems+=("compare ${BEHIND}...$1 (RUN_SHA against the served build's commit) never asked; curl calls:" "$(show "$SB/curl.log")"); return; fi
+  before=$(sed -n 's/.*(crane calls before: \([0-9]*\))$/\1/p' <<<"$line")
+  first=$(grep -n '^crane tag ' "$SB/crane.log" | head -1 | cut -d: -f1)
+  [ -z "$first" ] || [ "$before" -lt "$first" ] || problems+=("compare ${BEHIND}...$1 asked after $before crane calls, the first crane tag was call $first")
+}
+report19() { if [ ${#problems[@]} -eq 0 ]; then pass "19 $1"; else fail "19 $1" "${problems[@]}" "crane calls:" "$(show "$SB/crane.log")" "curl calls:" "$(show "$SB/curl.log")" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi; }
+
+# (a) Sunday's re-run against Monday's tags: no tag moves
+served_case "$MON" vcs ahead
+run; problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+stays
+asked_before_write "$MON"
+pat="grafana: not tagged: (${GIMAGE//./\\.}:)?(12\.3\.1|12\.3|12)-alpine3\.23 already serves a build of ${MON:0:7}, newer than ${BEHIND:0:7} \(Req 2\.34\)"
+grep -qE "^::notice::${pat}$" "$SB/stdout" || problems+=("stdout has no line matching '::notice::${pat}':" "$(show "$SB/stdout")")
+grep -qE "${pat}" "$SB/summary" || problems+=("summary does not name the hold ('${pat}'):" "$(show "$SB/summary")")
+grep -q "published" "$SB/summary" && problems+=("summary says published:" "$(show "$SB/summary")")
+report19 "(a) Sunday's re-run, tags on Monday's newer build (compare ahead): no tag moved, exit 0, notice and summary name it"
+
+# (b) the tags serve an older build: they move
+served_case "$OLDSHA" vcs behind
+run; problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+moves
+asked_before_write "$OLDSHA"
+report19 "(b) tags on a build of an older commit (compare behind): the three tags moved"
+served_case "$OLDSHA" wfsha behind
+run; problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+moves
+asked_before_write "$OLDSHA"
+report19 "(b) the record names the commit in github_workflow_sha only (older): read there, the three tags moved"
+served_case "$MON" wfsha ahead
+run; problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+stays
+asked_before_write "$MON"
+report19 "(b) the record names a newer commit in github_workflow_sha only: read there, no tag moved"
+
+# (c) first publish: no tag there yet
+served_case "$MON" vcs ahead
+for t in $GTAGS; do rm -f "$SB/registry/$t"; done
+run; problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+moves
+report19 "(c) first publish, no tag there yet: the three tags written"
+
+# (d) a re-run on the same commit (identical): moves
+served_case "$BEHIND" vcs identical
+run; problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+moves
+report19 "(d) tags on another build of the same commit (identical): the three tags moved"
+
+# (e) the served digest has no record: treated as older, with a warning
+served_case "$MON" none
+run; problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+moves
+pat="^::warning::grafana: (${GIMAGE//./\\.}:)?(12\.3\.1|12\.3|12)-alpine3\.23 has no build record \(published before provenance mode=max\), treated as older$"
+grep -qE "${pat}" "$SB/stdout" || problems+=("stdout has no line matching '${pat}':" "$(show "$SB/stdout")")
+report19 "(e) the served digest has no provenance record: moved, with a warning"
+
+# (f) diverged: exit 1, nothing written
+served_case "$MON" vcs diverged
+run; problems=()
+[ "$(rc)" = 1 ] || problems+=("exit: $(rc), wanted 1")
+stays
+asked_before_write "$MON"
+both | grep -F "::error::" | grep -F "grafana" | grep -qi "diverged" || problems+=("no ::error:: line naming grafana and diverged")
+grep -q "published" "$SB/summary" && problems+=("summary says published:" "$(show "$SB/summary")")
+report19 "(f) RUN_SHA and the served build's commit diverged: exit 1 naming it, no write"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
