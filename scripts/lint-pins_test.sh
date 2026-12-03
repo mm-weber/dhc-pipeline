@@ -2307,5 +2307,123 @@ done
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
 run_case "alpine only, variant and tag VERSION: the shipped definitions pass" 0
 
+# --- ldflags stamp read as Go reads it, chart directories by their manifest
+#     (review F28 point 6 and the chart minors, cluster 3.15) ------------------
+# Measured: the stamp reader matched '-X\s*(\S+?)=(\S*)' item by item and took
+# any var ending in 'version' (case-insensitive). So quotes stayed in the value
+# (-X main.version='0.1.1' and -X 'main.version=0.1.1' were refused at VERSION
+# 0.1.1, the value read as 0.1.1'), a '-X' and its argument written as two list
+# items were never read, and -X main.goVersion=1.22 (the Go release, not the
+# app's) was refused; '-Xmain.version=' (no blank, which Go accepts) and a
+# non-OCI dotted annotation (io.dhc.version) were read but untested (survivors
+# M22, M14). The chart read took a directory as adapted when its chart.yaml
+# held the key upstream:, so deleting the key made an adapted chart owned
+# (render-chart.sh decides by which manifest exists, Chart.yaml or chart.yaml),
+# an empty upstream: passed untested (M16), os.walk did not report a
+# symlinked directory (templates -> elsewhere) and a symlinked file under an
+# allowed name passed, and a dotfile was refused but untested (M18).
+# Now: quotes around the target or value are stripped before comparing; list
+# items are joined with spaces, so a split '-X' is read; the stamp is the app
+# version when the var's last name part is exactly 'version', 'Version' or
+# 'AppVersion' (goVersion, GoVersion are not); every annotation key whose last
+# dotted part is 'version' is compared. A chart directory with a lowercase
+# chart.yaml and no Helm Chart.yaml is adapted: its upstream: missing or empty
+# fails as 'adapted chart without an upstream pin', and every symlink in it,
+# file or directory, fails by path.
+
+# 222: controls: quoted stamps that state VERSION pass, and a Go release stamp
+#      (goVersion, GoVersion) is not the app version
+fresh; go_def 0.1.1 "-X main.version='0.1.1'" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: -X main.version='0.1.1' at VERSION 0.1.1 passes" 0
+fresh; go_def 0.1.1 "-X 'main.version=0.1.1'" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: -X 'main.version=0.1.1' at VERSION 0.1.1 passes" 0
+fresh; go_def 0.1.1 "-X main.version=0.1.1" "-X main.goVersion=1.22" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: -X main.goVersion=1.22 at VERSION 0.1.1 is not the app version, passes" 0
+fresh; go_def 0.1.1 "-X main.version=0.1.1" "-X main.GoVersion=1.22" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: -X main.GoVersion=1.22 at VERSION 0.1.1 is not the app version, passes" 0
+
+# 223: stale quoted stamps are refused, the value compared without its quotes
+fresh; go_def 0.1.1 "-X main.version='0.1.0'" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: -X main.version='0.1.0' at VERSION 0.1.1 fails" "main.version='0.1.0'" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 "-X 'main.version=0.1.0'" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: -X 'main.version=0.1.0' at VERSION 0.1.1 fails" "'main.version=0.1.0'" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+
+# 224: a '-X' and its argument as two list items are read as one stamp,
+#      refused by the line of the '-X' item; a correct split stamp passes
+fresh; go_def 0.1.1 "-X" "main.version=0.1.0" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: '- -X' and '- main.version=0.1.0' at VERSION 0.1.1 fail" "- -X" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 "-X" "main.version=0.1.1" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: '- -X' and '- main.version=0.1.1' at VERSION 0.1.1 pass" 0
+
+# 225: survivor M22: '-Xmain.version=' (no blank after -X) is read
+fresh; go_def 0.1.1 "-Xmain.version=0.1.0" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: -Xmain.version=0.1.0 at VERSION 0.1.1 fails" "-Xmain.version=0.1.0" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+
+# 226: the stamp var is case-sensitive: Version and AppVersion are read
+fresh; go_def 0.1.1 "-X main.Version=0.1.0" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: -X main.Version=0.1.0 at VERSION 0.1.1 fails" "main.Version=0.1.0" "ldflags version stamp" "main.Version=0.1.0" "VERSION 0.1.1"
+
+# 227: survivor M14: any annotation key whose last dotted part is 'version',
+#      a non-OCI one (io.dhc.version) and a bare 'version', is compared
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  io.dhc.version: 0.1.0\n' >> "$SB/image/app/image.yaml"
+version_refused "dotted annotation: io.dhc.version 0.1.0 at VERSION 0.1.1 fails" "io.dhc.version" "annotation io.dhc.version" "0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  version: 0.1.0\n' >> "$SB/image/app/image.yaml"
+version_refused "annotation: a bare version key 0.1.0 at VERSION 0.1.1 fails" "  version: 0.1.0" "annotation version" "0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  io.dhc.version: 0.1.1\n' >> "$SB/image/app/image.yaml"
+run_case "dotted annotation: io.dhc.version stating VERSION passes" 0
+
+# chart_path_refused name path words...: the lint fails, and one
+# '::error file=<path>::' annotation holds every word given
+chart_path_refused() {
+  local name="$1" path="$2" out hit w before=$FAILURES; shift 2
+  run_case "$name, naming the path" 1 "::error file=$path::"
+  [ "$FAILURES" -eq "$before" ] || return
+  out=$("$LINT" "$SB" 2>&1)
+  hit=$(grep -F "::error file=$path::" <<<"$out")
+  for w in "$@"; do
+    if ! grep -qF -- "$w" <<<"$hit"; then
+      echo "FAIL $name: no '::error file=$path::' annotation holds '$w'"; echo "$out" | sed 's/^/    /'
+      FAILURES=$((FAILURES+1)); return
+    fi
+  done
+  echo "ok   $name, as an annotation on $path"
+}
+NO_PIN="adapted chart without an upstream pin (CONVENTIONS Chart override style)"
+
+# 228: an adapted chart's upstream: missing or empty fails by its chart.yaml
+#      (survivor M16); deleting the key no longer makes the chart owned
+fresh; real_charts
+sed -i '/^upstream:$/,/^  sha256: /d' "$SB/chart/valkey/chart.yaml"
+grep -q '^upstream:' "$SB/chart/valkey/chart.yaml" && { echo "FAIL case 228 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: chart/valkey/chart.yaml with upstream: deleted fails" "chart/valkey/chart.yaml" "chart/valkey/chart.yaml: $NO_PIN"
+fresh; real_charts
+sed -i '/^upstream:$/,/^  sha256: /c\upstream:' "$SB/chart/valkey/chart.yaml"
+grep -q '^upstream:$' "$SB/chart/valkey/chart.yaml" && ! grep -q '^  repository:' "$SB/chart/valkey/chart.yaml" || { echo "FAIL case 228 fixture: empty sed did not apply"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: chart/valkey/chart.yaml with an empty upstream: fails" "chart/valkey/chart.yaml" "chart/valkey/chart.yaml: $NO_PIN"
+
+# 229: a symlink in an adapted chart fails by its path: a templates directory
+#      pointing elsewhere, and an allowed file name that is a link
+fresh; real_charts
+ln -s ../hardened-app/templates "$SB/chart/valkey/templates"
+chart_path_refused "chart directories: a symlinked chart/valkey/templates directory fails" "chart/valkey/templates"
+fresh; real_charts
+mv "$SB/chart/grafana/config/values-hardened.yaml" "$SB/chart/grafana/config/elsewhere.txt.orig"
+mkdir -p "$SB/elsewhere"; mv "$SB/chart/grafana/config/elsewhere.txt.orig" "$SB/elsewhere/values-hardened.yaml"
+ln -s ../../../elsewhere/values-hardened.yaml "$SB/chart/grafana/config/values-hardened.yaml"
+[ -L "$SB/chart/grafana/config/values-hardened.yaml" ] && [ -f "$SB/chart/grafana/config/values-hardened.yaml" ] || { echo "FAIL case 229 fixture: link did not resolve"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: a symlinked chart/grafana/config/values-hardened.yaml fails" "chart/grafana/config/values-hardened.yaml"
+
+# 230: survivor M18: a dotfile in an adapted chart fails by its path
+fresh; real_charts
+printf '.git\n' > "$SB/chart/cert-manager/.helmignore"
+chart_refused "chart directories: chart/cert-manager/.helmignore fails" "chart/cert-manager/.helmignore"
+
+# 231: the shipped tree passes every rule above, definitions and charts
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"; real_charts
+run_case "ldflags stamp, annotations and chart directories: the shipped tree passes" 0
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
