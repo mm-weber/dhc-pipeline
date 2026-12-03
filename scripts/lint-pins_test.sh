@@ -1216,6 +1216,13 @@ run_case "buildkit and binfmt pins: both pinned in one job pass" 0
 # missing or differs from the toolchain line of the go.mod its go-version-file
 # names (or, without one, of a go.mod the job builds) fails naming the step;
 # 'local', 'auto', 'path' and '+auto' are refused.
+# setup-go only bootstraps (review F30 part 2b, GREEN-73: setup-go reads a
+# go.mod's toolchain line through go-version-file and installs that exact
+# toolchain from its own download, so GOTOOLCHAIN finds it present and never
+# fetches it through the proxy). A setup-go step gives 'go-version' equal to the
+# 'go' line of the go.mod its job builds; go-version-file naming a go.mod with a
+# toolchain line, a go-version other than that go line, and a go-version equal
+# to the GOTOOLCHAIN in force are refused by the step's file:line.
 SETUP_GO_USES='actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0'
 gomod() { # dir [toolchain] -> dir/go.mod with a go line on line 3 and the toolchain line on line 5
   mkdir -p "$SB/$1"
@@ -1223,13 +1230,13 @@ gomod() { # dir [toolchain] -> dir/go.mod with a go line on line 3 and the toolc
   [ -n "${2:-}" ] && printf '\ntoolchain %s\n' "$2" >> "$SB/$1/go.mod"
   return 0
 }
-gowf() { # GOTOOLCHAIN at: none|step|job|workflow, value -> setup-go on test/go.mod, then go build in test/
-  local at="$1" v="${2:-}"
+gowf() { # GOTOOLCHAIN at: none|step|job|workflow, value, [with-line] -> setup-go (go-version '1.26.0' by default), then go build in test/
+  local at="$1" v="${2:-}" with="${3:-go-version: '1.26.0'}"
   printf 'name: ci\non: push\n'
   [ "$at" = workflow ] && printf 'env:\n  GOTOOLCHAIN: %s\n' "$v"
   printf 'jobs:\n  check:\n    runs-on: ubuntu-latest\n'
   [ "$at" = job ] && printf '    env:\n      GOTOOLCHAIN: %s\n' "$v"
-  printf '    steps:\n      - uses: %s\n        with:\n          go-version-file: test/go.mod\n' "$SETUP_GO_USES"
+  printf '    steps:\n      - uses: %s\n        with:\n          %s\n' "$SETUP_GO_USES" "$with"
   [ "$at" = step ] && printf '        env:\n          GOTOOLCHAIN: %s\n' "$v"
   printf '      - name: build\n        working-directory: test\n        run: go build ./...\n'
 }
@@ -1279,24 +1286,23 @@ for v in local auto path go1.26.3+auto go1.26.3+path; do
   run_case "go toolchain: GOTOOLCHAIN=$v fails, naming file:line" 1 "$WF:$(setup_go_line)"
 done
 
-# 144: the go.mod the setup-go step names, without a toolchain line, fails by
+# 144: the go.mod the setup-go job builds, without a toolchain line, fails by
 #      its file:line, whatever GOTOOLCHAIN says
 fresh; gomod test; gowf job go1.26.3 | wf
-run_case "go toolchain: go-version-file naming a go.mod without toolchain fails, naming it" 1 "test/go.mod:3"
+run_case "go toolchain: the built go.mod without toolchain fails, naming it" 1 "test/go.mod:3"
 
-# 145: the go.mod named by go-version-file decides, not another one: the job
-#      env agrees with triage/rescan/go.mod but setup-go names test/go.mod
+# 145: the go.mod the job builds decides, not another one: the job env agrees
+#      with triage/rescan/go.mod but the job builds in test/
 fresh; gomod test go1.26.3; gomod triage/rescan go1.25.14; gowf job go1.25.14 | wf
-run_case "go toolchain: GOTOOLCHAIN of another go.mod than go-version-file fails" 1 "GOTOOLCHAIN=go1.26.3"
+run_case "go toolchain: GOTOOLCHAIN of another go.mod than the built one fails" 1 "GOTOOLCHAIN=go1.26.3"
 
 # 146: without go-version-file, the go.mod of the directory the job builds in
 #      decides; with no go.mod to read, the step is refused by file:line
-fresh; gomod test go1.26.3; gowf job go1.26.3 | sed 's#go-version-file: test/go.mod#go-version: "1.26"#' | wf
-grep -q 'go-version-file' "$SB/$WF" && { echo "FAIL case 146 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+fresh; gomod test go1.26.3; gowf job go1.26.3 | wf
 run_case "go toolchain: go-version with GOTOOLCHAIN equal to the built go.mod passes" 0
-fresh; gomod test go1.26.3; gowf job go1.26.2 | sed 's#go-version-file: test/go.mod#go-version: "1.26"#' | wf
+fresh; gomod test go1.26.3; gowf job go1.26.2 | wf
 run_case "go toolchain: go-version with GOTOOLCHAIN differing from the built go.mod fails" 1 "$WF:$(setup_go_line)"
-fresh; gowf job go1.26.3 | sed -e 's#go-version-file: test/go.mod#go-version: "1.26"#' -e '/working-directory: test/d' | wf
+fresh; gowf job go1.26.3 | sed -e '/working-directory: test/d' | wf
 grep -q 'working-directory' "$SB/$WF" && { echo "FAIL case 146 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
 run_case "go toolchain: setup-go with no go.mod to read fails, naming the step" 1 "$WF:$(setup_go_line)"
 
@@ -1309,6 +1315,52 @@ grep -q 'GOTOOLCHAIN:' "$SB/.github/workflows/e2e.yml" || { echo "FAIL case 147 
 sed -i '/GOTOOLCHAIN:/d' "$SB/.github/workflows/e2e.yml"
 run_case "go toolchain: the real e2e.yml without GOTOOLCHAIN fails, naming the file" 1 ".github/workflows/e2e.yml:"
 run_case "go toolchain: the real e2e.yml without GOTOOLCHAIN fails, naming the value" 1 "GOTOOLCHAIN=go1.26."
+
+# 148: go-version-file naming a go.mod with a toolchain line is refused by the
+#      step's file:line, even with GOTOOLCHAIN equal to that line: setup-go
+#      would install the toolchain itself, so the proxy never serves it
+fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version-file: test/go.mod" | wf
+run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming why" 1 "setup-go installs the toolchain itself"
+run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming the go.mod and its toolchain" 1 "go-version-file test/go.mod has toolchain go1.26.3"
+run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming the go-version to give" 1 "give go-version 1.26.0"
+
+# 149: a go-version equal to the GOTOOLCHAIN in force is refused: the bootstrap
+#      would be the toolchain itself (a go.mod whose go line equals its
+#      toolchain line, so the go-version agrees with the go line)
+fresh; mkdir -p "$SB/test"; printf 'module example.com/test\n\ngo 1.26.3\n\ntoolchain go1.26.3\n' > "$SB/test/go.mod"
+gowf job go1.26.3 "go-version: '1.26.3'" | wf
+run_case "go bootstrap: go-version equal to GOTOOLCHAIN fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go bootstrap: go-version equal to GOTOOLCHAIN fails, naming why" 1 "toolchain itself"
+
+# 150: a go-version other than the go line of the built go.mod is refused,
+#      naming the go-version to give: a minor-only, a patch other than the go
+#      line, and the GOTOOLCHAIN version itself
+for gv in "'1.26'" "'1.26.1'" "'1.26.3'" "'1.27.0'"; do
+  fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version: $gv" | wf
+  run_case "go bootstrap: go-version $gv against go 1.26.0 fails, naming file:line" 1 "$WF:$(setup_go_line)"
+  run_case "go bootstrap: go-version $gv against go 1.26.0 fails, naming the go line" 1 "go-version 1.26.0"
+done
+
+# 151: control: go-version equal to the go line, unquoted too, passes
+fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version: 1.26.0" | wf
+run_case "go bootstrap: unquoted go-version 1.26.0 equal to the go line passes" 0
+
+# 152: the real workflows hold no go-version-file on a setup-go step, and the
+#      real e2e.yml switched back to go-version-file is refused (as shipped
+#      they pass, case 124)
+fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+cp "$HERE/../test/renovate/package.json" "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/" 2>/dev/null
+cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
+if grep -n 'go-version-file:' "$SB"/.github/workflows/*.yml; then
+  echo "FAIL real workflows: a setup-go step still names go-version-file"; FAILURES=$((FAILURES+1))
+else
+  echo "ok   go bootstrap: the real workflows name no go-version-file"
+fi
+grep -q "go-version: '1.26.0'" "$SB/.github/workflows/e2e.yml" || { echo "FAIL case 152 fixture: e2e.yml gives no go-version '1.26.0'"; FAILURES=$((FAILURES+1)); }
+sed -i "s#go-version: '1.26.0'#go-version-file: test/go.mod#" "$SB/.github/workflows/e2e.yml"
+run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the file" 1 ".github/workflows/e2e.yml:"
+run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the go-version to give" 1 "give go-version 1.26.0"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
