@@ -24,20 +24,25 @@
 # a Retry-After header is GitHub's rate limit, named as such, not a missing
 # permission; a 401, 404 or other 403 names the permission the token needs.
 #
-# For each open alert whose package ecosystem is actions:
+# Dependabot opens one alert per workflow file (its manifest_path), so one
+# advisory on an action pinned in several workflows is several alerts: the
+# open alerts whose package ecosystem is actions are grouped by (package,
+# GHSA id), and for each group:
 #   - the open issue titled exactly 'actions alert: <package> <GHSA id>' is
 #     found in the open issues of <owner/repo> (gh issue list, its titles
-#     compared as text, not a search) and its body is replaced by the alert's
-#     (gh issue edit); with no such issue one is filed (gh issue create),
+#     compared as text, not a search) and its body is replaced by the group's
+#     (gh issue edit), which lists every alert of the group (its url and its
+#     manifest_path); with no such issue one is filed (gh issue create),
 #     labelled security and actions-alert (not cve: the cve issues are the
 #     rescan's findings), the two labels created first if missing;
 #   - one markdown line in <out.md> names the package, the GHSA id, the
-#     severity, the alert's url and the issue.
+#     severity, each alert's url and file, and the issue.
 # No open actions alert: <out.md> is one line saying so, and no issue is read.
 # The open issues are read as open-cve-issues.sh reads them: retried, and a
 # list as long as the limit is no answer. An unread list, or an issue that
-# cannot be filed or edited, fails by name (exit 1): an unread list would
-# file a duplicate.
+# cannot be filed or edited, fails by name (exit 1) and nothing is written
+# to <out.md> (a report would read as every alert handled): an unread list
+# would file a duplicate.
 #
 # Exit codes: 0 every open actions alert is reported (or there is none); 1 the
 # alerts or the issues could not be read, an issue could not be filed or
@@ -162,7 +167,8 @@ while [ -n "$url" ]; do
   done
 done
 
-# The open alerts of the actions ecosystem, one compact JSON line each.
+# The open alerts of the actions ecosystem, grouped by (package, GHSA id):
+# one compact JSON line per group, its alerts' url and manifest in .alerts.
 # shellcheck disable=SC2016  # a jq expression, not shell expansion
 if ! jq -c 'select((.state // "open") == "open")
     | select(((.dependency.package.ecosystem // .security_vulnerability.package.ecosystem // "") | ascii_downcase) == "actions")
@@ -173,7 +179,9 @@ if ! jq -c 'select((.state // "open") == "open")
        summary: (.security_advisory.summary // ""),
        patched: (.security_vulnerability.first_patched_version.identifier // "none"),
        manifest: (.dependency.manifest_path // ""),
-       url: .html_url}' "$WORK/alerts" > "$WORK/actions"; then
+       url: .html_url}' "$WORK/alerts" \
+    | jq -c -s 'group_by([.package, .ghsa])[]
+        | .[0] + {alerts: map({url, manifest})} | del(.url, .manifest)' > "$WORK/actions"; then
   err "${REPO}: the alerts that were read could not be judged"
   exit 1
 fi
@@ -220,14 +228,15 @@ failed=0
 : > "$WORK/report"
 while IFS= read -r alert; do
   package=$(jq -r .package <<<"$alert"); ghsa=$(jq -r .ghsa <<<"$alert")
-  severity=$(jq -r .severity <<<"$alert"); alert_url=$(jq -r .url <<<"$alert")
+  severity=$(jq -r .severity <<<"$alert")
+  listed=$(jq -r '[.alerts[] | "\(.url) (\(.manifest))"] | join(", ")' <<<"$alert")
   title="actions alert: ${package} ${ghsa}"
   # shellcheck disable=SC2016  # a jq expression, not shell expansion
-  body=$(jq -r '"Open Dependabot alert on the GitHub Action `\(.package)`: \(.url)\n\n"
-    + "- advisory: \(.ghsa)\(if .cve != "" then " (\(.cve))" else "" end): \(.summary)\n"
+  body=$(jq -r '"Open Dependabot alerts on the GitHub Action `\(.package)`, one per workflow file:\n\n"
+    + ([.alerts[] | "- \(.url): `\(.manifest)`\n"] | join(""))
+    + "\n- advisory: \(.ghsa)\(if .cve != "" then " (\(.cve))" else "" end): \(.summary)\n"
     + "- severity: \(.severity)\n"
-    + "- first patched version: \(.patched)\n"
-    + "- manifest: \(.manifest)\n\n"
+    + "- first patched version: \(.patched)\n\n"
     + "Renovate opens no fix pull request for an alert of the actions ecosystem (Req 3.14, finding F14): "
     + "update the pin by hand. The daily rescan updates this issue while the alert is open."' <<<"$alert")
   number=$(jq -r --arg t "$title" '[.[] | select(.title == $t) | .number] | first // empty' "$WORK/issues")
@@ -245,8 +254,8 @@ while IFS= read -r alert; do
     number="${created##*/}"
     echo "filed #${number}: ${title}"
   fi
-  printf -- '- %s %s (%s): %s, issue #%s\n' "$package" "$ghsa" "$severity" "$alert_url" "$number" >> "$WORK/report"
+  printf -- '- %s %s (%s): %s, issue #%s\n' "$package" "$ghsa" "$severity" "$listed" "$number" >> "$WORK/report"
 done < "$WORK/actions"
 
+[ "$failed" -eq 0 ] || exit 1
 cp "$WORK/report" "$REPORT"
-exit "$failed"
