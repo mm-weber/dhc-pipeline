@@ -778,7 +778,7 @@ Each matrix workflow therefore ends in a static **fan-in job** (`build gate`,
 `e2e gate`) that fails if any leg failed and passes when legs were skipped
 ("nothing affected" is a pass) — but only if the detection job itself
 succeeded, because a failed detection that skips everything gated nothing.
-Require the fan-in jobs plus `validate`'s two jobs and `chart`'s gate in
+Require the fan-in jobs plus `validate`'s three jobs and `chart`'s gate in
 branch protection.
 
 The ruleset that does so is committed as `.github/rulesets/main_sec.json`,

@@ -507,7 +507,7 @@ jobs:
           NODE_PATH="$PWD/test/renovate/node_modules" node test/renovate/managers.test.mjs
 
   go-unit:
-    name: go modules (e2e + rescan tool)
+    name: go module (e2e)
     runs-on: ubuntu-latest
     env:
       # The Go that runs here is the test/go.mod toolchain line, exactly
