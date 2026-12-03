@@ -605,11 +605,192 @@ design (Req 2.7 to 2.13; "look first, sign what you looked at, label last"):
    cosign's attestation manifest, and `check-provenance.sh` verifies each
    digest before any tag (Req 2.9, 2.27). A stop here is described in
    [A release stopped at the provenance steps](#a-release-stopped-at-the-provenance-steps).
-9. **Tags last.** The definition-derived tags move to the new digest, and the
-   run re-reads each tag and asserts it resolves to the digest that was
-   signed; any mismatch is a red run with the tags untouched.
+9. **Tags last, one at a time, unless main has moved on with this
+   image or a tag already serves a newer build.** The step "apply definition-derived tags" runs `scripts/apply-tags.sh`, which does four
+   things in this order:
+   1. **Tip check** (Req 2.34). Before any tag is written it reads main's tip
+      with `git ls-remote <server>/<repository> refs/heads/main` (no token,
+      the repository is public), tried up to four times, 10, 30 and 90
+      seconds apart. When the tip is the commit this leg was built from, the
+      tags move. When it is a newer commit, the script asks GitHub's compare
+      API which files changed between the two
+      (`GET <api>/repos/<repository>/compare/<commit>...<tip>`, with the
+      job's `GITHUB_TOKEN` in a header file, never on the command line,
+      retried the same way) and hands the paths to `push_selection` in
+      `scripts/definition-lib.sh`, the same function build.yml's job
+      "affected definitions" uses to pick what a push to main releases
+      (today `image/<name>/image.yaml` alone; build.yml, VEX and
+      accepted-risk files pick a definition only on a pull request):
+      - a changed path picks this definition: that commit's own push run
+        releases it, so no tag moves. The leg prints
+        `::notice::<name>: not tagged: built from <commit>, main is now at <tip>, which changes <name>: <path> (Req 2.34)`
+        (the first such path), writes the same line without `::notice::`
+        to the job summary and ends green;
+      - no changed path picks it: the tags move as below, and the leg prints
+        `::notice::<name>: built from <commit>, main moved to <tip> without changing <name> (Req 2.34)`
+        and writes the same line to the summary.
 
-A failed step publishes nothing and reports itself (Req 2.5). BuildKit
+      Both commits are shortened to seven characters. No tag moves and the
+      leg goes red, naming the reason in an `::error::` line, when the tip
+      cannot be read, or the compare cannot be read, or its answer may not
+      name every change: a status other than `ahead` (the leg's commit is
+      not an ancestor of the tip), no files list, or 300 files or more (the
+      most GitHub lists). It never tags on an unknown tip or an unknown
+      change set.
+   2. **No move back to an older build** (Req 2.34). Still before any
+      write, each tag is read with `crane manifest <image>:<tag>`. A tag not
+      there yet (`MANIFEST_UNKNOWN`) is a first publish; any other failed
+      read moves no tag and the leg goes red. A tag on another digest than
+      the signed one has its build commit read from BuildKit's provenance
+      record, which the build step attaches to the index on main
+      (`provenance: mode=max`): the index's entries annotated
+      `vnd.docker.reference.type: attestation-manifest`, in each the layer
+      annotated `in-toto.io/predicate-type: https://slsa.dev/provenance/v1`
+      (read with `crane manifest` and `crane blob`), and in that statement
+      `.predicate.runDetails.metadata.buildkit_metadata.vcs.revision`, else
+      `.predicate.buildDefinition.internalParameters.github_workflow_sha`.
+      A `crane manifest` or `crane blob` that fails while reading that
+      record moves no tag and the leg goes red:
+      `::error::<name>: the build record of <tag> could not be read; no tag moved (Req 2.34)`.
+      When the tag's build commit is the leg's own, the later run is the
+      newer build (a nightly that picked up a package fix): the record's
+      `.predicate.buildDefinition.internalParameters.github_run_id` is
+      compared with this run's `GITHUB_RUN_ID` (set by the runner) as
+      numbers, not as text:
+      - a later run: no tag moves. The leg prints
+        `::notice::<name>: not tagged: <tag> already serves a later build of the same commit (run <run id>, this is run <this run id>) (Req 2.34)`,
+        writes the same line without `::notice::` to the job summary and
+        ends green;
+      - the same run (a re-run keeps its run id) or an earlier one: the
+        check goes on to the next tag, then the tags move;
+      - a record that names no run id: treated as older, the check goes on
+        and the leg prints
+        `::warning::<name>: <tag> serves a build of the same commit whose record names no run id, treated as older`.
+
+      For any other commit GitHub's compare API orders the two
+      (`GET <api>/repos/<repository>/compare/<commit>...<tag's commit>`,
+      the same header file and retries; each build commit compared once):
+      - `ahead`, the tag's build is newer: no tag moves. The leg prints
+        `::notice::<name>: not tagged: <tag> already serves a build of <tag's commit>, newer than <commit> (Req 2.34)`,
+        writes the same line without `::notice::` to the job summary and
+        ends green;
+      - `behind` or `identical`, the tag's build is older: the check goes
+        on to the next tag, then the tags move;
+      - `diverged` (the line says `is diverged: neither build is newer`),
+        any other status (`is <status>`), an answer whose status cannot be
+        read (`is unreadable`), or a compare that cannot be read: no tag
+        moves and the leg goes red, naming the tag and both commits in an
+        `::error::` line.
+
+      A digest whose record was read but names no build commit (published
+      before the build attached `mode=max` provenance) is treated as older:
+      the tags move and the leg prints
+      `::warning::<name>: <tag> has no build record (published before provenance mode=max), treated as older`,
+      a choice the owner may revisit.
+   3. **Copy, full version first** (Req 2.35). Each tag is written with
+      `crane tag <image>@<digest> <tag>`, which copies the signed manifest's
+      bytes inside the image's own repository: the full version tag first,
+      then major.minor, then major, counted by the dots of the version
+      before the first `-`, whatever the order of `tags:` in image.yaml.
+      Every line of the step's tags must be `<image>:<tag>`, as the meta
+      step writes them; any other line (a bare `9.1.3`, which crane would
+      read as Docker Hub's `library/9.1.3`, or a reference in another
+      repository such as `ghcr.io/mm-weber/grafana:12` on valkey's
+      leg) ends the step with exit 2 naming the line, before anything is
+      read or written.
+   4. **Read back before the next** (Req 2.36). After each write `crane
+      digest` reads the tag back; the next tag is written only when it
+      resolves to the signed digest. A read-back that names another digest,
+      or a write or a read that fails, stops there: no further tag moves, the
+      leg goes red with one `::error::` line naming the tag, then the digest it
+      read and the signed digest (a mismatch) or the write or read that
+      failed, then the tags not written (`stopped before <tags>`). The job
+      summary gets three lines: `<name>: stopped at <tag>, the tags after it
+      not written (Req 2.36)`; `moved: <tags>`, the tags written before it
+      and, on a mismatch, that tag too, since it was written; `not moved:
+      <tags>`, the tag it stopped at and every tag after it. On success it prints `<tag> -> <digest>` per tag and
+      writes `<name>: published <n> tag(s) on <digest>` to the summary.
+
+   Example, valkey 9.1.3 (tags `9-alpine3.23`, `9.1-alpine3.23`,
+   `9.1.3-alpine3.23`): the nightly builds valkey from, say, commit `a1b2c3d`.
+   - Nothing lands on main meanwhile: `9.1.3-alpine3.23` is written and
+     read back, then `9.1-alpine3.23`, then `9-alpine3.23`; the summary
+     says `valkey: published 3 tag(s) on sha256:...`.
+   - A bump of valkey's image.yaml merges while the leg signs, so main's
+     tip is now `e4f5a6b`, which changes `image/valkey/image.yaml`: no tag
+     moves, the log and the summary say `valkey: not tagged: built from
+     a1b2c3d, main is now at e4f5a6b, which changes valkey:
+     image/valkey/image.yaml (Req 2.34)`, and the leg is green. The new
+     digest is signed and attested but untagged (frozen, Req 2.11); the tags
+     stay on the last release until the merge's own push run, whose valkey
+     leg waits in `release-valkey` behind this one, releases valkey from
+     `e4f5a6b`.
+   - A docs-only merge lands at 04:55 while the nightly's grafana leg
+     (started 04:47, built from `a1b2c3d`) signs, so main's tip is now
+     `e4f5a6b`: the compare lists `docs/user-manual.md` alone, which picks
+     no definition, so grafana's tags move as in the first case, and the
+     summary says `grafana: built from a1b2c3d, main moved to e4f5a6b
+     without changing grafana (Req 2.34)`. The merge's push run has no
+     grafana leg, so skipping here would hold grafana's security fix back to
+     the next nightly. A merge that changes build.yml alone does the same:
+     a push picks definitions by their image.yaml only.
+   - Monday's nightly, built from `9e8f7a6`, rebuilt grafana with a
+     package security fix and moved its tags. The owner then re-runs
+     Sunday's failed grafana leg, built from the older `5d4c3b2`. No commit
+     since `5d4c3b2` changes `image/grafana/image.yaml`, so the tip check
+     lets it through; but `13.1.7-alpine3.23` already serves a build whose
+     provenance record names `9e8f7a6`, and the compare
+     `5d4c3b2...9e8f7a6` answers `ahead`. No tag moves, the leg is green,
+     and the log and the summary say `grafana: not tagged:
+     13.1.7-alpine3.23 already serves a build of 9e8f7a6, newer than
+     5d4c3b2 (Req 2.34)`. Without this check the re-run would have moved
+     grafana's tags back to Sunday's unpatched build.
+   - Monday's and Tuesday's nightlies both build grafana from the same
+     commit `3f2e1d0`, nothing having merged in between; Tuesday's
+     (run `40198765432`) picks up an Alpine package fix and moves the
+     tags. The owner then re-runs Monday's failed grafana leg (run
+     `40112233445`; a re-run keeps its run id). The tip check lets it
+     through, and the build commit of `13.1.7-alpine3.23` is its own, so
+     the run ids decide: `40198765432` is later, no tag moves, the leg is
+     green, and the log and the summary say `grafana: not tagged:
+     13.1.7-alpine3.23 already serves a later build of the same commit
+     (run 40198765432, this is run 40112233445) (Req 2.34)`. Without this
+     check the re-run would have moved the tags back to Monday's build,
+     without the package fix.
+   - The read-back of `9.1-alpine3.23` names another digest: the run goes red
+     at that tag, `9.1.3-alpine3.23` is already on the new release,
+     `9-alpine3.23` is not written and stays on the last good release.
+
+   Nothing is rolled back after a stop: with this order every tag stays on a
+   signed release, the full tag on the new one and the aliases not written on
+   the last good one, which the next release moves on. This is the one step
+   where a failed leg can still have published. Two runs never tag one
+   definition at once (Req 2.33): on main the release job's concurrency group
+   is `release-<name>` with `cancel-in-progress: false`, so the nightly, a
+   merge, a dispatch and a re-run of one definition wait for each other while
+   the other definitions go on. The group carries `queue: max`, so waiting
+   legs queue (up to 100) and run in order; none is cancelled by a later
+   arrival. A pull request's leg gets a group of its
+   own run (`build-<name>-<run id>`) and never waits on a release.
+   `lint-release-steps.sh` in validate holds the group and the step's wiring.
+   What this cannot close: a window of seconds between the tip check and the
+   first write, in which a newer commit can land, and a tag moved by hand,
+   which is seen only when the next release reads it back. A known limit: a
+   single commit that edits a definition's image.yaml and takes it out of the
+   active set skips the older leg's tags (the commit changes the definition)
+   while its own push run leaves the definition out (inactive, not built), so
+   the tags stay on its last good release, which is what deactivating it
+   wants.
+
+A failure at any step before the tag step publishes nothing from its leg and
+reports itself (Req 2.5).
+Each definition is its own leg of the build matrix (`fail-fast: false`),
+so the other legs of the run go on and release: in the nightly run one
+broken image does not hold back another image's security fix. Example: in a
+run building grafana and valkey whose valkey leg fails at its release-time
+scan, grafana's leg still pushes, signs, attests and tags; valkey's digest,
+already pushed by digest only, is never signed or tagged, so valkey
+publishes nothing; the build gate turns the run red. BuildKit
 provenance (`mode=max`) is attached by the build itself.
 
 **The nightly** (`build.yml` on the `47 4 * * *` cron, Req 2.14) runs the
@@ -798,7 +979,7 @@ finding F32) fails when the export lacks one of them or the strict up-to-date
 setting, when it is not switched on for the default branch (`enforcement`
 `active`, `target` `branch`, `~DEFAULT_BRANCH` included), or when a declared
 check is no job name in a workflow. How to change
-the ruleset: `.github/rulesets/README.md`. The daily rescan
+the ruleset: `.github/rulesets/README.md` (register row M28). The daily rescan
 compares it against the live rulesets API through anonymous reads
 (`scripts/check-governance.sh`, Req 9.9): by name, over name, target,
 enforcement, conditions and rules, in both directions, with bypass actors
@@ -931,10 +1112,11 @@ scripts/unpack-provenance.sh store answer.json ghcr.io/mm-weber/dhc/<name> sha25
 scripts/check-provenance.sh verify . "ghcr.io/mm-weber/dhc/<name>@sha256:<hex>"
 ```
 
-Once per digest that lost it: the index and each platform manifest.
+Once per digest that lost it: the index and each platform manifest
+(register row M31).
 
 **A bump of `actions/attest-build-provenance` is merged by hand and
-watched.** Renovate offers it after three days and never merges it itself.
+watched** (register row M30). Renovate offers it after three days and never merges it itself.
 A green pull request says nothing about the new version: the suites read a
 bundle recorded with v4.2.2, and the four steps run on main only. So:
 
@@ -980,7 +1162,7 @@ different automation and a different reviewer job:
 
 | PR shape | What automation did | Automerge | Your job |
 |----------|---------------------|-----------|----------|
-| **From-source bump** (cert-manager ×3 grouped, hardened-app, valkey+compat grouped) | `refresh-definition.sh` recomputed checksum, `COMMIT_SHA`, VERSION/SEMVER vars, all three tags, ldflags stamps — from the one ref Renovate moved (Req 3.2) | patch + digest, on green CI (Req 3.5); majors staged behind Dependency Dashboard approval (Req 3.4) | For minors/majors: review the diff coherence, let the gates argue the rest |
+| **From-source bump** (cert-manager ×3 grouped, hardened-app, valkey+compat grouped) | `refresh-definition.sh` recomputed checksum, `COMMIT_SHA`, VERSION/SEMVER vars, all three tags, ldflags stamps: from the one ref Renovate moved (Req 3.2) | patch + digest, on green CI (Req 3.5); majors staged behind Dependency Dashboard approval (Req 3.4) | For minors/majors: review the diff coherence, let the gates argue the rest (register M9) |
 | **grafana repackage bump** | `refresh-grafana.sh` resolved the opaque build id from three sources (versions API, apt index, GitHub assets; all answering sources must agree), confirmed both arch tarballs are actually served, re-pinned both per-arch SHA-256s from the `dl.grafana.com` sidecars (ADR 0002) | **Never**: it swaps a binary we did not build | Review version sanity + chart implications; the product lint no longer stops a version bump with VEX claims, only the scan gate does, when a finding is open (register M8): [carrying a statement over a bump](#carrying-a-statement-over-a-version-bump) |
 | **Build-layer bump** (`syntax=` frontend, `dhi.io/golang` builder) | Tag + digest moved in every definition; source checksums untouched by design | No | Review; expect scan-gate deltas — a newer Go toolchain moves stdlib CVEs in every compiled image (register M2) |
 | **Chart pin bump** | Tag and/or digest moved in chart values (same-tag rebuilds reach charts too); triggers the e2e *upgrade* path (Req 5.6) | Digest-only moves: yes, on green required checks (Req 3.12); tag moves: no | Review the upgrade e2e result (register M20) |
@@ -2087,7 +2269,7 @@ repository; the variant is a tag suffix. Rules that follow, all enforced:
 The reference set is every directory under `image/`; the active set is the
 list in `catalogue-policy.yaml` naming the ones the catalogue builds,
 tracks, tests and publishes (Req 1.13). Deactivating a definition is
-removing its line, nothing else: the directory stays (the reference keeps
+removing its line, nothing else (register row M32): the directory stays (the reference keeps
 it to demonstrate the switch). Deleting the directory is another step, with
 a record of its own: [a published pair that leaves the
 tree](#a-published-pair-that-leaves-the-tree), below.
@@ -2375,6 +2557,9 @@ docker buildx build -f image/hardened-app/image.yaml image/hardened-app/
 
 ### Operator setup
 
+Both tokens below are renewed by hand before they expire, the secret
+updated with the new value (register row M33).
+
 | Secret | Used by | Scope |
 |--------|---------|-------|
 | `DHI_USERNAME` / `DHI_TOKEN` | build.yml (frontend + builder pulls), renovate.yml (docker datasource for dhi.io pins) | Docker Hub credentials with DHI access (Community tier suffices) |
@@ -2625,7 +2810,7 @@ documentation — each states what it enforces and why it exists.
 | `triage-policy.sh` | `<root> <query>` | The one reader of the policy's `triage` section: aperture, ceilings, KEV ceiling, warning window, feed URL, the support statement; refuses a section with holes (Req 6.49) |
 | `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json> <compile-reports-dir>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass: a missing or unparseable file, and a file that parses but is not the catalogue (its `vulnerabilities` must be a non-empty list and the feed's `count` must equal the list's length; the Go reader `ParseKEV` holds the same rule), exit 2 (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode means today is before `expired_at`, judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2. In rescan mode the reports read for an exception file `<definition>.yaml` are those of the digests compiled under that definition (finding F25): the report file name carries the repository's short name, which two definitions can share, so the script reads the field `image` of each compile report `<name>__<12 hex>.report.json` in the fourth argument's directory and takes that digest's `<name>__<12 hex>__<platform>.json` reports. The pairing fails closed: a compile report it cannot read or that names no definition in `image`, and a `*.json` in the reports directory that no compile report claims by its `<name>__<12 hex>` stem, are each an error by name and end the run with exit 1 after the tiers are printed, because those findings would be tiered against nothing. A scan report of an exception file's definition that cannot be read, or is JSON but not an object, ends the run the same way, by name and with a count line of its own, because its findings would be missing from the tiers (rescan mode only: the gate skips a report that is not readable JSON, and stops with an uncaught error on one that is not an object). An exception file whose definition no compile report names gets one warning line and its exceptions are held to the largest applicable ceiling |
 | `compile-vex.sh` | `<src> <out> <definition> <digest> [tag…]` | Render VEX source per build: stamp digest, drop out-of-scope, record every drop via `COMPILE_VEX_REPORT` (Req 6.28 to 6.30, 6.32). With scan reports it measures exceptions against the UTC day of the newest report, found by time and not by text (an exception is expired when that day is its `expired_at` or later), and refuses a report without a `CreatedAt` that reads as a time instead of taking the wall clock; an exception whose `decided_at` or `expired_at` is not a plain `YYYY-MM-DD` date is refused before a document is written; the document's timestamp is the newest statement's, found by time and written in UTC to the second |
-| `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`) and the removed list (`removed_pairs`, and `removed_upstream` for the entries marked `served_by: upstream`); every consumer goes through it |
+| `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`) and the removed list (`removed_pairs`, and `removed_upstream` for the entries marked `served_by: upstream`); every consumer goes through it. `push_selection` is the one statement of what a push to main picks: it reads changed paths on stdin and prints `<name>\t<path>` for each path that picks definition `<name>`, today `image/<name>/image.yaml` alone (`image/valkey/image.yaml` gives `valkey`; `image/valkey/Dockerfile`, `docs/user-manual.md` and `.github/workflows/build.yml` give nothing). build.yml's job "affected definitions" takes the names from it on a push, and `apply-tags.sh` asks it whether a newer commit on main changes the definition it tags (Req 2.34), so the two cannot disagree; the active set filters the job's picks afterwards and is not read there |
 | `refresh-definition.sh` | `<dir>` | postUpgradeTask, from-source archetype: recompute checksum/vars/tags/ldflags from the bumped ref |
 | `refresh-grafana.sh` | `<dir>` | postUpgradeTask, repackage archetype: three-source build-id resolution, per-arch sha re-pin, existence-gated (ADR 0002) |
 | `verify-arch-pins.sh` | `<dir>` | Fetch + verify every per-arch pin against upstream's actual bytes (Req 1.3); a `cross-origin-checksum` definition with no per-arch url and pin fails by name instead of "nothing to verify" (review F6) |
@@ -2658,6 +2843,8 @@ documentation — each states what it enforces and why it exists.
 | `lint-workflow-policy.sh` | `[root]` | Every workflow's cron and permissions equal the policy file's declarations, both directions (Req 7.10) |
 | `lint-rescan-steps.sh` | `[workflow]` | Every rescan step after the scan runs regardless of earlier failures (review D1) |
 | `lint-rescan-reads.sh` | `[workflow]` | The rescan's reads stay closed, rules R1 to R9: the three reads of the open cve issues (the map, the ids, and the bodies for the fill-in step) go through `open-cve-issues.sh` with no fallback, and the re-attestation and the reporter run only when their read succeeded; the scan step keeps the record of unscanned platform manifests and the job's last step checks it with `check-unscanned.sh`; the read of the one open status issue goes through `status-issue.sh` as the exact command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")`, with no fallback, after a `set -e...` line (without it a failed lookup would not fail the step) and with no `gh issue list` or `gh issue view` of the step's own, and the status step runs only when that read succeeded (rule R6); the fill-in step's `--asked "$OUT/cves.txt"` stays beside its `--epss`, and the enrich step's lookup reads the same list, so the ids the cells are filled in for are the ids that were asked (rule R7); the scan step calls `compile-vex.sh` with no fallback (no `||` anywhere in the command) and inside `if ! `, so a failed VEX compile is a branch the step takes by name and never an empty VEX directory the scan reads as "nothing to say" (rule R8, time rule review of 2026-12-01, finding 5; what the branch then does is not read by the lint); the scan step reads the definition of a digest through `definition-of.sh`, and each such command is exactly `if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then` (the two arguments and no third, nothing appended inside the command substitution, no fallback anywhere in it); every command calling `compile-vex.sh` carries `"$definition" "$digest"` and not `"$name" "$digest"`; a command calling `scan-image.sh` exists, and every one carries `"$ref" "$definition"` and not `"$ref" "$name"`, so neither script is handed the repository's name; and the workflow file never holds the text `REATTEST_DEFINITION_OF`, in a comment either, because a replaced helper in the re-attestation would make it disagree with the scan step (rule R9, finding F25; not read by the lint: what the `if ! ` branch does, that the read comes before the compile and the scan, and that nothing overwrites the variable between them) (findings F4, F9, F18, F19, F24, F25) |
+| `lint-release-steps.sh` | `[workflow]` | Run by validate, step "release steps stay stopped by a failed scan (Req 2.26)". In build.yml's release job (the job holding the step `id: relscan`): every step after the scan keeps GitHub's default `success()` condition, none declaring `always()`, `failure()`, `!cancelled()` or `success() \|\|` (Req 2.26). Since cluster 3.17b (Req 2.33), refused by name: a workflow-level `concurrency:`; a job `concurrency:` written as a plain string; no group; a group without `matrix.name`; a group not split by `github.ref == 'refs/heads/main'`, which a pull request's leg shares with the release (plain `release-${{ matrix.name }}`); a main side without `matrix.name` or holding `github.run_id`; an other side without `github.run_id` or without `matrix.name`; `cancel-in-progress` true; no `queue: max`. Req 2.34 to 2.36, refused by name: no step "apply definition-derived tags"; a `run:` other than exactly `scripts/apply-tags.sh`; any of `IMAGE`, `DIGEST`, `TAGS`, `NAME`, `RUN_SHA` missing from `env`; `IMAGE`, `DIGEST`, `TAGS` or `NAME` other than `${{ steps.meta.outputs.image }}`, `${{ steps.build.outputs.digest }}`, `${{ steps.meta.outputs.tags }}` and `${{ matrix.name }}` (an empty value included); `RUN_SHA` other than `${{ github.sha }}`; an `if:` that does not require `github.ref == 'refs/heads/main'` as one of its top-level and-ed terms (any top-level `\|\|` is refused, so `github.ref == 'refs/heads/main' \|\| github.event_name == 'pull_request'` fails while `github.ref == 'refs/heads/main' && (...)` passes); no step before it running `install-tool.sh crane`. A missing `relscan` step or an unreadable file is a refusal. Exit 1 on any violation, each named; on success three lines, one per rule |
+| `apply-tags.sh` | none; `IMAGE`, `DIGEST`, `TAGS`, `NAME`, `RUN_SHA`, `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY`, `GITHUB_API_URL`, `GITHUB_RUN_ID` (digits, set by the runner) and, optional, `GITHUB_TOKEN` from the environment | Run by build.yml's step "apply definition-derived tags". Reads main's tip with `git ls-remote <server>/<repository> refs/heads/main` before any crane call, with definition-lib.sh's retries (`DHC_RETRY_RESTS`, 10 30 90 by default). A tip other than `RUN_SHA`: reads the files changed between the two from GitHub's compare API (`GET <GITHUB_API_URL>/repos/<repository>/compare/<RUN_SHA>...<tip>`, the token in a header file passed to curl as `-H @file`, never in its arguments; the same retries) and hands them to definition-lib.sh's `push_selection`; when one picks `NAME`, no tag moves, the `::notice::` skip naming the first such path goes to the log and the summary, exit 0; when none does, the tags move and `<NAME>: built from <run>, main moved to <tip> without changing <NAME> (Req 2.34)` goes to the log and the summary (Req 2.34). An unreadable tip or compare, or a compare answer that may be incomplete (not JSON, a status other than `ahead`, no files list, a file entry without a filename, 300 files or more), exits 1 with an `::error::` line and no tag moved. Then, still before any write, reads each tag with `crane manifest`: a tag not there yet (`MANIFEST_UNKNOWN`) is a first publish, any other failed read exits 1; a tag on another digest has its build commit read from BuildKit's provenance record in the index (the attestation manifest's SLSA v1 layer, read with `crane manifest` and `crane blob`; `buildkit_metadata.vcs.revision`, else `github_workflow_sha`); a `crane manifest` or `crane blob` failing on that record exits 1, no tag moved; a record naming no commit is treated as older, with a `::warning::` line. When that commit is `RUN_SHA`, the record's `github_run_id` is compared with `GITHUB_RUN_ID` as numbers: a later run moves no tag, the `::notice::` naming the tag and both run ids goes to the log and the summary, exit 0; the same or an earlier run lets the tags move; a record with no run id is treated as older, with a `::warning::` line. Otherwise that commit is ordered by `GET <GITHUB_API_URL>/repos/<repository>/compare/<RUN_SHA>...<that commit>`: `ahead` (the tag's build is newer) moves no tag, the `::notice::` naming the tag and that commit goes to the log and the summary, exit 0; `behind` or `identical` lets the tags move; `diverged`, any other status, an answer whose status cannot be read or an unreadable compare exits 1 with an `::error::` line (Req 2.34). Otherwise writes each tag with `crane tag <IMAGE>@<DIGEST> <tag>` in the order full version, major.minor, major (by the dots of the version before the first `-`, input order among equals), each read back with `crane digest` before the next; the first mismatch, failed write or failed read stops it with exit 1, an `::error::` line and the moved and not moved tags in the summary, no tag on both lines (Req 2.35, 2.36). Nothing is rolled back. A missing variable, a `DIGEST`, `RUN_SHA` or `GITHUB_RUN_ID` of the wrong shape, or a `TAGS` line that is not `<IMAGE>:<tag>` (blank lines skipped) exits 2 before anything is read or written |
 | `release-policy.sh` | `<root> <query>` | The one reader of the policy's `release` section, the page switch included; a misspelt switch is a refusal (Req 2.13, 2.14, 2.17, 6.61, 7.7) |
 | `unpack-provenance.sh` | `store <bundles> <repository> <digest>…` / `subjects <repository> <digest>…` | Names the provenance subjects for the action, and stores GitHub's signed provenance statement as one more layer of cosign's attestation manifest beside each digest; signs nothing (Req 2.27) |
 | `check-provenance.sh` | `verify <root> <image@sha256:digest>`; `report <root> <image@sha256:digest>...`; `require <root> <image@sha256:digest>...` | `verify` is the release's self-check: cosign under the declared issuer and build identity, then the statement's builder identity, build type, source repository, workflow path and ref; exit 1 for a statement that fails, exit 2 when the check could not be made (Req 2.9, 2.28). `report` and `require` ask the same of several references for the rescan and print one line each, `covered` or `uncovered` with the reason: `report` ends with 0 whatever the answers, `require` with 1 after the last reference when one is not covered; both end with 2, before any reference is asked, when the check cannot be made (Req 2.29) |
@@ -2724,7 +2911,7 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | Requirement | Enforced / implemented by |
 |-------------|---------------------------|
 | **Req 1** — Image definition catalogue | `image/*/image.yaml` · `lint-pins.sh` · frontend compile in build.yml · `verify-arch-pins.sh` · ADR 0001 |
-| **Req 2**: Build & release | build.yml release arm: push + cosign + Syft SBOM + provenance; tags from definitions; fail publishes nothing · `lint-removed.sh` and `check-removed.sh` for a published pair that leaves the tree (Req 2.31, 2.32) |
+| **Req 2**: Build & release | build.yml release arm: push + cosign + Syft SBOM + provenance; tags from definitions; a failed leg publishes nothing from it · `apply-tags.sh` moves the tags unless a newer commit on main changes the definition, full version first, each read back (Req 2.34 to 2.36), and the release job's per-definition concurrency group, both held by `lint-release-steps.sh` (Req 2.33) · `lint-removed.sh` and `check-removed.sh` for a published pair that leaves the tree (Req 2.31, 2.32) |
 | **Req 3**: Upstream tracking | renovate.yml (4h cron; Req 3.1: at most 6h) · renovate.json5 managers · refresh tasks · manager fixtures · Dependency Dashboard · three-day quarantine · declared authenticity signals (bump, PR, daily) · chart-version manager |
 | **Req 4** — Chart adaptation | `chart/*/` overlays + READMEs · chart.yml render + Kyverno gate · compat decision protocol |
 | **Req 5** — Integration tests | `test/` Ginkgo suite · e2e.yml kind matrix · upgrade path on both bump shapes · diagnostics artifacts |
@@ -2769,6 +2956,28 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | `PR body` workflow (`.github/workflows/pr-body.yml`, the required check `PR body`), step "PR body opens with a TL;DR and names requirement ids (F28; Req 7.4)": `::error::check-pr-body: the body does not open with a '## TL;DR' heading (its first non-empty line must be '## TL;DR'; docs/CONVENTIONS.md, Pull requests)` | The pull request body's first non-empty line, once HTML comments, fenced code blocks and inline code spans are removed and blanks and a CR trimmed, is not exactly `## TL;DR`: for example `## Summary`, `TL;DR: adds the lint`, `## TL;DR: x`, `##TL;DR`, `# TL;DR`, `## TL;DR` only inside a fenced block, or an empty body. No author is exempt; a Renovate body opens with the `prHeader` of `renovate.json5`, so a Renovate pull request failing here means that header was changed or overridden | Edit the body so it opens with `## TL;DR`; editing re-runs the PR body workflow only. For Renovate, restore the top-level `prHeader` |
 | The same step: `::error::check-pr-body: the body names no requirement id (a requirement such as 'Req 7.4' or a review finding such as 'F28'; docs/CONVENTIONS.md, Pull requests)` | Outside HTML comments, fenced code and inline code, the body names no `Req N.N` (both numbers; `Req 7` is not one) and no `F<n>` (an uppercase F standing alone, n at least 1; `xF28`, `F28a` and `F0` are not one). A disposition (`D1`), a task, an issue number or a commit hash does not count, nor does an id only in the template's comments or written in backticks | Name the requirement or finding the pull request serves as plain text, `Req 7.4` or `F28`; editing re-runs the PR body workflow only |
 | `build`, step "verify per-arch pinned checksums": `::error file=image/<name>/image.yaml::<name>: authenticity class cross-origin-checksum (a repackaged tarball) needs per-arch pins, but no per-arch pinned url and checksum were found (review F6)` | A tarball definition has no url with `${target.arch}` or no pin of two 64-hex halves, so there is nothing to fetch and compare. Before 2026-12-02 the step printed "nothing to verify" and passed. `validate` names the same cause | As for the two rows above: the `${target.arch}` url and the per-arch pin |
+| `build`, step "apply definition-derived tags (Req 2.7, 2.9)", green, but the tags did not move: `::notice::<name>: not tagged: built from <commit>, main is now at <tip>, which changes <name>: <path> (Req 2.34)` (both commits seven characters, the first changed path that picks the definition), the same line in the job summary | A newer commit on main than the leg's changes this definition's inputs, the paths a push to main picks it by (`push_selection`, today `image/<name>/image.yaml`): a bump merged while the leg ran, or this was a re-run of an older run. Example: `grafana: not tagged: built from a1b2c3d, main is now at e4f5a6b, which changes grafana: image/grafana/image.yaml (Req 2.34)`. The digest is signed and attested but untagged | None: that commit's own push run releases the definition (its leg waits in the same concurrency group). When the definition is no longer in the active set, that run leaves it out and its tags stay on the last good release, as deactivation wants |
+| The same step, green with the tags moved, and `::notice::<name>: built from <commit>, main moved to <tip> without changing <name> (Req 2.34)`, the same line in the job summary | Main moved on while the leg ran, by a commit that picks no definition on a push: a docs merge, a build.yml change. Example: a docs merge at 04:55 during the nightly's grafana leg gives `grafana: built from a1b2c3d, main moved to e4f5a6b without changing grafana (Req 2.34)`, and grafana's tags move, since the merge's push run has no grafana leg | None: a note, not a fault |
+| The same step: `::error::<name>: main's tip could not be read (git ls-remote <server>/<repository> refs/heads/main: <reason>, after <n> attempts); no tag moved (Req 2.34)` (reason `no refs/heads/main listed` when the answer lists no main) | GitHub did not answer the read of main's tip on any attempt (four by default, 10, 30 and 90 seconds apart). No tag is moved on an unknown tip | Re-run the failed job once GitHub answers; the tags stay on the last release until then |
+| The same step: `::error::<name>: the change from <commit> to main's tip <tip> could not be read (<url>: <reason>, after <n> attempts); no tag moved (Req 2.34)`, or with `<url>: HTTP 403: <message>; hourly budget resets at <HH:MM>Z, not retried` in the brackets | GitHub's compare API did not answer on any attempt (four by default, 10, 30 and 90 seconds apart), or refused for an exhausted rate limit. No tag is moved on an unknown change set | Re-run the failed job once GitHub answers (after the reset time for a rate limit); the tags stay on the last release until then |
+| The same step: `::error::<name>: <reason> (<api>/repos/<repository>/compare/<commit>...<tip>); no tag moved (Req 2.34)`, the reason one of `the compare status is <status>, not ahead: the build commit is not an ancestor of the tip of main`, `the compare lists <n> files, 300 or more, the most GitHub lists, so the change set may be cut short`, `the compare answer carries no files list`, `a compare file entry carries no filename`, `the compare answer is not JSON`, `the compare answer is not an object`, `the compare answer could not be read` | The compare answered, but its answer may not name every change: main was rewritten so the leg's commit is not behind the tip (`diverged` or `behind`), more than 299 files changed since the leg's commit, or the answer is not of the shape GitHub documents. The script never tags on a change set it cannot see whole | Dispatch `build` naming the image, which builds from the current tip; the tags stay on the last release until then |
+| The same step, green, but the tags did not move: `::notice::<name>: not tagged: <tag> already serves a build of <commit>, newer than <leg's commit> (Req 2.34)` (both commits seven characters, the first tag in the order full version, major.minor, major that does), the same line in the job summary | A tag already serves a build of a commit newer than the leg's, read from BuildKit's provenance record of the tag's digest (`vcs.revision`, else `github_workflow_sha`) and ordered by GitHub's compare (`ahead`). Typically a re-run of an older leg: Monday's nightly, built from `9e8f7a6`, moved grafana's tags; a re-run of Sunday's failed grafana leg, built from `5d4c3b2`, gives `grafana: not tagged: 13.1.7-alpine3.23 already serves a build of 9e8f7a6, newer than 5d4c3b2 (Req 2.34)`. The leg's digest is signed and attested but untagged | None: the tags stay on the newer build, which this leg would have replaced with an older one |
+| The same step, green, but the tags did not move: `::notice::<name>: not tagged: <tag> already serves a later build of the same commit (run <run id>, this is run <this run id>) (Req 2.34)`, the same line in the job summary | A tag already serves a build of the leg's own commit by a later run: the build record's `github_run_id`, compared with the leg's `GITHUB_RUN_ID` as numbers, is greater. Typically a re-run of an older run's failed leg after a later nightly of the same commit picked up a package fix: Monday's and Tuesday's nightlies build `3f2e1d0`, Tuesday's (run `40198765432`) moves grafana's tags, and a re-run of Monday's failed grafana leg (run `40112233445`) gives `grafana: not tagged: 13.1.7-alpine3.23 already serves a later build of the same commit (run 40198765432, this is run 40112233445) (Req 2.34)`. A re-run keeps its run id, so a re-run of the run that tagged moves the tags. The leg's digest is signed and attested but untagged | None: the tags stay on the later build, which this leg would have replaced with an earlier one |
+| The same step, green with the tags moved, and `::warning::<name>: <tag> serves a build of the same commit whose record names no run id, treated as older` | The tag's build record names the leg's own commit but no `github_run_id` (or one that is not digits), so the two runs cannot be ordered. It is treated as older, so the tags move | None for one such digest. If it recurs on recent releases, read the record (`crane manifest`, `crane blob`) and check `.predicate.buildDefinition.internalParameters.github_run_id` |
+| The same step: `::error::<name>: the build record of <tag> could not be read; no tag moved (Req 2.34)` | A `crane manifest` of an attestation manifest or a `crane blob` of a provenance layer of the tag's current digest failed: a registry outage, a refused token, a blob gone. No tag is moved without knowing which build the tag serves | Re-run the failed job once the registry answers; the tags stay on the last release until then |
+| The same step, green with the tags moved, and `::warning::<name>: <tag> has no build record (published before provenance mode=max), treated as older` | The tag's current digest carries no BuildKit provenance record that names a build commit (no attestation manifest, no SLSA v1 layer, or no build commit in it; a record that cannot be read is an error, below), as for a digest published before the build attached `provenance: mode=max`. It is treated as older than the leg's build, so the tags move; a choice the owner may revisit | None for a digest from before `mode=max`. On a recent release, check that the build step still sets `provenance: mode=max` on main |
+| The same step: `::error::<name>: what <tag> serves could not be read (<crane's error>); no tag moved (Req 2.34)` | `crane manifest <image>:<tag>` failed for a reason other than `MANIFEST_UNKNOWN` (a tag not there yet, a first publish): a registry outage, a refused token. No tag is moved without knowing what each tag serves | Re-run the failed job once the registry answers; the tags stay on the last release until then |
+| The same step: `::error::<name>: <tag> serves a build of <commit>, whose order against <leg's commit> could not be read (<url>: <reason>, after <n> attempts); no tag moved (Req 2.34)`, or with `<url>: HTTP 403: <message>; hourly budget resets at <HH:MM>Z, not retried` in the brackets | GitHub's compare API, asked which of the two builds is newer, did not answer on any attempt (four by default, 10, 30 and 90 seconds apart), or refused for an exhausted rate limit | Re-run the failed job once GitHub answers (after the reset time for a rate limit); the tags stay on the last release until then |
+| The same step: `::error::<name>: <tag> serves a build of <commit>; the compare status against <leg's commit> is diverged: neither build is newer (<api>/repos/<repository>/compare/<leg's commit>...<commit>); no tag moved (Req 2.34)`, or the same with `is <status>` for any other status the script does not know, or `is unreadable` when the answer is not JSON or carries no status | The two build commits are on separate histories (main was rewritten, or the tag was built from a commit no longer on main), or the compare answer is not of the shape GitHub documents. Neither build can be called newer, so no tag moves | Dispatch `build` naming the image, which builds from the current tip; the tags stay where they are until then |
+| The same step: `::error::<name>: tag <tag> resolves to <digest read>, not the signed digest <signed digest>; stopped before <tags not written> (Req 2.36)` (`stopped before no further tag` when it was the last); the summary's `moved:` and `not moved:` lines | The tag read back right after its write names another digest: something else wrote it in between (a hand move, or a run outside the concurrency group). The tags before it are on the new release, the rest on the last good one | Find who wrote the tag (the registry's package page, the other runs); then re-run the leg (it moves no tag when a newer commit on main changes this definition) or dispatch `build` naming the image, which writes every tag again in order |
+| The same step: `::error::<name>: writing tag <tag> from <image>@<digest> failed; stopped before <tags> (Req 2.36)`, or `::error::<name>: reading tag <tag> back failed; stopped before <tags> (Req 2.36)`, with crane's own error above it | A registry outage or refusal halfway through the tags. The full version tag is written first, so the tags already written are the most specific ones, and the aliases not written stay on the last good release; nothing is rolled back | Re-run the failed job once the registry answers |
+| The same step: `apply-tags.sh: <VARIABLE> is not set`, `apply-tags.sh: DIGEST '<value>' is not a digest (sha256: and 64 lowercase hex digits)` or `apply-tags.sh: RUN_SHA '<value>' is not a commit (40 lowercase hex digits)` or `apply-tags.sh: GITHUB_RUN_ID '<value>' is not a run id (digits)`, or `apply-tags.sh: TAGS line '<line>' is not <image>:<tag>`, exit 2 | The step's `env:` lost a variable, an earlier step's output was empty, `GITHUB_RUN_ID` (a default variable of every runner, not passed in `env:`) was overridden, or a tag line is not in the image's own repository: a bare `9.1.3` (crane would read Docker Hub's `library/9.1.3`), or `ghcr.io/mm-weber/grafana:12` on valkey's leg. Nothing was read or written | Restore the step's `env:` (`lint-release-steps.sh` names a missing key or a value from elsewhere in validate); for a tag line, the meta step writes `<image>:<tag>` from image.yaml's `tags:` |
+| `validate`, step "release steps stay stopped by a failed scan (Req 2.26)": `::error file=.github/workflows/build.yml::lint-release-steps: job 'release' has no concurrency group, so two runs can tag one definition at once; it needs a concurrency mapping with group: ${{ github.ref == 'refs/heads/main' && format('release-{0}', matrix.name) \|\| format('build-{0}-{1}', matrix.name, github.run_id) }}, cancel-in-progress: false and queue: max (Req 2.33)` | build.yml's release job lost its `concurrency:` block | Restore the block (build.yml, job `release`): the three keys the message names |
+| The same step: `::error file=.github/workflows/build.yml::lint-release-steps: job 'release' has concurrency: '<value>'; concurrency must be a mapping with group, cancel-in-progress and queue, since a plain string leaves cancel-in-progress and queue at GitHub's defaults (Req 2.33)` | The block was written as `concurrency: release-${{ matrix.name }}`, a string, which GitHub reads as the group alone | Write the mapping of the row above |
+| The same step: `::error file=.github/workflows/build.yml::lint-release-steps: job 'release' concurrency group '<group>' is the same for a pull request's leg as for a release on main, so a pull request's leg waits behind a running release of its definition and can cancel a waiting one or be cancelled by it; it needs group: ${{ github.ref == 'refs/heads/main' && format('release-{0}', matrix.name) \|\| format('build-{0}-{1}', matrix.name, github.run_id) }} (Req 2.33)` | The group is not split by `github.ref == 'refs/heads/main'`, for example plain `release-${{ matrix.name }}` | Use the group the message gives. The other group refusals: `does not contain matrix.name, so it does not key one queue per definition`, and by side `leaves matrix.name out of its refs/heads/main side`, `is unique per run on its refs/heads/main side`, `lacks github.run_id on its side for runs off refs/heads/main`, `leaves matrix.name out of its side for runs off refs/heads/main` |
+| The same step: `::error file=.github/workflows/build.yml::lint-release-steps: job 'release' has cancel-in-progress: true; a leg cancelled halfway through its tags leaves them split, so it stays false (Req 2.33)`, or `::error file=.github/workflows/build.yml::lint-release-steps: a workflow-level concurrency block queues or cancels whole runs, every definition with them; the group belongs on the release job, keyed by matrix.name (Req 2.33)` | A cancelling group, or a group on the whole workflow | Remove `cancel-in-progress: true`, or move the group to the release job |
+| The same step: `::error file=.github/workflows/build.yml::lint-release-steps: job 'release' concurrency has no queue: max, so GitHub keeps one pending job per group and a newer arrival cancels the one waiting (a re-run of an older valkey leg cancels a newer valkey release, which then never tags); it needs queue: max (Req 2.33)` | The group lost `queue: max`. Without it GitHub keeps one waiting leg per group, and a third arrival cancels it | Restore `queue: max` beside `cancel-in-progress: false` (GitHub refuses `queue: max` together with `cancel-in-progress: true`) |
+| The same step: `::error file=.github/workflows/build.yml::lint-release-steps: step 'apply definition-derived tags (Req 2.7, 2.9)' must run exactly scripts/apply-tags.sh, with no expression in run: and no inline tagging (Req 2.34 to 2.36)`, or the same step named with `has no <keys> in env; scripts/apply-tags.sh reads them`, `sets RUN_SHA to '<value>'; it is github.sha, the commit the leg was built from`, `sets <KEY> to '<value>'; it is ${{ <source> }}` (`IMAGE` from `steps.meta.outputs.image`, `DIGEST` from `steps.build.outputs.digest`, `TAGS` from `steps.meta.outputs.tags`, `NAME` from `matrix.name`; an empty value is refused too), `does not require the condition github.ref == 'refs/heads/main' (it must be one of the and-ed terms of its if:, with no top-level \|\|), so a run off main could move a tag`, or `::error file=.github/workflows/build.yml::lint-release-steps: job 'release' has no step 'apply definition-derived tags', so nothing here holds how the tags move (Req 2.34 to 2.36)`, or `::error file=.github/workflows/build.yml::lint-release-steps: no step before 'apply definition-derived tags (Req 2.7, 2.9)' installs crane (install-tool.sh crane), which scripts/apply-tags.sh calls (Req 2.36)` | The tag step was edited or renamed: inline tagging, a missing variable, a value from another step, `RUN_SHA` from anything but `${{ github.sha }}`, the main-only condition dropped or or-ed with another (`github.ref == 'refs/heads/main' \|\| github.event_name == 'pull_request'`), or crane installed after it | Restore the step: `run: scripts/apply-tags.sh`, the five `env:` keys with the values the message names, an `if:` of the shape `github.ref == 'refs/heads/main' && (...)`, after step "install cosign and crane" |
 | A release is out upstream but no Renovate PR appears for days | The three-day minimum release age (Req 3.7); the Dependency Dashboard lists it as pending | Wait; if it never ages, the datasource returned no timestamp, which is the point of `timestamp-required` |
 | A bump of the runner (`runs-on: ubuntu-24.04`) or of the probe image (`PROBE_IMAGE`) appears as a PR the day the release is out | By design (Req 3.7 as amended 2026-12-03): they publish no release timestamp and are not aged; an Action, by contrast, waits three days like any github-tags release | Review it at merge as any other |
 | `renovate`, step "RENOVATE_TOKEN can read the Dependabot alerts (F14; Req 3.14)": `::error::check-alert-read: <owner/repo>: GitHub answered HTTP 403 to the Dependabot alerts request: RENOVATE_TOKEN lacks 'Dependabot alerts: read', so Renovate opens no security fix pull request (Req 3.14)` (or HTTP 401, 404) | The token was renewed or replaced without the "Dependabot alerts: read" permission, or it expired (401). Renovate itself only writes "Cannot access vulnerability alerts" to the Dependency Dashboard and carries on | Renew the token with every permission the [operator setup](#operator-setup) row lists, update the secret, dispatch `renovate` |

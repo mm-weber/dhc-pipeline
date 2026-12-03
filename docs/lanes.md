@@ -1,6 +1,6 @@
 # The lanes: what runs, and why
 
-The catalogue is a set of lanes: each is one path work takes through the repository, from a trigger to a published result. This page draws each lane once. A box is a step; its label names the requirement it fulfils (`Req n.m`, in [requirements.md](../.specs/dhc-catalogue-mvp/requirements.md)) and the design decision or ADR it rests on (`Decision n` in [design.md](../.specs/dhc-catalogue-mvp/design.md#key-design-decisions), ADRs in [docs/decisions/](decisions/)). A slanted box is a value declared in `catalogue-policy.yaml`, a diamond a branch on such a value, a rounded box an outcome. The table under each graph says where each step runs and where it is explained. GitHub draws the graphs; their text is in this file and changes in the pull request that changes the lane (Req 9.21).
+The catalogue is a set of lanes: each is one path work takes through the repository, from a trigger to a published result. This page draws each lane once. A box is a step; its label names the requirement it fulfils (`Req n.m`, in [requirements.md](../.specs/dhc-catalogue-mvp/requirements.md)) and, where it rests on one, the design decision or ADR (`Decision n` in [design.md](../.specs/dhc-catalogue-mvp/design.md#key-design-decisions), ADRs in [docs/decisions/](decisions/)). A slanted box is a value declared in `catalogue-policy.yaml`, a diamond a branch on such a value, a rounded box an outcome. The table under each graph says where each step runs and where it is explained. GitHub draws the graphs; their text is in this file and changes in the pull request that changes the lane (Req 9.21; manual-controls register row M29).
 
 ## The lane map
 
@@ -507,7 +507,7 @@ flowchart TB
     ONE["That one definition"]
     FIL["Keep only active definitions;<br/>each one dropped is named in the log<br/>Req 1.14, 1.15 · Decision 11"]
     ANY{"Any left?"}
-    LEG(["One leg per definition,<br/>drawn in the next two graphs"])
+    LEG(["One leg per definition, on main one at a time<br/>for each definition · Req 2.33;<br/>drawn in the next two graphs"])
     NONE(["No leg runs, nothing released"])
     RED(["The run fails, the name given · Req 1.15"])
     CRON --> SCH
@@ -594,14 +594,24 @@ flowchart TB
     VEX["Compile the digest's one OpenVEX document<br/>an uncovered finding: under_investigation,<br/>with the report's timestamp<br/>Req 2.12, 6.37 · ADR 0003"]
     SIGN["Sign the index and every manifest<br/>each manifest: SPDX, CycloneDX, OpenVEX<br/>the index: each SPDX, the same OpenVEX<br/>Req 2.9 · Decision 6 · ADR 0003"]
     PROV["SLSA provenance, unless its mode is off<br/>drawn in the SLSA provenance lane<br/>Req 2.27 to 2.30 · Decision 15"]
-    TAG["Write every tag in one call, then read<br/>each tag back and check it resolves<br/>to the signed digest · Req 2.7, 2.9"]
+    TIP{"Has a newer commit on main changed<br/>this definition (push_selection,<br/>read from GitHub's compare)?<br/>Req 2.34"}
+    NEWER{"Does a tag already serve a newer build:<br/>of a newer commit, or of the same commit<br/>by a later run? (BuildKit's provenance record<br/>of its digest; commits ordered by GitHub's<br/>compare, run ids compared as numbers)<br/>Req 2.34"}
+    HOLD(["No tag moves, the leg is green;<br/>the tag and the newer build's commit<br/>or run named in the summary · Req 2.34"])
+    TAG["Copy each tag with crane, full version first,<br/>then major.minor, then major; read each<br/>back before the next · Req 2.7, 2.9, 2.35 · Decision 6"]
+    SKIP(["No tag moves, the leg is green;<br/>the skip and the changed path named<br/>in the summary; that commit's push run<br/>releases it · Req 2.34"])
     PUB(["Published: tagged, signed, attested<br/>Req 2.10; the daily rescan takes over"])
     WITH(["Withheld: each finding named, nothing<br/>signed or attested, no tag · Req 2.13"])
     STOP(["No tag moves; the digest stays<br/>frozen, the step named · Req 2.11, 2.26"])
-    MOVED(["Run red; every tag has already moved,<br/>the error names the first one that<br/>resolves elsewhere and where it points"])
+    MOVED(["Run red at that tag: the tags before it moved,<br/>the rest left on the last good release; the error<br/>names the tag, the digest read, the signed digest · Req 2.36"])
     DIG --> MAN --> SCAN --> FCD
     FC --> FCD
-    FCD -->|no| ATTR --> VEX --> SIGN --> PROV --> TAG --> PUB
+    FCD -->|no| ATTR --> VEX --> SIGN --> PROV --> TIP
+    TIP -->|"no: main is still the leg's commit,<br/>or moved without changing it"| NEWER
+    NEWER -->|"no: an older commit, the same or an earlier run<br/>of the same commit, a first publish, or no commit<br/>or no run id in the record (a warning, treated as older)"| TAG --> PUB
+    NEWER -.->|yes| HOLD
+    NEWER -.->|"a tag, its build record or the compare<br/>cannot be read, or the histories diverged"| STOP
+    TIP -.->|yes| SKIP
+    TIP -.->|"cannot be read,<br/>or the compare may be incomplete"| STOP
     FCD -.->|yes| WITH
     MAN -.->|no platform manifest| STOP
     SCAN -.->|a manifest without a report| STOP
@@ -621,7 +631,8 @@ flowchart TB
 | The OpenVEX document | `build.yml`, step "compile the digest's OpenVEX document (Req 2.12, 6.37)"; `compile-vex.sh` a second time, with the scan reports | [writing a VEX statement](user-manual.md#writing-a-vex-statement) | Req 2.12, 6.37; [ADR 0003](decisions/0003-one-openvex-document-per-digest.md): one document per digest, empty when nothing applies. The rescan later replaces it, never adds a second ([ADR 0004](decisions/0004-re-attestation-replaces.md)). Exceptions are measured against the UTC day of the newest scan report, found by time; a report without a creation time that reads as one is refused by name, the wall clock is not taken instead |
 | Sign and attest | `build.yml`, step "sign and attest (Req 2.9)": `cosign sign --recursive` on the index; Syft's SBOMs and each `cosign attest` made per target, not by `--recursive` | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 7 | Req 2.9; Decision 6; ADR 0003 |
 | Provenance | the four steps from "name the provenance subjects (Req 2.27)" to "verify the provenance of each digest (Req 2.9, 2.28)" | [SLSA provenance](#slsa-provenance), the graph "At release" | Req 2.27 to 2.30; Decision 15 |
-| Tags | `build.yml`, step "apply definition-derived tags (Req 2.7, 2.9)": one `docker buildx imagetools create` with every tag, then `imagetools inspect` per tag | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 9 | Req 2.7, 2.9, 2.10. The check runs after all the tags are written, so a mismatch leaves every tag moved, not untouched |
+| One release per definition | `build.yml`, job `release`, its `concurrency:` block: on `main` the group `release-<name>` with `cancel-in-progress: false`, elsewhere a group of the run's own (`build-<name>-<run id>`); held by `validate.yml`, step "release steps stay stopped by a failed scan (Req 2.26)", [`lint-release-steps.sh`](../scripts/lint-release-steps.sh) | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 9 | Req 2.33. The whole leg holds the group, not the tag step alone; GitHub keeps one waiting run per group, so a third arrival cancels the waiting one. A pull request's leg never waits on a release |
+| Tags | `build.yml`, step "apply definition-derived tags (Req 2.7, 2.9)": [`apply-tags.sh`](../scripts/apply-tags.sh), the tip check with `git ls-remote` and, when main has moved, GitHub's compare API read with the job's token, its paths handed to `push_selection` in [`definition-lib.sh`](../scripts/definition-lib.sh), the function the job "affected definitions" picks a push's definitions with; then per tag `crane tag` and a `crane digest` read-back, the full version first, then major.minor, then major; the step's wiring held by `lint-release-steps.sh` | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 9 | Req 2.7, 2.9, 2.10, 2.34 to 2.36; Decision 6 (tag last). A newer commit on main that changes this definition's `image/<name>/image.yaml` moves no tag and the leg is green, since that commit's push run releases it; one that does not (a docs merge at 04:55 during the nightly's grafana leg) leaves the tags moving, the summary saying `grafana: built from a1b2c3d, main moved to e4f5a6b without changing grafana`. An unreadable tip or compare, a compare not `ahead` or of 300 files or more, moves no tag and the leg is red. A stop halfway leaves the tags written on the new release and the rest on the last good one; nothing is rolled back (the amendment note of 2.33 to 2.36 says why). Known limit: one commit that edits a definition and takes it out of the active set leaves it on its last good release, which is what deactivation wants |
 | The fan-in | `build.yml`, job "build gate", its one step (no `name:`), on `main` as on a pull request | [branch protection](user-manual.md#branch-protection) | Req 9.8: a red leg makes the run's build gate red |
 
 ## SLSA provenance

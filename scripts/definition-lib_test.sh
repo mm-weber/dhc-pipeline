@@ -472,5 +472,22 @@ rm "$SB/catalogue-policy.yaml"
 out=$(removed_upstream "$SB" 2>"$SB/stderr"); rc=$?
 check "removed_upstream: no policy file: exit 2, nothing on stdout, one ::error line naming it" "rc=2 stdout= lines=1 named=1" "rc=$rc stdout=$out lines=$(wc -l < "$SB/stderr" | tr -d ' ') named=$(grep -c '^::error.*catalogue-policy\.yaml' "$SB/stderr")"
 
+# --- push_selection -----------------------------------------------------------
+
+# 36: push_selection: the push-time selection build.yml's affected-definitions
+#     job and apply-tags.sh share. A changed path picks a definition on a push
+#     to main when it is image/<name>/image.yaml and nothing else: no README
+#     beside it, no image.yaml one directory deeper, nothing outside image/.
+#     Several definitions print one line each in input order; no input is no
+#     output and exit 0
+check "push_selection: image/valkey/image.yaml picks valkey" "$(printf 'valkey\timage/valkey/image.yaml\nrc=0')" "$(printf '%s\n' image/valkey/image.yaml | push_selection; echo "rc=$?")"
+for P in image/valkey/README.md image/valkey/sub/image.yaml docs/x.md .github/workflows/build.yml chart/valkey/chart.yaml; do
+  check "push_selection: $P picks nothing" "rc=0" "$(printf '%s\n' "$P" | push_selection; echo "rc=$?")"
+done
+check "push_selection: several definitions, one line each, input order" \
+  "$(printf 'valkey\timage/valkey/image.yaml\napp\timage/app/image.yaml\nvalkey-compat\timage/valkey-compat/image.yaml\nrc=0')" \
+  "$(printf '%s\n' image/valkey/image.yaml image/valkey/README.md image/app/image.yaml docs/x.md image/valkey-compat/image.yaml | push_selection; echo "rc=$?")"
+check "push_selection: empty input prints nothing, exit 0" "rc=0" "$(push_selection </dev/null; echo "rc=$?")"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

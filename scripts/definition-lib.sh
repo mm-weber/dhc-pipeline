@@ -14,6 +14,19 @@
 # reports as a clean compile. Four copies of this awk is four places a quoting
 # fix has to land and three chances to leave one of them inert.
 
+# push_selection: the push-time selection of build.yml's job "affected
+# definitions", the one place it is written. Reads changed paths on stdin, one
+# per line, and prints "<name>\t<path>" for each path that makes a push to main
+# pick definition <name>: today image/<name>/image.yaml alone (build.yml, VEX
+# and accepted-risk files pick a definition only on a pull request). build.yml
+# takes the names from it; scripts/apply-tags.sh asks it whether a newer
+# commit on main changes the inputs of the definition it tags (Req 2.34), so
+# the two cannot disagree. The catalogue's active set filters the job's picks
+# afterwards and is not read here.
+push_selection() {
+  awk -F/ '$1=="image" && NF>=3 && $3=="image.yaml" { print $2 "\t" $0 }'
+}
+
 # The repository a definition publishes, verbatim from its top-level `image:`.
 # Tolerates a trailing comment and surrounding quotes; first match wins, because
 # `image:` is a single top-level scalar.
