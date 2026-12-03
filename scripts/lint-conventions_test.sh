@@ -17,16 +17,24 @@
 #         sentence's closing '.', and naming an existing file inside the
 #         repository (a script, a policy, a workflow);
 #       'Held at review.' (capital H, with its period).
-#     'checklist:' or a lower-case 'held at review' in prose is not a marker.
+#     'checklist:' or a lower-case 'held at review' in prose is not a marker,
+#     nor 'Held at review' without its period, nor a 'Check:' glued to a
+#     longer word ('xCheck:', 'PreCheck:').
+#   - A Check: path names a check: it lies under scripts/, policies/, test/
+#     or .github/workflows/, or is chart/chart.schema.yaml or
+#     catalogue-policy.yaml. Any other existing file (docs/CONVENTIONS.md,
+#     README.md) is refused as 'Check: <path> is not a check (scripts/,
+#     policies/, test/, .github/workflows/)', so a rule cannot name itself.
 #   - Refused, each by file:line of the rule's bullet line (one line each,
 #     exit 1): no marker; a Check: naming no file in the repository (missing,
 #     a directory, outside the root, absolute, or no path at all); both
-#     markers in one rule.
+#     markers in one rule. A CONVENTIONS.md with no rules after the first
+#     '## ' heading is refused too ('no rules found', exit 1).
 #   - Exit 2 on usage: more than one argument, or a root without
 #     docs/CONVENTIONS.md. With no argument the root is the script's parent.
 #
-# The real docs/CONVENTIONS.md is not made to pass in this slice (the marking
-# comes next), so nothing here reads it; every fixture is a sandbox root.
+# Every fixture is a sandbox root; the last case reads the real
+# docs/CONVENTIONS.md, which is marked and must pass.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -182,6 +190,47 @@ swap $'Rendered manifests of every chart are evaluated by the Kyverno policies.\
      $'Rendered manifests of every chart are evaluated by the Kyverno policies.\n\n```yaml\n- a: list item in a fenced block at column 0\n```\n\n| Id | Step |\n|---|---|\n| M1 | - a table cell |\n\nA paragraph with no marker either.\n'
 run
 expect "an intro bullet, sub-bullets, a fenced column-0 bullet, a table and a paragraph are not rules" 0 "$RC" "$OUT"
+
+# 16: 'Held at review' without its period is no marker (survivor C10)
+fresh; swap 'One logical change per PR. Held at review.' 'One logical change per PR. Held at review'
+refused "'Held at review' without its period is no marker" 'One logical change per PR.' "$NONE"
+
+# 17: 'Check:' glued to a longer word is no marker (survivor C1)
+fresh; swap 'Check: scripts/lint-pins.sh' 'xCheck: scripts/lint-pins.sh'
+refused "'xCheck: <path>' is no marker" '- Images carry' "$NONE"
+fresh; swap 'Check: scripts/lint-pins.sh' 'PreCheck: scripts/lint-pins.sh'
+refused "'PreCheck: <path>' is no marker" '- Images carry' "$NONE"
+
+# 18: a Check: path must name a check, not any existing file
+notcheck() { echo "Check: $1 is not a check (scripts/, policies/, test/, .github/workflows/)"; }
+fresh; swap 'Check: scripts/lint-pins.sh' 'Check: docs/CONVENTIONS.md'
+refused "a rule naming CONVENTIONS.md itself fails" '- Images carry' "$(notcheck docs/CONVENTIONS.md)"
+fresh; : > "$R/README.md"; swap 'Check: scripts/lint-pins.sh' 'Check: README.md'
+refused "a Check: naming README.md fails" '- Images carry' "$(notcheck README.md)"
+fresh; : > "$R/README.md"
+swap 'Check: scripts/check-pr-body.sh, Check: .github/workflows/validate.yml' 'Check: scripts/check-pr-body.sh, Check: README.md'
+refused "one check and one non-check path fails naming the non-check" 'The PR body opens' "$(notcheck README.md)"
+grep -qF 'scripts/check-pr-body.sh' <<<"$OUT" && fail "the check path beside a non-check is not refused" "$OUT" \
+  || pass "the check path beside a non-check is not refused"
+fresh; mkdir -p "$R/test/e2e" "$R/chart"; : > "$R/test/e2e/run.sh"; : > "$R/chart/chart.schema.yaml"; : > "$R/catalogue-policy.yaml"
+swap 'Check: scripts/lint-pins.sh' 'Check: test/e2e/run.sh'
+swap 'One logical change per PR. Held at review.' 'One logical change per PR. Check: chart/chart.schema.yaml'
+swap 'Check: scripts/check-pr-body.sh, Check: .github/workflows/validate.yml' 'Check: catalogue-policy.yaml'
+run
+expect "test/, chart/chart.schema.yaml and catalogue-policy.yaml are checks" 0 "$RC" "$OUT"
+
+# 19: a CONVENTIONS.md with no rules fails
+fresh
+printf '# Conventions\n\n- An intro bullet is not a rule.\n\n## Naming\n\nA paragraph, no bullet. Held at review.\n' > "$(doc)"
+run
+expect "a CONVENTIONS.md with no rules after the first ## heading fails" 1 "$RC" "$OUT" "no rules found"
+printf '# Conventions\n\n- An intro bullet. Held at review.\n' > "$(doc)"
+run
+expect "a CONVENTIONS.md with no ## heading has no rules and fails" 1 "$RC" "$OUT" "no rules found"
+
+# 20: the real docs/CONVENTIONS.md passes
+OUT=$(timeout 30 "$LINT" "$(cd "$HERE/.." && pwd)" </dev/null 2>&1); RC=$?
+expect "the real docs/CONVENTIONS.md passes" 0 "$RC" "$OUT"
 
 # 15: usage errors exit 2
 fresh
