@@ -308,6 +308,90 @@ expect "two arguments exit 2" 2 "$RC" "$OUT" "usage"
 OUT=$("$LINT" "$SB/nope" 2>&1); RC=$?
 expect "missing root exit 2" 2 "$RC" "$OUT"
 
+# 19: a workflow named *.yaml is read like a *.yml one
+fresh
+workflow x "      - uses: evil/action@$SHA"
+mv "$SB/.github/workflows/x.yml" "$SB/.github/workflows/x.yaml"
+run_lint
+expect "a .yaml workflow is read" 1 "$RC" "$OUT" ".github/workflows/x.yaml:8: evil/action $SUFFIX"
+
+# 20: a workflow or the policy file that is not exactly one YAML document
+#     fails by its name and the line YAML stops at, never with a traceback
+fresh
+printf 'name: multi\non:\n  push:\n---\nname: second\n' > "$SB/.github/workflows/multi.yaml"
+run_lint
+expect "two documents in a workflow fail by name and line" 1 "$RC" "$OUT" \
+  ".github/workflows/multi.yaml:4: not one YAML document (lint-trust-table cannot check it)"
+refute "two documents give no traceback" "$OUT" "Traceback"
+fresh
+printf 'name: broken\non:\n  push:\njobs:\n  j:\n    runs-on: [ubuntu-latest\n  k: 1\n' > "$SB/.github/workflows/broken.yml"
+run_lint
+expect "a workflow YAML cannot parse fails by name" 1 "$RC" "$OUT" \
+  ".github/workflows/broken.yml:" "not one YAML document (lint-trust-table cannot check it)"
+refute "a parse error gives no traceback" "$OUT" "Traceback"
+fresh
+printf 'release:\n  public: true\n---\nfeeds:\n  cisa-kev: https://example.invalid/kev.json\n' > "$SB/catalogue-policy.yaml"
+run_lint
+expect "two documents in the policy file fail by name and line" 1 "$RC" "$OUT" \
+  "catalogue-policy.yaml:3: not one YAML document (lint-trust-table cannot check it)"
+refute "policy file gives no traceback" "$OUT" "Traceback"
+
+# 21: images a job names elsewhere: an env value whose key ends in _IMAGE,
+#     a job container given as a string, and the image of a 'docker run'
+#     line pinned by digest, at the line it stands on; an env key not ending
+#     in _IMAGE is not an image, and a value holding an expression is
+#     skipped alone (its sibling is still read)
+fresh
+cat > "$SB/.github/workflows/e2e.yml" <<EOF
+name: e2e
+on:
+  push:
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    container: docker.io/library/busybox:1.37@$DIGEST
+    env:
+      PROBE_IMAGE: ghcr.io/curl/curl-container/curl-multi:8.11.1@$DIGEST
+      DISPATCH_IMAGE: \${{ github.event.inputs.image }}
+      PROBE_TAG: example/not-an-image:1
+    steps:
+      - run: |
+          set -euo pipefail
+          docker run -d --rm -p 5000:5000 --name reg \\
+            registry:2@$DIGEST >/dev/null
+      - run: docker run --rm alpine/git:v2.47.2@$DIGEST version
+EOF
+run_lint
+expect "env, string container and docker run images fail by file:line" 1 "$RC" "$OUT" \
+  ".github/workflows/e2e.yml:7: docker.io/library/busybox $SUFFIX" \
+  ".github/workflows/e2e.yml:9: ghcr.io/curl/curl-container/curl-multi $SUFFIX" \
+  ".github/workflows/e2e.yml:16: registry $SUFFIX" \
+  ".github/workflows/e2e.yml:17: alpine/git $SUFFIX"
+refute "an env key not ending in _IMAGE is no image" "$OUT" "example/not-an-image"
+refute "an expression value is skipped" "$OUT" '${{'
+manual "${ROWS_GOOD[@]}" '| Test images: ghcr.io/curl/curl-container/curl-multi, docker.io/library/busybox, registry, alpine/git | upstream-inherited | digest | none |'
+run_lint
+expect "those images covered pass" 0 "$RC" "$OUT"
+
+# 22: 'uses: docker://image:tag' is an image, named without tag or digest
+fresh
+workflow dock "      - uses: docker://alpine/helm:3.19.0@$DIGEST"
+run_lint
+expect "a docker:// action is an image" 1 "$RC" "$OUT" ".github/workflows/dock.yml:8: alpine/helm $SUFFIX"
+refute "docker:// not reported with its scheme" "$OUT" "docker://"
+
+# 23: an install-tool.sh arm naming several tools yields each one
+fresh
+sed -i 's/^  \*)$/  crane|cosign)\n    version=x\n    ;;\n  *)/' "$SB/scripts/install-tool.sh"
+run_lint
+expect "a grouped case arm yields each tool" 1 "$RC" "$OUT" \
+  "scripts/install-tool.sh:" "crane $SUFFIX" "cosign $SUFFIX"
+refute "the arm is not reported whole" "$OUT" "crane|cosign"
+
+# 24: a name after a word character does not count (vexctl is not in xvexctl)
+fresh; manual_without 'CI tools' '| CI tools (lychee, xvexctl) | upstream-inherited | sha256 | none |'; run_lint
+expect "name at the end of a longer word fails" 1 "$RC" "$OUT" "vexctl $SUFFIX"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "lint-trust-table_test: $FAILURES failure(s)"; exit 1; fi
 echo "lint-trust-table_test: all passed"
