@@ -323,14 +323,19 @@
       datasourceTemplate: "docker",
     },
     {
-      // The GOTOOLCHAIN env of the Go jobs (review F30): lint-pins.sh requires
-      // each to equal the go.mod toolchain line it builds, so they move in the
-      // go.mod toolchain group below. The "go" stays outside the capture: the
+      // The GOTOOLCHAIN env of the Go jobs (review F30) and the per-job step
+      // writing it back to GITHUB_ENV after setup-go (GOTOOLCHAIN=go1.x.y):
+      // lint-pins.sh requires each to equal the go.mod toolchain line it
+      // builds, so they move in the go.mod toolchain group below. The "go"
+      // stays outside the capture: the
       // golang-version datasource reports bare versions (1.26.11), so no
       // extractVersion is needed, and Renovate rewrites only the number.
       customType: "regex",
       managerFilePatterns: ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
-      matchStrings: ["GOTOOLCHAIN:\\s*go(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      matchStrings: [
+        "GOTOOLCHAIN:\\s*go(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "GOTOOLCHAIN=go(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+      ],
       depNameTemplate: "go",
       datasourceTemplate: "golang-version",
     },
@@ -580,6 +585,10 @@
     },
     {
       // npm reads test/renovate/package.json and nothing else (review F29).
+      // The positive glob matters: Renovate's file matcher also tries the
+      // dependency's lockFiles, and test/renovate/package-lock.json matched a
+      // bare negation, which disabled the validator's own deps (review
+      // blocker 2). Only package.json files are matched now.
       // The validator's renovate and json5 are pinned there once; Renovate
       // rewrites test/renovate/package-lock.json in the same branch with the
       // pinned version's npm post-update (npm install --package-lock-only
@@ -587,7 +596,7 @@
       // and its integrity hashes arrive with the bump and validate.yml's
       // npm ci checks them.
       matchManagers: ["npm"],
-      matchFileNames: ["!test/renovate/package.json"],
+      matchFileNames: ["**/package.json", "!test/renovate/package.json"],
       enabled: false,
     },
     {
