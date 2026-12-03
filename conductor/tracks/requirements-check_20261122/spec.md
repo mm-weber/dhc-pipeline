@@ -75,7 +75,7 @@ The owner's go of 2026-12-03 (finding F10, inside pull request #471): four new c
 
 **The design.**
 
-1. A per-definition concurrency group on build.yml's release job, keyed by the matrix name on main (a pull request's legs keyed apart, so they never wait on a release), without cancel-in-progress. GitHub keeps one pending run per group, so a third run arriving cancels the one waiting; the newer commit wins, and 2.34 would skip the older one anyway.
+1. A per-definition concurrency group on build.yml's release job, keyed by the matrix name on main (a pull request's legs keyed apart, so they never wait on a release), without cancel-in-progress. GitHub keeps one pending run per group unless the group sets `queue: max`, and without it a third run arriving cancels the one waiting, so a re-run of an older leg can cancel a newer waiting release, which then never tags; the group sets `queue: max`, so waiting runs queue in order and 2.34 skips any whose commit is no longer main's tip.
 2. A new `scripts/apply-tags.sh`: it compares the leg's commit with the tip of main and, when they differ, moves nothing and writes the skip to the summary; otherwise it copies the signed digest to each tag with crane (already installed in the release job), the full version tag first, then major.minor, then major, and reads each back with crane before the next, stopping and failing at the first that resolves elsewhere.
 3. The tag step calls that script in place of its inline create and loop.
 

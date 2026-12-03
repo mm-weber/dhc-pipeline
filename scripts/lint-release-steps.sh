@@ -17,24 +17,34 @@
 #
 # The same job, the release job that runs the definitions matrix, is held to
 # two more rules. Req 2.33: no two runs tag one definition at once, so the job
-# carries `concurrency:` with cancel-in-progress false (a leg cancelled
-# halfway through its tags would leave them split) and a group of the shape
+# carries `concurrency:` as a mapping with cancel-in-progress false (a leg
+# cancelled halfway through its tags would leave them split), queue: max
+# (without it GitHub keeps one pending job per group, so a re-run of an older
+# valkey leg cancels a newer valkey release waiting there, which never tags;
+# with it up to 100 wait in order, github/docs
+# data/reusables/actions/actions-group-concurrency.md; cluster 3.17b F1) and
+# a group of the shape
 # ${{ github.ref == 'refs/heads/main' && <main side> || <other side> }}: the
 # main side contains matrix.name and not github.run_id, so the nightly, a
 # merge to main, a dispatch and a re-run of one definition on main queue
-# behind each other; the other side contains github.run_id, so a pull
-# request's leg never waits in, cancels or is cancelled from a definition's
-# release queue (GitHub keeps one waiting run per group; cluster 3.17b). A job
-# with no group, a group without matrix.name (on the whole or on the main
+# behind each other; the other side contains matrix.name and github.run_id,
+# so a pull request's leg never waits in, cancels or is cancelled from a
+# definition's release queue, and the legs of one pull request never share a
+# group (cluster 3.17b F3). A concurrency written as a plain string, a job
+# with no group, a group without matrix.name (on the whole or on either
 # side), a group a pull request shares with the release (such as plain
-# release-${{ matrix.name }}), a main side unique per run,
-# cancel-in-progress true, or a workflow-level concurrency block (which
-# queues or cancels whole runs, every definition with them) is refused by
-# name. Req 2.34 to 2.36 wired: the step "apply definition-derived tags"
+# release-${{ matrix.name }}), a main side unique per run, an other side
+# without github.run_id, cancel-in-progress true, a group without queue: max,
+# or a workflow-level concurrency block (which queues or cancels whole runs,
+# every definition with them) is refused by name. Req 2.34 to 2.36 wired: the step "apply definition-derived tags"
 # exists, runs exactly `scripts/apply-tags.sh` (no expression spliced into
-# the shell, no inline tagging), has IMAGE, DIGEST, TAGS, NAME and RUN_SHA in
-# env with RUN_SHA set to ${{ github.sha }}, keeps a condition holding
-# github.ref == 'refs/heads/main', and comes after a step of the job that
+# the shell, no inline tagging), has in env IMAGE ${{ steps.meta.outputs.image }},
+# DIGEST ${{ steps.build.outputs.digest }}, TAGS ${{ steps.meta.outputs.tags }},
+# NAME ${{ matrix.name }} and RUN_SHA ${{ github.sha }} (an empty value or one
+# from elsewhere is refused by its name), requires github.ref ==
+# 'refs/heads/main' in its condition (one of the and-ed terms at the top
+# level, with no top-level ||, so the condition is false whenever the ref is
+# not main; cluster 3.17b F9), and comes after a step of the job that
 # installs crane (`install-tool.sh crane`), which the script calls.
 #
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
@@ -84,13 +94,41 @@ def err(msg):
 def compact(v):
     return "".join(str(v).split())
 
+def top_split(expr, op):
+    # Splits expr on op where it stands outside parentheses and quotes.
+    parts, depth, quote, cur, i = [], 0, False, "", 0
+    while i < len(expr):
+        c = expr[i]
+        if c == "'":
+            quote = not quote
+        elif not quote and c == "(":
+            depth += 1
+        elif not quote and c == ")":
+            depth -= 1
+        if not quote and depth == 0 and expr.startswith(op, i):
+            parts.append(cur); cur = ""; i += len(op); continue
+        cur += c; i += 1
+    return parts + [cur]
+
+def main_required(cond):
+    # True when the condition is false whenever github.ref is not
+    # refs/heads/main: no top-level ||, and the main test is one of the
+    # top-level and-ed terms (&& binds tighter than ||).
+    c = compact(cond)
+    m = re.fullmatch(r"\$\{\{(.*)\}\}", c)
+    if m:
+        c = m.group(1)
+    if len(top_split(c, "||")) > 1:
+        return False
+    return "github.ref=='refs/heads/main'" in top_split(c, "&&")
+
 # Req 2.33: one release of a definition at a time.
 if "concurrency" in (wf or {}):
     err("a workflow-level concurrency block queues or cancels whole runs, every definition with them; the group belongs on the release job, keyed by matrix.name (Req 2.33)")
 conc = jobs[scan_job].get("concurrency")
-if isinstance(conc, str):
-    conc = {"group": conc}
-if not isinstance(conc, dict) or not conc.get("group"):
+if conc is not None and not isinstance(conc, dict):
+    err(f"job '{scan_job}' has concurrency: '{conc}'; concurrency must be a mapping with group, cancel-in-progress and queue, since a plain string leaves cancel-in-progress and queue at GitHub's defaults (Req 2.33)")
+elif not isinstance(conc, dict) or not conc.get("group"):
     err(f"job '{scan_job}' has no concurrency group, so two runs can tag one definition at once; it needs concurrency: {{ group: release-${{{{ matrix.name }}}}, cancel-in-progress: false }} (Req 2.33)")
 else:
     group = conc.get("group")
@@ -107,8 +145,12 @@ else:
             err(f"job '{scan_job}' concurrency group '{group}' is unique per run on its refs/heads/main side, so the nightly and a merge to main can tag one definition at once (Req 2.33)")
         if "github.run_id" not in other_side:
             err(f"job '{scan_job}' concurrency group '{group}' lacks github.run_id on its side for runs off refs/heads/main, so a pull request's leg can share a definition's release queue, wait behind it and cancel or be cancelled from it (Req 2.33)")
+        if "matrix.name" not in other_side:
+            err(f"job '{scan_job}' concurrency group '{group}' leaves matrix.name out of its side for runs off refs/heads/main, so every leg of one pull request shares one group and they wait on or cancel each other (Req 2.33)")
     if conc.get("cancel-in-progress") not in (None, False, "false"):
         err(f"job '{scan_job}' has cancel-in-progress: {conc.get('cancel-in-progress')}; a leg cancelled halfway through its tags leaves them split, so it stays false (Req 2.33)")
+    if str(conc.get("queue")) != "max":
+        err(f"job '{scan_job}' concurrency has no queue: max, so GitHub keeps one pending job per group and a newer arrival cancels the one waiting (a re-run of an older valkey leg cancels a newer valkey release, which then never tags); it needs queue: max (Req 2.33)")
 
 # Req 2.34 to 2.36: the tag step runs scripts/apply-tags.sh.
 TAG = "apply definition-derived tags"
@@ -126,14 +168,20 @@ else:
         err(f"step '{tname}' has no {', '.join(missing)} in env; scripts/apply-tags.sh reads them (Req 2.34)")
     if "RUN_SHA" in env and compact(env["RUN_SHA"]) != "${{github.sha}}":
         err(f"step '{tname}' sets RUN_SHA to '{env['RUN_SHA']}'; it is github.sha, the commit the leg was built from (Req 2.34)")
-    if "github.ref=='refs/heads/main'" not in compact(tag.get("if") or ""):
-        err(f"step '{tname}' lacks the condition github.ref == 'refs/heads/main', so a run off main could move a tag (Req 2.34)")
+    # The values the release step's earlier steps produce (cluster 3.17b F9).
+    WANT = {"IMAGE": "steps.meta.outputs.image", "DIGEST": "steps.build.outputs.digest",
+            "TAGS": "steps.meta.outputs.tags", "NAME": "matrix.name"}
+    for k, src in WANT.items():
+        if k in env and compact(env[k] if env[k] is not None else "") != "${{" + src + "}}":
+            err(f"step '{tname}' sets {k} to '{env[k] if env[k] is not None else ''}'; it is ${{{{ {src} }}}} (Req 2.34)")
+    if not main_required(tag.get("if") or ""):
+        err(f"step '{tname}' does not require the condition github.ref == 'refs/heads/main' (it must be one of the and-ed terms of its if:, with no top-level ||), so a run off main could move a tag (Req 2.34)")
     if not any(re.search(r"install-tool\.sh\s+crane\b", str(s.get("run") or "")) for s in steps[:ti]):
         err(f"no step before '{tname}' installs crane (install-tool.sh crane), which scripts/apply-tags.sh calls (Req 2.36)")
 if violations:
     print(f"lint-release-steps: {violations} violation(s)")
     sys.exit(1)
 print(f"lint-release-steps: {len(later)} step(s) after the release-time scan keep the default success() condition; a failed scan stops the gate, the attestations, the signing and the tag (Req 2.26)")
-print(f"lint-release-steps: job '{scan_job}' releases one definition at a time on refs/heads/main, its concurrency group keyed by matrix.name there and unique per run elsewhere, so a pull request's leg never shares a release queue, with cancel-in-progress false (Req 2.33)")
-print(f"lint-release-steps: step '{steps[ti].get('name')}' runs scripts/apply-tags.sh on main with IMAGE, DIGEST, TAGS, NAME and RUN_SHA from github.sha, after crane is installed (Req 2.34 to 2.36)")
+print(f"lint-release-steps: job '{scan_job}' releases one definition at a time on refs/heads/main, its concurrency group keyed by matrix.name there and by matrix.name and run elsewhere, so a pull request's leg never shares a release queue, with cancel-in-progress false and queue: max (Req 2.33)")
+print(f"lint-release-steps: step '{steps[ti].get('name')}' runs scripts/apply-tags.sh only on main with IMAGE, DIGEST and TAGS from steps.meta and steps.build, NAME from matrix.name and RUN_SHA from github.sha, after crane is installed (Req 2.34 to 2.36)")
 PY

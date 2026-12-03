@@ -186,14 +186,21 @@ jobs:
     # dispatch and a re-run of one definition wait for each other while the
     # other definitions' legs go on. cancel-in-progress stays false: a leg
     # cancelled halfway through its tags would leave them split, so the
-    # running leg always ends. GitHub keeps one waiting run per group, so a
-    # third arrival cancels the waiting one, which shows as cancelled, and the
-    # newest commit still runs. Any other run (a pull request's leg) gets a
-    # group unique to the run, so it never waits behind, cancels or is
-    # cancelled by a release of its definition (cluster 3.17b).
+    # running leg always ends. queue: max (cluster 3.17b F1): by default
+    # GitHub keeps one pending job per group, so a third arrival cancels the
+    # one waiting, and a re-run of an older valkey leg would cancel a newer
+    # valkey release, which then never tags. With queue: max up to 100 wait
+    # and run in order (github/docs,
+    # data/reusables/actions/actions-group-concurrency.md: "max: Up to 100
+    # jobs or workflow runs can be pending"; it may not be combined with
+    # cancel-in-progress: true). Any other run (a pull request's leg) gets a
+    # group of its definition and run, so it never waits behind, cancels or
+    # is cancelled by a release of its definition, nor shares a group with
+    # the other legs of its pull request (cluster 3.17b).
     concurrency:
       group: ${{ github.ref == 'refs/heads/main' && format('release-{0}', matrix.name) || format('build-{0}-{1}', matrix.name, github.run_id) }}
       cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
