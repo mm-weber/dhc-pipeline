@@ -1387,19 +1387,15 @@ jobs:
       # Req 2.7/2.9: the tag is the promise, so it is applied only now, after the
       # scan, the signature and every attestation exist and the provenance,
       # unless its mode is off, has passed the release's own check.
-      # scripts/apply-tags.sh moves the tags (Req 2.34 to 2.36): not when a
-      # newer commit on main than RUN_SHA, the commit this leg was built from,
-      # changes this definition's inputs as the "affected definitions" job
-      # picks them on a push (push_selection in definition-lib.sh; that push
-      # run releases it instead), which GitHub's compare API answers, read
-      # with GITHUB_TOKEN (contents: read); the
-      # full version first, then major.minor, then major; each with crane,
-      # which copies the signed manifest byte for byte, and each read back
-      # before the next is written, so a tag that resolves to anything but the
-      # signed digest stops the run with the remaining tags unmoved.
-      # GITHUB_SERVER_URL, GITHUB_API_URL and GITHUB_REPOSITORY, which the
-      # script reads main's tip and the compare from, are default variables
-      # of every GitHub runner, so they are not passed here. crane comes from the "install cosign and crane" step.
+      # scripts/apply-tags.sh (Req 2.34 to 2.36; its header has the detail)
+      # moves no tag when a newer commit on main changes this definition's
+      # image.yaml (that push run releases it instead), and never moves a tag
+      # off a newer build: a newer commit, or a later run of the same commit,
+      # as read from the tag's BuildKit provenance record. A record or compare
+      # that cannot be read moves no tag. crane copies the signed bytes, full
+      # version first, then major.minor, then major, each read back before the
+      # next. GITHUB_SERVER_URL, GITHUB_API_URL and GITHUB_REPOSITORY are runner
+      # defaults, not passed here; crane comes from "install cosign and crane".
       - name: apply definition-derived tags (Req 2.7, 2.9)
         if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || steps.psd.outputs.publish == 'true')
         env:
