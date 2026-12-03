@@ -1049,5 +1049,93 @@ grep -qE 'path: .*grafana.tar.gz|sha256sum' "$SB/image/grafana/image.yaml" && { 
 run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'https://dl.grafana.com/grafana/release/13.1.7/grafana_13.1.7_36414001255_linux_\${target.arch}.tar.gz'"
 run_case "download path: grafana without path: or checksum step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
 
+# --- npm trees are installed from a committed lockfile (review F29; Req 7.5) -
+# validate.yml installed the Renovate validator with 'npm install' and no
+# lockfile, so the tree of about 830 packages resolved at install time. A
+# workflow step that runs 'npm install' (or its alias 'npm i') or 'npx' is
+# refused by file:line; 'npm ci' is allowed only where its working directory
+# holds a package-lock.json beside a package.json, and a later step of the same
+# job runs 'npm audit signatures' in that directory.
+wf() { mkdir -p "$SB/.github/workflows"; cat > "$SB/.github/workflows/ci.yml"; }
+npm_dir() { # dir [lock] -> a package.json there, and a package-lock.json with lock
+  mkdir -p "$SB/$1"
+  printf '{"name":"v","private":true,"dependencies":{"renovate":"41.173.1"}}\n' > "$SB/$1/package.json"
+  [ "${2:-}" = lock ] && printf '{"name":"v","lockfileVersion":3,"requires":true,"packages":{}}\n' > "$SB/$1/package-lock.json"
+  return 0
+}
+WF=.github/workflows/ci.yml
+CI_STEPS='      - name: install
+        working-directory: test/renovate
+        run: npm ci --ignore-scripts --no-audit --no-fund'
+AUDIT_STEP='      - name: signatures
+        working-directory: test/renovate
+        run: npm audit signatures'
+wf_head() { printf 'name: ci\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n'; }
+
+# 115: npm install in a run block is refused, naming file:line and Req 7.5
+fresh; { wf_head; cat <<'EOF'
+      - name: renovate config
+        run: |
+          npm install --no-save renovate@41.173.1 json5@2.2.3
+          ./node_modules/.bin/renovate-config-validator --strict renovate.json5
+EOF
+} | wf
+run_case "npm lockfile: npm install fails, naming file:line" 1 "$WF:9"
+run_case "npm lockfile: npm install fails, naming npm install" 1 "npm install"
+run_case "npm lockfile: npm install fails, citing Req 7.5" 1 "Req 7.5"
+
+# 116: the alias 'npm i' on a one-line run: is refused like npm install
+fresh; { wf_head; printf '      - run: npm i renovate@41.173.1\n'; } | wf
+run_case "npm lockfile: npm i fails, naming file:line" 1 "$WF:7"
+
+# 117: npx fetching a package is refused, naming file:line and npx
+fresh; { wf_head; printf '      - name: validate\n        run: npx --yes renovate@41.173.1 --version\n'; } | wf
+run_case "npm lockfile: npx fails, naming file:line" 1 "$WF:8"
+run_case "npm lockfile: npx fails, naming npx" 1 "npx"
+
+# 118: npm ci where no package-lock.json sits beside the package.json is
+#      refused, naming the missing lockfile; the signature step is there
+fresh; npm_dir test/renovate; { wf_head; printf '%s\n%s\n' "$CI_STEPS" "$AUDIT_STEP"; } | wf
+run_case "npm lockfile: npm ci without a lockfile fails, naming file:line" 1 "$WF:9"
+run_case "npm lockfile: npm ci without a lockfile fails, naming package-lock.json" 1 "package-lock.json"
+
+# 119: npm ci with its lockfile, but no npm audit signatures after it, is
+#      refused, naming the missing check
+fresh; npm_dir test/renovate lock; { wf_head; printf '%s\n' "$CI_STEPS"; } | wf
+run_case "npm lockfile: npm ci without audit signatures fails, naming file:line" 1 "$WF:9"
+run_case "npm lockfile: npm ci without audit signatures fails, naming the check" 1 "npm audit signatures"
+
+# 120: lockfile, npm ci, then npm audit signatures in that directory passes
+fresh; npm_dir test/renovate lock; { wf_head; printf '%s\n%s\n' "$CI_STEPS" "$AUDIT_STEP"; } | wf
+run_case "npm lockfile: npm ci with lockfile and audit signatures passes" 0
+
+# 121: npm audit signatures in another directory does not count
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '%s\n      - name: signatures\n        run: npm audit signatures\n' "$CI_STEPS"; } | wf
+run_case "npm lockfile: audit signatures in another directory fails" 1 "npm audit signatures"
+
+# 122: npm audit signatures in another job does not count
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '%s\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n%s\n' "$CI_STEPS" "$AUDIT_STEP"; } | wf
+run_case "npm lockfile: audit signatures in another job fails" 1 "npm audit signatures"
+
+# 123: npm audit signatures before the npm ci does not count
+fresh; npm_dir test/renovate lock; { wf_head; printf '%s\n%s\n' "$AUDIT_STEP" "$CI_STEPS"; } | wf
+run_case "npm lockfile: audit signatures before npm ci fails" 1 "npm audit signatures"
+
+# 124: the real workflows with test/renovate/'s package.json and lockfile pass
+fresh; mkdir -p "$SB/.github" "$SB/test/renovate"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+for f in package.json package-lock.json; do
+  cp "$HERE/../test/renovate/$f" "$SB/test/renovate/" 2>/dev/null \
+    || { echo "FAIL case 124 fixture: test/renovate/$f is not committed"; FAILURES=$((FAILURES+1)); }
+done
+run_case "npm lockfile: the real workflows with test/renovate's lockfile pass" 0
+
+# 125: the real workflows without test/renovate/package-lock.json are refused,
+#      naming validate.yml and the missing lockfile
+rm -f "$SB/test/renovate/package-lock.json"
+run_case "npm lockfile: the real validate.yml without the lockfile fails, naming the file" 1 ".github/workflows/validate.yml:"
+run_case "npm lockfile: the real validate.yml without the lockfile fails, naming package-lock.json" 1 "package-lock.json"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
