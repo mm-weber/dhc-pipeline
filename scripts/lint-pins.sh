@@ -45,12 +45,19 @@
 # The Go toolchain comes through the module proxy (review F30, Req 7.5):
 # actions/setup-go installs a Go from its own download, outside any checksum
 # here. Every go.mod carries a 'toolchain go1.x.y' line (missing or of another
-# shape fails by file:line), and a job using setup-go sets GOTOOLCHAIN (the
-# step's, the job's or the workflow's env) to exactly the toolchain line of
+# shape fails by file:line). The pinned setup-go (v7.0.0, src/main.ts:181-195)
+# always writes GOTOOLCHAIN=local to GITHUB_ENV, which overrides every env key
+# for the later steps (actions/runner JobExtension.cs:245; review blocker 1,
+# 3.14), so the step right after each setup-go step writes exactly
+# 'GOTOOLCHAIN=go1.x.y' to "$GITHUB_ENV", go1.x.y being the toolchain line of
 # the go.mod its go-version-file names, or without one of the go.mod beside
-# the job's go commands (their working-directory, and 'go -C dir'); missing,
-# different, 'local', 'auto', 'path' or a '+' suffix fails by the step's
-# file:line, as does a step with no go.mod to read. setup-go only bootstraps
+# the job's go commands (their working-directory, and 'go -C dir'); go.mod
+# files with different toolchain lines in one job, no such write, or a step
+# with no go.mod to read fail by the setup-go step's file:line. A GOTOOLCHAIN
+# env key (the setup-go step's, the job's or the workflow's) is optional;
+# when present, a different value, 'local', 'auto', 'path' or a '+' suffix
+# fails by that file:line, and so does any later step's env GOTOOLCHAIN or
+# GITHUB_ENV write of GOTOOLCHAIN that differs. setup-go only bootstraps
 # (review F30 part 2b): given a go.mod with a toolchain line through
 # go-version-file it installs that toolchain from its own download, so the go
 # command never fetches it through the proxy. A setup-go step gives
@@ -848,6 +855,8 @@ import yaml
 root = sys.argv[1]
 version = re.compile(r'go1\.\d+\.\d+')
 gocmd = re.compile(r'(?:^|[\s;&|(])go\s+(?:-C\s+(\S+))?')
+# a GOTOOLCHAIN value written to GITHUB_ENV by a step's run
+envwrite = re.compile(r'GOTOOLCHAIN=([^\s"\']*)["\']?\s*>>\s*["\']?\$\{?GITHUB_ENV\}?')
 def scalar(node, key):
     if isinstance(node, yaml.MappingNode):
         for k, v in node.value:
@@ -902,7 +911,7 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
             for m in gocmd.finditer(text(scalar(step, "run"))):
                 d = os.path.normpath(text(scalar(step, "working-directory")) or job_dir or ".")
                 built.add(os.path.normpath(os.path.join(d, m.group(1) or ".", "go.mod")))
-        for step in steps.value:
+        for i, step in enumerate(steps.value):
             uses = scalar(step, "uses")
             if not text(uses).startswith("actions/setup-go@"):
                 continue
@@ -921,9 +930,26 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
                 continue
             want = want.pop()
             src = f"({', '.join(mods)} toolchain line)"
+            # setup-go writes GOTOOLCHAIN=local to GITHUB_ENV (src/main.ts:181-195),
+            # which overrides every env key for the later steps, so the next
+            # step writes the toolchain line back there
+            later = steps.value[i + 1:]
+            nxt = text(scalar(later[0], "run")) if later else ""
+            if want not in [w.group(1) for w in envwrite.finditer(nxt)]:
+                print(f"{err} not followed by a step writing GOTOOLCHAIN={want} to GITHUB_ENV (setup-go writes GOTOOLCHAIN=local there) {src} (Req 7.5)")
+            # after setup-go, no step sets GOTOOLCHAIN to anything else
+            for s in later:
+                e = scalar(scalar(s, "env"), "GOTOOLCHAIN")
+                if isinstance(e, yaml.ScalarNode) and text(e) != want:
+                    print(f"::error file={rel},line={e.start_mark.line + 1}::{rel}:{e.start_mark.line + 1}: step env GOTOOLCHAIN={text(e)} after setup-go, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+                r = scalar(s, "run")
+                for w in envwrite.finditer(text(r)):
+                    if w.group(1) != want:
+                        print(f"::error file={rel},line={r.start_mark.line + 1}::{rel}:{r.start_mark.line + 1}: GITHUB_ENV write of GOTOOLCHAIN={w.group(1)} after setup-go, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+            # the env keys are optional; when present they agree
             got = text(scalar(scalar(step, "env"), "GOTOOLCHAIN")) or job_env or wf_env
             if not got:
-                print(f"{err} without GOTOOLCHAIN={want} {src} (Req 7.5)")
+                pass
             elif got in ("local", "auto", "path") or "+" in got:
                 print(f"{err} with GOTOOLCHAIN={got}, refused: it lets a toolchain the proxy did not serve run; set GOTOOLCHAIN={want} {src} (Req 7.5)")
             elif got != want:
@@ -940,8 +966,8 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
                 print(f"{err} builds go.mod files without one go line ({', '.join(mods)}): one go-version cannot match them (Req 7.5)")
             elif gv != give:
                 print(f"{err} with go-version {gv or '(none)'}, not go-version {give} ({', '.join(mods)} go line): setup-go only bootstraps, GOTOOLCHAIN fetches {want} through the proxy (Req 7.5)")
-            if gv and got and "go" + gv == got:
-                print(f"{err} with go-version {gv} equal to GOTOOLCHAIN={got}: the bootstrap would be the toolchain itself, so the proxy never serves it (Req 7.5)")
+            if gv and "go" + gv == (got or want):
+                print(f"{err} with go-version {gv} equal to GOTOOLCHAIN={got or want}: the bootstrap would be the toolchain itself, so the proxy never serves it (Req 7.5)")
 PY
 )
 if [ -n "$gt_out" ]; then
