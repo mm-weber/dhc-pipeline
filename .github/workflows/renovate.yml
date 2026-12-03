@@ -21,7 +21,9 @@ name: renovate
 #                     2026-11-24: a branch that touches .github/workflows is
 #                     otherwise refused at push, "Workflows update rejection",
 #                     review F12). The daily rescan reads the actions alerts
-#                     with it too (scripts/actions-alerts.sh, review F14).
+#                     with the workflow token (vulnerability-alerts: read),
+#                     this token only as the documented fallback
+#                     (scripts/actions-alerts.sh, review F14).
 #   DHI_USERNAME/DHI_TOKEN — let the docker datasource resolve the dhi.io
 #                     frontend/builder digests (reused from build.yml).
 
