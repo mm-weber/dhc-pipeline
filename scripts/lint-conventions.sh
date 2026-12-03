@@ -20,12 +20,17 @@
 #     The path follows on the same line, optionally in backticks, and ends at
 #     a blank, ',', ';', ')' or a backtick; one trailing '.' (a sentence's end)
 #     is dropped. It must name an existing file, relative to the root, that
-#     stays inside the root once resolved.
+#     stays inside the root once resolved, and that file must be a check:
+#     resolved, it lies under scripts/, policies/, test/ or .github/workflows/,
+#     or is chart/chart.schema.yaml or catalogue-policy.yaml (so a rule cannot
+#     name docs/CONVENTIONS.md itself, nor README.md).
 #   - Refused, one line per rule as 'docs/CONVENTIONS.md:<line>: <reason>'
 #     with the rule's bullet line, and exit 1: no marker; a Check: naming no
 #     file in the repository (missing, a directory, outside the root,
-#     absolute, or no path at all); both markers in one rule. All rules are
-#     read in one run. Otherwise exit 0.
+#     absolute, or no path at all); a Check: naming a file that is not a
+#     check; both markers in one rule. All rules are read in one run. A file
+#     with no rules after the first '## ' heading is refused too, as
+#     'docs/CONVENTIONS.md: no rules found', exit 1. Otherwise exit 0.
 #   - Exit 2 on usage: more than one argument, or a root without
 #     docs/CONVENTIONS.md. With no argument the root is the script's parent.
 #
@@ -86,6 +91,17 @@ def names_file(p):
     full = os.path.realpath(os.path.join(root, p))
     return full.startswith(root + os.sep) and os.path.isfile(full)
 
+CHECK_DIRS = ("scripts/", "policies/", "test/", ".github/workflows/")
+CHECK_FILES = ("chart/chart.schema.yaml", "catalogue-policy.yaml")
+
+def is_check(p):
+    r = os.path.relpath(os.path.realpath(os.path.join(root, p)), root)
+    return r.startswith(CHECK_DIRS) or r in CHECK_FILES
+
+if not rules:
+    print("%s: no rules found after the first '## ' heading (Req 7.4)" % rel)
+    sys.exit(1)
+
 bad = 0
 for n, text in rules:
     text = "\n".join(text)
@@ -102,6 +118,10 @@ for n, text in rules:
         if missing:
             shown = ", ".join("'%s'" % p if p else "(no path)" for p in missing)
             reason = "Check: names no file in the repository: %s (Req 7.4)" % shown
+        else:
+            notcheck = [p for p in paths if not is_check(p)]
+            if notcheck:
+                reason = "Check: %s is not a check (scripts/, policies/, test/, .github/workflows/)" % ", ".join(notcheck)
     if reason:
         print("%s:%d: %s" % (rel, n, reason))
         bad = 1
