@@ -4803,7 +4803,8 @@ The twelve rows whose evidence is a document cite the seeding entry (LOG
 GitHub's REST API answered on 2026-12-03: a run's workflow, event, creation
 date, head commit, branch and conclusion, its jobs and their steps with their
 conclusions; a pull request's title, merge date and merge commit. Rows 5.2 to
-5.4 name no run of their own and rely on 5.1's run 29954368216. Rows 6.29, 6.32
+5.4 name no run of their own and rely on 5.1's run, now 29928584693 (the seed's
+29954368216 was the wrong run, below). Rows 6.29, 6.32
 and 7.8 name no run; for them the latest successful runs on main of today are
 recorded, with the step that carries the mechanism, as a re-observation dated
 today.
@@ -4816,7 +4817,8 @@ ledger quotes from a log (`NOT ADMITTED`, "private vulnerability reporting is
 disabled", a kept artifact's name) is not re-observed here, only the result of
 the step that prints it. For the six runs of July (30561386824, 29817266076,
 29864322196, 29926193911, 29950977951, 29954368216) the API listed the jobs
-with no steps at all. Artifacts and pull request bodies were not read.
+with no steps at all. Runs 29928584693 and 29928623247 were read by their jobs
+only. Artifacts and pull request bodies were not read.
 
 **The reads.**
 
@@ -4824,7 +4826,9 @@ with no steps at all. Artifacts and pull request bodies were not read.
 |---|---|---|
 | 1.3 | build 30561386824 | pull_request on `first-triage`, 2026-07-30, head 36ad539, failure; jobs `affected definitions` success, `build grafana` failure, `build hardened-app` success; no steps listed |
 | 1.3, 3.9 | build 31181738110 | pull_request on `renovate/grafana-grafana-13.x`, 2026-08-07, head 27144ba, failure; in `build grafana` the step `verify per-arch pinned checksums` failed and every later step was skipped except `upload scan reports` (success) and the job's cleanup steps |
-| 1.4, 5.1 to 5.4 | e2e 29954368216 | pull_request on `cve-scan-gate`, 2026-07-22, head 4c42b36, success; job `affected components` success, the matrix job `e2e ${{ matrix.component }}` skipped; no steps listed |
+| 1.4, 5.1 (the seed's citation, wrong) | e2e 29954368216 | pull_request on `cve-scan-gate`, 2026-07-22, head 4c42b36, success; job `affected components` success, the matrix job `e2e ${{ matrix.component }}` skipped; no steps listed |
+| 1.4, 5.1 to 5.4 | e2e 29928584693 | pull_request on `e2e-workflow-fix`, 2026-07-22 14:26Z; job `e2e hardened-app` success, the first run with that job green; step logs not read |
+| 5.1 | e2e 29928623247 | pull_request, 2026-07-22, a minute after 29928584693; job `e2e hardened-app` success |
 | 1.4 | validate 47114248057 (today) | push on main, 2026-12-03, head a2af1e3, success; step `runtime account lint (Req 1.4)` success |
 | 2.4 | build 29817266076 | push on main, 2026-07-21, head 35e8137, success; `affected definitions` and the four builds (cert-manager-webhook, cert-manager-controller, cert-manager-cainjector, hardened-app) success; no steps listed, so the step `verify package is private` is not seen |
 | 2.5 | build 29864322196 | pull_request on `grafana-definition`, 2026-07-21, head 79a2bde, failure; `build grafana` failure; no steps listed |
@@ -4855,18 +4859,24 @@ say which criterion refused. The entry "13.1.3, a bump that changes no finding
 non-OCI or foreign product is recorded anywhere. Row 6.17's evidence now says
 so: the lint ran live on 2026-08-11 and refused under 6.20, and it passes over
 the real statements on every validate run (today's 47114248057, step `VEX
-product identity lint (Req 6.17, 6.19, 6.20)`). Its status stays `exercised`
-for the owner's call, since a pass is not a refusal.
+product identity lint (Req 6.17, 6.19, 6.20)`). A pass is not a refusal, so
+`exercised` overclaimed: the row is now `unexercised`, awaiting a drill pull
+request adding one statement for a foreign product, which the VEX product
+identity lint must refuse (owner's go).
 
-**Run 29954368216 ran no e2e.** The run is green, but its one e2e job was
-skipped: it created no kind cluster and asserted nothing. So it does not show
-what rows 5.1 to 5.4 and the e2e half of 1.4 cite it for. What the API does
-show: e2e 29926193911 ran the hardened-app job on 2026-07-22 and it failed,
-and e2e 33692479682 ran the suite green on grafana on 2026-09-02. The count of
-703 green pull-request runs by 2026-09-27 is the seeding audit's (LOG
-2026-10-08) and was not re-read. The rows now say this; their dates are left as
-seeded. For 1.4 the read shows that the runtime account lint step passed, not
-the UID itself.
+**The seed cited the wrong e2e run.** Run 29954368216 is green, but its one
+e2e job was skipped: it created no kind cluster and asserted nothing. So it does
+not show what rows 5.1 to 5.4 and the e2e half of 1.4 cited it for. The first
+run whose `e2e hardened-app` job is green is e2e 29928584693 (pull_request on
+`e2e-workflow-fix`, 2026-07-22 14:26Z), and 29928623247 a minute later is green
+too; e2e 29926193911 earlier that day ran the same job and failed (row 5.7).
+The rows now cite 29928584693 and keep their date of 2026-07-22. Its step logs
+were not read, so the kind cluster, the Ready wait and the UID and
+securityContext assertions are seen as the job's result only. e2e 33692479682
+ran the suite green on grafana on 2026-09-02. The count of 703 green
+pull-request runs by 2026-09-27 is the seeding audit's (LOG 2026-10-08) and was
+not re-read. For 1.4's lint half the read shows that the runtime account lint
+step passed, not the UID itself.
 
 **Run 35447653480 published, beside its two failed jobs.** The two valkey
 builds that failed skipped every release step, so they published nothing, as
