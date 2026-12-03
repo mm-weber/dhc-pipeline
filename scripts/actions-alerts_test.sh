@@ -7,7 +7,7 @@
 # one line in the report file. A failed alert read fails by name: it is never
 # "no alerts".
 #
-# curl is stubbed on PATH (the alert read, with RENOVATE_TOKEN). The stub
+# curl is stubbed on PATH (the alert read, with ALERTS_TOKEN). The stub
 # answers a request for https://api.github.com/.../dependabot/alerts from its
 # page file ($STUB_DIR/pages/<the url's after= cursor, or first>): line <n>
 # answers call <n>, the last line every later call; a line is the status (or
@@ -190,12 +190,14 @@ issue() { # <number> <title> [body] -> one open issue as the REST list returns i
 run() { # [args...], default acme/dhc and the report file; the caller's prefix assignments (STUB_GH_*, TOKEN) reach the stubs
   local args=("$@"); [ $# -gt 0 ] || args=(acme/dhc "$REPORT")
   OUT=$(PATH="$SB/bin:$PATH" STUB_DIR="$SB" STUB_ARGV="$SB/argv" DHC_RETRY_RESTS="0 0" \
-    GH_TOKEN=ambient GITHUB_TOKEN=ambient RENOVATE_TOKEN="${TOKEN-renovate-secret}" \
+    GH_TOKEN=ambient GITHUB_TOKEN=ambient RENOVATE_TOKEN=ambient-renovate ALERTS_TOKEN="${TOKEN-alerts-secret}" \
     timeout 60 "$ALERTS" "${args[@]}" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
   grep '^curl ' "$SB/argv" >> "$SEEN"
+  { printf '%s\n%s\n' "$OUT" "$ERR"; report; } >> "$SEEN_OUT"
 }
 SEEN=$(mktemp) # every run's curl arguments, over all cases
+SEEN_OUT=$(mktemp) # every run's stdout, stderr and report, over all cases
 slept_stub() { # a sleep on PATH that only records its rest in $SB/slept
   # shellcheck disable=SC2016  # the stub's own expansion
   printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$SB/bin/sleep"; chmod +x "$SB/bin/sleep"; : > "$SB/slept"
@@ -218,8 +220,10 @@ TITLE_CO="actions alert: actions/checkout GHSA-dddd-eeee-ffff"
 #    'actions alert: <package> <GHSA id>', labelled security and actions-alert
 #    (not cve: the cve issues are the rescan's findings, read by its
 #    lifecycle), its body linking the alert; one report line naming it and
-#    the issue; exit 0. The alert read carries RENOVATE_TOKEN, never the
-#    workflow's token, and asks for the open alerts of the repository given.
+#    the issue; exit 0. The alert read carries ALERTS_TOKEN (F14 review: the
+#    rescan's own workflow token when it holds 'vulnerability-alerts: read',
+#    else a PAT), never RENOVATE_TOKEN, GH_TOKEN or GITHUB_TOKEN, and asks for
+#    the open alerts of the repository given.
 fresh
 page first 200 - "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
 run
@@ -251,9 +255,9 @@ grep -qE '^https://api\.github\.com/repos/acme/dhc/dependabot/alerts\?' <<<"$FIR
   && pass "one alert: the read asks repos/acme/dhc/dependabot/alerts with state=open" \
   || fail "one alert: the read does not ask repos/acme/dhc/dependabot/alerts with state=open" "got: $FIRST_URL"
 AUTH=$(cut -f2 "$SB/auth")
-grep -q 'renovate-secret' <<<"$AUTH" && ! grep -q 'ambient' <<<"$AUTH" \
-  && pass "one alert: the read carries RENOVATE_TOKEN, not the workflow's token" \
-  || fail "one alert: the read does not carry RENOVATE_TOKEN alone" "authorization: $AUTH"
+grep -q 'alerts-secret' <<<"$AUTH" && ! grep -q 'ambient' <<<"$AUTH" \
+  && pass "one alert: the read carries ALERTS_TOKEN, not RENOVATE_TOKEN, GH_TOKEN or GITHUB_TOKEN" \
+  || fail "one alert: the read does not carry ALERTS_TOKEN alone" "authorization: $AUTH"
 
 # 2: an issue with the exact title is open: it is updated in place (its body
 #    links the alert), no second issue is filed. Another open issue whose
@@ -312,15 +316,19 @@ done
 
 # 5: a failed alert read fails by name, exit 1, after every attempt; it is
 #    never "no alerts". (a) the API is down (502 on every attempt); (b) the
-#    token lacks the Dependabot alerts scope (403, as GitHub refuses it);
+#    token is refused (403 without rate-limit headers, 401, 404): the error
+#    names both ways out, the workflow token's 'vulnerability-alerts: read'
+#    and the PAT's 'Dependabot alerts: read' (F14 review);
 #    (c) a 200 that is no JSON array; (d) a network failure: none of them
 #    files or edits an issue. (e) the second page fails after the first was
 #    served: it is tried as often as the first would be.
-for half in "502 on every attempt" "403 refused" "200 not an array" "network" "second page fails"; do
+for half in "502 on every attempt" "403 refused" "401 refused" "404 refused" "200 not an array" "network" "second page fails"; do
   fresh
   case "$half" in
     "502 on every attempt") page first 502 - '{"message":"Server Error"}' ;;
     "403 refused") page first 403 - '{"message":"Resource not accessible by personal access token","documentation_url":"https://docs.github.com/rest/dependabot/alerts","status":"403"}' ;;
+    "401 refused") page first 401 - '{"message":"Bad credentials","documentation_url":"https://docs.github.com/rest","status":"401"}' ;;
+    "404 refused") page first 404 - '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/dependabot/alerts","status":"404"}' ;;
     "200 not an array") page first 200 - '{"message":"Moved"}' ;;
     "network") page first network - - ;;
     "second page fails") page first 200 "$(next CUR2)" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"; page CUR2 502 - '{"message":"Server Error"}' ;;
@@ -339,11 +347,13 @@ for half in "502 on every attempt" "403 refused" "200 not an array" "network" "s
       [ "$(curls)" -eq "$TOTAL" ] && pass "$half: the read tried $TOTAL times" || fail "$half: $(curls) alert call(s), want $TOTAL" "calls: $(cat "$SB/argv")" ;;
   esac
   case "$half" in
-    "403 refused") grep '^::error::actions-alerts: ' <<<"$ERR" | grep -q '403' && pass "$half: the error names HTTP 403" \
-      || fail "$half: the error does not name 403" "stderr: $ERR"
-      grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF 'Dependabot alerts: read' && ! grep -qi 'rate limit' <<<"$ERR" \
-        && pass "$half: a plain 403 stays the permission error ('Dependabot alerts: read', no rate limit)" \
-        || fail "$half: a plain 403 is not reported as the missing 'Dependabot alerts: read'" "stderr: $ERR" ;;
+    *refused) code="${half%% *}"
+      grep '^::error::actions-alerts: ' <<<"$ERR" | grep -q "$code" && pass "$half: the error names HTTP $code" \
+      || fail "$half: the error does not name $code" "stderr: $ERR"
+      line=$(grep '^::error::actions-alerts: ' <<<"$ERR")
+      grep -qF "'vulnerability-alerts: read'" <<<"$line" && grep -qF "'Dependabot alerts: read'" <<<"$line" && ! grep -qi 'rate limit' <<<"$ERR" \
+        && pass "$half: the permission error names 'vulnerability-alerts: read' (workflow token) and 'Dependabot alerts: read' (PAT), no rate limit" \
+        || fail "$half: the error does not name both 'vulnerability-alerts: read' and 'Dependabot alerts: read'" "stderr: $ERR" ;;
   esac
 done
 
@@ -371,21 +381,22 @@ STUB_GH_CREATE_FAIL=1 run
 [ "$RC" -eq 1 ] && named && pass "issue create fails: exit 1 by name" \
   || fail "issue create fails: want exit 1 and an ::error::actions-alerts: line" "rc=$RC" "stderr: $ERR"
 
-# 9: RENOVATE_TOKEN empty: the read is not asked anonymously; it fails by
-#    name naming the variable, nothing reported as clear
+# 9: ALERTS_TOKEN empty: the read is not asked anonymously, nor with
+#    RENOVATE_TOKEN (set here); exit 2 naming ALERTS_TOKEN, nothing reported
+#    as clear
 fresh
 page first 200 - '[]'
 TOKEN="" run
-[ "$RC" -ne 0 ] && [ "$(curls)" -eq 0 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -q RENOVATE_TOKEN \
-  && pass "no token: a non-zero exit naming RENOVATE_TOKEN, the API not asked" \
-  || fail "no token: want a non-zero exit, an ::error::actions-alerts: line naming RENOVATE_TOKEN, no alert call" "rc=$RC" "stderr: $ERR" "calls: $(cat "$SB/argv")"
+[ "$RC" -eq 2 ] && [ "$(curls)" -eq 0 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -q ALERTS_TOKEN \
+  && pass "no token: exit 2 naming ALERTS_TOKEN, the API not asked" \
+  || fail "no token: want exit 2, an ::error::actions-alerts: line naming ALERTS_TOKEN, no alert call" "rc=$RC" "stderr: $ERR" "calls: $(cat "$SB/argv")"
 no_all_clear "no token"
 
 # 10: usage: not exactly two arguments is exit 2, nothing asked
 for args in none one; do
   fresh
   if [ "$args" = none ]; then set --; else set -- acme/dhc; fi
-  OUT=$(PATH="$SB/bin:$PATH" STUB_DIR="$SB" STUB_ARGV="$SB/argv" RENOVATE_TOKEN=renovate-secret "$ALERTS" "$@" 2>"$SB/stderr"); RC=$?
+  OUT=$(PATH="$SB/bin:$PATH" STUB_DIR="$SB" STUB_ARGV="$SB/argv" ALERTS_TOKEN=alerts-secret "$ALERTS" "$@" 2>"$SB/stderr"); RC=$?
   [ "$RC" -eq 2 ] && [ ! -s "$SB/argv" ] && pass "usage, $args argument: exit 2, nothing asked" \
     || fail "usage, $args argument: want exit 2 and no call" "rc=$RC" "calls: $(cat "$SB/argv")"
 done
@@ -405,7 +416,7 @@ while IFS='|' read -r label code headers; do
     && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -q "$code" \
     && pass "$label: one ::error::actions-alerts: line naming the rate limit and HTTP $code" \
     || fail "$label: no one ::error::actions-alerts: line naming the rate limit and $code" "stderr: $ERR"
-  ! grep -qF 'Dependabot alerts: read' <<<"$ERR" && pass "$label: not reported as a missing permission" \
+  ! grep -qF 'Dependabot alerts: read' <<<"$ERR" && ! grep -qF 'vulnerability-alerts: read' <<<"$ERR" && pass "$label: not reported as a missing permission" \
     || fail "$label: reported as a missing permission" "stderr: $ERR"
   [ "$(curls)" -eq "$TOTAL" ] && pass "$label: the read tried $TOTAL times" || fail "$label: $(curls) alert call(s), want $TOTAL" "calls: $(cat "$SB/argv")"
   [ "$(creates)" -eq 0 ] && [ "$(edits)" -eq 0 ] && pass "$label: no issue filed or edited" \
@@ -441,8 +452,10 @@ run
 #     (a process list on the runner shows those); it goes on stdin (-H @-) or
 #     in a config on stdin
 grep -q 'dependabot/alerts' "$SEEN" && pass "the token: requests were made" || fail "the token: no request was made, so nothing is shown about where the token goes"
-! grep -qF -- 'renovate-secret' "$SEEN" && pass "the token: never in curl's arguments" \
-  || fail "the token: in curl's arguments" "$(grep -F -- 'renovate-secret' "$SEEN" | head -n 3)"
+! grep -qF -- 'alerts-secret' "$SEEN" && pass "the token: never in curl's arguments" \
+  || fail "the token: in curl's arguments" "$(grep -F -- 'alerts-secret' "$SEEN" | head -n 3)"
+! grep -qF -- 'alerts-secret' "$SEEN_OUT" && pass "the token: never in the output (stdout, stderr, report)" \
+  || fail "the token: in the output" "$(grep -F -- 'alerts-secret' "$SEEN_OUT" | head -n 3)"
 
 # 13: F14 review. Dependabot opens one alert per workflow file (its
 #     manifest_path), so one advisory on actions/checkout pinned in three
