@@ -887,16 +887,20 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   Check: `test/renovate/managers.test.mjs` (the `prHeader`: Renovate's
   default body under it passes `check-pr-body.sh` for every manager and
   update type, a vulnerability fix included).
-- Green checks required; patch and digest bumps of a from-source upstream and
-  digest-only bumps of catalogue image pins under `chart/` automerge on green
-  required checks, nothing else does (Req 3.5, 3.12); majors
-  wait behind Dependency Dashboard approval (Req 3.4); every third-party
-  release bump has aged three days before its PR exists (Req 3.7), except
-  the exemptions in the pin rules above (the docker datasource, the probe
-  image, versioned runners, a vulnerability alert's fix).
-  Check: `scripts/check-governance.sh` (the ruleset's required checks,
-  daily); Check: `test/renovate/managers.test.mjs` (the automerge scope and
-  the age).
+- Green checks required: the `main_sec` ruleset requires them before merge.
+  No pull request check reads the ruleset, so a pull request never fails on
+  this rule: the daily rescan detects drift, comparing the ruleset's required
+  checks with `.github/rulesets/main_sec.json` (`scripts/check-governance.sh`
+  in `rescan.yml`, Req 9.8, 9.9) and failing that run by name, after the
+  fact. Held at review.
+- Patch and digest bumps of a from-source upstream and digest-only bumps of
+  catalogue image pins under `chart/` automerge on green required checks,
+  nothing else does (Req 3.5, 3.12); majors wait behind Dependency Dashboard
+  approval (Req 3.4); every third-party release bump has aged three days
+  before its PR exists (Req 3.7), except the exemptions in the pin rules
+  above (the docker datasource, the probe image, versioned runners, a
+  vulnerability alert's fix).
+  Check: `test/renovate/managers.test.mjs` (the automerge scope and the age).
 - Review checklist: pins intact, conventions above, README deviations updated,
   test evidence for behavior claims. Held at review.
 - A definition outside the active set is frozen: a pull request changing a
