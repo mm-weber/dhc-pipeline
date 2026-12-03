@@ -32,6 +32,16 @@
 # not followed, the working directory is the step's, the job's or the
 # workflow's defaults.run.working-directory.
 #
+# BuildKit and binfmt in workflows are pinned by digest (review F30, Req 7.5):
+# docker/setup-buildx-action and docker/setup-qemu-action otherwise pull
+# moving tags (moby/buildkit:buildx-stable-1, tonistiigi/binfmt:latest), so
+# what builds the signed image could change under the pinned action SHA. A
+# step using setup-buildx-action fails by file:line unless one line of its
+# 'with: driver-opts' is image=moby/buildkit:<version>@sha256:<64 hex>; a step
+# using setup-qemu-action fails unless its 'with: image' is
+# tonistiigi/binfmt:<version>@sha256:<64 hex>. Read from the parsed workflow
+# YAML; the line named is the step's uses:.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -688,6 +698,59 @@ PY
   if [ -n "$npm_out" ]; then
     printf '%s\n' "$npm_out"
     violations=$((violations + $(printf '%s\n' "$npm_out" | wc -l)))
+  fi
+fi
+
+# --- BuildKit and binfmt pinned by digest (review F30, Req 7.5) -------------
+if [ -d "$ROOT/.github/workflows" ]; then
+  bk_out=$(python3 - "$ROOT" <<'PY'
+import os, re, sys, glob
+import yaml
+root = sys.argv[1]
+tag = r':[A-Za-z0-9_][A-Za-z0-9._-]{0,127}@sha256:[a-f0-9]{64}'
+buildkit = re.compile(r'image=moby/buildkit' + tag)
+binfmt = re.compile(r'tonistiigi/binfmt' + tag)
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def text(node):
+    return node.value.strip() if isinstance(node, yaml.ScalarNode) else ""
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
+    rel = os.path.relpath(path, root)
+    try:
+        with open(path) as f:
+            doc = yaml.compose(f)
+    except yaml.YAMLError:
+        continue  # yamllint and actionlint report an unreadable workflow
+    jobs = scalar(doc, "jobs")
+    if not isinstance(jobs, yaml.MappingNode):
+        continue
+    for _, job in jobs.value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        for step in steps.value:
+            uses = scalar(step, "uses")
+            u = text(uses)
+            if not u:
+                continue
+            ln = uses.start_mark.line + 1
+            with_ = scalar(step, "with")
+            if u.startswith("docker/setup-buildx-action@"):
+                opts = [l.strip() for l in text(scalar(with_, "driver-opts")).splitlines()]
+                if not any(buildkit.fullmatch(l) for l in opts):
+                    print(f"::error file={rel},line={ln}::{rel}:{ln}: setup-buildx-action without a BuildKit digest (driver-opts image=moby/buildkit:vX.Y.Z@sha256:...) (Req 7.5)")
+            elif u.startswith("docker/setup-qemu-action@"):
+                if not binfmt.fullmatch(text(scalar(with_, "image"))):
+                    print(f"::error file={rel},line={ln}::{rel}:{ln}: setup-qemu-action without a binfmt digest (image: tonistiigi/binfmt:qemu-vX.Y.Z@sha256:...) (Req 7.5)")
+PY
+)
+  if [ -n "$bk_out" ]; then
+    printf '%s\n' "$bk_out"
+    violations=$((violations + $(printf '%s\n' "$bk_out" | wc -l)))
   fi
 fi
 
