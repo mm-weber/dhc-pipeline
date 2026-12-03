@@ -383,10 +383,10 @@ check(
 
   // Every datasource a manager here produces is on exactly one list: the
   // custom managers' templates, the `# renovate:` markers in the files they
-  // read, and what the two enabled built-in managers extract from the
-  // workflows and go.mod files (renovate's own extractPackageFile; their
-  // supportedDatasources is wider, gitea-tags among it, than what this
-  // repository makes them produce).
+  // read, and what the three enabled built-in managers extract from the
+  // workflows, the go.mod files and test/renovate/package.json, the one file
+  // npm may read (renovate's own extraction; their supportedDatasources is
+  // wider, gitea-tags among it, than what this repository makes them produce).
   const used = new Set();
   for (const mgr of config.customManagers) if (mgr.datasourceTemplate) used.add(mgr.datasourceTemplate);
   const { execSync } = require("node:child_process");
@@ -411,6 +411,22 @@ check(
     for (const f of execSync("git ls-files -z", { cwd: root }).toString().split("\0").filter(Boolean).filter(filter)) {
       const res = await mod.extractPackageFile(read(f), f, {});
       for (const d of res?.deps ?? []) if (d.datasource && !d.skipReason) used.add(d.datasource);
+    }
+  }
+  check("release age: npm is an enabled manager", config.enabledManagers.includes("npm"));
+  {
+    const { GlobalConfig } = require("renovate/dist/config/global.js");
+    const { getConfig } = require("renovate/dist/config/defaults.js");
+    const { mergeChildConfig, getManagerConfig } = require("renovate/dist/config/index.js");
+    GlobalConfig.set({ localDir: root });
+    try {
+      const npmMgr = require("renovate/dist/modules/manager/npm/index.js");
+      const files = await npmMgr.extractAllPackageFiles(getManagerConfig(mergeChildConfig(getConfig(), config), "npm"), ["test/renovate/package.json"]);
+      for (const pf of files ?? []) for (const d of pf.deps ?? []) if (d.datasource && !d.skipReason) used.add(d.datasource);
+    } catch (e) {
+      check("release age: renovate npm extraction runs", false, e.message);
+    } finally {
+      GlobalConfig.reset();
     }
   }
   check("release age: golang-version is a datasource the config produces (gomod's go directive)", used.has("golang-version"), JSON.stringify([...used]));
@@ -1192,9 +1208,14 @@ check(
 //     toolchain lines, since lint-pins.sh requires them equal.
 //   docker: renovate.yml's renovate-version, grouped with the npm renovate
 //     update, since lint-pins.sh requires the bot image and the validator
-//     lockfile to name one version. Example: Renovate 41.180.0 arrives as one
-//     pull request that changes package.json, package-lock.json and the
-//     renovate-version with its new digest.
+//     lockfile to name one version. It is looked up as renovate/renovate on
+//     Docker Hub, the only registry the pinned docker datasource dates
+//     releases on ("Only supported on Docker Hub"), so the three-day age can
+//     pass; renovate.yml keeps pulling ghcr.io/renovatebot/renovate by the
+//     digest written back, which fails loudly if the two registries ever
+//     disagree. Example: Renovate 41.180.0, released 2026-12-10, arrives on
+//     2026-12-13 as one pull request that changes package.json,
+//     package-lock.json and renovate-version 41.180.0@<Docker Hub digest>.
 //   Every one of them waits three days, timestamp required.
 {
   const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
@@ -1346,12 +1367,31 @@ check(
   {
     const f = ".github/workflows/renovate.yml";
     const pin = /renovate-version:\s*([^\s@]+)@(sha256:[a-f0-9]{64})/.exec(read(f));
-    const ds = (await customDeps(f)).filter((d) => d.depName === "ghcr.io/renovatebot/renovate");
+    const ds = (await customDeps(f)).filter((d) => d.datasource === "docker");
     const d = ds[0];
     check(
-      "pin rules bot image: renovate.yml's renovate-version is extracted as docker ghcr.io/renovatebot/renovate with its version and digest",
-      ds.length === 1 && d.datasource === "docker" && !!pin && d.currentValue === pin[1] && d.currentDigest === pin[2],
+      "pin rules bot image: renovate.yml's renovate-version is extracted as one docker dep, packageName renovate/renovate, with its version and digest",
+      ds.length === 1 && d.packageName === "renovate/renovate" && !!pin && d.currentValue === pin[1] && d.currentDigest === pin[2],
       JSON.stringify(ds),
+    );
+    // Where the pinned docker datasource looks it up, and why there.
+    {
+      const common = require("renovate/dist/modules/datasource/docker/common.js");
+      const { DockerDatasource } = require("renovate/dist/modules/datasource/docker/index.js");
+      const where = d ? common.getRegistryRepository(d.packageName ?? d.depName, d.registryUrls?.[0] ?? common.DOCKER_HUB) : {};
+      check(
+        "pin rules bot image: it is looked up on Docker Hub as renovate/renovate",
+        where.registryHost === common.DOCKER_HUB && where.dockerRepository === "renovate/renovate" && !d?.registryUrls?.some((u) => u !== common.DOCKER_HUB),
+        JSON.stringify({ where, registryUrls: d?.registryUrls }),
+      );
+      check(
+        "pin rules bot image: the pinned docker datasource dates releases on Docker Hub only (the reason for the lookup)",
+        /^Only supported on Docker Hub/.test(new DockerDatasource().releaseTimestampNote ?? ""),
+      );
+    }
+    check(
+      "pin rules bot image: renovate.yml still pulls ghcr.io/renovatebot/renovate (no renovate-image override)",
+      !/renovate-image:/.test(read(f)) && /uses:\s*renovatebot\/github-action@/.test(read(f)),
     );
     check("pin rules bot image: its version is the one the validator lockfile holds", !!pin && pin[1] === locked("renovate"), `${pin?.[1]} vs ${locked("renovate")}`);
     const e = d ? await effective(d, "custom.regex", f) : {};
@@ -1364,6 +1404,14 @@ check(
     check("pin rules bot image: that group is not the toolchain group", !!e.groupName && e.groupName !== tcGroup, JSON.stringify({ image: e.groupName, tcGroup }));
     check("pin rules bot image: its versioning reads its pinned tag", !!d && getVersioning(e.versioning ?? "docker").isValid(d.currentValue), `versioning=${e.versioning}`);
     check("pin rules bot image: an update waits 3 days, timestamp required", !!d && waits(e), JSON.stringify({ a: e.minimumReleaseAge, b: e.minimumReleaseAgeBehaviour }));
+    // The rules name the image by the name it is looked up under.
+    const hub = d ? await effective({ ...d, packageName: "renovate/renovate" }, "custom.regex", f) : {};
+    check(
+      "pin rules bot image: its Docker Hub lookup (renovate/renovate) moves in the group of the npm renovate update",
+      !!hub.groupName && hub.groupName === n.groupName,
+      JSON.stringify({ image: hub.groupName, npm: n.groupName }),
+    );
+    check("pin rules bot image: its Docker Hub lookup (renovate/renovate) waits 3 days, timestamp required", waits(hub), JSON.stringify({ a: hub.minimumReleaseAge, b: hub.minimumReleaseAgeBehaviour }));
   }
 }
 
