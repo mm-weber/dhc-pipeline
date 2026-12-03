@@ -1230,16 +1230,19 @@ gomod() { # dir [toolchain] -> dir/go.mod with a go line on line 3 and the toolc
   [ -n "${2:-}" ] && printf '\ntoolchain %s\n' "$2" >> "$SB/$1/go.mod"
   return 0
 }
-gowf() { # GOTOOLCHAIN at: none|step|job|workflow, value, [with-line] -> setup-go (go-version '1.26.0' by default), then go build in test/
-  local at="$1" v="${2:-}" with="${3:-go-version: '1.26.0'}"
+gowf() { # GOTOOLCHAIN at: none|step|job|workflow, value, [with-line], [GITHUB_ENV value] -> setup-go (go-version '1.26.0' by default), [the GITHUB_ENV write], then go build in test/
+  local at="$1" v="${2:-}" with="${3:-go-version: '1.26.0'}" write="${4:-}"
   printf 'name: ci\non: push\n'
   [ "$at" = workflow ] && printf 'env:\n  GOTOOLCHAIN: %s\n' "$v"
   printf 'jobs:\n  check:\n    runs-on: ubuntu-latest\n'
   [ "$at" = job ] && printf '    env:\n      GOTOOLCHAIN: %s\n' "$v"
   printf '    steps:\n      - uses: %s\n        with:\n          %s\n' "$SETUP_GO_USES" "$with"
   [ "$at" = step ] && printf '        env:\n          GOTOOLCHAIN: %s\n' "$v"
+  [ -n "$write" ] && goenv_step "$write"
   printf '      - name: build\n        working-directory: test\n        run: go build ./...\n'
 }
+# the step that undoes setup-go's GOTOOLCHAIN=local (review blocker 1, 3.14)
+goenv_step() { printf '      - name: GOTOOLCHAIN after setup-go\n        run: echo "GOTOOLCHAIN=%s" >> "$GITHUB_ENV"\n' "$1"; }
 setup_go_line() { grep -n 'actions/setup-go@' "$SB/$WF" | cut -d: -f1; }
 
 # 137: a go.mod without a toolchain line is refused by file:line, naming
@@ -1268,9 +1271,10 @@ run_case "go toolchain: setup-go without GOTOOLCHAIN fails, naming the value" 1 
 run_case "go toolchain: setup-go without GOTOOLCHAIN fails, naming the go.mod" 1 "test/go.mod"
 
 # 141: controls: GOTOOLCHAIN equal to the toolchain line passes, set on the
-#      step, the job or the workflow
+#      step, the job or the workflow (with the GITHUB_ENV write after setup-go,
+#      3.14: the env key alone no longer passes)
 for at in step job workflow; do
-  fresh; gomod test go1.26.3; gowf "$at" go1.26.3 | wf
+  fresh; gomod test go1.26.3; gowf "$at" go1.26.3 "go-version: '1.26.0'" go1.26.3 | wf
   run_case "go toolchain: GOTOOLCHAIN=go1.26.3 in $at env passes" 0
 done
 
@@ -1298,7 +1302,7 @@ run_case "go toolchain: GOTOOLCHAIN of another go.mod than the built one fails" 
 
 # 146: without go-version-file, the go.mod of the directory the job builds in
 #      decides; with no go.mod to read, the step is refused by file:line
-fresh; gomod test go1.26.3; gowf job go1.26.3 | wf
+fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version: '1.26.0'" go1.26.3 | wf
 run_case "go toolchain: go-version with GOTOOLCHAIN equal to the built go.mod passes" 0
 fresh; gomod test go1.26.3; gowf job go1.26.2 | wf
 run_case "go toolchain: go-version with GOTOOLCHAIN differing from the built go.mod fails" 1 "$WF:$(setup_go_line)"
@@ -1306,15 +1310,16 @@ fresh; gowf job go1.26.3 | sed -e '/working-directory: test/d' | wf
 grep -q 'working-directory' "$SB/$WF" && { echo "FAIL case 146 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
 run_case "go toolchain: setup-go with no go.mod to read fails, naming the step" 1 "$WF:$(setup_go_line)"
 
-# 147: the real e2e.yml without its GOTOOLCHAIN is refused, naming the file
-#      and the value; as shipped it passes (case 124)
+# 147: the real e2e.yml without its GITHUB_ENV write of GOTOOLCHAIN is refused,
+#      naming the file and the value; as shipped it passes (case 124). Since
+#      3.14 the env key is optional, so the write is what is taken out
 fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
 cp "$HERE/../test/renovate/package.json" "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/" 2>/dev/null
 cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
-grep -q 'GOTOOLCHAIN:' "$SB/.github/workflows/e2e.yml" || { echo "FAIL case 147 fixture: e2e.yml sets no GOTOOLCHAIN to remove"; FAILURES=$((FAILURES+1)); }
-sed -i '/GOTOOLCHAIN:/d' "$SB/.github/workflows/e2e.yml"
-run_case "go toolchain: the real e2e.yml without GOTOOLCHAIN fails, naming the file" 1 ".github/workflows/e2e.yml:"
-run_case "go toolchain: the real e2e.yml without GOTOOLCHAIN fails, naming the value" 1 "GOTOOLCHAIN=go1.26."
+grep -q 'GOTOOLCHAIN=go1\.26\.11.*GITHUB_ENV' "$SB/.github/workflows/e2e.yml" || { echo "FAIL case 147 fixture: e2e.yml writes no GOTOOLCHAIN=go1.26.11 to GITHUB_ENV to remove"; FAILURES=$((FAILURES+1)); }
+sed -i '/GOTOOLCHAIN=go1\.26\.11.*GITHUB_ENV/d' "$SB/.github/workflows/e2e.yml"
+run_case "go toolchain: the real e2e.yml without its GITHUB_ENV write fails, naming the file" 1 ".github/workflows/e2e.yml:"
+run_case "go toolchain: the real e2e.yml without its GITHUB_ENV write fails, naming the value" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.11 to GITHUB_ENV"
 
 # 148: go-version-file naming a go.mod with a toolchain line is refused by the
 #      step's file:line, even with GOTOOLCHAIN equal to that line: setup-go
@@ -1343,7 +1348,7 @@ for gv in "'1.26'" "'1.26.1'" "'1.26.3'" "'1.27.0'"; do
 done
 
 # 151: control: go-version equal to the go line, unquoted too, passes
-fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version: 1.26.0" | wf
+fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version: 1.26.0" go1.26.3 | wf
 run_case "go bootstrap: unquoted go-version 1.26.0 equal to the go line passes" 0
 
 # 152: the real workflows hold no go-version-file on a setup-go step, and the
@@ -1361,6 +1366,172 @@ grep -q "go-version: '1.26.0'" "$SB/.github/workflows/e2e.yml" || { echo "FAIL c
 sed -i "s#go-version: '1.26.0'#go-version-file: test/go.mod#" "$SB/.github/workflows/e2e.yml"
 run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the file" 1 ".github/workflows/e2e.yml:"
 run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the go-version to give" 1 "give go-version 1.26.0"
+
+# --- setup-go writes GOTOOLCHAIN=local to GITHUB_ENV (review blocker 1, 3.14)
+# The pinned actions/setup-go v7.0.0 (b7ad1dad, src/main.ts:181-195) always
+# writes GOTOOLCHAIN=local to GITHUB_ENV, and on the runner a GITHUB_ENV write
+# overrides the job's env (actions/runner JobExtension.cs:245): after setup-go
+# every step sees GOTOOLCHAIN=local and runs the bootstrap Go. So the step
+# right after each setup-go step writes exactly 'GOTOOLCHAIN=go1.x.y' (the
+# toolchain line of the go.mod the job builds) to "$GITHUB_ENV". The env keys
+# become optional; when present they agree. Any later GOTOOLCHAIN of another
+# value (a step's env, a later GITHUB_ENV write) is refused, as is a job whose
+# go commands build go.mod files with different toolchain lines ('go -C dir'
+# builds dir).
+gojob() { # job-env-GOTOOLCHAIN (or ''), then the steps after setup-go on stdin -> one setup-go job
+  printf 'name: ci\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n'
+  [ -n "$1" ] && printf '    env:\n      GOTOOLCHAIN: %s\n' "$1"
+  printf "    steps:\n      - uses: %s\n        with:\n          go-version: '1.26.0'\n" "$SETUP_GO_USES"
+  cat
+}
+BUILD_TEST='      - name: build
+        working-directory: test
+        run: go build ./...'
+
+# 161: setup-go with GOTOOLCHAIN in the job env but no GITHUB_ENV write after
+#      it is refused by the step's file:line, naming the write to add
+fresh; gomod test go1.26.3; gowf job go1.26.3 | wf
+run_case "go toolchain after setup-go: job env without the GITHUB_ENV write fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: job env without the GITHUB_ENV write fails, naming the write" 1 "setup-go not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV (setup-go writes GOTOOLCHAIN=local there)"
+
+# 162: GOTOOLCHAIN set only on the setup-go step is refused: setup-go's own
+#      GITHUB_ENV write outlives the step
+fresh; gomod test go1.26.3; gowf step go1.26.3 | wf
+run_case "go toolchain after setup-go: GOTOOLCHAIN only on the setup-go step fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: GOTOOLCHAIN only on the setup-go step fails, naming the write" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV"
+
+# 163: control: the GITHUB_ENV write right after setup-go, no env key anywhere,
+#      passes (the env keys are optional)
+fresh; gomod test go1.26.3; gowf none "" "go-version: '1.26.0'" go1.26.3 | wf
+run_case "go toolchain after setup-go: the GITHUB_ENV write alone passes" 0
+
+# 164: the write not right after setup-go (a go step runs between) is refused
+fresh; gomod test go1.26.3
+{ printf '%s\n' "$BUILD_TEST"; goenv_step go1.26.3; } | gojob go1.26.3 | wf
+run_case "go toolchain after setup-go: the write after another step fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: the write after another step fails, naming the write" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV"
+
+# 165: the write of another value, or not exactly GOTOOLCHAIN=go1.x.y, or to
+#      another file, is refused
+fresh; gomod test go1.26.3; gowf none "" "go-version: '1.26.0'" go1.26.2 | wf
+run_case "go toolchain after setup-go: a GITHUB_ENV write of go1.26.2 against toolchain go1.26.3 fails" 1 "GOTOOLCHAIN=go1.26.3"
+for v in local go1.26.3+auto auto; do
+  fresh; gomod test go1.26.3; gowf none "" "go-version: '1.26.0'" "$v" | wf
+  run_case "go toolchain after setup-go: a GITHUB_ENV write of GOTOOLCHAIN=$v fails, naming the write" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV"
+done
+fresh; gomod test go1.26.3; gowf none "" "go-version: '1.26.0'" go1.26.3 | sed 's/GITHUB_ENV/GITHUB_OUTPUT/' | wf
+grep -q GITHUB_OUTPUT "$SB/$WF" || { echo "FAIL case 165 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "go toolchain after setup-go: the write to GITHUB_OUTPUT fails, naming the write" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV"
+
+# 166: an env key present beside the write must agree with it
+fresh; gomod test go1.26.3; gowf job go1.26.2 "go-version: '1.26.0'" go1.26.3 | wf
+run_case "go toolchain after setup-go: a job env of go1.26.2 beside the write fails, naming the value" 1 "GOTOOLCHAIN=go1.26.2"
+
+# 167: after the write, a later step setting GOTOOLCHAIN to anything else is
+#      refused: a step env 'GOTOOLCHAIN: local', a later GITHUB_ENV write of
+#      local; a later step env equal to the toolchain line passes
+fresh; gomod test go1.26.3
+{ goenv_step go1.26.3; printf '%s\n        env:\n          GOTOOLCHAIN: local\n' "$BUILD_TEST"; } | gojob "" | wf
+run_case "go toolchain after setup-go: a later step env GOTOOLCHAIN: local fails, naming the file" 1 "$WF:"
+run_case "go toolchain after setup-go: a later step env GOTOOLCHAIN: local fails, naming local" 1 "local"
+fresh; gomod test go1.26.3
+{ goenv_step go1.26.3; printf '%s\n' "$BUILD_TEST"; printf '      - name: back to local\n        run: echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"\n'; } | gojob "" | wf
+run_case "go toolchain after setup-go: a later GITHUB_ENV write of local fails, naming the file" 1 "$WF:"
+run_case "go toolchain after setup-go: a later GITHUB_ENV write of local fails, naming local" 1 "local"
+fresh; gomod test go1.26.3
+{ goenv_step go1.26.3; printf '%s\n        env:\n          GOTOOLCHAIN: go1.26.3\n' "$BUILD_TEST"; } | gojob go1.26.3 | wf
+run_case "go toolchain after setup-go: later env keys equal to the write pass" 0
+
+# 168: a job whose go commands build go.mod files with different toolchain
+#      lines is refused (survivor: several toolchains in one job was
+#      accepted), by working-directory and by 'go -C dir'
+fresh; gomod test go1.26.3; gomod triage/rescan go1.25.14
+{ goenv_step go1.26.3; printf '%s\n      - name: rescan\n        working-directory: triage/rescan\n        run: go build ./...\n' "$BUILD_TEST"; } | gojob "" | wf
+run_case "go toolchain after setup-go: two working-directories with different toolchains fail, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: two working-directories with different toolchains fail, naming why" 1 "different toolchain lines"
+fresh; gomod test go1.26.3; gomod triage/rescan go1.25.14
+{ goenv_step go1.26.3; printf '%s\n      - name: rescan\n        run: go -C triage/rescan build ./...\n' "$BUILD_TEST"; } | gojob "" | wf
+run_case "go toolchain after setup-go: go -C a dir of another toolchain fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: go -C a dir of another toolchain fails, naming why" 1 "different toolchain lines"
+
+# 169: 'go -C dir' counts as building dir (survivor): the toolchain line of the
+#      -C directory decides, from the repository root
+fresh; gomod triage/rescan go1.25.14
+{ goenv_step go1.25.14; printf '      - name: rescan\n        run: go -C triage/rescan build ./...\n'; } | gojob "" | wf
+run_case "go toolchain after setup-go: go -C triage/rescan with its toolchain written passes" 0
+fresh; gomod triage/rescan go1.25.14
+{ goenv_step go1.26.3; printf '      - name: rescan\n        run: go -C triage/rescan build ./...\n'; } | gojob "" | wf
+run_case "go toolchain after setup-go: go -C triage/rescan with another toolchain written fails, naming the value" 1 "GOTOOLCHAIN=go1.25.14"
+
+# 170: the real workflows: every setup-go step (validate.yml's two Go jobs,
+#      e2e.yml, rescan.yml) is followed by the step 'GOTOOLCHAIN after
+#      setup-go', commented with the setup-go source line, then by the kept
+#      'go version is the GOTOOLCHAIN version' check; they pass without their
+#      job env GOTOOLCHAIN and fail with a later step env GOTOOLCHAIN: local
+real_out=$(python3 - "$HERE/.." <<'PY'
+import glob, os, re, sys
+import yaml
+root = sys.argv[1]
+write = re.compile(r'GOTOOLCHAIN=go1\.\d+\.\d+"?\s*>>\s*"?\$GITHUB_ENV')
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def text(node):
+    return node.value.strip() if isinstance(node, yaml.ScalarNode) else ""
+seen = []
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.yml"))):
+    rel = os.path.relpath(path, root)
+    lines = open(path).read().splitlines()
+    doc = yaml.compose(open(path))
+    for jk, job in scalar(doc, "jobs").value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        for i, step in enumerate(steps.value):
+            if not text(scalar(step, "uses")).startswith("actions/setup-go@"):
+                continue
+            seen.append(f"{rel}:{jk.value}")
+            nxt = steps.value[i + 1:i + 3]
+            names = [text(scalar(s, "name")) for s in nxt]
+            if names != ["GOTOOLCHAIN after setup-go", "go version is the GOTOOLCHAIN version"]:
+                print(f"FAIL {rel} job {jk.value}: the steps after setup-go are {names}, not 'GOTOOLCHAIN after setup-go' then 'go version is the GOTOOLCHAIN version'")
+                continue
+            if not write.search(text(scalar(nxt[0], "run"))):
+                print(f"FAIL {rel} job {jk.value}: 'GOTOOLCHAIN after setup-go' does not write GOTOOLCHAIN=go1.x.y to GITHUB_ENV")
+            n = nxt[0].start_mark.line - 1
+            comment = []
+            while n >= 0 and lines[n].strip().startswith("#"):
+                comment.append(lines[n]); n -= 1
+            if not any("src/main.ts" in l for l in comment):
+                print(f"FAIL {rel} job {jk.value}: 'GOTOOLCHAIN after setup-go' carries no comment citing the setup-go source line (src/main.ts)")
+want = ["e2e.yml", "rescan.yml", "validate.yml", "validate.yml"]
+got = sorted(os.path.basename(s.split(":")[0]) for s in seen)
+if got != want:
+    print(f"FAIL real workflows: setup-go jobs {seen}, expected validate.yml's two, e2e.yml and rescan.yml")
+PY
+)
+if [ -n "$real_out" ]; then
+  printf '%s\n' "$real_out"; FAILURES=$((FAILURES + $(printf '%s\n' "$real_out" | wc -l)))
+else
+  echo "ok   go toolchain after setup-go: the real workflows write GOTOOLCHAIN right after setup-go, before the go version check"
+fi
+fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+cp "$HERE/../test/renovate/package.json" "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/" 2>/dev/null
+cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
+sed -i '/^ *GOTOOLCHAIN: go1\./d' "$SB"/.github/workflows/{validate,e2e,rescan}.yml
+grep -q '^ *GOTOOLCHAIN: go1\.' "$SB"/.github/workflows/*.yml && { echo "FAIL case 170 fixture: a GOTOOLCHAIN env key is left"; FAILURES=$((FAILURES+1)); }
+run_case "go toolchain after setup-go: the real workflows without their GOTOOLCHAIN env keys pass" 0
+grep -q -- '- name: release switches (Req 7.7)' "$SB/.github/workflows/rescan.yml" || { echo "FAIL case 170 fixture: rescan.yml has no 'release switches' step to put a step before"; FAILURES=$((FAILURES+1)); }
+sed -i '/- name: release switches (Req 7.7)/i\
+      - name: back to local\
+        env:\
+          GOTOOLCHAIN: local\
+        run: go version' "$SB/.github/workflows/rescan.yml"
+grep -q 'name: back to local' "$SB/.github/workflows/rescan.yml" || { echo "FAIL case 170 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "go toolchain after setup-go: the real rescan.yml with a later step env GOTOOLCHAIN: local fails, naming the file" 1 ".github/workflows/rescan.yml:"
 
 # --- the Renovate bot image pinned by digest (review F30 part 3, Req 7.5) ---
 # renovatebot/github-action runs 'docker run' on '<renovate-image>:<renovate-version>'
