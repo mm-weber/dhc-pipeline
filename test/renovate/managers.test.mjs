@@ -1243,34 +1243,65 @@ check(
   const locked = (name) => lock.packages?.[`node_modules/${name}`]?.version;
 
   // (a) npm: the validator's package.json, and no other package.json.
+  // Every npm case carries the lockFiles the pinned npm extraction returns
+  // for its package file, because Renovate's matchFileNames matcher
+  // (util/package-rules/files.js) falls back to them: a rule that leaves
+  // the package file out but whose pattern matches its lockfile still
+  // applies (review blocker 2 of 3.14).
   check("pin rules npm: the npm manager is enabled", config.enabledManagers.includes("npm"), JSON.stringify(config.enabledManagers));
   const npmCfg = getManagerConfig(full, "npm");
-  const npmTracks = async (f) =>
-    config.enabledManagers.includes("npm") &&
-    fm.getMatchingFiles(npmCfg, fm.getFilteredFileList(full, [f])).includes(f) &&
-    (await effective({ depName: "left-pad", datasource: "npm", depType: "dependencies" }, "npm", f)).enabled !== false;
-  check("pin rules npm: test/renovate/package.json is read", await npmTracks("test/renovate/package.json"));
-  for (const f of ["package.json", "docs/site/package.json", "scripts/tool/package.json", "test/renovate/fixtures/package.json"]) {
-    check(`pin rules npm: a package.json elsewhere (${f}) is not read`, !(await npmTracks(f)));
-  }
-  GlobalConfig.set({ localDir: root });
-  let pf;
-  try {
-    const npmMgr = require("renovate/dist/modules/manager/npm/index.js");
-    [pf] = (await npmMgr.extractAllPackageFiles(npmCfg, ["test/renovate/package.json"])) ?? [];
-  } catch (e) {
-    check("pin rules npm: renovate npm extraction runs", false, e.message);
-  } finally {
-    GlobalConfig.reset();
-  }
+  const npmMgr = require("renovate/dist/modules/manager/npm/index.js");
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require("node:fs");
+  const { tmpdir } = require("node:os");
+  // Renovate's npm extraction of files under dir, keyed by package file.
+  const extractNpm = async (dir, files) => {
+    GlobalConfig.set({ localDir: dir });
+    try {
+      return Object.fromEntries(((await npmMgr.extractAllPackageFiles(npmCfg, files)) ?? []).map((p) => [p.packageFile, p]));
+    } catch (e) {
+      check(`pin rules npm: renovate npm extraction runs (${files})`, false, e.message);
+      return {};
+    } finally {
+      GlobalConfig.reset();
+    }
+  };
+  const pf = (await extractNpm(root, ["test/renovate/package.json"]))["test/renovate/package.json"];
   check(
     "pin rules npm: the extraction carries test/renovate/package-lock.json as its lockfile",
     JSON.stringify(pf?.lockFiles) === JSON.stringify(["test/renovate/package-lock.json"]),
     JSON.stringify(pf?.lockFiles),
   );
+  // The same package.json and lockfile placed elsewhere, in a sandbox, so
+  // the extraction returns the lockFiles it would for that path.
+  const elsewhere = ["package.json", "web/package.json", "docs/site/package.json", "scripts/tool/package.json", "test/renovate/fixtures/package.json"];
+  const npmSb = mkdtempSync(join(tmpdir(), "dhc-npm-"));
+  for (const f of elsewhere) {
+    mkdirSync(join(npmSb, dirname(f)), { recursive: true });
+    writeFileSync(join(npmSb, f), read("test/renovate/package.json"));
+    writeFileSync(join(npmSb, dirname(f), "package-lock.json"), read("test/renovate/package-lock.json"));
+  }
+  const otherPfs = await extractNpm(npmSb, elsewhere);
+  rmSync(npmSb, { recursive: true, force: true });
+  const npmTracks = async (f, lockFiles) =>
+    config.enabledManagers.includes("npm") &&
+    fm.getMatchingFiles(npmCfg, fm.getFilteredFileList(full, [f])).includes(f) &&
+    (await effective({ depName: "left-pad", datasource: "npm", depType: "dependencies", lockFiles }, "npm", f)).enabled !== false;
+  check("pin rules npm: test/renovate/package.json is read", await npmTracks("test/renovate/package.json", pf?.lockFiles));
+  for (const f of elsewhere) {
+    const o = otherPfs[f];
+    const lockFile = join(dirname(f), "package-lock.json");
+    check(`pin rules npm: the extraction of ${f} carries ${lockFile} as its lockfile`, JSON.stringify(o?.lockFiles) === JSON.stringify([lockFile]), JSON.stringify(o?.lockFiles));
+    check(`pin rules npm: a package.json elsewhere (${f}) is not read`, !(await npmTracks(f, o?.lockFiles)));
+    for (const name of ["renovate", "json5"]) {
+      const d = (o?.deps ?? []).find((x) => x.depName === name);
+      const e = d ? await effective({ ...d, lockFiles: o.lockFiles }, "npm", f) : {};
+      check(`pin rules npm: ${name} in ${f} is not offered`, !!d && e.enabled === false, JSON.stringify({ enabled: e.enabled }));
+    }
+  }
   const npmDeps = {};
   for (const name of ["renovate", "json5"]) {
-    const d = (pf?.deps ?? []).find((x) => x.depName === name);
+    const x = (pf?.deps ?? []).find((y) => y.depName === name);
+    const d = x && { ...x, lockFiles: pf.lockFiles };
     npmDeps[name] = d;
     check(
       `pin rules npm: ${name} is extracted from package.json at the version the lockfile holds`,
@@ -1278,7 +1309,7 @@ check(
       JSON.stringify(d),
     );
     const e = d ? await effective(d, "npm", "test/renovate/package.json") : {};
-    check(`pin rules npm: an update of ${name} is offered`, !!d && e.enabled !== false, JSON.stringify({ enabled: e.enabled }));
+    check(`pin rules npm: an update of ${name} in test/renovate/package.json is offered (with its lockFiles)`, !!d && e.enabled !== false, JSON.stringify({ enabled: e.enabled, lockFiles: d?.lockFiles }));
     check(`pin rules npm: an update of ${name} rewrites the lockfile in the same branch`, !!d && e.updateLockFiles !== false && full.updateLockFiles !== false, JSON.stringify({ updateLockFiles: e.updateLockFiles }));
     check(`pin rules npm: an update of ${name} waits 3 days, timestamp required`, !!d && waits(e), JSON.stringify({ a: e.minimumReleaseAge, b: e.minimumReleaseAgeBehaviour }));
   }
@@ -1338,12 +1369,22 @@ check(
   check("pin rules go: both go.mod toolchain updates are in one group", !!tcGroup && toolchains.every((t) => t.group === tcGroup), JSON.stringify(toolchains.map((t) => t.group)));
   for (const wf of ["validate.yml", "e2e.yml", "rescan.yml"]) {
     const f = `.github/workflows/${wf}`;
-    const values = [...read(f).matchAll(/^\s*GOTOOLCHAIN:\s*go(\S+)\s*$/gm)].map((m) => m[1]);
+    const text = read(f);
+    const values = [...text.matchAll(/^\s*GOTOOLCHAIN:\s*go(\S+)\s*$/gm)].map((m) => m[1]);
+    // The per-job step that writes GOTOOLCHAIN to GITHUB_ENV after setup-go
+    // (GREEN-79): the same version, so it moves with the env key and go.mod.
+    const writes = [...text.matchAll(/^.*\bGOTOOLCHAIN=go(\d+\.\d+\.\d+)\b.*$/gm)].map((m) => ({ line: m[0], v: m[1] }));
     const deps = (await customDeps(f)).filter((d) => d.datasource === "golang-version");
+    const envDeps = deps.filter((d) => /GOTOOLCHAIN:/.test(d.replaceString ?? ""));
+    const writeDeps = deps.filter((d) => /GOTOOLCHAIN=/.test(d.replaceString ?? ""));
     check(`pin rules go: ${wf} sets GOTOOLCHAIN`, values.length > 0);
-    check(`pin rules go: every GOTOOLCHAIN in ${wf} is extracted once (${values.length})`, deps.length === values.length, JSON.stringify(deps));
+    check(`pin rules go: ${wf} writes GOTOOLCHAIN to GITHUB_ENV`, writes.length > 0);
+    // Was: deps.length === values.length (the env keys only). The writes are
+    // extracted too now, so each kind is counted on its own.
+    check(`pin rules go: every GOTOOLCHAIN env key in ${wf} is extracted once (${values.length})`, envDeps.length === values.length, JSON.stringify(envDeps));
+    check(`pin rules go: every GOTOOLCHAIN=go write in ${wf} is extracted once (${writes.length})`, writeDeps.length === writes.length && deps.length === values.length + writes.length, JSON.stringify(deps));
     for (const v of values) {
-      const d = deps.find((x) => x.currentValue === v);
+      const d = envDeps.find((x) => x.currentValue === v);
       const e = d ? await effective(d, "custom.regex", f) : {};
       check(
         `pin rules go: ${wf} GOTOOLCHAIN go${v} reads as ${v}, a go.mod toolchain value, valid for its versioning`,
@@ -1357,6 +1398,25 @@ check(
       );
       check(`pin rules go: ${wf} GOTOOLCHAIN go${v} moves in the go.mod toolchain group`, !!d && !!tcGroup && e.groupName === tcGroup, JSON.stringify({ groupName: e.groupName, tcGroup }));
       check(`pin rules go: ${wf} GOTOOLCHAIN go${v} waits 3 days, timestamp required`, !!d && waits(e), JSON.stringify({ a: e.minimumReleaseAge, b: e.minimumReleaseAgeBehaviour }));
+    }
+    for (const { line, v } of writes) {
+      const d = writeDeps.find((x) => x.currentValue === v && line.includes(x.replaceString ?? "\0"));
+      const e = d ? await effective(d, "custom.regex", f) : {};
+      check(
+        `pin rules go: ${wf} GOTOOLCHAIN=go${v} write reads as ${v} (go outside the value), golang-version, a go.mod toolchain value`,
+        !!d && d.datasource === "golang-version" && d.depName === "go" && d.currentValue === v && toolchains.some((t) => t.value === v),
+        JSON.stringify(d),
+      );
+      // Renovate's auto-replace swaps currentValue inside replaceString; the
+      // line must come out with only the version changed.
+      const rewritten = d ? line.replace(d.replaceString, d.replaceString.replace(d.currentValue, "1.99.0")) : "";
+      check(
+        `pin rules go: ${wf} GOTOOLCHAIN=go${v} write is rewritten as GOTOOLCHAIN=go<new>, the rest of the line kept`,
+        !!d && rewritten === line.replace(`GOTOOLCHAIN=go${v}`, "GOTOOLCHAIN=go1.99.0"),
+        JSON.stringify({ replaceString: d?.replaceString, rewritten }),
+      );
+      check(`pin rules go: ${wf} GOTOOLCHAIN=go${v} write moves in the go.mod toolchain group`, !!d && !!tcGroup && e.groupName === tcGroup, JSON.stringify({ groupName: e.groupName, tcGroup }));
+      check(`pin rules go: ${wf} GOTOOLCHAIN=go${v} write waits 3 days, timestamp required`, !!d && waits(e), JSON.stringify({ a: e.minimumReleaseAge, b: e.minimumReleaseAgeBehaviour }));
     }
   }
   for (const t of toolchains) {
