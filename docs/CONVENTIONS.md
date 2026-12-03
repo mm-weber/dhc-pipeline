@@ -6,8 +6,11 @@ script, a policy, a schema, a fixture or a workflow; Req 7.4), and
 `Held at review.` says no check reads it and a reviewer holds it.
 `scripts/lint-conventions.sh` keeps that marking in validate: a rule (a
 top-level `- ` bullet after the first `##` heading) with neither marker,
-with both, or with a `Check:` naming no file in the repository fails by
-line. Requirement references point at `.specs/dhc-catalogue-mvp/requirements.md`.
+with both, with a `Check:` naming no file in the repository, or with a
+`Check:` naming a file that is not a check (one outside `scripts/`,
+`policies/`, `test/` and `.github/workflows/` other than
+`chart/chart.schema.yaml` and `catalogue-policy.yaml`; example:
+`Check: README.md`) fails by line. Requirement references point at `.specs/dhc-catalogue-mvp/requirements.md`.
 
 ## Naming (Req 2.3)
 
@@ -340,16 +343,26 @@ check that holds it or `Held at review.`:
 - Runtime `accounts:` declare `nonroot` 65532 with `run-as` (Req 1.4).
   Check: `scripts/lint-accounts.sh`.
 - Alpine variants only for now; the deb path is unverified (ADR 0001).
-  `lint-pins.sh` refuses, by line, a `repositories:` line (top-level or a
-  build's, either style) naming a debian, ubuntu, wolfi or distroless
-  source, an `os-release:` id other than alpine, and a `base:` naming such
-  an image (review F28). The `# syntax=` frontend tag is the build tool's
-  OS and is not read. So a `dhi.io/deb/<distro>/main` line, which passes the
-  /main rule (Req 1.12), is refused here: the first deb definition changes
-  ADR 0001 and this rule first. Example:
-  `https://dhi.io/deb/debian/main` fails as
-  `base is debian, not alpine (CONVENTIONS alpine-only, ADR 0001)`;
-  `https://dhi.io/apk/alpine/v3.23/main` passes. Check: `scripts/lint-pins.sh`.
+  `lint-pins.sh` reads every `repositories:` entry from the parsed YAML
+  (top-level or a build's; a block list, a flow list or one string) against
+  an allowlist: an entry passes only when it holds the path segment
+  `/alpine/v<M>.<m>/`, and any other fails by line as
+  `<entry> is not an alpine repository (CONVENTIONS alpine-only, ADR 0001)`
+  (review F28). All entries of one definition name one alpine release, one
+  release per definition, else it fails as
+  `alpine releases v3.22 and v3.23 mixed in one definition's repositories:`.
+  An `os-release:` id other than alpine (compared in any case, so `Alpine`
+  passes and `Debian` fails) and a `base:` naming a debian, ubuntu, wolfi
+  or distroless image fail by line as `base is <base>, not alpine`. The
+  `# syntax=` frontend tag is the build tool's OS and is not read. So a
+  `dhi.io/deb/<distro>/main` line, which passes the /main rule (Req 1.12),
+  is refused here: the first deb definition changes ADR 0001 and this rule
+  first. Example: `https://dhi.io/deb/bookworm/main` fails as
+  `https://dhi.io/deb/bookworm/main is not an alpine repository (CONVENTIONS alpine-only, ADR 0001)`,
+  and so does an unnamed source such as `http://10.0.0.5/pool/main`;
+  `https://dhi.io/apk/alpine/v3.23/main` and
+  `https://dl-cdn.alpinelinux.org/alpine/v3.23/community` pass.
+  Check: `scripts/lint-pins.sh`.
 - The linter is the fast gate; the **frontend itself is the authoritative
   validator** — it compiles every definition on each PR build (Req 7.2, which
   absorbed the retired Req 1.5 on 2026-08-26). Check: `.github/workflows/build.yml`.
@@ -403,10 +416,16 @@ authenticity re-check; the probe lint (Req 5.8 to 5.10).
   chart after the first publish, when a digest exists to pin (Decision 14;
   the manual's walkthrough). Check: `scripts/lint-probes.sh`.
 
-**Deactivating a definition means removing its line, and only that** (a
-definition that declared a `none` proof takes its `proofs:` entry along). The
-directory stays (the reference demonstrates the switch; deleting it needs an
-entry in the removed list, under Pull requests below), and from that moment:
+- **Deactivating a definition means removing its line, and only that** (a
+  definition that declared a `none` proof takes its `proofs:` entry along).
+  The directory stays (the reference demonstrates the switch; deleting it
+  needs an entry in the removed list, under Pull requests below). Example:
+  deactivating grafana is the one line `- grafana` removed from
+  `active_set`; deleting `image/grafana/` as well without a `removed:`
+  entry fails. From that moment the rules below hold for it. That nothing
+  else changes is read at review.
+  Check: `scripts/lint-probes.sh` (a `proofs:` entry left behind);
+  Check: `scripts/lint-removed.sh` (a deleted directory without its entry).
 
 - No new digest is pushed and no new tag applied for it (Req 1.15); the
   nightly does not rebuild it, a dispatch naming it is refused, Renovate
@@ -448,11 +467,21 @@ publish stays complete and verifiable. Reactivation is adding the line back
 
 ## Upstream tracking (Req 3, ADR 0002)
 
-Renovate is driven entirely by custom regex managers, every built-in manager
-disabled, so nothing opens a surprise PR. Over `image/*/image.yaml` there is
-**one manager per archetype**, and adding an image means checking its source
-shape is covered; the other pin surfaces (chart versions and chart image pins,
-tool pins, workflow and CI dependency pins) carry one manager each:
+- Renovate runs custom regex managers for the catalogue's own pin surfaces
+  and three built-in managers, each for one named surface; every other
+  built-in manager is off, so nothing opens a surprise PR for an unrelated
+  ecosystem. `enabledManagers` in `renovate.json5` is exactly
+  `custom.regex`, `github-actions` (the SHA-pinned Actions, review D4),
+  `gomod` (the two Go modules, `test/` and `triage/rescan/`, review D4) and
+  `npm` (`test/renovate/package.json` alone, review F29: a packageRule turns
+  every other `package.json` off). Over `image/*/image.yaml` there is
+  **one manager per archetype**, and adding an image means checking its
+  source shape is covered; the other pin surfaces (chart versions and chart
+  image pins, tool pins, workflow and CI dependency pins) carry one manager
+  each, the definition and chart ones in the table below.
+  Check: `test/renovate/managers.test.mjs` (the three built-ins enabled, each
+  manager capturing its own files and not the others). That no further
+  built-in is added is read at review.
 
 | Archetype | Source shape | Datasource | postUpgradeTask |
 |---|---|---|---|
@@ -465,7 +494,12 @@ tool pins, workflow and CI dependency pins) carry one manager each:
 - **The download host and the version datasource are separate concerns.** A
   vendor that ships prebuilt tarballs off its own CDN can still be tracked
   against its GitHub releases; do not assume an untrackable download URL means
-  an untrackable dependency (ADR 0002). Held at review.
+  an untrackable dependency (ADR 0002). Example: grafana's tarball url on
+  `dl.grafana.com` is read by its own regex manager and looked up as
+  `grafana/grafana` on GitHub Releases, and the git source manager does not
+  read it. Whether a new vendor is tracked this way is read at review.
+  Check: `test/renovate/managers.test.mjs` (grafana's tarball url tracked
+  against `grafana/grafana` releases).
 - A bump PR must leave the definition **coherent**: the postUpgradeTask
   regenerates every version-derived field (tags, `SEMVER_*`, checksums, purl,
   spdx version, annotations, the display name's `<major.minor>.x` suffix)
@@ -476,11 +510,20 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   SPDX `version:` and `purl`, semver tokens in `url:` values, and the display
   `name:` version suffix — spelled in block style, which the lint enforces.
   Since review F28 it also reads, from the parsed YAML, the ldflags version
-  stamp (each `-X <path>.<var>=<value>` whose var ends in `version`, as
-  `main.version` or `AppVersion`; a commit stamp such as `AppGitCommit` is
-  not one) and every top-level annotation key ending in `.version`: each
-  states `vars: VERSION`, a leading `v` ignored. Example: hardened-app at
-  0.1.1 stamping `main.version=0.1.0` fails naming the stamp. The reviewer
+  stamp and the version annotations. In every `ldflags:` value (a list or
+  one string; list items joined with blanks as the go command reads them, so
+  `-X` and its argument may be two items) each `-X <path>.<var>=<value>`,
+  the blank after `-X` optional (`-Xmain.version=0.1.1`, which Go accepts)
+  and quotes around the target or the value stripped, is read when its var
+  is exactly `version`, `Version` or `AppVersion` (`main.version`,
+  `AppVersion`); `main.goVersion`, the Go release, and a commit stamp such as
+  `AppGitCommit` are not read. Every top-level annotation key whose last
+  dotted part is `version` is read, `org.opencontainers.image.version` and
+  `io.dhc.version` alike. Each states `vars: VERSION`, a leading `v` on
+  either side ignored. Example: hardened-app at 0.1.1 stamping
+  `main.version=0.1.0` fails naming the stamp, and so does a `- -X` item
+  followed by a `- main.version=0.1.0` item; `-X main.version='0.1.1'` and
+  `-X 'main.version=0.1.1'` pass. The reviewer
   is the fallback, not the mechanism: a
   postUpgradeTask that refuses still leaves Renovate free to open the PR
   carrying the manager's partial edit, and grafana 13.1.3 (#36) is what that
@@ -521,7 +564,12 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   precedence* — under the default scheme those releases rank equal to their
   base version and Renovate reports "up to date" straight through a security
   fix. Where an upstream does this, set an explicit `versioningTemplate` that
-  maps the counter onto a comparable component (ADR 0002). Held at review.
+  maps the counter onto a comparable component (ADR 0002). Example: grafana's
+  manager keeps the `+security-01` tail of `v13.0.1+security-01` and its
+  versioning ranks `13.0.1+security-01` above `13.0.1` and below `13.0.2`.
+  How a new upstream versions its security releases is read at review.
+  Check: `test/renovate/managers.test.mjs` (grafana's extract and
+  versioning).
 - **Release tags must be valid OCI references** —
   `[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}`, enforced by `lint-pins.sh`. `+` is
   illegal, so a semver build separator becomes `_` in the tag
@@ -552,14 +600,22 @@ tool pins, workflow and CI dependency pins) carry one manager each:
 ## Chart override style (Req 4)
 
 - Upstream chart templates are never edited, forked, or patched (Req 4.1).
-  An adapted chart directory, one whose `chart.yaml` carries an `upstream:`
-  pin, holds exactly `chart.yaml`, `README.md` and
-  `config/values-hardened.yaml`; any other file in it, dotfiles included,
-  fails by path (review F28). Example: `chart/valkey/templates/statefulset.yaml`
-  added by hand fails with `chart directories hold only chart.yaml, README.md
-  and config/values-hardened.yaml; upstream templates are never edited
-  (CONVENTIONS Chart override style)`. An owned chart (`chart/hardened-app`,
-  a Helm `Chart.yaml` and no `upstream:` pin) keeps its templates.
+  A chart directory is adapted when it holds a lowercase `chart.yaml` and no
+  Helm `Chart.yaml`, as `render-chart.sh` decides, and owned when it holds a
+  `Chart.yaml` (and a `chart.yaml` without an `upstream:` key for its
+  `deploys:`). An adapted chart directory holds exactly `chart.yaml`,
+  `README.md` and `config/values-hardened.yaml`; any other file in it,
+  dotfiles included, fails by path, and so does any symlink in it, file or
+  directory (review F28). Its `chart.yaml` carries a non-empty `upstream:`
+  pin, else it fails as `adapted chart without an upstream pin`; a
+  `Chart.yaml` beside an `upstream:` key is read as adapted, so the
+  `Chart.yaml` fails as a file outside the set. Example:
+  `chart/valkey/templates/statefulset.yaml` added by hand fails with
+  `chart directories hold only chart.yaml, README.md and
+  config/values-hardened.yaml; upstream templates are never edited
+  (CONVENTIONS Chart override style)`, and so do `chart/valkey/.helmignore`
+  and a `chart/valkey/templates` symlink pointing elsewhere. An owned chart
+  (`chart/hardened-app`) keeps its templates.
   Check: `scripts/lint-pins.sh`.
 - **A chart pin is one exact version and the sha256 of its archive** (Req 4.1;
   finding F15). `upstream.version` in `chart/<name>/chart.yaml` is `X.Y.Z`,
@@ -788,24 +844,49 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
 - One logical change per PR; definition bumps and chart changes do not mix
   unless a bump forces the chart change (say so). Held at review.
 - PR description references the requirement IDs it serves: at least one
-  requirement as the requirements document numbers it (`Req 7.4`) or a
-  review finding (`F28`). A disposition (`D1`), a task (`task 14.2`), an
-  issue (`#441`) or a commit hash does not count.
-  Check: `scripts/check-pr-body.sh` (validate, on pull requests).
+  requirement as the requirements document numbers it, both numbers
+  (`Req 7.4`, `Req 1.16`; `Req 7` alone is not one), or a review finding,
+  an uppercase `F` standing alone with a number of 1 or more (`F28`; `xF28`,
+  `F28a` and `F0` are not one). A disposition (`D1`), a task
+  (`task 14.2`), an issue (`#441`) or a commit hash holding F and digits
+  (`af28c1d`) does not count. Before this test and the TL;DR test below,
+  `scripts/check-pr-body.sh` removes HTML comments (one line or several; one
+  left open runs to the end of the body), fenced code blocks (opened by three or
+  more backticks or tildes; one left open runs to the end) and inline code spans, so an id only
+  inside them does not count. Example: a body made from
+  `.github/PULL_REQUEST_TEMPLATE.md` names no id until the author writes one
+  outside its comments, and an id written in backticks does not count;
+  `Serves Req 7.4 (F28).` as plain text does. The check runs in its own
+  workflow, `.github/workflows/pr-body.yml`, whose job `PR body` is a
+  required check of the `main_sec` ruleset.
+  Check: `.github/workflows/pr-body.yml`; Check: `scripts/check-pr-body.sh`.
 - The PR body opens with a `## TL;DR` section: what the pull request ships
   as of its head, in a few lines a reader can merge from. It is updated
   whenever a review comes in, naming each finding's disposition (fixed in
   which commit, accepted, re-decided), so the body, not the threads, says
   what landed (rule of 2026-10-16). `scripts/check-pr-body.sh` reads the
-  first non-empty line: it must be exactly `## TL;DR`. Example: a body
-  whose first line is `## TL;DR` passes; one opening with `## Summary` or
-  `TL;DR: adds the lint` fails with
+  first non-empty line once comments and code are removed (the rule above):
+  with blanks and a CR trimmed on both sides it must be exactly `## TL;DR`.
+  Example: a body whose first line is `## TL;DR` passes, and so does one
+  opening with an HTML comment and then `## TL;DR`; one opening with
+  `## Summary`, `TL;DR: adds the lint`, `## TL;DR: x`, `##TL;DR` or
+  `# TL;DR`, or with `## TL;DR` only inside a fenced block, fails with
   `::error::check-pr-body: the body does not open with a '## TL;DR' heading`.
-  An empty body fails; validate re-runs on an edited body. Pull requests
-  authored by `renovate[bot]` are exempt with a notice: they carry
-  Renovate's own body (`renovate.json5` sets no body template). That the
-  TL;DR is updated when a review comes in is read at review.
-  Check: `scripts/check-pr-body.sh`.
+  An empty body fails. `.github/workflows/pr-body.yml` runs on `opened`,
+  `edited`, `synchronize` and `reopened`, so editing the body re-runs that
+  one job, not validate. No author is exempt: Renovate opens its pull
+  requests as mm-weber with the owner's token (`RENOVATE_TOKEN`), and its
+  bodies open with the `prHeader` of `renovate.json5`, `## TL;DR` and then
+  `Dependency update by Renovate (Req 3.2): the table below names each
+  update, its source and age.`, above Renovate's own updates table. It is set
+  at the top level only, so no packageRule and not `vulnerabilityAlerts`
+  takes it away (an automerge pull request the check fails never merges,
+  Req 3.5, 3.12). That the TL;DR is updated when a review comes in is read
+  at review.
+  Check: `.github/workflows/pr-body.yml`; Check: `scripts/check-pr-body.sh`;
+  Check: `test/renovate/managers.test.mjs` (the `prHeader`: Renovate's
+  default body under it passes `check-pr-body.sh` for every manager and
+  update type, a vulnerability fix included).
 - Green checks required; patch and digest bumps of a from-source upstream and
   digest-only bumps of catalogue image pins under `chart/` automerge on green
   required checks, nothing else does (Req 3.5, 3.12); majors
@@ -836,8 +917,12 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   a merge over a red check or a direct push is reported after the fact.
   Check: `scripts/lint-removed.sh`; Check: `scripts/check-removed.sh`.
 - The ruleset that enforces the gates is code: `.github/rulesets/main_sec.json`
-  (GitHub's export format) is compared daily against the live ruleset
-  through anonymous reads, both directions (Req 9.8, 9.9); `CODEOWNERS` names
+  (GitHub's export format) matches the live ruleset; `CODEOWNERS` names
   the maintainer per lane (Req 9.10), and `require_code_owner_review` in the
-  export is the switch a second maintainer flips.
-  Check: `scripts/check-governance.sh`.
+  export is the switch a second maintainer flips. No pull request check
+  reads this: the daily rescan detects drift, comparing the export with the
+  live ruleset through anonymous reads in both directions
+  (`scripts/check-governance.sh` in `rescan.yml`, Req 9.8, 9.9) and failing
+  that run by name, after the fact. Example: a required check added to the
+  export (as `PR body` was) and not yet applied live turns the next rescan
+  red. Held at review.

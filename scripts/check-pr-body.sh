@@ -28,8 +28,9 @@
 # '## TL;DR' header naming Req 3.2 (renovate.json5 prHeader) and are checked
 # like any other. PR_AUTHOR is still required, and used only in the messages.
 #
-# The body comes from the environment only (validate.yml passes
-# github.event.pull_request.body through env, never into run:), is read as
+# The body comes from the environment only (.github/workflows/pr-body.yml
+# passes github.event.pull_request.body through env, never into run:; its job
+# 'PR body' is a required check), is read as
 # data (by python3 from its environment, as bytes) and never echoed: a
 # '$(...)' or a backtick in it runs nothing. Any argument, or PR_BODY or
 # PR_AUTHOR unset, is a usage error (exit 2).
