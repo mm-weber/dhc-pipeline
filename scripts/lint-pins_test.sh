@@ -2011,5 +2011,122 @@ shape_refused "release tag shape: an undotted release with no repositories named
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
 run_case "release tag shape: the shipped definitions pass" 0
 
+# --- ldflags version stamp and dotted annotation keys (review F28) ------------
+# docs/CONVENTIONS.md, Upstream tracking: a bump PR leaves the definition
+# coherent, the postUpgradeTask regenerating every version-derived field from
+# the one value Renovate changed, and "The ldflags version stamp and dotted
+# annotation keys stay with the reviewer": the two version-bearing fields the
+# line reader above cannot see. A '- -X pkg.Var=value' item has no key for it,
+# and a key with dots (org.opencontainers.image.version) is not a key to it.
+# Owner's disposition 2026-11-28: CI checks them. So, read from the parsed
+# YAML:
+#   - in every ldflags: value of a build step (block list, flow list or one
+#     string), each '-X <import path>.<var>=<value>' whose var is the version
+#     stamp (AppVersion, version: the forms refresh-definition.sh writes)
+#     states vars: VERSION, with or without a leading 'v' (cert-manager stamps
+#     AppVersion=v1.21.3, hardened-app main.version=0.1.1); the commit stamp
+#     (AppGitCommit) is not a version and is not read here;
+#   - a top-level annotations: key whose last dotted part is 'version'
+#     (org.opencontainers.image.version) states vars: VERSION.
+# A stale value fails by file:line, naming the field, the value it states,
+# the declared VERSION and CONVENTIONS Upstream tracking. Today four
+# definitions build Go (cert-manager-cainjector, -controller, -webhook:
+# AppVersion=v1.21.3 and AppGitCommit; hardened-app: main.version=0.1.1);
+# none carries a version annotation (description, source, licenses only).
+
+go_def() { # version stamp... -> a signed-tag Go definition whose build passes these -X stamps
+  local v="$1" s; shift
+  cat <<EOF
+$SYNTAX
+image: ghcr.io/mm-weber/dhc/app
+tags:
+  - ${v%%.*}-alpine3.23
+  - $(printf '%s' "$v" | cut -d. -f1,2)-alpine3.23
+  - ${v}-alpine3.23
+vars:
+  VERSION: $v
+contents:
+  repositories:
+$ALPINE_REPOS
+  keyring:
+    - https://dhi.io/keyring/dhi-apk@docker-0F81AD7700D99184.rsa.pub
+  builds:
+    - name: app
+      contents:
+        files:
+          - url: git+https://github.com/mm-weber/app.git#v$v
+            # authenticity: signed-tag
+            checksum: 73f83dfd5f84221455606ad7c3813d4f0ec1330d
+      pipeline:
+        - name: build
+          uses: go/build@v1
+          with:
+            ldflags:
+              - -w
+              - -s
+EOF
+  for s in "$@"; do printf '              - %s\n' "$s"; done
+  printf '            output: ${target.dir}/usr/local/bin/app\n            packages: .\n'
+  printf 'annotations:\n  org.opencontainers.image.source: https://github.com/mm-weber/dhc-pipeline\n'
+}
+CM_COMMIT="-X github.com/cert-manager/cert-manager/pkg/util.AppGitCommit=925c22283de556172d48d96a165dc2fa27f7a6ff"
+# version_refused name needle field words...: the lint fails, and one output
+# line names the needle's file:line and the field, and holds every word given
+version_refused() {
+  local name="$1" needle="$2" field="$3" LN out hit w; shift 3
+  LN=$(base_line "$needle")
+  [ -n "$LN" ] || { echo "FAIL $name fixture: '$needle' not in the definition"; FAILURES=$((FAILURES+1)); return; }
+  run_case "$name, naming file:line and the $field" 1 "image/app/image.yaml:$LN: $field"
+  out=$("$LINT" "$SB" 2>&1)
+  hit=$(grep -F "image/app/image.yaml:$LN: $field" <<<"$out")
+  for w in "$@" "(CONVENTIONS Upstream tracking)"; do
+    if ! grep -qF -- "$w" <<<"$hit"; then
+      echo "FAIL $name: no line names file:line, the $field and '$w'"; echo "$out" | sed 's/^/    /'
+      FAILURES=$((FAILURES+1)); return
+    fi
+  done
+  echo "ok   $name, naming the stated value, the declared VERSION and the convention"
+}
+
+# 205: controls: the shipped shapes pass. cert-manager's two stamps (version
+#      with its 'v', the commit not read as a version), hardened-app's
+#      main.version without one, the drill's flow list, and a version
+#      annotation that states VERSION
+fresh; go_def 1.21.3 "-X github.com/cert-manager/cert-manager/pkg/util.AppVersion=v1.21.3" "$CM_COMMIT" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: cert-manager's AppVersion=v1.21.3 and AppGitCommit at VERSION 1.21.3 pass" 0
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: hardened-app's main.version=0.1.1 at VERSION 0.1.1 passes" 0
+fresh; go_def 0.1.0 | sed '/^            ldflags:$/,/^              - -s$/c\            ldflags: [-w, -X main.version=0.1.0]' > "$SB/image/app/image.yaml"
+grep -q '^            ldflags: \[-w, -X main.version=0.1.0\]$' "$SB/image/app/image.yaml" || { echo "FAIL case 205 fixture: flow sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "ldflags stamp: the drill's flow list [-w, -X main.version=0.1.0] at VERSION 0.1.0 passes" 0
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  org.opencontainers.image.version: 0.1.1\n' >> "$SB/image/app/image.yaml"
+run_case "dotted annotation: org.opencontainers.image.version stating VERSION passes" 0
+
+# 206: a stale stamp, the half-edited bump the convention names, refused by
+#      its own line
+fresh; go_def 0.1.1 "-X main.version=0.1.0" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: main.version=0.1.0 at VERSION 0.1.1 fails" "-X main.version=0.1.0" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+fresh; go_def 1.21.3 "-X github.com/cert-manager/cert-manager/pkg/util.AppVersion=v1.21.2" "$CM_COMMIT" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: cert-manager's AppVersion=v1.21.2 at VERSION 1.21.3 fails" "AppVersion=v1.21.2" "ldflags version stamp" "AppVersion=v1.21.2" "VERSION 1.21.3"
+
+# 207: the stamp is read wherever ldflags: is spelled: a flow list and a
+#      single string, each refused by the ldflags: line
+fresh; go_def 0.1.1 | sed '/^            ldflags:$/,/^              - -s$/c\            ldflags: [-w, -X main.version=0.1.0]' > "$SB/image/app/image.yaml"
+grep -q '^            ldflags: \[-w, -X main.version=0.1.0\]$' "$SB/image/app/image.yaml" || { echo "FAIL case 207 fixture: flow sed did not apply"; FAILURES=$((FAILURES+1)); }
+version_refused "ldflags stamp: a stale stamp in a flow list fails" "ldflags: [" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 | sed '/^            ldflags:$/,/^              - -s$/c\            ldflags: -w -s -X main.version=0.1.0' > "$SB/image/app/image.yaml"
+grep -q '^            ldflags: -w -s -X main.version=0.1.0$' "$SB/image/app/image.yaml" || { echo "FAIL case 207 fixture: string sed did not apply"; FAILURES=$((FAILURES+1)); }
+version_refused "ldflags stamp: a stale stamp in a single string fails" "ldflags: -w" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+
+# 208: a dotted version annotation that drifted is refused by its line
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  org.opencontainers.image.version: 0.1.0\n' >> "$SB/image/app/image.yaml"
+version_refused "dotted annotation: org.opencontainers.image.version 0.1.0 at VERSION 0.1.1 fails" "org.opencontainers.image.version" "annotation org.opencontainers.image.version" "0.1.0" "VERSION 0.1.1"
+
+# 209: every shipped definition passes, side by side as in the repo
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
+run_case "ldflags stamp and dotted annotation keys: the shipped definitions pass" 0
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
