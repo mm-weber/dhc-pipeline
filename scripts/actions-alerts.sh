@@ -1,7 +1,239 @@
 #!/usr/bin/env bash
 # actions-alerts.sh <owner/repo> <out.md>
 #
-# Stub (RED, finding F14): the open Dependabot alerts of the actions
-# ecosystem, filed as issues and listed in <out.md>. Not implemented yet.
+# The daily rescan's report of the open Dependabot alerts in the actions
+# ecosystem (requirements check, finding F14, Req 3.14). Renovate maps no
+# alert of the actions ecosystem to a package manager, so such an alert opens
+# no fix pull request; this script makes each one visible instead. Alerts of
+# the other ecosystems are left out: Renovate opens their fixes.
+#
+# The alerts: GET https://api.github.com/repos/<owner/repo>/dependabot/alerts?state=open&per_page=100
+# with RENOVATE_TOKEN as a bearer token (not GH_TOKEN or GITHUB_TOKEN: the
+# token Renovate reads the alerts with), every page, following the Link
+# header's rel="next" (a cursor on the same list). A page that does not answer
+# HTTP 200 with a JSON list (a failed connection, any other status, 401 and
+# 403 among them, a body that is no list, a Link that leaves the alert list or
+# returns to a page already read) is tried again, resting as definition-lib.sh
+# sets it (retry_total, retry_rest; DHC_RETRY_RESTS), each retry one line on
+# stderr. When no attempt is left the read fails by name: one ::error line
+# with the status or the curl error and the number of attempts, exit 1, and
+# nothing is written to <out.md>. A failed read is never "no alerts".
+#
+# For each open alert whose package ecosystem is actions:
+#   - the open issue titled exactly 'actions alert: <package> <GHSA id>' is
+#     found in the open issues of <owner/repo> (gh issue list, its titles
+#     compared as text, not a search) and its body is replaced by the alert's
+#     (gh issue edit); with no such issue one is filed (gh issue create),
+#     labelled security and actions-alert (not cve: the cve issues are the
+#     rescan's findings), the two labels created first if missing;
+#   - one markdown line in <out.md> names the package, the GHSA id, the
+#     severity, the alert's url and the issue.
+# No open actions alert: <out.md> is one line saying so, and no issue is read.
+# The open issues are read as open-cve-issues.sh reads them: retried, and a
+# list as long as the limit is no answer. An unread list, or an issue that
+# cannot be filed or edited, fails by name (exit 1): an unread list would
+# file a duplicate.
+#
+# Exit codes: 0 every open actions alert is reported (or there is none); 1 the
+# alerts or the issues could not be read, an issue could not be filed or
+# edited, or no temporary directory could be created; 2 usage (not two
+# arguments, or RENOVATE_TOKEN unset or empty).
+#
+# Seams for the tests: a curl and a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
-exit 0
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=scripts/definition-lib.sh
+. "$HERE/definition-lib.sh"
+
+err() { printf '::error::actions-alerts: %s\n' "$1" >&2; }
+
+if [ $# -ne 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
+  err "usage: actions-alerts.sh <owner/repo> <out.md>"
+  exit 2
+fi
+REPO="$1" REPORT="$2"
+if [ -z "${RENOVATE_TOKEN:-}" ]; then
+  err "RENOVATE_TOKEN is unset or empty; the Dependabot alerts are not asked without it"
+  exit 2
+fi
+
+# The most issues one read asks for; a list of this length is not an answer.
+LIMIT=1000
+
+if ! WORK=$(mktemp -d); then
+  err "a temporary directory could not be created (TMPDIR=${TMPDIR:-/tmp})"
+  exit 1
+fi
+trap 'rm -rf "$WORK"' EXIT
+: > "$WORK/alerts"
+
+# read_page <url>: judges the page in $WORK/body and $WORK/headers. A list:
+# its alerts are appended to $WORK/alerts (one JSON line each), its url to
+# $WORK/seen, and the next page's url (empty on the last page) is on stdout.
+# Anything else: the problem on stdout, exit 1, and no file is written.
+read_page() {
+  python3 - "$1" "$WORK" <<'PY'
+import json, os, re, sys
+from urllib.parse import urljoin
+url, work = sys.argv[1:]
+def refuse(msg):
+    print(msg)
+    sys.exit(1)
+try:
+    with open(os.path.join(work, "body"), "rb") as f:
+        doc = json.load(f)
+except (OSError, ValueError, RecursionError):
+    refuse("HTTP 200 that is not JSON")
+if not isinstance(doc, list) or not all(isinstance(a, dict) for a in doc):
+    refuse("HTTP 200 whose JSON is not a list of alerts")
+links = []
+with open(os.path.join(work, "headers"), encoding="latin-1") as f:
+    for line in f:
+        if line.startswith("HTTP/"):
+            links = []  # a proxy's response precedes GitHub's
+        elif line.lower().startswith("link:"):
+            links.append(line.split(":", 1)[1].strip())
+link = ", ".join(links)
+found = re.search(r'<([^<>]*)>[^<>]*?;\s*rel\s*=\s*"?next\b', link, re.I)
+if link and not found and re.search(r"\bnext\b", link, re.I):
+    refuse("a Link header that cannot be read")
+following = ""
+seen_file = os.path.join(work, "seen")
+if found:
+    following = urljoin(url, found.group(1))
+    if not following.startswith(url.split("?", 1)[0] + "?") or not re.fullmatch(r"[!-~]+", following):
+        refuse("a Link header that leaves the alert list")
+    seen = [url]
+    if os.path.exists(seen_file):
+        with open(seen_file, encoding="utf-8") as f:
+            seen += f.read().splitlines()
+    if following in seen:
+        refuse("a Link header to a page already read")
+with open(seen_file, "a", encoding="utf-8") as f:
+    f.write(url + "\n")
+with open(os.path.join(work, "alerts"), "a", encoding="utf-8") as f:
+    f.writelines(json.dumps(a) + "\n" for a in doc)
+print(following)
+PY
+}
+
+# The alerts, every page, each page retried on its own.
+url="https://api.github.com/repos/${REPO}/dependabot/alerts?state=open&per_page=100"
+total=$(retry_total)
+while [ -n "$url" ]; do
+  attempt=1
+  while :; do
+    rm -f "$WORK/body" "$WORK/headers"
+    after=""
+    if ! code=$(curl -q -sS -g --max-time 60 -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' \
+        -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+        -H "Authorization: Bearer ${RENOVATE_TOKEN}" "$url" 2>"$WORK/err"); then
+      reason=$(tr -d '\r' < "$WORK/err" | grep . | tail -n 1)
+      reason="${reason:-curl failed without a message}"
+    elif [ "$code" = 200 ]; then
+      if next_url=$(read_page "$url"); then url="$next_url"; continue 2; fi
+      reason="${next_url:-the answer could not be read}"
+    else
+      [ -f "$WORK/headers" ] && after=$(header_value retry-after "$WORK/headers")
+      reason="HTTP ${code}"
+      case "$code" in 401 | 403 | 404) reason="${reason} (does RENOVATE_TOKEN hold 'Dependabot alerts: read'?)" ;; esac
+    fi
+    if ! rest=$(retry_rest "$attempt" "$after"); then
+      err "${REPO}: the open Dependabot alerts could not be read after ${attempt} attempts: ${reason}"
+      exit 1
+    fi
+    attempt=$((attempt + 1))
+    echo "retrying ${url} in ${rest%%|*}s${rest#*|} (attempt ${attempt} of ${total}): ${reason}" >&2
+    sleep "${rest%%|*}"
+  done
+done
+
+# The open alerts of the actions ecosystem, one compact JSON line each.
+# shellcheck disable=SC2016  # a jq expression, not shell expansion
+if ! jq -c 'select((.state // "open") == "open")
+    | select(((.dependency.package.ecosystem // .security_vulnerability.package.ecosystem // "") | ascii_downcase) == "actions")
+    | {package: (.dependency.package.name // .security_vulnerability.package.name),
+       ghsa: .security_advisory.ghsa_id,
+       cve: (.security_advisory.cve_id // ""),
+       severity: (.security_vulnerability.severity // .security_advisory.severity // "unknown"),
+       summary: (.security_advisory.summary // ""),
+       patched: (.security_vulnerability.first_patched_version.identifier // "none"),
+       manifest: (.dependency.manifest_path // ""),
+       url: .html_url}' "$WORK/alerts" > "$WORK/actions"; then
+  err "${REPO}: the alerts that were read could not be judged"
+  exit 1
+fi
+
+mkdir -p "$(dirname "$REPORT")"
+if [ ! -s "$WORK/actions" ]; then
+  echo "- no open actions alert in ${REPO}" > "$REPORT"
+  echo "actions-alerts: no open actions alert in ${REPO}"
+  exit 0
+fi
+
+# The open issues, number and title, read as open-cve-issues.sh reads them.
+attempt=1
+while :; do
+  if out=$(gh issue list --repo "$REPO" --state open --limit "$LIMIT" --json number,title 2>"$WORK/err"); then
+    if count=$(jq -s 'if length == 1 and (.[0] | type) == "array" then .[0] | length else error("not one array") end' 2>/dev/null <<<"$out") \
+      && [[ "$count" =~ ^[0-9]+$ ]]; then
+      if [ "$count" -ge "$LIMIT" ]; then
+        err "${count} open issues came back, the limit of the read; the list may be cut, so no issue is filed (raise the limit in scripts/actions-alerts.sh)"
+        exit 1
+      fi
+      printf '%s\n' "$out" > "$WORK/issues"
+      break
+    fi
+    reason="the answer is not a JSON array"
+  else
+    reason=$(grep -v '^[[:space:]]*$' "$WORK/err" | tail -n 1)
+    reason="${reason:-gh exited without an error message}"
+  fi
+  if ! rest=$(retry_rest "$attempt"); then
+    err "${REPO}: the open issues could not be read after ${attempt} attempts: ${reason}"
+    exit 1
+  fi
+  attempt=$((attempt + 1))
+  echo "retrying gh issue list (open) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
+  sleep "${rest%%|*}"
+done
+
+# Labels must exist before use; created idempotently, as rescan.yml does.
+gh label create security --repo "$REPO" --color D93F0B --description "Security finding" 2>/dev/null || true
+gh label create actions-alert --repo "$REPO" --color D93F0B --description "Dependabot alert on a GitHub Action, fixed by hand (Req 3.14)" 2>/dev/null || true
+
+failed=0
+: > "$WORK/report"
+while IFS= read -r alert; do
+  package=$(jq -r .package <<<"$alert"); ghsa=$(jq -r .ghsa <<<"$alert")
+  severity=$(jq -r .severity <<<"$alert"); alert_url=$(jq -r .url <<<"$alert")
+  title="actions alert: ${package} ${ghsa}"
+  # shellcheck disable=SC2016  # a jq expression, not shell expansion
+  body=$(jq -r '"Open Dependabot alert on the GitHub Action `\(.package)`: \(.url)\n\n"
+    + "- advisory: \(.ghsa)\(if .cve != "" then " (\(.cve))" else "" end): \(.summary)\n"
+    + "- severity: \(.severity)\n"
+    + "- first patched version: \(.patched)\n"
+    + "- manifest: \(.manifest)\n\n"
+    + "Renovate opens no fix pull request for an alert of the actions ecosystem (Req 3.14, finding F14): "
+    + "update the pin by hand. The daily rescan updates this issue while the alert is open."' <<<"$alert")
+  number=$(jq -r --arg t "$title" '[.[] | select(.title == $t) | .number] | first // empty' "$WORK/issues")
+  if [ -n "$number" ]; then
+    if ! gh issue edit "$number" --repo "$REPO" --body "$body" >/dev/null 2>"$WORK/err"; then
+      err "${title}: issue #${number} could not be updated: $(grep . "$WORK/err" | tail -n 1)"
+      failed=1; continue
+    fi
+    echo "updated #${number}: ${title}"
+  else
+    if ! created=$(gh issue create --repo "$REPO" --title "$title" --body "$body" --label security --label actions-alert 2>"$WORK/err"); then
+      err "${title}: the issue could not be filed: $(grep . "$WORK/err" | tail -n 1)"
+      failed=1; continue
+    fi
+    number="${created##*/}"
+    echo "filed #${number}: ${title}"
+  fi
+  printf -- '- %s %s (%s): %s, issue #%s\n' "$package" "$ghsa" "$severity" "$alert_url" "$number" >> "$WORK/report"
+done < "$WORK/actions"
+
+cp "$WORK/report" "$REPORT"
+exit "$failed"
