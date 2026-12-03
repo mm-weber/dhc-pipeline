@@ -779,7 +779,7 @@ served_case() { # served_case <commit the served build was made from> vcs|wfsha|
   compare_files docs/user-manual.md
   local t
   for t in $GTAGS; do printf '%s\n' "$NEWER" > "$SB/registry/$t"; done
-  record "$NEWER" "$1" "$2"
+  record "$NEWER" "$1" "$2" "${4:-}"
   [ -z "${3:-}" ] || compare_to "$1" "$3"
 }
 stays() { # the three tags still on NEWER, nothing written
