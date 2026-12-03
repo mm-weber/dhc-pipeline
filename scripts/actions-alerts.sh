@@ -8,8 +8,10 @@
 # the other ecosystems are left out: Renovate opens their fixes.
 #
 # The alerts: GET https://api.github.com/repos/<owner/repo>/dependabot/alerts?state=open&per_page=100
-# with RENOVATE_TOKEN as a bearer token (not GH_TOKEN or GITHUB_TOKEN: the
-# token Renovate reads the alerts with; it never appears in curl's arguments,
+# with ALERTS_TOKEN as a bearer token (not RENOVATE_TOKEN, GH_TOKEN or
+# GITHUB_TOKEN: the rescan's own workflow token when it holds
+# 'vulnerability-alerts: read', else a PAT holding 'Dependabot alerts: read';
+# F14 review); it never appears in curl's arguments or in the output,
 # a process list on the runner shows those: the Authorization header goes to
 # curl on stdin (-H @-), written by printf, a shell builtin), every page, following the Link
 # header's rel="next" (a cursor on the same list). A page that does not answer
@@ -22,7 +24,9 @@
 # number of attempts, exit 1, and nothing is written to <out.md>. A failed
 # read is never "no alerts". A 403 or 429 carrying x-ratelimit-remaining: 0 or
 # a Retry-After header is GitHub's rate limit, named as such, not a missing
-# permission; a 401, 404 or other 403 names the permission the token needs.
+# permission; a 401, 404 or other 403 names both permissions that answer it:
+# 'vulnerability-alerts: read' (the workflow token) and 'Dependabot alerts:
+# read' (a PAT).
 #
 # Dependabot opens one alert per workflow file (its manifest_path), so one
 # advisory on an action pinned in several workflows is several alerts: the
@@ -47,7 +51,7 @@
 # Exit codes: 0 every open actions alert is reported (or there is none); 1 the
 # alerts or the issues could not be read, an issue could not be filed or
 # edited, or no temporary directory could be created; 2 usage (not two
-# arguments, or RENOVATE_TOKEN unset or empty).
+# arguments, or ALERTS_TOKEN unset or empty).
 #
 # Seams for the tests: a curl and a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
@@ -63,10 +67,13 @@ if [ $# -ne 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
   exit 2
 fi
 REPO="$1" REPORT="$2"
-if [ -z "${RENOVATE_TOKEN:-}" ]; then
-  err "RENOVATE_TOKEN is unset or empty; the Dependabot alerts are not asked without it"
+if [ -z "${ALERTS_TOKEN:-}" ]; then
+  err "ALERTS_TOKEN is unset or empty; the Dependabot alerts are not asked without it"
   exit 2
 fi
+
+# A refusal names both ways out: the workflow token's permission, a PAT's.
+REFUSED="(does ALERTS_TOKEN hold 'vulnerability-alerts: read' (the workflow token) or 'Dependabot alerts: read' (a PAT)?)"
 
 # The most issues one read asks for; a list of this length is not an answer.
 LIMIT=1000
@@ -138,7 +145,7 @@ while [ -n "$url" ]; do
     after=""
     if ! code=$(curl -q -sS -g --max-time 60 -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' \
         -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
-        -H @- "$url" 2>"$WORK/err" < <(printf 'Authorization: Bearer %s\n' "$RENOVATE_TOKEN")); then
+        -H @- "$url" 2>"$WORK/err" < <(printf 'Authorization: Bearer %s\n' "$ALERTS_TOKEN")); then
       reason=$(tr -d '\r' < "$WORK/err" | grep . | tail -n 1)
       reason="${reason:-curl failed without a message}"
     elif [ "$code" = 200 ]; then
@@ -153,8 +160,8 @@ while [ -n "$url" ]; do
       reason="HTTP ${code}"
       case "$code" in
         403 | 429) if [ -n "$after" ] || [ "$remaining" = 0 ]; then reason="${reason}, GitHub's rate limit"
-          elif [ "$code" = 403 ]; then reason="${reason} (does RENOVATE_TOKEN hold 'Dependabot alerts: read'?)"; fi ;;
-        401 | 404) reason="${reason} (does RENOVATE_TOKEN hold 'Dependabot alerts: read'?)" ;;
+          elif [ "$code" = 403 ]; then reason="${reason} ${REFUSED}"; fi ;;
+        401 | 404) reason="${reason} ${REFUSED}" ;;
       esac
     fi
     if ! rest=$(retry_rest "$attempt" "$after"); then
