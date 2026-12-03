@@ -8,12 +8,15 @@
 # Reads from the environment:
 #   IMAGE   the repository, e.g. ghcr.io/mm-weber/valkey
 #   DIGEST  the signed digest, sha256: and 64 lowercase hex digits
-#   TAGS    the tags as full references, one per line
+#   TAGS    the tags as full references, one per line, each IMAGE:<tag>
+#           (blank lines skipped)
 #   NAME    the definition's name, for the messages
 #   RUN_SHA the commit the leg was built from, 40 lowercase hex digits
 #   GITHUB_SERVER_URL, GITHUB_REPOSITORY  the repository main is read from
-# A missing one, or a malformed DIGEST or RUN_SHA, ends the run with exit 2
-# before anything is written.
+# A missing one, a malformed DIGEST or RUN_SHA, or a TAGS line that is not
+# IMAGE:<tag> (the meta step always writes that; a bare '9.1.3' would name
+# Docker Hub's library/9.1.3) ends the run with exit 2 naming it, before
+# anything is read or written.
 #
 # Only the tip of main moves tags (Req 2.34). Before any crane call main's tip
 # is read with 'git ls-remote <server>/<repo> refs/heads/main' (the repository
@@ -32,13 +35,14 @@
 # order of TAGS; a variant suffix (-compat) keeps that order within its set.
 # Tags with the same number of parts keep their input order.
 #
-# Each tag is written with crane, which copies the signed manifest's bytes:
-# 'crane tag IMAGE@DIGEST <tag>' when the reference is in IMAGE's repository,
-# 'crane copy IMAGE@DIGEST <ref>' otherwise; then read back with
+# Each tag is written with 'crane tag IMAGE@DIGEST <tag>' (the bare tag),
+# which copies the signed manifest's bytes, then read back with
 # 'crane digest <ref>' before the next is written. A read-back that is not
 # DIGEST, or a write or read that fails, moves no further tag and exits 1
 # with an ::error:: line naming the tag and the tags not moved (Req 2.36);
-# the step summary then lists the tags moved and the tags not moved. On
+# the step summary then lists the tags moved (a tag that read back another
+# digest was written, so it is among them) and the tags not moved, no tag on
+# both lines. On
 # success one line per tag is printed and '<NAME>: published <n> tag(s) on
 # <DIGEST>' is appended to GITHUB_STEP_SUMMARY.
 #
@@ -61,6 +65,14 @@ if ! [[ "$RUN_SHA" =~ ^[0-9a-f]{40}$ ]]; then
   echo "apply-tags.sh: RUN_SHA '${RUN_SHA}' is not a commit (40 lowercase hex digits)" >&2
   exit 2
 fi
+while IFS= read -r ref; do
+  [ -n "$ref" ] || continue
+  tag="${ref#"${IMAGE}:"}"
+  if [ "$tag" = "$ref" ] || [ -z "$tag" ] || [[ "$tag" == *[/:]* ]]; then
+    echo "apply-tags.sh: TAGS line '${ref}' is not ${IMAGE}:<tag>" >&2
+    exit 2
+  fi
+done <<<"$TAGS"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/definition-lib.sh
@@ -112,18 +124,14 @@ stop() { # stop <index of the tag that failed> <message>
   {
     echo "${NAME}: stopped at ${tags[$1]}, the tags after it not written (Req 2.36)"
     echo "moved: ${moved[*]:-none}"
-    echo "not moved: ${tags[*]:$1}"
+    echo "not moved: ${tags[*]:${#moved[@]}}"
   } >>"$SUMMARY"
   exit 1
 }
 
 for i in "${!tags[@]}"; do
   ref="${tags[$i]}"
-  if [ "${ref%:*}" = "$IMAGE" ]; then
-    crane tag "${IMAGE}@${DIGEST}" "${ref##*:}" || stop "$i" "writing tag ${ref} from ${IMAGE}@${DIGEST} failed"
-  else
-    crane copy "${IMAGE}@${DIGEST}" "$ref" || stop "$i" "writing tag ${ref} from ${IMAGE}@${DIGEST} failed"
-  fi
+  crane tag "${IMAGE}@${DIGEST}" "${ref#"${IMAGE}:"}" || stop "$i" "writing tag ${ref} from ${IMAGE}@${DIGEST} failed"
   got=$(crane digest "$ref") || stop "$i" "reading tag ${ref} back failed"
   if [ "$got" != "$DIGEST" ]; then
     moved+=("$ref")
