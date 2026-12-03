@@ -15,7 +15,9 @@
 #   GITHUB_SERVER_URL, GITHUB_REPOSITORY  the repository main is read from
 #   GITHUB_API_URL  the API the compare is read from (Req 2.34)
 #   GITHUB_TOKEN    optional, the token the compare is read with
-# A missing one, a malformed DIGEST or RUN_SHA, or a TAGS line that is not
+#   GITHUB_RUN_ID   this leg's run, digits (set by the runner); compared with
+#                   the run id of a tag's build of the same commit (Req 2.34)
+# A missing one, a malformed DIGEST, RUN_SHA or GITHUB_RUN_ID, or a TAGS line that is not
 # IMAGE:<tag> (the meta step always writes that; a bare '9.1.3' would name
 # Docker Hub's library/9.1.3) ends the run with exit 2 naming it, before
 # anything is read or written.
@@ -56,17 +58,29 @@
 # the layer annotated in-toto.io/predicate-type ==
 # https://slsa.dev/provenance/v1 (crane manifest, crane blob), the statement's
 # .predicate.runDetails.metadata.buildkit_metadata.vcs.revision, else
-# .predicate.buildDefinition.internalParameters.github_workflow_sha. A digest
-# with no readable record (published before provenance mode=max) is treated
-# as older: '::warning::<NAME>: <tag> has no build record (published before
-# provenance mode=max), treated as older'. Otherwise, unless that commit is
-# RUN_SHA, GET <GITHUB_API_URL>/repos/<repo>/compare/<RUN_SHA>...<commit> is
+# .predicate.buildDefinition.internalParameters.github_workflow_sha (40 hex
+# digits; any other value is ignored). A crane manifest or crane blob that
+# fails while reading the record moves no tag, exit 1: '::error::<NAME>: the
+# build record of <tag> could not be read; no tag moved (Req 2.34)'. A digest
+# whose record was read and names no commit (published before provenance
+# mode=max) is treated as older: '::warning::<NAME>: <tag> has no build
+# record (published before provenance mode=max), treated as older'. When
+# that commit is RUN_SHA, the record's
+# .predicate.buildDefinition.internalParameters.github_run_id is compared
+# with GITHUB_RUN_ID as integers: a later run moves no tag,
+# '::notice::<NAME>: not tagged: <tag> already serves a later build of the
+# same commit (run <id>, this is run <GITHUB_RUN_ID>) (Req 2.34)' is printed
+# and appended to GITHUB_STEP_SUMMARY, exit 0; the same or an earlier run
+# lets the tags move; a record with no run id is treated as older, with a
+# warning. Otherwise GET <GITHUB_API_URL>/repos/<repo>/compare/<RUN_SHA>...<commit> is
 # read as above: 'ahead' (the tag's build is newer) moves no tag,
 # '::notice::<NAME>: not tagged: <tag> already serves a build of <commit
 # short>, newer than <RUN_SHA short> (Req 2.34)' is printed and appended to
 # GITHUB_STEP_SUMMARY, exit 0; 'behind' or 'identical' lets the tags move;
-# 'diverged', any other status or a compare that cannot be read moves no tag,
-# exit 1 with an ::error:: line naming it.
+# 'diverged' ('is diverged: neither build is newer'), any other status ('is
+# <status>') or an answer whose status cannot be read ('is unreadable') moves
+# no tag, exit 1 with an ::error:: line naming it; so does a compare that
+# cannot be read.
 #
 # The order (Req 2.35): the full version tag first, then major.minor, then
 # major, counted by the dot-separated parts of the version before the first
@@ -90,7 +104,7 @@
 # release.
 set -euo pipefail
 
-for v in IMAGE DIGEST TAGS NAME RUN_SHA GITHUB_SERVER_URL GITHUB_REPOSITORY GITHUB_API_URL; do
+for v in IMAGE DIGEST TAGS NAME RUN_SHA GITHUB_SERVER_URL GITHUB_REPOSITORY GITHUB_API_URL GITHUB_RUN_ID; do
   if [ -z "${!v:-}" ]; then
     echo "apply-tags.sh: ${v} is not set" >&2
     exit 2
@@ -102,6 +116,10 @@ if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
 fi
 if ! [[ "$RUN_SHA" =~ ^[0-9a-f]{40}$ ]]; then
   echo "apply-tags.sh: RUN_SHA '${RUN_SHA}' is not a commit (40 lowercase hex digits)" >&2
+  exit 2
+fi
+if ! [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ ]]; then
+  echo "apply-tags.sh: GITHUB_RUN_ID '${GITHUB_RUN_ID}' is not a run id (digits)" >&2
   exit 2
 fi
 while IFS= read -r ref; do
@@ -206,7 +224,8 @@ mapfile -t tags < <(
 # pick index|attestation|statement: from the JSON on stdin, the digests of
 # the index's attestation manifests, the digests of an attestation manifest's
 # SLSA v1 provenance layers, or the build commit a provenance statement
-# names; nothing where there is none.
+# names followed by its run id (empty when it names none); nothing where it
+# names no commit.
 pick() {
   python3 -I -c '
 import json, re, sys
@@ -228,20 +247,25 @@ elif mode == "attestation":
         if get(l, "annotations", "in-toto.io/predicate-type") == "https://slsa.dev/provenance/v1" and isinstance(get(l, "digest"), str):
             print(l["digest"])
 else:
+    run = get(o, "predicate", "buildDefinition", "internalParameters", "github_run_id")
+    run = str(run) if isinstance(run, (str, int)) and not isinstance(run, bool) and re.fullmatch("[0-9]+", str(run)) else ""
     for c in (get(o, "predicate", "runDetails", "metadata", "buildkit_metadata", "vcs", "revision"),
               get(o, "predicate", "buildDefinition", "internalParameters", "github_workflow_sha")):
         if isinstance(c, str) and re.fullmatch("[0-9a-f]{40}", c):
-            print(c); break
+            print(c, run); break
 ' "$1" 2>/dev/null || true
 }
-# build_commit: the build commit of the index in $served, from BuildKit's
-# provenance record attested to it; nothing when no record can be read.
-build_commit() {
-  local att layer commit
+# build_record: '<commit> <run id>' of the index in $served, from BuildKit's
+# provenance record attested to it; nothing when the record names no commit;
+# status 1 when a crane manifest or crane blob of it fails.
+build_record() {
+  local att layer manifest blob record
   for att in $(pick index <"$served"); do
-    for layer in $(crane manifest "${IMAGE}@${att}" 2>/dev/null | pick attestation); do
-      commit=$(crane blob "${IMAGE}@${layer}" 2>/dev/null | pick statement)
-      [ -z "$commit" ] || { echo "$commit"; return; }
+    manifest=$(crane manifest "${IMAGE}@${att}" 2>/dev/null) || return 1
+    for layer in $(pick attestation <<<"$manifest"); do
+      blob=$(crane blob "${IMAGE}@${layer}" 2>/dev/null) || return 1
+      record=$(pick statement <<<"$blob")
+      [ -z "$record" ] || { echo "$record"; return 0; }
     done
   done
 }
@@ -258,12 +282,30 @@ for ref in "${tags[@]}"; do
   fi
   digest="sha256:$(sha256sum "$served" | cut -d' ' -f1)"
   [ "$digest" != "$DIGEST" ] || continue
-  commit=$(build_commit)
-  if [ -z "$commit" ]; then
+  if ! record=$(build_record); then
+    echo "::error::${NAME}: the build record of ${tag} could not be read; no tag moved (Req 2.34)"
+    exit 1
+  fi
+  if [ -z "$record" ]; then
     echo "::warning::${NAME}: ${tag} has no build record (published before provenance mode=max), treated as older"
     continue
   fi
-  [ "$commit" != "$RUN_SHA" ] && [ -z "${checked[$commit]:-}" ] || continue
+  read -r commit run_id <<<"$record"
+  if [ "$commit" = "$RUN_SHA" ]; then
+    # The same commit: the later run is the newer build (a package fix).
+    if [ -z "${run_id:-}" ]; then
+      echo "::warning::${NAME}: ${tag} serves a build of the same commit whose record names no run id, treated as older"
+      continue
+    fi
+    if python3 -I -c 'import sys; sys.exit(0 if int(sys.argv[1]) > int(sys.argv[2]) else 1)' "$run_id" "$GITHUB_RUN_ID"; then
+      hold="${NAME}: not tagged: ${tag} already serves a later build of the same commit (run ${run_id}, this is run ${GITHUB_RUN_ID}) (Req 2.34)"
+      echo "::notice::${hold}"
+      echo "$hold" >>"$SUMMARY"
+      exit 0
+    fi
+    continue
+  fi
+  [ -z "${checked[$commit]:-}" ] || continue
   checked[$commit]=1
   compare="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/compare/${RUN_SHA}...${commit}"
   if ! answer=$(read_origin "$compare" -H "@${headers}"); then
@@ -287,7 +329,9 @@ print(s if isinstance(s, str) else "")
       exit 0 ;;
     behind|identical) ;;
     *)
-      echo "::error::${NAME}: ${tag} serves a build of ${commit:0:7}; the compare status against ${RUN_SHA:0:7} is ${status:-unreadable}${status:+ (diverged: neither build is newer)} (${compare}); no tag moved (Req 2.34)"
+      why="${status:-unreadable}"
+      [ "$status" != diverged ] || why="diverged: neither build is newer"
+      echo "::error::${NAME}: ${tag} serves a build of ${commit:0:7}; the compare status against ${RUN_SHA:0:7} is ${why} (${compare}); no tag moved (Req 2.34)"
       exit 1 ;;
   esac
 done
