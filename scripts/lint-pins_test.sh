@@ -1362,5 +1362,92 @@ sed -i "s#go-version: '1.26.0'#go-version-file: test/go.mod#" "$SB/.github/workf
 run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the file" 1 ".github/workflows/e2e.yml:"
 run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the go-version to give" 1 "give go-version 1.26.0"
 
+# --- the Renovate bot image pinned by digest (review F30 part 3, Req 7.5) ---
+# renovatebot/github-action runs 'docker run' on '<renovate-image>:<renovate-version>'
+# (src/docker.ts at the pinned SHA a447f091, v43.0.9: image() joins the two
+# inputs with ':', defaults ghcr.io/renovatebot/renovate and '41'), so without
+# inputs the bot image is a moving major tag under the pinned action SHA. The
+# only input shape that names a digest is renovate-version '<version>@sha256:<64 hex>'
+# with renovate-image absent or ghcr.io/renovatebot/renovate; a digest put in
+# renovate-image would get ':<version>' appended after it. A use of the action
+# fails by file:line unless its image is ghcr.io/renovatebot/renovate:<version>@sha256:<64 hex>,
+# and fails when that <version> differs from the renovate version the validator's
+# lockfile holds (test/renovate/package-lock.json, packages["node_modules/renovate"].version).
+RENOVATE_USES='renovatebot/github-action@a447f09147d00e00ae2a82ad5ef51ca89352da80 # v43.0.9'
+renovate_lock() { # version -> test/renovate/package-lock.json holding renovate at that version
+  mkdir -p "$SB/test/renovate"
+  printf '{"name":"v","lockfileVersion":3,"requires":true,"packages":{"":{"name":"v"},"node_modules/renovate":{"version":"%s"}}}\n' "$1" > "$SB/test/renovate/package-lock.json"
+}
+renovate_wf() { # with-lines (each '          key: value') -> the action step on line 7
+  wf_head; printf '      - uses: %s\n        with:\n          token: x\n' "$RENOVATE_USES"
+  [ -n "${1:-}" ] && printf '%s\n' "$1"
+  return 0
+}
+
+# 153: the action with no image inputs is refused, naming file:line and the
+#      digest to give at the lockfile's version
+fresh; renovate_lock 41.173.1; renovate_wf | wf
+run_case "renovate image: github-action without image inputs fails, naming file:line" 1 "$WF:7"
+run_case "renovate image: github-action without image inputs fails, naming the input" 1 "renovatebot/github-action without a bot image digest (renovate-version 41.173.1@sha256:"
+
+# 154: a tag-only version, the moving major and a placeholder digest are refused
+for v in 41.173.1 41 "'41.173.1'" 41.173.1@sha256:PENDING; do
+  fresh; renovate_lock 41.173.1; renovate_wf "          renovate-version: $v" | wf
+  run_case "renovate image: renovate-version $v fails, naming file:line" 1 "$WF:7"
+  run_case "renovate image: renovate-version $v fails, naming the missing digest" 1 "without a bot image digest"
+done
+
+# 155: the digest in renovate-image does not count: the action appends
+#      ':<renovate-version>' (default '41') after it
+fresh; renovate_lock 41.173.1
+renovate_wf "          renovate-image: ghcr.io/renovatebot/renovate:41.173.1@$DIGEST" | wf
+run_case "renovate image: a digest in renovate-image fails, naming file:line" 1 "$WF:7"
+
+# 156: another image, digest-pinned, is not the Renovate bot image
+fresh; renovate_lock 41.173.1
+renovate_wf "          renovate-image: ghcr.io/x/renovate
+          renovate-version: 41.173.1@$DIGEST" | wf
+run_case "renovate image: a renovate-image other than ghcr.io/renovatebot/renovate fails" 1 "$WF:7"
+
+# 157: a pinned image at another version than the validator's lockfile is
+#      refused, naming both versions
+fresh; renovate_lock 41.173.1; renovate_wf "          renovate-version: 41.170.0@$DIGEST" | wf
+run_case "renovate image: a version other than the lockfile's fails, naming file:line" 1 "$WF:7"
+run_case "renovate image: a version other than the lockfile's fails, naming both" 1 "bot image 41.170.0 differs from the validator lockfile renovate 41.173.1"
+
+# 158: a pinned image with no validator lockfile to compare is refused,
+#      naming the lockfile
+fresh; renovate_wf "          renovate-version: 41.173.1@$DIGEST" | wf
+run_case "renovate image: no validator lockfile fails, naming file:line" 1 "$WF:7"
+run_case "renovate image: no validator lockfile fails, naming the lockfile" 1 "test/renovate/package-lock.json"
+
+# 159: controls: the digest at the lockfile's version passes, with
+#      renovate-image absent, given as the default, and quoted
+fresh; renovate_lock 41.173.1; renovate_wf "          renovate-version: 41.173.1@$DIGEST" | wf
+run_case "renovate image: renovate-version 41.173.1@sha256 at the lockfile's version passes" 0
+fresh; renovate_lock 41.173.1
+renovate_wf "          renovate-image: ghcr.io/renovatebot/renovate
+          renovate-version: '41.173.1@$DIGEST'" | wf
+run_case "renovate image: the default renovate-image named, version quoted, passes" 0
+
+# 160: the real renovate.yml pins the index digest of
+#      ghcr.io/renovatebot/renovate:41.173.1 measured on 2026-12-03, passes with
+#      the real lockfile, and is refused with that digest taken out
+RENOVATE_INDEX=sha256:e998e1218fe572e23278d8808186a310784f7cb2ac8055307183ffc51d3a59e5
+fresh; mkdir -p "$SB/.github/workflows" "$SB/test/renovate"
+cp "$HERE/../.github/workflows/renovate.yml" "$SB/.github/workflows/"
+cp "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/"
+if grep -qE "renovate-version: [\"']?41\.173\.1@$RENOVATE_INDEX[\"']?([[:space:]]|$)" "$SB/.github/workflows/renovate.yml"; then
+  echo "ok   renovate image: the real renovate.yml pins 41.173.1@$RENOVATE_INDEX"
+else
+  echo "FAIL renovate image: the real renovate.yml does not pin renovate-version 41.173.1@$RENOVATE_INDEX"; FAILURES=$((FAILURES+1))
+fi
+grep -q '2026-12-03' "$SB/.github/workflows/renovate.yml" \
+  || { echo "FAIL renovate image: the real renovate.yml gives no measuring date 2026-12-03"; FAILURES=$((FAILURES+1)); }
+run_case "renovate image: the real renovate.yml with the real lockfile passes" 0
+RENOVATE_LINE=$(grep -n 'renovatebot/github-action@' "$SB/.github/workflows/renovate.yml" | cut -d: -f1)
+sed -i "s#@$RENOVATE_INDEX##" "$SB/.github/workflows/renovate.yml"
+run_case "renovate image: the real renovate.yml without the digest fails, naming file:line" 1 ".github/workflows/renovate.yml:$RENOVATE_LINE"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
