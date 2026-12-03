@@ -35,7 +35,12 @@
 # 'LOG.md#<slug>', each with or without 'triage/'). Every such citation is
 # resolved by that script's resolver (its resolve mode; 'LOG <date>' is
 # handed over as 'LOG.md <date>'); a row with none fails by row id, and a
-# citation that resolves to no heading fails by row id, naming it. Drill and
+# citation that resolves to no heading fails by row id, naming it. A heading
+# is evidence only inside a dated entry (a '## <date> ...' heading up to the
+# next heading of level one or two): a slug that names only the log's title
+# or a heading before or between entries ('LOG.md#triage-log') fails by row
+# id too. A resolver that exits non-zero or answers fewer lines than it was
+# asked fails the lint, exit 2, naming the resolver. Drill and
 # unexercised rows need none. A third input is read for this:
 #   triage/LOG.md the headings the citations resolve against
 #
@@ -127,6 +132,19 @@ for line in open(ledger, encoding="utf-8"):
         elif cut and kind == "awaiting:":
             error(f"{name} is still awaiting: {text} at the cut (Req 7.11)")
 
+# the slugs of the headings inside a dated entry: a '## <date> ...' heading and every heading
+# below it up to the next heading of level one or two; the slug as lint-log-anchors.sh's gh_slug makes it
+dated, entry = set(), False
+for line in open(f"{root}/triage/LOG.md", encoding="utf-8"):
+    m = re.match(r"^(#{1,6})\s+(.*\S)\s*$", line)
+    if not m:
+        continue
+    text = m.group(2)
+    if len(m.group(1)) <= 2:
+        entry = len(m.group(1)) == 2 and re.match(r"^\d{4}-\d{2}-\d{2}\b", text) is not None
+    if entry:
+        dated.add(re.sub(r"[^\w\- ]", "", text.strip().lower()).replace(" ", "-"))
+
 # every citation, through lint-log-anchors.sh's resolver ('LOG <date>' handed over as 'LOG.md <date>')
 if cited:
     asked = [re.sub(r"^((?:triage/)?LOG)(?=\s)", r"\1.md", c) for _, c in cited]
@@ -139,6 +157,8 @@ if cited:
     for (name, c), answer in zip(cited, answers):
         if not answer.startswith("ok\t"):
             error(f"row {name} cites '{c}', which resolves to no heading in triage/LOG.md")
+        elif "#" in c and c.split("#", 1)[1] not in dated:
+            error(f"row {name} cites '{c}', which resolves to no dated entry in triage/LOG.md")
 
 # every criterion has exactly one row, in numeric order
 for name in sorted(criteria, key=lambda c: tuple(int(x) for x in c.split("."))):
