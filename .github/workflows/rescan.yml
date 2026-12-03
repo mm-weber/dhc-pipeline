@@ -69,6 +69,9 @@ permissions:
   packages: write
   id-token: write
   issues: write # file new-CVE issues
+  # Review F14 (Req 3.14): the actions-alerts step reads the Dependabot alerts
+  # with this workflow token (see that step).
+  vulnerability-alerts: read
 
 jobs:
   rescan:
@@ -558,6 +561,42 @@ jobs:
             echo "filing supply-chain issue for ${definition}"
             gh issue create --title "$title" --label supply-chain --body "$body"
           done < <(jq -c 'select(.class != "compat" and .ok == false)' "$OUT/authenticity.jsonl")
+          exit "$rc"
+
+      # Review F14 (Req 3.14): Renovate maps no Dependabot alert of the
+      # actions ecosystem to a package manager, so such an alert (say a GHSA
+      # against actions/checkout) opens no fix pull request. This step lists
+      # the open actions alerts and files or updates one issue per alert,
+      # labelled security and actions-alert, so a person bumps the pin by
+      # hand. The alerts are read with the workflow token as ALERTS_TOKEN,
+      # through 'vulnerability-alerts: read' in the permissions block above:
+      # GitHub documents that permission for the workflow token since
+      # 2026-04-23 (github/docs 9e93d7c). The first rescan run that carries
+      # this step measures it: if GitHub refuses, the step goes red naming the
+      # permission, and the fallback is one line, ALERTS_TOKEN from
+      # secrets.RENOVATE_TOKEN (a PAT holding 'Dependabot alerts: read'). The
+      # issues are read and written with GH_TOKEN, as the rescan's other issue
+      # steps do. A failed read fails the step by name and is never reported
+      # as "no alerts".
+      - name: open Dependabot alerts in the actions ecosystem (F14; Req 3.14)
+        id: actions_alerts
+        if: always() # reads the repository's alerts and issues, nothing from this run
+        env:
+          ALERTS_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          mkdir -p "$OUT"
+          scripts/actions-alerts.sh "${GITHUB_REPOSITORY}" "$OUT/actions-alerts.md"; rc=$?
+          {
+            echo "### Dependabot alerts, actions ecosystem (F14)"
+            echo
+            if [ "$rc" -eq 0 ] && [ -f "$OUT/actions-alerts.md" ]; then
+              cat "$OUT/actions-alerts.md"
+            else
+              echo "_not read: actions-alerts.sh exited ${rc}; the step log names the cause_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
       # Task 13.4 (Req 9.12): the VEX portability block over the supported

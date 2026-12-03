@@ -292,7 +292,7 @@ check(
   const age = ageRules[0] ?? {};
   check('quarantine: minimumReleaseAge is "3 days"', age.minimumReleaseAge === "3 days", `${age.minimumReleaseAge}`);
   check('quarantine: a release without a timestamp waits (timestamp-required)', age.minimumReleaseAgeBehaviour === "timestamp-required", `${age.minimumReleaseAgeBehaviour}`);
-  const aged = ["github-tags", "github-releases", "npm", "pypi", "helm", "go"];
+  const aged = ["github-tags", "github-releases", "npm", "pypi", "helm", "go", "golang-version"];
   check("quarantine: every third-party version datasource is aged", JSON.stringify([...(age.matchDatasources ?? [])].sort()) === JSON.stringify([...aged].sort()), `${age.matchDatasources}`);
   check("quarantine: docker is exempt (catalogue digests and the build layer flow same-day)", !(age.matchDatasources ?? []).includes("docker"));
   check("quarantine: no matchUpdateTypes, so minors and majors age too", age.matchUpdateTypes === undefined, `${age.matchUpdateTypes}`);
@@ -331,6 +331,125 @@ check(
   check("automerge: the repackage rule says automerge: false explicitly", !!repackage);
   const helmRule = config.packageRules.find((r) => JSON.stringify(r.matchDatasources) === JSON.stringify(["helm"]) && r.automerge === false);
   check("automerge: a chart release is never automerged, stated (Req 3.11)", !!helmRule);
+}
+
+// --- which datasources wait three days, and which do not (Req 3.7, 3.14; review F13) ---
+// Two closed lists. The aged list is the age rule's matchDatasources; the
+// exempt list is every other datasource some manager here can produce, each
+// with its reason written beside the age rule in renovate.json5. A datasource
+// added to or dropped from either list fails here until this fixture moves
+// with it. Measured through the pinned renovate's own packageRules engine, so
+// a second rule that ages or un-ages a datasource counts too.
+//   golang-version: the `go` directive in test/go.mod and triage/rescan/go.mod
+//     (gomod), third-party, dated by its datasource: it waits.
+//   docker: the catalogue's own digests (same-day to the charts), the
+//     hand-reviewed build layer, and the probe image PROBE_IMAGE (no release
+//     timestamp; pinned by digest, reviewed at merge).
+//   github-runners: versioned runners such as ubuntu-24.04 (no release
+//     timestamp; pinned by version, reviewed at merge).
+//   vulnerability alerts: Req 3.14, speed wins; renovate's forced default
+//     minimumReleaseAge: null is left in place.
+{
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const AGED = ["github-tags", "github-releases", "npm", "pypi", "helm", "go", "golang-version"];
+  const EXEMPT = ["docker", "github-runners"];
+  const ageOf = async (datasource, depName, manager = "custom.regex", extra = []) =>
+    (await applyPackageRules({ packageRules: [...config.packageRules, ...extra], depName, packageName: depName, manager, datasource, updateType: "minor" })).minimumReleaseAge;
+
+  for (const [ds, depName, manager] of [
+    ["github-tags", "valkey-io/valkey"],
+    ["github-releases", "grafana/grafana"],
+    ["npm", "renovate"],
+    ["pypi", "yamllint"],
+    ["helm", "cert-manager"],
+    ["go", "sigs.k8s.io/e2e-framework", "gomod"],
+    ["golang-version", "go", "gomod"],
+  ]) {
+    check(`release age: ${ds} (${depName}) waits 3 days`, (await ageOf(ds, depName, manager)) === "3 days", `${await ageOf(ds, depName, manager)}`);
+  }
+  for (const [what, ds, depName, manager] of [
+    ["the catalogue's own image digest", "docker", "ghcr.io/mm-weber/dhc/valkey"],
+    ["the build layer", "docker", "dhi.io/build"],
+    ["the probe image PROBE_IMAGE", "docker", "ghcr.io/curl/curl-container/curl-multi"],
+    ["a versioned runner", "github-runners", "ubuntu", "github-actions"],
+  ]) {
+    const a = await ageOf(ds, depName, manager);
+    check(`release age: ${what} (${ds} ${depName}) is exempt`, a === undefined || a === null, `${a}`);
+  }
+
+  // Every datasource a manager here produces is on exactly one list: the
+  // custom managers' templates, the `# renovate:` markers in the files they
+  // read, and what the two enabled built-in managers extract from the
+  // workflows and go.mod files (renovate's own extractPackageFile; their
+  // supportedDatasources is wider, gitea-tags among it, than what this
+  // repository makes them produce).
+  const used = new Set();
+  for (const mgr of config.customManagers) if (mgr.datasourceTemplate) used.add(mgr.datasourceTemplate);
+  const { execSync } = require("node:child_process");
+  for (const f of execSync("git ls-files -z", { cwd: root }).toString().split("\0").filter(Boolean)) {
+    if (!config.customManagers.some((mgr) => filePatternMatches(mgr, f))) continue;
+    let text = "";
+    try { text = read(f); } catch {}
+    for (const m of text.matchAll(/#\s*renovate:\s*datasource=(\S+)/g)) used.add(m[1]);
+  }
+  for (const [m, filter] of [
+    ["github-actions", (f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f)],
+    ["gomod", (f) => /(^|\/)go\.mod$/.test(f)],
+  ]) {
+    check(`release age: ${m} is an enabled manager`, config.enabledManagers.includes(m));
+    let mod;
+    try {
+      mod = require(`renovate/dist/modules/manager/${m}/index.js`);
+    } catch (e) {
+      check(`release age: renovate manager ${m} module loadable`, false, `${e.message}: path moved on a renovate major?`);
+      continue;
+    }
+    for (const f of execSync("git ls-files -z", { cwd: root }).toString().split("\0").filter(Boolean).filter(filter)) {
+      const res = await mod.extractPackageFile(read(f), f, {});
+      for (const d of res?.deps ?? []) if (d.datasource && !d.skipReason) used.add(d.datasource);
+    }
+  }
+  check("release age: golang-version is a datasource the config produces (gomod's go directive)", used.has("golang-version"), JSON.stringify([...used]));
+  check("release age: github-runners is a datasource the config produces (github-actions runs-on)", used.has("github-runners"), JSON.stringify([...used]));
+  const unlisted = [...used].filter((d) => !AGED.includes(d) && !EXEMPT.includes(d));
+  check("release age: every datasource the config produces is aged or listed exempt", unlisted.length === 0, JSON.stringify(unlisted));
+  const stale = [...AGED, ...EXEMPT].filter((d) => !used.has(d));
+  check("release age: no listed datasource is one the config no longer produces", stale.length === 0, JSON.stringify(stale));
+  for (const ds of EXEMPT) {
+    const a = await ageOf(ds, "x");
+    check(`release age: exempt datasource ${ds} carries no minimumReleaseAge`, a === undefined || a === null, `${a}`);
+  }
+
+  // Vulnerability alerts: renovate appends one rule per alert with
+  // force: {...vulnerabilityAlerts} (init/vulnerability.js), whose default
+  // carries minimumReleaseAge: null. Emulated here for a go module that the
+  // age rule otherwise holds, so a config that ages alerts fails.
+  const { getConfig } = require("renovate/dist/config/defaults.js");
+  const { mergeChildConfig } = require("renovate/dist/config/utils.js");
+  const alerts = mergeChildConfig(getConfig().vulnerabilityAlerts, config.vulnerabilityAlerts);
+  check("release age: the config does not set an age for alert updates", !("minimumReleaseAge" in (config.vulnerabilityAlerts ?? {})), JSON.stringify(config.vulnerabilityAlerts));
+  const alertRule = { matchDatasources: ["go"], matchPackageNames: ["go.opentelemetry.io/otel"], isVulnerabilityAlert: true, force: { ...alerts } };
+  check("release age: without an alert, the go module waits 3 days", (await ageOf("go", "go.opentelemetry.io/otel", "gomod")) === "3 days");
+  const alertAge = await ageOf("go", "go.opentelemetry.io/otel", "gomod", [alertRule]);
+  check("release age: a vulnerability-alert update is exempt (Req 3.14)", alertAge === null || alertAge === undefined, `${alertAge}`);
+
+  // The reasons are written where the rule is: the comment above the age
+  // rule names each exemption and why.
+  const src = read("renovate.json5");
+  const at = src.indexOf('minimumReleaseAge: "3 days"');
+  const ruleStart = src.lastIndexOf("{", at);
+  const comment = src.slice(ruleStart, at).split("\n").filter((l) => /^\s*\/\//.test(l)).join(" ");
+  for (const [what, re] of [
+    ["golang-version joins the rule", /golang-version/],
+    ["vulnerability alerts, Req 3.14", /vulnerability.alert[\s\S]*3\.14|3\.14[\s\S]*vulnerability.alert/i],
+    ["the probe image", /probe image|PROBE_IMAGE/],
+    ["github-runners", /github-runners/],
+    ["no release timestamp, the reason for the probe image and runners", /release timestamp/i],
+    ["the catalogue's own digests", /catalogue's own/],
+    ["the build layer", /build layer/],
+  ]) {
+    check(`release age: the age rule's comment names ${what}`, re.test(comment));
+  }
 }
 
 // --- upstream chart versions (Req 3.11; task 11.4) ---------------------------
@@ -1018,6 +1137,49 @@ check(
     }
   }
   check(`markers: every # renovate: marker resolves to a manager dep (${markers} markers)`, markers > 0 && unresolved.length === 0, unresolved.join("; "));
+}
+
+// --- the definition refresh task reaches definitions only (Req 3.2, 7.6; review F12) --
+// refresh-definition.sh regenerates a definition's derived fields after a
+// github-tags bump of its source ref. The built-in github-actions manager
+// resolves every `uses:` through github-tags too, so a rule keyed on the
+// datasource alone ran the script on Actions branches as well, where it exits 1
+// ("refresh: no image.yaml in .github/workflows") and Renovate opens the pull
+// request with a failed renovate/artifacts status (measured 2026-11-24, debug
+// run at 12:58Z: #441 actions/checkout, #442 actions/upload-artifact). The
+// effective config per update is computed the way Renovate computes it, every
+// packageRule through its own matcher, on the package file the update is in.
+{
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const tasksFor = async (update) =>
+    (await applyPackageRules({ packageRules: config.packageRules, packageName: update.depName, ...update })).postUpgradeTasks;
+  const refreshes = (t) => (t?.commands ?? []).some((c) => c.startsWith("scripts/refresh-definition.sh "));
+
+  // An Actions update (actions/checkout v6 to v7.0.1, pull request #441) in
+  // every workflow file: no postUpgradeTask at all.
+  const workflows = readdirSync(join(root, ".github/workflows")).filter((n) => /\.ya?ml$/.test(n));
+  for (const f of workflows) {
+    const t = await tasksFor({ depName: "actions/checkout", manager: "github-actions", datasource: "github-tags", packageFile: `.github/workflows/${f}`, currentValue: "v6", newValue: "v7.0.1", updateType: "major" });
+    check(`refresh task: an Actions update in .github/workflows/${f} carries no postUpgradeTask`, t === undefined, JSON.stringify(t));
+  }
+  // A patch of an Action is the same: no task, whatever the update type.
+  {
+    const t = await tasksFor({ depName: "actions/upload-artifact", manager: "github-actions", datasource: "github-tags", packageFile: ".github/workflows/build.yml", updateType: "patch" });
+    check("refresh task: an Actions patch carries no postUpgradeTask", t === undefined, JSON.stringify(t));
+  }
+
+  // A github-tags update of a definition's git+ source still carries the
+  // refresh, for every definition the source manager tracks.
+  for (const def of ["cert-manager-controller", "cert-manager-webhook", "cert-manager-cainjector", "hardened-app", "valkey", "valkey-compat"]) {
+    const packageFile = `image/${def}/image.yaml`;
+    const d = extract(sourceMgr, read(packageFile))[0] ?? {};
+    const t = await tasksFor({ depName: d.depName, manager: "custom.regex", datasource: "github-tags", packageFile, updateType: "patch" });
+    check(
+      `refresh task: a source update of ${packageFile} (${d.depName}) runs refresh-definition.sh on its directory`,
+      refreshes(t) && JSON.stringify(t?.fileFilters) === JSON.stringify(["image/**/image.yaml"]) && t?.executionMode === "update",
+      JSON.stringify(t),
+    );
+  }
 }
 
 // --- a dismissed alert opens no fix PR (Req 3.15; ledger row 3.15) ----------

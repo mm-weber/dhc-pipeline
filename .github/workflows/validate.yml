@@ -408,6 +408,12 @@ jobs:
       - name: time rule lint unit tests (T1 to T4)
         run: scripts/lint-time_test.sh
 
+      - name: Dependabot alert read check unit tests (F14; Req 3.14)
+        run: scripts/check-alert-read_test.sh
+
+      - name: actions alert report unit tests (F14; Req 3.14)
+        run: scripts/actions-alerts_test.sh
+
       - name: day reader unit tests (the time rule's calendar days and DHC_TODAY)
         run: scripts/days_test.sh
 
