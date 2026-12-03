@@ -507,7 +507,7 @@ flowchart TB
     ONE["That one definition"]
     FIL["Keep only active definitions;<br/>each one dropped is named in the log<br/>Req 1.14, 1.15 · Decision 11"]
     ANY{"Any left?"}
-    LEG(["One leg per definition,<br/>drawn in the next two graphs"])
+    LEG(["One leg per definition, on main one at a time<br/>for each definition · Req 2.33;<br/>drawn in the next two graphs"])
     NONE(["No leg runs, nothing released"])
     RED(["The run fails, the name given · Req 1.15"])
     CRON --> SCH
@@ -594,14 +594,19 @@ flowchart TB
     VEX["Compile the digest's one OpenVEX document<br/>an uncovered finding: under_investigation,<br/>with the report's timestamp<br/>Req 2.12, 6.37 · ADR 0003"]
     SIGN["Sign the index and every manifest<br/>each manifest: SPDX, CycloneDX, OpenVEX<br/>the index: each SPDX, the same OpenVEX<br/>Req 2.9 · Decision 6 · ADR 0003"]
     PROV["SLSA provenance, unless its mode is off<br/>drawn in the SLSA provenance lane<br/>Req 2.27 to 2.30 · Decision 15"]
-    TAG["Write every tag in one call, then read<br/>each tag back and check it resolves<br/>to the signed digest · Req 2.7, 2.9"]
+    TIP{"Is main's tip still the commit<br/>this leg was built from?<br/>Req 2.34"}
+    TAG["Copy each tag with crane, full version first,<br/>then major.minor, then major; read each<br/>back before the next · Req 2.7, 2.9, 2.35 · Decision 6"]
+    SKIP(["No tag moves, the leg is green;<br/>the skip named in the summary · Req 2.34"])
     PUB(["Published: tagged, signed, attested<br/>Req 2.10; the daily rescan takes over"])
     WITH(["Withheld: each finding named, nothing<br/>signed or attested, no tag · Req 2.13"])
     STOP(["No tag moves; the digest stays<br/>frozen, the step named · Req 2.11, 2.26"])
-    MOVED(["Run red; every tag has already moved,<br/>the error names the first one that<br/>resolves elsewhere and where it points"])
+    MOVED(["Run red at that tag: the tags before it moved,<br/>the rest left on the last good release; the error<br/>names the tag, the digest read, the signed digest · Req 2.36"])
     DIG --> MAN --> SCAN --> FCD
     FC --> FCD
-    FCD -->|no| ATTR --> VEX --> SIGN --> PROV --> TAG --> PUB
+    FCD -->|no| ATTR --> VEX --> SIGN --> PROV --> TIP
+    TIP -->|yes| TAG --> PUB
+    TIP -.->|no| SKIP
+    TIP -.->|cannot be read| STOP
     FCD -.->|yes| WITH
     MAN -.->|no platform manifest| STOP
     SCAN -.->|a manifest without a report| STOP
@@ -621,7 +626,8 @@ flowchart TB
 | The OpenVEX document | `build.yml`, step "compile the digest's OpenVEX document (Req 2.12, 6.37)"; `compile-vex.sh` a second time, with the scan reports | [writing a VEX statement](user-manual.md#writing-a-vex-statement) | Req 2.12, 6.37; [ADR 0003](decisions/0003-one-openvex-document-per-digest.md): one document per digest, empty when nothing applies. The rescan later replaces it, never adds a second ([ADR 0004](decisions/0004-re-attestation-replaces.md)). Exceptions are measured against the UTC day of the newest scan report, found by time; a report without a creation time that reads as one is refused by name, the wall clock is not taken instead |
 | Sign and attest | `build.yml`, step "sign and attest (Req 2.9)": `cosign sign --recursive` on the index; Syft's SBOMs and each `cosign attest` made per target, not by `--recursive` | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 7 | Req 2.9; Decision 6; ADR 0003 |
 | Provenance | the four steps from "name the provenance subjects (Req 2.27)" to "verify the provenance of each digest (Req 2.9, 2.28)" | [SLSA provenance](#slsa-provenance), the graph "At release" | Req 2.27 to 2.30; Decision 15 |
-| Tags | `build.yml`, step "apply definition-derived tags (Req 2.7, 2.9)": one `docker buildx imagetools create` with every tag, then `imagetools inspect` per tag | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 9 | Req 2.7, 2.9, 2.10. The check runs after all the tags are written, so a mismatch leaves every tag moved, not untouched; the copy is byte for byte, so such a tag names another signed build, from a racing or an older run (Req 2.33 to 2.36, specified 2026-12-03, not yet in this lane) |
+| One release per definition | `build.yml`, job `release`, its `concurrency:` block: on `main` the group `release-<name>` with `cancel-in-progress: false`, elsewhere a group of the run's own (`build-<name>-<run id>`); held by `validate.yml`, step "release steps stay stopped by a failed scan (Req 2.26)", [`lint-release-steps.sh`](../scripts/lint-release-steps.sh) | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 9 | Req 2.33. The whole leg holds the group, not the tag step alone; GitHub keeps one waiting run per group, so a third arrival cancels the waiting one. A pull request's leg never waits on a release |
+| Tags | `build.yml`, step "apply definition-derived tags (Req 2.7, 2.9)": [`apply-tags.sh`](../scripts/apply-tags.sh), the tip check with `git ls-remote`, then per tag a crane write and a `crane digest` read-back, the full version first, then major.minor, then major; the step's wiring held by `lint-release-steps.sh` | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 9 | Req 2.7, 2.9, 2.10, 2.34 to 2.36; Decision 6 (tag last). A stop halfway leaves the tags written on the new release and the rest on the last good one; nothing is rolled back (the amendment note of 2.33 to 2.36 says why). A leg whose commit is no longer main's tip is green with no tag moved |
 | The fan-in | `build.yml`, job "build gate", its one step (no `name:`), on `main` as on a pull request | [branch protection](user-manual.md#branch-protection) | Req 9.8: a red leg makes the run's build gate red |
 
 ## SLSA provenance

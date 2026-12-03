@@ -165,7 +165,10 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      platform manifest and attest to each (`--recursive`; one SBOM per platform manifest,
      the single OpenVEX document on index and platform manifests, so a consumer pinning
      either form verifies; revision finding 1.8), and only
-     then apply tags (`docker buildx imagetools create -t …`). "Published" is thereby defined
+     then apply tags (since cluster 3.17b, 2026-12-03, `scripts/apply-tags.sh`: only while the
+     leg's commit is main's tip, one tag at a time with crane, the full version first, each
+     read back before the next, Req 2.33 to 2.36; before, one `docker buildx imagetools
+     create -t …` call). "Published" is thereby defined
      (Req 2.10): tagged, signed, attested; an untagged digest is frozen (Req 2.11). A finding
      uncovered at release time becomes an `under_investigation` statement with a timestamp
      (Req 2.12); the issue link arrives with the next rescan and cluster B's re-attestation,

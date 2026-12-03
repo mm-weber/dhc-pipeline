@@ -64,12 +64,14 @@ One cluster per pull request, in this order: consumer exposure first, then what 
 - [ ] **3.17 Documents** (F10, F35, F38): Req 2.5 reworded; the seven register rows and the template line; Req 9.21 narrowed
   - Branch docs-findings (2026-12-03): F10, F35 and F38 in documents; Req 2.5 "from that image's leg" and Req 9.21 "the design decision where it rests on one", each with an amendment note (2026-12-03); build.yml's header comment, the manual's release path and live-evidence rows 2.5 and 9.21 to match; register rows M28 to M33 and M9 widened to from-source minors; the pull request template's human-step line; the manual and lanes.md citing the new rows
   - **3.17b The tag step** (F10; Req 2.33 to 2.36, the owner's go of 2026-12-03, inside #471; [spec](./spec.md#cluster-317b-the-tag-step-added-2026-12-03)): the criteria, the amendment note, the ledger rows and the wording of the risk (a tag on another signed build, not an unsigned digest) in documents first, then:
-    - [ ] Slice 1: the tip check in `scripts/apply-tags.sh`, a stale commit moves no tag and names the skip in the summary
-    - [ ] Slice 2: the ordered crane copy, full version, major.minor, major, each read back before the next
-    - [ ] Slice 3: a read-back elsewhere stops the copies and fails naming the tag, the digest read and the signed digest
-    - [ ] Slice 4: build.yml's tag step calls the script
-    - [ ] Slice 5: a per-definition concurrency group on the release job, held by a check
-    - [ ] Slice 6: the manual, docs/lanes.md and live-evidence rows 2.33 to 2.36 brought to the code
+    - [x] Documents first: the criteria, the amendment note, the ledger rows (spec commit 74f7c38)
+    - [x] Slice 1: the tip check in `scripts/apply-tags.sh`, a stale commit moves no tag and names the skip in the summary (RED/GREEN-103)
+    - [x] Slice 2: the ordered crane copy, full version, major.minor, major, each read back before the next (RED/GREEN-102)
+    - [x] Slice 3: a read-back elsewhere stops the copies and fails naming the tag, the digest read and the signed digest (RED/GREEN-102)
+    - [x] Slice 4: build.yml's tag step calls the script, its wiring held by lint-release-steps.sh (RED/GREEN-104)
+    - [x] Slice 5: a per-definition concurrency group on the release job, held by a check (RED/GREEN-104); a pull request's legs keyed apart, never waiting on a release (RED/GREEN-105)
+    - [x] Slice 6: the manual, docs/lanes.md and live-evidence rows 2.33 to 2.36 brought to the code
+    - [ ] The first release run after #471 merges: live-evidence rows 2.33 to 2.36 read and moved off awaiting
 
 ## Phase 4: the evidence (task 20.4)
 
