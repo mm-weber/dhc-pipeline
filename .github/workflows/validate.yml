@@ -2,6 +2,9 @@ name: validate
 
 on:
   pull_request:
+    # The defaults plus edited: fixing a pull request's body re-runs the
+    # PR-body check below (F28). Listing types drops the defaults, so all four.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -49,6 +52,18 @@ jobs:
       # from the yamllint step above.
       - name: trust-boundary table names every dependency (Req 9.15)
         run: scripts/lint-trust-table.sh
+
+      # Review F28, Req 7.4: a pull request's body opens with a '## TL;DR'
+      # heading and names the requirement ids it serves (docs/CONVENTIONS.md,
+      # Pull requests). renovate[bot]'s pull requests are exempt with a notice.
+      # Body and login reach the script through env only, never interpolated
+      # into run:, so the body is data and runs nothing.
+      - name: PR body opens with a TL;DR and names requirement ids (F28; Req 7.4)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: scripts/check-pr-body.sh
 
       # Req 9.20 (task 19.3): every relative link and heading anchor in every
       # tracked Markdown file resolves. lychee runs offline: no remote address
@@ -418,6 +433,9 @@ jobs:
 
       - name: time rule lint unit tests (T1 to T4)
         run: scripts/lint-time_test.sh
+
+      - name: PR-body check unit tests (F28; Req 7.4)
+        run: scripts/check-pr-body_test.sh
 
       - name: Dependabot alert read check unit tests (F14; Req 3.14)
         run: scripts/check-alert-read_test.sh
