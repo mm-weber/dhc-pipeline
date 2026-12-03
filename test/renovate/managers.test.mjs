@@ -1020,6 +1020,49 @@ check(
   check(`markers: every # renovate: marker resolves to a manager dep (${markers} markers)`, markers > 0 && unresolved.length === 0, unresolved.join("; "));
 }
 
+// --- the definition refresh task reaches definitions only (Req 3.2, 7.6; review F12) --
+// refresh-definition.sh regenerates a definition's derived fields after a
+// github-tags bump of its source ref. The built-in github-actions manager
+// resolves every `uses:` through github-tags too, so a rule keyed on the
+// datasource alone ran the script on Actions branches as well, where it exits 1
+// ("refresh: no image.yaml in .github/workflows") and Renovate opens the pull
+// request with a failed renovate/artifacts status (measured 2026-11-24, debug
+// run at 12:58Z: #441 actions/checkout, #442 actions/upload-artifact). The
+// effective config per update is computed the way Renovate computes it, every
+// packageRule through its own matcher, on the package file the update is in.
+{
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const tasksFor = async (update) =>
+    (await applyPackageRules({ packageRules: config.packageRules, packageName: update.depName, ...update })).postUpgradeTasks;
+  const refreshes = (t) => (t?.commands ?? []).some((c) => c.startsWith("scripts/refresh-definition.sh "));
+
+  // An Actions update (actions/checkout v6 to v7.0.1, pull request #441) in
+  // every workflow file: no postUpgradeTask at all.
+  const workflows = readdirSync(join(root, ".github/workflows")).filter((n) => /\.ya?ml$/.test(n));
+  for (const f of workflows) {
+    const t = await tasksFor({ depName: "actions/checkout", manager: "github-actions", datasource: "github-tags", packageFile: `.github/workflows/${f}`, currentValue: "v6", newValue: "v7.0.1", updateType: "major" });
+    check(`refresh task: an Actions update in .github/workflows/${f} carries no postUpgradeTask`, t === undefined, JSON.stringify(t));
+  }
+  // A patch of an Action is the same: no task, whatever the update type.
+  {
+    const t = await tasksFor({ depName: "actions/upload-artifact", manager: "github-actions", datasource: "github-tags", packageFile: ".github/workflows/build.yml", updateType: "patch" });
+    check("refresh task: an Actions patch carries no postUpgradeTask", t === undefined, JSON.stringify(t));
+  }
+
+  // A github-tags update of a definition's git+ source still carries the
+  // refresh, for every definition the source manager tracks.
+  for (const def of ["cert-manager-controller", "cert-manager-webhook", "cert-manager-cainjector", "hardened-app", "valkey", "valkey-compat"]) {
+    const packageFile = `image/${def}/image.yaml`;
+    const d = extract(sourceMgr, read(packageFile))[0] ?? {};
+    const t = await tasksFor({ depName: d.depName, manager: "custom.regex", datasource: "github-tags", packageFile, updateType: "patch" });
+    check(
+      `refresh task: a source update of ${packageFile} (${d.depName}) runs refresh-definition.sh on its directory`,
+      refreshes(t) && JSON.stringify(t?.fileFilters) === JSON.stringify(["image/**/image.yaml"]) && t?.executionMode === "update",
+      JSON.stringify(t),
+    );
+  }
+}
+
 // --- a dismissed alert opens no fix PR (Req 3.15; ledger row 3.15) ----------
 // The refusal itself is upstream's: Renovate decides what to open, this
 // repository only supplies the input. So what is pinned here is that input:
