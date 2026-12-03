@@ -105,6 +105,16 @@
 # suffix). Any other tag fails by file:line, naming the release tag shape and
 # CONVENTIONS Naming.
 #
+# The ldflags version stamp and dotted annotation keys state the version too
+# (review F28, docs/CONVENTIONS.md Upstream tracking), read from the parsed
+# YAML since the line reader cannot see them: in every ldflags: value (block
+# list, flow list or one string) each '-X <path>.<var>=<value>' whose var ends
+# in 'version' (main.version, AppVersion) states vars: VERSION, a leading 'v'
+# on either side ignored; a commit stamp (AppGitCommit) is not read. A
+# top-level annotations: key ending in '.version' states VERSION the same way.
+# A stale value fails by file:line, naming the field, its value, the declared
+# VERSION and CONVENTIONS Upstream tracking.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -369,6 +379,72 @@ PY
     if [ -n "$shape_out" ]; then
       printf '%s\n' "$shape_out"
       violations=$((violations + $(printf '%s\n' "$shape_out" | wc -l)))
+    fi
+  fi
+
+  # The ldflags version stamp and dotted version annotation (review F28,
+  # docs/CONVENTIONS.md Upstream tracking): each '-X <path>.<var>=<value>' in
+  # an ldflags: value whose var ends in 'version', and each top-level
+  # annotations: key ending in '.version', states vars: VERSION ('v' prefix
+  # ignored). A commit stamp (AppGitCommit) is not a version.
+  if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
+    stamp_out=$(python3 - "$file" "$rel" <<'PY'
+import re, sys
+import yaml
+path, rel = sys.argv[1:3]
+try:
+    with open(path) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError:
+    sys.exit(0)  # reported by the uses: read above
+if not isinstance(root, yaml.MappingNode):
+    sys.exit(0)
+def get(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+ver = get(get(root, "vars"), "VERSION")
+ver = ver.value.strip() if isinstance(ver, yaml.ScalarNode) else ""
+if not ver:
+    sys.exit(0)  # an empty or missing VERSION is reported by the coherence read
+bare = lambda s: s[1:] if s.startswith("v") else s
+tail = "(CONVENTIONS Upstream tracking)"
+stamp = re.compile(r'-X\s*(\S+?)=(\S*)')
+def check_ldflags(node):
+    items = node.value if isinstance(node, yaml.SequenceNode) else [node]
+    for item in items:
+        if not isinstance(item, yaml.ScalarNode):
+            continue
+        ln = item.start_mark.line + 1
+        for target, val in stamp.findall(item.value):
+            var = target.rsplit(".", 1)[-1]
+            if var.lower().endswith("version") and bare(val) != bare(ver):
+                print(f"::error file={rel},line={ln}::{rel}:{ln}: ldflags version stamp {target}={val} states {val}, the definition declares VERSION {ver} {tail}")
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "ldflags":
+                check_ldflags(v)
+            else:
+                walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+walk(root)
+ann = get(root, "annotations")
+if isinstance(ann, yaml.MappingNode):
+    for k, v in ann.value:
+        if isinstance(k, yaml.ScalarNode) and k.value.endswith(".version") and isinstance(v, yaml.ScalarNode):
+            if bare(v.value.strip()) != bare(ver):
+                ln = k.start_mark.line + 1
+                print(f"::error file={rel},line={ln}::{rel}:{ln}: annotation {k.value} states {v.value.strip()}, the definition declares VERSION {ver} {tail}")
+PY
+)
+    if [ -n "$stamp_out" ]; then
+      printf '%s\n' "$stamp_out"
+      violations=$((violations + $(printf '%s\n' "$stamp_out" | wc -l)))
     fi
   fi
 
