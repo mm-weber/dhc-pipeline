@@ -644,7 +644,15 @@ sed -i 's|https://dhi.io/apk/alpine/v3.23/main|https://dhi.io/apk/alpine/v3.23/s
 run_case "dhi.io: an entitlement-gated line fails, naming it" 1 "dhi.io package repository 'https://dhi.io/apk/alpine/v3.23/security' is not of shape"
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
 sed -i 's|https://dhi.io/apk/alpine/v3.23/main|https://dhi.io/deb/debian/main|' "$SB/image/app/image.yaml"
-run_case "dhi.io: the deb main line passes" 0
+# The deb main line has the Req 1.12 shape, but since review F28 a definition
+# is alpine only (ADR 0001, case 191): it is refused as a debian base, not as
+# a repository of the wrong shape.
+run_case "dhi.io: the deb main line is refused as a debian base, not by shape" 1 "base is debian, not alpine"
+if "$LINT" "$SB" 2>&1 | grep -qF "is not of shape"; then
+  echo "FAIL dhi.io: the deb main line is refused by the Req 1.12 shape check"; FAILURES=$((FAILURES+1))
+else
+  echo "ok   dhi.io: the deb main line keeps the Req 1.12 shape"
+fi
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
 sed -i 's|https://dhi.io/apk/alpine/v3.23/main|https://dhi.io/apk/alpine/main|' "$SB/image/app/image.yaml"
 run_case "dhi.io: an apk line without a release fails" 1 "Req 1.12"
@@ -1775,6 +1783,114 @@ run_case "renovate image: the real renovate.yml with the real lockfile passes" 0
 RENOVATE_LINE=$(grep -n 'renovatebot/github-action@' "$SB/.github/workflows/renovate.yml" | cut -d: -f1)
 sed -i "s#@$RENOVATE_INDEX##" "$SB/.github/workflows/renovate.yml"
 run_case "renovate image: the real renovate.yml without the digest fails, naming file:line" 1 ".github/workflows/renovate.yml:$RENOVATE_LINE"
+
+# --- alpine-only base (review F28, ADR 0001) ---------------------------------
+# docs/CONVENTIONS.md (Naming, Definitions) says definitions are alpine only
+# for now (ADR 0001: the deb path is unverified on this tier), and no CI step
+# checked it. A definition's base OS is where its packages come from: every
+# repositories: list (the top-level contents: or a build's), read from the
+# parsed YAML, names alpine apk lines only; os-release: id:, when given, is
+# alpine; a base: key does not name a distroless image. A debian, ubuntu,
+# wolfi or distroless base is refused by file:line, naming the base, the
+# convention and ADR 0001. The frontend tag (dhi.io/build:2-alpine3.23) is the
+# build tool's own OS, not the image's, and is not read; a definition naming
+# no repositories and no os-release (most fixtures above) has no base to judge.
+
+base_def() { # repositories-block [os-release-id] -> a signed-tag definition
+  cat <<EOF
+$SYNTAX
+vars:
+  VERSION: 1.0.0
+contents:
+  repositories:
+$1
+  keyring:
+    - https://dhi.io/keyring/dhi-apk@docker-0F81AD7700D99184.rsa.pub
+  builds:
+    - name: app
+      contents:
+        files:
+          - url: git+https://github.com/mm-weber/app.git#v1.0.0
+            # authenticity: signed-tag
+            checksum: 73f83dfd5f84221455606ad7c3813d4f0ec1330d
+os-release:
+  id: ${2:-alpine}
+  version-id: "3.23"
+EOF
+}
+ALPINE_REPOS="    - https://dhi.io/apk/alpine/v3.23/main
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/community"
+base_line() { # fixed string -> the line of its first match in the fixture
+  grep -nF -- "$1" "$SB/image/app/image.yaml" | head -1 | cut -d: -f1
+}
+
+# 191: the dhi.io deb line (Req 1.12 shape) is a debian base, refused by
+#      file:line in the example's words
+fresh; base_def "    - https://dhi.io/deb/debian/main" > "$SB/image/app/image.yaml"
+LN=$(base_line "dhi.io/deb/debian/main")
+run_case "alpine only: a dhi.io deb repository fails, naming file:line and the base" 1 "image/app/image.yaml:$LN: base is debian, not alpine (CONVENTIONS alpine-only, ADR 0001)"
+
+# 192: the public Debian, Ubuntu and Wolfi package repositories, each refused
+#      by its line, naming its base
+for pair in "https://deb.debian.org/debian debian" "http://archive.ubuntu.com/ubuntu ubuntu" "https://packages.wolfi.dev/os wolfi"; do
+  url="${pair% *}"; os="${pair#* }"
+  fresh; base_def "    - $url" > "$SB/image/app/image.yaml"
+  LN=$(base_line "$url")
+  run_case "alpine only: repository $url fails, naming file:line" 1 "image/app/image.yaml:$LN: base is $os, not alpine"
+  run_case "alpine only: repository $url fails, naming the convention and ADR 0001" 1 "(CONVENTIONS alpine-only, ADR 0001)"
+done
+
+# 193: one debian line among the alpine ones is refused by its own line
+fresh; base_def "$ALPINE_REPOS
+    - https://deb.debian.org/debian" > "$SB/image/app/image.yaml"
+LN=$(base_line "deb.debian.org")
+run_case "alpine only: a debian line after alpine lines fails, naming its line" 1 "image/app/image.yaml:$LN: base is debian, not alpine"
+
+# 194: a flow-style list and a build's own repositories: are read like the
+#      top-level block list
+fresh; base_def "$ALPINE_REPOS" | sed 's|^  repositories:$|  repositories: [https://dl-cdn.alpinelinux.org/alpine/v3.23/main, https://deb.debian.org/debian]|; /^    - https:\/\/\(dhi\.io\/apk\|dl-cdn\)/d' > "$SB/image/app/image.yaml"
+grep -q '^  repositories: \[' "$SB/image/app/image.yaml" || { echo "FAIL case 194 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+LN=$(base_line "deb.debian.org")
+run_case "alpine only: a debian line in a flow-style list fails, naming its line" 1 "image/app/image.yaml:$LN: base is debian, not alpine"
+fresh; base_def "$ALPINE_REPOS" | sed 's|^      contents:$|      contents:\n        repositories:\n          - http://archive.ubuntu.com/ubuntu|' > "$SB/image/app/image.yaml"
+grep -q '^          - http://archive.ubuntu.com/ubuntu$' "$SB/image/app/image.yaml" || { echo "FAIL case 194 fixture: build sed did not apply"; FAILURES=$((FAILURES+1)); }
+LN=$(base_line "archive.ubuntu.com")
+run_case "alpine only: an ubuntu line under a build's contents: fails, naming its line" 1 "image/app/image.yaml:$LN: base is ubuntu, not alpine"
+
+# 195: os-release: id: names the base the image says it is; anything but
+#      alpine is refused by the id line, the alpine repositories notwithstanding
+for os in debian ubuntu wolfi; do
+  fresh; base_def "$ALPINE_REPOS" "$os" > "$SB/image/app/image.yaml"
+  LN=$(base_line "  id: $os")
+  run_case "alpine only: os-release id $os fails, naming file:line" 1 "image/app/image.yaml:$LN: base is $os, not alpine"
+done
+
+# 196: a base: naming a distroless image is refused by its line, digest-pinned
+#      or not (the pin is a different rule)
+fresh; { base_def "$ALPINE_REPOS"; printf 'base: gcr.io/distroless/static-debian12@%s\n' "$DIGEST"; } > "$SB/image/app/image.yaml"
+LN=$(base_line "base: gcr.io/distroless")
+run_case "alpine only: a distroless base: fails, naming file:line" 1 "image/app/image.yaml:$LN: base is distroless, not alpine"
+
+# 197: controls: the alpine shape of the shipped definitions passes; so does a
+#      neutral base: (case 1), a debian frontend tag (the build tool's OS, not
+#      the image's) and a definition naming no repositories and no os-release
+fresh; base_def "$ALPINE_REPOS" > "$SB/image/app/image.yaml"
+run_case "alpine only: alpine repositories and os-release id alpine pass" 0
+fresh; base_def "$ALPINE_REPOS" | sed "1s|.*|# syntax=dhi.io/build:2-debian13@${DIGEST}|" > "$SB/image/app/image.yaml"
+run_case "alpine only: a debian frontend tag is not the image's base, passes" 0
+fresh; { base_def "$ALPINE_REPOS"; printf 'base: ghcr.io/mm-weber/dhc/base@%s\n' "$DIGEST"; } > "$SB/image/app/image.yaml"
+run_case "alpine only: a base: naming no other OS passes" 0
+fresh; base_def "$ALPINE_REPOS" | sed '/^  repositories:$/,/community$/d; /^os-release:$/,$d' > "$SB/image/app/image.yaml"
+grep -qE 'repositories|os-release' "$SB/image/app/image.yaml" && { echo "FAIL case 197 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "alpine only: a definition naming no repositories and no os-release passes" 0
+
+# 198: every shipped definition passes, each on its own so a refusal names it
+for d in "$HERE"/../image/*/; do
+  n=$(basename "$d")
+  fresh; rm -rf "$SB/image/app"; cp -r "$d" "$SB/image/$n"
+  run_case "alpine only: the shipped definition $n passes" 0
+done
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
