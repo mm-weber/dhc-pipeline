@@ -420,12 +420,14 @@ fresh
 coherent_defn 1.29 > "$SB/image/app/image.yaml"
 run_case "two-part VERSION passes" 0
 
-# 46: a tag exactly equal to the (transformed) version or a truncation states
-# the declared version — no variant suffix required for coherence
+# 46: a tag exactly equal to the (transformed) version states the declared
+# version, so coherence alone let it pass; since review F28 a release tag
+# carries the full Naming shape, and a bare version tag is refused by it
+# (cases 199-204)
 fresh
 coherent_defn 13.1.2 > "$SB/image/app/image.yaml"
 sed -i 's#^  - 13.1.2-alpine3.23#  - 13.1.2#' "$SB/image/app/image.yaml"
-run_case "bare exact-version tag passes" 0
+run_case "bare exact-version tag is refused by the release tag shape" 1 "release tag shape"
 
 # 47: 'latest' states no version — the message says what is missing instead
 # of claiming the tag "states another version"
@@ -1891,6 +1893,123 @@ for d in "$HERE"/../image/*/; do
   fresh; rm -rf "$SB/image/app"; cp -r "$d" "$SB/image/$n"
   run_case "alpine only: the shipped definition $n passes" 0
 done
+
+# --- release tag shape (review F28, docs/CONVENTIONS.md Naming) ---------------
+# CONVENTIONS.md Naming says an image is tagged <semver>-<os><osver>[-<variant>]:
+# the upstream version without a 'v', the alpine release in the catalog's
+# dotted form (alpine3.23), a -dev or -compat suffix for those variants and
+# none for runtime, plus the major and major.minor aliases (0-alpine3.23,
+# 0.1-alpine3.23). The lint read only the OCI form and the version (cases
+# 18-21, 25). Every tag under a definition's top-level tags: is now one of
+#   <version>-alpine<M>.<m>[<suffix>]
+#   <major>-alpine<M>.<m>[<suffix>]
+#   <major>.<minor>-alpine<M>.<m>[<suffix>]
+# where <version> is vars: VERSION (a '+' build separator spelled '_', case
+# 35), <M>.<m> is the alpine release the definition's repositories name
+# (.../alpine/v3.23/... -> alpine3.23), and <suffix> follows the top-level
+# variant: key (runtime or no key: none; dev: -dev; compat: -compat). Any
+# other tag fails by file:line, naming the release tag shape and CONVENTIONS
+# Naming. With no repositories named the release is not compared, but it is
+# still the dotted alpine<M>.<m>; with no vars: VERSION the version is not
+# compared (the case 37 skip).
+
+tag_def() { # version variant alpine-release tag... -> a definition declaring those tags
+  local v="$1" variant="$2" rel="$3" t; shift 3
+  printf '%s\nimage: ghcr.io/mm-weber/dhc/app\nvariant: %s\ntags:\n' "$SYNTAX" "$variant"
+  for t in "$@"; do printf '  - %s\n' "$t"; done
+  cat <<EOF
+vars:
+  VERSION: $v
+contents:
+  repositories:
+    - https://dhi.io/apk/alpine/v$rel/main
+    - https://dl-cdn.alpinelinux.org/alpine/v$rel/main
+    - https://dl-cdn.alpinelinux.org/alpine/v$rel/community
+  keyring:
+    - https://dhi.io/keyring/dhi-apk@docker-0F81AD7700D99184.rsa.pub
+  builds:
+    - name: app
+      contents:
+        files:
+          - url: git+https://github.com/mm-weber/app.git#v$v
+            # authenticity: signed-tag
+            checksum: 73f83dfd5f84221455606ad7c3813d4f0ec1330d
+os-release:
+  id: alpine
+  version-id: "$rel"
+EOF
+}
+tag_line() { # tag -> the line of the tags: entry declaring it
+  grep -nxF -- "  - $1" "$SB/image/app/image.yaml" | head -1 | cut -d: -f1
+}
+# shape_refused name tag: the lint fails, and one output line names the
+# tag's file:line, the release tag shape, the tag itself and CONVENTIONS Naming
+shape_refused() {
+  local name="$1" t="$2" LN out
+  LN=$(tag_line "$t")
+  [ -n "$LN" ] || { echo "FAIL $name fixture: tag $t not declared"; FAILURES=$((FAILURES+1)); return; }
+  run_case "$name, naming file:line and the release tag shape" 1 "image/app/image.yaml:$LN: release tag shape"
+  out=$("$LINT" "$SB" 2>&1)
+  if grep -F "image/app/image.yaml:$LN: release tag shape" <<<"$out" | grep -F -- "$t" | grep -qF "CONVENTIONS Naming"; then
+    echo "ok   $name, naming the tag and CONVENTIONS Naming"
+  else
+    echo "FAIL $name: no line names file:line, the release tag shape, '$t' and CONVENTIONS Naming"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  fi
+}
+
+# 199: controls: the full shape with both aliases passes for each variant,
+#      and the alpine release is read from the repositories, not fixed at 3.23
+fresh; tag_def 0.1.0 runtime 3.23 0-alpine3.23 0.1-alpine3.23 0.1.0-alpine3.23 > "$SB/image/app/image.yaml"
+run_case "release tag shape: runtime tags with both aliases pass" 0
+fresh; tag_def 0.1.0 compat 3.23 0-alpine3.23-compat 0.1-alpine3.23-compat 0.1.0-alpine3.23-compat > "$SB/image/app/image.yaml"
+run_case "release tag shape: compat tags with the -compat suffix pass" 0
+fresh; tag_def 0.1.0 dev 3.23 0-alpine3.23-dev 0.1-alpine3.23-dev 0.1.0-alpine3.23-dev > "$SB/image/app/image.yaml"
+run_case "release tag shape: dev tags with the -dev suffix pass" 0
+fresh; tag_def 0.1.0 runtime 3.22 0-alpine3.22 0.1-alpine3.22 0.1.0-alpine3.22 > "$SB/image/app/image.yaml"
+run_case "release tag shape: tags on the release the repositories name (v3.22) pass" 0
+fresh; tag_def 13.0.1+security-01 runtime 3.23 13-alpine3.23 13.0-alpine3.23 13.0.1_security-01-alpine3.23 > "$SB/image/app/image.yaml"
+run_case "release tag shape: '+' build metadata spelled '_' passes" 0
+
+# 200: the owner's examples, each refused by its own line
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 v0.1.0-alpine3.23 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a 'v' prefix fails" v0.1.0-alpine3.23
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-alpine323 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: an undotted alpine release fails" 0.1.0-alpine323
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-alpine3.22 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: alpine3.22 on v3.23 repositories fails" 0.1.0-alpine3.22
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-alpine3.23-debug > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: an unknown variant suffix fails" 0.1.0-alpine3.23-debug
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.2-alpine3.23 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a major.minor alias of another version fails" 0.2-alpine3.23
+
+# 201: the aliases and the full tag are exact: a wrong major alias, a bare
+#      version (case 46) and a tag missing the alpine segment are refused
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 1-alpine3.23 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a major alias of another version fails" 1-alpine3.23
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a bare version fails" 0.1.0
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-compat > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a tag without the alpine release fails" 0.1.0-compat
+
+# 202: the suffix follows the variant: key
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-alpine3.23-compat > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a -compat suffix on a runtime definition fails" 0.1.0-alpine3.23-compat
+fresh; tag_def 0.1.0 compat 3.23 0.1.0-alpine3.23-compat 0.1-alpine3.23 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a compat definition's tag without -compat fails" 0.1-alpine3.23
+fresh; tag_def 0.1.0 dev 3.23 0.1.0-alpine3.23-dev 0.1.0-alpine3.23-compat > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a -compat suffix on a dev definition fails" 0.1.0-alpine3.23-compat
+
+# 203: a definition naming no repositories still needs the dotted release
+fresh
+coherent_defn 13.1.2 > "$SB/image/app/image.yaml"
+sed -i 's#^  - 13.1.2-alpine3.23#  - 13.1.2-alpine323#' "$SB/image/app/image.yaml"
+grep -q '^  - 13.1.2-alpine323$' "$SB/image/app/image.yaml" || { echo "FAIL case 203 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+shape_refused "release tag shape: an undotted release with no repositories named fails" 13.1.2-alpine323
+
+# 204: every shipped definition passes the shape, side by side as in the repo
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
+run_case "release tag shape: the shipped definitions pass" 0
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
