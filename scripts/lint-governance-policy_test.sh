@@ -15,12 +15,22 @@
 # rule type, has strict_required_status_checks_policy not true, when a
 # declared check is no job 'name:' in any .github/workflows/*.yml or *.yaml,
 # when the ruleset name differs, or when catalogue-policy.yaml has no
-# governance key. Extra checks or rules in the export are allowed. A file that
-# is not one YAML or JSON document fails by name, never with a traceback.
-# Exit 2 on usage.
+# governance key. It fails by name too unless the export is switched on for
+# the default branch: "enforcement" is "active", "target" is "branch",
+# conditions.ref_name.include holds "~DEFAULT_BRANCH" and exclude does not
+# (check-governance.sh would otherwise keep the live ruleset equal to a
+# switched-off export). Extra checks or rules in the export are allowed. A
+# file that is not one YAML or JSON document fails by name, never with a
+# traceback; so do a non-list rules or required_status_checks, an export that
+# is no JSON object, a policy document that is empty or not a mapping, a
+# governance.required_checks that is empty or holds a non-string, and a
+# ruleset name that is no string. Exit 2 on usage.
 #
-# Not covered (F32): bypass_actors and the values inside rules other than the
-# strict setting.
+# Known limits (F32), not covered: bypass_actors; the values inside rules
+# other than the strict setting; a gate dropped from both the declaration and
+# the export in one PR (only review catches that); job names in reusable
+# (workflow_call) or non-pull_request workflows count as job names all the
+# same.
 #
 # Sandboxes only: the real tree is wired in the docs step.
 set -u
@@ -307,6 +317,106 @@ printf 'name: broken\non:\n  push:\njobs:\n  j:\n    runs-on: [ubuntu-latest\n  
 run_lint
 expect "a workflow that does not parse fails by name" 1 "$RC" "$OUT" "$E" ".github/workflows/broken.yml"
 refute "a broken workflow gives no traceback" "$OUT" "Traceback"
+
+# 16: the export switched off or pointed away from the default branch fails
+#     by name (F32's own scenario: check-governance.sh would keep the live
+#     ruleset equal to this export, green)
+fresh
+export_edit 'd["enforcement"] = "evaluate"'
+run_lint
+expect "enforcement evaluate fails by name" 1 "$RC" "$OUT" \
+  "$E" '"enforcement": "evaluate" does not enforce (main_sec must be active)'
+fresh
+export_edit 'd["enforcement"] = "disabled"'
+run_lint
+expect "enforcement disabled fails by name" 1 "$RC" "$OUT" \
+  "$E" '"enforcement": "disabled" does not enforce (main_sec must be active)'
+fresh
+export_edit 'del d["enforcement"]'
+run_lint
+expect "enforcement absent fails by name" 1 "$RC" "$OUT" "$E" "enforcement" "active"
+fresh
+export_edit 'd["target"] = "tag"'
+run_lint
+expect "a tag target fails by name" 1 "$RC" "$OUT" "$E" '"target": "tag"' "branch"
+fresh
+export_edit 'd["conditions"]["ref_name"]["include"] = ["refs/heads/other"]'
+run_lint
+expect "include pointed at another branch fails by name" 1 "$RC" "$OUT" \
+  "$E" "conditions.ref_name.include lacks ~DEFAULT_BRANCH"
+fresh
+export_edit 'del d["conditions"]'
+run_lint
+expect "no conditions fails by name" 1 "$RC" "$OUT" \
+  "$E" "conditions.ref_name.include lacks ~DEFAULT_BRANCH"
+refute "no conditions gives no traceback" "$OUT" "Traceback"
+fresh
+export_edit 'd["conditions"]["ref_name"]["exclude"] = ["~DEFAULT_BRANCH"]'
+run_lint
+expect "the default branch excluded fails by name" 1 "$RC" "$OUT" \
+  "$E" "conditions.ref_name.exclude" "~DEFAULT_BRANCH"
+
+# 17: a wrong shape in the export fails by name, never with a traceback
+fresh
+export_edit 'd["rules"] = 5'
+run_lint
+expect "rules not a list fails by name" 1 "$RC" "$OUT" "$E" "main_sec.json" "rules"
+refute "rules not a list gives no traceback" "$OUT" "Traceback"
+fresh
+export_edit 'rule(d, "required_status_checks")["parameters"]["required_status_checks"] = 5'
+run_lint
+expect "required_status_checks not a list fails by name" 1 "$RC" "$OUT" \
+  "$E" "main_sec.json" "required_status_checks"
+refute "required_status_checks not a list gives no traceback" "$OUT" "Traceback"
+fresh
+printf '[]\n' > "$SB/.github/rulesets/main_sec.json"
+run_lint
+expect "an export that is no JSON object fails by name" 1 "$RC" "$OUT" "$E" "main_sec.json" "object"
+refute "a non-object export gives no traceback" "$OUT" "Traceback"
+
+# 18: a policy document that is empty or no mapping fails by name, never
+#     silent and never with a traceback
+fresh
+printf '~\n' > "$SB/catalogue-policy.yaml"
+run_lint
+expect "a policy file that is just ~ fails by name" 1 "$RC" "$OUT" "$E" "catalogue-policy.yaml"
+refute "a policy file that is just ~ gives no traceback" "$OUT" "Traceback"
+fresh
+: > "$SB/catalogue-policy.yaml"
+run_lint
+expect "an empty policy file fails by name" 1 "$RC" "$OUT" "$E" "catalogue-policy.yaml"
+fresh
+printf -- '- governance\n' > "$SB/catalogue-policy.yaml"
+run_lint
+expect "a policy file that is a list fails by name" 1 "$RC" "$OUT" "$E" "catalogue-policy.yaml" "mapping"
+refute "a list policy file gives no traceback" "$OUT" "Traceback"
+
+# 19: the declaration's shape: required_checks empty or holding a non-string,
+#     a ruleset name that is no string, each fail by name
+fresh
+python3 - "$SB/catalogue-policy.yaml" <<'PY'
+import sys, yaml
+p = sys.argv[1]; d = yaml.safe_load(open(p))
+d["governance"]["required_checks"] = []
+yaml.safe_dump(d, open(p, "w"))
+PY
+run_lint
+expect "empty required_checks fails by name" 1 "$RC" "$OUT" "$E" "governance.required_checks"
+fresh
+python3 - "$SB/catalogue-policy.yaml" <<'PY'
+import sys, yaml
+p = sys.argv[1]; d = yaml.safe_load(open(p))
+d["governance"]["required_checks"].append(5)
+yaml.safe_dump(d, open(p, "w"))
+PY
+run_lint
+expect "a non-string required check fails by name" 1 "$RC" "$OUT" "$E" "governance.required_checks"
+refute "a non-string required check gives no traceback" "$OUT" "Traceback"
+fresh
+sed -i 's/^  ruleset: main_sec$/  ruleset: 5/' "$SB/catalogue-policy.yaml"
+run_lint
+expect "a non-string ruleset name fails by name" 1 "$RC" "$OUT" "$E" "governance.ruleset"
+refute "a non-string ruleset name gives no traceback" "$OUT" "Traceback"
 
 # 14: usage: more than one argument, or a root that is not a directory, exit 2
 fresh
