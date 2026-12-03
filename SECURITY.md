@@ -195,8 +195,8 @@ The intended ruleset is committed as `.github/rulesets/main_sec.json` in
 GitHub's export format and compared daily against the live one through
 anonymous reads, both directions, so a retired ruleset that returns is caught.
 Validate holds the export to the checks and rule types `catalogue-policy.yaml`
-declares under `governance:` (`scripts/lint-governance-policy.sh`, Req 9.8),
-so a gate dropped from the export and the live ruleset alike turns validate
+declares under `governance:` and to being active on the default branch
+(`scripts/lint-governance-policy.sh`, Req 9.8), so a gate dropped from the export and the live ruleset alike turns validate
 red; bypass actors and the values inside the rules, other than the strict
 up-to-date setting, are not checked there. `CODEOWNERS` names the maintainer
 per lane.

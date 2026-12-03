@@ -923,17 +923,23 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
 - The ruleset that enforces the gates is code: `.github/rulesets/main_sec.json`
   (GitHub's export format) keeps requiring every check and rule type that
   `catalogue-policy.yaml` declares under `governance:`, with the strict
-  up-to-date setting on, and every declared check is a job name in a
-  workflow; validate fails naming what the export lacks (Req 9.8, finding
-  F32). Example: deleting `build gate` from the export turns validate red
+  up-to-date setting on, and stays switched on for the default branch
+  (`enforcement` `active`, `target` `branch`, `~DEFAULT_BRANCH` in
+  `conditions.ref_name.include` and not in its `exclude`); every declared
+  check is a job name in a workflow; validate fails naming what the export
+  lacks (Req 9.8, finding F32). Example: deleting `build gate` from the export turns validate red
   with `main_sec.json does not require "build gate"`. The export matches the
   live ruleset: the daily rescan detects drift, comparing the export with the
   live ruleset through anonymous reads in both directions
   (`scripts/check-governance.sh` in `rescan.yml`, Req 9.8, 9.9) and failing
   that run by name, after the fact. Example: a required check added to the
   export (as `PR body` was) and not yet applied live turns the next rescan
-  red. Bypass actors and the values inside the rules, other than the strict
-  setting, are checked by neither.
+  red. That daily comparison holds the export's name, target, enforcement,
+  conditions and the values inside its rules equal to the live ruleset; it
+  cannot see bypass actors, which anonymous reads withhold, so nothing
+  compares them. No declaration covers bypass actors or the values inside
+  the rules other than the strict setting: a change to either in the export
+  and the live ruleset alike stays green, and only review catches it.
   Check: `scripts/lint-governance-policy.sh`; Check: `scripts/check-governance.sh`.
 - `CODEOWNERS` names the maintainer per lane (Req 9.10), and
   `require_code_owner_review` in the ruleset export is the switch a second

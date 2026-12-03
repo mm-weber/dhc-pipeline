@@ -41,7 +41,7 @@
 # not asked.
 set -uo pipefail
 MODE="${1:-all}"; ROOT="${2:-.}"
-case "$MODE" in refs|statements|all|resolve) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root]" >&2; exit 2 ;; esac
+case "$MODE" in refs|statements|all|resolve) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root] | resolve root <citation>..." >&2; exit 2 ;; esac
 shift $(( $# < 2 ? $# : 2 ))  # what is left: the citations of the resolve mode
 LOG="$ROOT/triage/LOG.md"
 [ -f "$LOG" ] || { echo "::error::lint-log-anchors: no triage/LOG.md under ${ROOT}; nothing to resolve citations against (Req 9.18)" >&2; exit 2; }
