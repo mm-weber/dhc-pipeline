@@ -7,7 +7,9 @@
 #
 # curl is stubbed on PATH. The stub answers call <n> with line <n> of
 # $STUB_DIR/answers (the last line every later call): the status (or "network")
-# and the body, tab-separated. Every call is logged to $STUB_ARGV (its
+# and the body, tab-separated. The status may carry response headers after
+# it, each behind a '|' ("403|x-ratelimit-remaining: 0"); they are in the
+# headers curl writes with -D. Every call is logged to $STUB_ARGV (its
 # arguments as given), and to $STUB_DIR/sent its url and the Authorization it
 # carried, read as curl reads it: from -H, from -H @<file> or -H @- (stdin),
 # or from a config given with -K <file> or -K - (stdin).
@@ -81,11 +83,12 @@ if [ -e "${STUB_DIR}/answers" ]; then
   line=$(sed -n "${n}p" "${STUB_DIR}/answers"); [ -n "$line" ] || line=$(tail -n 1 "${STUB_DIR}/answers")
   IFS=$'\t' read -r status body <<<"$line"
 fi
+extra=""; case "$status" in *'|'*) extra="${status#*|}"; status="${status%%|*}" ;; esac
 written() { [ -n "$fmt" ] || return 0; local f="${fmt//'%{http_code}'/$1}"; f="${f//'%{response_code}'/$1}"; printf '%b' "$f"; }
 if [ "$status" = network ]; then
   echo "curl: (6) Could not resolve host: api.github.com" >&2; written 000; exit 6
 fi
-headers=$(printf 'HTTP/2 %s \r\ncontent-type: application/json; charset=utf-8\r\n\r\nx'); headers="${headers%x}"
+headers=$(printf 'HTTP/2 %s \r\ncontent-type: application/json; charset=utf-8\r\n' "$status"; [ -z "$extra" ] || tr '|' '\n' <<<"$extra" | sed 's/$/\r/'; printf '\r\nx'); headers="${headers%x}"
 [ -n "$hdr" ] && { if [ "$hdr" = - ]; then printf '%s' "$headers"; else printf '%s' "$headers" > "$hdr"; fi; }
 if [ -n "$out" ] && [ "$out" != - ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
 written "$status"
@@ -189,6 +192,56 @@ network failure|network|
 200 of JSON text|200|"alerts"
 200 empty|200|
 ANSWERS
+
+# 4b: a rate limit is not a missing permission (F14 follow-up). GitHub
+#     answers 403 or 429 with x-ratelimit-remaining: 0, or with a Retry-After
+#     header, when the token's budget is spent (as at 03:00 UTC, after the
+#     Renovate run): retried like a 5xx, each rest the Retry-After when there
+#     is one, then one ::error line naming the rate limit, never "Dependabot
+#     alerts: read". A plain 403 stays the permission error (case 2).
+slept_stub() { # a sleep on PATH that only records its rest in $SB/slept
+  # shellcheck disable=SC2016  # the stub's own expansion
+  printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$SB/bin/sleep"; chmod +x "$SB/bin/sleep"; : > "$SB/slept"
+}
+while IFS='|' read -r label code headers; do
+  fresh; slept_stub
+  answer "$code|$headers" '{"message":"API rate limit exceeded for user ID 1.","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api","status":"'"$code"'"}'
+  run
+  expect_rc "$label" 1
+  expect_error "$label" "acme/dhc"
+  expect_error "$label" "$code"
+  [ "$(lines "$(errors)")" -eq 1 ] && errors | grep -qi 'rate limit' && pass "$label: the ::error line names the rate limit" \
+    || fail "$label: no one ::error line naming the rate limit" "output: $OUT"
+  ! grep -qF 'Dependabot alerts: read' <<<"$OUT" && pass "$label: not reported as a missing permission" \
+    || fail "$label: reported as a missing permission" "output: $OUT"
+  expect_calls "$label" "$TOTAL"
+  expect_asked "$label"
+  case "$headers" in
+    [Rr]etry-[Aa]fter:*) WANT=$(for _ in $(seq 2 "$TOTAL"); do echo 7; done | paste -sd' ')
+      SLEPT=$(paste -sd' ' "$SB/slept")
+      [ "$SLEPT" = "$WANT" ] && pass "$label: each rest is the Retry-After ($WANT)" \
+        || fail "$label: rested '$SLEPT', want '$WANT'" "output: $OUT" ;;
+  esac
+done <<'ANSWERS'
+403, x-ratelimit-remaining: 0|403|x-ratelimit-remaining: 0
+429, x-ratelimit-remaining: 0|429|X-RateLimit-Remaining: 0
+403, Retry-After|403|retry-after: 7
+429, Retry-After|429|Retry-After: 7
+ANSWERS
+#     a rate limit that passes: the alerts are read, the retry line names the
+#     Retry-After and no permission
+fresh; slept_stub
+answer '403|retry-after: 7' '{"message":"You have exceeded a secondary rate limit."}'
+answer 200 '[]'
+run
+expect_rc "rate limited once" 0
+expect_calls "rate limited once" 2
+expect_asked "rate limited once"
+[ "$(grep -cE "in 7s, as Retry-After asks \(attempt 2 of $TOTAL\): .*403" <<<"$OUT")" -eq 1 ] && [ "$(paste -sd' ' "$SB/slept")" = 7 ] \
+  && pass "rate limited once: one retry line, resting the 7s Retry-After asks" \
+  || fail "rate limited once: no one retry line resting 7s as Retry-After asks" "slept: $(paste -sd' ' "$SB/slept")" "output: $OUT"
+! grep -qF 'Dependabot alerts: read' <<<"$OUT" && ! grep -q '^::error' <<<"$OUT" && pass "rate limited once: no ::error line, no permission named" \
+  || fail "rate limited once: an ::error line or a permission named" "output: $OUT"
 
 # 5: usage: no repository, or no RENOVATE_TOKEN: exit 2 by name, no request
 for half in "no argument" "an empty argument"; do

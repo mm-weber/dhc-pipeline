@@ -12,8 +12,12 @@
 # page file ($STUB_DIR/pages/<the url's after= cursor, or first>): line <n>
 # answers call <n>, the last line every later call; a line is the status (or
 # "network"), the Link header's rel="next" target (or -) and the body,
-# tab-separated. A page without a file is answered 599. Every call is logged to
-# $STUB_ARGV, and to $STUB_DIR/auth with the Authorization it carried.
+# tab-separated. The status may carry response headers after it, each behind a
+# '|' ("403|x-ratelimit-remaining: 0"). A page without a file is answered 599.
+# Every call is logged to $STUB_ARGV (its arguments as given), and to
+# $STUB_DIR/auth with the Authorization it carried, read as curl reads it: from
+# -H, from -H @<file> or -H @- (stdin), or from a config given with -K <file>
+# or -K - (stdin).
 #
 # gh is stubbed on PATH (the issues, as the rescan's issue scripts reach
 # them). 'gh api' and 'gh issue list' print $STUB_DIR/issues.json (the open
@@ -37,8 +41,26 @@ fresh() {
   cat > "$SB/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 printf 'curl %s\n' "$*" >> "${STUB_ARGV}"
-out="" hdr="" fmt="" url="" auth="" include="" failflag=""
-header() { case "${1,,}" in authorization:*) auth="${auth:+$auth,}${1#*: }" ;; esac; }
+out="" hdr="" fmt="" url="" auth="" include="" failflag="" stdin=""
+from_stdin() { [ -n "$stdin" ] || stdin=$(cat; echo x); printf '%s' "${stdin%x}"; }
+header() {
+  case "$1" in
+    @-) local l; while IFS= read -r l; do header "$l"; done < <(from_stdin); return ;;
+    @*) local l; while IFS= read -r l || [ -n "$l" ]; do header "$l"; done < "${1#@}"; return ;;
+  esac
+  local h="${1%$'\r'}"
+  case "${h,,}" in authorization:*) auth="${auth:+$auth,}$(sed 's/^[^:]*:[[:space:]]*//' <<<"$h")" ;; esac
+}
+config() { # a curl config: header lines are read, the rest is left
+  local l v
+  while IFS= read -r l || [ -n "$l" ]; do
+    l="${l#"${l%%[![:space:]]*}"}"
+    case "$l" in header*|-H*|--header*) ;; *) continue ;; esac
+    v=$(sed -E 's/^(header|--header|-H)[[:space:]]*[=:]?[[:space:]]*//' <<<"$l")
+    v="${v#\"}"; v="${v%\"}"
+    header "$v"
+  done
+}
 while [ $# -gt 0 ]; do
   case "$1" in
     --*=*) a="${1%%=*}"; v="${1#*=}"; shift; set -- "$a" "$v" "$@"; continue ;;
@@ -46,6 +68,7 @@ while [ $# -gt 0 ]; do
     --dump-header) hdr="$2"; shift ;;
     --write-out) fmt="$2"; shift ;;
     --header) header "$2"; shift ;;
+    --config) if [ "$2" = - ]; then config < <(from_stdin); else config < "$2"; fi; shift ;;
     --url) url="$2"; shift ;;
     --oauth2-bearer) auth="${auth:+$auth,}Bearer $2"; shift ;;
     --include) include=1 ;;
@@ -57,7 +80,10 @@ while [ $# -gt 0 ]; do
         c="${flags:0:1}"; flags="${flags:1}"
         case "$c" in
           [oDwHXmuKAeb]) if [ -n "$flags" ]; then v="$flags"; flags=""; else v="$2"; shift; fi
-            case "$c" in o) out="$v" ;; D) hdr="$v" ;; w) fmt="$v" ;; H) header "$v" ;; esac ;;
+            case "$c" in
+              o) out="$v" ;; D) hdr="$v" ;; w) fmt="$v" ;; H) header "$v" ;;
+              K) if [ "$v" = - ]; then config < <(from_stdin); else config < "$v"; fi ;;
+            esac ;;
           i) include=1 ;; f) failflag=1 ;;
         esac
       done ;;
@@ -77,11 +103,12 @@ if [ -e "${STUB_DIR}/pages/$key" ]; then
   line=$(sed -n "${n}p" "${STUB_DIR}/pages/$key"); [ -n "$line" ] || line=$(tail -n 1 "${STUB_DIR}/pages/$key")
   IFS=$'\t' read -r status link body <<<"$line"
 fi
+extra=""; case "$status" in *'|'*) extra="${status#*|}"; status="${status%%|*}" ;; esac
 written() { [ -n "$fmt" ] || return 0; local f="${fmt//'%{http_code}'/$1}"; f="${f//'%{response_code}'/$1}"; printf '%b' "$f"; }
 if [ "$status" = network ]; then
   echo "curl: (6) Could not resolve host: api.github.com" >&2; written 000; exit 6
 fi
-headers=$(printf 'HTTP/2 %s \r\ncontent-type: application/json; charset=utf-8\r\n' "$status"; [ "$link" = - ] || printf 'link: <%s>; rel="next"\r\n' "$link"; printf '\r\nx')
+headers=$(printf 'HTTP/2 %s \r\ncontent-type: application/json; charset=utf-8\r\n' "$status"; [ -z "$extra" ] || tr '|' '\n' <<<"$extra" | sed 's/$/\r/'; [ "$link" = - ] || printf 'link: <%s>; rel="next"\r\n' "$link"; printf '\r\nx')
 headers="${headers%x}"
 [ -n "$hdr" ] && { if [ "$hdr" = - ]; then printf '%s' "$headers"; else printf '%s' "$headers" > "$hdr"; fi; }
 if [ -n "$failflag" ] && [ "$status" -ge 400 ]; then
@@ -164,6 +191,12 @@ run() { # [args...], default acme/dhc and the report file; the caller's prefix a
     GH_TOKEN=ambient GITHUB_TOKEN=ambient RENOVATE_TOKEN="${TOKEN-renovate-secret}" \
     timeout 60 "$ALERTS" "${args[@]}" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
+  grep '^curl ' "$SB/argv" >> "$SEEN"
+}
+SEEN=$(mktemp) # every run's curl arguments, over all cases
+slept_stub() { # a sleep on PATH that only records its rest in $SB/slept
+  # shellcheck disable=SC2016  # the stub's own expansion
+  printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$SB/bin/sleep"; chmod +x "$SB/bin/sleep"; : > "$SB/slept"
 }
 curls() { grep -c '^curl ' "$SB/argv"; }
 creates() { grep -c . "$SB/created"; }
@@ -305,7 +338,10 @@ for half in "502 on every attempt" "403 refused" "200 not an array" "network" "s
   esac
   case "$half" in
     "403 refused") grep '^::error::actions-alerts: ' <<<"$ERR" | grep -q '403' && pass "$half: the error names HTTP 403" \
-      || fail "$half: the error does not name 403" "stderr: $ERR" ;;
+      || fail "$half: the error does not name 403" "stderr: $ERR"
+      grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF 'Dependabot alerts: read' && ! grep -qi 'rate limit' <<<"$ERR" \
+        && pass "$half: a plain 403 stays the permission error ('Dependabot alerts: read', no rate limit)" \
+        || fail "$half: a plain 403 is not reported as the missing 'Dependabot alerts: read'" "stderr: $ERR" ;;
   esac
 done
 
@@ -351,6 +387,60 @@ for args in none one; do
   [ "$RC" -eq 2 ] && [ ! -s "$SB/argv" ] && pass "usage, $args argument: exit 2, nothing asked" \
     || fail "usage, $args argument: want exit 2 and no call" "rc=$RC" "calls: $(cat "$SB/argv")"
 done
+
+# 11: a rate limit is not a missing permission (F14 follow-up). GitHub answers
+#     403 or 429 with x-ratelimit-remaining: 0, or with a Retry-After header,
+#     when the token's budget is spent (as at 03:00 UTC): the read is retried
+#     like a 5xx, each rest the Retry-After when there is one, and then fails
+#     by name as a rate limit, never as "Dependabot alerts: read". A plain 403
+#     stays the permission error (case 5).
+while IFS='|' read -r label code headers; do
+  fresh; slept_stub
+  page first "$code|$headers" - '{"message":"API rate limit exceeded for user ID 1.","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api","status":"'"$code"'"}'
+  run
+  [ "$RC" -eq 1 ] && pass "$label: exit 1" || fail "$label: rc=$RC, want 1" "stderr: $ERR"
+  [ "$(grep -c '^::error::actions-alerts: ' <<<"$ERR")" -eq 1 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qi 'rate limit' \
+    && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -q "$code" \
+    && pass "$label: one ::error::actions-alerts: line naming the rate limit and HTTP $code" \
+    || fail "$label: no one ::error::actions-alerts: line naming the rate limit and $code" "stderr: $ERR"
+  ! grep -qF 'Dependabot alerts: read' <<<"$ERR" && pass "$label: not reported as a missing permission" \
+    || fail "$label: reported as a missing permission" "stderr: $ERR"
+  [ "$(curls)" -eq "$TOTAL" ] && pass "$label: the read tried $TOTAL times" || fail "$label: $(curls) alert call(s), want $TOTAL" "calls: $(cat "$SB/argv")"
+  [ "$(creates)" -eq 0 ] && [ "$(edits)" -eq 0 ] && pass "$label: no issue filed or edited" \
+    || fail "$label: an issue filed or edited" "created: $(cat "$SB/created")"
+  no_all_clear "$label"
+  case "$headers" in
+    [Rr]etry-[Aa]fter:*) WANT=$(for _ in $(seq 2 "$TOTAL"); do echo 7; done | paste -sd' ')
+      SLEPT=$(paste -sd' ' "$SB/slept")
+      [ "$SLEPT" = "$WANT" ] && pass "$label: each rest is the Retry-After ($WANT)" \
+        || fail "$label: rested '$SLEPT', want '$WANT'" "stderr: $ERR" ;;
+  esac
+done <<'ANSWERS'
+403, x-ratelimit-remaining: 0|403|x-ratelimit-remaining: 0
+429, x-ratelimit-remaining: 0|429|X-RateLimit-Remaining: 0
+403, Retry-After|403|retry-after: 7
+429, Retry-After|429|Retry-After: 7
+ANSWERS
+#     a rate limit that passes: the alert behind it is read and filed, the
+#     retry line names the Retry-After and no permission
+fresh; slept_stub
+page first '403|retry-after: 7' - '{"message":"You have exceeded a secondary rate limit."}'
+page first 200 - "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+run
+[ "$RC" -eq 0 ] && [ "$(curls)" -eq 2 ] && [ "$(creates)" -eq 1 ] && pass "rate limited once: exit 0, two calls, the alert filed" \
+  || fail "rate limited once: want exit 0, two alert calls, one issue" "rc=$RC" "calls: $(cat "$SB/argv")" "stderr: $ERR"
+[ "$(grep -cE "in 7s, as Retry-After asks \(attempt 2 of $TOTAL\): .*403" <<<"$ERR")" -eq 1 ] && [ "$(paste -sd' ' "$SB/slept")" = 7 ] \
+  && pass "rate limited once: one retry line, resting the 7s Retry-After asks" \
+  || fail "rate limited once: no one retry line resting 7s as Retry-After asks" "slept: $(paste -sd' ' "$SB/slept")" "stderr: $ERR"
+! grep -qF 'Dependabot alerts: read' <<<"$ERR" && pass "rate limited once: no permission named" \
+  || fail "rate limited once: a permission is named for a rate limit" "stderr: $ERR"
+
+# 12: over every run above: the token was sent, and never in curl's arguments
+#     (a process list on the runner shows those); it goes on stdin (-H @-) or
+#     in a config on stdin
+grep -q 'dependabot/alerts' "$SEEN" && pass "the token: requests were made" || fail "the token: no request was made, so nothing is shown about where the token goes"
+! grep -qF -- 'renovate-secret' "$SEEN" && pass "the token: never in curl's arguments" \
+  || fail "the token: in curl's arguments" "$(grep -F -- 'renovate-secret' "$SEEN" | head -n 3)"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all actions-alerts tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
