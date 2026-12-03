@@ -463,6 +463,9 @@ jobs:
       - name: release-policy reader unit tests (D3)
         run: scripts/release-policy_test.sh
 
+      - name: apply-tags unit tests (Req 2.33 to 2.36)
+        run: scripts/apply-tags_test.sh
+
       - name: runtime account lint unit tests (Req 1.4)
         run: scripts/lint-accounts_test.sh
       - name: lint-compat unit tests (Req 4.5, 4.8)
