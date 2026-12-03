@@ -96,6 +96,126 @@ expect "a workflow it cannot judge is refused, never a vacuous pass" 0 "$accepte
   "no-relscan: traceback: none" \
   "no-relscan: success summary: absent"
 
+# 3 and 4 read a whole release job: a workflow-level block, the job's
+# concurrency block, the step that installs crane, and the tag step, each
+# given as text so a case can change one part and keep the others. The
+# default parts are the release job as Req 2.33 to 2.36 want it; release_wf
+# with no arguments is a workflow the lint accepts.
+GOOD_TOP=""
+GOOD_CONC=$'    concurrency:\n      group: release-${{ matrix.name }}\n      cancel-in-progress: false\n'
+GOOD_CRANE=$'      - name: install cosign and crane\n        if: github.ref == \'refs/heads/main\'\n        run: |\n          set -euo pipefail\n          scripts/install-tool.sh cosign "${RUNNER_TEMP}/bin"\n          scripts/install-tool.sh crane "${RUNNER_TEMP}/bin"\n'
+TAG_IF=$'        if: github.ref == \'refs/heads/main\' && (github.event_name != \'schedule\' || steps.psd.outputs.publish == \'true\')\n'
+TAG_ENV=$'        env:\n          IMAGE: ${{ steps.meta.outputs.image }}\n          DIGEST: ${{ steps.build.outputs.digest }}\n          TAGS: ${{ steps.meta.outputs.tags }}\n          NAME: ${{ matrix.name }}\n'
+TAG_SHA=$'          RUN_SHA: ${{ github.sha }}\n'
+TAG_NAME=$'      - name: apply definition-derived tags (Req 2.7, 2.9)\n'
+GOOD_TAG="$TAG_NAME$TAG_IF$TAG_ENV$TAG_SHA"$'        run: scripts/apply-tags.sh\n'
+release_wf() { # [top] [job concurrency] [crane step] [tag step] [crane step after the tag step]
+  local top="${1-$GOOD_TOP}" conc="${2-$GOOD_CONC}" crane="${3-$GOOD_CRANE}" tag="${4-$GOOD_TAG}" late="${5-}"
+  {
+    printf 'name: build\non:\n  push:\n    branches: [main]\n'
+    printf '%s' "$top"
+    printf 'jobs:\n  release:\n    name: build ${{ matrix.name }}\n    runs-on: ubuntu-latest\n'
+    printf '%s' "$conc"
+    printf '    strategy:\n      fail-fast: false\n      matrix:\n        name: [valkey, grafana]\n    steps:\n'
+    printf '%s' "$crane"
+    printf '%s\n' '      - name: resolve the definition metadata' '        id: meta' '        run: true' \
+      '      - name: build and push by digest' '        id: build' '        run: true' \
+      '      - name: release-time scan of the pushed digest (Req 2.8)' '        id: relscan' '        run: true'
+    printf '%s' "$tag"
+    printf '%s' "$late"
+  } > "$SB/build.yml"
+}
+# judge <shape> <wanted exit> <needles...>: runs the lint on $SB/build.yml,
+# counts in $wrong an exit other than the one wanted, and adds to $report the
+# exit and, for each needle, whether the lint's output names it
+judge() {
+  local shape="$1" want="$2"; shift 2
+  local out rc n
+  out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+  [ "$rc" -eq "$want" ] || wrong=$((wrong+1))
+  report="$report
+$shape: exit $rc"
+  for n in "$@"; do
+    if grep -qF -- "$n" <<<"$out"; then report="$report
+$shape: names $n: yes"; else report="$report
+$shape: names $n: no"; fi
+  done
+  report="$report
+$shape: said: $out"
+}
+
+# 3: Req 2.33, no two runs tag one definition at once. The release job that
+#    runs the definitions matrix carries a concurrency group keyed by the
+#    definition (matrix.name), so the nightly, a push to main, a dispatch and
+#    a re-run of one definition queue behind each other, while the other
+#    definitions' legs go on. cancel-in-progress stays false: a leg cancelled
+#    halfway through its tags would leave them split, so the running leg
+#    always ends. A group that leaves out matrix.name puts every definition
+#    in one queue, and a workflow-level group queues or cancels whole runs,
+#    every definition with them; each is refused by name. The accepted shape
+#    says what it held.
+report=""; wrong=0
+fresh; release_wf
+judge good 0 "Req 2.33"
+fresh; release_wf "$GOOD_TOP" ""
+judge no-group 1 "concurrency" "Req 2.33"
+fresh; release_wf "$GOOD_TOP" $'    concurrency:\n      group: release-${{ github.ref }}\n      cancel-in-progress: false\n'
+judge no-matrix-name 1 "matrix.name" "Req 2.33"
+fresh; release_wf "$GOOD_TOP" $'    concurrency:\n      group: release-${{ matrix.name }}\n      cancel-in-progress: true\n'
+judge cancel-in-progress 1 "cancel-in-progress" "Req 2.33"
+fresh; release_wf $'concurrency:\n  group: build-${{ github.ref }}\n  cancel-in-progress: false\n'
+judge workflow-level 1 "workflow-level" "Req 2.33"
+# The exit slot carries how many shapes got an exit other than the one
+# wanted (0 for the good shape, 1 for each of the others), so it is 0.
+expect "the release job tags one definition at a time, keyed by matrix.name (Req 2.33)" 0 "$wrong" "$report" \
+  "good: exit 0" "good: names Req 2.33: yes" \
+  "no-group: exit 1" "no-group: names concurrency: yes" "no-group: names Req 2.33: yes" \
+  "no-matrix-name: exit 1" "no-matrix-name: names matrix.name: yes" "no-matrix-name: names Req 2.33: yes" \
+  "cancel-in-progress: exit 1" "cancel-in-progress: names cancel-in-progress: yes" "cancel-in-progress: names Req 2.33: yes" \
+  "workflow-level: exit 1" "workflow-level: names workflow-level: yes" "workflow-level: names Req 2.33: yes"
+
+# 4: Req 2.34 to 2.36 wired. The step "apply definition-derived tags" runs
+#    exactly scripts/apply-tags.sh, which checks main's tip and moves the
+#    tags one at a time with crane, each read back (scripts/apply-tags_test.sh
+#    holds that behaviour). The step hands it IMAGE, DIGEST, TAGS, NAME and
+#    RUN_SHA in env, RUN_SHA from github.sha (the commit the leg was built
+#    from); the run line holds no expression, so nothing is spliced into the
+#    shell. The step keeps its main-only condition, so no pull request moves
+#    a tag, and crane is installed in the job before the step, since the
+#    script calls it. The old inline body (docker buildx imagetools create
+#    of every tag in one call, read back afterwards) is refused by name, and
+#    so is a job with no tag step at all: a lint that cannot find the step
+#    has held nothing about it.
+report=""; wrong=0
+fresh; release_wf
+judge good 0 "Req 2.34"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$TAG_NAME$TAG_IF$TAG_ENV$TAG_SHA"$'        run: |\n          set -euo pipefail\n          mapfile -t tags < <(printf \'%s\\n\' "$TAGS")\n          args=()\n          for t in "${tags[@]}"; do args+=(--tag "$t"); done\n          docker buildx imagetools create "${args[@]}" "${IMAGE}@${DIGEST}"\n'
+judge inline-imagetools 1 "apply definition-derived tags" "scripts/apply-tags.sh"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$TAG_NAME$TAG_IF$TAG_ENV$TAG_SHA"$'        run: scripts/apply-tags.sh "${{ github.sha }}"\n'
+judge expression-in-run 1 "apply definition-derived tags" "scripts/apply-tags.sh"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$TAG_NAME$TAG_IF$TAG_ENV"$'        run: scripts/apply-tags.sh\n'
+judge no-run-sha 1 "RUN_SHA" "Req 2.34"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$TAG_NAME$TAG_IF$TAG_ENV"$'          RUN_SHA: ${{ github.event.after }}\n        run: scripts/apply-tags.sh\n'
+judge run-sha-elsewhere 1 "RUN_SHA" "github.sha"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$TAG_NAME$TAG_ENV$TAG_SHA"$'        run: scripts/apply-tags.sh\n'
+judge no-main-condition 1 "apply definition-derived tags" "refs/heads/main"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" $'      - name: install cosign\n        run: scripts/install-tool.sh cosign "${RUNNER_TEMP}/bin"\n'
+judge no-crane 1 "crane" "apply definition-derived tags"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "" "$GOOD_TAG" "$GOOD_CRANE"
+judge crane-after-the-step 1 "crane" "apply definition-derived tags"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" ""
+judge no-tag-step 1 "apply definition-derived tags"
+expect "the tag step runs scripts/apply-tags.sh with its env, on main, after crane (Req 2.34 to 2.36)" 0 "$wrong" "$report" \
+  "good: exit 0" "good: names Req 2.34: yes" \
+  "inline-imagetools: exit 1" "inline-imagetools: names apply definition-derived tags: yes" "inline-imagetools: names scripts/apply-tags.sh: yes" \
+  "expression-in-run: exit 1" "expression-in-run: names apply definition-derived tags: yes" "expression-in-run: names scripts/apply-tags.sh: yes" \
+  "no-run-sha: exit 1" "no-run-sha: names RUN_SHA: yes" "no-run-sha: names Req 2.34: yes" \
+  "run-sha-elsewhere: exit 1" "run-sha-elsewhere: names RUN_SHA: yes" "run-sha-elsewhere: names github.sha: yes" \
+  "no-main-condition: exit 1" "no-main-condition: names apply definition-derived tags: yes" "no-main-condition: names refs/heads/main: yes" \
+  "no-crane: exit 1" "no-crane: names crane: yes" "no-crane: names apply definition-derived tags: yes" \
+  "crane-after-the-step: exit 1" "crane-after-the-step: names crane: yes" "crane-after-the-step: names apply definition-derived tags: yes" \
+  "no-tag-step: exit 1" "no-tag-step: names apply definition-derived tags: yes"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-release-steps tests passed"
