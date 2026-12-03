@@ -1137,5 +1137,72 @@ rm -f "$SB/test/renovate/package-lock.json"
 run_case "npm lockfile: the real validate.yml without the lockfile fails, naming the file" 1 ".github/workflows/validate.yml:"
 run_case "npm lockfile: the real validate.yml without the lockfile fails, naming package-lock.json" 1 "package-lock.json"
 
+# --- BuildKit and binfmt pinned by digest (review F30, Req 7.5) ------------
+# docker/setup-buildx-action and docker/setup-qemu-action pick their images by
+# moving tags when no 'with:' names one (moby/buildkit:buildx-stable-1 and
+# tonistiigi/binfmt:latest), so the BuildKit that builds what gets signed could
+# change under the pinned action SHA. A use of setup-buildx-action fails by
+# file:line unless its 'with: driver-opts' holds
+# image=moby/buildkit:<version>@sha256:<64 hex>; a use of setup-qemu-action
+# fails unless its 'with: image' is tonistiigi/binfmt:<version>@sha256:<64 hex>.
+BUILDX_USES='docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1'
+QEMU_USES='docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0'
+BK_PIN="moby/buildkit:v0.26.2@$DIGEST"
+BINFMT_PIN="tonistiigi/binfmt:qemu-v10.0.4@$DIGEST"
+
+# 126: setup-buildx-action with no with: is refused, naming file:line and the
+#      missing BuildKit digest
+fresh; { wf_head; printf '      - uses: %s\n' "$BUILDX_USES"; } | wf
+run_case "buildkit pin: setup-buildx-action without with: fails, naming file:line" 1 "$WF:7"
+run_case "buildkit pin: setup-buildx-action without with: fails, naming the input" 1 "setup-buildx-action without a BuildKit digest (driver-opts image=moby/buildkit:"
+
+# 127: driver-opts naming BuildKit by tag only is refused
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: image=moby/buildkit:v0.26.2\n' "$BUILDX_USES"; } | wf
+run_case "buildkit pin: driver-opts with a tag-only image fails, naming file:line" 1 "$WF:7"
+run_case "buildkit pin: driver-opts with a tag-only image fails, naming driver-opts" 1 "driver-opts"
+
+# 128: a digest that is not 64 hex does not count
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: image=moby/buildkit:v0.26.2@sha256:PENDING\n' "$BUILDX_USES"; } | wf
+run_case "buildkit pin: driver-opts with a placeholder digest fails" 1 "setup-buildx-action"
+
+# 129: driver-opts with other options but no image= is refused
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: network=host\n' "$BUILDX_USES"; } | wf
+run_case "buildkit pin: driver-opts without image= fails" 1 "$WF:7"
+
+# 130: another image digest-pinned in driver-opts is not BuildKit
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: image=ghcr.io/x/buildkit:v0.26.2@%s\n' "$BUILDX_USES" "$DIGEST"; } | wf
+run_case "buildkit pin: driver-opts with a non-moby image fails" 1 "$WF:7"
+
+# 131: controls: the BuildKit digest passes, on one line and as one line of a
+#      multi-line driver-opts block
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: image=%s\n' "$BUILDX_USES" "$BK_PIN"; } | wf
+run_case "buildkit pin: driver-opts image=moby/buildkit:<version>@sha256 passes" 0
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: |\n            network=host\n            image=%s\n' "$BUILDX_USES" "$BK_PIN"; } | wf
+run_case "buildkit pin: a multi-line driver-opts holding the pin passes" 0
+
+# 132: setup-qemu-action with no with: is refused, naming file:line and the
+#      missing binfmt digest
+fresh; { wf_head; printf '      - uses: %s\n' "$QEMU_USES"; } | wf
+run_case "binfmt pin: setup-qemu-action without with: fails, naming file:line" 1 "$WF:7"
+run_case "binfmt pin: setup-qemu-action without with: fails, naming the action" 1 "setup-qemu-action"
+run_case "binfmt pin: setup-qemu-action without with: fails, naming tonistiigi/binfmt" 1 "tonistiigi/binfmt"
+
+# 133: with: image naming binfmt by tag only is refused
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          image: tonistiigi/binfmt:qemu-v10.0.4\n' "$QEMU_USES"; } | wf
+run_case "binfmt pin: image with a tag only fails, naming file:line" 1 "$WF:7"
+
+# 134: another image digest-pinned is not binfmt
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          image: docker.io/x/binfmt:qemu-v10.0.4@%s\n' "$QEMU_USES" "$DIGEST"; } | wf
+run_case "binfmt pin: a non-tonistiigi image fails" 1 "$WF:7"
+
+# 135: control: the binfmt digest passes
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          image: %s\n' "$QEMU_USES" "$BINFMT_PIN"; } | wf
+run_case "binfmt pin: image tonistiigi/binfmt:<version>@sha256 passes" 0
+
+# 136: both actions in one job, each pinned, pass; the real build.yml is held
+#      to the same rule by case 124
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          image: %s\n      - uses: %s\n        with:\n          driver-opts: image=%s\n' "$QEMU_USES" "$BINFMT_PIN" "$BUILDX_USES" "$BK_PIN"; } | wf
+run_case "buildkit and binfmt pins: both pinned in one job pass" 0
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
