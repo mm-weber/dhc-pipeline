@@ -1,0 +1,356 @@
+#!/usr/bin/env bash
+# Tests for scripts/actions-alerts.sh: the daily rescan's report of the open
+# Dependabot alerts in the actions ecosystem (requirements check, finding F14,
+# Req 3.14). Renovate maps no alert of the actions ecosystem to a package
+# manager, so such an alert opens no fix pull request; this script makes each
+# one visible as an issue titled 'actions alert: <package> <GHSA id>' and as
+# one line in the report file. A failed alert read fails by name: it is never
+# "no alerts".
+#
+# curl is stubbed on PATH (the alert read, with RENOVATE_TOKEN). The stub
+# answers a request for https://api.github.com/.../dependabot/alerts from its
+# page file ($STUB_DIR/pages/<the url's after= cursor, or first>): line <n>
+# answers call <n>, the last line every later call; a line is the status (or
+# "network"), the Link header's rel="next" target (or -) and the body,
+# tab-separated. A page without a file is answered 599. Every call is logged to
+# $STUB_ARGV, and to $STUB_DIR/auth with the Authorization it carried.
+#
+# gh is stubbed on PATH (the issues, as the rescan's issue scripts reach
+# them). 'gh api' and 'gh issue list' print $STUB_DIR/issues.json (the open
+# issues as the REST list returns them, number, title, body). 'gh issue
+# create' records its title, labels and body as one JSON line in
+# $STUB_DIR/created and prints the new issue's url, numbered from 101. 'gh
+# issue edit <n>' records its number and body in $STUB_DIR/edited. 'gh label
+# create' succeeds. Every call is logged to $STUB_ARGV, prefixed by its
+# GH_REPO. Failure seams: STUB_GH_READ_FAIL (every 'gh api' and 'gh issue
+# list' call fails), STUB_GH_CREATE_FAIL (every 'gh issue create' fails).
+# shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ALERTS="$HERE/actions-alerts.sh"
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+
+fresh() {
+  SB=$(mktemp -d); mkdir -p "$SB/bin" "$SB/pages"
+  cat > "$SB/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+printf 'curl %s\n' "$*" >> "${STUB_ARGV}"
+out="" hdr="" fmt="" url="" auth="" include="" failflag=""
+header() { case "${1,,}" in authorization:*) auth="${auth:+$auth,}${1#*: }" ;; esac; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --*=*) a="${1%%=*}"; v="${1#*=}"; shift; set -- "$a" "$v" "$@"; continue ;;
+    --output) out="$2"; shift ;;
+    --dump-header) hdr="$2"; shift ;;
+    --write-out) fmt="$2"; shift ;;
+    --header) header "$2"; shift ;;
+    --url) url="$2"; shift ;;
+    --oauth2-bearer) auth="${auth:+$auth,}Bearer $2"; shift ;;
+    --include) include=1 ;;
+    --fail|--fail-with-body) failflag=1 ;;
+    --max-time|--connect-timeout|--request|--user-agent|--max-redirs|--proto|--retry|--retry-delay|--retry-max-time) shift ;;
+    --*) ;;
+    -?*) flags="${1#-}"
+      while [ -n "$flags" ]; do
+        c="${flags:0:1}"; flags="${flags:1}"
+        case "$c" in
+          [oDwHXmuKAeb]) if [ -n "$flags" ]; then v="$flags"; flags=""; else v="$2"; shift; fi
+            case "$c" in o) out="$v" ;; D) hdr="$v" ;; w) fmt="$v" ;; H) header "$v" ;; esac ;;
+          i) include=1 ;; f) failflag=1 ;;
+        esac
+      done ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+case "$url" in
+  https://api.github.com/*/dependabot/alerts*) ;;
+  *) echo "curl stub: unexpected url $url" >&2; exit 64 ;;
+esac
+printf '%s\t%s\n' "$url" "${auth:-none}" >> "${STUB_DIR}/auth"
+key=first; case "$url" in *[?\&]after=*) key="${url#*[?&]after=}"; key="${key%%&*}" ;; esac
+echo x >> "${STUB_DIR}/count.$key"; n=$(wc -l < "${STUB_DIR}/count.$key")
+status=599 link=- body=""
+if [ -e "${STUB_DIR}/pages/$key" ]; then
+  line=$(sed -n "${n}p" "${STUB_DIR}/pages/$key"); [ -n "$line" ] || line=$(tail -n 1 "${STUB_DIR}/pages/$key")
+  IFS=$'\t' read -r status link body <<<"$line"
+fi
+written() { [ -n "$fmt" ] || return 0; local f="${fmt//'%{http_code}'/$1}"; f="${f//'%{response_code}'/$1}"; printf '%b' "$f"; }
+if [ "$status" = network ]; then
+  echo "curl: (6) Could not resolve host: api.github.com" >&2; written 000; exit 6
+fi
+headers=$(printf 'HTTP/2 %s \r\ncontent-type: application/json; charset=utf-8\r\n' "$status"; [ "$link" = - ] || printf 'link: <%s>; rel="next"\r\n' "$link"; printf '\r\nx')
+headers="${headers%x}"
+[ -n "$hdr" ] && { if [ "$hdr" = - ]; then printf '%s' "$headers"; else printf '%s' "$headers" > "$hdr"; fi; }
+if [ -n "$failflag" ] && [ "$status" -ge 400 ]; then
+  echo "curl: (22) The requested URL returned error: $status" >&2; written "$status"; exit 22
+fi
+text=$body; [ -n "$include" ] && text="$headers$body"
+if [ -n "$out" ] && [ "$out" != - ]; then printf '%s' "$text" > "$out"; else printf '%s' "$text"; fi
+written "$status"
+STUB
+  cat > "$SB/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+printf 'gh [GH_REPO=%s] %s\n' "${GH_REPO:-}" "$*" >> "${STUB_ARGV}"
+case "${1:-} ${2:-}" in
+  "api "* | "issue list")
+    if [ -n "${STUB_GH_READ_FAIL:-}" ]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi
+    expr="."
+    while [ $# -gt 0 ]; do case "$1" in --jq|-q) expr="$2"; shift ;; esac; shift; done
+    jq -c "$expr" "${STUB_DIR}/issues.json"
+    exit $? ;;
+  "issue create")
+    if [ -n "${STUB_GH_CREATE_FAIL:-}" ]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi
+    shift 2; title="" body="" labels=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --title|-t) title="$2"; shift ;;
+        --body|-b) body="$2"; shift ;;
+        --body-file|-F) body=$(cat "$2"); shift ;;
+        --label|-l) labels="${labels:+$labels,}$2"; shift ;;
+        --repo|-R) shift ;;
+      esac
+      shift
+    done
+    jq -cn --arg t "$title" --arg b "$body" --arg l "$labels" '{title: $t, labels: ($l | split(",")), body: $b}' >> "${STUB_DIR}/created"
+    echo "https://github.com/acme/dhc/issues/$((100 + $(wc -l < "${STUB_DIR}/created")))"
+    exit 0 ;;
+  "issue edit")
+    shift 2; number="" body=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --body|-b) body="$2"; shift ;;
+        --body-file|-F) body=$(cat "$2"); shift ;;
+        --repo|-R|--title|-t|--add-label|--remove-label) shift ;;
+        -*) ;;
+        *) [ -n "$number" ] || number="${1##*/}" ;;
+      esac
+      shift
+    done
+    jq -cn --arg n "$number" --arg b "$body" '{number: $n, body: $b}' >> "${STUB_DIR}/edited"
+    echo "https://github.com/acme/dhc/issues/${number}"
+    exit 0 ;;
+  "label create") exit 0 ;;
+esac
+echo "gh stub: unexpected call gh $*" >&2
+exit 64
+STUB
+  chmod +x "$SB/bin/curl" "$SB/bin/gh"
+  : > "$SB/argv"; : > "$SB/auth"; : > "$SB/created"; : > "$SB/edited"
+  echo '[]' > "$SB/issues.json"
+  REPORT="$SB/out/alerts.md"; mkdir -p "$SB/out"
+}
+page() { # <first|cursor> <status|network> <link target or -> <body>: one more answer for that page
+  printf '%s\t%s\t%s\n' "$2" "$3" "$4" >> "$SB/pages/$1"
+}
+alert() { # <number> <ecosystem> <package> <GHSA id> [severity] -> one open alert as the REST API returns it
+  jq -cn --argjson n "$1" --arg e "$2" --arg p "$3" --arg g "$4" --arg s "${5:-high}" '{
+    number: $n, state: "open",
+    html_url: ("https://github.com/acme/dhc/security/dependabot/" + ($n | tostring)),
+    dependency: {package: {ecosystem: $e, name: $p}, manifest_path: ".github/workflows/rescan.yml", scope: "runtime"},
+    security_advisory: {ghsa_id: $g, cve_id: null, summary: ("a flaw in " + $p), severity: $s},
+    security_vulnerability: {package: {ecosystem: $e, name: $p}, severity: $s, first_patched_version: {identifier: "4.1.3"}}}'
+}
+alerts() { jq -cs . ; } # alert lines on stdin -> one page body
+next() { printf 'https://api.github.com/repos/acme/dhc/dependabot/alerts?state=open&per_page=100&after=%s' "$1"; } # <cursor>: a Link target
+issue() { # <number> <title> [body] -> one open issue as the REST list returns it
+  jq -cn --argjson n "$1" --arg t "$2" --arg b "${3:-}" '{number: $n, title: $t, body: $b, state: "open"}'
+}
+run() { # [args...], default acme/dhc and the report file; the caller's prefix assignments (STUB_GH_*, TOKEN) reach the stubs
+  local args=("$@"); [ $# -gt 0 ] || args=(acme/dhc "$REPORT")
+  OUT=$(PATH="$SB/bin:$PATH" STUB_DIR="$SB" STUB_ARGV="$SB/argv" DHC_RETRY_RESTS="0 0" \
+    GH_TOKEN=ambient GITHUB_TOKEN=ambient RENOVATE_TOKEN="${TOKEN-renovate-secret}" \
+    timeout 60 "$ALERTS" "${args[@]}" 2>"$SB/stderr"); RC=$?
+  ERR=$(cat "$SB/stderr")
+}
+curls() { grep -c '^curl ' "$SB/argv"; }
+creates() { grep -c . "$SB/created"; }
+edits() { grep -c . "$SB/edited"; }
+report() { cat "$REPORT" 2>/dev/null; }
+report_lines() { grep -c . "$REPORT" 2>/dev/null || echo 0; }
+named() { grep -q '^::error::actions-alerts: ' <<<"$ERR"; }
+no_all_clear() { # label: the report does not say there is no alert
+  ! report | grep -qiE 'no open' && pass "$1: the report does not say 'no open'" \
+    || fail "$1: the report says 'no open' after a failed read" "report: $(report)"
+}
+TOTAL=$(DHC_RETRY_RESTS="0 0" bash -c 'source "$1"; retry_total' _ "$HERE/definition-lib.sh")
+TITLE_DL="actions alert: actions/download-artifact GHSA-aaaa-bbbb-cccc"
+TITLE_CO="actions alert: actions/checkout GHSA-dddd-eeee-ffff"
+
+# 1: one open actions alert, no issue for it yet: one issue filed, titled
+#    'actions alert: <package> <GHSA id>', labelled security and actions-alert
+#    (not cve: the cve issues are the rescan's findings, read by its
+#    lifecycle), its body linking the alert; one report line naming it and
+#    the issue; exit 0. The alert read carries RENOVATE_TOKEN, never the
+#    workflow's token, and asks for the open alerts of the repository given.
+fresh
+page first 200 - "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+run
+[ "$RC" -eq 0 ] && pass "one alert: exit 0" || fail "one alert: rc=$RC, want 0" "stderr: $ERR" "calls: $(cat "$SB/argv")"
+[ "$(creates)" -eq 1 ] && [ "$(jq -r .title "$SB/created" 2>/dev/null)" = "$TITLE_DL" ] \
+  && pass "one alert: one issue filed, titled '$TITLE_DL'" \
+  || fail "one alert: not one issue titled '$TITLE_DL'" "created: $(cat "$SB/created")" "stderr: $ERR"
+for want in security actions-alert; do
+  [ "$(creates)" -eq 1 ] && jq -e --arg l "$want" '.labels | index($l)' "$SB/created" >/dev/null 2>&1 && pass "one alert: the issue is labelled $want" \
+    || fail "one alert: the issue is not labelled $want" "created: $(cat "$SB/created")"
+done
+[ "$(creates)" -eq 1 ] && ! jq -e '.labels | index("cve")' "$SB/created" >/dev/null 2>&1 && pass "one alert: the issue is not labelled cve" \
+  || fail "one alert: no issue, or the issue is labelled cve" "created: $(cat "$SB/created")"
+FIRST_CREATE=$(grep -n ' issue create' "$SB/argv" | head -n 1 | cut -d: -f1)
+LABEL_CREATE=$(grep -n ' label create actions-alert' "$SB/argv" | head -n 1 | cut -d: -f1)
+[ -n "$LABEL_CREATE" ] && [ -n "$FIRST_CREATE" ] && [ "$LABEL_CREATE" -lt "$FIRST_CREATE" ] \
+  && pass "one alert: the actions-alert label is created before the issue" \
+  || fail "one alert: no 'gh label create actions-alert' before the first 'gh issue create'" "calls: $(cat "$SB/argv")"
+jq -r .body "$SB/created" 2>/dev/null | grep -qF 'https://github.com/acme/dhc/security/dependabot/3' \
+  && pass "one alert: the issue body links the alert" || fail "one alert: the issue body does not link the alert" "created: $(cat "$SB/created")"
+grep ' issue create' "$SB/argv" | grep -q 'acme/dhc' && pass "one alert: the issue is filed in acme/dhc" \
+  || fail "one alert: 'gh issue create' does not name acme/dhc (--repo or GH_REPO)" "calls: $(cat "$SB/argv")"
+[ "$(report_lines)" -eq 1 ] && report | grep -qF "actions/download-artifact" && report | grep -qF "GHSA-aaaa-bbbb-cccc" \
+  && report | grep -qE '(#|/issues/)101([^0-9]|$)' \
+  && pass "one alert: one report line naming the package, the GHSA id and issue 101" \
+  || fail "one alert: the report is not one line naming the package, the GHSA id and issue 101" "report: $(report)" "stderr: $ERR"
+FIRST_URL=$(head -n 1 "$SB/auth" | cut -f1)
+grep -qE '^https://api\.github\.com/repos/acme/dhc/dependabot/alerts\?' <<<"$FIRST_URL" && grep -qE '[?&]state=open(&|$)' <<<"$FIRST_URL" \
+  && pass "one alert: the read asks repos/acme/dhc/dependabot/alerts with state=open" \
+  || fail "one alert: the read does not ask repos/acme/dhc/dependabot/alerts with state=open" "got: $FIRST_URL"
+AUTH=$(cut -f2 "$SB/auth")
+grep -q 'renovate-secret' <<<"$AUTH" && ! grep -q 'ambient' <<<"$AUTH" \
+  && pass "one alert: the read carries RENOVATE_TOKEN, not the workflow's token" \
+  || fail "one alert: the read does not carry RENOVATE_TOKEN alone" "authorization: $AUTH"
+
+# 2: an issue with the exact title is open: it is updated in place (its body
+#    links the alert), no second issue is filed. Another open issue whose
+#    title only holds a second alert's title ('Re: ...') is not that alert's
+#    issue: the second alert gets its own. The lookup is the REST list of
+#    open issues, not a search.
+fresh
+{ alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc; alert 4 actions actions/checkout GHSA-dddd-eeee-ffff critical; } | alerts > "$SB/page"
+page first 200 - "$(cat "$SB/page")"
+{ issue 7 "$TITLE_DL" "old body"; issue 9 "Re: $TITLE_CO" "a question"; } | jq -s . > "$SB/issues.json"
+run
+[ "$RC" -eq 0 ] && pass "existing issue: exit 0" || fail "existing issue: rc=$RC, want 0" "stderr: $ERR" "calls: $(cat "$SB/argv")"
+[ "$(edits)" -eq 1 ] && [ "$(jq -r .number "$SB/edited")" = 7 ] && jq -r .body "$SB/edited" | grep -qF 'https://github.com/acme/dhc/security/dependabot/3' \
+  && pass "existing issue: #7 is edited, its body linking the alert" \
+  || fail "existing issue: #7 is not the one issue edited with the alert's link" "edited: $(cat "$SB/edited")" "stderr: $ERR"
+[ "$(creates)" -eq 1 ] && [ "$(jq -r .title "$SB/created")" = "$TITLE_CO" ] \
+  && pass "existing issue: one issue filed, for the second alert only ('Re: ...' is not its issue)" \
+  || fail "existing issue: want one issue filed, titled '$TITLE_CO'" "created: $(cat "$SB/created")"
+[ "$(report_lines)" -eq 2 ] && report | grep -F 'GHSA-aaaa-bbbb-cccc' | grep -qE '(#|/issues/)7([^0-9]|$)' \
+  && report | grep -F 'GHSA-dddd-eeee-ffff' | grep -qE '(#|/issues/)101([^0-9]|$)' \
+  && pass "existing issue: two report lines, the first alert with #7, the second with #101" \
+  || fail "existing issue: the report is not two lines naming #7 and #101" "report: $(report)"
+grep -qE '^gh .* (api|issue list)' "$SB/argv" && ! grep -E '^gh ' "$SB/argv" | grep -qE -- '--search|search/issues' \
+  && pass "existing issue: the open issues are read, not searched" \
+  || fail "existing issue: the open issues are not read, or a gh call searches" "calls: $(cat "$SB/argv")"
+
+# 3: the alerts come on two pages (the Link header's rel="next"): both are
+#    read and both filed
+fresh
+page first 200 "$(next CUR2)" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+page CUR2 200 - "$(alert 4 actions actions/checkout GHSA-dddd-eeee-ffff | alerts)"
+run
+[ "$RC" -eq 0 ] && pass "two pages: exit 0" || fail "two pages: rc=$RC, want 0" "stderr: $ERR" "calls: $(cat "$SB/argv")"
+[ "$(curls)" -eq 2 ] && pass "two pages: the alerts are asked twice, one call per page" || fail "two pages: $(curls) alert call(s), want 2" "calls: $(cat "$SB/argv")"
+[ "$(jq -rs 'map(.title) | sort | join("|")' "$SB/created")" = "$TITLE_CO|$TITLE_DL" ] \
+  && pass "two pages: both alerts filed" || fail "two pages: not both alerts filed" "created: $(cat "$SB/created")"
+[ "$(report_lines)" -eq 2 ] && pass "two pages: two report lines" || fail "two pages: $(report_lines) report line(s), want 2" "report: $(report)"
+
+# 4: alerts of other ecosystems are Renovate's (it opens their fixes): no
+#    issue, no report line. With no actions alert left the report is one line
+#    saying there is no open actions alert, exit 0. No alert at all: the same.
+for half in "other ecosystems only" "no alert at all"; do
+  fresh
+  case "$half" in
+    "other ecosystems only") page first 200 - "$({ alert 5 npm left-pad GHSA-1111-2222-3333; alert 6 pip requests GHSA-4444-5555-6666; } | alerts)" ;;
+    "no alert at all") page first 200 - '[]' ;;
+  esac
+  run
+  [ "$RC" -eq 0 ] && pass "$half: exit 0" || fail "$half: rc=$RC, want 0" "stderr: $ERR" "calls: $(cat "$SB/argv")"
+  [ "$(creates)" -eq 0 ] && [ "$(edits)" -eq 0 ] && pass "$half: no issue filed or edited" \
+    || fail "$half: an issue filed or edited" "created: $(cat "$SB/created")" "edited: $(cat "$SB/edited")"
+  [ "$(report_lines)" -eq 1 ] && report | grep -qiE 'no open .*actions' && ! report | grep -qE 'left-pad|requests|GHSA' \
+    && pass "$half: one report line saying there is no open actions alert" \
+    || fail "$half: the report is not one line saying there is no open actions alert" "report: $(report)" "stderr: $ERR"
+done
+
+# 5: a failed alert read fails by name, exit 1, after every attempt; it is
+#    never "no alerts". (a) the API is down (502 on every attempt); (b) the
+#    token lacks the Dependabot alerts scope (403, as GitHub refuses it);
+#    (c) a 200 that is no JSON array; (d) a network failure: none of them
+#    files or edits an issue. (e) the second page fails after the first was
+#    served: it is tried as often as the first would be.
+for half in "502 on every attempt" "403 refused" "200 not an array" "network" "second page fails"; do
+  fresh
+  case "$half" in
+    "502 on every attempt") page first 502 - '{"message":"Server Error"}' ;;
+    "403 refused") page first 403 - '{"message":"Resource not accessible by personal access token","documentation_url":"https://docs.github.com/rest/dependabot/alerts","status":"403"}' ;;
+    "200 not an array") page first 200 - '{"message":"Moved"}' ;;
+    "network") page first network - - ;;
+    "second page fails") page first 200 "$(next CUR2)" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"; page CUR2 502 - '{"message":"Server Error"}' ;;
+  esac
+  run
+  [ "$RC" -eq 1 ] && pass "$half: exit 1" || fail "$half: rc=$RC, want 1" "stderr: $ERR" "report: $(report)"
+  named && pass "$half: named on stderr (::error::actions-alerts:)" || fail "$half: no ::error::actions-alerts: line on stderr" "stderr: $ERR"
+  no_all_clear "$half"
+  case "$half" in
+    "second page fails")
+      [ "$(grep -c 'after=CUR2' "$SB/auth")" -eq "$TOTAL" ] && pass "$half: the second page asked $TOTAL times" \
+        || fail "$half: the second page asked $(grep -c 'after=CUR2' "$SB/auth") time(s), want $TOTAL" "calls: $(cat "$SB/argv")" ;;
+    *)
+      [ "$(creates)" -eq 0 ] && [ "$(edits)" -eq 0 ] && pass "$half: no issue filed or edited" \
+        || fail "$half: an issue filed or edited" "created: $(cat "$SB/created")"
+      [ "$(curls)" -eq "$TOTAL" ] && pass "$half: the read tried $TOTAL times" || fail "$half: $(curls) alert call(s), want $TOTAL" "calls: $(cat "$SB/argv")" ;;
+  esac
+  case "$half" in
+    "403 refused") grep '^::error::actions-alerts: ' <<<"$ERR" | grep -q '403' && pass "$half: the error names HTTP 403" \
+      || fail "$half: the error does not name 403" "stderr: $ERR" ;;
+  esac
+done
+
+# 6: one failed attempt, then the answer: the read is tried again and the
+#    alert is filed
+fresh
+page first 502 - '{"message":"Server Error"}'
+page first 200 - "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+run
+[ "$RC" -eq 0 ] && [ "$(curls)" -eq 2 ] && [ "$(creates)" -eq 1 ] && pass "retried read: exit 0, two calls, the alert filed" \
+  || fail "retried read: want exit 0, two alert calls, one issue" "rc=$RC" "calls: $(cat "$SB/argv")" "created: $(cat "$SB/created")" "stderr: $ERR"
+
+# 7: the open issues cannot be read (gh fails on every attempt): exit 1 by
+#    name, no issue filed (an unread list would file a duplicate)
+fresh
+page first 200 - "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+STUB_GH_READ_FAIL=1 run
+[ "$RC" -eq 1 ] && named && [ "$(creates)" -eq 0 ] && pass "issue read fails: exit 1 by name, no issue filed" \
+  || fail "issue read fails: want exit 1, an ::error::actions-alerts: line and no issue filed" "rc=$RC" "stderr: $ERR" "created: $(cat "$SB/created")"
+
+# 8: an issue that cannot be filed fails the run by name, exit 1
+fresh
+page first 200 - "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+STUB_GH_CREATE_FAIL=1 run
+[ "$RC" -eq 1 ] && named && pass "issue create fails: exit 1 by name" \
+  || fail "issue create fails: want exit 1 and an ::error::actions-alerts: line" "rc=$RC" "stderr: $ERR"
+
+# 9: RENOVATE_TOKEN empty: the read is not asked anonymously; it fails by
+#    name naming the variable, nothing reported as clear
+fresh
+page first 200 - '[]'
+TOKEN="" run
+[ "$RC" -ne 0 ] && [ "$(curls)" -eq 0 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -q RENOVATE_TOKEN \
+  && pass "no token: a non-zero exit naming RENOVATE_TOKEN, the API not asked" \
+  || fail "no token: want a non-zero exit, an ::error::actions-alerts: line naming RENOVATE_TOKEN, no alert call" "rc=$RC" "stderr: $ERR" "calls: $(cat "$SB/argv")"
+no_all_clear "no token"
+
+# 10: usage: not exactly two arguments is exit 2, nothing asked
+for args in none one; do
+  fresh
+  if [ "$args" = none ]; then set --; else set -- acme/dhc; fi
+  OUT=$(PATH="$SB/bin:$PATH" STUB_DIR="$SB" STUB_ARGV="$SB/argv" RENOVATE_TOKEN=renovate-secret "$ALERTS" "$@" 2>"$SB/stderr"); RC=$?
+  [ "$RC" -eq 2 ] && [ ! -s "$SB/argv" ] && pass "usage, $args argument: exit 2, nothing asked" \
+    || fail "usage, $args argument: want exit 2 and no call" "rc=$RC" "calls: $(cat "$SB/argv")"
+done
+
+echo
+if [ "$FAILURES" -eq 0 ]; then echo "all actions-alerts tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
