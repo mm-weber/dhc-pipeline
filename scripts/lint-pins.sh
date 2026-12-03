@@ -89,12 +89,16 @@
 #
 # Definitions are alpine only for now (review F28, ADR 0001; docs/CONVENTIONS.md
 # Naming and Definitions): a definition's base OS is where its packages come
-# from, so every repositories: line (top-level contents: or a build's), read
-# from the parsed YAML, naming a debian, ubuntu, wolfi or distroless source,
-# an os-release: id: other than alpine, and a base: naming a distroless (or
-# debian, ubuntu, wolfi) image fail by file:line, naming the base, the
-# convention and ADR 0001. The '# syntax=' frontend tag is the build tool's
-# OS, not the image's, and is not read.
+# from, so every repositories: entry (top-level contents: or a build's; block
+# list, flow list or one string), read from the parsed YAML, holds the path
+# segment /alpine/v<M>.<m>/ (an allowlist, review F28 point 5); any other entry
+# fails by file:line as '<entry> is not an alpine repository'. All entries of
+# one definition name the same alpine release, else it fails naming both
+# ('v3.22 and v3.23 mixed'). An os-release: id: other than alpine (compared
+# case-insensitively) and a base: naming a distroless (or debian, ubuntu,
+# wolfi) image fail by file:line, naming the base. Each names the convention
+# and ADR 0001. The '# syntax=' frontend tag is the build tool's OS, not the
+# image's, and is not read.
 #
 # Release tags have the full Naming shape (review F28, docs/CONVENTIONS.md
 # Naming): every entry of a definition's top-level tags:, read from the parsed
@@ -103,7 +107,9 @@
 # <M>.<m> is the alpine release its repositories: name (v3.23 -> alpine3.23),
 # and the suffix follows the top-level variant: key (runtime or none: no
 # suffix). Any other tag fails by file:line, naming the release tag shape and
-# CONVENTIONS Naming.
+# CONVENTIONS Naming; with no vars: VERSION every tag fails as 'no VERSION to
+# compare'. A variant: value other than runtime, dev or compat fails by its
+# own line, tags or not (review F28, survivor M10).
 #
 # The ldflags version stamp and dotted annotation keys state the version too
 # (review F28, docs/CONVENTIONS.md Upstream tracking), read from the parsed
@@ -314,13 +320,13 @@ PY
   # entry of the top-level tags: list, read from the parsed YAML, is
   # <version>-alpine<M>.<m><suffix>, or its major or major.minor alias
   # (0-alpine3.23, 0.1-alpine3.23). <version> is vars: VERSION without a 'v'
-  # and with a '+' build separator spelled '_'; with no VERSION any version
-  # shape starting with a digit is taken. <M>.<m> is the alpine release the
+  # and with a '+' build separator spelled '_'; with no VERSION every tag is
+  # refused as 'no VERSION to compare'. <M>.<m> is the alpine release the
   # repositories: lines name (.../alpine/v3.23/... -> alpine3.23); with none
   # named, any dotted release is taken. <suffix> follows the top-level
-  # variant: key (runtime or no key: none, dev: -dev, compat: -compat). Any
-  # other tag fails by file:line, naming the release tag shape and CONVENTIONS
-  # Naming.
+  # variant: key (runtime or no key: none, dev: -dev, compat: -compat); any
+  # other variant: value fails by its own line. Any other tag fails by
+  # file:line, naming the release tag shape and CONVENTIONS Naming.
   if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
     shape_out=$(python3 - "$file" "$rel" <<'PY'
 import re, sys
@@ -355,10 +361,13 @@ def walk(node):
             walk(item)
 walk(root)
 rel_re = "|".join(re.escape(r) for r in sorted(releases)) or r'[0-9]+\.[0-9]+'
-variant = get(root, "variant")
-variant = variant.value.strip() if isinstance(variant, yaml.ScalarNode) else "runtime"
+vnode = get(root, "variant")
+variant = vnode.value.strip() if isinstance(vnode, yaml.ScalarNode) else "runtime"
 suffixes = {"runtime": "", "dev": "-dev", "compat": "-compat"}
 suffix = suffixes.get(variant)
+if suffix is None and vnode is not None:
+    ln = vnode.start_mark.line + 1
+    print(f"::error file={rel},line={ln}::{rel}:{ln}: variant '{variant}' is not runtime, dev or compat (CONVENTIONS Naming)")
 ver = get(get(root, "vars"), "VERSION")
 ver = ver.value.strip() if isinstance(ver, yaml.ScalarNode) else ""
 if ver:
@@ -382,6 +391,8 @@ for t in tags.value:
     tag = t.value.strip()
     if suffix is None:
         print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' cannot be judged, variant '{variant}' is not runtime, dev or compat (CONVENTIONS Naming)")
+    elif not ver:
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' cannot be judged, no VERSION to compare (vars: VERSION missing) (CONVENTIONS Naming)")
     elif not shape.match(tag):
         print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' is not {want} (CONVENTIONS Naming)")
 PY
@@ -815,11 +826,14 @@ PY
 
   # Definitions are alpine only for now (review F28, docs/CONVENTIONS.md
   # Naming and Definitions, ADR 0001: the deb path is unverified). Read from
-  # the parsed YAML: every repositories: line (the top-level contents: or a
-  # build's, block or flow list or a single string) naming a debian, ubuntu,
-  # wolfi or distroless package source, a top-level os-release: id: other than
-  # alpine, and a base: naming such an image are refused by file:line. The
-  # frontend tag on the '# syntax=' line is the build tool's OS, not read.
+  # the parsed YAML: every repositories: entry (the top-level contents: or a
+  # build's, block or flow list or a single string) holds /alpine/v<M>.<m>/,
+  # any other is refused by file:line (an allowlist: a blocklist of distro
+  # words let unnamed sources through); all entries name one release, else the
+  # second release's first line fails naming both. A top-level os-release: id:
+  # other than alpine (any case) and a base: naming a debian, ubuntu, wolfi or
+  # distroless image are refused by file:line. The frontend tag on the
+  # '# syntax=' line is the build tool's OS, not read.
   if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
     os_out=$(python3 - "$file" "$rel" <<'PY'
 import re, sys
@@ -837,15 +851,29 @@ def named(value):
         if pat.search(value):
             return b
     return None
+conv = "(CONVENTIONS alpine-only, ADR 0001)"
 def refuse(node, base):
     ln = node.start_mark.line + 1
-    print(f"::error file={rel},line={ln}::{rel}:{ln}: base is {base}, not alpine (CONVENTIONS alpine-only, ADR 0001)")
+    print(f"::error file={rel},line={ln}::{rel}:{ln}: base is {base}, not alpine {conv}")
+alpine_repo = re.compile(r'/alpine/v([0-9]+\.[0-9]+)/')
+releases = {}  # release -> line of its first entry
 def walk(node):
     if isinstance(node, yaml.MappingNode):
         for k, v in node.value:
             key = k.value if isinstance(k, yaml.ScalarNode) else None
-            if key in ("repositories", "base"):
-                items = v.value if isinstance(v, yaml.SequenceNode) else [v]
+            items = v.value if isinstance(v, yaml.SequenceNode) else [v]
+            if key == "repositories":
+                for item in items:
+                    if isinstance(item, yaml.ScalarNode) and item.tag.endswith(":null"):
+                        continue  # no entry
+                    ln = item.start_mark.line + 1
+                    entry = item.value.strip() if isinstance(item, yaml.ScalarNode) else "a non-string entry"
+                    m = alpine_repo.search(entry)
+                    if not m:
+                        print(f"::error file={rel},line={ln}::{rel}:{ln}: {entry} is not an alpine repository {conv}")
+                    else:
+                        releases.setdefault("v" + m.group(1), ln)
+            if key == "base":
                 for item in items:
                     if isinstance(item, yaml.ScalarNode) and named(item.value):
                         refuse(item, named(item.value))
@@ -855,10 +883,14 @@ def walk(node):
             walk(item)
 if isinstance(root, yaml.MappingNode):
     walk(root)
+    if len(releases) > 1:
+        order = sorted(releases, key=lambda r: tuple(int(x) for x in r[1:].split(".")))
+        ln = max(releases.values())
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: alpine releases {' and '.join(order)} mixed in one definition's repositories: {conv}")
     for k, v in root.value:
         if isinstance(k, yaml.ScalarNode) and k.value == "os-release" and isinstance(v, yaml.MappingNode):
             for ik, iv in v.value:
-                if isinstance(ik, yaml.ScalarNode) and ik.value == "id" and isinstance(iv, yaml.ScalarNode) and iv.value.strip() != "alpine":
+                if isinstance(ik, yaml.ScalarNode) and ik.value == "id" and isinstance(iv, yaml.ScalarNode) and iv.value.strip().lower() != "alpine":
                     refuse(iv, iv.value.strip())
 PY
 )
