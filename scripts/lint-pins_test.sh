@@ -40,6 +40,9 @@ run_case() { # name, expected_exit, expect_substring(optional) — sandbox in $S
 fresh() { SB=$(mktemp -d); mkdir -p "$SB/image/app" "$SB/chart/app/config" "$SB/policies/tests"; }
 DIGEST="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 SYNTAX="# syntax=dhi.io/build:2-alpine3.22@${DIGEST}"
+# per-arch tarball pins (grafana 13.1.7's, amd64 and arm64)
+SHA64_AMD=7c168c1fe147e5f3550fa15e5f59362bde5719ab98c905a91a37aa969203c92f
+SHA64_ARM=25a9f6d3eb090c6520a76fae2b20a2574e115b1faa40da8b0747e7b7211f6536
 
 # 1: digest-pinned definition + chart values pass
 fresh
@@ -184,7 +187,9 @@ run_case "chart-side tags: not treated as OCI tags" 0
 # vars: VERSION declares.
 
 # A definition coherent at $1 — every version-bearing field agreeing. The cases
-# below each break exactly one, so a failure names the field that drifted.
+# below each break exactly one, so a failure names the field that drifted. Its
+# tarball download carries a path: and a sha256sum -c step on it (review F6,
+# cluster 3.12): a cross-origin-checksum definition without them is refused.
 coherent_defn() { # version -> definition on stdout
   local v="$1" tag="${1//+/_}" major minor
   major="${v%%.*}"; minor="$(printf '%s' "$v" | cut -d. -f1,2)"
@@ -200,18 +205,24 @@ vars:
   SEMVER_MAJOR_MINOR_VERSION: "${minor}"
   SEMVER_VERSION: ${v}
   VERSION: ${v}
+  APP_SHA256: '#{ target.arch == "amd64" ? "${SHA64_AMD}" : "${SHA64_ARM}" }'
 contents:
   builds:
     - name: app
       contents:
         files:
-          - url: https://dl.example.com/app/release/${v}/app_${v}_30900078095_linux_amd64.tar.gz
+          - url: https://dl.example.com/app/release/${v}/app_${v}_30900078095_linux_\${target.arch}.tar.gz
+            path: \${source.dir}/app.tar.gz
             spdx:
               name: app
               version: ${v}
               packages:
                 - name: app
                   purl: pkg:generic/app@${v}
+      pipeline:
+        - name: verify checksum
+          runs: |
+            echo "\${APP_SHA256}  \${source.dir}/app.tar.gz" | sha256sum -c -
 environment:
   APP_VERSION: ${v}
 EOF
@@ -341,11 +352,18 @@ $SYNTAX
 image: ghcr.io/mm-weber/dhc/app
 tags:
   - 9.9.9-alpine3.23
+vars:
+  APP_SHA256: '#{ target.arch == "amd64" ? "${SHA64_AMD}" : "${SHA64_ARM}" }'
 contents:
   builds:
     - contents:
         files:
-          - url: https://dl.example.com/app/9.9.9/app_9.9.9.tar.gz
+          - url: https://dl.example.com/app/9.9.9/app_9.9.9_linux_\${target.arch}.tar.gz
+            path: \${source.dir}/app.tar.gz
+      pipeline:
+        - name: verify checksum
+          runs: |
+            echo "\${APP_SHA256}  \${source.dir}/app.tar.gz" | sha256sum -c -
 EOF
 run_case "definition without VERSION skipped" 0
 
@@ -563,12 +581,43 @@ ${2:-}
 EOF
 }
 
+# A cross-origin-checksum definition in grafana's shape (image/grafana/image.yaml):
+# the url carries the target architecture and a per-arch sha256 var pins both
+# arches, amd64 first. Since review F6 (tarball class) a tarball without those
+# no longer passes, so case 71's tarball control is written in this shape.
+tar_def() { # [url-line] [pin-var-line] -> a cross-origin-checksum tarball definition
+  local arch_url='url: https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_${target.arch}.tar.gz'
+  local both_pins="  APP_SHA256: '#{ target.arch == \"amd64\" ? \"${SHA64_AMD}\" : \"${SHA64_ARM}\" }'"
+  local url="${1:-$arch_url}" pin="${2-$both_pins}"
+  cat <<EOF
+$SYNTAX
+vars:
+$pin
+  VERSION: 1.0.0
+contents:
+  repositories:
+    - https://dhi.io/apk/alpine/v3.23/main
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+  builds:
+    - name: app
+      contents:
+        files:
+          - $url
+            # authenticity: cross-origin-checksum
+            path: \${source.dir}/app.tar.gz
+      pipeline:
+        - name: verify checksum
+          runs: |
+            echo "\${APP_SHA256}  \${source.dir}/app.tar.gz" | sha256sum -c -
+EOF
+}
+
 # 71: a git source under signed-tag or signed-commit passes; a tarball under cross-origin-checksum passes
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
 run_case "authenticity: signed-tag on a git source passes" 0
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-commit" > "$SB/image/app/image.yaml"
 run_case "authenticity: signed-commit on a git source passes" 0
-fresh; auth_def "url: https://dl.example.com/app_1.0.0_linux_amd64.tar.gz" "            # authenticity: cross-origin-checksum" > "$SB/image/app/image.yaml"
+fresh; tar_def > "$SB/image/app/image.yaml"
 run_case "authenticity: cross-origin-checksum on a tarball passes" 0
 
 # 72: a missing marker, none, and an unknown class fail naming the definition
@@ -608,6 +657,397 @@ run_case "dhi.io: a non-package dhi.io url listed under repositories: fails (a k
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
 sed -i 's|^  builds:|  keyring:\n    - https://dhi.io/keyring/dhi-apk@docker-0F81AD7700D99184.rsa.pub\n  builds:|' "$SB/image/app/image.yaml"
 run_case "dhi.io: a keyring url under keyring: is outside repositories: and is not judged" 0
+
+# --- every uses: value is pinned (review F5, part 1; Req 1.2, 1.6) -----------
+# The lint read uses: only in block style and only when its first segment held
+# a registry dot, so a Docker Hub short name, a library/ path and any flow-style
+# step passed unpinned. The one exemption is the frontend's action form, the
+# name/name@vN the definitions under image/ use (go/build@v1, go/bump@v2).
+
+uses_def() { # builds-body -> a definition around one builds: list
+  printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ncontents:\n  builds:\n%s\n' "$SYNTAX" "$1"
+}
+
+# 77: a Docker Hub short name is a floating builder, refused by name
+fresh; uses_def "    - name: build
+      uses: golang:1.25-alpine" > "$SB/image/app/image.yaml"
+run_case "uses: a Docker Hub short name fails, naming it" 1 "'golang:1.25-alpine'"
+
+# 78: a library/ path has no dot in its first segment and is still an image
+fresh; uses_def "    - name: build
+      uses: library/golang:1.25-alpine" > "$SB/image/app/image.yaml"
+run_case "uses: a library/ path fails, naming it" 1 "'library/golang:1.25-alpine'"
+
+# 79: flow style is read as YAML, not skipped
+fresh; uses_def '    - {name: build, uses: "dhi.io/golang:1.27"}' > "$SB/image/app/image.yaml"
+run_case "uses: a flow-style floating reference fails, naming it" 1 "'dhi.io/golang:1.27'"
+
+# 80: controls. Block style unpinned is refused as before; pinned passes in
+#     either style, beside the action forms the shipped definitions use.
+fresh; uses_def "    - name: build
+      uses: dhi.io/golang:1.27" > "$SB/image/app/image.yaml"
+run_case "uses: block-style unpinned dhi.io still fails" 1 "'dhi.io/golang:1.27'"
+fresh; uses_def "    - name: build
+      uses: dhi.io/golang:1.27@$DIGEST
+      pipeline:
+        - uses: go/bump@v2
+        - uses: go/build@v1
+    - {name: other, uses: \"dhi.io/golang:1.27@$DIGEST\"}" > "$SB/image/app/image.yaml"
+run_case "uses: digest-pinned (block and flow) and action forms pass" 0
+
+# --- vars: values that name an image are pinned (review F5, part 2) ----------
+# A definition hands a builder image to its steps through vars: (the shipped
+# GOLANG_REFERENCE), where no image:/base:/uses: key reads it, so a floating
+# tag there reached the build unchecked. A value is an image reference when it
+# has a registry host with a dot, a path, and a tag or digest; plain versions,
+# tarball urls (https://...), commit shas and checksums are not and pass.
+
+vars_def() { # vars-body -> a definition around one vars: block
+  printf '%s\nimage: ghcr.io/mm-weber/dhc/app\nvars:\n%s\n' "$SYNTAX" "$1"
+}
+
+# 81: a tag-only image reference in vars: is refused, naming the var and the ref
+fresh; vars_def "  VERSION: 1.0.0
+  GOLANG_REFERENCE: dhi.io/golang:1.27" > "$SB/image/app/image.yaml"
+run_case "vars: a floating image reference fails, naming it" 1 "'dhi.io/golang:1.27'"
+run_case "vars: a floating image reference fails, naming the var" 1 "GOLANG_REFERENCE"
+
+# 82: controls, the shapes the shipped definitions carry: a pinned reference,
+#     versions, a commit sha, a tarball url and a checksum expression pass.
+fresh; vars_def "  VERSION: 1.0.0
+  SEMVER_MAJOR_MINOR_VERSION: \"1.0\"
+  SEMVER_MAJOR_VERSION: \"1\"
+  SEMVER_VERSION: 1.0.0
+  COMMIT_SHA: 925c22283de556172d48d96a165dc2fa27f7a6ff
+  GOLANG_REFERENCE: dhi.io/golang:1.27.4-alpine3.23-dev@$DIGEST
+  SOURCE_TARBALL: https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_amd64.tar.gz
+  APP_SHA256: '#{ target.arch == \"amd64\" ? \"7c168c1fe147e5f3550fa15e5f59362bde5719ab98c905a91a37aa969203c92f\" : \"25a9f6d3eb090c6520a76fae2b20a2574e115b1faa40da8b0747e7b7211f6536\" }'" > "$SB/image/app/image.yaml"
+run_case "vars: pinned reference, versions, sha, tarball url and checksum pass" 0
+
+# --- repositories: read as YAML, either style (review F7; Req 1.12) ----------
+# The /main check read repositories only under a line that was exactly
+# `repositories:`, so a flow-style list (the style of the manual's anatomy
+# sketch) let an entitlement-gated line through unchecked. Read as parsed YAML,
+# a flow list is held to /main exactly as the block list in case 75 is.
+
+flow_repos() { # flow-list-body -> the auth_def fixture with repositories: in flow style
+  auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" \
+    | sed "/^  repositories:$/,/dl-cdn/c\\  repositories: [$1]"
+}
+
+# 83: a flow-style list holding the /security line is refused, naming it
+fresh; flow_repos "https://dhi.io/apk/alpine/v3.23/security, https://dhi.io/apk/alpine/v3.23/main" > "$SB/image/app/image.yaml"
+run_case "dhi.io: a flow-style list with an entitlement-gated line fails, naming it" 1 "dhi.io package repository 'https://dhi.io/apk/alpine/v3.23/security' is not of shape"
+
+# 84: control, a flow-style list holding only /main beside a non-dhi.io line passes
+fresh; flow_repos "https://dhi.io/apk/alpine/v3.23/main, https://dl-cdn.alpinelinux.org/alpine/v3.23/main" > "$SB/image/app/image.yaml"
+run_case "dhi.io: a flow-style list of the /main line passes" 0
+
+# --- the shape of a git source pin (review F6, git classes; Req 1.3) --------
+# The rule read only counts: as many checksum: lines as git+ urls. A url with
+# no ref or a branch ref, and a checksum that is no commit hash, passed and were
+# caught only by the daily authenticity re-check, after main had built and
+# signed. Each git+ url now carries a version ref, judged as
+# check-authenticity.sh judges it (#v?[0-9]...), and its checksum: is a 40-hex
+# lower-case commit hash. The count rule (case 13) stays.
+
+git_pin() { # url-line checksum -> the auth_def fixture (signed-tag) with that url and checksum
+  auth_def "url: $1" "            # authenticity: signed-tag" \
+    | sed "s|^            checksum: .*|            checksum: $2|"
+}
+SHA40=73f83dfd5f84221455606ad7c3813d4f0ec1330d
+
+# 85: a git+ url with no ref, or a branch ref, is refused, naming the url
+fresh; git_pin "git+https://github.com/mm-weber/app.git" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a url with no #ref fails, naming it" 1 "'git+https://github.com/mm-weber/app.git'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#main" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a #main ref fails, naming it" 1 "'git+https://github.com/mm-weber/app.git#main'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#master" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a #master ref fails, naming it" 1 "'git+https://github.com/mm-weber/app.git#master'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#release-1.0" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a branch-name ref fails, naming it" 1 "'git+https://github.com/mm-weber/app.git#release-1.0'"
+
+# 86: a checksum: that is not a 40-hex lower-case commit hash is refused, naming it
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "main" > "$SB/image/app/image.yaml"
+run_case "git pin: checksum 'main' fails, naming it" 1 "'main'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "abc" > "$SB/image/app/image.yaml"
+run_case "git pin: checksum 'abc' fails, naming it" 1 "'abc'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "${SHA40:0:39}" > "$SB/image/app/image.yaml"
+run_case "git pin: a 39-hex checksum fails, naming it" 1 "'${SHA40:0:39}'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "${SHA40^^}" > "$SB/image/app/image.yaml"
+run_case "git pin: an upper-case checksum fails, naming it" 1 "'${SHA40^^}'"
+
+# 87: every git+ source is held, not only the first: a second source with a
+#     branch ref and a non-hash checksum is refused beside a good first one
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "$SHA40" > "$SB/image/app/image.yaml"
+cat >> "$SB/image/app/image.yaml" <<EOF
+          - url: git+https://github.com/mm-weber/lib.git#develop
+            checksum: abc
+EOF
+run_case "git pin: a second source's branch ref fails, naming it" 1 "'git+https://github.com/mm-weber/lib.git#develop'"
+run_case "git pin: a second source's non-hash checksum fails, naming it" 1 "'abc'"
+
+# 88: controls, the shapes the shipped definitions carry: a v-prefixed tag
+#     (cert-manager #v1.21.3, hardened-app #v0.1.1) and a bare version tag
+#     (valkey #9.1.3), each with a 40-hex commit hash, pass under either git class
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a v-prefixed version ref with a commit hash passes" 0
+fresh; git_pin "git+https://github.com/mm-weber/app.git#1.0.0" "$SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a bare version ref with a commit hash passes" 0
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "$SHA40" | sed 's/authenticity: signed-tag/authenticity: signed-commit/' > "$SB/image/app/image.yaml"
+run_case "git pin: signed-commit with a version ref and commit hash passes" 0
+
+# 89: the real definitions under image/ keep passing with their git pins
+fresh; cp -r "$HERE/../image/." "$SB/image/"; rm -rf "$SB/image/app"
+run_case "git pin: the shipped definitions pass" 0
+
+# --- the shape of a tarball pin (review F6, tarball class; Req 1.3) ----------
+# A cross-origin-checksum definition was held only to its class marker: a url
+# naming one architecture, a pin var removed, or a pin that is no sha256 passed,
+# and verify-arch-pins.sh then said "nothing to verify". The shape grafana
+# carries is the rule: the url names the target architecture (${target.arch}
+# or an expression on it), and both per-arch pins, amd64 and arm64, are 64
+# lower-case hex. Each refusal names what is wrong.
+
+# 90: a url without the target architecture is refused, naming the url
+fresh; tar_def "url: https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_amd64.tar.gz" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a url without the target arch fails, naming it" 1 "'https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_amd64.tar.gz'"
+
+# 91: no per-arch pin at all is refused, naming both missing arches
+fresh; tar_def "" "  OTHER: x" > "$SB/image/app/image.yaml"
+run_case "tarball pin: no pin var fails, naming amd64" 1 "amd64"
+run_case "tarball pin: no pin var fails, naming arm64" 1 "arm64"
+
+# 92: one plain pin for both arches leaves arm64 unpinned; refused, naming it
+fresh; tar_def "" "  APP_SHA256: $SHA64_AMD" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a single unconditional pin fails, naming arm64" 1 "arm64"
+
+# 93: a pin that is not 64 lower-case hex is refused, naming the value
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"amd64\" ? \"${SHA64_AMD:0:63}\" : \"$SHA64_ARM\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a 63-hex amd64 pin fails, naming it" 1 "'${SHA64_AMD:0:63}'"
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"amd64\" ? \"$SHA64_AMD\" : \"${SHA64_ARM^^}\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: an upper-case arm64 pin fails, naming it" 1 "'${SHA64_ARM^^}'"
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"amd64\" ? \"PENDING\" : \"$SHA64_ARM\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a placeholder pin fails, naming it" 1 "'PENDING'"
+
+# 94: controls: the grafana shape passes, and so does a url naming the arch
+#     by an expression on target.arch
+fresh; tar_def > "$SB/image/app/image.yaml"
+run_case "tarball pin: arch url and both 64-hex pins pass" 0
+fresh; tar_def "url: 'https://dl.example.com/app/1.0.0/app-1.0.0-#{ target.arch == \"amd64\" ? \"x86_64\" : \"aarch64\" }.tar.gz'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: a url naming the arch by expression passes" 0
+
+# 95: the real grafana definition passes
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+run_case "tarball pin: the shipped grafana definition passes" 0
+
+# --- git sources read from the parsed YAML (review F6, cluster 3.12) --------
+# The shape check paired each git+ url with the NEXT checksum: line in the
+# file. A checksum written above its url in the same entry was never judged,
+# and a git source with no checksum borrowed the checksum of a later file. Each
+# mapping whose url: starts with git+ is now judged with its own sibling
+# checksum:, refused by name when it is missing or no commit hash.
+
+git_files() { # files-block -> a signed-tag definition holding those file entries
+  cat <<EOF
+$SYNTAX
+vars:
+  VERSION: 1.0.0
+contents:
+  repositories:
+    - https://dhi.io/apk/alpine/v3.23/main
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+  builds:
+    - name: app
+      contents:
+        files:
+$1
+EOF
+}
+
+# 96: a checksum written above its url in the same entry is still that
+#     source's checksum: 'main' there is refused, naming it
+fresh; git_files "          - path: /src
+            checksum: main
+            url: git+https://github.com/mm-weber/app.git#v1.0.0
+            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
+run_case "git pin: checksum 'main' above its url fails, naming it" 1 "'main'"
+# control: a commit hash above its url passes
+fresh; git_files "          - path: /src
+            checksum: $SHA40
+            url: git+https://github.com/mm-weber/app.git#v1.0.0
+            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
+run_case "git pin: a commit hash above its url passes" 0
+
+# 97: a git source without a checksum does not borrow the checksum of the
+#     file after it; refused, naming the url
+fresh; git_files "          - url: git+https://github.com/mm-weber/app.git#v1.0.0
+            # authenticity: signed-tag
+            path: /src
+          - url: https://dl.example.com/app/extra.tar.gz
+            checksum: $SHA40" > "$SB/image/app/image.yaml"
+run_case "git pin: a git source without its own checksum fails, naming it" 1 "'git+https://github.com/mm-weber/app.git#v1.0.0'"
+
+# 98: the checksum is exactly 40 hex: a commit hash with characters after it
+#     is refused, naming it
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "${SHA40}xyz" > "$SB/image/app/image.yaml"
+run_case "git pin: a commit hash with trailing characters fails, naming it" 1 "'${SHA40}xyz'"
+fresh; git_pin "git+https://github.com/mm-weber/app.git#v1.0.0" "${SHA40}0" > "$SB/image/app/image.yaml"
+run_case "git pin: a 41-hex checksum fails, naming it" 1 "'${SHA40}0'"
+
+# --- review bypasses (review F5, F7, cluster 3.12) ---------------------------
+# The F5 and F7 reads left ways round them. A vars: value was judged an image
+# reference by its shape, so a Docker Hub short name, a reference without a tag,
+# a localhost registry or an upper-case host passed, and vars under a build were
+# never read. The /main check matched the dhi.io host exactly as written, so an
+# upper-case host or a port slipped past it, and a repositories: value that is
+# one string was skipped. A uses: digest was anchored at its end only, and a
+# per-arch pin written arm64 first was ignored beside a good one.
+
+# 99: a var whose name ends in _REFERENCE or _IMAGE carries the digest, whatever
+#     its value looks like; each refused, naming the value and the var
+for ref in 'golang:1.25-alpine' 'dhi.io/golang' 'localhost:5000/golang:1.25' 'Dhi.io/golang:1.27' 'dhi.io/golang@sha256:abc'; do
+  fresh; vars_def "  VERSION: 1.0.0
+  GOLANG_REFERENCE: \"$ref\"" > "$SB/image/app/image.yaml"
+  run_case "vars: _REFERENCE '$ref' fails, naming it" 1 "'$ref'"
+  run_case "vars: _REFERENCE '$ref' fails, naming the var" 1 "GOLANG_REFERENCE"
+done
+fresh; vars_def "  VERSION: 1.0.0
+  BUILDER_IMAGE: golang:1.25-alpine" > "$SB/image/app/image.yaml"
+run_case "vars: an _IMAGE var with a short name fails, naming the var" 1 "BUILDER_IMAGE"
+
+# 100: vars nested under a build count too
+fresh; uses_def "    - name: app
+      vars:
+        GOLANG_REFERENCE: golang:1.25-alpine
+      pipeline:
+        - uses: go/build@v1" > "$SB/image/app/image.yaml"
+run_case "vars: a _REFERENCE under a build fails, naming it" 1 "'golang:1.25-alpine'"
+run_case "vars: a _REFERENCE under a build fails, naming the var" 1 "GOLANG_REFERENCE"
+fresh; uses_def "    - name: app
+      vars:
+        GOLANG_REFERENCE: dhi.io/golang:1.27@$DIGEST
+      pipeline:
+        - uses: go/build@v1" > "$SB/image/app/image.yaml"
+run_case "vars: a pinned _REFERENCE under a build passes" 0
+
+# 101: the /main check matches the dhi.io host case-insensitively, with an
+#      optional port, over http as well as https
+dhi_repo() { # repo-url -> the auth_def fixture with that url in place of the /main line
+  auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" \
+    | sed "s|https://dhi.io/apk/alpine/v3.23/main|$1|"
+}
+for u in 'https://DHI.io/apk/alpine/v3.23/security' 'https://dhi.io:443/apk/alpine/v3.23/security' 'http://dhi.io/apk/alpine/v3.23/security'; do
+  fresh; dhi_repo "$u" > "$SB/image/app/image.yaml"
+  run_case "dhi.io: '$u' fails, naming it" 1 "dhi.io package repository '$u' is not of shape"
+done
+
+# 102: a repositories: value that is a single string is read as one entry
+fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" \
+  | sed "/^  repositories:$/,/dl-cdn/c\\  repositories: https://dhi.io/apk/alpine/v3.23/security" > "$SB/image/app/image.yaml"
+grep -q '^  repositories: https://dhi.io/apk/alpine/v3.23/security$' "$SB/image/app/image.yaml" || { echo "FAIL case 102 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "dhi.io: a single-string repositories: value fails, naming it" 1 "dhi.io package repository 'https://dhi.io/apk/alpine/v3.23/security' is not of shape"
+
+# 103: the action form. CONVENTIONS.md (Definitions) and user-manual.md (the
+#      troubleshooting row for this lint) define an action as <name>/<name>@v<N>,
+#      a named template inside the pinned frontend; '@v1' is no digest, so
+#      'library/golang@v1' is not an image reference either. It has the action
+#      form and keeps passing (case 12 unchanged).
+fresh; uses_def "    - name: build
+      pipeline:
+        - uses: library/golang@v1" > "$SB/image/app/image.yaml"
+run_case "uses: 'library/golang@v1' has the action form and passes" 0
+
+# 104: a uses: digest is exactly 64 hex; characters after it are refused
+fresh; uses_def "    - name: build
+      uses: dhi.io/golang:1.27@${DIGEST}abc" > "$SB/image/app/image.yaml"
+run_case "uses: a digest with trailing hex fails, naming it" 1 "'dhi.io/golang:1.27@${DIGEST}abc'"
+fresh; uses_def "    - name: build
+      uses: dhi.io/golang:1.27@${DIGEST}0" > "$SB/image/app/image.yaml"
+run_case "uses: a 65-hex digest fails, naming it" 1 "'dhi.io/golang:1.27@${DIGEST}0'"
+
+# 105: per-arch pins written arm64 first are not read by verify-arch-pins.sh;
+#      refused alone, and beside a good pin, naming the var
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"arm64\" ? \"$SHA64_ARM\" : \"$SHA64_AMD\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: arm64-first pins alone fail" 1
+fresh; tar_def "" "  APP_SHA256: '#{ target.arch == \"amd64\" ? \"$SHA64_AMD\" : \"$SHA64_ARM\" }'
+  LIB_SHA256: '#{ target.arch == \"arm64\" ? \"$SHA64_ARM\" : \"$SHA64_AMD\" }'" > "$SB/image/app/image.yaml"
+run_case "tarball pin: arm64-first pins beside a good pin fail, naming the var" 1 "LIB_SHA256"
+
+# --- the checksum step of a tarball pin (review F6, cluster 3.12) -----------
+# The tarball shape check reads the url and the per-arch pin var, not the step
+# that uses them: grafana keeping GRAFANA_SHA256 and losing its 'sha256sum -c'
+# step passed, so the build would stop checking the download it fetches. A
+# cross-origin-checksum definition has a build step that runs 'sha256sum -c'
+# (or --check) on the downloaded file (the files: path) and references the
+# per-arch pin var; refused by name otherwise.
+
+# 106: no checksum step at all is refused, naming the pin var and the command
+fresh; tar_def | sed '/- name: verify checksum/,$d' > "$SB/image/app/image.yaml"
+grep -q 'sha256sum' "$SB/image/app/image.yaml" && { echo "FAIL case 106 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: a tarball without a sha256sum -c step fails, naming the var" 1 "APP_SHA256"
+run_case "checksum step: a tarball without a sha256sum -c step fails, naming the command" 1 "sha256sum -c"
+
+# 107: a step that names the pin var but does not check it is refused
+fresh; tar_def | sed 's/| sha256sum -c -/> \/dev\/null/' > "$SB/image/app/image.yaml"
+grep -q 'sha256sum' "$SB/image/app/image.yaml" && { echo "FAIL case 107 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: the pin var echoed without sha256sum -c fails, naming the var" 1 "APP_SHA256"
+
+# 108: a sha256sum -c step that does not reference the pin var is refused
+fresh; tar_def | sed "s/\\\${APP_SHA256}/$SHA64_AMD/" > "$SB/image/app/image.yaml"
+grep -q '{APP_SHA256}' "$SB/image/app/image.yaml" && { echo "FAIL case 108 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: sha256sum -c without the pin var fails, naming the var" 1 "APP_SHA256"
+
+# 109: a sha256sum -c step on another file than the download is refused,
+#      naming the downloaded file
+fresh; tar_def | sed 's#/app.tar.gz" | sha256sum#/other.tar.gz" | sha256sum#' > "$SB/image/app/image.yaml"
+grep -q 'other.tar.gz" | sha256sum -c' "$SB/image/app/image.yaml" || { echo "FAIL case 109 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: sha256sum -c on another file fails, naming the download" 1 "app.tar.gz"
+
+# 110: controls: the long option passes, and so does the short one
+fresh; tar_def | sed 's/sha256sum -c -/sha256sum --check -/' > "$SB/image/app/image.yaml"
+grep -q 'sha256sum --check' "$SB/image/app/image.yaml" || { echo "FAIL case 110 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: sha256sum --check on the download with the pin var passes" 0
+fresh; tar_def > "$SB/image/app/image.yaml"
+run_case "checksum step: sha256sum -c on the download with the pin var passes" 0
+
+# 111: the real grafana without its verify step is refused, naming
+#      GRAFANA_SHA256 and the file; as shipped it passes (case 95)
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+sed -i '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
+grep -q 'sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 111 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "checksum step: grafana without its sha256sum -c step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
+run_case "checksum step: grafana without its sha256sum -c step fails, naming the file" 1 "image/grafana/image.yaml"
+
+# --- every tarball download names its file (review F6, cluster 3.12) ---------
+# The checksum-step rule (cases 106 to 111) ran only when the https download had
+# a files: path, so a cross-origin-checksum definition that dropped both its
+# path: and its 'sha256sum -c' step still passed: no named file, nothing to hold
+# a step to. Every https url: in such a definition carries a path: (the file the
+# checksum step checks), refused by name otherwise, and the checksum-step rule
+# applies whether or not a path: is there.
+TAR_URL='https://dl.example.com/app/release/1.0.0/app_1.0.0_linux_${target.arch}.tar.gz'
+
+# 112: neither path: nor a checksum step is refused, naming the url, the
+#      missing path: and the pin var no step checks
+fresh; tar_def | sed -e '/^            path: /d' -e '/^      pipeline:/,$d' > "$SB/image/app/image.yaml"
+grep -qE 'path:|sha256sum' "$SB/image/app/image.yaml" && { echo "FAIL case 112 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "download path: a tarball without path: or checksum step fails, naming the url" 1 "'$TAR_URL'"
+run_case "download path: a tarball without path: or checksum step fails, naming path:" 1 "path:"
+run_case "download path: a tarball without path: or checksum step fails, naming the var" 1 "APP_SHA256"
+
+# 113: a dropped path: is refused on its own, the checksum step kept
+fresh; tar_def | sed '/^            path: /d' > "$SB/image/app/image.yaml"
+grep -q 'path:' "$SB/image/app/image.yaml" && { echo "FAIL case 113 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "download path: a tarball without path: fails, naming the url" 1 "'$TAR_URL'"
+
+# 114: the real grafana without its path: and its verify step is refused,
+#      naming its url and GRAFANA_SHA256; as shipped it passes (case 95)
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+sed -i -e '/^            path: \${source.dir}\/grafana.tar.gz/d' -e '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
+grep -qE 'path: .*grafana.tar.gz|sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 114 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'https://dl.grafana.com/grafana/release/13.1.7/grafana_13.1.7_36414001255_linux_\${target.arch}.tar.gz'"
+run_case "download path: grafana without path: or checksum step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
