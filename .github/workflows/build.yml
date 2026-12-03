@@ -10,8 +10,9 @@ name: build
 # main: same build, then push to the declared registry namespace
 # (catalogue-policy.yaml verification.registry, task 14.1) with a cosign
 # keyless signature, an SPDX SBOM (Syft), and BuildKit provenance attached
-# (Req 2.2), tags derived from the definition (Req 2.3). Any failure publishes
-# nothing (Req 2.5). Req 2.4's private-package guard was removed at the
+# (Req 2.2), tags derived from the definition (Req 2.3). A failure publishes
+# nothing from its definition's leg, and the other legs still release
+# (fail-fast: false below; Req 2.5). Req 2.4's private-package guard was removed at the
 # 2026-08-13 public release — its WHILE clause ended with the visibility flip.
 #
 # Builds run on GitHub Actions runners — the authoritative build environment

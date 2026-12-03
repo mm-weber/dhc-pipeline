@@ -62,6 +62,7 @@ One cluster per pull request, in this order: consumer exposure first, then what 
 - [ ] **3.16 The ledger and the ruleset** (F31, F32): the ledger lint's kinds and LOG citations, the backfill; `governance:` and lint-governance-policy.sh
   - Branch ledger-ruleset (2026-12-03): F31 and F32 in code and documents, slices RED/GREEN-97 to 99; `governance:` with the seven checks and seven rule types, lint-governance-policy.sh in validate; the unexercised kinds (`harms consumers:`, `awaiting:`) and `--cut` in task 12.1; every exercised or defect row citing a LOG heading through lint-log-anchors.sh's `resolve` mode, the 97 rows cited (59 existing entries, 12 the seeding entry, 26 the re-read entry LOG 2026-12-03, owner's decision A); corrections from the re-read: 5.1 to 5.4 and 1.4 on the green e2e run, 2.5, 6.17 unexercised awaiting a drill, 7.10's dispatch-input half not live; SECURITY.md, lanes.md, the rulesets README, CONVENTIONS.md and the manual
 - [ ] **3.17 Documents** (F10, F35, F38): Req 2.5 reworded; the seven register rows and the template line; Req 9.21 narrowed
+  - Branch docs-findings (2026-12-03): F10, F35 and F38 in documents; Req 2.5 "from that image's leg" and Req 9.21 "the design decision where it rests on one", each with an amendment note (2026-12-03); build.yml's header comment, the manual's release path and live-evidence rows 2.5 and 9.21 to match; register rows M28 to M33 and M9 widened to from-source minors; the pull request template's human-step line; the manual and lanes.md citing the new rows
 
 ## Phase 4: the evidence (task 20.4)
 

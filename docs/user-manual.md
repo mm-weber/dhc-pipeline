@@ -609,7 +609,14 @@ design (Req 2.7 to 2.13; "look first, sign what you looked at, label last"):
    run re-reads each tag and asserts it resolves to the digest that was
    signed; any mismatch is a red run with the tags untouched.
 
-A failed step publishes nothing and reports itself (Req 2.5). BuildKit
+A failed step publishes nothing from its leg and reports itself (Req 2.5).
+Each definition is its own leg of the build matrix (`fail-fast: false`),
+so the other legs of the run go on and release: in the nightly run one
+broken image does not hold back another image's security fix. Example: in a
+run building grafana and valkey whose valkey leg fails at its release-time
+scan, grafana's leg still pushes, signs, attests and tags; valkey's digest,
+already pushed by digest only, is never signed or tagged, so valkey
+publishes nothing; the build gate turns the run red. BuildKit
 provenance (`mode=max`) is attached by the build itself.
 
 **The nightly** (`build.yml` on the `47 4 * * *` cron, Req 2.14) runs the
@@ -798,7 +805,7 @@ finding F32) fails when the export lacks one of them or the strict up-to-date
 setting, when it is not switched on for the default branch (`enforcement`
 `active`, `target` `branch`, `~DEFAULT_BRANCH` included), or when a declared
 check is no job name in a workflow. How to change
-the ruleset: `.github/rulesets/README.md`. The daily rescan
+the ruleset: `.github/rulesets/README.md` (register row M28). The daily rescan
 compares it against the live rulesets API through anonymous reads
 (`scripts/check-governance.sh`, Req 9.9): by name, over name, target,
 enforcement, conditions and rules, in both directions, with bypass actors
@@ -931,10 +938,11 @@ scripts/unpack-provenance.sh store answer.json ghcr.io/mm-weber/dhc/<name> sha25
 scripts/check-provenance.sh verify . "ghcr.io/mm-weber/dhc/<name>@sha256:<hex>"
 ```
 
-Once per digest that lost it: the index and each platform manifest.
+Once per digest that lost it: the index and each platform manifest
+(register row M31).
 
 **A bump of `actions/attest-build-provenance` is merged by hand and
-watched.** Renovate offers it after three days and never merges it itself.
+watched** (register row M30). Renovate offers it after three days and never merges it itself.
 A green pull request says nothing about the new version: the suites read a
 bundle recorded with v4.2.2, and the four steps run on main only. So:
 
@@ -980,7 +988,7 @@ different automation and a different reviewer job:
 
 | PR shape | What automation did | Automerge | Your job |
 |----------|---------------------|-----------|----------|
-| **From-source bump** (cert-manager ×3 grouped, hardened-app, valkey+compat grouped) | `refresh-definition.sh` recomputed checksum, `COMMIT_SHA`, VERSION/SEMVER vars, all three tags, ldflags stamps — from the one ref Renovate moved (Req 3.2) | patch + digest, on green CI (Req 3.5); majors staged behind Dependency Dashboard approval (Req 3.4) | For minors/majors: review the diff coherence, let the gates argue the rest |
+| **From-source bump** (cert-manager ×3 grouped, hardened-app, valkey+compat grouped) | `refresh-definition.sh` recomputed checksum, `COMMIT_SHA`, VERSION/SEMVER vars, all three tags, ldflags stamps: from the one ref Renovate moved (Req 3.2) | patch + digest, on green CI (Req 3.5); majors staged behind Dependency Dashboard approval (Req 3.4) | For minors/majors: review the diff coherence, let the gates argue the rest (register M9) |
 | **grafana repackage bump** | `refresh-grafana.sh` resolved the opaque build id from three sources (versions API, apt index, GitHub assets; all answering sources must agree), confirmed both arch tarballs are actually served, re-pinned both per-arch SHA-256s from the `dl.grafana.com` sidecars (ADR 0002) | **Never**: it swaps a binary we did not build | Review version sanity + chart implications; the product lint no longer stops a version bump with VEX claims, only the scan gate does, when a finding is open (register M8): [carrying a statement over a bump](#carrying-a-statement-over-a-version-bump) |
 | **Build-layer bump** (`syntax=` frontend, `dhi.io/golang` builder) | Tag + digest moved in every definition; source checksums untouched by design | No | Review; expect scan-gate deltas — a newer Go toolchain moves stdlib CVEs in every compiled image (register M2) |
 | **Chart pin bump** | Tag and/or digest moved in chart values (same-tag rebuilds reach charts too); triggers the e2e *upgrade* path (Req 5.6) | Digest-only moves: yes, on green required checks (Req 3.12); tag moves: no | Review the upgrade e2e result (register M20) |
@@ -2087,7 +2095,7 @@ repository; the variant is a tag suffix. Rules that follow, all enforced:
 The reference set is every directory under `image/`; the active set is the
 list in `catalogue-policy.yaml` naming the ones the catalogue builds,
 tracks, tests and publishes (Req 1.13). Deactivating a definition is
-removing its line, nothing else: the directory stays (the reference keeps
+removing its line, nothing else (register row M32): the directory stays (the reference keeps
 it to demonstrate the switch). Deleting the directory is another step, with
 a record of its own: [a published pair that leaves the
 tree](#a-published-pair-that-leaves-the-tree), below.
@@ -2374,6 +2382,9 @@ docker buildx build -f image/hardened-app/image.yaml image/hardened-app/
 ```
 
 ### Operator setup
+
+Both tokens below are renewed by hand before they expire, the secret
+updated with the new value (register row M33).
 
 | Secret | Used by | Scope |
 |--------|---------|-------|
@@ -2724,7 +2735,7 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | Requirement | Enforced / implemented by |
 |-------------|---------------------------|
 | **Req 1** — Image definition catalogue | `image/*/image.yaml` · `lint-pins.sh` · frontend compile in build.yml · `verify-arch-pins.sh` · ADR 0001 |
-| **Req 2**: Build & release | build.yml release arm: push + cosign + Syft SBOM + provenance; tags from definitions; fail publishes nothing · `lint-removed.sh` and `check-removed.sh` for a published pair that leaves the tree (Req 2.31, 2.32) |
+| **Req 2**: Build & release | build.yml release arm: push + cosign + Syft SBOM + provenance; tags from definitions; a failed leg publishes nothing from it · `lint-removed.sh` and `check-removed.sh` for a published pair that leaves the tree (Req 2.31, 2.32) |
 | **Req 3**: Upstream tracking | renovate.yml (4h cron; Req 3.1: at most 6h) · renovate.json5 managers · refresh tasks · manager fixtures · Dependency Dashboard · three-day quarantine · declared authenticity signals (bump, PR, daily) · chart-version manager |
 | **Req 4** — Chart adaptation | `chart/*/` overlays + READMEs · chart.yml render + Kyverno gate · compat decision protocol |
 | **Req 5** — Integration tests | `test/` Ginkgo suite · e2e.yml kind matrix · upgrade path on both bump shapes · diagnostics artifacts |

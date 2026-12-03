@@ -27,6 +27,7 @@
 - [ ] Runtime workloads meet the restricted Pod Security Standard on the pod and every container (the Kyverno gate) and run as 65532 (the e2e)
 - [ ] A chart pin bump moves `upstream.version` and `upstream.sha256` together
 - [ ] Test evidence included for behavior claims
+- [ ] Does this PR add or change a human step? Then its register row is in this PR.
 
 ## Notes for review
 
