@@ -1,0 +1,8 @@
+{
+  "name": "dhc-renovate-test",
+  "private": true,
+  "dependencies": {
+    "renovate": "41.173.1",
+    "json5": "2.2.3"
+  }
+}

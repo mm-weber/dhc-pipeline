@@ -165,7 +165,7 @@ flowchart TB
     B["build.yml<br/>one build and scan per affected definition<br/>Req 1.14, 6.1 · Decision 5"]
     C["chart.yml<br/>every chart rendered and checked by Kyverno<br/>Req 4.6 · Decision 4"]
     E["e2e.yml<br/>one kind cluster per affected chart<br/>Req 5.2 · Decision 11"]
-    REQ{"All five required checks green?<br/>the two validate jobs, build gate,<br/>render + policy gate, e2e gate · Req 9.8"}
+    REQ{"All six required checks green?<br/>the three validate jobs, build gate,<br/>render + policy gate, e2e gate · Req 9.8"}
     OK(["Mergeable once also approved, threads<br/>resolved, commits signed, branch up to date,<br/>CodeQL clean; the merge starts the release"])
     RED(["Blocked; the red check names its cause<br/>Req 7.4"])
     PR --> V & B & C & E
@@ -177,7 +177,7 @@ flowchart TB
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | The four workflows | [`validate.yml`](../.github/workflows/validate.yml), [`build.yml`](../.github/workflows/build.yml), [`chart.yml`](../.github/workflows/chart.yml), [`e2e.yml`](../.github/workflows/e2e.yml), each `on: pull_request` | [the six workflows](user-manual.md#the-six-workflows) | Req 7.2, 7.4 |
-| The required checks | [`.github/rulesets/main_sec.json`](../.github/rulesets/main_sec.json), `required_status_checks`: the job names "yamllint, pin lint, policy tests", "go modules (e2e + rescan tool)", "build gate", "render + policy gate", "e2e gate" | [branch protection](user-manual.md#branch-protection) | Req 9.8: a matrix leg has a name per image, so only the fan-in jobs can be required. The same ruleset also holds `required_approving_review_count: 1`, `required_review_thread_resolution`, `required_signatures`, `strict_required_status_checks_policy` (up to date with `main`) and `code_scanning` (CodeQL); its bypass for the repository admin role is stated in [SECURITY.md, governance](../SECURITY.md#governance-one-maintainer-the-bypass-kept-in-force) |
+| The required checks | [`.github/rulesets/main_sec.json`](../.github/rulesets/main_sec.json), `required_status_checks`: the job names "yamllint, pin lint, policy tests", "go module (e2e)", "go module (rescan tool)", "build gate", "render + policy gate", "e2e gate" | [branch protection](user-manual.md#branch-protection) | Req 9.8: a matrix leg has a name per image, so only the fan-in jobs can be required. The same ruleset also holds `required_approving_review_count: 1`, `required_review_thread_resolution`, `required_signatures`, `strict_required_status_checks_policy` (up to date with `main`) and `code_scanning` (CodeQL); its bypass for the repository admin role is stated in [SECURITY.md, governance](../SECURITY.md#governance-one-maintainer-the-bypass-kept-in-force) |
 
 ### validate: the declared values
 
@@ -234,7 +234,7 @@ flowchart LR
 
 ### validate: conventions and suites
 
-The rest of `validate` reads no policy value. It runs in two jobs, and each is one required check.
+The rest of `validate` reads no policy value. It runs in three jobs, and each is one required check.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
@@ -252,14 +252,18 @@ flowchart TB
     SL["Workflow step conditions: rescan steps<br/>always run, release steps stop on a failed scan;<br/>the rescan's reads of the open issues and<br/>of the status issue and its record of<br/>unscanned manifests stay closed<br/>Req 2.26 · review D1"]
     UT["Every script's unit tests, the provenance<br/>scripts against the real tools, and every<br/>script has a suite that runs · Req 7.4"]
     RN["Renovate config and manager fixtures<br/>Req 3.2 · Decision 2"]
-    J2["job: go modules (e2e + rescan tool)<br/>a required check · Req 9.8"]
-    GO["gofmt, go mod tidy, go vet, go build, go test<br/>for the e2e suite and the rescan tool<br/>Req 5.1, 5.5"]
-    GREEN(["Two required checks green"])
+    J2["job: go module (e2e)<br/>a required check · Req 9.8"]
+    GO["gofmt, go mod tidy, go vet, go build, go test<br/>for the e2e suite<br/>Req 5.1, 5.5"]
+    J3["job: go module (rescan tool)<br/>a required check · Req 9.8"]
+    GR["gofmt, go mod tidy, go vet, go test<br/>for the rescan tool<br/>task 7.2"]
+    GREEN(["Three required checks green"])
     FAIL(["The job fails, the step naming the<br/>file, line or convention · Req 7.4"])
     PR --> J1 --> Y --> CP --> PL --> AC --> KT --> VX --> RC --> TM --> SL --> UT --> RN --> GREEN
     PR --> J2 --> GO --> GREEN
+    PR --> J3 --> GR --> GREEN
     J1 -.->|any step fails| FAIL
     J2 -.->|any step fails| FAIL
+    J3 -.->|any step fails| FAIL
 ```
 
 The boxes group the job's steps by subject; in the workflow they run in a slightly different order, the declared-value checks above among them.
@@ -278,7 +282,8 @@ The boxes group the job's steps by subject; in the workflow they run in a slight
 | Step conditions | `validate.yml`, steps "rescan steps run regardless of earlier failures (D1)", "rescan reads fail closed, the unscanned record is written and read back, a digest's definition is read (F4, F9, F18, F19, F24, F25)" and "release steps stay stopped by a failed scan (Req 2.26)"; [`lint-rescan-steps.sh`](../scripts/lint-rescan-steps.sh), [`lint-rescan-reads.sh`](../scripts/lint-rescan-reads.sh), [`lint-release-steps.sh`](../scripts/lint-release-steps.sh) | [reading job summaries](user-manual.md#reading-job-summaries) | Req 2.26; review D1 of 2026-09-09; findings F9, F18, F19, F24 and F25 of the requirements check: `lint-rescan-reads.sh` holds the three reads of the open cve issues (the map, the ids, and the bodies for the fill-in step) to `open-cve-issues.sh` with no fallback and the re-attestation and the reporter to their read's success, holds the fill-in step's `--asked "$OUT/cves.txt"` beside its `--epss` and the enrich step's lookup to the same list (rule R7), and holds the record of unscanned platform manifests, written by the scan step and checked by the job's last step; finding 5 of the time rule review of 2026-12-01 (rule R8): it holds the scan step's call of `compile-vex.sh` to no fallback and to the inside of `if ! `, so a failed VEX compile is a branch the step takes by name (what the branch does is not read by the lint); finding F25 (rule R9): it holds the scan step's read of a digest's definition to [`definition-of.sh`](../scripts/definition-of.sh) as the exact command `if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then` with no fallback, every call of `compile-vex.sh` to `"$definition" "$digest"`, a call of `scan-image.sh` to exist and every one to `"$ref" "$definition"`, so neither is handed the repository's name, and the workflow file never to hold the text `REATTEST_DEFINITION_OF`, the tests' seam for replacing the helper in the re-attestation (what the branch does, that the read comes before both calls, and that nothing overwrites the variable between them, is not read by the lint); finding F4 (rule R6): it holds the read of the one open status issue to the exact command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")` with no fallback, after a `set -e...` line and with no `gh issue list` and no `gh issue view` of the step's own, and the status step to that read's success |
 | Suites | `validate.yml`, one step per `scripts/*_test.sh`, then "install the pinned crane and cosign for the real-tool suite (Req 7.5)", "provenance scripts against the real crane and cosign (Req 2.27, 2.28)" and "every script has a test suite, and every suite runs here" | [scripts](user-manual.md#scripts) | Req 7.4; review D7: a suite that never runs in CI proves nothing |
 | Renovate fixtures | `validate.yml`, step "renovate config + manager fixtures" | [Renovate managers](user-manual.md#renovate-managers) | Req 3.2; Decision 2 |
-| Go modules | `validate.yml`, job "go modules (e2e + rescan tool)": steps "gofmt", "go.mod and go.sum are what go mod tidy would write", "go vet", "go build (compiles suite + helpers)", "helper unit tests", and the four "rescan tool" steps | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Req 5.1; Req 5.5 and 5.8 through `TestProbeDeclarations`, every declared probe registered |
+| Go module, e2e | `validate.yml`, job "go module (e2e)": steps "gofmt", "go.mod and go.sum are what go mod tidy would write", "go vet", "go build (compiles suite + helpers)", "helper unit tests" | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Req 5.1; Req 5.5 and 5.8 through `TestProbeDeclarations`, every declared probe registered |
+| Go module, rescan tool | `validate.yml`, job "go module (rescan tool)": steps "rescan tool gofmt", "rescan tool go.mod is what go mod tidy would write", "rescan tool go vet", "rescan tool go test" | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Task 7.2: the reporter the daily rescan drives to open issues; its own job because each job runs one `GOTOOLCHAIN` (review F30) |
 
 ### build: which definitions
 

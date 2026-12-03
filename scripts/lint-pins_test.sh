@@ -1049,5 +1049,732 @@ grep -qE 'path: .*grafana.tar.gz|sha256sum' "$SB/image/grafana/image.yaml" && { 
 run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'https://dl.grafana.com/grafana/release/13.1.7/grafana_13.1.7_36414001255_linux_\${target.arch}.tar.gz'"
 run_case "download path: grafana without path: or checksum step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
 
+# --- npm trees are installed from a committed lockfile (review F29; Req 7.5) -
+# validate.yml installed the Renovate validator with 'npm install' and no
+# lockfile, so the tree of about 830 packages resolved at install time. A
+# workflow step that runs 'npm install' (or its alias 'npm i') or 'npx' is
+# refused by file:line; 'npm ci' is allowed only where its working directory
+# holds a package-lock.json beside a package.json, and a later step of the same
+# job runs 'npm audit signatures' in that directory.
+wf() { mkdir -p "$SB/.github/workflows"; cat > "$SB/.github/workflows/ci.yml"; }
+npm_dir() { # dir [lock] -> a package.json there, and a package-lock.json with lock
+  mkdir -p "$SB/$1"
+  printf '{"name":"v","private":true,"dependencies":{"renovate":"41.173.1"}}\n' > "$SB/$1/package.json"
+  [ "${2:-}" = lock ] && printf '{"name":"v","lockfileVersion":3,"requires":true,"packages":{}}\n' > "$SB/$1/package-lock.json"
+  return 0
+}
+WF=.github/workflows/ci.yml
+CI_STEPS='      - name: install
+        working-directory: test/renovate
+        run: npm ci --ignore-scripts --no-audit --no-fund'
+AUDIT_STEP='      - name: signatures
+        working-directory: test/renovate
+        run: npm audit signatures'
+wf_head() { printf 'name: ci\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n'; }
+
+# 115: npm install in a run block is refused, naming file:line and Req 7.5
+fresh; { wf_head; cat <<'EOF'
+      - name: renovate config
+        run: |
+          npm install --no-save renovate@41.173.1 json5@2.2.3
+          ./node_modules/.bin/renovate-config-validator --strict renovate.json5
+EOF
+} | wf
+run_case "npm lockfile: npm install fails, naming file:line" 1 "$WF:9"
+run_case "npm lockfile: npm install fails, naming npm install" 1 "npm install"
+run_case "npm lockfile: npm install fails, citing Req 7.5" 1 "Req 7.5"
+
+# 116: the alias 'npm i' on a one-line run: is refused like npm install
+fresh; { wf_head; printf '      - run: npm i renovate@41.173.1\n'; } | wf
+run_case "npm lockfile: npm i fails, naming file:line" 1 "$WF:7"
+
+# 117: npx fetching a package is refused, naming file:line and npx
+fresh; { wf_head; printf '      - name: validate\n        run: npx --yes renovate@41.173.1 --version\n'; } | wf
+run_case "npm lockfile: npx fails, naming file:line" 1 "$WF:8"
+run_case "npm lockfile: npx fails, naming npx" 1 "npx"
+
+# 118: npm ci where no package-lock.json sits beside the package.json is
+#      refused, naming the missing lockfile; the signature step is there
+fresh; npm_dir test/renovate; { wf_head; printf '%s\n%s\n' "$CI_STEPS" "$AUDIT_STEP"; } | wf
+run_case "npm lockfile: npm ci without a lockfile fails, naming file:line" 1 "$WF:9"
+run_case "npm lockfile: npm ci without a lockfile fails, naming package-lock.json" 1 "package-lock.json"
+
+# 119: npm ci with its lockfile, but no npm audit signatures after it, is
+#      refused, naming the missing check
+fresh; npm_dir test/renovate lock; { wf_head; printf '%s\n' "$CI_STEPS"; } | wf
+run_case "npm lockfile: npm ci without audit signatures fails, naming file:line" 1 "$WF:9"
+run_case "npm lockfile: npm ci without audit signatures fails, naming the check" 1 "npm audit signatures"
+
+# 120: lockfile, npm ci, then npm audit signatures in that directory passes
+fresh; npm_dir test/renovate lock; { wf_head; printf '%s\n%s\n' "$CI_STEPS" "$AUDIT_STEP"; } | wf
+run_case "npm lockfile: npm ci with lockfile and audit signatures passes" 0
+
+# 121: npm audit signatures in another directory does not count
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '%s\n      - name: signatures\n        run: npm audit signatures\n' "$CI_STEPS"; } | wf
+run_case "npm lockfile: audit signatures in another directory fails" 1 "npm audit signatures"
+
+# 122: npm audit signatures in another job does not count
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '%s\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n%s\n' "$CI_STEPS" "$AUDIT_STEP"; } | wf
+run_case "npm lockfile: audit signatures in another job fails" 1 "npm audit signatures"
+
+# 123: npm audit signatures before the npm ci does not count
+fresh; npm_dir test/renovate lock; { wf_head; printf '%s\n%s\n' "$AUDIT_STEP" "$CI_STEPS"; } | wf
+run_case "npm lockfile: audit signatures before npm ci fails" 1 "npm audit signatures"
+
+# 124: the real workflows with test/renovate/'s package.json and lockfile pass
+fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+for f in package.json package-lock.json; do
+  cp "$HERE/../test/renovate/$f" "$SB/test/renovate/" 2>/dev/null \
+    || { echo "FAIL case 124 fixture: test/renovate/$f is not committed"; FAILURES=$((FAILURES+1)); }
+done
+# the go.mod files the setup-go steps name (cases 137 to 147)
+cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
+run_case "npm lockfile: the real workflows with test/renovate's lockfile pass" 0
+
+# 125: the real workflows without test/renovate/package-lock.json are refused,
+#      naming validate.yml and the missing lockfile
+rm -f "$SB/test/renovate/package-lock.json"
+run_case "npm lockfile: the real validate.yml without the lockfile fails, naming the file" 1 ".github/workflows/validate.yml:"
+run_case "npm lockfile: the real validate.yml without the lockfile fails, naming package-lock.json" 1 "package-lock.json"
+
+# --- workflow rules read every workflow (review findings 3 and 4, 3.14) -----
+# The workflow rules above read each workflow as one parsed YAML document. A
+# file that is not exactly one document (two documents, a YAML error, no
+# document at all) was skipped by every rule with no word, so a step in it went
+# unchecked. It now fails by name and line, once.
+wfn() { mkdir -p "$SB/.github/workflows"; cat > "$SB/.github/workflows/$1"; }
+
+# 171: a workflow of two documents fails by name and the second one's line
+fresh; printf 'name: a\non: push\njobs: {}\n---\nname: b\n' | wfn build.yml
+run_case "workflow yaml: two documents fail, naming file and line" 1 "::error file=.github/workflows/build.yml,line=4::"
+run_case "workflow yaml: two documents fail, saying lint-pins cannot check it" 1 ".github/workflows/build.yml: not one YAML document (lint-pins cannot check it)"
+run_case "workflow yaml: two documents are reported once" 1 "lint-pins: 1 violation(s)"
+
+# 172: a .yaml workflow with a YAML error fails by name and the error's line
+fresh; printf 'name: a\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps: run: x\n' | wfn build.yaml
+run_case "workflow yaml: a YAML error fails, naming file and line" 1 "::error file=.github/workflows/build.yaml,line=6::"
+run_case "workflow yaml: a YAML error fails, saying lint-pins cannot check it" 1 ".github/workflows/build.yaml: not one YAML document (lint-pins cannot check it)"
+
+# 173: an empty workflow (no document) fails by name, line 1
+fresh; printf '' | wfn build.yml
+run_case "workflow yaml: an empty workflow fails, naming file and line" 1 "::error file=.github/workflows/build.yml,line=1::"
+run_case "workflow yaml: an empty workflow fails, saying lint-pins cannot check it" 1 ".github/workflows/build.yml: not one YAML document (lint-pins cannot check it)"
+
+# --- every npm subcommand but ci and audit, and every other package runner ---
+# The npm rule matched 'npm install', 'npm i', 'npm add', 'npm exec' and 'npx'
+# right behind the word npm. An option before the subcommand, a backslash line
+# break, another subcommand that resolves packages, or another runner (yarn,
+# pnpm, npx, bunx, corepack) went through. Only 'npm ci' and 'npm audit' pass;
+# a '#' comment on a shell line is not a command.
+
+# 174: options before the subcommand are skipped: npm --prefix dir install
+fresh; { wf_head; printf '      - run: npm --prefix test/renovate install renovate@41.173.1\n'; } | wf
+run_case "npm runner: npm --prefix dir install fails, naming file:line" 1 "$WF:7"
+run_case "npm runner: npm --prefix dir install fails, citing Req 7.5" 1 "Req 7.5"
+
+# 175: npm -C dir i
+fresh; { wf_head; printf '      - run: npm -C test/renovate i renovate@41.173.1\n'; } | wf
+run_case "npm runner: npm -C dir i fails, naming file:line" 1 "$WF:7"
+
+# 176: npm continued over a backslash line break, named by the npm line
+fresh; { wf_head; cat <<'EOF'
+      - name: renovate config
+        run: |
+          npm \
+            install renovate@41.173.1
+EOF
+} | wf
+run_case "npm runner: npm \\ newline install fails, naming file:line" 1 "$WF:9"
+
+# 177: another npm subcommand that resolves packages (npm update)
+fresh; { wf_head; printf '      - run: npm update renovate\n'; } | wf
+run_case "npm runner: npm update fails, naming file:line" 1 "$WF:7"
+
+# 178: yarn, pnpm, bunx and corepack, each on its own (a frozen lockfile too)
+for cmd in 'yarn install --frozen-lockfile' 'pnpm install --frozen-lockfile' 'bunx renovate@41.173.1' 'corepack enable'; do
+  fresh; { wf_head; printf '      - run: %s\n' "$cmd"; } | wf
+  run_case "npm runner: '$cmd' fails, naming file:line" 1 "$WF:7"
+done
+
+# 179: yarn after && in a block run, named by its line
+fresh; { wf_head; cat <<'EOF'
+      - name: deps
+        run: |
+          echo deps
+          cd test/renovate && yarn add renovate@41.173.1
+EOF
+} | wf
+run_case "npm runner: yarn after && fails, naming file:line" 1 "$WF:10"
+
+# 180: control: npm install inside a comment, whole-line and trailing, passes
+fresh; { wf_head; cat <<'EOF'
+      - name: note
+        run: |
+          # npm install renovate@41.173.1 would resolve at run time
+          echo ok # npm install renovate@41.173.1
+EOF
+} | wf
+run_case "npm runner: npm install in a comment passes" 0
+
+# --- the working directory of npm ci and npm audit signatures --------------
+# It comes from the step's working-directory, the job's or the workflow's
+# defaults: run: working-directory, and a leading 'cd <dir> &&' in the same
+# run line.
+
+# 181: control: the job's defaults: run: working-directory places both
+fresh; npm_dir test/renovate lock; cat <<'EOF' | wf
+name: ci
+on: push
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: test/renovate
+    steps:
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm audit signatures
+EOF
+run_case "npm dir: job defaults working-directory with lockfile and audit passes" 0
+
+# 182: cd dir && npm ci && npm audit signatures in one step passes
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '      - run: cd test/renovate && npm ci --ignore-scripts --no-audit --no-fund && npm audit signatures\n'; } | wf
+run_case "npm dir: cd test/renovate && npm ci && npm audit signatures passes" 0
+
+# 183: cd dir && npm ci, then an audit step with that working-directory, passes
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '      - run: cd test/renovate && npm ci --ignore-scripts --no-audit --no-fund\n%s\n' "$AUDIT_STEP"; } | wf
+run_case "npm dir: cd test/renovate && npm ci with a later audit step there passes" 0
+
+# 184: cd dir && npm ci where dir has no lockfile fails, though the
+#      workflow's root has one and an audit there
+fresh; npm_dir . lock; mkdir -p "$SB/sub"
+{ wf_head; printf '      - run: cd sub && npm ci --ignore-scripts\n      - run: npm audit signatures\n'; } | wf
+run_case "npm dir: cd sub && npm ci without a lockfile in sub fails, naming file:line" 1 "$WF:7"
+run_case "npm dir: cd sub && npm ci without a lockfile in sub fails, naming sub/" 1 "npm ci in sub/"
+
+# 185: cd dir && npm ci with no audit in dir fails, naming dir
+fresh; npm_dir test/renovate lock
+{ wf_head; printf '      - run: cd test/renovate && npm ci --ignore-scripts\n'; } | wf
+run_case "npm dir: cd test/renovate && npm ci without audit fails, naming the directory" 1 "npm ci in test/renovate/ is not followed"
+
+# --- the audit step can fail the job ---------------------------------------
+# npm audit signatures only guards the tree when its failure fails the job.
+
+audit_wf() { # run-lines (each '        key: value' after the step name) -> CI_STEPS, then the audit step
+  { wf_head; printf '%s\n      - name: signatures\n        working-directory: test/renovate\n%s\n' "$CI_STEPS" "$1"; } | wf
+}
+
+# 186: || true after the audit is refused
+fresh; npm_dir test/renovate lock; audit_wf '        run: npm audit signatures || true'
+run_case "npm audit: npm audit signatures || true fails" 1 "npm audit signatures"
+
+# 187: || : after the audit is refused
+fresh; npm_dir test/renovate lock; audit_wf "        run: 'npm audit signatures || :'"
+run_case "npm audit: npm audit signatures || : fails" 1 "npm audit signatures"
+
+# 188: continue-on-error: true on the audit step is refused
+fresh; npm_dir test/renovate lock
+audit_wf '        continue-on-error: true
+        run: npm audit signatures'
+run_case "npm audit: continue-on-error: true on the audit step fails" 1 "npm audit signatures"
+
+# 189: set +e before the audit in its run block is refused
+fresh; npm_dir test/renovate lock
+audit_wf '        run: |
+          set +e
+          npm audit signatures'
+run_case "npm audit: set +e before the audit fails" 1 "npm audit signatures"
+
+# 190: control: if: always() on the audit step passes
+fresh; npm_dir test/renovate lock
+audit_wf '        if: always()
+        run: npm audit signatures'
+run_case "npm audit: if: always() on the audit step passes" 0
+
+# --- BuildKit and binfmt pinned by digest (review F30, Req 7.5) ------------
+# docker/setup-buildx-action and docker/setup-qemu-action pick their images by
+# moving tags when no 'with:' names one (moby/buildkit:buildx-stable-1 and
+# tonistiigi/binfmt:latest), so the BuildKit that builds what gets signed could
+# change under the pinned action SHA. A use of setup-buildx-action fails by
+# file:line unless its 'with: driver-opts' holds
+# image=moby/buildkit:<version>@sha256:<64 hex>; a use of setup-qemu-action
+# fails unless its 'with: image' is tonistiigi/binfmt:<version>@sha256:<64 hex>.
+BUILDX_USES='docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1'
+QEMU_USES='docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0'
+BK_PIN="moby/buildkit:v0.26.2@$DIGEST"
+BINFMT_PIN="tonistiigi/binfmt:qemu-v10.0.4@$DIGEST"
+
+# 126: setup-buildx-action with no with: is refused, naming file:line and the
+#      missing BuildKit digest
+fresh; { wf_head; printf '      - uses: %s\n' "$BUILDX_USES"; } | wf
+run_case "buildkit pin: setup-buildx-action without with: fails, naming file:line" 1 "$WF:7"
+run_case "buildkit pin: setup-buildx-action without with: fails, naming the input" 1 "setup-buildx-action without a BuildKit digest (driver-opts image=moby/buildkit:"
+
+# 127: driver-opts naming BuildKit by tag only is refused
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: image=moby/buildkit:v0.26.2\n' "$BUILDX_USES"; } | wf
+run_case "buildkit pin: driver-opts with a tag-only image fails, naming file:line" 1 "$WF:7"
+run_case "buildkit pin: driver-opts with a tag-only image fails, naming driver-opts" 1 "driver-opts"
+
+# 128: a digest that is not 64 hex does not count
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: image=moby/buildkit:v0.26.2@sha256:PENDING\n' "$BUILDX_USES"; } | wf
+run_case "buildkit pin: driver-opts with a placeholder digest fails" 1 "setup-buildx-action"
+
+# 129: driver-opts with other options but no image= is refused
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: network=host\n' "$BUILDX_USES"; } | wf
+run_case "buildkit pin: driver-opts without image= fails" 1 "$WF:7"
+
+# 130: another image digest-pinned in driver-opts is not BuildKit
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: image=ghcr.io/x/buildkit:v0.26.2@%s\n' "$BUILDX_USES" "$DIGEST"; } | wf
+run_case "buildkit pin: driver-opts with a non-moby image fails" 1 "$WF:7"
+
+# 131: controls: the BuildKit digest passes, on one line and as one line of a
+#      multi-line driver-opts block
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: image=%s\n' "$BUILDX_USES" "$BK_PIN"; } | wf
+run_case "buildkit pin: driver-opts image=moby/buildkit:<version>@sha256 passes" 0
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          driver-opts: |\n            network=host\n            image=%s\n' "$BUILDX_USES" "$BK_PIN"; } | wf
+run_case "buildkit pin: a multi-line driver-opts holding the pin passes" 0
+
+# 132: setup-qemu-action with no with: is refused, naming file:line and the
+#      missing binfmt digest
+fresh; { wf_head; printf '      - uses: %s\n' "$QEMU_USES"; } | wf
+run_case "binfmt pin: setup-qemu-action without with: fails, naming file:line" 1 "$WF:7"
+run_case "binfmt pin: setup-qemu-action without with: fails, naming the action" 1 "setup-qemu-action"
+run_case "binfmt pin: setup-qemu-action without with: fails, naming tonistiigi/binfmt" 1 "tonistiigi/binfmt"
+
+# 133: with: image naming binfmt by tag only is refused
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          image: tonistiigi/binfmt:qemu-v10.0.4\n' "$QEMU_USES"; } | wf
+run_case "binfmt pin: image with a tag only fails, naming file:line" 1 "$WF:7"
+
+# 134: another image digest-pinned is not binfmt
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          image: docker.io/x/binfmt:qemu-v10.0.4@%s\n' "$QEMU_USES" "$DIGEST"; } | wf
+run_case "binfmt pin: a non-tonistiigi image fails" 1 "$WF:7"
+
+# 135: control: the binfmt digest passes
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          image: %s\n' "$QEMU_USES" "$BINFMT_PIN"; } | wf
+run_case "binfmt pin: image tonistiigi/binfmt:<version>@sha256 passes" 0
+
+# 136: both actions in one job, each pinned, pass; the real build.yml is held
+#      to the same rule by case 124
+fresh; { wf_head; printf '      - uses: %s\n        with:\n          image: %s\n      - uses: %s\n        with:\n          driver-opts: image=%s\n' "$QEMU_USES" "$BINFMT_PIN" "$BUILDX_USES" "$BK_PIN"; } | wf
+run_case "buildkit and binfmt pins: both pinned in one job pass" 0
+
+# --- the Go toolchain comes through the module proxy (review F30, Req 7.5) --
+# actions/setup-go installs a Go from its own download, outside any checksum
+# here. Each go.mod carries a 'toolchain go1.x.y' line, and every job using
+# setup-go sets GOTOOLCHAIN (step, job or workflow env) to exactly that
+# version, so the go command fetches the toolchain through the module proxy,
+# checked against the checksum database; setup-go only bootstraps. A go.mod
+# without the line fails by file:line; a setup-go job whose GOTOOLCHAIN is
+# missing or differs from the toolchain line of the go.mod its go-version-file
+# names (or, without one, of a go.mod the job builds) fails naming the step;
+# 'local', 'auto', 'path' and '+auto' are refused.
+# setup-go only bootstraps (review F30 part 2b, GREEN-73: setup-go reads a
+# go.mod's toolchain line through go-version-file and installs that exact
+# toolchain from its own download, so GOTOOLCHAIN finds it present and never
+# fetches it through the proxy). A setup-go step gives 'go-version' equal to the
+# 'go' line of the go.mod its job builds; go-version-file naming a go.mod with a
+# toolchain line, a go-version other than that go line, and a go-version equal
+# to the GOTOOLCHAIN in force are refused by the step's file:line.
+SETUP_GO_USES='actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0'
+gomod() { # dir [toolchain] -> dir/go.mod with a go line on line 3 and the toolchain line on line 5
+  mkdir -p "$SB/$1"
+  printf 'module example.com/%s\n\ngo 1.26.0\n' "$1" > "$SB/$1/go.mod"
+  [ -n "${2:-}" ] && printf '\ntoolchain %s\n' "$2" >> "$SB/$1/go.mod"
+  return 0
+}
+gowf() { # GOTOOLCHAIN at: none|step|job|workflow, value, [with-line], [GITHUB_ENV value] -> setup-go (go-version '1.26.0' by default), [the GITHUB_ENV write], then go build in test/
+  local at="$1" v="${2:-}" with="${3:-go-version: '1.26.0'}" write="${4:-}"
+  printf 'name: ci\non: push\n'
+  [ "$at" = workflow ] && printf 'env:\n  GOTOOLCHAIN: %s\n' "$v"
+  printf 'jobs:\n  check:\n    runs-on: ubuntu-latest\n'
+  [ "$at" = job ] && printf '    env:\n      GOTOOLCHAIN: %s\n' "$v"
+  printf '    steps:\n      - uses: %s\n        with:\n          %s\n' "$SETUP_GO_USES" "$with"
+  [ "$at" = step ] && printf '        env:\n          GOTOOLCHAIN: %s\n' "$v"
+  [ -n "$write" ] && goenv_step "$write"
+  printf '      - name: build\n        working-directory: test\n        run: go build ./...\n'
+}
+# the step that undoes setup-go's GOTOOLCHAIN=local (review blocker 1, 3.14)
+goenv_step() { printf '      - name: GOTOOLCHAIN after setup-go\n        run: echo "GOTOOLCHAIN=%s" >> "$GITHUB_ENV"\n' "$1"; }
+setup_go_line() { grep -n 'actions/setup-go@' "$SB/$WF" | cut -d: -f1; }
+
+# 137: a go.mod without a toolchain line is refused by file:line, naming
+#      the missing line; no workflow needed
+fresh; gomod test
+run_case "go toolchain: a go.mod without a toolchain line fails, naming file:line" 1 "test/go.mod:3"
+run_case "go toolchain: a go.mod without a toolchain line fails, naming toolchain" 1 "toolchain go1."
+fresh; gomod triage/rescan
+run_case "go toolchain: triage/rescan/go.mod without a toolchain line fails, naming the file" 1 "triage/rescan/go.mod:"
+
+# 138: a toolchain line that is not go1.x.y is refused
+fresh; gomod test go1.26
+run_case "go toolchain: 'toolchain go1.26' (no patch) fails, naming the file" 1 "test/go.mod:5"
+fresh; gomod test default
+run_case "go toolchain: 'toolchain default' fails, naming the file" 1 "test/go.mod:5"
+
+# 139: control: a go.mod with 'toolchain go1.26.3' passes
+fresh; gomod test go1.26.3
+run_case "go toolchain: a go.mod with toolchain go1.26.3 passes" 0
+
+# 140: setup-go without GOTOOLCHAIN is refused, naming the step's file:line,
+#      the expected value and the go.mod it comes from
+fresh; gomod test go1.26.3; gowf none | wf
+run_case "go toolchain: setup-go without GOTOOLCHAIN fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain: setup-go without GOTOOLCHAIN fails, naming the value" 1 "GOTOOLCHAIN=go1.26.3"
+run_case "go toolchain: setup-go without GOTOOLCHAIN fails, naming the go.mod" 1 "test/go.mod"
+
+# 141: controls: GOTOOLCHAIN equal to the toolchain line passes, set on the
+#      step, the job or the workflow (with the GITHUB_ENV write after setup-go,
+#      3.14: the env key alone no longer passes)
+for at in step job workflow; do
+  fresh; gomod test go1.26.3; gowf "$at" go1.26.3 "go-version: '1.26.0'" go1.26.3 | wf
+  run_case "go toolchain: GOTOOLCHAIN=go1.26.3 in $at env passes" 0
+done
+
+# 142: a GOTOOLCHAIN that differs from the toolchain line is refused
+fresh; gomod test go1.26.3; gowf job go1.26.2 | wf
+run_case "go toolchain: GOTOOLCHAIN=go1.26.2 against toolchain go1.26.3 fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain: GOTOOLCHAIN=go1.26.2 against toolchain go1.26.3 fails, naming the value" 1 "GOTOOLCHAIN=go1.26.3"
+
+# 143: 'local', 'auto', 'path' and a '+auto' or '+path' suffix are refused,
+#      even when the version agrees with the toolchain line
+for v in local auto path go1.26.3+auto go1.26.3+path; do
+  fresh; gomod test go1.26.3; gowf job "$v" | wf
+  run_case "go toolchain: GOTOOLCHAIN=$v fails, naming file:line" 1 "$WF:$(setup_go_line)"
+done
+
+# 144: the go.mod the setup-go job builds, without a toolchain line, fails by
+#      its file:line, whatever GOTOOLCHAIN says
+fresh; gomod test; gowf job go1.26.3 | wf
+run_case "go toolchain: the built go.mod without toolchain fails, naming it" 1 "test/go.mod:3"
+
+# 145: the go.mod the job builds decides, not another one: the job env agrees
+#      with triage/rescan/go.mod but the job builds in test/
+fresh; gomod test go1.26.3; gomod triage/rescan go1.25.14; gowf job go1.25.14 | wf
+run_case "go toolchain: GOTOOLCHAIN of another go.mod than the built one fails" 1 "GOTOOLCHAIN=go1.26.3"
+
+# 146: without go-version-file, the go.mod of the directory the job builds in
+#      decides; with no go.mod to read, the step is refused by file:line
+fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version: '1.26.0'" go1.26.3 | wf
+run_case "go toolchain: go-version with GOTOOLCHAIN equal to the built go.mod passes" 0
+fresh; gomod test go1.26.3; gowf job go1.26.2 | wf
+run_case "go toolchain: go-version with GOTOOLCHAIN differing from the built go.mod fails" 1 "$WF:$(setup_go_line)"
+fresh; gowf job go1.26.3 | sed -e '/working-directory: test/d' | wf
+grep -q 'working-directory' "$SB/$WF" && { echo "FAIL case 146 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "go toolchain: setup-go with no go.mod to read fails, naming the step" 1 "$WF:$(setup_go_line)"
+
+# 147: the real e2e.yml without its GITHUB_ENV write of GOTOOLCHAIN is refused,
+#      naming the file and the value; as shipped it passes (case 124). Since
+#      3.14 the env key is optional, so the write is what is taken out
+fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+cp "$HERE/../test/renovate/package.json" "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/" 2>/dev/null
+cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
+grep -q 'GOTOOLCHAIN=go1\.26\.11.*GITHUB_ENV' "$SB/.github/workflows/e2e.yml" || { echo "FAIL case 147 fixture: e2e.yml writes no GOTOOLCHAIN=go1.26.11 to GITHUB_ENV to remove"; FAILURES=$((FAILURES+1)); }
+sed -i '/GOTOOLCHAIN=go1\.26\.11.*GITHUB_ENV/d' "$SB/.github/workflows/e2e.yml"
+run_case "go toolchain: the real e2e.yml without its GITHUB_ENV write fails, naming the file" 1 ".github/workflows/e2e.yml:"
+run_case "go toolchain: the real e2e.yml without its GITHUB_ENV write fails, naming the value" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.11 to GITHUB_ENV"
+
+# 148: go-version-file naming a go.mod with a toolchain line is refused by the
+#      step's file:line, even with GOTOOLCHAIN equal to that line: setup-go
+#      would install the toolchain itself, so the proxy never serves it
+fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version-file: test/go.mod" | wf
+run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming why" 1 "setup-go installs the toolchain itself"
+run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming the go.mod and its toolchain" 1 "go-version-file test/go.mod has toolchain go1.26.3"
+run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming the go-version to give" 1 "give go-version 1.26.0"
+
+# 149: a go-version equal to the GOTOOLCHAIN in force is refused: the bootstrap
+#      would be the toolchain itself (a go.mod whose go line equals its
+#      toolchain line, so the go-version agrees with the go line)
+fresh; mkdir -p "$SB/test"; printf 'module example.com/test\n\ngo 1.26.3\n\ntoolchain go1.26.3\n' > "$SB/test/go.mod"
+gowf job go1.26.3 "go-version: '1.26.3'" | wf
+run_case "go bootstrap: go-version equal to GOTOOLCHAIN fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go bootstrap: go-version equal to GOTOOLCHAIN fails, naming why" 1 "toolchain itself"
+
+# 150: a go-version other than the go line of the built go.mod is refused,
+#      naming the go-version to give: a minor-only, a patch other than the go
+#      line, and the GOTOOLCHAIN version itself
+for gv in "'1.26'" "'1.26.1'" "'1.26.3'" "'1.27.0'"; do
+  fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version: $gv" | wf
+  run_case "go bootstrap: go-version $gv against go 1.26.0 fails, naming file:line" 1 "$WF:$(setup_go_line)"
+  run_case "go bootstrap: go-version $gv against go 1.26.0 fails, naming the go line" 1 "go-version 1.26.0"
+done
+
+# 151: control: go-version equal to the go line, unquoted too, passes
+fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version: 1.26.0" go1.26.3 | wf
+run_case "go bootstrap: unquoted go-version 1.26.0 equal to the go line passes" 0
+
+# 152: the real workflows hold no go-version-file on a setup-go step, and the
+#      real e2e.yml switched back to go-version-file is refused (as shipped
+#      they pass, case 124)
+fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+cp "$HERE/../test/renovate/package.json" "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/" 2>/dev/null
+cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
+if grep -n 'go-version-file:' "$SB"/.github/workflows/*.yml; then
+  echo "FAIL real workflows: a setup-go step still names go-version-file"; FAILURES=$((FAILURES+1))
+else
+  echo "ok   go bootstrap: the real workflows name no go-version-file"
+fi
+grep -q "go-version: '1.26.0'" "$SB/.github/workflows/e2e.yml" || { echo "FAIL case 152 fixture: e2e.yml gives no go-version '1.26.0'"; FAILURES=$((FAILURES+1)); }
+sed -i "s#go-version: '1.26.0'#go-version-file: test/go.mod#" "$SB/.github/workflows/e2e.yml"
+run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the file" 1 ".github/workflows/e2e.yml:"
+run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the go-version to give" 1 "give go-version 1.26.0"
+
+# --- setup-go writes GOTOOLCHAIN=local to GITHUB_ENV (review blocker 1, 3.14)
+# The pinned actions/setup-go v7.0.0 (b7ad1dad, src/main.ts:181-195) always
+# writes GOTOOLCHAIN=local to GITHUB_ENV, and on the runner a GITHUB_ENV write
+# overrides the job's env (actions/runner JobExtension.cs:245): after setup-go
+# every step sees GOTOOLCHAIN=local and runs the bootstrap Go. So the step
+# right after each setup-go step writes exactly 'GOTOOLCHAIN=go1.x.y' (the
+# toolchain line of the go.mod the job builds) to "$GITHUB_ENV". The env keys
+# become optional; when present they agree. Any later GOTOOLCHAIN of another
+# value (a step's env, a later GITHUB_ENV write) is refused, as is a job whose
+# go commands build go.mod files with different toolchain lines ('go -C dir'
+# builds dir).
+gojob() { # job-env-GOTOOLCHAIN (or ''), then the steps after setup-go on stdin -> one setup-go job
+  printf 'name: ci\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n'
+  [ -n "$1" ] && printf '    env:\n      GOTOOLCHAIN: %s\n' "$1"
+  printf "    steps:\n      - uses: %s\n        with:\n          go-version: '1.26.0'\n" "$SETUP_GO_USES"
+  cat
+}
+BUILD_TEST='      - name: build
+        working-directory: test
+        run: go build ./...'
+
+# 161: setup-go with GOTOOLCHAIN in the job env but no GITHUB_ENV write after
+#      it is refused by the step's file:line, naming the write to add
+fresh; gomod test go1.26.3; gowf job go1.26.3 | wf
+run_case "go toolchain after setup-go: job env without the GITHUB_ENV write fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: job env without the GITHUB_ENV write fails, naming the write" 1 "setup-go not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV (setup-go writes GOTOOLCHAIN=local there)"
+
+# 162: GOTOOLCHAIN set only on the setup-go step is refused: setup-go's own
+#      GITHUB_ENV write outlives the step
+fresh; gomod test go1.26.3; gowf step go1.26.3 | wf
+run_case "go toolchain after setup-go: GOTOOLCHAIN only on the setup-go step fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: GOTOOLCHAIN only on the setup-go step fails, naming the write" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV"
+
+# 163: control: the GITHUB_ENV write right after setup-go, no env key anywhere,
+#      passes (the env keys are optional)
+fresh; gomod test go1.26.3; gowf none "" "go-version: '1.26.0'" go1.26.3 | wf
+run_case "go toolchain after setup-go: the GITHUB_ENV write alone passes" 0
+
+# 164: the write not right after setup-go (a go step runs between) is refused
+fresh; gomod test go1.26.3
+{ printf '%s\n' "$BUILD_TEST"; goenv_step go1.26.3; } | gojob go1.26.3 | wf
+run_case "go toolchain after setup-go: the write after another step fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: the write after another step fails, naming the write" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV"
+
+# 165: the write of another value, or not exactly GOTOOLCHAIN=go1.x.y, or to
+#      another file, is refused
+fresh; gomod test go1.26.3; gowf none "" "go-version: '1.26.0'" go1.26.2 | wf
+run_case "go toolchain after setup-go: a GITHUB_ENV write of go1.26.2 against toolchain go1.26.3 fails" 1 "GOTOOLCHAIN=go1.26.3"
+for v in local go1.26.3+auto auto; do
+  fresh; gomod test go1.26.3; gowf none "" "go-version: '1.26.0'" "$v" | wf
+  run_case "go toolchain after setup-go: a GITHUB_ENV write of GOTOOLCHAIN=$v fails, naming the write" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV"
+done
+fresh; gomod test go1.26.3; gowf none "" "go-version: '1.26.0'" go1.26.3 | sed 's/GITHUB_ENV/GITHUB_OUTPUT/' | wf
+grep -q GITHUB_OUTPUT "$SB/$WF" || { echo "FAIL case 165 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "go toolchain after setup-go: the write to GITHUB_OUTPUT fails, naming the write" 1 "not followed by a step writing GOTOOLCHAIN=go1.26.3 to GITHUB_ENV"
+
+# 166: an env key present beside the write must agree with it
+fresh; gomod test go1.26.3; gowf job go1.26.2 "go-version: '1.26.0'" go1.26.3 | wf
+run_case "go toolchain after setup-go: a job env of go1.26.2 beside the write fails, naming the value" 1 "GOTOOLCHAIN=go1.26.2"
+
+# 167: after the write, a later step setting GOTOOLCHAIN to anything else is
+#      refused: a step env 'GOTOOLCHAIN: local', a later GITHUB_ENV write of
+#      local; a later step env equal to the toolchain line passes
+fresh; gomod test go1.26.3
+{ goenv_step go1.26.3; printf '%s\n        env:\n          GOTOOLCHAIN: local\n' "$BUILD_TEST"; } | gojob "" | wf
+run_case "go toolchain after setup-go: a later step env GOTOOLCHAIN: local fails, naming the file" 1 "$WF:"
+run_case "go toolchain after setup-go: a later step env GOTOOLCHAIN: local fails, naming local" 1 "local"
+fresh; gomod test go1.26.3
+{ goenv_step go1.26.3; printf '%s\n' "$BUILD_TEST"; printf '      - name: back to local\n        run: echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"\n'; } | gojob "" | wf
+run_case "go toolchain after setup-go: a later GITHUB_ENV write of local fails, naming the file" 1 "$WF:"
+run_case "go toolchain after setup-go: a later GITHUB_ENV write of local fails, naming local" 1 "local"
+fresh; gomod test go1.26.3
+{ goenv_step go1.26.3; printf '%s\n        env:\n          GOTOOLCHAIN: go1.26.3\n' "$BUILD_TEST"; } | gojob go1.26.3 | wf
+run_case "go toolchain after setup-go: later env keys equal to the write pass" 0
+
+# 168: a job whose go commands build go.mod files with different toolchain
+#      lines is refused (survivor: several toolchains in one job was
+#      accepted), by working-directory and by 'go -C dir'
+fresh; gomod test go1.26.3; gomod triage/rescan go1.25.14
+{ goenv_step go1.26.3; printf '%s\n      - name: rescan\n        working-directory: triage/rescan\n        run: go build ./...\n' "$BUILD_TEST"; } | gojob "" | wf
+run_case "go toolchain after setup-go: two working-directories with different toolchains fail, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: two working-directories with different toolchains fail, naming why" 1 "different toolchain lines"
+fresh; gomod test go1.26.3; gomod triage/rescan go1.25.14
+{ goenv_step go1.26.3; printf '%s\n      - name: rescan\n        run: go -C triage/rescan build ./...\n' "$BUILD_TEST"; } | gojob "" | wf
+run_case "go toolchain after setup-go: go -C a dir of another toolchain fails, naming file:line" 1 "$WF:$(setup_go_line)"
+run_case "go toolchain after setup-go: go -C a dir of another toolchain fails, naming why" 1 "different toolchain lines"
+
+# 169: 'go -C dir' counts as building dir (survivor): the toolchain line of the
+#      -C directory decides, from the repository root
+fresh; gomod triage/rescan go1.25.14
+{ goenv_step go1.25.14; printf '      - name: rescan\n        run: go -C triage/rescan build ./...\n'; } | gojob "" | wf
+run_case "go toolchain after setup-go: go -C triage/rescan with its toolchain written passes" 0
+fresh; gomod triage/rescan go1.25.14
+{ goenv_step go1.26.3; printf '      - name: rescan\n        run: go -C triage/rescan build ./...\n'; } | gojob "" | wf
+run_case "go toolchain after setup-go: go -C triage/rescan with another toolchain written fails, naming the value" 1 "GOTOOLCHAIN=go1.25.14"
+
+# 170: the real workflows: every setup-go step (validate.yml's two Go jobs,
+#      e2e.yml, rescan.yml) is followed by the step 'GOTOOLCHAIN after
+#      setup-go', commented with the setup-go source line, then by the kept
+#      'go version is the GOTOOLCHAIN version' check; they pass without their
+#      job env GOTOOLCHAIN and fail with a later step env GOTOOLCHAIN: local
+real_out=$(python3 - "$HERE/.." <<'PY'
+import glob, os, re, sys
+import yaml
+root = sys.argv[1]
+write = re.compile(r'GOTOOLCHAIN=go1\.\d+\.\d+"?\s*>>\s*"?\$GITHUB_ENV')
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def text(node):
+    return node.value.strip() if isinstance(node, yaml.ScalarNode) else ""
+seen = []
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.yml"))):
+    rel = os.path.relpath(path, root)
+    lines = open(path).read().splitlines()
+    doc = yaml.compose(open(path))
+    for jk, job in scalar(doc, "jobs").value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        for i, step in enumerate(steps.value):
+            if not text(scalar(step, "uses")).startswith("actions/setup-go@"):
+                continue
+            seen.append(f"{rel}:{jk.value}")
+            nxt = steps.value[i + 1:i + 3]
+            names = [text(scalar(s, "name")) for s in nxt]
+            if names != ["GOTOOLCHAIN after setup-go", "go version is the GOTOOLCHAIN version"]:
+                print(f"FAIL {rel} job {jk.value}: the steps after setup-go are {names}, not 'GOTOOLCHAIN after setup-go' then 'go version is the GOTOOLCHAIN version'")
+                continue
+            if not write.search(text(scalar(nxt[0], "run"))):
+                print(f"FAIL {rel} job {jk.value}: 'GOTOOLCHAIN after setup-go' does not write GOTOOLCHAIN=go1.x.y to GITHUB_ENV")
+            n = nxt[0].start_mark.line - 1
+            comment = []
+            while n >= 0 and lines[n].strip().startswith("#"):
+                comment.append(lines[n]); n -= 1
+            if not any("src/main.ts" in l for l in comment):
+                print(f"FAIL {rel} job {jk.value}: 'GOTOOLCHAIN after setup-go' carries no comment citing the setup-go source line (src/main.ts)")
+want = ["e2e.yml", "rescan.yml", "validate.yml", "validate.yml"]
+got = sorted(os.path.basename(s.split(":")[0]) for s in seen)
+if got != want:
+    print(f"FAIL real workflows: setup-go jobs {seen}, expected validate.yml's two, e2e.yml and rescan.yml")
+PY
+)
+if [ -n "$real_out" ]; then
+  printf '%s\n' "$real_out"; FAILURES=$((FAILURES + $(printf '%s\n' "$real_out" | wc -l)))
+else
+  echo "ok   go toolchain after setup-go: the real workflows write GOTOOLCHAIN right after setup-go, before the go version check"
+fi
+fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+cp "$HERE/../test/renovate/package.json" "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/" 2>/dev/null
+cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
+sed -i '/^ *GOTOOLCHAIN: go1\./d' "$SB"/.github/workflows/{validate,e2e,rescan}.yml
+grep -q '^ *GOTOOLCHAIN: go1\.' "$SB"/.github/workflows/*.yml && { echo "FAIL case 170 fixture: a GOTOOLCHAIN env key is left"; FAILURES=$((FAILURES+1)); }
+run_case "go toolchain after setup-go: the real workflows without their GOTOOLCHAIN env keys pass" 0
+grep -q -- '- name: release switches (Req 7.7)' "$SB/.github/workflows/rescan.yml" || { echo "FAIL case 170 fixture: rescan.yml has no 'release switches' step to put a step before"; FAILURES=$((FAILURES+1)); }
+sed -i '/- name: release switches (Req 7.7)/i\
+      - name: back to local\
+        env:\
+          GOTOOLCHAIN: local\
+        run: go version' "$SB/.github/workflows/rescan.yml"
+grep -q 'name: back to local' "$SB/.github/workflows/rescan.yml" || { echo "FAIL case 170 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "go toolchain after setup-go: the real rescan.yml with a later step env GOTOOLCHAIN: local fails, naming the file" 1 ".github/workflows/rescan.yml:"
+
+# --- the Renovate bot image pinned by digest (review F30 part 3, Req 7.5) ---
+# renovatebot/github-action runs 'docker run' on '<renovate-image>:<renovate-version>'
+# (src/docker.ts at the pinned SHA a447f091, v43.0.9: image() joins the two
+# inputs with ':', defaults ghcr.io/renovatebot/renovate and '41'), so without
+# inputs the bot image is a moving major tag under the pinned action SHA. The
+# only input shape that names a digest is renovate-version '<version>@sha256:<64 hex>'
+# with renovate-image absent or ghcr.io/renovatebot/renovate; a digest put in
+# renovate-image would get ':<version>' appended after it. A use of the action
+# fails by file:line unless its image is ghcr.io/renovatebot/renovate:<version>@sha256:<64 hex>,
+# and fails when that <version> differs from the renovate version the validator's
+# lockfile holds (test/renovate/package-lock.json, packages["node_modules/renovate"].version).
+RENOVATE_USES='renovatebot/github-action@a447f09147d00e00ae2a82ad5ef51ca89352da80 # v43.0.9'
+renovate_lock() { # version -> test/renovate/package-lock.json holding renovate at that version
+  mkdir -p "$SB/test/renovate"
+  printf '{"name":"v","lockfileVersion":3,"requires":true,"packages":{"":{"name":"v"},"node_modules/renovate":{"version":"%s"}}}\n' "$1" > "$SB/test/renovate/package-lock.json"
+}
+renovate_wf() { # with-lines (each '          key: value') -> the action step on line 7
+  wf_head; printf '      - uses: %s\n        with:\n          token: x\n' "$RENOVATE_USES"
+  [ -n "${1:-}" ] && printf '%s\n' "$1"
+  return 0
+}
+
+# 153: the action with no image inputs is refused, naming file:line and the
+#      digest to give at the lockfile's version
+fresh; renovate_lock 41.173.1; renovate_wf | wf
+run_case "renovate image: github-action without image inputs fails, naming file:line" 1 "$WF:7"
+run_case "renovate image: github-action without image inputs fails, naming the input" 1 "renovatebot/github-action without a bot image digest (renovate-version 41.173.1@sha256:"
+
+# 154: a tag-only version, the moving major and a placeholder digest are refused
+for v in 41.173.1 41 "'41.173.1'" 41.173.1@sha256:PENDING; do
+  fresh; renovate_lock 41.173.1; renovate_wf "          renovate-version: $v" | wf
+  run_case "renovate image: renovate-version $v fails, naming file:line" 1 "$WF:7"
+  run_case "renovate image: renovate-version $v fails, naming the missing digest" 1 "without a bot image digest"
+done
+
+# 155: the digest in renovate-image does not count: the action appends
+#      ':<renovate-version>' (default '41') after it
+fresh; renovate_lock 41.173.1
+renovate_wf "          renovate-image: ghcr.io/renovatebot/renovate:41.173.1@$DIGEST" | wf
+run_case "renovate image: a digest in renovate-image fails, naming file:line" 1 "$WF:7"
+
+# 156: another image, digest-pinned, is not the Renovate bot image
+fresh; renovate_lock 41.173.1
+renovate_wf "          renovate-image: ghcr.io/x/renovate
+          renovate-version: 41.173.1@$DIGEST" | wf
+run_case "renovate image: a renovate-image other than ghcr.io/renovatebot/renovate fails" 1 "$WF:7"
+
+# 157: a pinned image at another version than the validator's lockfile is
+#      refused, naming both versions
+fresh; renovate_lock 41.173.1; renovate_wf "          renovate-version: 41.170.0@$DIGEST" | wf
+run_case "renovate image: a version other than the lockfile's fails, naming file:line" 1 "$WF:7"
+run_case "renovate image: a version other than the lockfile's fails, naming both" 1 "bot image 41.170.0 differs from the validator lockfile renovate 41.173.1"
+
+# 158: a pinned image with no validator lockfile to compare is refused,
+#      naming the lockfile
+fresh; renovate_wf "          renovate-version: 41.173.1@$DIGEST" | wf
+run_case "renovate image: no validator lockfile fails, naming file:line" 1 "$WF:7"
+run_case "renovate image: no validator lockfile fails, naming the lockfile" 1 "test/renovate/package-lock.json"
+
+# 159: controls: the digest at the lockfile's version passes, with
+#      renovate-image absent, given as the default, and quoted
+fresh; renovate_lock 41.173.1; renovate_wf "          renovate-version: 41.173.1@$DIGEST" | wf
+run_case "renovate image: renovate-version 41.173.1@sha256 at the lockfile's version passes" 0
+fresh; renovate_lock 41.173.1
+renovate_wf "          renovate-image: ghcr.io/renovatebot/renovate
+          renovate-version: '41.173.1@$DIGEST'" | wf
+run_case "renovate image: the default renovate-image named, version quoted, passes" 0
+
+# 160: the real renovate.yml pins the index digest of
+#      ghcr.io/renovatebot/renovate:41.173.1 measured on 2026-12-03, passes with
+#      the real lockfile, and is refused with that digest taken out
+RENOVATE_INDEX=sha256:e998e1218fe572e23278d8808186a310784f7cb2ac8055307183ffc51d3a59e5
+fresh; mkdir -p "$SB/.github/workflows" "$SB/test/renovate"
+cp "$HERE/../.github/workflows/renovate.yml" "$SB/.github/workflows/"
+cp "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/"
+if grep -qE "renovate-version: [\"']?41\.173\.1@$RENOVATE_INDEX[\"']?([[:space:]]|$)" "$SB/.github/workflows/renovate.yml"; then
+  echo "ok   renovate image: the real renovate.yml pins 41.173.1@$RENOVATE_INDEX"
+else
+  echo "FAIL renovate image: the real renovate.yml does not pin renovate-version 41.173.1@$RENOVATE_INDEX"; FAILURES=$((FAILURES+1))
+fi
+grep -q '2026-12-03' "$SB/.github/workflows/renovate.yml" \
+  || { echo "FAIL renovate image: the real renovate.yml gives no measuring date 2026-12-03"; FAILURES=$((FAILURES+1)); }
+run_case "renovate image: the real renovate.yml with the real lockfile passes" 0
+RENOVATE_LINE=$(grep -n 'renovatebot/github-action@' "$SB/.github/workflows/renovate.yml" | cut -d: -f1)
+sed -i "s#@$RENOVATE_INDEX##" "$SB/.github/workflows/renovate.yml"
+run_case "renovate image: the real renovate.yml without the digest fails, naming file:line" 1 ".github/workflows/renovate.yml:$RENOVATE_LINE"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

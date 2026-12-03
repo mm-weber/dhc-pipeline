@@ -23,6 +23,70 @@
 # GOLANG_REFERENCE), whatever its value looks like; versions, shas, tarball
 # urls and checksums are not references (F5).
 #
+# Every workflow (*.yml, *.yaml) parses as exactly one YAML document; one that
+# does not (two documents, a YAML error, no document) fails by name and line,
+# once, since the workflow rules below cannot read it (review findings 3, 4).
+#
+# npm trees in workflows come from a committed lockfile (review F29, Req 7.5):
+# an npm invocation whose subcommand is not 'ci' or 'audit' (options before
+# the subcommand skipped, as 'npm --prefix dir install'; a backslash line
+# break joined), and any yarn, pnpm, npx, bunx or corepack invocation,
+# resolves packages at run time and fails by file:line; text after a '#'
+# comment is not a command. 'npm ci' passes only where its working directory
+# holds a package-lock.json, and 'npm audit signatures' runs after it in that
+# directory (a later step of the same job, or later in the same step). An
+# audit that cannot fail the job (its step has continue-on-error, 'set +e'
+# precedes it in the run, or '||' follows it) is refused by file:line and does
+# not count. Read from the parsed workflow YAML; the working directory is the
+# step's, the job's or the workflow's defaults.run.working-directory, joined
+# with a leading 'cd <dir> &&' of the same run line; any other 'cd' is not
+# followed.
+#
+# BuildKit and binfmt in workflows are pinned by digest (review F30, Req 7.5):
+# docker/setup-buildx-action and docker/setup-qemu-action otherwise pull
+# moving tags (moby/buildkit:buildx-stable-1, tonistiigi/binfmt:latest), so
+# what builds the signed image could change under the pinned action SHA. A
+# step using setup-buildx-action fails by file:line unless one line of its
+# 'with: driver-opts' is image=moby/buildkit:<version>@sha256:<64 hex>; a step
+# using setup-qemu-action fails unless its 'with: image' is
+# tonistiigi/binfmt:<version>@sha256:<64 hex>. Read from the parsed workflow
+# YAML; the line named is the step's uses:.
+#
+# The Go toolchain comes through the module proxy (review F30, Req 7.5):
+# actions/setup-go installs a Go from its own download, outside any checksum
+# here. Every go.mod carries a 'toolchain go1.x.y' line (missing or of another
+# shape fails by file:line). The pinned setup-go (v7.0.0, src/main.ts:181-195)
+# always writes GOTOOLCHAIN=local to GITHUB_ENV, which overrides every env key
+# for the later steps (actions/runner JobExtension.cs:245; review blocker 1,
+# 3.14), so the step right after each setup-go step writes exactly
+# 'GOTOOLCHAIN=go1.x.y' to "$GITHUB_ENV", go1.x.y being the toolchain line of
+# the go.mod its go-version-file names, or without one of the go.mod beside
+# the job's go commands (their working-directory, and 'go -C dir'); go.mod
+# files with different toolchain lines in one job, no such write, or a step
+# with no go.mod to read fail by the setup-go step's file:line. A GOTOOLCHAIN
+# env key (the setup-go step's, the job's or the workflow's) is optional;
+# when present, a different value, 'local', 'auto', 'path' or a '+' suffix
+# fails by that file:line, and so does any later step's env GOTOOLCHAIN or
+# GITHUB_ENV write of GOTOOLCHAIN that differs. setup-go only bootstraps
+# (review F30 part 2b): given a go.mod with a toolchain line through
+# go-version-file it installs that toolchain from its own download, so the go
+# command never fetches it through the proxy. A setup-go step gives
+# 'go-version' equal to the 'go' line of that go.mod; go-version-file on a
+# go.mod with a toolchain line, a go-version other than the go line, and a
+# go-version equal to the GOTOOLCHAIN in force fail by the step's file:line.
+# Read from the parsed workflow YAML.
+#
+# The Renovate bot image is pinned by digest (review F30 part 3, Req 7.5):
+# renovatebot/github-action runs 'docker run <renovate-image>:<renovate-version>'
+# (defaults ghcr.io/renovatebot/renovate and the moving major '41'), so the
+# bot could change under the pinned action SHA. A step using the action fails
+# by file:line unless its 'with: renovate-version' is <version>@sha256:<64 hex>
+# and renovate-image is absent or ghcr.io/renovatebot/renovate (a digest in
+# renovate-image would get ':<version>' appended after it), and fails when
+# that <version> differs from the renovate the validator's lockfile holds
+# (test/renovate/package-lock.json, packages["node_modules/renovate"].version)
+# or that lockfile is missing. Read from the parsed workflow YAML.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -48,7 +112,7 @@ GIT_REF_RE='git\+https://[^#"]+#v?[0-9][^ "'"'"']*'
 scan_dirs=()
 [ -d "$ROOT/image" ] && scan_dirs+=("$ROOT/image")
 [ -d "$ROOT/chart" ] && scan_dirs+=("$ROOT/chart")
-[ ${#scan_dirs[@]} -eq 0 ] && { echo "lint-pins: nothing to scan"; exit 0; }
+[ ${#scan_dirs[@]} -eq 0 ] && [ ! -d "$ROOT/.github/workflows" ] && { echo "lint-pins: nothing to scan"; exit 0; }
 
 while IFS= read -r -d '' file; do
   rel="${file#"$ROOT"/}"
@@ -562,7 +626,7 @@ PY
       fi
     fi
   fi
-done < <(find "${scan_dirs[@]}" -type f -name '*.yaml' -print0)
+done < <([ ${#scan_dirs[@]} -gt 0 ] && find "${scan_dirs[@]}" -type f -name '*.yaml' -print0)
 
 # --- variant parity (docs/CONVENTIONS.md, "Naming") -------------------------
 #
@@ -607,6 +671,400 @@ if [ -d "$ROOT/image" ]; then
       violations=$((violations + 1))
     fi
   done < <(find "$ROOT/image" -mindepth 2 -maxdepth 2 -type f -name 'image.yaml' | sort)
+fi
+
+# --- every workflow is one YAML document (review findings 3 and 4, 3.14) ----
+# The workflow rules below read each workflow as one parsed YAML document and
+# would pass over a file that is not one (two documents, a YAML error, no
+# document at all) without a word. Such a file fails here, once, by name and
+# line.
+if [ -d "$ROOT/.github/workflows" ]; then
+  parse_out=$(python3 - "$ROOT" <<'PY'
+import os, sys, glob
+import yaml
+root = sys.argv[1]
+paths = glob.glob(os.path.join(root, ".github/workflows/*.yml")) + glob.glob(os.path.join(root, ".github/workflows/*.yaml"))
+for path in sorted(paths):
+    rel = os.path.relpath(path, root)
+    ln, why = 1, "no document"
+    try:
+        with open(path) as f:
+            doc = yaml.compose(f)
+        if doc is not None:
+            continue
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        ln, why = (mark.line + 1 if mark else 1), str(e).splitlines()[0]
+    print(f"::error file={rel},line={ln}::{rel}: not one YAML document (lint-pins cannot check it): {why}")
+PY
+)
+  if [ -n "$parse_out" ]; then
+    printf '%s\n' "$parse_out"
+    violations=$((violations + $(printf '%s\n' "$parse_out" | wc -l)))
+  fi
+fi
+
+# --- npm installs from a committed lockfile (review F29, Req 7.5) -----------
+if [ -d "$ROOT/.github/workflows" ]; then
+  npm_out=$(python3 - "$ROOT" <<'PY'
+import os, re, sys, glob
+import yaml
+root = sys.argv[1]
+# a command word starts the text or follows a blank or a shell operator
+word = re.compile(r'(?:^|(?<=[\s;&|(`"\']))(npm|yarn|pnpm|npx|bunx|corepack)(?=$|[\s;&|)`"\'])')
+runners = ("yarn", "pnpm", "npx", "bunx", "corepack")
+# npm options that take the next word as their value
+valued = ("--prefix", "-C", "-w", "--workspace", "--userconfig", "--cache", "--registry", "--loglevel")
+audit = re.compile(r'(?:^|(?<=[\s;&|(`"\']))npm\s+audit\s+signatures(?=$|[\s;&|)`"\'])')
+swallow = re.compile(r'\s*\|\|')
+errexit_off = re.compile(r'(?:^|[\s;&|(])set\s+(?:\+[a-zA-Z]*e|\+o\s+errexit)')
+lead_cd = re.compile(r'\s*cd\s+([^\s;&|]+)\s*&&')
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def wdir(node):
+    run = scalar(scalar(node, "defaults"), "run")
+    v = scalar(run, "working-directory")
+    return v.value if isinstance(v, yaml.ScalarNode) else None
+def norm(d):
+    return os.path.normpath(d or ".")
+def subcommand(rest):
+    # the first word after npm that is neither an option nor an option's value
+    words = rest.split()
+    k = 0
+    while k < len(words) and words[k].startswith("-"):
+        k += 2 if words[k] in valued else 1
+    return words[k] if k < len(words) else None
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
+    rel = os.path.relpath(path, root)
+    with open(path) as f:
+        text = f.read()
+    raw = text.splitlines()
+    try:
+        doc = yaml.compose(text)
+    except yaml.YAMLError:
+        continue  # reported above as not one YAML document
+    jobs = scalar(doc, "jobs")
+    if not isinstance(jobs, yaml.MappingNode):
+        continue
+    wf_dir = wdir(doc)
+    for jk, job in jobs.value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        job_dir = wdir(job) or wf_dir
+        cis, audits = [], []   # (order in the job, dir, line)
+        order = 0
+        for i, step in enumerate(steps.value):
+            run = scalar(step, "run")
+            if not isinstance(run, yaml.ScalarNode):
+                continue
+            wd = scalar(step, "working-directory")
+            d = norm(wd.value if isinstance(wd, yaml.ScalarNode) else job_dir)
+            coe = scalar(step, "continue-on-error")
+            can_fail = not (isinstance(coe, yaml.ScalarNode) and coe.value.strip() != "false")
+            # each command is found on its raw lines, comments left out and a
+            # backslash line break joined, so the report names the line a
+            # reader sees; a block scalar ends on the line before its end mark
+            last = run.end_mark.line if run.end_mark.column > 0 else run.end_mark.line - 1
+            logical, start = "", None
+            lines = []
+            for n in range(run.start_mark.line, min(last + 1, len(raw))):
+                line = re.sub(r'(^|\s)#.*$', '', raw[n])
+                if n == run.start_mark.line:
+                    line = line.split("run:", 1)[-1]
+                if start is None:
+                    start = n
+                if line.rstrip().endswith("\\"):
+                    logical += line.rstrip()[:-1] + " "
+                    continue
+                lines.append((start, logical + line))
+                logical, start = "", None
+            if start is not None:
+                lines.append((start, logical))
+            errexit = True
+            for n, line in lines:
+                ld = d
+                m = lead_cd.match(line)
+                if m:
+                    ld = norm(os.path.join(d, m.group(1)))
+                for w in word.finditer(line):
+                    tool = w.group(1)
+                    if tool in runners:
+                        what = tool
+                    else:
+                        sub = subcommand(line[w.end():])
+                        if sub in (None, "ci", "audit"):
+                            if sub == "ci":
+                                order += 1
+                                cis.append((order, ld, n + 1))
+                            continue
+                        what = f"npm {sub}"
+                    print(f"::error file={rel},line={n + 1}::{rel}:{n + 1}: {what} without a lockfile (Req 7.5): use npm ci in a directory that commits package.json and package-lock.json (as test/renovate/)")
+                for a in audit.finditer(line):
+                    off = errexit_off.search(line, 0, a.start())
+                    if off:
+                        errexit = False
+                    if not can_fail or not errexit or swallow.match(line, a.end()):
+                        print(f"::error file={rel},line={n + 1}::{rel}:{n + 1}: npm audit signatures cannot fail the job (continue-on-error, set +e before it, or || after it) (Req 7.5)")
+                        continue
+                    order += 1
+                    audits.append((order, ld))
+                if errexit_off.search(line):
+                    errexit = False
+        for k, d, ln in cis:
+            if not os.path.isfile(os.path.join(root, d, "package-lock.json")):
+                print(f"::error file={rel},line={ln}::{rel}:{ln}: npm ci in {d}/ has no package-lock.json committed beside a package.json (Req 7.5)")
+            elif not any(j > k and ad == d for j, ad in audits):
+                print(f"::error file={rel},line={ln}::{rel}:{ln}: npm ci in {d}/ is not followed in job '{jk.value}' by npm audit signatures in that directory (Req 7.5)")
+PY
+)
+  if [ -n "$npm_out" ]; then
+    printf '%s\n' "$npm_out"
+    violations=$((violations + $(printf '%s\n' "$npm_out" | wc -l)))
+  fi
+fi
+
+# --- BuildKit and binfmt pinned by digest (review F30, Req 7.5) -------------
+if [ -d "$ROOT/.github/workflows" ]; then
+  bk_out=$(python3 - "$ROOT" <<'PY'
+import os, re, sys, glob
+import yaml
+root = sys.argv[1]
+tag = r':[A-Za-z0-9_][A-Za-z0-9._-]{0,127}@sha256:[a-f0-9]{64}'
+buildkit = re.compile(r'image=moby/buildkit' + tag)
+binfmt = re.compile(r'tonistiigi/binfmt' + tag)
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def text(node):
+    return node.value.strip() if isinstance(node, yaml.ScalarNode) else ""
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
+    rel = os.path.relpath(path, root)
+    try:
+        with open(path) as f:
+            doc = yaml.compose(f)
+    except yaml.YAMLError:
+        continue  # yamllint and actionlint report an unreadable workflow
+    jobs = scalar(doc, "jobs")
+    if not isinstance(jobs, yaml.MappingNode):
+        continue
+    for _, job in jobs.value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        for step in steps.value:
+            uses = scalar(step, "uses")
+            u = text(uses)
+            if not u:
+                continue
+            ln = uses.start_mark.line + 1
+            with_ = scalar(step, "with")
+            if u.startswith("docker/setup-buildx-action@"):
+                opts = [l.strip() for l in text(scalar(with_, "driver-opts")).splitlines()]
+                if not any(buildkit.fullmatch(l) for l in opts):
+                    print(f"::error file={rel},line={ln}::{rel}:{ln}: setup-buildx-action without a BuildKit digest (driver-opts image=moby/buildkit:vX.Y.Z@sha256:...) (Req 7.5)")
+            elif u.startswith("docker/setup-qemu-action@"):
+                if not binfmt.fullmatch(text(scalar(with_, "image"))):
+                    print(f"::error file={rel},line={ln}::{rel}:{ln}: setup-qemu-action without a binfmt digest (image: tonistiigi/binfmt:qemu-vX.Y.Z@sha256:...) (Req 7.5)")
+PY
+)
+  if [ -n "$bk_out" ]; then
+    printf '%s\n' "$bk_out"
+    violations=$((violations + $(printf '%s\n' "$bk_out" | wc -l)))
+  fi
+fi
+
+# --- the Renovate bot image pinned by digest (review F30 part 3, Req 7.5) ---
+if [ -d "$ROOT/.github/workflows" ]; then
+  rb_out=$(python3 - "$ROOT" <<'PY'
+import os, re, sys, glob, json
+import yaml
+root = sys.argv[1]
+default_image = "ghcr.io/renovatebot/renovate"
+pinned = re.compile(r'([A-Za-z0-9_][A-Za-z0-9._-]{0,127})@sha256:[a-f0-9]{64}')
+lock_rel = "test/renovate/package-lock.json"
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def text(node):
+    return node.value.strip() if isinstance(node, yaml.ScalarNode) else ""
+try:
+    with open(os.path.join(root, lock_rel)) as f:
+        locked = json.load(f)["packages"]["node_modules/renovate"]["version"]
+except (OSError, ValueError, KeyError, TypeError):
+    locked = None
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
+    rel = os.path.relpath(path, root)
+    try:
+        with open(path) as f:
+            doc = yaml.compose(f)
+    except yaml.YAMLError:
+        continue  # yamllint and actionlint report an unreadable workflow
+    jobs = scalar(doc, "jobs")
+    if not isinstance(jobs, yaml.MappingNode):
+        continue
+    for _, job in jobs.value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        for step in steps.value:
+            uses = scalar(step, "uses")
+            if not text(uses).startswith("renovatebot/github-action@"):
+                continue
+            ln = uses.start_mark.line + 1
+            err = f"::error file={rel},line={ln}::{rel}:{ln}:"
+            with_ = scalar(step, "with")
+            image = text(scalar(with_, "renovate-image"))
+            m = pinned.fullmatch(text(scalar(with_, "renovate-version")))
+            if image not in ("", default_image) or not m:
+                print(f"{err} renovatebot/github-action without a bot image digest (renovate-version {locked or '<version>'}@sha256:<64 hex>, renovate-image absent or {default_image}); the action runs <renovate-image>:<renovate-version> (Req 7.5)")
+            elif locked is None:
+                print(f"{err} bot image {m.group(1)} has no validator lockfile renovate version to match ({lock_rel}, packages[\"node_modules/renovate\"].version) (Req 7.5)")
+            elif m.group(1) != locked:
+                print(f"{err} bot image {m.group(1)} differs from the validator lockfile renovate {locked} ({lock_rel}) (Req 7.5)")
+PY
+)
+  if [ -n "$rb_out" ]; then
+    printf '%s\n' "$rb_out"
+    violations=$((violations + $(printf '%s\n' "$rb_out" | wc -l)))
+  fi
+fi
+
+# --- the Go toolchain comes through the module proxy (review F30, Req 7.5) --
+gt_out=$(python3 - "$ROOT" <<'PY'
+import os, re, sys, glob
+import yaml
+root = sys.argv[1]
+version = re.compile(r'go1\.\d+\.\d+')
+gocmd = re.compile(r'(?:^|[\s;&|(])go\s+(?:-C\s+(\S+))?')
+# a GOTOOLCHAIN value written to GITHUB_ENV by a step's run
+envwrite = re.compile(r'GOTOOLCHAIN=([^\s"\']*)["\']?\s*>>\s*["\']?\$\{?GITHUB_ENV\}?')
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def text(node):
+    return node.value.strip() if isinstance(node, yaml.ScalarNode) else ""
+def wdir(node):
+    return text(scalar(scalar(scalar(node, "defaults"), "run"), "working-directory")) or None
+# every go.mod: its toolchain line, or None when it has none fit to pin;
+# and its go line, or None
+toolchain, goline = {}, {}
+for dirpath, dirs, files in os.walk(root):
+    dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "node_modules")
+    if "go.mod" not in files:
+        continue
+    path = os.path.join(dirpath, "go.mod")
+    rel = os.path.relpath(path, root)
+    lines = open(path).read().splitlines()
+    tc = [(n + 1, l.split()) for n, l in enumerate(lines) if re.match(r'\s*toolchain(\s|$)', l)]
+    toolchain[rel] = None
+    gl = [l.split() for l in lines if re.match(r'\s*go\s', l)]
+    goline[rel] = gl[0][1] if gl and len(gl[0]) == 2 else None
+    if not tc:
+        ln = next((n + 1 for n, l in enumerate(lines) if re.match(r'\s*go\s', l)), 1)
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: no 'toolchain go1.x.y' line (Req 7.5): the go command fetches that toolchain through the module proxy, checked by the checksum database")
+    elif len(tc[0][1]) != 2 or not version.fullmatch(tc[0][1][1]):
+        ln = tc[0][0]
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: toolchain line is not 'toolchain go1.x.y' (Req 7.5)")
+    else:
+        toolchain[rel] = tc[0][1][1]
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
+    rel = os.path.relpath(path, root)
+    try:
+        with open(path) as f:
+            doc = yaml.compose(f)
+    except yaml.YAMLError:
+        continue  # yamllint and actionlint report an unreadable workflow
+    jobs = scalar(doc, "jobs")
+    if not isinstance(jobs, yaml.MappingNode):
+        continue
+    wf_env, wf_dir = text(scalar(scalar(doc, "env"), "GOTOOLCHAIN")), wdir(doc)
+    for _, job in jobs.value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        job_env, job_dir = text(scalar(scalar(job, "env"), "GOTOOLCHAIN")), wdir(job) or wf_dir
+        # the go.mod files the job's go commands run beside (or name by -C)
+        built = set()
+        for step in steps.value:
+            for m in gocmd.finditer(text(scalar(step, "run"))):
+                d = os.path.normpath(text(scalar(step, "working-directory")) or job_dir or ".")
+                built.add(os.path.normpath(os.path.join(d, m.group(1) or ".", "go.mod")))
+        for i, step in enumerate(steps.value):
+            uses = scalar(step, "uses")
+            if not text(uses).startswith("actions/setup-go@"):
+                continue
+            where = f"{rel}:{uses.start_mark.line + 1}"
+            err = f"::error file={rel},line={uses.start_mark.line + 1}::{where}: setup-go"
+            vf = text(scalar(scalar(step, "with"), "go-version-file"))
+            mods = [os.path.normpath(vf)] if vf else sorted(m for m in built if m in toolchain)
+            if not mods or any(m not in toolchain for m in mods):
+                print(f"{err} with no go.mod to read the toolchain line from (go-version-file, or a go.mod the job builds) (Req 7.5)")
+                continue
+            if any(toolchain[m] is None for m in mods):
+                continue  # the go.mod is reported above by its file:line
+            want = {toolchain[m] for m in mods}
+            if len(want) > 1:
+                print(f"{err} builds go.mod files with different toolchain lines ({', '.join(mods)}): one GOTOOLCHAIN cannot match them (Req 7.5)")
+                continue
+            want = want.pop()
+            src = f"({', '.join(mods)} toolchain line)"
+            # setup-go writes GOTOOLCHAIN=local to GITHUB_ENV (src/main.ts:181-195),
+            # which overrides every env key for the later steps, so the next
+            # step writes the toolchain line back there
+            later = steps.value[i + 1:]
+            nxt = text(scalar(later[0], "run")) if later else ""
+            if want not in [w.group(1) for w in envwrite.finditer(nxt)]:
+                print(f"{err} not followed by a step writing GOTOOLCHAIN={want} to GITHUB_ENV (setup-go writes GOTOOLCHAIN=local there) {src} (Req 7.5)")
+            # after setup-go, no step sets GOTOOLCHAIN to anything else
+            for s in later:
+                e = scalar(scalar(s, "env"), "GOTOOLCHAIN")
+                if isinstance(e, yaml.ScalarNode) and text(e) != want:
+                    print(f"::error file={rel},line={e.start_mark.line + 1}::{rel}:{e.start_mark.line + 1}: step env GOTOOLCHAIN={text(e)} after setup-go, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+                r = scalar(s, "run")
+                for w in envwrite.finditer(text(r)):
+                    if w.group(1) != want:
+                        print(f"::error file={rel},line={r.start_mark.line + 1}::{rel}:{r.start_mark.line + 1}: GITHUB_ENV write of GOTOOLCHAIN={w.group(1)} after setup-go, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+            # the env keys are optional; when present they agree
+            got = text(scalar(scalar(step, "env"), "GOTOOLCHAIN")) or job_env or wf_env
+            if not got:
+                pass
+            elif got in ("local", "auto", "path") or "+" in got:
+                print(f"{err} with GOTOOLCHAIN={got}, refused: it lets a toolchain the proxy did not serve run; set GOTOOLCHAIN={want} {src} (Req 7.5)")
+            elif got != want:
+                print(f"{err} with GOTOOLCHAIN={got}, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+            # setup-go only bootstraps: the go line, never the toolchain itself
+            gos = {goline[m] for m in mods}
+            give = gos.pop() if len(gos) == 1 and None not in gos else None
+            give_s = f"go-version {give}" if give else "go-version equal to the go line"
+            if vf:
+                print(f"{err} installs the toolchain itself (go-version-file {mods[0]} has toolchain {want}): give {give_s} so GOTOOLCHAIN fetches {want} through the proxy (Req 7.5)")
+                continue
+            gv = text(scalar(scalar(step, "with"), "go-version"))
+            if not give:
+                print(f"{err} builds go.mod files without one go line ({', '.join(mods)}): one go-version cannot match them (Req 7.5)")
+            elif gv != give:
+                print(f"{err} with go-version {gv or '(none)'}, not go-version {give} ({', '.join(mods)} go line): setup-go only bootstraps, GOTOOLCHAIN fetches {want} through the proxy (Req 7.5)")
+            if gv and "go" + gv == (got or want):
+                print(f"{err} with go-version {gv} equal to GOTOOLCHAIN={got or want}: the bootstrap would be the toolchain itself, so the proxy never serves it (Req 7.5)")
+PY
+)
+if [ -n "$gt_out" ]; then
+  printf '%s\n' "$gt_out"
+  violations=$((violations + $(printf '%s\n' "$gt_out" | wc -l)))
 fi
 
 if [ "$violations" -gt 0 ]; then

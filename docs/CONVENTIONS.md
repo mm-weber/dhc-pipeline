@@ -109,12 +109,36 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   digests recorded in-repo (cosign since review D4, 2026-09-09; before that
   an installer action pinned its version with no checksum here);
   govulncheck is exact-pinned with the Go module sumdb as its checksum control
-  (`build.yml`), the renovate/json5 test installs are exact-pinned with
-  npm registry integrity verification (`validate.yml`), and the python
+  (`build.yml`), and the python
   packages CI installs (yamllint, yamale + their deps) are exact-pinned with
   their sha256 hashes recorded in `.github/requirements-ci.txt` and installed
   with `pip install --require-hashes`. The e2e probe image, test scaffolding
-  rather than a shipped image, is pinned by digest in `e2e.yml`. Every one of
+  rather than a shipped image, is pinned by digest in `e2e.yml`. Three kinds
+  of executable that ran without a checksum here (one admitted, two picked
+  by action defaults) are pinned since review F29 and F30, and `scripts/lint-pins.sh` fails a workflow without each pin:
+  the Renovate validator's npm tree (renovate, json5 and about 830
+  dependencies) installs with `npm ci` from `test/renovate/package.json`
+  and its `package-lock.json`, every package at its locked version and
+  sha512, then `npm audit signatures` checks the registry signatures and the
+  provenance attestations present (an `npm install` or `npx` in a workflow
+  fails); the images the Actions would otherwise take from a moving default
+  are pinned by digest, BuildKit (`driver-opts: image=moby/buildkit:v0.35.1@sha256:…`
+  of `setup-buildx-action`, default `buildx-stable-1`), binfmt
+  (`image: tonistiigi/binfmt:qemu-v10.2.3@sha256:…` of `setup-qemu-action`,
+  default `latest`) and the Renovate bot (`renovate-version: 41.173.1@sha256:…`
+  of `renovatebot/github-action`, default the major `41`, at the version the
+  validator lockfile holds); and the Go that runs is the `toolchain` line of
+  each go.mod (`toolchain go1.26.11` in `test/go.mod`), set as the job's
+  `GOTOOLCHAIN`, which the go command fetches through the module proxy and
+  checks against the Go checksum database, as for govulncheck:
+  `actions/setup-go` installs only the bootstrap Go of the `go` line, from
+  its own download, which nothing here checks. setup-go also writes
+  `GOTOOLCHAIN=local` to `GITHUB_ENV` (setup-go v7.0.0 `src/main.ts:190-195`,
+  read 2026-12-03), which overrides the job's `GOTOOLCHAIN` for every later
+  step, so each Go job writes `GOTOOLCHAIN=go1.x.y` back in the step right
+  after setup-go (the go-unit job of `validate.yml` writes
+  `GOTOOLCHAIN=go1.26.11`); `lint-pins.sh` requires that step and Renovate
+  moves it with the toolchain group. Every one of
   these pins carries a Renovate manager (Req 7.6), the Action pins through
   the built-in `github-actions` manager (bumps reviewed, never automerged;
   no postUpgradeTask runs on them: the definition refresh is limited to

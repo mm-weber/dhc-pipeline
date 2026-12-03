@@ -288,8 +288,12 @@ check(
 // timestamps, so that flag is the strongest local evidence (review 1.7).
 {
   const ageRules = config.packageRules.filter((r) => r.minimumReleaseAge !== undefined);
-  check("quarantine: exactly one packageRule carries minimumReleaseAge", ageRules.length === 1, `${ageRules.length}`);
-  const age = ageRules[0] ?? {};
+  // One datasource-wide age rule; the named pins of review F29 and F30 in an
+  // exempt datasource (docker) may carry the same age in rules of their own.
+  const wide = ageRules.filter((r) => r.matchDatasources !== undefined && r.matchPackageNames === undefined && r.matchDepNames === undefined);
+  check("quarantine: exactly one datasource-wide packageRule carries minimumReleaseAge", wide.length === 1, `${wide.length}`);
+  check("quarantine: every packageRule with an age says 3 days, timestamp required", ageRules.every((r) => r.minimumReleaseAge === "3 days" && r.minimumReleaseAgeBehaviour === "timestamp-required"), JSON.stringify(ageRules.map((r) => [r.minimumReleaseAge, r.minimumReleaseAgeBehaviour])));
+  const age = wide[0] ?? {};
   check('quarantine: minimumReleaseAge is "3 days"', age.minimumReleaseAge === "3 days", `${age.minimumReleaseAge}`);
   check('quarantine: a release without a timestamp waits (timestamp-required)', age.minimumReleaseAgeBehaviour === "timestamp-required", `${age.minimumReleaseAgeBehaviour}`);
   const aged = ["github-tags", "github-releases", "npm", "pypi", "helm", "go", "golang-version"];
@@ -379,10 +383,10 @@ check(
 
   // Every datasource a manager here produces is on exactly one list: the
   // custom managers' templates, the `# renovate:` markers in the files they
-  // read, and what the two enabled built-in managers extract from the
-  // workflows and go.mod files (renovate's own extractPackageFile; their
-  // supportedDatasources is wider, gitea-tags among it, than what this
-  // repository makes them produce).
+  // read, and what the three enabled built-in managers extract from the
+  // workflows, the go.mod files and test/renovate/package.json, the one file
+  // npm may read (renovate's own extraction; their supportedDatasources is
+  // wider, gitea-tags among it, than what this repository makes them produce).
   const used = new Set();
   for (const mgr of config.customManagers) if (mgr.datasourceTemplate) used.add(mgr.datasourceTemplate);
   const { execSync } = require("node:child_process");
@@ -407,6 +411,22 @@ check(
     for (const f of execSync("git ls-files -z", { cwd: root }).toString().split("\0").filter(Boolean).filter(filter)) {
       const res = await mod.extractPackageFile(read(f), f, {});
       for (const d of res?.deps ?? []) if (d.datasource && !d.skipReason) used.add(d.datasource);
+    }
+  }
+  check("release age: npm is an enabled manager", config.enabledManagers.includes("npm"));
+  {
+    const { GlobalConfig } = require("renovate/dist/config/global.js");
+    const { getConfig } = require("renovate/dist/config/defaults.js");
+    const { mergeChildConfig, getManagerConfig } = require("renovate/dist/config/index.js");
+    GlobalConfig.set({ localDir: root });
+    try {
+      const npmMgr = require("renovate/dist/modules/manager/npm/index.js");
+      const files = await npmMgr.extractAllPackageFiles(getManagerConfig(mergeChildConfig(getConfig(), config), "npm"), ["test/renovate/package.json"]);
+      for (const pf of files ?? []) for (const d of pf.deps ?? []) if (d.datasource && !d.skipReason) used.add(d.datasource);
+    } catch (e) {
+      check("release age: renovate npm extraction runs", false, e.message);
+    } finally {
+      GlobalConfig.reset();
     }
   }
   check("release age: golang-version is a datasource the config produces (gomod's go directive)", used.has("golang-version"), JSON.stringify([...used]));
@@ -721,22 +741,14 @@ check(
   check("workflow pins: build.yml yields exactly one dep", build.length === 1, `${build.length}`);
   check("workflow pins: no cosign-release key remains for this manager to miss (D4)", !/^\s+cosign-release:/m.test(read(".github/workflows/build.yml")) && !/^\s+cosign-release:/m.test(read(".github/workflows/rescan.yml")));
 
+  // renovate and json5 are pinned once, in test/renovate/package.json, which
+  // the npm manager reads (review F29; the pin rules section below), so
+  // validate.yml has no env pin of its own left.
   const validate = extract(workflowMgr, read(".github/workflows/validate.yml"));
-  for (const [name, re] of [
-    ["renovate", /^\d+\.\d+\.\d+$/],
-    ["json5", /^\d+\.\d+\.\d+$/],
-  ]) {
-    const d = dep(validate, { datasource: "npm", depName: name });
-    check(
-      `workflow pins: ${name} → npm, bare semver`,
-      !!d && re.test(d.currentValue ?? ""),
-      JSON.stringify(validate),
-    );
-  }
   check(
-    "workflow pins: validate.yml yields exactly two deps",
-    validate.length === 2,
-    `${validate.length}`,
+    "workflow pins: validate.yml yields no env pin (renovate and json5 live in test/renovate/package.json)",
+    validate.length === 0,
+    JSON.stringify(validate),
   );
 
   // The other direction: env vars without a marker comment stay invisible.
@@ -1182,6 +1194,290 @@ check(
   }
 }
 
+// --- every pin has a Renovate rule (review F29, F30; owner 2026-11-28) -----
+// The pins F29 and F30 added move only when Renovate moves them, so each one
+// is read here the way the pinned Renovate reads it: its own regex manager
+// (templates applied), its own npm and gomod extraction, its own file match
+// and its own packageRules engine for the group, the versioning and the age.
+//   npm: test/renovate/package.json (renovate, json5) and only that file;
+//     the lockfile beside it is rewritten by Renovate in the same branch
+//     (npm install --package-lock-only --ignore-scripts, the pinned
+//     post-update), so validate.yml carries no second copy of the versions.
+//   docker: build.yml's buildkit and binfmt images, tag and digest.
+//   golang-version: every GOTOOLCHAIN env value, grouped with the gomod
+//     toolchain lines, since lint-pins.sh requires them equal.
+//   docker: renovate.yml's renovate-version, grouped with the npm renovate
+//     update, since lint-pins.sh requires the bot image and the validator
+//     lockfile to name one version. It is looked up as renovate/renovate on
+//     Docker Hub, the only registry the pinned docker datasource dates
+//     releases on ("Only supported on Docker Hub"), so the three-day age can
+//     pass; renovate.yml keeps pulling ghcr.io/renovatebot/renovate by the
+//     digest written back, which fails loudly if the two registries ever
+//     disagree. Example: Renovate 41.180.0, released 2026-12-10, arrives on
+//     2026-12-13 as one pull request that changes package.json,
+//     package-lock.json and renovate-version 41.180.0@<Docker Hub digest>.
+//   Every one of them waits three days, timestamp required.
+{
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const { GlobalConfig } = require("renovate/dist/config/global.js");
+  const { getConfig } = require("renovate/dist/config/defaults.js");
+  const { mergeChildConfig, getManagerConfig } = require("renovate/dist/config/index.js");
+  const fm = require("renovate/dist/workers/repository/extract/file-match.js");
+  const regexMgr = require("renovate/dist/modules/manager/custom/regex/index.js");
+  const { get: getVersioning } = require("renovate/dist/modules/versioning/index.js");
+  const full = mergeChildConfig(getConfig(), config);
+  const effective = async (dep, manager, packageFile, updateType = "patch") =>
+    applyPackageRules({ ...dep, packageRules: config.packageRules, packageName: dep.packageName ?? dep.depName, manager, packageFile, updateType });
+  // What every custom manager whose file patterns Renovate matches to f
+  // extracts from it, through Renovate's own regex manager.
+  const customDeps = async (f) => {
+    const out = [];
+    for (const mgr of config.customManagers) {
+      if (!fm.getMatchingFiles({ managerFilePatterns: mgr.managerFilePatterns }, [f]).includes(f)) continue;
+      for (const d of (await regexMgr.extractPackageFile(read(f), f, mgr))?.deps ?? []) out.push(d);
+    }
+    return out;
+  };
+  const waits = (e) => e.minimumReleaseAge === "3 days" && e.minimumReleaseAgeBehaviour === "timestamp-required";
+  const lock = JSON.parse(read("test/renovate/package-lock.json"));
+  const locked = (name) => lock.packages?.[`node_modules/${name}`]?.version;
+
+  // (a) npm: the validator's package.json, and no other package.json.
+  // Every npm case carries the lockFiles the pinned npm extraction returns
+  // for its package file, because Renovate's matchFileNames matcher
+  // (util/package-rules/files.js) falls back to them: a rule that leaves
+  // the package file out but whose pattern matches its lockfile still
+  // applies (review blocker 2 of 3.14).
+  check("pin rules npm: the npm manager is enabled", config.enabledManagers.includes("npm"), JSON.stringify(config.enabledManagers));
+  const npmCfg = getManagerConfig(full, "npm");
+  const npmMgr = require("renovate/dist/modules/manager/npm/index.js");
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require("node:fs");
+  const { tmpdir } = require("node:os");
+  // Renovate's npm extraction of files under dir, keyed by package file.
+  const extractNpm = async (dir, files) => {
+    GlobalConfig.set({ localDir: dir });
+    try {
+      return Object.fromEntries(((await npmMgr.extractAllPackageFiles(npmCfg, files)) ?? []).map((p) => [p.packageFile, p]));
+    } catch (e) {
+      check(`pin rules npm: renovate npm extraction runs (${files})`, false, e.message);
+      return {};
+    } finally {
+      GlobalConfig.reset();
+    }
+  };
+  const pf = (await extractNpm(root, ["test/renovate/package.json"]))["test/renovate/package.json"];
+  check(
+    "pin rules npm: the extraction carries test/renovate/package-lock.json as its lockfile",
+    JSON.stringify(pf?.lockFiles) === JSON.stringify(["test/renovate/package-lock.json"]),
+    JSON.stringify(pf?.lockFiles),
+  );
+  // The same package.json and lockfile placed elsewhere, in a sandbox, so
+  // the extraction returns the lockFiles it would for that path.
+  const elsewhere = ["package.json", "web/package.json", "docs/site/package.json", "scripts/tool/package.json", "test/renovate/fixtures/package.json"];
+  const npmSb = mkdtempSync(join(tmpdir(), "dhc-npm-"));
+  for (const f of elsewhere) {
+    mkdirSync(join(npmSb, dirname(f)), { recursive: true });
+    writeFileSync(join(npmSb, f), read("test/renovate/package.json"));
+    writeFileSync(join(npmSb, dirname(f), "package-lock.json"), read("test/renovate/package-lock.json"));
+  }
+  const otherPfs = await extractNpm(npmSb, elsewhere);
+  rmSync(npmSb, { recursive: true, force: true });
+  const npmTracks = async (f, lockFiles) =>
+    config.enabledManagers.includes("npm") &&
+    fm.getMatchingFiles(npmCfg, fm.getFilteredFileList(full, [f])).includes(f) &&
+    (await effective({ depName: "left-pad", datasource: "npm", depType: "dependencies", lockFiles }, "npm", f)).enabled !== false;
+  check("pin rules npm: test/renovate/package.json is read", await npmTracks("test/renovate/package.json", pf?.lockFiles));
+  for (const f of elsewhere) {
+    const o = otherPfs[f];
+    const lockFile = join(dirname(f), "package-lock.json");
+    check(`pin rules npm: the extraction of ${f} carries ${lockFile} as its lockfile`, JSON.stringify(o?.lockFiles) === JSON.stringify([lockFile]), JSON.stringify(o?.lockFiles));
+    check(`pin rules npm: a package.json elsewhere (${f}) is not read`, !(await npmTracks(f, o?.lockFiles)));
+    for (const name of ["renovate", "json5"]) {
+      const d = (o?.deps ?? []).find((x) => x.depName === name);
+      const e = d ? await effective({ ...d, lockFiles: o.lockFiles }, "npm", f) : {};
+      check(`pin rules npm: ${name} in ${f} is not offered`, !!d && e.enabled === false, JSON.stringify({ enabled: e.enabled }));
+    }
+  }
+  const npmDeps = {};
+  for (const name of ["renovate", "json5"]) {
+    const x = (pf?.deps ?? []).find((y) => y.depName === name);
+    const d = x && { ...x, lockFiles: pf.lockFiles };
+    npmDeps[name] = d;
+    check(
+      `pin rules npm: ${name} is extracted from package.json at the version the lockfile holds`,
+      !!d && d.datasource === "npm" && !!locked(name) && d.currentValue === locked(name) && d.lockedVersion === locked(name),
+      JSON.stringify(d),
+    );
+    const e = d ? await effective(d, "npm", "test/renovate/package.json") : {};
+    check(`pin rules npm: an update of ${name} in test/renovate/package.json is offered (with its lockFiles)`, !!d && e.enabled !== false, JSON.stringify({ enabled: e.enabled, lockFiles: d?.lockFiles }));
+    check(`pin rules npm: an update of ${name} rewrites the lockfile in the same branch`, !!d && e.updateLockFiles !== false && full.updateLockFiles !== false, JSON.stringify({ updateLockFiles: e.updateLockFiles }));
+    check(`pin rules npm: an update of ${name} waits 3 days, timestamp required`, !!d && waits(e), JSON.stringify({ a: e.minimumReleaseAge, b: e.minimumReleaseAgeBehaviour }));
+  }
+  {
+    // How the lockfile moves: the pinned renovate's npm post-update runs
+    // npm install --package-lock-only, with --ignore-scripts unless the bot
+    // is allowed scripts, which neither renovate.yml nor this config does.
+    let src = "";
+    try { src = readFileSync(require.resolve("renovate/dist/modules/manager/npm/post-update/npm.js"), "utf8"); } catch {}
+    check("pin rules npm: renovate rewrites the lockfile with --package-lock-only and --ignore-scripts", src.includes("--package-lock-only") && src.includes("--ignore-scripts") && src.includes("allowScripts"));
+    check("pin rules npm: the bot is not allowed scripts", !/RENOVATE_ALLOW_SCRIPTS/.test(read(".github/workflows/renovate.yml")) && config.ignoreScripts !== false && config.allowScripts === undefined);
+  }
+  check(
+    "pin rules npm: validate.yml carries no second copy of the versions (RENOVATE_VERSION, JSON5_VERSION gone)",
+    !/RENOVATE_VERSION|JSON5_VERSION/.test(read(".github/workflows/validate.yml")),
+  );
+
+  // (b) docker: the buildkit and binfmt images build.yml pins. Each
+  // versioning is anchored at both ends with literal dots (review 3.14): an
+  // rc or suffixed tag (v0.36.0-rc1, v0.35.1-alpha, qemu-v10.2.3-68) or a
+  // floating one (latest, master, buildx-stable-1) is never proposed as a pin.
+  const buildDeps = await customDeps(".github/workflows/build.yml");
+  const buildText = read(".github/workflows/build.yml");
+  for (const [name, re, valid, invalid, newer] of [
+    ["moby/buildkit", /image=moby\/buildkit:(\S+)@(sha256:[a-f0-9]{64})/, /^v\d+\.\d+\.\d+$/, ["v0.36.0-rc1", "v0.35.1-alpha", "buildx-stable-1", "latest", "master", "v0x35x1"], [["v0.35.2", "v0.35.1"], ["v0.36.0", "v0.35.1"]]],
+    ["tonistiigi/binfmt", /image:\s*tonistiigi\/binfmt:(\S+)@(sha256:[a-f0-9]{64})/, /^qemu-v\d+\.\d+\.\d+$/, ["qemu-v10.2.3-68", "latest", "desktop-v8.1.5", "qemu-v10x2x3"], [["qemu-v10.2.4", "qemu-v10.2.3"], ["qemu-v11.0.0", "qemu-v10.2.3"]]],
+  ]) {
+    const pin = re.exec(buildText);
+    check(`pin rules docker: build.yml pins ${name} by tag and digest`, !!pin && valid.test(pin[1]), pin?.[0]);
+    const ds = buildDeps.filter((d) => d.depName === name);
+    const d = ds[0];
+    check(
+      `pin rules docker: ${name} is extracted from build.yml as a docker dep with its tag and digest`,
+      ds.length === 1 && d.datasource === "docker" && !!pin && d.currentValue === pin[1] && d.currentDigest === pin[2],
+      JSON.stringify(ds),
+    );
+    const e = d ? await effective(d, "custom.regex", ".github/workflows/build.yml") : {};
+    let api;
+    try { api = getVersioning(e.versioning ?? "docker"); } catch {}
+    check(`pin rules docker: ${name}'s versioning reads its pinned tag`, !!d && !!api && api.isValid(d.currentValue), `versioning=${e.versioning}`);
+    for (const [a, b] of newer) {
+      check(`pin rules docker: ${name}'s versioning orders ${a} above ${b}`, !!d && !!api && api.isValid(a) && api.isGreaterThan(a, b) && !api.isGreaterThan(b, a), `versioning=${e.versioning}`);
+    }
+    for (const t of invalid) {
+      check(`pin rules docker: ${name}'s versioning ignores the tag ${t}`, !!d && !!api && !api.isValid(t), `versioning=${e.versioning}`);
+    }
+    check(`pin rules docker: an update of ${name} waits 3 days, timestamp required`, !!d && waits(e), JSON.stringify({ a: e.minimumReleaseAge, b: e.minimumReleaseAgeBehaviour }));
+  }
+
+  // (c) golang-version: GOTOOLCHAIN in the workflows moves with go.mod's toolchain.
+  const gomod = require("renovate/dist/modules/manager/gomod/index.js");
+  const toolchains = [];
+  for (const mod of ["test/go.mod", "triage/rescan/go.mod"]) {
+    const t = ((await gomod.extractPackageFile(read(mod), mod, {}))?.deps ?? []).find((d) => d.depType === "toolchain");
+    const e = t ? await effective(t, "gomod", mod) : {};
+    toolchains.push({ mod, value: t?.currentValue, group: e.groupName, e });
+    check(`pin rules go: ${mod}'s toolchain update is in a group`, !!t && !!e.groupName, JSON.stringify({ groupName: e.groupName }));
+  }
+  const tcGroup = toolchains[0].group;
+  check("pin rules go: both go.mod toolchain updates are in one group", !!tcGroup && toolchains.every((t) => t.group === tcGroup), JSON.stringify(toolchains.map((t) => t.group)));
+  for (const wf of ["validate.yml", "e2e.yml", "rescan.yml"]) {
+    const f = `.github/workflows/${wf}`;
+    const text = read(f);
+    const values = [...text.matchAll(/^\s*GOTOOLCHAIN:\s*go(\S+)\s*$/gm)].map((m) => m[1]);
+    // The per-job step that writes GOTOOLCHAIN to GITHUB_ENV after setup-go
+    // (GREEN-79): the same version, so it moves with the env key and go.mod.
+    const writes = [...text.matchAll(/^.*\bGOTOOLCHAIN=go(\d+\.\d+\.\d+)\b.*$/gm)].map((m) => ({ line: m[0], v: m[1] }));
+    const deps = (await customDeps(f)).filter((d) => d.datasource === "golang-version");
+    const envDeps = deps.filter((d) => /GOTOOLCHAIN:/.test(d.replaceString ?? ""));
+    const writeDeps = deps.filter((d) => /GOTOOLCHAIN=/.test(d.replaceString ?? ""));
+    check(`pin rules go: ${wf} sets GOTOOLCHAIN`, values.length > 0);
+    check(`pin rules go: ${wf} writes GOTOOLCHAIN to GITHUB_ENV`, writes.length > 0);
+    // Was: deps.length === values.length (the env keys only). The writes are
+    // extracted too now, so each kind is counted on its own.
+    check(`pin rules go: every GOTOOLCHAIN env key in ${wf} is extracted once (${values.length})`, envDeps.length === values.length, JSON.stringify(envDeps));
+    check(`pin rules go: every GOTOOLCHAIN=go write in ${wf} is extracted once (${writes.length})`, writeDeps.length === writes.length && deps.length === values.length + writes.length, JSON.stringify(deps));
+    for (const v of values) {
+      const d = envDeps.find((x) => x.currentValue === v);
+      const e = d ? await effective(d, "custom.regex", f) : {};
+      check(
+        `pin rules go: ${wf} GOTOOLCHAIN go${v} reads as ${v}, a go.mod toolchain value, valid for its versioning`,
+        !!d && toolchains.some((t) => t.value === v) && getVersioning(e.versioning ?? "semver").isValid(d.currentValue),
+        JSON.stringify(d),
+      );
+      check(
+        `pin rules go: ${wf} GOTOOLCHAIN go${v} is rewritten as go<new>`,
+        !!d && (d.replaceString ?? "").replace(d.currentValue, "1.99.0").includes("GOTOOLCHAIN: go1.99.0"),
+        JSON.stringify(d?.replaceString),
+      );
+      check(`pin rules go: ${wf} GOTOOLCHAIN go${v} moves in the go.mod toolchain group`, !!d && !!tcGroup && e.groupName === tcGroup, JSON.stringify({ groupName: e.groupName, tcGroup }));
+      check(`pin rules go: ${wf} GOTOOLCHAIN go${v} waits 3 days, timestamp required`, !!d && waits(e), JSON.stringify({ a: e.minimumReleaseAge, b: e.minimumReleaseAgeBehaviour }));
+    }
+    for (const { line, v } of writes) {
+      const d = writeDeps.find((x) => x.currentValue === v && line.includes(x.replaceString ?? "\0"));
+      const e = d ? await effective(d, "custom.regex", f) : {};
+      check(
+        `pin rules go: ${wf} GOTOOLCHAIN=go${v} write reads as ${v} (go outside the value), golang-version, a go.mod toolchain value`,
+        !!d && d.datasource === "golang-version" && d.depName === "go" && d.currentValue === v && toolchains.some((t) => t.value === v),
+        JSON.stringify(d),
+      );
+      // Renovate's auto-replace swaps currentValue inside replaceString; the
+      // line must come out with only the version changed.
+      const rewritten = d ? line.replace(d.replaceString, d.replaceString.replace(d.currentValue, "1.99.0")) : "";
+      check(
+        `pin rules go: ${wf} GOTOOLCHAIN=go${v} write is rewritten as GOTOOLCHAIN=go<new>, the rest of the line kept`,
+        !!d && rewritten === line.replace(`GOTOOLCHAIN=go${v}`, "GOTOOLCHAIN=go1.99.0"),
+        JSON.stringify({ replaceString: d?.replaceString, rewritten }),
+      );
+      check(`pin rules go: ${wf} GOTOOLCHAIN=go${v} write moves in the go.mod toolchain group`, !!d && !!tcGroup && e.groupName === tcGroup, JSON.stringify({ groupName: e.groupName, tcGroup }));
+      check(`pin rules go: ${wf} GOTOOLCHAIN=go${v} write waits 3 days, timestamp required`, !!d && waits(e), JSON.stringify({ a: e.minimumReleaseAge, b: e.minimumReleaseAgeBehaviour }));
+    }
+  }
+  for (const t of toolchains) {
+    check(`pin rules go: ${t.mod}'s toolchain update waits 3 days, timestamp required`, waits(t.e), JSON.stringify({ a: t.e.minimumReleaseAge, b: t.e.minimumReleaseAgeBehaviour }));
+  }
+
+  // (d) docker: the bot image moves with the validator's renovate.
+  {
+    const f = ".github/workflows/renovate.yml";
+    const pin = /renovate-version:\s*([^\s@]+)@(sha256:[a-f0-9]{64})/.exec(read(f));
+    const ds = (await customDeps(f)).filter((d) => d.datasource === "docker");
+    const d = ds[0];
+    check(
+      "pin rules bot image: renovate.yml's renovate-version is extracted as one docker dep, packageName renovate/renovate, with its version and digest",
+      ds.length === 1 && d.packageName === "renovate/renovate" && !!pin && d.currentValue === pin[1] && d.currentDigest === pin[2],
+      JSON.stringify(ds),
+    );
+    // Where the pinned docker datasource looks it up, and why there.
+    {
+      const common = require("renovate/dist/modules/datasource/docker/common.js");
+      const { DockerDatasource } = require("renovate/dist/modules/datasource/docker/index.js");
+      const where = d ? common.getRegistryRepository(d.packageName ?? d.depName, d.registryUrls?.[0] ?? common.DOCKER_HUB) : {};
+      check(
+        "pin rules bot image: it is looked up on Docker Hub as renovate/renovate",
+        where.registryHost === common.DOCKER_HUB && where.dockerRepository === "renovate/renovate" && !d?.registryUrls?.some((u) => u !== common.DOCKER_HUB),
+        JSON.stringify({ where, registryUrls: d?.registryUrls }),
+      );
+      check(
+        "pin rules bot image: the pinned docker datasource dates releases on Docker Hub only (the reason for the lookup)",
+        /^Only supported on Docker Hub/.test(new DockerDatasource().releaseTimestampNote ?? ""),
+      );
+    }
+    check(
+      "pin rules bot image: renovate.yml still pulls ghcr.io/renovatebot/renovate (no renovate-image override)",
+      !/renovate-image:/.test(read(f)) && /uses:\s*renovatebot\/github-action@/.test(read(f)),
+    );
+    check("pin rules bot image: its version is the one the validator lockfile holds", !!pin && pin[1] === locked("renovate"), `${pin?.[1]} vs ${locked("renovate")}`);
+    const e = d ? await effective(d, "custom.regex", f) : {};
+    const n = npmDeps.renovate ? await effective(npmDeps.renovate, "npm", "test/renovate/package.json") : {};
+    check(
+      "pin rules bot image: it moves in one group with the npm renovate update",
+      !!d && !!e.groupName && e.groupName === n.groupName,
+      JSON.stringify({ image: e.groupName, npm: n.groupName }),
+    );
+    check("pin rules bot image: that group is not the toolchain group", !!e.groupName && e.groupName !== tcGroup, JSON.stringify({ image: e.groupName, tcGroup }));
+    check("pin rules bot image: its versioning reads its pinned tag", !!d && getVersioning(e.versioning ?? "docker").isValid(d.currentValue), `versioning=${e.versioning}`);
+    check("pin rules bot image: an update waits 3 days, timestamp required", !!d && waits(e), JSON.stringify({ a: e.minimumReleaseAge, b: e.minimumReleaseAgeBehaviour }));
+    // The rules name the image by the name it is looked up under.
+    const hub = d ? await effective({ ...d, packageName: "renovate/renovate" }, "custom.regex", f) : {};
+    check(
+      "pin rules bot image: its Docker Hub lookup (renovate/renovate) moves in the group of the npm renovate update",
+      !!hub.groupName && hub.groupName === n.groupName,
+      JSON.stringify({ image: hub.groupName, npm: n.groupName }),
+    );
+    check("pin rules bot image: its Docker Hub lookup (renovate/renovate) waits 3 days, timestamp required", waits(hub), JSON.stringify({ a: hub.minimumReleaseAge, b: hub.minimumReleaseAgeBehaviour }));
+  }
+}
+
 // --- a dismissed alert opens no fix PR (Req 3.15; ledger row 3.15) ----------
 // The refusal itself is upstream's: Renovate decides what to open, this
 // repository only supplies the input. So what is pinned here is that input:
@@ -1195,7 +1491,7 @@ check(
     `vulnerabilityAlerts=${JSON.stringify(config.vulnerabilityAlerts)}`,
   );
 
-  const pinnedRenovate = /RENOVATE_VERSION:\s*(\S+)/.exec(read(".github/workflows/validate.yml"))?.[1];
+  const pinnedRenovate = JSON.parse(read("test/renovate/package.json")).dependencies?.renovate;
   try {
     const { getVulnerabilityAlerts } = require("renovate/dist/modules/platform/github/index.js");
     const src = String(getVulnerabilityAlerts);
