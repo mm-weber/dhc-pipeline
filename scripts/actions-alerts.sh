@@ -9,15 +9,20 @@
 #
 # The alerts: GET https://api.github.com/repos/<owner/repo>/dependabot/alerts?state=open&per_page=100
 # with RENOVATE_TOKEN as a bearer token (not GH_TOKEN or GITHUB_TOKEN: the
-# token Renovate reads the alerts with), every page, following the Link
+# token Renovate reads the alerts with; it never appears in curl's arguments,
+# a process list on the runner shows those: the Authorization header goes to
+# curl on stdin (-H @-), written by printf, a shell builtin), every page, following the Link
 # header's rel="next" (a cursor on the same list). A page that does not answer
 # HTTP 200 with a JSON list (a failed connection, any other status, 401 and
 # 403 among them, a body that is no list, a Link that leaves the alert list or
 # returns to a page already read) is tried again, resting as definition-lib.sh
 # sets it (retry_total, retry_rest; DHC_RETRY_RESTS), each retry one line on
-# stderr. When no attempt is left the read fails by name: one ::error line
-# with the status or the curl error and the number of attempts, exit 1, and
-# nothing is written to <out.md>. A failed read is never "no alerts".
+# stderr; a Retry-After header sets the rest. When no attempt is left the read
+# fails by name: one ::error line with the status or the curl error and the
+# number of attempts, exit 1, and nothing is written to <out.md>. A failed
+# read is never "no alerts". A 403 or 429 carrying x-ratelimit-remaining: 0 or
+# a Retry-After header is GitHub's rate limit, named as such, not a missing
+# permission; a 401, 404 or other 403 names the permission the token needs.
 #
 # For each open alert whose package ecosystem is actions:
 #   - the open issue titled exactly 'actions alert: <package> <GHSA id>' is
@@ -128,16 +133,24 @@ while [ -n "$url" ]; do
     after=""
     if ! code=$(curl -q -sS -g --max-time 60 -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' \
         -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
-        -H "Authorization: Bearer ${RENOVATE_TOKEN}" "$url" 2>"$WORK/err"); then
+        -H @- "$url" 2>"$WORK/err" < <(printf 'Authorization: Bearer %s\n' "$RENOVATE_TOKEN")); then
       reason=$(tr -d '\r' < "$WORK/err" | grep . | tail -n 1)
       reason="${reason:-curl failed without a message}"
     elif [ "$code" = 200 ]; then
       if next_url=$(read_page "$url"); then url="$next_url"; continue 2; fi
       reason="${next_url:-the answer could not be read}"
     else
-      [ -f "$WORK/headers" ] && after=$(header_value retry-after "$WORK/headers")
+      remaining=""
+      if [ -f "$WORK/headers" ]; then
+        after=$(header_value retry-after "$WORK/headers")
+        remaining=$(header_value x-ratelimit-remaining "$WORK/headers")
+      fi
       reason="HTTP ${code}"
-      case "$code" in 401 | 403 | 404) reason="${reason} (does RENOVATE_TOKEN hold 'Dependabot alerts: read'?)" ;; esac
+      case "$code" in
+        403 | 429) if [ -n "$after" ] || [ "$remaining" = 0 ]; then reason="${reason}, GitHub's rate limit"
+          elif [ "$code" = 403 ]; then reason="${reason} (does RENOVATE_TOKEN hold 'Dependabot alerts: read'?)"; fi ;;
+        401 | 404) reason="${reason} (does RENOVATE_TOKEN hold 'Dependabot alerts: read'?)" ;;
+      esac
     fi
     if ! rest=$(retry_rest "$attempt" "$after"); then
       err "${REPO}: the open Dependabot alerts could not be read after ${attempt} attempts: ${reason}"
