@@ -102,7 +102,14 @@ expect "a workflow it cannot judge is refused, never a vacuous pass" 0 "$accepte
 # default parts are the release job as Req 2.33 to 2.36 want it; release_wf
 # with no arguments is a workflow the lint accepts.
 GOOD_TOP=""
-GOOD_CONC=$'    concurrency:\n      group: release-${{ matrix.name }}\n      cancel-in-progress: false\n'
+# The release group (Req 2.33, cluster 3.17b): per definition for runs on
+# refs/heads/main, unique per run otherwise, so a pull request's leg never
+# waits in, cancels or is cancelled from a definition's release queue.
+conc() { # group, cancel-in-progress: the job's concurrency block
+  printf '    concurrency:\n      group: %s\n      cancel-in-progress: %s\n' "$1" "$2"
+}
+MAIN_GROUP=$'${{ github.ref == \'refs/heads/main\' && format(\'release-{0}\', matrix.name) || format(\'build-{0}-{1}\', matrix.name, github.run_id) }}'
+GOOD_CONC=$(conc "$MAIN_GROUP" false)$'\n'
 GOOD_CRANE=$'      - name: install cosign and crane\n        if: github.ref == \'refs/heads/main\'\n        run: |\n          set -euo pipefail\n          scripts/install-tool.sh cosign "${RUNNER_TEMP}/bin"\n          scripts/install-tool.sh crane "${RUNNER_TEMP}/bin"\n'
 TAG_IF=$'        if: github.ref == \'refs/heads/main\' && (github.event_name != \'schedule\' || steps.psd.outputs.publish == \'true\')\n'
 TAG_ENV=$'        env:\n          IMAGE: ${{ steps.meta.outputs.image }}\n          DIGEST: ${{ steps.build.outputs.digest }}\n          TAGS: ${{ steps.meta.outputs.tags }}\n          NAME: ${{ matrix.name }}\n'
@@ -112,7 +119,7 @@ GOOD_TAG="$TAG_NAME$TAG_IF$TAG_ENV$TAG_SHA"$'        run: scripts/apply-tags.sh\
 release_wf() { # [top] [job concurrency] [crane step] [tag step] [crane step after the tag step]
   local top="${1-$GOOD_TOP}" conc="${2-$GOOD_CONC}" crane="${3-$GOOD_CRANE}" tag="${4-$GOOD_TAG}" late="${5-}"
   {
-    printf 'name: build\non:\n  push:\n    branches: [main]\n'
+    printf 'name: build\non:\n  pull_request:\n  push:\n    branches: [main]\n  schedule:\n    - cron: "47 4 * * *"\n'
     printf '%s' "$top"
     printf 'jobs:\n  release:\n    name: build ${{ matrix.name }}\n    runs-on: ubuntu-latest\n'
     printf '%s' "$conc"
@@ -145,32 +152,57 @@ $shape: said: $out"
 }
 
 # 3: Req 2.33, no two runs tag one definition at once. The release job that
-#    runs the definitions matrix carries a concurrency group keyed by the
-#    definition (matrix.name), so the nightly, a push to main, a dispatch and
-#    a re-run of one definition queue behind each other, while the other
-#    definitions' legs go on. cancel-in-progress stays false: a leg cancelled
-#    halfway through its tags would leave them split, so the running leg
-#    always ends. A group that leaves out matrix.name puts every definition
-#    in one queue, and a workflow-level group queues or cancels whole runs,
-#    every definition with them; each is refused by name. The accepted shape
-#    says what it held.
+#    runs the definitions matrix carries a concurrency group that, for runs on
+#    refs/heads/main, is keyed by the definition (matrix.name), so the 04:47
+#    nightly, a merge to main, a dispatch and a re-run of one definition on
+#    main queue behind each other, while the other definitions' legs go on.
+#    Any other run (a pull request's leg above all) gets a group unique to the
+#    run: GitHub keeps one waiting run per group, so a pull request's valkey
+#    leg sharing release-valkey would queue behind a running valkey release
+#    and could cancel a waiting one or be cancelled by it (cluster 3.17b).
+#    cancel-in-progress stays false: a leg cancelled halfway through its tags
+#    would leave them split, so the running leg always ends. Refused by name:
+#    no group; a group that leaves out matrix.name, on the whole or on the
+#    main branch side of the expression, which puts every definition in one
+#    queue; a group a pull request shares with the release (plain
+#    release-${{ matrix.name }}, which is what the shape before 3.17b was);
+#    a main branch side unique per run, which lets the nightly and a merge to
+#    main tag one definition at once; cancel-in-progress true; and a
+#    workflow-level group, which queues or cancels whole runs, every
+#    definition with them. The accepted shape says what it held.
+#    Examples, held by the verdicts below: a pull request's valkey leg and the
+#    04:47 nightly's valkey leg never share a group (pr-shares-release is
+#    refused); the nightly and a merge to main do (main-side-per-run is
+#    refused).
 report=""; wrong=0
 fresh; release_wf
 judge good 0 "Req 2.33"
 fresh; release_wf "$GOOD_TOP" ""
 judge no-group 1 "concurrency" "Req 2.33"
-fresh; release_wf "$GOOD_TOP" $'    concurrency:\n      group: release-${{ github.ref }}\n      cancel-in-progress: false\n'
+fresh; release_wf "$GOOD_TOP" "$(conc 'release-${{ github.ref }}' false)"$'\n'
 judge no-matrix-name 1 "matrix.name" "Req 2.33"
-fresh; release_wf "$GOOD_TOP" $'    concurrency:\n      group: release-${{ matrix.name }}\n      cancel-in-progress: true\n'
+fresh; release_wf "$GOOD_TOP" "$(conc $'${{ github.ref == \'refs/heads/main\' && \'release\' || format(\'build-{0}-{1}\', matrix.name, github.run_id) }}' false)"$'\n'
+judge main-side-no-matrix-name 1 "matrix.name" "refs/heads/main" "Req 2.33"
+fresh; release_wf "$GOOD_TOP" "$(conc 'release-${{ matrix.name }}' false)"$'\n'
+judge pr-shares-release 1 "pull request" "Req 2.33"
+fresh; release_wf "$GOOD_TOP" "$(conc $'${{ github.ref == \'refs/heads/main\' && format(\'release-{0}\', matrix.name) || format(\'release-{0}\', matrix.name) }}' false)"$'\n'
+judge pr-side-is-release 1 "pull request" "Req 2.33"
+fresh; release_wf "$GOOD_TOP" "$(conc $'${{ github.ref == \'refs/heads/main\' && format(\'release-{0}-{1}\', matrix.name, github.run_id) || format(\'build-{0}-{1}\', matrix.name, github.run_id) }}' false)"$'\n'
+judge main-side-per-run 1 "refs/heads/main" "Req 2.33"
+fresh; release_wf "$GOOD_TOP" "$(conc "$MAIN_GROUP" true)"$'\n'
 judge cancel-in-progress 1 "cancel-in-progress" "Req 2.33"
 fresh; release_wf $'concurrency:\n  group: build-${{ github.ref }}\n  cancel-in-progress: false\n'
 judge workflow-level 1 "workflow-level" "Req 2.33"
 # The exit slot carries how many shapes got an exit other than the one
 # wanted (0 for the good shape, 1 for each of the others), so it is 0.
-expect "the release job tags one definition at a time, keyed by matrix.name (Req 2.33)" 0 "$wrong" "$report" \
+expect "the release job tags one definition at a time on main, a pull request's leg apart from it (Req 2.33)" 0 "$wrong" "$report" \
   "good: exit 0" "good: names Req 2.33: yes" \
   "no-group: exit 1" "no-group: names concurrency: yes" "no-group: names Req 2.33: yes" \
   "no-matrix-name: exit 1" "no-matrix-name: names matrix.name: yes" "no-matrix-name: names Req 2.33: yes" \
+  "main-side-no-matrix-name: exit 1" "main-side-no-matrix-name: names matrix.name: yes" "main-side-no-matrix-name: names refs/heads/main: yes" "main-side-no-matrix-name: names Req 2.33: yes" \
+  "pr-shares-release: exit 1" "pr-shares-release: names pull request: yes" "pr-shares-release: names Req 2.33: yes" \
+  "pr-side-is-release: exit 1" "pr-side-is-release: names pull request: yes" "pr-side-is-release: names Req 2.33: yes" \
+  "main-side-per-run: exit 1" "main-side-per-run: names refs/heads/main: yes" "main-side-per-run: names Req 2.33: yes" \
   "cancel-in-progress: exit 1" "cancel-in-progress: names cancel-in-progress: yes" "cancel-in-progress: names Req 2.33: yes" \
   "workflow-level: exit 1" "workflow-level: names workflow-level: yes" "workflow-level: names Req 2.33: yes"
 
