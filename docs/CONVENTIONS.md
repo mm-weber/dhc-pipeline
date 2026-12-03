@@ -921,12 +921,20 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   a merge over a red check or a direct push is reported after the fact.
   Check: `scripts/lint-removed.sh`; Check: `scripts/check-removed.sh`.
 - The ruleset that enforces the gates is code: `.github/rulesets/main_sec.json`
-  (GitHub's export format) matches the live ruleset; `CODEOWNERS` names
-  the maintainer per lane (Req 9.10), and `require_code_owner_review` in the
-  export is the switch a second maintainer flips. No pull request check
-  reads this: the daily rescan detects drift, comparing the export with the
+  (GitHub's export format) keeps requiring every check and rule type that
+  `catalogue-policy.yaml` declares under `governance:`, with the strict
+  up-to-date setting on, and every declared check is a job name in a
+  workflow; validate fails naming what the export lacks (Req 9.8, finding
+  F32). Example: deleting `build gate` from the export turns validate red
+  with `main_sec.json does not require "build gate"`. The export matches the
+  live ruleset: the daily rescan detects drift, comparing the export with the
   live ruleset through anonymous reads in both directions
   (`scripts/check-governance.sh` in `rescan.yml`, Req 9.8, 9.9) and failing
   that run by name, after the fact. Example: a required check added to the
   export (as `PR body` was) and not yet applied live turns the next rescan
-  red. Held at review.
+  red. Bypass actors and the values inside the rules, other than the strict
+  setting, are checked by neither.
+  Check: `scripts/lint-governance-policy.sh`; Check: `scripts/check-governance.sh`.
+- `CODEOWNERS` names the maintainer per lane (Req 9.10), and
+  `require_code_owner_review` in the ruleset export is the switch a second
+  maintainer flips. Held at review.

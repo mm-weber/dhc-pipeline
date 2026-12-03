@@ -107,6 +107,15 @@ jobs:
       - name: workflow schedule + permissions vs policy file (Req 7.10)
         run: scripts/lint-workflow-policy.sh
 
+      # Req 9.8 (finding F32, the owner's option 1 of 2026-11-28): the
+      # committed ruleset export keeps requiring every check and rule type
+      # catalogue-policy.yaml declares under governance:, with the strict
+      # up-to-date setting on, and every declared check is a job name in a
+      # workflow. check-governance.sh in the daily rescan holds the live
+      # ruleset equal to the export. PyYAML from the yamllint step above.
+      - name: ruleset export keeps the declared gates (Req 9.8)
+        run: scripts/lint-governance-policy.sh
+
       # Review D3: the release switches are well-formed, or the run refuses
       # naming the key. build.yml reads them through the same reader, so a
       # value this step accepts is the value the release branches on.
@@ -301,6 +310,9 @@ jobs:
       - name: lint-workflow-policy unit tests (Req 7.10)
         run: scripts/lint-workflow-policy_test.sh
 
+      - name: lint-governance-policy unit tests (Req 9.8)
+        run: scripts/lint-governance-policy_test.sh
+
       - name: govulncheck-report unit tests (Req 6.13)
         run: scripts/govulncheck-report_test.sh
       - name: go-candidates unit tests (Req 6.13, finding F21)
@@ -327,7 +339,11 @@ jobs:
         run: scripts/lint-log-anchors.sh statements
       # Req 7.11 (task 16.1): every criterion in requirements.md has exactly
       # one row in docs/live-evidence.md, so a new criterion arrives with its
-      # evidence obligation and a retired number cannot keep a row.
+      # evidence obligation and a retired number cannot keep a row. Since F31
+      # (owner 2026-11-28) an unexercised reason names its kind ('harms
+      # consumers:' or 'awaiting:') and every exercised or defect row cites a
+      # LOG heading that resolves; task 12.1 runs it with --cut, which fails
+      # every awaiting row.
       - name: live-evidence ledger covers every criterion (Req 7.11)
         run: scripts/lint-live-evidence.sh
 

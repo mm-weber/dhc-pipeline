@@ -338,7 +338,8 @@
     - Depends on the final requirements cleanup: owner, repository and registry names parameterized as declared values; Req 1.1's four-component list restated as a reference set, so an adopter carries only the definitions it wants
     - The successor's seed renumbers the rulebook contiguously once, with a recorded old-to-new mapping in its first commit, retiring this repository's stable-ID gaps (primitives pass, 2026-08-26)
     - SLSA Build L2 from the first release (design Decision 15, owner's call of 2026-10-28): the successor's policy file declares the provenance mode `required` from its seed, so the rendered policy demands it (Req 2.28) and the first daily proof applies it; its SECURITY.md claims Build L2 measured against SLSA v1.2 for every digest from its epoch (Req 9.19); ledger row 2.28 is exercised by that first proof. Depends on task group 18
-    - _Requirements: Req 2.11, Req 2.24, Req 2.28, Req 9.19_
+    - Before the cut, `scripts/lint-live-evidence.sh --cut` passes: it fails every ledger row still `awaiting:` an event, so each such row is exercised and recorded in the ledger and `triage/LOG.md`, or names the harm to consumers that keeps it unexercised (`harms consumers: <why>`, the one reason Req 7.11 admits). Requirements check finding F31, the owner's option 1 of 2026-11-28
+    - _Requirements: Req 2.11, Req 2.24, Req 2.28, Req 7.11, Req 9.19_
 
 - [x] 13. Production readiness, cluster D: catalogue posture (review F1, F11, F12, F7, F13 register; spec amendment landed before any of these)
   - [x] 13.1 SECURITY.md, notice, attribution, trust-boundary table
