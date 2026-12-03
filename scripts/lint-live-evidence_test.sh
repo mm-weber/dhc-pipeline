@@ -6,7 +6,14 @@
 # requirements.md has exactly one row, every row names a criterion that
 # exists (a retired number never gets a row back), every row carries one of
 # the four statuses (exercised, defect, drill 16.N, unexercised) and every row
-# says what its evidence or its reason is.
+# says what its evidence or its reason is. An unexercised row's reason names
+# its kind: 'harms consumers: <why>', the one reason Req 7.11 admits, or
+# 'awaiting: <event>', allowed until the track's cut; with --cut (task 12.1)
+# an awaiting row fails. Every exercised or defect row cites at least one
+# triage/LOG.md heading, 'LOG <date>' as the ledger writes it or the anchor
+# forms lint-log-anchors.sh reads ('LOG.md <date>', 'LOG.md#<slug>', with or
+# without 'triage/'), and every citation resolves, by that script's resolver
+# (F31, owner 2026-11-28); drill and unexercised rows need none.
 #
 # Row shape, the ledger's own: a Markdown table row whose first cell is the
 # criterion number:
@@ -18,8 +25,25 @@ FAILURES=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 
-fresh() { # a sandbox with a three-criterion spec; 2.2 is a retired number
-  SB=$(mktemp -d); mkdir -p "$SB/.specs/dhc-catalogue-mvp" "$SB/docs"
+fresh() { # a sandbox with a three-criterion spec (2.2 is a retired number) and a LOG with two day headings
+  SB=$(mktemp -d); mkdir -p "$SB/.specs/dhc-catalogue-mvp" "$SB/docs" "$SB/triage"
+  cat > "$SB/triage/LOG.md" <<'EOF'
+# Triage log
+
+## Rules this log holds itself to
+
+prose
+
+## 2026-08-04 first treatment of CVE-2026-27145 (#22)
+
+### Scope note
+
+reasoning
+
+## 2026-08-05 the tempo fix (#23)
+
+reasoning, and a date in prose: 2026-08-06
+EOF
   cat > "$SB/.specs/dhc-catalogue-mvp/requirements.md" <<'EOF'
 # Requirements
 
@@ -45,10 +69,10 @@ ledger() { # writes the ledger from the rows given as arguments (full table rows
     printf '%s\n' "$@"
   } > "$SB/docs/live-evidence.md"
 }
-R11='| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076 | nature |'
-R12='| 1.2 | the second thing | defect | 2026-09-01 | the field is empty in every attested report, measured 2026-09-27 | nature |'
+R11='| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076; LOG 2026-08-04. | nature |'
+R12='| 1.2 | the second thing | defect | 2026-09-01 | the field is empty in every attested report, measured 2026-09-27 (LOG 2026-08-05) | nature |'
 R21='| 2.1 | the reaction | drill 16.4 | | the step has run daily since 2026-07-29 with nothing to warn about | pull request |'
-R23='| 2.3 | the refusal | unexercised | | no pull request has carried the violation; a 16.15 commit can add it | pull request |'
+R23='| 2.3 | the refusal | unexercised | | awaiting: a 16.15 commit adding the violation | pull request |'
 run() { "$LINT" "$SB" 2>&1; }
 
 # 1: a complete ledger passes and the summary counts the statuses
@@ -127,6 +151,111 @@ out=$(run); rc=$?
 out=$("$LINT" "$HERE/.." 2>&1); rc=$?
 [ "$rc" -eq 0 ] && grep -qE "lint-live-evidence: [0-9]+ criteria, one ledger row each" <<<"$out" \
   && pass "the real ledger covers the real requirements" || fail "real ledger" "rc=$rc" "$out"
+
+# 14: an unexercised row whose reason is harm to consumers passes, with or without --cut
+H23='| 2.3 | the refusal | unexercised | | harms consumers: deleting a published tag breaks every pinned pull | pull request |'
+fresh; ledger "$R11" "$R12" "$R21" "$H23"
+out=$(run); rc=$?
+out2=$("$LINT" --cut "$SB" 2>&1); rc2=$?
+[ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out2" \
+  && pass "a harms-consumers reason passes, at the cut too" || fail "harms consumers" "rc=$rc" "$out" "rc2=$rc2" "$out2"
+
+# 15: an unexercised reason of neither kind fails by row id, naming both kinds
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | no pull request has carried the violation; a 16.15 commit can add it | pull request |'
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'" <<<"$out" \
+  && pass "a reason of no kind is refused" || fail "reason of no kind" "rc=$rc" "$out"
+
+# 16: a kind with nothing after it fails, for both kinds
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | harms consumers: | pull request |'
+out=$(run); rc=$?
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | awaiting:   | pull request |'
+out2=$(run); rc2=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 reason 'harms consumers:' gives no text after its kind" <<<"$out" \
+  && [ "$rc2" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 reason 'awaiting:' gives no text after its kind" <<<"$out2" \
+  && pass "a kind without its text is refused" || fail "kind without text" "rc=$rc" "$out" "rc2=$rc2" "$out2"
+
+# 17: at the cut every awaiting row fails by id, naming its event; without --cut it passes (case 1)
+fresh; ledger "$R11" "$R12" "$R21" "$R23"
+out=$("$LINT" --cut "$SB" 2>&1); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): 2.3 is still awaiting: a 16.15 commit adding the violation at the cut (Req 7.11)" <<<"$out" \
+  && pass "an awaiting row fails at the cut" || fail "awaiting at the cut" "rc=$rc" "$out"
+
+# 18: an exercised or a defect row that cites no LOG heading fails by row id; drill and unexercised rows need none (case 1)
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076 | nature |' \
+  '| 1.2 | the second thing | defect | 2026-09-01 | the field is empty, measured 2026-09-27 | nature |' "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.1 exercised cites no LOG <date> heading (Req 7.11)" <<<"$out" \
+  && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.2 defect cites no LOG <date> heading (Req 7.11)" <<<"$out" \
+  && pass "an exercised or defect row without a LOG citation is refused" || fail "row without LOG citation" "rc=$rc" "$out"
+
+# 19: a citation that resolves to no heading fails by row id, naming it; every citation is checked,
+#     a good one beside it does not hide it, and a date that is only in prose is no heading
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076; LOG 2026-09-30. | nature |' \
+  '| 1.2 | the second thing | defect | 2026-09-01 | measured 2026-09-27, LOG 2026-08-05 and LOG 2026-08-06 | nature |' \
+  '| 2.1 | the reaction | exercised | 2026-08-04 | run 1, LOG.md#no-such-heading | pull request |' "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.1 cites 'LOG 2026-09-30', which resolves to no heading in triage/LOG.md" <<<"$out" \
+  && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.2 cites 'LOG 2026-08-06', which resolves to no heading in triage/LOG.md" <<<"$out" \
+  && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.1 cites 'LOG.md#no-such-heading', which resolves to no heading in triage/LOG.md" <<<"$out" \
+  && ! grep -qF "'LOG 2026-08-05'" <<<"$out" \
+  && pass "an unresolved LOG citation is named by row" || fail "unresolved LOG citation" "rc=$rc" "$out"
+
+# 20: the anchor forms lint-log-anchors.sh reads resolve too: a day, a slug, with or without triage/
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | run 1, triage/LOG.md 2026-08-04 | nature |' \
+  '| 1.2 | the second thing | defect | 2026-09-01 | measured 2026-09-27, LOG.md#scope-note | nature |' \
+  '| 2.1 | the reaction | exercised | 2026-08-05 | run 2, LOG.md 2026-08-05 | pull request |' "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && grep -q "(2 exercised, 1 defect, 0 drill, 1 unexercised)" <<<"$out" \
+  && pass "the anchor forms resolve" || fail "anchor forms" "rc=$rc" "$out"
+
+# 21: a reason's kind is read at its start, never anywhere in the text: a kind behind other words is no kind
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | see awaiting: x | pull request |'
+out=$(run); rc=$?
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | note; harms consumers: y | pull request |'
+out2=$(run); rc2=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'" <<<"$out" \
+  && [ "$rc2" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'" <<<"$out2" \
+  && pass "a kind behind other words is no kind" || fail "kind not at the start" "rc=$rc" "$out" "rc2=$rc2" "$out2"
+
+# 22: LOG inside a longer word is no citation: 'CHANGELOG 2026-08-04' cites nothing
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076, CHANGELOG 2026-08-04 | nature |' "$R12" "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.1 exercised cites no LOG <date> heading (Req 7.11)" <<<"$out" \
+  && pass "CHANGELOG is no LOG citation" || fail "CHANGELOG as a citation" "rc=$rc" "$out"
+
+# 23: the resolver failing or answering short fails the lint naming the resolver, never a silent pass;
+#     a stub lint-log-anchors.sh beside a sandbox copy of the lint
+stubbed() { # $1: the stub's body (bash); runs the copied lint against the sandbox
+  mkdir -p "$SB/scripts"; cp "$LINT" "$SB/scripts/lint-live-evidence.sh"
+  printf '#!/usr/bin/env bash\n%s\n' "$1" > "$SB/scripts/lint-log-anchors.sh"
+  "$SB/scripts/lint-live-evidence.sh" "$SB" 2>&1
+}
+fresh; ledger "$R11" "$R12" "$R21" "$R23"
+out=$(stubbed 'shift 2; for c in "$@"; do printf "ok\t%s\n" "$c"; done; exit 3'); rc=$?
+fresh; ledger "$R11" "$R12" "$R21" "$R23"
+out2=$(stubbed 'shift 2; printf "ok\t%s\n" "$1"; exit 0'); rc2=$?
+fresh; ledger "$R11" "$R12" "$R21" "$R23"
+out3=$(stubbed 'exit 0'); rc3=$?
+[ "$rc" -ne 0 ] && grep -qF "lint-log-anchors.sh resolve" <<<"$out" && ! grep -q "one ledger row each" <<<"$out" \
+  && [ "$rc2" -ne 0 ] && grep -qF "lint-log-anchors.sh resolve" <<<"$out2" && ! grep -q "one ledger row each" <<<"$out2" \
+  && [ "$rc3" -ne 0 ] && grep -qF "lint-log-anchors.sh resolve" <<<"$out3" && ! grep -q "one ledger row each" <<<"$out3" \
+  && pass "a failing or short resolver fails the lint, naming it" || fail "resolver failure" "rc=$rc" "$out" "rc2=$rc2" "$out2" "rc3=$rc3" "$out3"
+
+# 24: arguments after --cut root are a usage error, exit 2
+fresh; ledger "$R11" "$R12" "$R21" "$R23"
+out=$("$LINT" --cut "$SB" extra 2>&1); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "::error::lint-live-evidence: usage: lint-live-evidence.sh [--cut] [root]" <<<"$out" \
+  && pass "an argument after --cut root is refused, exit 2" || fail "extra argument after --cut root" "rc=$rc" "$out"
+
+# 25: the log's own title is no citation: a citation resolves to a dated entry heading or a heading inside one,
+#     so 'LOG.md#triage-log' (the top heading) and a heading before the first entry do not count
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076; LOG.md#triage-log | nature |' \
+  '| 1.2 | the second thing | defect | 2026-09-01 | measured 2026-09-27, triage/LOG.md#rules-this-log-holds-itself-to | nature |' "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.1 cites 'LOG.md#triage-log', which resolves to no dated entry in triage/LOG.md" <<<"$out" \
+  && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.2 cites 'triage/LOG.md#rules-this-log-holds-itself-to', which resolves to no dated entry in triage/LOG.md" <<<"$out" \
+  && pass "the log's title is no citation" || fail "title anchor as a citation" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-live-evidence tests passed"; else echo "$FAILURES lint-live-evidence test(s) FAILED"; exit 1; fi

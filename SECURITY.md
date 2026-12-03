@@ -177,11 +177,14 @@ verifies.
 
 ## Governance: one maintainer, the bypass kept in force
 
-One maintainer. The ruleset on `main` requires six status checks (the lint
-battery, the e2e Go module, the rescan tool's Go module, the render and policy
-gate, the build gate, the e2e gate) and one approving review, and grants the
+One maintainer. The ruleset on `main` requires seven status checks (the lint
+battery `yamllint, pin lint, policy tests`, `go module (e2e)`,
+`go module (rescan tool)`, `render + policy gate`, `build gate`,
+`e2e gate` and `PR body`) and one approving review, and grants the
 repository administrator an always-on bypass (measured 2026-09-07, when the
-two Go modules were one check; split in two on 2026-12-03, review F30). Every merge is therefore a
+two Go modules were one check and `PR body` did not exist; the Go check split
+in two on 2026-12-03, review F30, and `PR body` was added the same day,
+review F28). Every merge is therefore a
 recorded bypass of the one-review rule. The bypass is kept deliberately: with
 one person, a review nobody else can give would be theatre, and a protected
 release environment with required reviewers would put a human approval point
@@ -190,8 +193,13 @@ the gate (manual-controls register row M16 in `docs/CONVENTIONS.md`). A second m
 committed ruleset, and the bypass becomes an exception instead of the rule.
 The intended ruleset is committed as `.github/rulesets/main_sec.json` in
 GitHub's export format and compared daily against the live one through
-anonymous reads, both directions, so a retired ruleset that returns is caught;
-`CODEOWNERS` names the maintainer per lane.
+anonymous reads, both directions, so a retired ruleset that returns is caught.
+Validate holds the export to the checks and rule types `catalogue-policy.yaml`
+declares under `governance:` and to being active on the default branch
+(`scripts/lint-governance-policy.sh`, Req 9.8), so a gate dropped from the export and the live ruleset alike turns validate
+red; bypass actors and the values inside the rules, other than the strict
+up-to-date setting, are not checked there. `CODEOWNERS` names the maintainer
+per lane.
 
 ## Reporting a vulnerability
 

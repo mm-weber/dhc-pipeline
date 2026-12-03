@@ -376,3 +376,29 @@ workflows:
     permissions:
       contents: read
       packages: read
+
+# Req 9.8 (requirements check F32, the owner's option 1 of 2026-11-28): what
+# the committed ruleset export .github/rulesets/<ruleset>.json must keep
+# requiring. check-governance.sh holds the export equal to the live ruleset;
+# scripts/lint-governance-policy.sh holds the export to this declaration:
+# every check below required (each a job name in some workflow), every rule
+# type below present, and the strict up-to-date setting on. Extra checks or
+# rules in the export are allowed.
+governance:
+  ruleset: main_sec
+  required_checks:
+    - "yamllint, pin lint, policy tests"
+    - go module (e2e)
+    - go module (rescan tool)
+    - render + policy gate
+    - e2e gate
+    - build gate
+    - PR body
+  required_rules:
+    - pull_request
+    - required_status_checks
+    - required_signatures
+    - required_linear_history
+    - non_fast_forward
+    - deletion
+    - code_scanning
