@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# Tests for scripts/check-pr-body.sh (finding F28, owner's disposition of
+# 2026-11-28; docs/CONVENTIONS.md, "Pull requests"): a pull request's body
+# opens with a '## TL;DR' heading (its first non-empty line) and names the
+# requirement ids it serves, or validate fails naming what is missing.
+#
+# The check reads the body from PR_BODY and the author's login from
+# PR_AUTHOR, never from its arguments; an argument, or either variable unset,
+# is a usage error (exit 2). An empty body fails.
+#
+# One author is exempt: a pull request whose PR_AUTHOR is exactly
+# 'renovate[bot]' exits 0 with one notice line, whatever its body (empty or
+# Renovate's default). renovate.json5 sets no prHeader or prBodyTemplate, so
+# every Renovate pull request, the automerged ones too (Req 3.5, 3.12), would
+# otherwise go red; the login comes from the event payload and cannot be chosen
+# by a human author. A login that only looks like it ('renovate',
+# 'renovate-bot', 'Renovate[bot]', 'renovate[bot] ') is checked like any other.
+#
+# The ids that count: a requirement as the requirements document numbers it
+# ('Req 7.4', 'Req 1.16') and a review finding ('F28'). A review disposition
+# (D1), a task number (task 14.2), an issue number (#441) or a commit hash
+# that happens to hold F and digits (af28c1d) is not one.
+#
+# Fixtures: the bodies of #467 and #468 (the last two merged pull requests,
+# read from the GitHub API on 2026-12-03) must pass as they are.
+#
+# The last case reads the real .github/workflows/validate.yml with PyYAML:
+# the step runs in the conventions job on pull_request events only, with the
+# body and the login passed through env, and validate re-runs when a body is
+# edited.
+# shellcheck disable=SC2016  # the injection payloads are single-quoted on purpose
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+CHECK="$HERE/check-pr-body.sh"
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+expect() { local name="$1" want="$2" rc="$3" out="$4"; shift 4
+  if [ "$rc" -ne "$want" ]; then fail "$name" "exit=$rc, wanted $want" "$out"; return; fi
+  local n; for n in "$@"; do grep -qF -- "$n" <<<"$out" || { fail "$name" "missing '$n'" "$out"; return; }; done
+  pass "$name"; }
+fresh() { SB=$(mktemp -d); }
+run() { # body, author: the check run in the sandbox with exactly these two set
+  OUT=$(cd "$SB" && env PR_BODY="$1" PR_AUTHOR="$2" timeout 30 "$CHECK" </dev/null 2>&1); RC=$?
+}
+
+BODY467=$(cat <<'BODY467'
+## TL;DR
+
+**What:** Renovate stops failing every GitHub Actions bump, the Go version waits three days like other bumps, and a GitHub Actions security alert can no longer go unseen. Cluster 3.13 of the requirements check: F12, F13, F14, your decisions of 2026-11-24.
+
+**F12, by example**
+- **Before:** #441 (`actions/checkout` v7.0.1) and #442 ran `refresh-definition.sh .github/workflows`, which fails ("no image.yaml"), and carried a failed `renovate/artifacts` status.
+- **Now:** the refresh task runs only for files under `image/`. After the merge Renovate rebases #441 and #442 once `main` moves, and the new commits carry no failed status. The old "Artifact update problem" comment stays until someone deletes it (read in Renovate's code).
+
+**F13, by example**
+- **Before:** a bump of the `go` line in `test/go.mod` opened at once.
+- **Now:** it waits three days like other third-party bumps.
+- **Still exempt, with their reasons now written into Req 3.7:**
+  - alert fixes (Req 3.14, speed wins);
+  - the probe image and versioned runners (no release timestamp, so they would never update);
+  - our own catalogue digests;
+  - the build layer.
+- **Guard:** a test pins exactly which sources wait, and fails if one is added or dropped silently.
+
+**F14, by example**
+- **Renovate's token:** after each Renovate run, `check-alert-read.sh` asks GitHub for the alerts with `RENOVATE_TOKEN`. A token rotated without "Dependabot alerts: read" now turns the run red. A rate limit is retried and named as one, not as a missing permission.
+- **Actions alerts:** Renovate opens no fix for them. The daily rescan now files one issue per advisory, so an advisory on `actions/checkout` in six workflow files gives one issue listing all six. A failed read fails by name, never "no alerts".
+- **Which token reads them:** the workflow token with `vulnerability-alerts: read`, which GitHub documents since 2026-04-23. **Not yet measured:** the first rescan after the merge is the measurement. If GitHub refuses, the step goes red naming the permission, and the fallback is one line (`RENOVATE_TOKEN`).
+- **Tokens stay hidden:** both scripts pass the token on stdin, never in the process list.
+
+**Review (read-only, mutation testing):** two medium findings, both fixed: duplicate issues per workflow file, and a wrong claim that the workflow token can't read alerts. Smaller test gaps closed.
+
+**Verified:** every script suite, `managers.test.mjs` and the Renovate config validator (Renovate 41.173.1, the version validate pins) pass locally, and the workflow lints pass. **Not run:** any step on GitHub.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+BODY467
+)
+BODY468=$(cat <<'BODY468'
+## TL;DR
+
+**What:** every program CI runs is now pinned and checked, and the trust table names everything the catalogue depends on. This is cluster 3.14 of the requirements check: F29, F30 and F36, as you decided on 2026-11-28 and 2026-11-29.
+
+**F29, the validator's npm tree**
+- **Before:** `npm install renovate@41.173.1 json5@2.2.3` resolved about 830 packages fresh on every run.
+- **Now:**
+  - `test/renovate/package-lock.json` fixes every package and its sha512.
+  - validate runs `npm ci`, then `npm audit signatures`.
+  - Renovate keeps the lockfile current.
+- **Guard:** lint-pins refuses `npm install`, `npx`, `yarn`, `pnpm`, and a signature check that cannot fail the job (for example `npm audit signatures || true`).
+
+**F30, programs picked by action defaults**
+- **BuildKit and binfmt:** pinned by digest. `moby/buildkit:v0.35.1@sha256:baf6…` and `tonistiigi/binfmt:qemu-v10.2.3@sha256:400a…` replace the moving `buildx-stable-1` and `latest` tags.
+- **The Renovate bot image:** pinned as `41.173.1@sha256:e998…`. lint-pins fails if this version differs from the lockfile's renovate.
+- **Go:** each go.mod has a `toolchain go1.26.11` (or `go1.25.14`) line. `setup-go` installs only the starter Go named by the `go` line, and the go command fetches the toolchain through the Go proxy, checked against the checksum database.
+  - **Found on the way:** `setup-go` itself sets `GOTOOLCHAIN=local` for every later step (its `src/main.ts:190-195`). So each Go job sets `GOTOOLCHAIN` back right after it.
+  - **Proof in CI:** a `go version` step fails unless it prints the pinned toolchain.
+- **Renovate rules:** every new pin has one, with the usual three-day wait.
+  - A Go release moves go.mod and the workflows in one PR.
+  - A Renovate release moves the lockfile and the bot image in one PR.
+  - The bot image's release date is read from Docker Hub (`renovate/renovate`, the same digest as ghcr for 41.173.1), because Renovate gets release dates only from Docker Hub.
+- **Not covered:** govulncheck still runs on the runner's preinstalled Go. The documents say so, as before (F84).
+
+**F36, the trust-boundary table**
+- **New rows:** the KEV feed, the EPSS API, the Trivy and Grype databases, the Actions, images, install-tool tools, CI Python packages and the npm tree.
+- **New lint:** `lint-trust-table.sh` collects every dependency from where it is declared and fails if one has no row.
+  - **Example:** a new `uses: docker/foo-action@…` without a row turns validate red.
+  - It already found two images nobody had listed: `registry:2` in build.yml and the curl probe image.
+
+**Your action before merging:** apply the ruleset. The rescan tool's Go checks moved into their own job, so the required checks change from "go modules (e2e + rescan tool)" to "go module (e2e)" and "go module (rescan tool)".
+- **Settings page:** Settings, Rules, Rulesets, `main_sec`, "Require status checks to pass".
+- **Or by command:** `gh api -X PUT repos/mm-weber/dhc-pipeline/rulesets/20716271` with `.github/rulesets/main_sec.json`.
+- Until then this PR waits on the old check name, which no longer reports.
+
+**Review:** a read-only review with 45 mutants found two blockers. Both are fixed test-first:
+- the `GOTOOLCHAIN=local` override;
+- a Renovate rule that would have disabled the validator's own npm dependencies.
+
+It also found evasion and parse gaps; all of them are closed.
+
+**Not yet measured, first CI run:** `npm audit signatures` (blocked by the local firewall) and the Go toolchain switch.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+BODY468
+)
+# Renovate's default body (no prHeader or prBodyTemplate in renovate.json5)
+RENOVATE=$(cat <<'RENOVATE'
+This PR contains the following updates:
+
+| Package | Change | Age | Confidence |
+|---|---|---|---|
+| [actions/checkout](https://github.com/actions/checkout) | `v7.0.0` -> `v7.0.1` | 3 days | high |
+
+---
+
+### Configuration
+
+📅 **Schedule**: Branch creation - At any time (no schedule defined).
+RENOVATE
+)
+
+# 1, 2: the last two merged pull requests pass as they are
+fresh; run "$BODY467" mm-weber
+expect "the body of #467 passes" 0 "$RC" "$OUT"
+fresh; run "$BODY468" mm-weber
+expect "the body of #468 passes" 0 "$RC" "$OUT"
+
+# 3: a requirement id alone counts, in the Req form
+fresh; run $'## TL;DR\n\nThe frozen-definition check names the chart too (Req 1.16).' mm-weber
+expect "a Req id alone passes" 0 "$RC" "$OUT"
+
+# 4: a review finding id alone counts
+fresh; run $'## TL;DR\n\nA PR-body check for the TL;DR, as decided for F28.' mm-weber
+expect "a finding id alone passes" 0 "$RC" "$OUT"
+
+# 5: blank lines before the heading are not the first non-empty line
+fresh; run $'\n\n## TL;DR\n\nReq 7.4.' mm-weber
+expect "leading blank lines before the heading pass" 0 "$RC" "$OUT"
+
+# 6: a body as the GitHub web form writes it, lines ending in CRLF
+fresh; run "$(printf '%s\n' "$BODY467" | sed 's/$/\r/')" mm-weber
+expect "the body of #467 with CRLF line ends passes" 0 "$RC" "$OUT"
+
+# 7: no TL;DR heading at all fails, naming it
+fresh; run $'This pull request ships F28.\n\nReq 7.4.' mm-weber
+expect "no TL;DR heading fails naming it" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR"
+
+# 8: the heading below another first line fails: the body opens with it
+fresh; run $'Cluster 3.15 of the requirements check.\n\n## TL;DR\n\nF28.' mm-weber
+expect "a TL;DR heading that is not the first line fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR"
+
+# 9: the heading is level 2
+fresh; run $'# TL;DR\n\nF28.' mm-weber
+expect "a level-1 TL;DR heading fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "## TL;DR"
+
+# 10: no requirement id fails, naming it
+fresh; run $'## TL;DR\n\nTidies the README.' mm-weber
+expect "no requirement id fails naming it" 1 "$RC" "$OUT" "::error::check-pr-body: " "requirement id"
+
+# 11: a disposition, a task, an issue and a commit hash are not requirement ids
+fresh; run $'## TL;DR\n\nAs decided in D1 for task 14.2, see #441, fixed in af28c1d.' mm-weber
+expect "D1, task 14.2, #441 and af28c1d are not requirement ids" 1 "$RC" "$OUT" "::error::check-pr-body: " "requirement id"
+
+# 12: both missing: both named
+fresh; run 'Bumps a pin.' mm-weber
+expect "both missing fails naming both" 1 "$RC" "$OUT" "TL;DR" "requirement id"
+[ "$(grep -c '^::error::check-pr-body: ' <<<"$OUT")" -ge 2 ] && pass "both missing: one error line each" \
+  || fail "both missing: one error line each" "$OUT"
+
+# 13: an empty body fails
+fresh; run '' mm-weber
+expect "an empty body fails" 1 "$RC" "$OUT" "::error::check-pr-body: "
+
+# 14: renovate[bot] is exempt: exit 0 and exactly one notice line, whatever the body
+NOTICE='::notice::check-pr-body: renovate[bot] pull request, body not checked (CONVENTIONS Pull requests: bot PRs carry Renovate'"'"'s own body)'
+exempt() { # name, body
+  fresh; run "$2" 'renovate[bot]'
+  expect "$1" 0 "$RC" "$OUT" "$NOTICE"
+  [ "$OUT" = "$NOTICE" ] && pass "$1: the notice is the only output" \
+    || fail "$1: the notice is the only output" "$OUT"
+}
+exempt "renovate[bot] with Renovate's default body is exempt" "$RENOVATE"
+exempt "renovate[bot] with an empty body is exempt" ''
+exempt "renovate[bot] with a TL;DR and an id is exempt" $'## TL;DR\n\nBumps checkout (Req 3.5).'
+exempt "renovate[bot] with a body that opens with text is exempt" 'Bumps a pin.'
+
+# 14b: a login that only looks like renovate[bot] is checked like any other
+for who in 'renovate' 'renovate-bot' 'Renovate[bot]' 'renovate[bot] ' ' renovate[bot]'; do
+  fresh; run "$RENOVATE" "$who"
+  expect "login '$who' with Renovate's default body is not exempt" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR" "requirement id"
+  grep -qF '::notice::' <<<"$OUT" && fail "login '$who' prints no notice" "$OUT" || pass "login '$who' prints no notice"
+done
+fresh; run $'## TL;DR\n\nBumps checkout (Req 3.5).' 'renovate-bot'
+expect "login 'renovate-bot' with a TL;DR and an id passes on its body" 0 "$RC" "$OUT"
+
+# 15, 16: the body is inert: command substitution, backticks and expansions
+# in it run nothing, in a passing body and in a failing one
+fresh; run '## TL;DR'$'\n\n''F28 $(touch '"$SB"'/pwned) `touch '"$SB"'/pwned2` ${HOME} $((1+1))' mm-weber
+expect "a passing body with \$( ) and backticks" 0 "$RC" "$OUT"
+[ ! -e "$SB/pwned" ] && [ ! -e "$SB/pwned2" ] && pass "a passing body runs nothing" || fail "a passing body runs nothing" "$(ls "$SB")"
+fresh; run 'Opens with $(touch '"$SB"'/pwned) and `touch '"$SB"'/pwned2`; no heading, no id.' mm-weber
+expect "a failing body with \$( ) and backticks" 1 "$RC" "$OUT" "::error::check-pr-body: "
+[ ! -e "$SB/pwned" ] && [ ! -e "$SB/pwned2" ] && pass "a failing body runs nothing" || fail "a failing body runs nothing" "$(ls "$SB")"
+fresh; run '$(touch '"$SB"'/pwned)'$'\n''## TL;DR' mm-weber
+expect "a body whose first line is a command substitution" 1 "$RC" "$OUT" "TL;DR"
+[ ! -e "$SB/pwned" ] && pass "a command substitution on the first line runs nothing" || fail "a command substitution on the first line runs nothing" "$(ls "$SB")"
+
+# 17: usage errors exit 2: the body never comes from argv, both variables are required
+fresh
+OUT=$(cd "$SB" && env PR_BODY=$'## TL;DR\n\nF28.' PR_AUTHOR=mm-weber timeout 30 "$CHECK" $'## TL;DR\n\nF28.' </dev/null 2>&1); RC=$?
+expect "an argument is a usage error" 2 "$RC" "$OUT"
+OUT=$(cd "$SB" && env -u PR_BODY PR_AUTHOR=mm-weber timeout 30 "$CHECK" </dev/null 2>&1); RC=$?
+expect "PR_BODY unset is a usage error" 2 "$RC" "$OUT" "PR_BODY"
+OUT=$(cd "$SB" && env -u PR_AUTHOR PR_BODY=$'## TL;DR\n\nF28.' timeout 30 "$CHECK" </dev/null 2>&1); RC=$?
+expect "PR_AUTHOR unset is a usage error" 2 "$RC" "$OUT" "PR_AUTHOR"
+
+# 18: the wiring in the real validate.yml
+OUT=$(python3 - "$ROOT/.github/workflows/validate.yml" <<'PY' 2>&1
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1]))
+on = wf.get("on", wf.get(True)) or {}
+bad = []
+pr = on.get("pull_request") or {}
+types = set(pr.get("types") or [])
+want = {"opened", "synchronize", "reopened", "edited"}
+if not want <= types:
+    bad.append(f"pull_request types {sorted(types)} lack {sorted(want - types)} (an edited body must re-run the check, and listing types drops the defaults)")
+job = (wf.get("jobs") or {}).get("conventions") or {}
+if job.get("name") != "yamllint, pin lint, policy tests":
+    bad.append("job conventions is not 'yamllint, pin lint, policy tests'")
+steps = job.get("steps") or []
+uses = [s for s in steps if "scripts/check-pr-body.sh" in str(s.get("run", ""))]
+if len(uses) != 1:
+    bad.append(f"{len(uses)} step(s) of the conventions job run scripts/check-pr-body.sh, want 1")
+else:
+    s = uses[0]
+    cond = str(s.get("if", "")).replace('"', "'")
+    if "github.event_name == 'pull_request'" not in cond:
+        bad.append(f"the step's if is {s.get('if')!r}, want it to run on pull_request events only")
+    env = s.get("env") or {}
+    if str(env.get("PR_BODY", "")).replace(" ", "") != "${{github.event.pull_request.body}}":
+        bad.append(f"PR_BODY is {env.get('PR_BODY')!r}")
+    if str(env.get("PR_AUTHOR", "")).replace(" ", "") != "${{github.event.pull_request.user.login}}":
+        bad.append(f"PR_AUTHOR is {env.get('PR_AUTHOR')!r}")
+    if "${{" in str(s.get("run", "")):
+        bad.append("the step's run: interpolates an expression")
+if not any(str(s.get("run", "")).strip() == "scripts/check-pr-body_test.sh" for s in steps):
+    bad.append("no step runs scripts/check-pr-body_test.sh")
+for b in bad:
+    print(b)
+sys.exit(1 if bad else 0)
+PY
+); RC=$?
+expect "validate.yml runs the check on pull_request with env, re-runs on edited, runs this suite" 0 "$RC" "$OUT"
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
+echo "all check-pr-body tests passed"
