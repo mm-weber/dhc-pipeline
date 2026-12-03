@@ -27,7 +27,8 @@
 # issue edit <n>' records its number and body in $STUB_DIR/edited. 'gh label
 # create' succeeds. Every call is logged to $STUB_ARGV, prefixed by its
 # GH_REPO. Failure seams: STUB_GH_READ_FAIL (every 'gh api' and 'gh issue
-# list' call fails), STUB_GH_CREATE_FAIL (every 'gh issue create' fails).
+# list' call fails), STUB_GH_CREATE_FAIL (every 'gh issue create' fails),
+# STUB_GH_EDIT_FAIL (every 'gh issue edit' fails).
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -145,6 +146,7 @@ case "${1:-} ${2:-}" in
     echo "https://github.com/acme/dhc/issues/$((100 + $(wc -l < "${STUB_DIR}/created")))"
     exit 0 ;;
   "issue edit")
+    if [ -n "${STUB_GH_EDIT_FAIL:-}" ]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi
     shift 2; number="" body=""
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -172,11 +174,11 @@ STUB
 page() { # <first|cursor> <status|network> <link target or -> <body>: one more answer for that page
   printf '%s\t%s\t%s\n' "$2" "$3" "$4" >> "$SB/pages/$1"
 }
-alert() { # <number> <ecosystem> <package> <GHSA id> [severity] -> one open alert as the REST API returns it
-  jq -cn --argjson n "$1" --arg e "$2" --arg p "$3" --arg g "$4" --arg s "${5:-high}" '{
+alert() { # <number> <ecosystem> <package> <GHSA id> [severity] [manifest_path] -> one open alert as the REST API returns it
+  jq -cn --argjson n "$1" --arg e "$2" --arg p "$3" --arg g "$4" --arg s "${5:-high}" --arg m "${6:-.github/workflows/rescan.yml}" '{
     number: $n, state: "open",
     html_url: ("https://github.com/acme/dhc/security/dependabot/" + ($n | tostring)),
-    dependency: {package: {ecosystem: $e, name: $p}, manifest_path: ".github/workflows/rescan.yml", scope: "runtime"},
+    dependency: {package: {ecosystem: $e, name: $p}, manifest_path: $m, scope: "runtime"},
     security_advisory: {ghsa_id: $g, cve_id: null, summary: ("a flaw in " + $p), severity: $s},
     security_vulnerability: {package: {ecosystem: $e, name: $p}, severity: $s, first_patched_version: {identifier: "4.1.3"}}}'
 }
@@ -441,6 +443,126 @@ run
 grep -q 'dependabot/alerts' "$SEEN" && pass "the token: requests were made" || fail "the token: no request was made, so nothing is shown about where the token goes"
 ! grep -qF -- 'renovate-secret' "$SEEN" && pass "the token: never in curl's arguments" \
   || fail "the token: in curl's arguments" "$(grep -F -- 'renovate-secret' "$SEEN" | head -n 3)"
+
+# 13: F14 review. Dependabot opens one alert per workflow file (its
+#     manifest_path), so one advisory on actions/checkout pinned in three
+#     workflow files is three alerts. They are one finding: the alerts are
+#     grouped by (package, GHSA id) before filing, one issue per group, its
+#     body listing every alert of the group (its link and its manifest_path),
+#     and one report line per group naming every file. The same package under
+#     another GHSA id is another group.
+F_RESCAN=".github/workflows/rescan.yml" F_BUILD=".github/workflows/build.yml" F_RELEASE=".github/workflows/release.yml"
+TITLE_CO2="actions alert: actions/checkout GHSA-9999-8888-7777"
+fresh
+{ alert 4 actions actions/checkout GHSA-dddd-eeee-ffff critical "$F_RESCAN"
+  alert 5 actions actions/checkout GHSA-dddd-eeee-ffff critical "$F_BUILD"
+  alert 6 actions actions/checkout GHSA-dddd-eeee-ffff critical "$F_RELEASE"
+  alert 8 actions actions/checkout GHSA-9999-8888-7777 low "$F_BUILD"
+  alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc high "$F_RELEASE"; } | alerts > "$SB/page"
+page first 200 - "$(cat "$SB/page")"
+run
+[ "$RC" -eq 0 ] && pass "one advisory in three files: exit 0" || fail "one advisory in three files: rc=$RC, want 0" "stderr: $ERR" "calls: $(cat "$SB/argv")"
+[ "$(creates)" -eq 3 ] && [ "$(jq -rs 'map(.title) | sort | join("|")' "$SB/created")" = "$TITLE_CO|$TITLE_CO2|$TITLE_DL" ] \
+  && pass "one advisory in three files: three issues, one per (package, GHSA id)" \
+  || fail "one advisory in three files: want three issues, titled '$TITLE_CO', '$TITLE_CO2' and '$TITLE_DL'" "titles: $(jq -r .title "$SB/created" | paste -sd'|')"
+CO_BODY=$(jq -r --arg t "$TITLE_CO" 'select(.title == $t) | .body' "$SB/created" 2>/dev/null)
+missing=""
+for n in 4 5 6; do grep -qF "https://github.com/acme/dhc/security/dependabot/$n" <<<"$CO_BODY" || missing="$missing alert-$n"; done
+for f in "$F_RESCAN" "$F_BUILD" "$F_RELEASE"; do grep -qF "$f" <<<"$CO_BODY" || missing="$missing $f"; done
+[ "$(jq -r --arg t "$TITLE_CO" 'select(.title == $t) | .title' "$SB/created" 2>/dev/null | grep -c .)" -eq 1 ] && [ -z "$missing" ] \
+  && pass "one advisory in three files: its one issue lists the three alerts' links and files" \
+  || fail "one advisory in three files: no one issue listing alerts 4, 5, 6 and their three files" "missing:$missing" "bodies: $(cat "$SB/created")"
+CO_BODY2=$(jq -r --arg t "$TITLE_CO2" 'select(.title == $t) | .body' "$SB/created" 2>/dev/null)
+grep -qF "https://github.com/acme/dhc/security/dependabot/8" <<<"$CO_BODY2" && ! grep -qE 'dependabot/[456]([^0-9]|$)' <<<"$CO_BODY2" \
+  && pass "one advisory in three files: the other GHSA id's issue lists its own alert only" \
+  || fail "one advisory in three files: the issue for GHSA-9999-8888-7777 does not list alert 8 alone" "body: $CO_BODY2"
+CO_LINE=$(report | grep -F 'GHSA-dddd-eeee-ffff')
+[ "$(report_lines)" -eq 3 ] && [ "$(grep -c . <<<"$CO_LINE")" -eq 1 ] \
+  && grep -qF "$F_RESCAN" <<<"$CO_LINE" && grep -qF "$F_BUILD" <<<"$CO_LINE" && grep -qF "$F_RELEASE" <<<"$CO_LINE" \
+  && pass "one advisory in three files: three report lines, the advisory's one line naming the three files" \
+  || fail "one advisory in three files: want three report lines, GHSA-dddd-eeee-ffff on one line naming $F_RESCAN, $F_BUILD and $F_RELEASE" "report: $(report)"
+
+# 14: two runs in a row on the grouped alerts edit the same one issue, once a
+#     run, with the same body: no run flips the issue between files.
+fresh
+{ alert 4 actions actions/checkout GHSA-dddd-eeee-ffff critical "$F_RESCAN"
+  alert 5 actions actions/checkout GHSA-dddd-eeee-ffff critical "$F_BUILD"
+  alert 6 actions actions/checkout GHSA-dddd-eeee-ffff critical "$F_RELEASE"; } | alerts > "$SB/page"
+page first 200 - "$(cat "$SB/page")"
+issue 7 "$TITLE_CO" "old body" | jq -s . > "$SB/issues.json"
+run; RC1=$RC
+run; RC2=$RC
+[ "$RC1" -eq 0 ] && [ "$RC2" -eq 0 ] && pass "two runs: both exit 0" || fail "two runs: rc=$RC1 then $RC2, want 0 and 0" "stderr: $ERR"
+[ "$(creates)" -eq 0 ] && [ "$(edits)" -eq 2 ] && [ "$(jq -r .number "$SB/edited" | sort -u | paste -sd' ')" = 7 ] \
+  && pass "two runs: #7 edited once a run, no issue filed" \
+  || fail "two runs: want #7 edited twice in all and no issue filed" "edited numbers: $(jq -r .number "$SB/edited" | paste -sd' ')" "created: $(cat "$SB/created")"
+[ "$(edits)" -ge 1 ] && [ "$(jq -s 'map(.body) | unique | length' "$SB/edited")" -eq 1 ] \
+  && jq -r .body "$SB/edited" | grep -qF "$F_RESCAN" && jq -r .body "$SB/edited" | grep -qF "$F_BUILD" && jq -r .body "$SB/edited" | grep -qF "$F_RELEASE" \
+  && pass "two runs: every edit writes the same body, naming the three files" \
+  || fail "two runs: the edits write different bodies, or a body does not name the three files" "edited: $(cat "$SB/edited")"
+
+# 15: the issue read's limit (pinned): exactly 1000 open issues listed is no
+#     answer (the list may be cut, so an issue could be filed twice): exit 1 by
+#     name, no issue filed or edited, no report; 999 is an answer.
+for n in 1000 999; do
+  fresh
+  page first 200 - "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+  jq -n --argjson n "$n" '[range(1; $n + 1) | {number: ., title: ("other issue " + tostring), body: "", state: "open"}]' > "$SB/issues.json"
+  run
+  if [ "$n" = 1000 ]; then
+    [ "$RC" -eq 1 ] && named && [ "$(creates)" -eq 0 ] && [ "$(edits)" -eq 0 ] && [ ! -e "$REPORT" ] \
+      && pass "1000 open issues: exit 1 by name, no issue filed or edited, no report" \
+      || fail "1000 open issues: want exit 1, an ::error::actions-alerts: line, no issue filed or edited and no report" "rc=$RC" "stderr: $ERR" "created: $(cat "$SB/created")" "report: $(report)"
+  else
+    [ "$RC" -eq 0 ] && [ "$(creates)" -eq 1 ] && pass "999 open issues: an answer, the alert filed" \
+      || fail "999 open issues: want exit 0 and one issue filed" "rc=$RC" "stderr: $ERR"
+  fi
+done
+
+# 16: a page link that cannot be followed (pinned) fails by name, exit 1, no
+#     issue filed or edited, no report: (a) the second page's Link points back
+#     to the first page, already read; (b) the first page's Link leaves the
+#     alert list (another repository's alerts), and that url is never asked.
+for half in "link back to a page already read" "link leaving the alert list"; do
+  fresh
+  case "$half" in
+    "link back to a page already read")
+      page first 200 "$(next CUR2)" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+      page CUR2 200 "https://api.github.com/repos/acme/dhc/dependabot/alerts?state=open&per_page=100" "$(alert 4 actions actions/checkout GHSA-dddd-eeee-ffff | alerts)"
+      WANT_MSG="already read" ;;
+    "link leaving the alert list")
+      page first 200 "https://api.github.com/repos/acme/other/dependabot/alerts?state=open&per_page=100&after=X" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+      WANT_MSG="leaves the alert list" ;;
+  esac
+  run
+  [ "$RC" -eq 1 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF "$WANT_MSG" \
+    && pass "$half: exit 1, the ::error::actions-alerts: line names '$WANT_MSG'" \
+    || fail "$half: want exit 1 and an ::error::actions-alerts: line naming '$WANT_MSG'" "rc=$RC" "stderr: $ERR"
+  [ "$(creates)" -eq 0 ] && [ "$(edits)" -eq 0 ] && [ ! -e "$REPORT" ] && pass "$half: no issue filed or edited, no report" \
+    || fail "$half: an issue filed or edited, or a report written" "created: $(cat "$SB/created")" "report: $(report)"
+  case "$half" in
+    "link leaving the alert list") ! grep -qF 'acme/other' "$SB/auth" && pass "$half: the foreign url is never asked" \
+      || fail "$half: the foreign url was asked" "auth: $(cat "$SB/auth")" ;;
+  esac
+done
+
+# 17: an issue that cannot be edited or filed fails the run (exit 1, by name)
+#     and no report is written: a report would read as every alert handled.
+#     Two groups: download-artifact has issue #7, checkout has none.
+for half in "edit fails" "create fails"; do
+  fresh
+  { alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc; alert 4 actions actions/checkout GHSA-dddd-eeee-ffff critical; } | alerts > "$SB/page"
+  page first 200 - "$(cat "$SB/page")"
+  issue 7 "$TITLE_DL" "old body" | jq -s . > "$SB/issues.json"
+  case "$half" in
+    "edit fails") STUB_GH_EDIT_FAIL=1 run; WANT_MSG="#7" ;;
+    "create fails") STUB_GH_CREATE_FAIL=1 run; WANT_MSG="$TITLE_CO" ;;
+  esac
+  [ "$RC" -eq 1 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF "$WANT_MSG" \
+    && pass "$half: exit 1, the ::error::actions-alerts: line names '$WANT_MSG'" \
+    || fail "$half: want exit 1 and an ::error::actions-alerts: line naming '$WANT_MSG'" "rc=$RC" "stderr: $ERR"
+  [ ! -e "$REPORT" ] && pass "$half: no report written" || fail "$half: a report was written after a failure" "report: $(report)"
+done
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all actions-alerts tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
