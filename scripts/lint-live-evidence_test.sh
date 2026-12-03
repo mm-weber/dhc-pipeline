@@ -209,5 +209,53 @@ out=$(run); rc=$?
 [ "$rc" -eq 0 ] && grep -q "(2 exercised, 1 defect, 0 drill, 1 unexercised)" <<<"$out" \
   && pass "the anchor forms resolve" || fail "anchor forms" "rc=$rc" "$out"
 
+# 21: a reason's kind is read at its start, never anywhere in the text: a kind behind other words is no kind
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | see awaiting: x | pull request |'
+out=$(run); rc=$?
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | note; harms consumers: y | pull request |'
+out2=$(run); rc2=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'" <<<"$out" \
+  && [ "$rc2" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'" <<<"$out2" \
+  && pass "a kind behind other words is no kind" || fail "kind not at the start" "rc=$rc" "$out" "rc2=$rc2" "$out2"
+
+# 22: LOG inside a longer word is no citation: 'CHANGELOG 2026-08-04' cites nothing
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076, CHANGELOG 2026-08-04 | nature |' "$R12" "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.1 exercised cites no LOG <date> heading (Req 7.11)" <<<"$out" \
+  && pass "CHANGELOG is no LOG citation" || fail "CHANGELOG as a citation" "rc=$rc" "$out"
+
+# 23: the resolver failing or answering short fails the lint naming the resolver, never a silent pass;
+#     a stub lint-log-anchors.sh beside a sandbox copy of the lint
+stubbed() { # $1: the stub's body (bash); runs the copied lint against the sandbox
+  mkdir -p "$SB/scripts"; cp "$LINT" "$SB/scripts/lint-live-evidence.sh"
+  printf '#!/usr/bin/env bash\n%s\n' "$1" > "$SB/scripts/lint-log-anchors.sh"
+  "$SB/scripts/lint-live-evidence.sh" "$SB" 2>&1
+}
+fresh; ledger "$R11" "$R12" "$R21" "$R23"
+out=$(stubbed 'shift 2; for c in "$@"; do printf "ok\t%s\n" "$c"; done; exit 3'); rc=$?
+fresh; ledger "$R11" "$R12" "$R21" "$R23"
+out2=$(stubbed 'shift 2; printf "ok\t%s\n" "$1"; exit 0'); rc2=$?
+fresh; ledger "$R11" "$R12" "$R21" "$R23"
+out3=$(stubbed 'exit 0'); rc3=$?
+[ "$rc" -ne 0 ] && grep -qF "lint-log-anchors.sh resolve" <<<"$out" && ! grep -q "one ledger row each" <<<"$out" \
+  && [ "$rc2" -ne 0 ] && grep -qF "lint-log-anchors.sh resolve" <<<"$out2" && ! grep -q "one ledger row each" <<<"$out2" \
+  && [ "$rc3" -ne 0 ] && grep -qF "lint-log-anchors.sh resolve" <<<"$out3" && ! grep -q "one ledger row each" <<<"$out3" \
+  && pass "a failing or short resolver fails the lint, naming it" || fail "resolver failure" "rc=$rc" "$out" "rc2=$rc2" "$out2" "rc3=$rc3" "$out3"
+
+# 24: arguments after --cut root are a usage error, exit 2
+fresh; ledger "$R11" "$R12" "$R21" "$R23"
+out=$("$LINT" --cut "$SB" extra 2>&1); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "::error::lint-live-evidence: usage: lint-live-evidence.sh [--cut] [root]" <<<"$out" \
+  && pass "an argument after --cut root is refused, exit 2" || fail "extra argument after --cut root" "rc=$rc" "$out"
+
+# 25: the log's own title is no citation: a citation resolves to a dated entry heading or a heading inside one,
+#     so 'LOG.md#triage-log' (the top heading) and a heading before the first entry do not count
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076; LOG.md#triage-log | nature |' \
+  '| 1.2 | the second thing | defect | 2026-09-01 | measured 2026-09-27, triage/LOG.md#rules-this-log-holds-itself-to | nature |' "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.1 cites 'LOG.md#triage-log', which resolves to no dated entry in triage/LOG.md" <<<"$out" \
+  && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.2 cites 'triage/LOG.md#rules-this-log-holds-itself-to', which resolves to no dated entry in triage/LOG.md" <<<"$out" \
+  && pass "the log's title is no citation" || fail "title anchor as a citation" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-live-evidence tests passed"; else echo "$FAILURES lint-live-evidence test(s) FAILED"; exit 1; fi
