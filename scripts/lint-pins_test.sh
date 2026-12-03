@@ -2128,5 +2128,68 @@ version_refused "dotted annotation: org.opencontainers.image.version 0.1.0 at VE
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
 run_case "ldflags stamp and dotted annotation keys: the shipped definitions pass" 0
 
+# --- chart directories hold only their allowed files (review F28) -------------
+# docs/CONVENTIONS.md, Chart override style: "Upstream chart templates are
+# never edited, forked, or patched (Req 4.1)" and "All deltas live in
+# chart/<name>/config/values-hardened.yaml"; the pin is chart/<name>/chart.yaml
+# and every deviation is told in chart/<name>/README.md (the manual's layout
+# table: "chart.yaml pin manifest + config/values-hardened.yaml overlay +
+# README"). The upstream chart is pulled and checked against upstream.sha256
+# at render time (cluster 3.11), never vendored. Owner's disposition
+# 2026-11-28: CI checks that chart directories are limited to their allowed
+# files. So an adapted chart directory (its chart.yaml carries an upstream:
+# pin) holds exactly chart.yaml, README.md and config/values-hardened.yaml;
+# any other file in it, a template, a second values file, a Helm Chart.yaml,
+# a text file, fails by path, naming the allowed set and the convention. The
+# owned chart (chart/hardened-app: a Helm Chart.yaml and no upstream: pin) is
+# the catalogue's own and keeps its templates. Files directly under chart/
+# (chart.schema.yaml, .gitkeep) belong to no chart directory.
+
+CHART_ALLOWED="chart directories hold only chart.yaml, README.md and config/values-hardened.yaml; upstream templates are never edited (CONVENTIONS Chart override style)"
+real_charts() { # the shipped chart/ tree, side by side as in the repo
+  rm -rf "$SB/chart"; mkdir -p "$SB/chart"; cp -r "$HERE"/../chart/. "$SB/chart/"
+}
+# chart_refused name path: the lint fails, and one output line names the
+# path, the allowed set and the convention, as a GitHub annotation on the file
+chart_refused() {
+  local name="$1" path="$2" out
+  run_case "$name, naming the path, the allowed files and the convention" 1 "$path: $CHART_ALLOWED"
+  out=$("$LINT" "$SB" 2>&1)
+  if ! grep -F "::error file=$path::" <<<"$out" | grep -qF "$path: $CHART_ALLOWED"; then
+    echo "FAIL $name: no '::error file=$path::' annotation carries the message"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  echo "ok   $name, as an annotation on $path"
+}
+
+# 210: control: every shipped chart directory passes, the three adapted ones
+#      (cert-manager, grafana, valkey) and the owned hardened-app with its
+#      templates, values.yaml and .helmignore
+fresh; real_charts
+run_case "chart directories: the shipped chart/ tree passes" 0
+
+# 211: the owner's example, a template added by hand to an adapted chart
+fresh; real_charts
+mkdir -p "$SB/chart/valkey/templates"
+printf 'apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: dhc-valkey\n' > "$SB/chart/valkey/templates/statefulset.yaml"
+chart_refused "chart directories: chart/valkey/templates/statefulset.yaml fails" "chart/valkey/templates/statefulset.yaml"
+
+# 212: a delta outside values-hardened.yaml, a second values file, fails
+fresh; real_charts
+printf 'replicaCount: 2\n' > "$SB/chart/grafana/config/values-extra.yaml"
+chart_refused "chart directories: chart/grafana/config/values-extra.yaml fails" "chart/grafana/config/values-extra.yaml"
+fresh; real_charts
+printf 'replicaCount: 2\n' > "$SB/chart/cert-manager/values.yaml"
+chart_refused "chart directories: chart/cert-manager/values.yaml fails" "chart/cert-manager/values.yaml"
+
+# 213: a Helm Chart.yaml in an adapted chart (a fork that looks owned) fails,
+#      and a file that is not YAML is read too
+fresh; real_charts
+printf 'apiVersion: v2\nname: valkey\nversion: 0.12.1\n' > "$SB/chart/valkey/Chart.yaml"
+chart_refused "chart directories: chart/valkey/Chart.yaml beside an upstream: pin fails" "chart/valkey/Chart.yaml"
+fresh; real_charts
+printf 'patched by hand\n' > "$SB/chart/valkey/NOTES.txt"
+chart_refused "chart directories: chart/valkey/NOTES.txt fails" "chart/valkey/NOTES.txt"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
