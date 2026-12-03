@@ -475,7 +475,7 @@ fresh
 page first 200 - "$(cat "$SB/page")"
 run
 [ "$RC" -eq 0 ] && pass "one advisory in three files: exit 0" || fail "one advisory in three files: rc=$RC, want 0" "stderr: $ERR" "calls: $(cat "$SB/argv")"
-[ "$(creates)" -eq 3 ] && [ "$(jq -rs 'map(.title) | sort | join("|")' "$SB/created")" = "$TITLE_CO|$TITLE_CO2|$TITLE_DL" ] \
+[ "$(creates)" -eq 3 ] && [ "$(jq -rs 'map(.title) | sort | join("|")' "$SB/created")" = "$TITLE_CO2|$TITLE_CO|$TITLE_DL" ] \
   && pass "one advisory in three files: three issues, one per (package, GHSA id)" \
   || fail "one advisory in three files: want three issues, titled '$TITLE_CO', '$TITLE_CO2' and '$TITLE_DL'" "titles: $(jq -r .title "$SB/created" | paste -sd'|')"
 CO_BODY=$(jq -r --arg t "$TITLE_CO" 'select(.title == $t) | .body' "$SB/created" 2>/dev/null)
