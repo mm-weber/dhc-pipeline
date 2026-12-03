@@ -18,12 +18,23 @@
 # declared check is no job 'name:' in any .github/workflows/*.yml or *.yaml
 # (a workflow's own name or a step name does not count), when the export's
 # ruleset name differs, or when catalogue-policy.yaml has no governance key.
-# Extra checks or rules in the export are allowed. The export, the policy file
-# or a workflow that is missing, or is not exactly one JSON (the export) or
-# YAML document, fails by name, never with a traceback. Exit 2 on usage.
+# It fails by name too unless the export is switched on for the default
+# branch: "enforcement" is "active", "target" is "branch",
+# conditions.ref_name.include holds "~DEFAULT_BRANCH" and exclude does not
+# (check-governance.sh would otherwise keep the live ruleset equal to a
+# switched-off export). Extra checks or rules in the export are allowed. The
+# export, the policy file or a workflow that is missing, or is not exactly one
+# JSON (the export) or YAML document, fails by name, never with a traceback;
+# so do a non-list rules or required_status_checks, an export that is no JSON
+# object, a policy document that is empty or not a mapping, a
+# governance.required_checks that is empty or holds a non-string, and a
+# ruleset name that is no string. Exit 2 on usage.
 #
-# Not covered: bypass_actors and the values inside rules other than the strict
-# setting.
+# Known limits (F32), not covered: bypass_actors; the values inside rules
+# other than the strict setting; a gate dropped from both the declaration and
+# the export in one PR (only review catches that); job names in reusable
+# (workflow_call) or non-pull_request workflows count as job names all the
+# same.
 #
 # YAML via python3 + PyYAML (the lint-workflow-policy.sh precedent).
 set -euo pipefail
@@ -56,27 +67,31 @@ def die(msg):
     err(msg)
     sys.exit(1)
 
+FAILED = object()
+
 def one_yaml(rel):
-    """The one YAML document of rel, or None after an error by name."""
+    """The one YAML document of rel, or FAILED after an error by name."""
     try:
         with open(os.path.join(root, rel), encoding="utf-8") as f:
             docs = list(yaml.safe_load_all(f))
     except OSError as exc:
         err("%s cannot be read: %s" % (rel, exc.strerror))
-        return None
+        return FAILED
     except yaml.YAMLError as exc:
         err("%s is not one YAML document: %s" % (rel, " ".join(str(exc).split())))
-        return None
+        return FAILED
     if len(docs) != 1:
         err("%s is not one YAML document (%d found)" % (rel, len(docs)))
-        return None
+        return FAILED
     return docs[0]
 
 # The declaration.
 policy = one_yaml(POLICY)
-if policy is None:
+if policy is FAILED:
     sys.exit(1)
-gov = policy.get("governance") if isinstance(policy, dict) else None
+if not isinstance(policy, dict):
+    die("%s is not a mapping (an empty document or another shape)" % POLICY)
+gov = policy.get("governance")
 if gov is None:
     die("%s has no governance key: nothing declares what the ruleset export must require" % POLICY)
 if not isinstance(gov, dict):
@@ -128,7 +143,27 @@ if not isinstance(export, dict):
 if export.get("name") != name:
     err('%s names the ruleset "%s", %s.ruleset declares "%s"' % (exp_base, export.get("name"), KEY, name))
 
-found = [r for r in (export.get("rules") or []) if isinstance(r, dict)]
+enforcement = export.get("enforcement")
+if enforcement != "active":
+    err("%s: \"enforcement\": %s does not enforce (%s must be active)" % (exp_base, json.dumps(enforcement), name))
+target = export.get("target")
+if target != "branch":
+    err('%s: "target": %s, not "branch"' % (exp_base, json.dumps(target)))
+conds = export.get("conditions")
+ref = conds.get("ref_name") if isinstance(conds, dict) else None
+ref = ref if isinstance(ref, dict) else {}
+include = ref.get("include")
+exclude = ref.get("exclude")
+if not isinstance(include, list) or "~DEFAULT_BRANCH" not in include:
+    err("%s: conditions.ref_name.include lacks ~DEFAULT_BRANCH" % exp_base)
+if isinstance(exclude, list) and "~DEFAULT_BRANCH" in exclude:
+    err("%s: conditions.ref_name.exclude holds ~DEFAULT_BRANCH" % exp_base)
+
+all_rules = export.get("rules")
+if all_rules is not None and not isinstance(all_rules, list):
+    err("%s: rules is not a list" % exp_base)
+    all_rules = []
+found = [r for r in (all_rules or []) if isinstance(r, dict)]
 types = {r.get("type") for r in found}
 for t in rules:
     if t not in types:
@@ -140,7 +175,11 @@ params = params if isinstance(params, dict) else {}
 if status is not None and params.get("strict_required_status_checks_policy") is not True:
     err("%s: strict_required_status_checks_policy is %r, not true (a gate passed on a stale base would count)"
         % (exp_base, params.get("strict_required_status_checks_policy")))
-contexts = {c.get("context") for c in (params.get("required_status_checks") or []) if isinstance(c, dict)}
+req = params.get("required_status_checks")
+if req is not None and not isinstance(req, list):
+    err("%s: required_status_checks is not a list" % exp_base)
+    req = []
+contexts = {c.get("context") for c in (req or []) if isinstance(c, dict)}
 for c in checks:
     if c not in contexts:
         err('%s does not require "%s" (catalogue-policy.yaml governance.required_checks)' % (exp_base, c))
