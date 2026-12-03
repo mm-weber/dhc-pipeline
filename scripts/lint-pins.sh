@@ -96,6 +96,15 @@
 # convention and ADR 0001. The '# syntax=' frontend tag is the build tool's
 # OS, not the image's, and is not read.
 #
+# Release tags have the full Naming shape (review F28, docs/CONVENTIONS.md
+# Naming): every entry of a definition's top-level tags:, read from the parsed
+# YAML, is <version>-alpine<M>.<m>[-dev|-compat] or its major or major.minor
+# alias, where <version> is vars: VERSION without a 'v' ('+' spelled '_'),
+# <M>.<m> is the alpine release its repositories: name (v3.23 -> alpine3.23),
+# and the suffix follows the top-level variant: key (runtime or none: no
+# suffix). Any other tag fails by file:line, naming the release tag shape and
+# CONVENTIONS Naming.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -279,6 +288,88 @@ PY
                     gsub(/^["'\'']|["'\'']$/, "", val)
                     if (val != "") printf "%d\t%s\n", NR, val
                   }' "$file")
+  fi
+
+  # The full release tag shape (review F28, docs/CONVENTIONS.md Naming): every
+  # entry of the top-level tags: list, read from the parsed YAML, is
+  # <version>-alpine<M>.<m><suffix>, or its major or major.minor alias
+  # (0-alpine3.23, 0.1-alpine3.23). <version> is vars: VERSION without a 'v'
+  # and with a '+' build separator spelled '_'; with no VERSION any version
+  # shape starting with a digit is taken. <M>.<m> is the alpine release the
+  # repositories: lines name (.../alpine/v3.23/... -> alpine3.23); with none
+  # named, any dotted release is taken. <suffix> follows the top-level
+  # variant: key (runtime or no key: none, dev: -dev, compat: -compat). Any
+  # other tag fails by file:line, naming the release tag shape and CONVENTIONS
+  # Naming.
+  if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
+    shape_out=$(python3 - "$file" "$rel" <<'PY'
+import re, sys
+import yaml
+path, rel = sys.argv[1:3]
+try:
+    with open(path) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError:
+    sys.exit(0)  # reported by the uses: read above
+if not isinstance(root, yaml.MappingNode):
+    sys.exit(0)
+def get(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+releases = set()
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "repositories" and isinstance(v, yaml.SequenceNode):
+                for item in v.value:
+                    if isinstance(item, yaml.ScalarNode):
+                        m = re.search(r'/alpine/v([0-9]+\.[0-9]+)/', item.value)
+                        if m:
+                            releases.add(m.group(1))
+            walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+walk(root)
+rel_re = "|".join(re.escape(r) for r in sorted(releases)) or r'[0-9]+\.[0-9]+'
+variant = get(root, "variant")
+variant = variant.value.strip() if isinstance(variant, yaml.ScalarNode) else "runtime"
+suffixes = {"runtime": "", "dev": "-dev", "compat": "-compat"}
+suffix = suffixes.get(variant)
+ver = get(get(root, "vars"), "VERSION")
+ver = ver.value.strip() if isinstance(ver, yaml.ScalarNode) else ""
+if ver:
+    full = ver[1:] if ver.startswith("v") else ver
+    full = full.replace("+", "_")
+    major = full.split(".")[0]
+    minor = ".".join(full.split(".")[:2])
+    ver_re = "|".join(re.escape(x) for x in sorted({full, major, minor}))
+else:
+    ver_re = r'[0-9][A-Za-z0-9._-]*?'
+want = (f"{full if ver else '<version>'}-alpine{'|'.join(sorted(releases)) or '<M>.<m>'}{suffix or ''}"
+        f" or its major or major.minor alias ({major + '-, ' + minor + '-' if ver else '<major>-, <major>.<minor>-'})")
+shape = re.compile(rf'^({ver_re})-alpine({rel_re})' + re.escape(suffix or "") + '$')
+tags = get(root, "tags")
+if not isinstance(tags, yaml.SequenceNode):
+    sys.exit(0)
+for t in tags.value:
+    if not isinstance(t, yaml.ScalarNode):
+        continue
+    ln = t.start_mark.line + 1
+    tag = t.value.strip()
+    if suffix is None:
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' cannot be judged, variant '{variant}' is not runtime, dev or compat (CONVENTIONS Naming)")
+    elif not shape.match(tag):
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' is not {want} (CONVENTIONS Naming)")
+PY
+)
+    if [ -n "$shape_out" ]; then
+      printf '%s\n' "$shape_out"
+      violations=$((violations + $(printf '%s\n' "$shape_out" | wc -l)))
+    fi
   fi
 
   # How many git+ sources the file names, for the authenticity check below
