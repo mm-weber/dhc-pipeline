@@ -132,7 +132,13 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   `GOTOOLCHAIN`, which the go command fetches through the module proxy and
   checks against the Go checksum database, as for govulncheck:
   `actions/setup-go` installs only the bootstrap Go of the `go` line, from
-  its own download, which nothing here checks. Every one of
+  its own download, which nothing here checks. setup-go also writes
+  `GOTOOLCHAIN=local` to `GITHUB_ENV` (setup-go v7.0.0 `src/main.ts:190-195`,
+  read 2026-12-03), which overrides the job's `GOTOOLCHAIN` for every later
+  step, so each Go job writes `GOTOOLCHAIN=go1.x.y` back in the step right
+  after setup-go (the go-unit job of `validate.yml` writes
+  `GOTOOLCHAIN=go1.26.11`); `lint-pins.sh` requires that step and Renovate
+  moves it with the toolchain group. Every one of
   these pins carries a Renovate manager (Req 7.6), the Action pins through
   the built-in `github-actions` manager (bumps reviewed, never automerged;
   no postUpgradeTask runs on them: the definition refresh is limited to
