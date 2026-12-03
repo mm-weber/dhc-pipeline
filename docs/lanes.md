@@ -48,21 +48,27 @@ flowchart TB
     DIS{"Dismissed with a reason?"}
     SEC(["A SECURITY fix pull request<br/>to the lowest fixed version · Req 3.14"])
     NOPR(["No pull request · Req 3.15"])
+    ECO{"Ecosystem actions?"}
+    AISS(["No pull request: the daily rescan files<br/>or updates one issue per open alert · Req 3.14"])
+    TOK(["The run fails by name: the token<br/>cannot read the alerts · Req 3.14"])
     LINT(["validate fails by name"])
     SCHED --> IN
     SET --> RT --> RUN
     IN --> RUN --> DS
     DS -->|third-party version| AGE
-    DS -->|docker: own digests,<br/>build layer, e2e probe image| MAJ
+    DS -->|docker: own digests, build layer,<br/>e2e probe image; versioned runners| MAJ
     AGE -->|no| WAIT
     AGE -->|yes| MAJ
     MAJ -->|yes| DASH
     MAJ -->|no| GRP --> BR
-    ALERT --> DIS
+    ALERT --> ECO
+    ECO -->|yes| AISS
+    ECO -->|no| DIS
     DIS -->|no| SEC
     DIS -->|yes| NOPR
     SCHED -.->|cron differs from the declaration| LINT
     RT -.->|rendered block differs| LINT
+    ALERT -.->|the alerts cannot be read| TOK
 ```
 
 | Step | Runs in | Explained in | Rests on |
@@ -70,10 +76,12 @@ flowchart TB
 | The schedule | [`renovate.yml`](../.github/workflows/renovate.yml), `cron: "0 */4 * * *"`; held equal to the declaration by [`validate.yml`](../.github/workflows/validate.yml), step "workflow schedule + permissions vs policy file (Req 7.10)", [`lint-workflow-policy.sh`](../scripts/lint-workflow-policy.sh) | [crons and cadence](user-manual.md#crons-and-cadence) | Req 3.1 (at most 6 h; 4 h leaves margin for GitHub's scheduler delay), 7.10 |
 | The tracking scope | [`render-tracking.sh`](../scripts/render-tracking.sh), run by whoever edits the active set; `validate.yml`, step "tracking scope rendering drift check (Req 1.14)" | [deactivate a definition](user-manual.md#deactivate-a-definition), [Renovate managers](user-manual.md#renovate-managers) | Req 1.13, 1.14; Decision 11 |
 | Renovate runs | `renovate.yml`, its one step, which has no `name:`: `renovatebot/github-action` v43.0.9, pinned by commit; the managers in [`renovate.json5`](../renovate.json5) | [Renovate managers](user-manual.md#renovate-managers) | Req 3.1; Decision 2 |
-| The age | `renovate.json5`, the rule with `minimumReleaseAge: "3 days"` and `timestamp-required` over github-tags, github-releases, npm, pypi, helm and go | [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.7; Decision 8 (a): docker is exempt, it carries the catalogue's own digests and the hand-reviewed build layer. The exemption also reaches the third-party e2e probe image (`PROBE_IMAGE` in `e2e.yml`, tracked through the docker datasource), whose bump is reviewed, never automerged |
+| The age | `renovate.json5`, the rule with `minimumReleaseAge: "3 days"` and `timestamp-required` over github-tags, github-releases, npm, pypi, helm and go | [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.7 (amended 2026-12-03); Decision 8 (a). golang-version waits too (review F13): `go 1.26.0` in `test/go.mod` offered as 1.26.1 waits three days. Exempt, each for its reason: docker carries the catalogue's own digests and the hand-reviewed build layer; the third-party e2e probe image (`PROBE_IMAGE` in `e2e.yml`, docker too) and versioned runners (`runs-on: ubuntu-24.04`, github-runners) publish no release timestamp, so they would never be offered, each reviewed at merge; a vulnerability alert's fix is not aged (Req 3.14). `managers.test.mjs` pins which datasources wait |
 | The dashboard | `renovate.json5`, the rules with `dependencyDashboardApproval: true`: every major, and every grafana minor | [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.4; Decision 2: grafana rides the stable maintenance line, a minor is the owner's call (register row M24) |
 | The grouping | `renovate.json5`, the four rules with a `groupName`: "cert-manager monorepo", "valkey runtime and compat", "cert-manager chart pins" and "dhi.io build layer"; grafana's rule with `separateMinorPatch` and `separateMultipleMinor` gives each grafana minor stream its own branch | [Renovate managers](user-manual.md#renovate-managers) | Req 3.3 for the first three, each one upstream moving several pins; the build-layer group only tidies the dashboard and rests on no criterion |
 | The vulnerability alert | `renovate.json5`, `vulnerabilityAlerts: { enabled: true }` | [Renovate managers](user-manual.md#renovate-managers) | Req 3.14, 3.15: a dismissal in GitHub is the not-affected record for the repository's own dependencies |
+| An alert on an Action | `rescan.yml`, step "open Dependabot alerts in the actions ecosystem (F14; Req 3.14)", [`actions-alerts.sh`](../scripts/actions-alerts.sh) with `RENOVATE_TOKEN` | [Renovate managers](user-manual.md#renovate-managers), register M25 in [CONVENTIONS.md](CONVENTIONS.md#manual-controls-req-914) | Req 3.14 (amended 2026-12-03): Renovate maps no alert of the actions ecosystem to a manager, so each open one is an issue, for example `actions alert: actions/checkout GHSA-xxxx-xxxx-xxxx`, and a person bumps the pin |
+| The alert read | `renovate.yml`, step "RENOVATE_TOKEN can read the Dependabot alerts (F14; Req 3.14)", [`check-alert-read.sh`](../scripts/check-alert-read.sh) | [operator setup](user-manual.md#operator-setup) | Req 3.14: a token without "Dependabot alerts: read" turns the run red; before review F14 Renovate wrote a warning to the dashboard and the run stayed green |
 
 ### A bump made consistent
 
@@ -93,7 +101,7 @@ flowchart TB
     SRV["dl.grafana.com serves both tarballs;<br/>read each sha256 sidecar · ADR 0002"]
     XO["Class is cross-origin-checksum, and the<br/>versions API sha256 equals the sidecar,<br/>per architecture · Req 3.8 · Decision 8"]
     W2["Rebuild the url; rewrite versions, tags,<br/>both checksums; stamp the evidence · Req 3.2, 3.8"]
-    NOTASK["No task: tool and CI Python pins<br/>keep their old hash on purpose · Req 7.5"]
+    NOTASK["No task: tool and CI Python pins<br/>keep their old hash on purpose · Req 7.5;<br/>Actions and every pin outside image/ · review F12"]
     PR(["Pull request opened, into the gate"])
     REF1(["Refused by name, nothing written · Req 3.8"])
     REF2(["Refused by name, nothing written · Req 3.8"])
@@ -115,7 +123,7 @@ flowchart TB
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
-| Which pin moved | `renovate.json5`, the two `postUpgradeTasks` rules: one keyed on the github-tags datasource, one on the name `grafana/grafana`; both commands allowlisted in `renovate.yml` (`RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS`) | [Renovate managers](user-manual.md#renovate-managers) | Decision 2: the two definition archetypes, compile-from-source and tarball-repackage |
+| Which pin moved | `renovate.json5`, the two `postUpgradeTasks` rules: one keyed on the github-tags datasource and files under `image/` (review F12: the github-actions manager resolves every `uses:` through github-tags too, so before the file match an `actions/checkout` bump ran `refresh-definition.sh .github/workflows`, which exits 1, and opened as #441 with a failed renovate/artifacts status), one on the name `grafana/grafana`; both commands allowlisted in `renovate.yml` (`RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS`) | [Renovate managers](user-manual.md#renovate-managers) | Decision 2: the two definition archetypes, compile-from-source and tarball-repackage |
 | From-source refresh | [`refresh-definition.sh`](../scripts/refresh-definition.sh), inside the Renovate run; its tests: `validate.yml`, step "refresh-definition unit tests (postUpgradeTask, Req 3.2)" | [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.2, 3.8; Decision 8 (b) |
 | Grafana refresh | [`refresh-grafana.sh`](../scripts/refresh-grafana.sh), inside the Renovate run; its tests: `validate.yml`, step "refresh-grafana unit tests (postUpgradeTask, ADR 0002)" | [handling Renovate PRs](user-manual.md#handling-renovate-prs) (with the corner case of a build id no index carries yet, register M11) | Req 3.2, 3.8; ADR 0002 and its amendments of 2026-08-07, 2026-08-11 and 2026-08-25 |
 | No task | the pin-script, Python and workflow-pin managers in `renovate.json5` | [handling Renovate PRs](user-manual.md#handling-renovate-prs): completing a tool-pin bump (register M1) | Req 7.5: a checksum that updates itself verifies nothing |

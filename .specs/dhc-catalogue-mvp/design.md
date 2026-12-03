@@ -510,10 +510,22 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      `upstream:` block chart.yaml already carries.
    - **Decision**: independence comes from age, signal and gates, each declared.
      (a) `minimumReleaseAge` of three days on every third-party version datasource
-     (github-tags, github-releases, npm, pypi, helm, go), the value a one-line switch
+     (github-tags, github-releases, npm, pypi, helm, go, and since review F13
+     golang-version, the `go` directive of the two Go modules: `go 1.26.0` in
+     test/go.mod offered as 1.26.1 waits three days), the value a one-line switch
      in `renovate.json5` (Renovate reads only its own config); the docker datasource
      is exempt by name, carrying catalogue-published digests that must reach charts
-     same-day and the hand-reviewed build layer. Three days is npm's unpublish
+     same-day and the hand-reviewed build layer. Three more exemptions are kept
+     and stated in Req 3.7 (amended 2026-12-03): the e2e probe image (docker too)
+     and versioned runners (github-runners, `runs-on: ubuntu-24.04`) publish no
+     release timestamp, so under `timestamp-required` they would never be offered
+     (the debug run of 2026-11-24 showed none for curl-multi 8.23.0); each is
+     pinned by digest or version and reviewed at merge. And the fix of a
+     vulnerability alert (Req 3.14) is not aged: Renovate forces its default
+     `minimumReleaseAge: null` onto alert updates, and a fix that waited three
+     days would leave a known hole open three days. `managers.test.mjs` pins
+     which datasources wait and which are exempt, so a new datasource the
+     config produces fails until it is placed on one side. Three days is npm's unpublish
      window, and the record it answers is fast-burn: ua-parser-js lived four hours,
      chalk/debug two, the tj-actions and trivy tag repointings days; renovate itself
      is the highest-privilege pin in this repository, one more reason its ecosystem

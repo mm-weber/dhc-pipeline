@@ -13,7 +13,15 @@ name: renovate
 #                     AND Dependabot alerts read (since 2026-09-19: a reported
 #                     vulnerability opens a fix PR, renovate.json5
 #                     `vulnerabilityAlerts`; without it the dashboard warns
-#                     "Cannot access vulnerability alerts").
+#                     "Cannot access vulnerability alerts"; the step after
+#                     the run, scripts/check-alert-read.sh, fails the run
+#                     when GitHub refuses that read, review F14) AND
+#                     statuses write (the renovate/artifacts and stability
+#                     statuses) AND Workflows read and write (since
+#                     2026-11-24: a branch that touches .github/workflows is
+#                     otherwise refused at push, "Workflows update rejection",
+#                     review F12). The daily rescan reads the actions alerts
+#                     with it too (scripts/actions-alerts.sh, review F14).
 #   DHI_USERNAME/DHI_TOKEN — let the docker datasource resolve the dhi.io
 #                     frontend/builder digests (reused from build.yml).
 
@@ -58,3 +66,23 @@ jobs:
           # dhi.io credentials for the docker datasource (frontend + builder).
           RENOVATE_HOST_RULES: >-
             [{"hostType":"docker","matchHost":"dhi.io","username":"${{ secrets.DHI_USERNAME }}","password":"${{ secrets.DHI_TOKEN }}"}]
+
+      # Review F14 (Req 3.14): Renovate reads the Dependabot alerts with this
+      # token to open security fix pull requests. When the token lacks
+      # "Dependabot alerts: read" Renovate only writes a WARN to the Dependency
+      # Dashboard and the run stays green, so a token rotated without that
+      # permission would lose Req 3.14 with nothing red. This step asks GitHub
+      # with the same secret and fails the run by name when GitHub refuses
+      # (HTTP 401, 403 or 404; a rate limit is retried and named as one). It
+      # runs whatever the Renovate step's outcome: the token is the question,
+      # not the run. The checkout only brings the script; Renovate itself
+      # needs none.
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        if: always()
+        with:
+          persist-credentials: false
+      - name: RENOVATE_TOKEN can read the Dependabot alerts (F14; Req 3.14)
+        if: always()
+        env:
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+        run: scripts/check-alert-read.sh "${GITHUB_REPOSITORY}"

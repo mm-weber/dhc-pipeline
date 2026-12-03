@@ -116,10 +116,18 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   with `pip install --require-hashes`. The e2e probe image, test scaffolding
   rather than a shipped image, is pinned by digest in `e2e.yml`. Every one of
   these pins carries a Renovate manager (Req 7.6), the Action pins through
-  the built-in `github-actions` manager (bumps reviewed, never automerged)
-  and the two Go modules through `gomod`, and a GitHub vulnerability alert
-  on any of them opens a fix PR whatever that dependency's scope
-  (`vulnerabilityAlerts`, since 2026-09-19; Req 3.14); a fixture sweeps every
+  the built-in `github-actions` manager (bumps reviewed, never automerged;
+  no postUpgradeTask runs on them: the definition refresh is limited to
+  files under `image/`, review F12, so an `actions/checkout` bump no longer
+  opens with a failed renovate/artifacts status as #441 did) and the two Go
+  modules through `gomod`. A GitHub vulnerability alert on any of them opens
+  a fix PR whatever that dependency's scope (`vulnerabilityAlerts`, since
+  2026-09-19; Req 3.14), except an alert in the actions ecosystem, which
+  Renovate maps to no manager: the daily rescan files or updates one issue
+  per open one instead (`scripts/actions-alerts.sh`, review F14). Example:
+  a GHSA advisory against `actions/checkout` becomes the issue
+  `actions alert: actions/checkout GHSA-xxxx-xxxx-xxxx`, labelled `security`
+  and `actions-alert`, and a person bumps the pin (register M25). A fixture sweeps every
   `# renovate:` marker in a file some manager reads and fails when one
   resolves to no dependency. `curl … | sh` from a branch is a
   floating tag with a shell attached: the tag can be repointed and the script
@@ -391,8 +399,17 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   checksum half is human, Req 7.5), the build layer never, minors and majors
   of anything never. Every third-party release bump waits its minimum release
   age first, three days, and a release Renovate cannot date waits rather than
-  passes (Req 3.7); only the docker datasource, the catalogue's own digests
-  and the hand-reviewed build layer, is exempt.
+  passes (Req 3.7); the `go` directive of a Go module (golang-version) waits
+  too since review F13. Example: `go 1.26.0` in `test/go.mod` offered as
+  1.26.1 is offered three days after that release. Exempt, each for its
+  reason: the docker datasource, which carries the catalogue's own digests
+  (they reach the charts the day they are published) and the hand-reviewed
+  build layer; the e2e probe image (`PROBE_IMAGE` in `e2e.yml`, docker too)
+  and versioned runners (`runs-on: ubuntu-24.04`, github-runners), which
+  publish no release timestamp, so under `timestamp-required` they would
+  never be offered (the debug run of 2026-11-24 showed none for curl-multi
+  8.23.0), each pinned by digest or version and reviewed at merge; and the
+  fix PR of a vulnerability alert (Req 3.14: speed wins over age).
 - Age is one half of independence from a compromised release; the declared
   signal is the other. A refresh verifies the definition's `# authenticity:`
   class before it writes any field of a bump and refuses by name otherwise
@@ -610,7 +627,7 @@ the step altogether.
 | M22 | When forking, edit the reference namespace in the Kyverno fixture `policies/tests/resources.yaml` | deliberate | A fixture states its expected values as literals; one that read the value under test would prove nothing. The policy itself renders from the policy file (task 14.1) | `verification.registry`; the fixture follows it once | none |
 | M23 | Keep GitHub Pages enabled with source "GitHub Actions" and its `github-pages` environment without reviewers or wait timers (Req 6.61, 6.62) | deliberate | GitHub exposes Pages as a setting; the rescan's page job fails by name when the deployment is refused or the served data is not the run's, and a reviewer on the environment shows as a rescan waiting for approval. `release.page: false` turns the page off for a fork without Pages | `release.page` | none |
 | M24 | Approve a grafana minor stream in the Dependency Dashboard when it has become the stable maintenance track, that is, when the next minor has shipped (triage/LOG.md 2026-09-10) | deliberate | Grafana runs a feature track and a maintenance track in parallel and patches both; the definition rides the maintenance track, so a minor is a decision, not an update. 13.2.1 measured 32 CVEs across eleven newly bundled plugin binaries against the stable line's 14 | the two `grafana/grafana` rules in `renovate.json5` (`separateMultipleMinor`, `dependencyDashboardApproval` on minors) | none |
-| M25 | Dismiss a Dependabot alert on a repository dependency, with its reason, when its fix PR is declined (Req 3.15) | deliberate | The repository's own dependencies (the test harness, the rescan tool, the CI pins) have no VEX lane and need none: a reported alert opens a fix PR by default (Req 3.14), and declining it is a dismissal that carries name, reason and date, which Renovate honours by opening nothing. Measured 2026-09-20: the harness never executes the code the two open alerts name, and the fixes were still taken, a CI-proven bump costing less than a defended analysis | none: the fix PR is the default | per alert |
+| M25 | Dismiss a Dependabot alert on a repository dependency, with its reason, when its fix PR is declined (Req 3.15); bump by hand the Action an `actions alert:` issue names, then close the issue (Req 3.14, review F14) | deliberate | The repository's own dependencies (the test harness, the rescan tool, the CI pins) have no VEX lane and need none: a reported alert opens a fix PR by default (Req 3.14), and declining it is a dismissal that carries name, reason and date, which Renovate honours by opening nothing. An alert in the actions ecosystem is reported, not fixed automatically: Renovate maps no alert of that ecosystem to a manager, so the daily rescan files or updates one issue per open alert instead (example: `actions alert: actions/checkout GHSA-xxxx-xxxx-xxxx`), and the pin is bumped by hand or the alert dismissed with its reason. Measured 2026-09-20: the harness never executes the code the two open alerts name, and the fixes were still taken, a CI-proven bump costing less than a defended analysis | none: the fix PR is the default | per alert |
 | M26 | Dispatch the rescan with a drill input (`drill: kev-outage` or `kev-synthetic`; task 16.8, Req 6.59, 6.60) | deliberate | The declared substitute (`triage.drills` in `catalogue-policy.yaml`) replaces the KEV feed address for that run alone, on the same code path; a run attests today's reports as any dispatch does; with `kev-outage` the fetch fails, the run is red by name and publishes no issue set, status or page (observed 2026-10-23); with `kev-synthetic` the feed is read, the issue set, the status and the page publish with the KEV column from that feed, and the run is red only when an exception breaches the 14-day KEV tier, by name (observed 2026-10-25); the next scheduled run reads the declared feed and publishes | none: a fork declares its own substitutes | none |
 | M27 | Remove what a retired repository still serves: when the rescan names a repository on the removed list with tags left, delete those versions or the package (Req 2.31, 2.32) | deliberate | Deleting published bytes breaks whoever pins them, so a person decides it; the entry is demanded by validate and the tags left are reported by the rescan every day | none: an entry leaves the `removed:` list only when its pair is published again | none |
 | P2 | Append VEX claims for the new tag on a grafana bump: a published claim stays at its tag (Req 6.22), so a person appends, in a triage session, a statement for the new tag where the claim holds, with its own later timestamp (2026-09-03 for 13.1.5 they were still moved in place, which finding F23 ended on 2026-12-01) | pending automation | The mechanical half is scriptable: a claim whose module version is unchanged by the bump is appended for the new tag; only a changed module version needs a person | none: the intended mechanism is a postUpgradeTask beside `refresh-grafana.sh` | none |
@@ -642,7 +659,9 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   digest-only bumps of catalogue image pins under `chart/` automerge on green
   required checks, nothing else does (Req 3.5, 3.12); majors
   wait behind Dependency Dashboard approval (Req 3.4); every third-party
-  release bump has aged three days before its PR exists (Req 3.7).
+  release bump has aged three days before its PR exists (Req 3.7), except
+  the exemptions in the pin rules above (the docker datasource, the probe
+  image, versioned runners, a vulnerability alert's fix).
 - Review checklist: pins intact, conventions above, README deviations updated,
   test evidence for behavior claims.
 - A definition outside the active set is frozen: a pull request changing a
