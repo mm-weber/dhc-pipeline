@@ -19,6 +19,14 @@
   postUpdateOptions: ["gomodTidy"],
 
   dependencyDashboard: true,
+  // Every Renovate pull request is opened by mm-weber (RENOVATE_TOKEN), so
+  // scripts/check-pr-body.sh reads its body like any other and exempts none
+  // (review 3.15, blocker 1; F28). Renovate's own body opens with its updates
+  // table and names no requirement id, so this header puts the '## TL;DR'
+  // line and one sentence naming Req 3.2 above it. Set here only: no
+  // packageRule and not vulnerabilityAlerts may override it (Req 3.5, 3.12:
+  // an automerge PR the check fails never merges).
+  prHeader: "## TL;DR\n\nDependency update by Renovate (Req 3.2): the table below names each update, its source and age.",
   // Keep the frontend/builder digests fresh (Req 1.2); the docker manager
   // needs them to detect digest drift.
   pinDigests: true,
