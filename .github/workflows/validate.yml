@@ -477,19 +477,32 @@ jobs:
 
       # Renovate config: validate the schema, then prove the custom managers
       # actually extract the right deps from the definitions (Req 3.2).
+      # The validator's tree (about 830 packages) installs from the committed
+      # test/renovate/package-lock.json (review F29, Req 7.5): npm ci checks
+      # each tarball against the lockfile's integrity hash, and npm audit
+      # signatures then checks the registry signatures and provenance
+      # attestations of what was installed.
+      - name: renovate validator install
+        working-directory: test/renovate
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: renovate validator signatures
+        working-directory: test/renovate
+        run: npm audit signatures
+
       - name: renovate config + manager fixtures
         env:
-          # Exact pins (Req 7.5); npm verifies each tarball against the
-          # registry's integrity hash at install time.
+          # The versions test/renovate/package.json pins exactly; npm ls
+          # fails the step when the installed tree is not these, so a bump
+          # here without the lockfile regenerated cannot pass.
           # renovate: datasource=npm depName=renovate
           RENOVATE_VERSION: 41.173.1
           # renovate: datasource=npm depName=json5
           JSON5_VERSION: 2.2.3
         run: |
-          npm install --no-save --no-audit --no-fund \
-            "renovate@${RENOVATE_VERSION}" "json5@${JSON5_VERSION}"
-          ./node_modules/.bin/renovate-config-validator --strict renovate.json5
-          NODE_PATH="$PWD/node_modules" node test/renovate/managers.test.mjs
+          npm ls --prefix test/renovate "renovate@${RENOVATE_VERSION}" "json5@${JSON5_VERSION}"
+          test/renovate/node_modules/.bin/renovate-config-validator --strict renovate.json5
+          NODE_PATH="$PWD/test/renovate/node_modules" node test/renovate/managers.test.mjs
 
   go-unit:
     name: go modules (e2e + rescan tool)

@@ -23,6 +23,15 @@
 # GOLANG_REFERENCE), whatever its value looks like; versions, shas, tarball
 # urls and checksums are not references (F5).
 #
+# npm trees in workflows come from a committed lockfile (review F29, Req 7.5):
+# a step that runs 'npm install' (or 'npm i', 'npm add') or 'npx' / 'npm exec'
+# resolves packages at run time and fails by file:line; 'npm ci' passes only
+# where its working-directory holds a package-lock.json beside a package.json,
+# and a later step of the same job runs 'npm audit signatures' in that
+# directory. Read from the parsed workflow YAML; a 'cd' inside the run text is
+# not followed, the working directory is the step's, the job's or the
+# workflow's defaults.run.working-directory.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -48,7 +57,7 @@ GIT_REF_RE='git\+https://[^#"]+#v?[0-9][^ "'"'"']*'
 scan_dirs=()
 [ -d "$ROOT/image" ] && scan_dirs+=("$ROOT/image")
 [ -d "$ROOT/chart" ] && scan_dirs+=("$ROOT/chart")
-[ ${#scan_dirs[@]} -eq 0 ] && { echo "lint-pins: nothing to scan"; exit 0; }
+[ ${#scan_dirs[@]} -eq 0 ] && [ ! -d "$ROOT/.github/workflows" ] && { echo "lint-pins: nothing to scan"; exit 0; }
 
 while IFS= read -r -d '' file; do
   rel="${file#"$ROOT"/}"
@@ -562,7 +571,7 @@ PY
       fi
     fi
   fi
-done < <(find "${scan_dirs[@]}" -type f -name '*.yaml' -print0)
+done < <([ ${#scan_dirs[@]} -gt 0 ] && find "${scan_dirs[@]}" -type f -name '*.yaml' -print0)
 
 # --- variant parity (docs/CONVENTIONS.md, "Naming") -------------------------
 #
@@ -607,6 +616,79 @@ if [ -d "$ROOT/image" ]; then
       violations=$((violations + 1))
     fi
   done < <(find "$ROOT/image" -mindepth 2 -maxdepth 2 -type f -name 'image.yaml' | sort)
+fi
+
+# --- npm installs from a committed lockfile (review F29, Req 7.5) -----------
+if [ -d "$ROOT/.github/workflows" ]; then
+  npm_out=$(python3 - "$ROOT" <<'PY'
+import os, re, sys, glob
+import yaml
+root = sys.argv[1]
+fetch = [(re.compile(r'(^|[\s;&|(])npm\s+(install|i|add)(\s|$)'), "npm install"),
+         (re.compile(r'(^|[\s;&|(])(npx|npm\s+exec)(\s|$)'), "npx")]
+ci = re.compile(r'(^|[\s;&|(])npm\s+ci(\s|$)')
+audit = re.compile(r'(^|[\s;&|(])npm\s+audit\s+signatures(\s|$)')
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def wdir(node):
+    run = scalar(scalar(node, "defaults"), "run")
+    v = scalar(run, "working-directory")
+    return v.value if isinstance(v, yaml.ScalarNode) else None
+def norm(d):
+    return os.path.normpath(d or ".")
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
+    rel = os.path.relpath(path, root)
+    with open(path) as f:
+        text = f.read()
+    raw = text.splitlines()
+    try:
+        doc = yaml.compose(text)
+    except yaml.YAMLError:
+        continue  # yamllint and actionlint report an unreadable workflow
+    jobs = scalar(doc, "jobs")
+    if not isinstance(jobs, yaml.MappingNode):
+        continue
+    wf_dir = wdir(doc)
+    for jk, job in jobs.value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        job_dir = wdir(job) or wf_dir
+        cis, audits = [], []   # (step index, dir, line)
+        for i, step in enumerate(steps.value):
+            run = scalar(step, "run")
+            if not isinstance(run, yaml.ScalarNode):
+                continue
+            wd = scalar(step, "working-directory")
+            d = norm(wd.value if isinstance(wd, yaml.ScalarNode) else job_dir)
+            # each command is found on its raw line, comments left out, so
+            # the report names the line a reader sees
+            for n in range(run.start_mark.line, min(run.end_mark.line + 1, len(raw))):
+                line = re.sub(r'(^|\s)#.*$', '', raw[n])
+                if n == run.start_mark.line:
+                    line = line.split("run:", 1)[-1]
+                for rx, what in fetch:
+                    if rx.search(line):
+                        print(f"::error file={rel},line={n + 1}::{rel}:{n + 1}: {what} without a lockfile (Req 7.5): use npm ci in a directory that commits package.json and package-lock.json (as test/renovate/)")
+                if ci.search(line):
+                    cis.append((i, d, n + 1))
+                if audit.search(line):
+                    audits.append((i, d))
+        for i, d, ln in cis:
+            if not os.path.isfile(os.path.join(root, d, "package-lock.json")):
+                print(f"::error file={rel},line={ln}::{rel}:{ln}: npm ci in {d}/ has no package-lock.json committed beside a package.json (Req 7.5)")
+            elif not any(j > i and ad == d for j, ad in audits):
+                print(f"::error file={rel},line={ln}::{rel}:{ln}: npm ci in {d}/ is not followed in job '{jk.value}' by npm audit signatures in that directory (Req 7.5)")
+PY
+)
+  if [ -n "$npm_out" ]; then
+    printf '%s\n' "$npm_out"
+    violations=$((violations + $(printf '%s\n' "$npm_out" | wc -l)))
+  fi
 fi
 
 if [ "$violations" -gt 0 ]; then
