@@ -130,8 +130,9 @@ printf '%s\nfiles:\n  - url: git+https://github.com/x/y.git#v1\n    path: /src\n
 run_case "git source without checksum fails" 1 "checksum"
 
 # 14: definition top-level image: is the PUBLISH name — bare ref passes
+#     (it declares the VERSION its tag is compared with, review F28 point 5)
 fresh
-printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 1.0.0-alpine3.23\n' "$SYNTAX" > "$SB/image/app/image.yaml"
+printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 1.0.0-alpine3.23\nvars:\n  VERSION: 1.0.0\n' "$SYNTAX" > "$SB/image/app/image.yaml"
 run_case "definition publish name passes" 0
 
 # 15: definition publish name must NOT carry a tag (tags live under tags:)
@@ -159,9 +160,10 @@ printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 13.0.1+security-01-alpin
 run_case "tag with '+' fails" 1 "13.0.1+security-01-alpine3.23"
 run_case "tag with '+' cites OCI validity" 1 "not a valid OCI tag"
 
-# 19: the '_' form of the same tag is valid and passes
+# 19: the '_' form of the same tag is valid and passes (at the VERSION it
+#     states, review F28 point 5)
 fresh
-printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 13.0.1_security-01-alpine3.23\n' "$SYNTAX" > "$SB/image/app/image.yaml"
+printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 13.0.1_security-01-alpine3.23\nvars:\n  VERSION: 13.0.1+security-01\n' "$SYNTAX" > "$SB/image/app/image.yaml"
 run_case "tag with '_' passes" 0
 
 # 20: a tag may not start with '.' or '-' (OCI: first char is alnum or '_')
@@ -346,6 +348,9 @@ run_case "chart values not version-checked" 0
 # skipped rather than failed, so the rule cannot block an archetype that does
 # not version this way. The fixture carries version-shaped tags and urls so
 # this case alone fails if the skip guard is ever lost (empty-anchor compares).
+# Since review F28 point 5 its tag is refused by the release tag shape (no
+# VERSION to compare), and that is the one violation: the coherence check
+# still skips.
 fresh
 cat > "$SB/image/app/image.yaml" <<EOF
 $SYNTAX
@@ -365,7 +370,8 @@ contents:
           runs: |
             echo "\${APP_SHA256}  \${source.dir}/app.tar.gz" | sha256sum -c -
 EOF
-run_case "definition without VERSION skipped" 0
+run_case "definition without VERSION: its tag is refused by the release tag shape" 1 "no VERSION to compare"
+run_case "definition without VERSION: coherence skipped, the tag is the one violation" 1 "lint-pins: 1 violation(s)"
 
 # --- review fixes (PR #46 review comment): anchor scoping, flow style,
 #     purl grammar, tag wording, mutation killers ---
@@ -647,9 +653,9 @@ run_case "dhi.io: an entitlement-gated line fails, naming it" 1 "dhi.io package 
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
 sed -i 's|https://dhi.io/apk/alpine/v3.23/main|https://dhi.io/deb/debian/main|' "$SB/image/app/image.yaml"
 # The deb main line has the Req 1.12 shape, but since review F28 a definition
-# is alpine only (ADR 0001, case 191): it is refused as a debian base, not as
-# a repository of the wrong shape.
-run_case "dhi.io: the deb main line is refused as a debian base, not by shape" 1 "base is debian, not alpine"
+# is alpine only (ADR 0001, case 191): it is refused as no alpine repository,
+# not as a repository of the wrong shape.
+run_case "dhi.io: the deb main line is refused as no alpine repository, not by shape" 1 "https://dhi.io/deb/debian/main is not an alpine repository"
 if "$LINT" "$SB" 2>&1 | grep -qF "is not of shape"; then
   echo "FAIL dhi.io: the deb main line is refused by the Req 1.12 shape check"; FAILURES=$((FAILURES+1))
 else
@@ -1790,10 +1796,13 @@ run_case "renovate image: the real renovate.yml without the digest fails, naming
 # docs/CONVENTIONS.md (Naming, Definitions) says definitions are alpine only
 # for now (ADR 0001: the deb path is unverified on this tier), and no CI step
 # checked it. A definition's base OS is where its packages come from: every
-# repositories: list (the top-level contents: or a build's), read from the
-# parsed YAML, names alpine apk lines only; os-release: id:, when given, is
-# alpine; a base: key does not name a distroless image. A debian, ubuntu,
-# wolfi or distroless base is refused by file:line, naming the base, the
+# repositories: entry (the top-level contents: or a build's), read from the
+# parsed YAML, names an alpine release by the path segment /alpine/v<M>.<m>/;
+# any other entry is refused by file:line as '<entry> is not an alpine
+# repository (CONVENTIONS alpine-only, ADR 0001)' (an allowlist since review
+# F28 point 5, cluster 3.15: a blocklist of distro words let any unnamed
+# source through). os-release: id:, when given, is alpine in any case; a
+# base: key does not name a distroless image, refused naming the base, the
 # convention and ADR 0001. The frontend tag (dhi.io/build:2-alpine3.23) is the
 # build tool's own OS, not the image's, and is not read; a definition naming
 # no repositories and no os-release (most fixtures above) has no base to judge.
@@ -1831,15 +1840,14 @@ base_line() { # fixed string -> the line of its first match in the fixture
 #      file:line in the example's words
 fresh; base_def "    - https://dhi.io/deb/debian/main" > "$SB/image/app/image.yaml"
 LN=$(base_line "dhi.io/deb/debian/main")
-run_case "alpine only: a dhi.io deb repository fails, naming file:line and the base" 1 "image/app/image.yaml:$LN: base is debian, not alpine (CONVENTIONS alpine-only, ADR 0001)"
+run_case "alpine only: a dhi.io deb repository fails, naming file:line and the entry" 1 "image/app/image.yaml:$LN: https://dhi.io/deb/debian/main is not an alpine repository (CONVENTIONS alpine-only, ADR 0001)"
 
 # 192: the public Debian, Ubuntu and Wolfi package repositories, each refused
-#      by its line, naming its base
-for pair in "https://deb.debian.org/debian debian" "http://archive.ubuntu.com/ubuntu ubuntu" "https://packages.wolfi.dev/os wolfi"; do
-  url="${pair% *}"; os="${pair#* }"
+#      by its line, naming the entry
+for url in https://deb.debian.org/debian http://archive.ubuntu.com/ubuntu https://packages.wolfi.dev/os; do
   fresh; base_def "    - $url" > "$SB/image/app/image.yaml"
   LN=$(base_line "$url")
-  run_case "alpine only: repository $url fails, naming file:line" 1 "image/app/image.yaml:$LN: base is $os, not alpine"
+  run_case "alpine only: repository $url fails, naming file:line" 1 "image/app/image.yaml:$LN: $url is not an alpine repository"
   run_case "alpine only: repository $url fails, naming the convention and ADR 0001" 1 "(CONVENTIONS alpine-only, ADR 0001)"
 done
 
@@ -1847,18 +1855,18 @@ done
 fresh; base_def "$ALPINE_REPOS
     - https://deb.debian.org/debian" > "$SB/image/app/image.yaml"
 LN=$(base_line "deb.debian.org")
-run_case "alpine only: a debian line after alpine lines fails, naming its line" 1 "image/app/image.yaml:$LN: base is debian, not alpine"
+run_case "alpine only: a debian line after alpine lines fails, naming its line" 1 "image/app/image.yaml:$LN: https://deb.debian.org/debian is not an alpine repository"
 
 # 194: a flow-style list and a build's own repositories: are read like the
 #      top-level block list
 fresh; base_def "$ALPINE_REPOS" | sed 's|^  repositories:$|  repositories: [https://dl-cdn.alpinelinux.org/alpine/v3.23/main, https://deb.debian.org/debian]|; /^    - https:\/\/\(dhi\.io\/apk\|dl-cdn\)/d' > "$SB/image/app/image.yaml"
 grep -q '^  repositories: \[' "$SB/image/app/image.yaml" || { echo "FAIL case 194 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
 LN=$(base_line "deb.debian.org")
-run_case "alpine only: a debian line in a flow-style list fails, naming its line" 1 "image/app/image.yaml:$LN: base is debian, not alpine"
+run_case "alpine only: a debian line in a flow-style list fails, naming its line" 1 "image/app/image.yaml:$LN: https://deb.debian.org/debian is not an alpine repository"
 fresh; base_def "$ALPINE_REPOS" | sed 's|^      contents:$|      contents:\n        repositories:\n          - http://archive.ubuntu.com/ubuntu|' > "$SB/image/app/image.yaml"
 grep -q '^          - http://archive.ubuntu.com/ubuntu$' "$SB/image/app/image.yaml" || { echo "FAIL case 194 fixture: build sed did not apply"; FAILURES=$((FAILURES+1)); }
 LN=$(base_line "archive.ubuntu.com")
-run_case "alpine only: an ubuntu line under a build's contents: fails, naming its line" 1 "image/app/image.yaml:$LN: base is ubuntu, not alpine"
+run_case "alpine only: an ubuntu line under a build's contents: fails, naming its line" 1 "image/app/image.yaml:$LN: http://archive.ubuntu.com/ubuntu is not an alpine repository"
 
 # 195: os-release: id: names the base the image says it is; anything but
 #      alpine is refused by the id line, the alpine repositories notwithstanding
@@ -2190,6 +2198,114 @@ chart_refused "chart directories: chart/valkey/Chart.yaml beside an upstream: pi
 fresh; real_charts
 printf 'patched by hand\n' > "$SB/chart/valkey/NOTES.txt"
 chart_refused "chart directories: chart/valkey/NOTES.txt fails" "chart/valkey/NOTES.txt"
+
+# --- alpine-only as an allowlist, the release one, the variant and the tag
+#     VERSION (review F28 point 5 and the tag minors, cluster 3.15) ----------
+# Measured: the alpine-only rule was a blocklist of distro words, so a deb
+# suite (bookworm, trixie, noble), a bare IP pool and the Chainguard and Wolfi
+# hosts under another name all passed, while an alpine mirror whose host holds
+# the word ubuntu was refused; the os-release id was compared case-sensitively.
+# Now: every repositories: entry (top-level contents: and each build's; block,
+# flow or string form) holds the path segment /alpine/v<M>.<m>/, any other
+# fails by its line as '<entry> is not an alpine repository (CONVENTIONS
+# alpine-only, ADR 0001)'; all entries of one definition name the same alpine
+# release, else it fails naming both ('v3.22 and v3.23 mixed'); the os-release
+# id is compared case-insensitively; an unknown variant: value fails by its
+# own line, with or without tags (survivor M10); and with no vars: VERSION
+# every tag is refused by the release tag shape as 'no VERSION to compare'.
+
+# line_refused name needle words...: the lint fails, and one output line names
+# the needle's file:line and holds every word given
+line_refused() {
+  local name="$1" needle="$2" LN out hit w; shift 2
+  LN=$(base_line "$needle")
+  [ -n "$LN" ] || { echo "FAIL $name fixture: '$needle' not in the definition"; FAILURES=$((FAILURES+1)); return; }
+  run_case "$name, naming file:line" 1 "image/app/image.yaml:$LN: "
+  out=$("$LINT" "$SB" 2>&1)
+  hit=$(grep -F "image/app/image.yaml:$LN: " <<<"$out")
+  for w in "$@"; do
+    if ! grep -qF -- "$w" <<<"$hit"; then
+      echo "FAIL $name: no line names file:line and '$w'"; echo "$out" | sed 's/^/    /'
+      FAILURES=$((FAILURES+1)); return
+    fi
+  done
+  echo "ok   $name, naming what is wrong"
+}
+
+# 214: the measured passes, each refused by its own line as no alpine
+#      repository: deb suites without a distro word, a bare IP pool, the
+#      Chainguard hosts, and an alpine path without a release (edge)
+for url in https://dhi.io/deb/bookworm/main https://mirror.example/trixie/main https://mirror.example/noble/main http://10.0.0.5/pool/main https://apk.cgr.dev/chainguard https://packages.cgr.dev/os https://dl-cdn.alpinelinux.org/alpine/edge/main; do
+  fresh; base_def "$ALPINE_REPOS
+    - $url" > "$SB/image/app/image.yaml"
+  line_refused "alpine only: repository $url fails" "$url" "$url is not an alpine repository (CONVENTIONS alpine-only, ADR 0001)"
+done
+
+# 215: the allowlist reads every form: a flow list, a single string and a
+#      build's own contents: repositories
+fresh; base_def "$ALPINE_REPOS" | sed 's|^  repositories:$|  repositories: [https://dl-cdn.alpinelinux.org/alpine/v3.23/main, https://apk.cgr.dev/chainguard]|; /^    - https:\/\/\(dhi\.io\/apk\|dl-cdn\)/d' > "$SB/image/app/image.yaml"
+grep -q '^  repositories: \[' "$SB/image/app/image.yaml" || { echo "FAIL case 215 fixture: flow sed did not apply"; FAILURES=$((FAILURES+1)); }
+line_refused "alpine only: a Chainguard line in a flow-style list fails" "repositories: [" "https://apk.cgr.dev/chainguard is not an alpine repository"
+fresh; base_def "$ALPINE_REPOS" | sed '/^  repositories:$/,/community$/c\  repositories: http://10.0.0.5/pool/main' > "$SB/image/app/image.yaml"
+grep -q '^  repositories: http://10.0.0.5/pool/main$' "$SB/image/app/image.yaml" || { echo "FAIL case 215 fixture: string sed did not apply"; FAILURES=$((FAILURES+1)); }
+line_refused "alpine only: a single-string repositories: value fails" "repositories: http://10.0.0.5" "http://10.0.0.5/pool/main is not an alpine repository"
+fresh; base_def "$ALPINE_REPOS" | sed 's|^      contents:$|      contents:\n        repositories:\n          - https://dhi.io/deb/bookworm/main|' > "$SB/image/app/image.yaml"
+grep -q '^          - https://dhi.io/deb/bookworm/main$' "$SB/image/app/image.yaml" || { echo "FAIL case 215 fixture: build sed did not apply"; FAILURES=$((FAILURES+1)); }
+line_refused "alpine only: a bookworm line under a build's contents: fails" "dhi.io/deb/bookworm" "https://dhi.io/deb/bookworm/main is not an alpine repository"
+
+# 216: control: an alpine mirror whose host holds a distro word passes, the
+#      release path segment is what counts
+fresh; base_def "$ALPINE_REPOS
+    - https://mirror.ubuntu-tools.example/alpine/v3.23/community" > "$SB/image/app/image.yaml"
+run_case "alpine only: https://mirror.ubuntu-tools.example/alpine/v3.23/community passes" 0
+
+# 217: one definition, one alpine release: v3.22 beside v3.23 fails naming
+#      both, at the top level and between the top level and a build
+alpine_mixed() { # name: the lint fails, and one line names the file and both releases
+  local name="$1" out
+  run_case "$name" 1 "v3.22 and v3.23 mixed"
+  out=$("$LINT" "$SB" 2>&1)
+  if grep -F "image/app/image.yaml" <<<"$out" | grep -qF "v3.22 and v3.23 mixed"; then
+    echo "ok   $name, naming the definition"
+  else
+    echo "FAIL $name: no line names image/app/image.yaml and 'v3.22 and v3.23 mixed'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  fi
+}
+fresh; base_def "$ALPINE_REPOS
+    - https://dl-cdn.alpinelinux.org/alpine/v3.22/community" > "$SB/image/app/image.yaml"
+alpine_mixed "alpine only: v3.22 and v3.23 repositories in one list fail"
+fresh; base_def "$ALPINE_REPOS" | sed 's|^      contents:$|      contents:\n        repositories:\n          - https://dl-cdn.alpinelinux.org/alpine/v3.22/main|' > "$SB/image/app/image.yaml"
+grep -q '^          - https://dl-cdn.alpinelinux.org/alpine/v3.22/main$' "$SB/image/app/image.yaml" || { echo "FAIL case 217 fixture: build sed did not apply"; FAILURES=$((FAILURES+1)); }
+alpine_mixed "alpine only: a build's v3.22 repository beside top-level v3.23 fails"
+
+# 218: os-release id is compared case-insensitively: Alpine passes, Debian
+#      fails by its line
+fresh; base_def "$ALPINE_REPOS" Alpine > "$SB/image/app/image.yaml"
+run_case "alpine only: os-release id Alpine passes" 0
+fresh; base_def "$ALPINE_REPOS" Debian > "$SB/image/app/image.yaml"
+line_refused "alpine only: os-release id Debian fails" "  id: Debian" "not alpine (CONVENTIONS alpine-only, ADR 0001)"
+
+# 219: an unknown variant: value fails by its own line, not silently: with no
+#      tags (passed before) and with tags (refused only by the tag lines)
+fresh; tag_def 0.1.0 debug 3.23 | sed '/^tags:$/d' > "$SB/image/app/image.yaml"
+grep -q '^tags:' "$SB/image/app/image.yaml" && { echo "FAIL case 219 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+line_refused "variant: an unknown value 'debug' with no tags fails" "variant: debug" "variant" "'debug'"
+fresh; tag_def 0.1.0 debug 3.23 0.1.0-alpine3.23-debug > "$SB/image/app/image.yaml"
+line_refused "variant: an unknown value 'debug' with tags fails" "variant: debug" "variant" "'debug'"
+
+# 220: a definition with no vars: VERSION has every tag refused by the release
+#      tag shape as 'no VERSION to compare', the measured 9-dev-alpine3.23 on a
+#      runtime definition and a well-shaped tag alike
+fresh; tag_def 9.1.3 runtime 3.23 9-dev-alpine3.23 9.1.3-alpine3.23 | sed '/^vars:$/d; /^  VERSION: /d' > "$SB/image/app/image.yaml"
+grep -q 'VERSION' "$SB/image/app/image.yaml" && { echo "FAIL case 220 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+for t in 9-dev-alpine3.23 9.1.3-alpine3.23; do
+  line_refused "release tag shape: '$t' with no VERSION fails" "  - $t" "release tag shape" "'$t'" "no VERSION to compare" "CONVENTIONS Naming"
+done
+
+# 221: the shipped definitions pass every rule above, side by side
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
+run_case "alpine only, variant and tag VERSION: the shipped definitions pass" 0
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
