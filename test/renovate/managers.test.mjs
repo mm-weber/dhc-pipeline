@@ -1512,6 +1512,103 @@ check(
   );
 }
 
+// --- every Renovate pull request passes the PR body check (Req 3.5, 3.12; review 3.15, F28) ---
+// Renovate runs with the owner's PAT (RENOVATE_TOKEN), so its pull requests
+// are opened by mm-weber and scripts/check-pr-body.sh, which exempts no
+// author, reads their bodies like any other. Renovate's own body opens with
+// its updates table ("This PR contains the following updates:") and names
+// no requirement id, so without a header every Renovate pull request, the
+// automerge ones included, would go red and never merge. The config's
+// prHeader puts a '## TL;DR' line and one sentence naming Req 3.2 above it.
+// The body is composed here by the pinned Renovate itself: its getPrHeader
+// renders the resolved prHeader, its default prBodyTemplate places it, and
+// the table's opening sentence is read from its updates-table module. The
+// header must reach every update type and every manager, a vulnerability
+// alert's fix pull request included (Req 3.14): no packageRule, and not the
+// vulnerabilityAlerts object Renovate applies to those, may take it away.
+{
+  const { spawnSync } = require("node:child_process");
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const { getConfig } = require("renovate/dist/config/defaults.js");
+  const { mergeChildConfig } = require("renovate/dist/config/index.js");
+  const { getPrHeader } = require("renovate/dist/workers/repository/update/pr/body/header.js");
+  const template = require("renovate/dist/util/template/index.js");
+  const tableSrc = readFileSync(require.resolve("renovate/dist/workers/repository/update/pr/body/updates-table.js"), "utf8");
+  const opening = /let res = '((?:\\n)*)([^'\\]+?)((?:\\n)*)';/.exec(tableSrc)?.[2];
+  check(
+    "pr body: the pinned renovate's updates table opens with 'This PR contains the following updates:'",
+    opening === "This PR contains the following updates:",
+    JSON.stringify(opening),
+  );
+  const defaults = getConfig();
+  const full = mergeChildConfig(defaults, config);
+  // A body as the pinned Renovate writes it for one resolved branch config.
+  const bodyFor = (resolved) =>
+    template
+      .compile(defaults.prBodyTemplate, {
+        header: getPrHeader(resolved),
+        table: `\n\n${opening}\n\n| Package | Change |\n|---|---|\n| dhi.io/build | \`abc1234\` -> \`def5678\` |\n\n`,
+        warnings: "",
+        notes: "",
+        changelogs: "",
+        configDescription: "\n\n---\n\n### Configuration\n\n:vertical_traffic_light: **Automerge**: Enabled.\n\n",
+        controls: "\n\n---\n\n - [ ] <!-- rebase-check -->If you want to rebase/retry this PR, check this box\n\n",
+        footer: `\n\n---\n\n${defaults.prFooter}`,
+      }, false)
+      .trim();
+  const prCheck = (body) =>
+    spawnSync(join(root, "scripts/check-pr-body.sh"), [], {
+      encoding: "utf8",
+      env: { ...process.env, PR_BODY: body, PR_AUTHOR: "mm-weber" },
+    });
+
+  // Control: the pinned Renovate's body without a header fails the check, so
+  // a pass below is the header's doing.
+  {
+    const r = prCheck(bodyFor({ ...defaults, prHeader: null }));
+    check("pr body: control, Renovate's default body without a header fails check-pr-body.sh", r.status === 1, JSON.stringify({ status: r.status, stderr: r.stderr }));
+  }
+
+  check("pr body: renovate.json5 sets a prHeader", typeof config.prHeader === "string" && config.prHeader.length > 0, JSON.stringify(config.prHeader));
+  check(
+    "pr body: no packageRule sets prHeader",
+    config.packageRules.every((r) => !("prHeader" in r)),
+    JSON.stringify(config.packageRules.filter((r) => "prHeader" in r)),
+  );
+  check("pr body: the vulnerabilityAlerts object does not set prHeader", !("prHeader" in (config.vulnerabilityAlerts ?? {})), JSON.stringify(config.vulnerabilityAlerts));
+  {
+    const header = getPrHeader(full);
+    const lines = header.split("\n").filter((l) => l.trim() !== "");
+    check(
+      "pr body: the rendered header is '## TL;DR' then one sentence naming Req 3.2",
+      lines.length === 2 && lines[0] === "## TL;DR" && /(^|[^\w])Req 3\.2([^\w.]|\.?$)/.test(lines[1]),
+      JSON.stringify(header),
+    );
+  }
+
+  const cases = [
+    { manager: "custom.regex", datasource: "github-tags", depName: "mm-weber/hardened-app", packageFile: "image/hardened-app/image.yaml" },
+    { manager: "custom.regex", datasource: "github-releases", depName: "grafana/grafana", packageFile: "image/grafana/image.yaml" },
+    { manager: "custom.regex", datasource: "docker", depName: "dhi.io/build", packageFile: "image/hardened-app/image.yaml" },
+    { manager: "github-actions", datasource: "github-tags", depName: "actions/checkout", packageFile: ".github/workflows/validate.yml" },
+    { manager: "gomod", datasource: "go", depName: "sigs.k8s.io/e2e-framework", packageFile: "test/go.mod" },
+    { manager: "npm", datasource: "npm", depName: "renovate", packageFile: "test/renovate/package.json" },
+  ];
+  const updateTypes = ["major", "minor", "patch", "digest", "pin", "pinDigest", "lockFileMaintenance", "rollback", "bump", "replacement"];
+  for (const c of cases) {
+    for (const updateType of updateTypes) {
+      for (const alert of [false, true]) {
+        const base = { ...full, ...c, packageName: c.depName, updateType };
+        const resolved = await applyPackageRules(alert ? mergeChildConfig(base, config.vulnerabilityAlerts) : base);
+        const name = `pr body: ${c.manager} ${c.depName} ${updateType}${alert ? " (vulnerability fix)" : ""}`;
+        check(`${name} keeps the config's prHeader`, !!config.prHeader && resolved.prHeader === config.prHeader, JSON.stringify(resolved.prHeader));
+        const r = prCheck(bodyFor(resolved));
+        check(`${name}: its body passes check-pr-body.sh as mm-weber`, r.status === 0, JSON.stringify({ status: r.status, stderr: r.stderr }));
+      }
+    }
+  }
+}
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);

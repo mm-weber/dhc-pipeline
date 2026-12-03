@@ -64,6 +64,10 @@
           {
             "context": "build gate",
             "integration_id": 15368
+          },
+          {
+            "context": "PR body",
+            "integration_id": 15368
           }
         ]
       }

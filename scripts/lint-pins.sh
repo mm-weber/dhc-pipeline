@@ -87,6 +87,62 @@
 # (test/renovate/package-lock.json, packages["node_modules/renovate"].version)
 # or that lockfile is missing. Read from the parsed workflow YAML.
 #
+# Definitions are alpine only for now (review F28, ADR 0001; docs/CONVENTIONS.md
+# Naming and Definitions): a definition's base OS is where its packages come
+# from, so every repositories: entry (top-level contents: or a build's; block
+# list, flow list or one string), read from the parsed YAML, holds the path
+# segment /alpine/v<M>.<m>/ (an allowlist, review F28 point 5); any other entry
+# fails by file:line as '<entry> is not an alpine repository'. All entries of
+# one definition name the same alpine release, else it fails naming both
+# ('v3.22 and v3.23 mixed'). An os-release: id: other than alpine (compared
+# case-insensitively) and a base: naming a distroless (or debian, ubuntu,
+# wolfi) image fail by file:line, naming the base. Each names the convention
+# and ADR 0001. The '# syntax=' frontend tag is the build tool's OS, not the
+# image's, and is not read.
+#
+# Release tags have the full Naming shape (review F28, docs/CONVENTIONS.md
+# Naming): every entry of a definition's top-level tags:, read from the parsed
+# YAML, is <version>-alpine<M>.<m>[-dev|-compat] or its major or major.minor
+# alias, where <version> is vars: VERSION without a 'v' ('+' spelled '_'),
+# <M>.<m> is the alpine release its repositories: name (v3.23 -> alpine3.23),
+# and the suffix follows the top-level variant: key (runtime or none: no
+# suffix). Any other tag fails by file:line, naming the release tag shape and
+# CONVENTIONS Naming; with no vars: VERSION every tag fails as 'no VERSION to
+# compare'. A variant: value other than runtime, dev or compat fails by its
+# own line, tags or not (review F28, survivor M10).
+#
+# The ldflags version stamp and dotted annotation keys state the version too
+# (review F28, docs/CONVENTIONS.md Upstream tracking), read from the parsed
+# YAML since the line reader cannot see them: in every ldflags: value (block
+# list, flow list or one string; list items joined with blanks as the go
+# command reads them, so a '-X' and its argument may be two items) each
+# '-X <path>.<var>=<value>' (the blank after -X optional, quotes around the
+# target or value stripped) whose var is exactly 'version', 'Version' or
+# 'AppVersion' (main.version, AppVersion; goVersion, the Go release, is not
+# read) states vars: VERSION, a leading 'v' on either side ignored; a commit
+# stamp (AppGitCommit) is not read. A top-level annotations: key whose last
+# dotted part is 'version' (org.opencontainers.image.version, io.dhc.version)
+# states VERSION the same way.
+# A stale value fails by file:line, naming the field, its value, the declared
+# VERSION and CONVENTIONS Upstream tracking.
+#
+# Chart directories hold only their allowed files (review F28, owner
+# 2026-11-28; docs/CONVENTIONS.md Chart override style): upstream templates
+# are never edited and every delta lives in config/values-hardened.yaml, the
+# pin in chart.yaml and the deviations told in README.md. A directory is
+# adapted when it holds a lowercase chart.yaml and no Helm Chart.yaml, and
+# owned when it holds a Chart.yaml, as render-chart.sh decides (every chart
+# directory holds a chart.yaml, an owned one for its deploys: declaration); a
+# Chart.yaml beside an upstream: key is both at once and fails, read as an
+# adapted chart holding a file outside its allowed set. An adapted chart
+# directory holds exactly chart.yaml, README.md and config/values-hardened.yaml;
+# any other file in it (dotfiles included) fails by path, naming the allowed
+# set and the convention, and so does any symlink in it, file or directory
+# (os.walk would not descend one). Its chart.yaml, read from the parsed YAML,
+# carries a non-empty upstream: pin, else it fails as 'adapted chart without
+# an upstream pin'. An owned chart keeps its templates; files directly under
+# chart/ belong to no chart.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -270,6 +326,168 @@ PY
                     gsub(/^["'\'']|["'\'']$/, "", val)
                     if (val != "") printf "%d\t%s\n", NR, val
                   }' "$file")
+  fi
+
+  # The full release tag shape (review F28, docs/CONVENTIONS.md Naming): every
+  # entry of the top-level tags: list, read from the parsed YAML, is
+  # <version>-alpine<M>.<m><suffix>, or its major or major.minor alias
+  # (0-alpine3.23, 0.1-alpine3.23). <version> is vars: VERSION without a 'v'
+  # and with a '+' build separator spelled '_'; with no VERSION every tag is
+  # refused as 'no VERSION to compare'. <M>.<m> is the alpine release the
+  # repositories: lines name (.../alpine/v3.23/... -> alpine3.23); with none
+  # named, any dotted release is taken. <suffix> follows the top-level
+  # variant: key (runtime or no key: none, dev: -dev, compat: -compat); any
+  # other variant: value fails by its own line. Any other tag fails by
+  # file:line, naming the release tag shape and CONVENTIONS Naming.
+  if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
+    shape_out=$(python3 - "$file" "$rel" <<'PY'
+import re, sys
+import yaml
+path, rel = sys.argv[1:3]
+try:
+    with open(path) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError:
+    sys.exit(0)  # reported by the uses: read above
+if not isinstance(root, yaml.MappingNode):
+    sys.exit(0)
+def get(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+releases = set()
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "repositories" and isinstance(v, yaml.SequenceNode):
+                for item in v.value:
+                    if isinstance(item, yaml.ScalarNode):
+                        m = re.search(r'/alpine/v([0-9]+\.[0-9]+)/', item.value)
+                        if m:
+                            releases.add(m.group(1))
+            walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+walk(root)
+rel_re = "|".join(re.escape(r) for r in sorted(releases)) or r'[0-9]+\.[0-9]+'
+vnode = get(root, "variant")
+variant = vnode.value.strip() if isinstance(vnode, yaml.ScalarNode) else "runtime"
+suffixes = {"runtime": "", "dev": "-dev", "compat": "-compat"}
+suffix = suffixes.get(variant)
+if suffix is None and vnode is not None:
+    ln = vnode.start_mark.line + 1
+    print(f"::error file={rel},line={ln}::{rel}:{ln}: variant '{variant}' is not runtime, dev or compat (CONVENTIONS Naming)")
+ver = get(get(root, "vars"), "VERSION")
+ver = ver.value.strip() if isinstance(ver, yaml.ScalarNode) else ""
+if ver:
+    full = ver[1:] if ver.startswith("v") else ver
+    full = full.replace("+", "_")
+    major = full.split(".")[0]
+    minor = ".".join(full.split(".")[:2])
+    ver_re = "|".join(re.escape(x) for x in sorted({full, major, minor}))
+else:
+    ver_re = r'[0-9][A-Za-z0-9._-]*?'
+want = (f"{full if ver else '<version>'}-alpine{'|'.join(sorted(releases)) or '<M>.<m>'}{suffix or ''}"
+        f" or its major or major.minor alias ({major + '-, ' + minor + '-' if ver else '<major>-, <major>.<minor>-'})")
+shape = re.compile(rf'^({ver_re})-alpine({rel_re})' + re.escape(suffix or "") + '$')
+tags = get(root, "tags")
+if not isinstance(tags, yaml.SequenceNode):
+    sys.exit(0)
+for t in tags.value:
+    if not isinstance(t, yaml.ScalarNode):
+        continue
+    ln = t.start_mark.line + 1
+    tag = t.value.strip()
+    if suffix is None:
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' cannot be judged, variant '{variant}' is not runtime, dev or compat (CONVENTIONS Naming)")
+    elif not ver:
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' cannot be judged, no VERSION to compare (vars: VERSION missing) (CONVENTIONS Naming)")
+    elif not shape.match(tag):
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' is not {want} (CONVENTIONS Naming)")
+PY
+)
+    if [ -n "$shape_out" ]; then
+      printf '%s\n' "$shape_out"
+      violations=$((violations + $(printf '%s\n' "$shape_out" | wc -l)))
+    fi
+  fi
+
+  # The ldflags version stamp and dotted version annotation (review F28,
+  # docs/CONVENTIONS.md Upstream tracking): each '-X <path>.<var>=<value>' in
+  # an ldflags: value whose var is version, Version or AppVersion, and each
+  # top-level annotations: key whose last dotted part is 'version', states
+  # vars: VERSION ('v' prefix ignored). A commit stamp (AppGitCommit) is not a
+  # version.
+  if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
+    stamp_out=$(python3 - "$file" "$rel" <<'PY'
+import re, sys
+import yaml
+path, rel = sys.argv[1:3]
+try:
+    with open(path) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError:
+    sys.exit(0)  # reported by the uses: read above
+if not isinstance(root, yaml.MappingNode):
+    sys.exit(0)
+def get(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+ver = get(get(root, "vars"), "VERSION")
+ver = ver.value.strip() if isinstance(ver, yaml.ScalarNode) else ""
+if not ver:
+    sys.exit(0)  # an empty or missing VERSION is reported by the coherence read
+bare = lambda s: s[1:] if s.startswith("v") else s
+tail = "(CONVENTIONS Upstream tracking)"
+# '-X' then the target, a blank between them optional (Go accepts -Xpkg.var=v);
+# a quote before the target or around the value is stripped
+stamp = re.compile(r'-X\s*[\'"]?([^\s=\'"]+)=(\S*)')
+app_var = ("version", "Version", "AppVersion")
+def check_ldflags(node):
+    items = node.value if isinstance(node, yaml.SequenceNode) else [node]
+    items = [i for i in items if isinstance(i, yaml.ScalarNode)]
+    # the items joined with blanks, as the go command sees them, so a '-X'
+    # and its argument in two items are read; each item's start offset gives
+    # the line of a match
+    joined, starts = "", []
+    for item in items:
+        starts.append((len(joined), item.start_mark.line + 1))
+        joined += item.value + " "
+    for m in stamp.finditer(joined):
+        target, val = m.group(1), m.group(2).strip("'\"")
+        ln = [l for off, l in starts if off <= m.start()][-1]
+        if target.rsplit(".", 1)[-1] in app_var and bare(val) != bare(ver):
+            print(f"::error file={rel},line={ln}::{rel}:{ln}: ldflags version stamp {target}={val} states {val}, the definition declares VERSION {ver} {tail}")
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == "ldflags":
+                check_ldflags(v)
+            else:
+                walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+walk(root)
+ann = get(root, "annotations")
+if isinstance(ann, yaml.MappingNode):
+    for k, v in ann.value:
+        if isinstance(k, yaml.ScalarNode) and k.value.rsplit(".", 1)[-1] == "version" and isinstance(v, yaml.ScalarNode):
+            if bare(v.value.strip()) != bare(ver):
+                ln = k.start_mark.line + 1
+                print(f"::error file={rel},line={ln}::{rel}:{ln}: annotation {k.value} states {v.value.strip()}, the definition declares VERSION {ver} {tail}")
+PY
+)
+    if [ -n "$stamp_out" ]; then
+      printf '%s\n' "$stamp_out"
+      violations=$((violations + $(printf '%s\n' "$stamp_out" | wc -l)))
+    fi
   fi
 
   # How many git+ sources the file names, for the authenticity check below
@@ -624,6 +842,82 @@ PY
         printf '%s\n' "$incoherent"
         violations=$((violations + $(printf '%s\n' "$incoherent" | wc -l)))
       fi
+    fi
+  fi
+
+  # Definitions are alpine only for now (review F28, docs/CONVENTIONS.md
+  # Naming and Definitions, ADR 0001: the deb path is unverified). Read from
+  # the parsed YAML: every repositories: entry (the top-level contents: or a
+  # build's, block or flow list or a single string) holds /alpine/v<M>.<m>/,
+  # any other is refused by file:line (an allowlist: a blocklist of distro
+  # words let unnamed sources through); all entries name one release, else the
+  # second release's first line fails naming both. A top-level os-release: id:
+  # other than alpine (any case) and a base: naming a debian, ubuntu, wolfi or
+  # distroless image are refused by file:line. The frontend tag on the
+  # '# syntax=' line is the build tool's OS, not read.
+  if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
+    os_out=$(python3 - "$file" "$rel" <<'PY'
+import re, sys
+import yaml
+path, rel = sys.argv[1:3]
+try:
+    with open(path) as f:
+        root = yaml.compose(f)
+except yaml.YAMLError:
+    sys.exit(0)  # already reported by the uses: check
+# distroless first: its image names carry the debian they build on
+bases = [(b, re.compile(b, re.I)) for b in ("distroless", "wolfi", "ubuntu", "debian")]
+def named(value):
+    for b, pat in bases:
+        if pat.search(value):
+            return b
+    return None
+conv = "(CONVENTIONS alpine-only, ADR 0001)"
+def refuse(node, base):
+    ln = node.start_mark.line + 1
+    print(f"::error file={rel},line={ln}::{rel}:{ln}: base is {base}, not alpine {conv}")
+alpine_repo = re.compile(r'/alpine/v([0-9]+\.[0-9]+)/')
+releases = {}  # release -> line of its first entry
+def walk(node):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            key = k.value if isinstance(k, yaml.ScalarNode) else None
+            items = v.value if isinstance(v, yaml.SequenceNode) else [v]
+            if key == "repositories":
+                for item in items:
+                    if isinstance(item, yaml.ScalarNode) and item.tag.endswith(":null"):
+                        continue  # no entry
+                    ln = item.start_mark.line + 1
+                    entry = item.value.strip() if isinstance(item, yaml.ScalarNode) else "a non-string entry"
+                    m = alpine_repo.search(entry)
+                    if not m:
+                        print(f"::error file={rel},line={ln}::{rel}:{ln}: {entry} is not an alpine repository {conv}")
+                    else:
+                        releases.setdefault("v" + m.group(1), ln)
+            if key == "base":
+                for item in items:
+                    if isinstance(item, yaml.ScalarNode) and named(item.value):
+                        refuse(item, named(item.value))
+            walk(v)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            walk(item)
+if isinstance(root, yaml.MappingNode):
+    walk(root)
+    if len(releases) > 1:
+        order = sorted(releases, key=lambda r: tuple(int(x) for x in r[1:].split(".")))
+        ln = max(releases.values())
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: alpine releases {' and '.join(order)} mixed in one definition's repositories: {conv}")
+    for k, v in root.value:
+        if isinstance(k, yaml.ScalarNode) and k.value == "os-release" and isinstance(v, yaml.MappingNode):
+            for ik, iv in v.value:
+                if isinstance(ik, yaml.ScalarNode) and ik.value == "id" and isinstance(iv, yaml.ScalarNode) and iv.value.strip().lower() != "alpine":
+                    refuse(iv, iv.value.strip())
+PY
+)
+    if [ -n "$os_out" ]; then
+      printf '%s\n' "$os_out"
+      violations=$((violations + $(printf '%s\n' "$os_out" | wc -l)))
     fi
   fi
 done < <([ ${#scan_dirs[@]} -gt 0 ] && find "${scan_dirs[@]}" -type f -name '*.yaml' -print0)
@@ -1065,6 +1359,58 @@ PY
 if [ -n "$gt_out" ]; then
   printf '%s\n' "$gt_out"
   violations=$((violations + $(printf '%s\n' "$gt_out" | wc -l)))
+fi
+
+# Chart directories hold only their allowed files (see the header)
+ch_out=$(python3 - "$ROOT" <<'PY'
+import os, sys
+import yaml
+root = sys.argv[1]
+allowed = ("chart.yaml", "README.md", "config/values-hardened.yaml")
+msg = ("chart directories hold only chart.yaml, README.md and config/values-hardened.yaml; "
+       "upstream templates are never edited (CONVENTIONS Chart override style)")
+chart = os.path.join(root, "chart")
+style = "(CONVENTIONS Chart override style)"
+for name in sorted(os.listdir(chart)) if os.path.isdir(chart) else []:
+    d = os.path.join(chart, name)
+    if not os.path.isdir(d):
+        continue
+    # adapted or owned by which manifest exists, as render-chart.sh decides:
+    # a lowercase chart.yaml without a Helm Chart.yaml is adapted; a
+    # Chart.yaml beside an upstream: key is both, read as adapted so the
+    # Chart.yaml fails as a file outside the allowed set
+    entries = os.listdir(d)
+    if "chart.yaml" not in entries:
+        continue  # an owned chart, or no chart
+    try:
+        with open(os.path.join(d, "chart.yaml")) as f:
+            pin = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError):
+        pin = None  # no readable pin manifest: validate reports it against the schema
+    has_key = isinstance(pin, dict) and "upstream" in pin
+    if "Chart.yaml" in entries and not has_key:
+        continue  # an owned chart
+    if isinstance(pin, dict) and not pin.get("upstream"):
+        path = f"chart/{name}/chart.yaml"
+        print(f"::error file={path}::{path}: adapted chart without an upstream pin {style}")
+    for top, dirs, files in os.walk(d):
+        for dn in sorted(dirs):
+            if os.path.islink(os.path.join(top, dn)):
+                path = f"chart/{name}/{os.path.relpath(os.path.join(top, dn), d)}"
+                print(f"::error file={path}::{path}: a symlinked directory in an adapted chart; {msg}")
+        dirs[:] = sorted(dn for dn in dirs if not os.path.islink(os.path.join(top, dn)))
+        for fn in sorted(files):
+            rel = os.path.relpath(os.path.join(top, fn), d)
+            path = f"chart/{name}/{rel}"
+            if os.path.islink(os.path.join(top, fn)):
+                print(f"::error file={path}::{path}: a symlink in an adapted chart; {msg}")
+            elif rel not in allowed:
+                print(f"::error file={path}::{path}: {msg}")
+PY
+)
+if [ -n "$ch_out" ]; then
+  printf '%s\n' "$ch_out"
+  violations=$((violations + $(printf '%s\n' "$ch_out" | wc -l)))
 fi
 
 if [ "$violations" -gt 0 ]; then

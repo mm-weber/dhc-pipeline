@@ -1,8 +1,16 @@
 # Conventions
 
-Rules for every definition, chart, and PR in this catalogue. CI enforces what
-it can (see `policies/` and `.github/workflows/validate.yml`); reviewers hold
-the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements.md`.
+Rules for every definition, chart, and PR in this catalogue. Each rule is
+marked: `Check: <path>` names the file that fails CI on a violation (a
+script, a policy, a schema, a fixture or a workflow; Req 7.4), and
+`Held at review.` says no check reads it and a reviewer holds it.
+`scripts/lint-conventions.sh` keeps that marking in validate: a rule (a
+top-level `- ` bullet after the first `##` heading) with neither marker,
+with both, with a `Check:` naming no file in the repository, or with a
+`Check:` naming a file that is not a check (one outside `scripts/`,
+`policies/`, `test/` and `.github/workflows/` other than
+`chart/chart.schema.yaml` and `catalogue-policy.yaml`; example:
+`Check: README.md`) fails by line. Requirement references point at `.specs/dhc-catalogue-mvp/requirements.md`.
 
 ## Naming (Req 2.3)
 
@@ -13,16 +21,33 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
     (alpine-only for now — ADR 0001; the deb path is unverified)
   - Each release also carries major and major.minor alias tags
     (`0-alpine3.23`, `0.1-alpine3.23`), catalog-style
+  - Check: `scripts/lint-pins.sh`. Every tag a definition declares under
+    `tags:` is `<version>-alpine<M>.<m>[-dev|-compat]` or its major or
+    major.minor alias: the version is `vars: VERSION` without a `v` (a `+`
+    spelled `_`), `<M>.<m>` the alpine release its `repositories:` name
+    (`v3.23` gives `alpine3.23`), the suffix its `variant:` (review F28).
+    Example: for version 0.1.0 on v3.23, `v0.1.0-alpine3.23`,
+    `0.1.0-alpine323`, `0.1.0-alpine3.22`, `0.1.0-alpine3.23-debug` and
+    `0.2-alpine3.23` each fail as `release tag shape`; `0.1.0-alpine3.23`,
+    `0.1-alpine3.23` and `0-alpine3.23` pass. That a release carries both
+    aliases is read at review.
 - Variants: no suffix = runtime (non-root, minimal). `-dev` = build-stage tooling,
   root permitted, never deployed. `-compat` = runtime plus shell/coreutils for
   charts that assume them; using it requires a documented decision (Req 4.5).
+  Check: `scripts/lint-compat.sh` (a chart deploying a compat variant
+  carries its `compat:` decision; that a `-dev` image is never deployed is
+  read at review).
 - Charts: directory `chart/<upstream-name>/`; adapted release name `dhc-<name>`.
+  Held at review.
 - Definitions: directory `image/<name>/` containing `image.yaml`, one per
   emitted image (a definition's top-level `image:` names exactly one
   repository — upstream catalog structure). A monorepo producing several
   images (see cert-manager-{controller,webhook,cainjector}) keeps byte-equal
   source pins (`vars:`, `url:`, `checksum:`) across its definitions; Renovate
   groups their bumps into a single PR (Req 3.3) so one version moves all.
+  Held at review. (`lint-pins.sh` compares source pins only for two
+  definitions publishing one repository, the variant rule below; a
+  monorepo's three repositories are not compared.)
 - A **variant** that has to be built rather than merely tagged gets its own
   directory, `image/<name>-<variant>/` (see valkey-compat). It publishes to the
   repository its runtime sibling names — the variant is a tag suffix, per
@@ -43,14 +68,17 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
     matrix from the product purls on a VEX-only change. Add a caller there
     rather than re-reading `image:` locally: the reader that misses a spelling
     does not fail, it resolves to the directory name and reports clean.
+  - Check: `scripts/lint-pins.sh` (variant parity).
 
 ## Pinning (Req 1.2, 1.3, 1.6)
 
 - Every base image reference carries `@sha256:<digest>`. No exceptions.
+  Check: `scripts/lint-pins.sh`.
 - Every compile-from-source upstream is `git+https://...#<version ref>` plus a
   `checksum:` line holding the commit hash; a repackaged tarball pins its
   per-architecture sha256 in `vars:` and verifies it in the build (the
   Definitions section below says what `lint-pins.sh` checks of each shape).
+  Check: `scripts/lint-pins.sh`.
 - Every definition declares, beside its source url, how its upstream's
   authenticity is established: `# authenticity: signed-tag` (an annotated tag
   GitHub verifies: cert-manager), `signed-commit` (a lightweight tag on a
@@ -74,7 +102,9 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   `https://dhi.io:443/apk/alpine/v3.23/security`,
   `http://dhi.io/apk/alpine/v3.23/security` and
   `repositories: https://dhi.io/apk/alpine/v3.23/security` each fail naming
-  the line.
+  the line. A `dhi.io/deb/<distro>/main` line passes this rule and is
+  refused by the alpine-only rule under Definitions.
+  Check: `scripts/lint-pins.sh`.
 - Every upstream chart is pinned to an exact version in `chart/<name>/chart.yaml`,
   and Renovate tracks that version against the chart repository through the
   native helm datasource: a new chart release opens a PR that is never
@@ -84,6 +114,9 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   bump reaches the deployed chart and a same-tag rebuild moves the digest; a
   bump that moves only the digest automerges behind green required checks,
   a tag move waits for a human (Req 3.12).
+  Check: `chart/chart.schema.yaml` (the exact version, in validate);
+  Check: `test/renovate/managers.test.mjs` (the helm manager, never
+  automerged, and the digest-only automerge).
 - Floating tags (`latest`, bare majors like `:1`, digestless tags) fail CI.
   `lint-pins.sh` reads every `image:` and `base:` reference under `image/`
   and `chart/` and, in a definition, every `uses:` value and every `vars:`
@@ -96,11 +129,13 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   `dhi.io/golang:1.27.4-alpine3.23-dev@sha256:<64 hex>` passes. Split
   repository, tag and digest keys in chart values are not read here; the
   rendered manifests go through `policies/require-image-digest.yaml`.
+  Check: `scripts/lint-pins.sh`.
 - A digest is 64 lowercase hex characters, and both gates read them:
   `scripts/lint-pins.sh` over the sources and `policies/require-image-digest.yaml`
   over rendered manifests. `@sha256:PENDING` is a floating reference wearing the
   separator — never use a placeholder to get a pin past review; leave the
   reference unpinned, which fails for the reason that is actually true.
+  Check: `scripts/lint-pins.sh`; Check: `policies/require-image-digest.yaml`.
 - Every GitHub Action is pinned to a full commit SHA, and **every third-party
   executable a workflow installs is pinned to an exact version and verified
   against a checksum recorded here** (Req 7.5). Trivy and grype
@@ -158,10 +193,19 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   re-published under the same URL. That is not hypothetical for this toolchain —
   CVE-2026-33634 (March 2026) repointed 76 of 77 `aquasecurity/trivy-action`
   tags to a credential stealer and published a malicious trivy release.
+  Check: `test/renovate/managers.test.mjs` (every Action a full commit SHA,
+  every `# renovate:` marker resolving); Check: `scripts/lint-pins.sh`
+  (the npm tree, BuildKit, binfmt, the Renovate bot image, the Go
+  toolchain); Check: `scripts/install-tool.sh` and
+  Check: `scripts/install-scanners.sh` (each refuses a download whose sha256 is
+  not the one recorded). A new kind of install step a workflow adds is read
+  at review until a check names it.
 - Pinning a **scanner** is only safe if something bumps it, because a stale
   scanner is a silent failure. The pins carry a Renovate manager (Req 7.6); the
   advisory **database** still updates on every run. Version and DB are
   separately versioned, and only the version gets pinned.
+  Check: `test/renovate/managers.test.mjs` (the scanner manager yields
+  trivy and grype).
 - Humans never bump pins by hand when Renovate is able to; hand-bumps are reserved
   for CVE fix-forwards (Req 6.5) and say so in the PR description. A fix-forward
   on a compile-from-source image between upstream releases is a `go/bump@v2`
@@ -170,6 +214,7 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
   each bumped module carries a `# renovate:` marker so the pin stays tracked,
   the pin is a floor a later upstream requirement wins over, and its LOG
   entry names the upstream version at which the step is dropped.
+  Held at review. So is the hand-bump's PR description.
 - **Packages from package repositories are not pinned in definitions, by
   design (Req 1.9).** A definition names its apk repositories and package
   names, never versions: the DHI model ships base fixes by rebuilding, no
@@ -194,13 +239,14 @@ the rest. Requirement references point at `.specs/dhc-catalogue-mvp/requirements
     which is how an apk fix arrives, publishes through the same release arm
     with the difference in the run summary (Req 2.15, 2.16; a fork sets the
     publish policy to `always` to publish every rebuild, Req 2.17).
+  Held at review. No check refuses a versioned package name; the release
+  arm's order is held by `scripts/lint-release-steps.sh` (Req 2.26).
 
 ## Definitions (Req 1.7, 7.2, ADR 0001)
 
 Definitions are native DHI syntax, built by the real `dhi.io/build` frontend.
 One file per component at `image/<name>/image.yaml`. Rules, each with the
-gate that holds it (`scripts/lint-pins.sh` in validate unless another is
-named; a rule naming none is a convention held at review):
+check that holds it or `Held at review.`:
 
 - Line 1 is the frontend pin, **digest-pinned**, one step stricter than the
   upstream catalog (the frontend is the compiler AND the actions stdlib; its
@@ -211,9 +257,11 @@ named; a rule naming none is a convention held at review):
   # syntax=dhi.io/build:2-alpine3.22@sha256:<digest>
   ```
 
+  Check: `scripts/lint-pins.sh`.
+
 - Top-level `image:` is the publish name — a bare repository reference
   (`ghcr.io/mm-weber/dhc/<name>`): its digest cannot exist before the build,
-  and release tags live under `tags:`.
+  and release tags live under `tags:`. Check: `scripts/lint-pins.sh`.
 - Every `uses:` value is digest-pinned unless it has the frontend's action
   form, `<name>/<name>@v<N>`: pipeline actions (`go/build@v1`, `go/bump@v2`)
   carry interface versions only, they resolve inside the pinned frontend and
@@ -222,7 +270,7 @@ named; a rule naming none is a convention held at review):
   `uses: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:<64 hex>` and
   `uses: go/build@v1` pass; `uses: golang:1.25-alpine` (a Docker Hub short
   name is an image, not an action) and
-  `- {name: build, uses: dhi.io/golang:1.27}` fail.
+  `- {name: build, uses: dhi.io/golang:1.27}` fail. Check: `scripts/lint-pins.sh`.
 - A `vars:` value, top-level or under a build, is digest-pinned too when it
   is an image reference (a registry host with a dot, a path, and a tag or a
   digest) or when its var's name ends in `_REFERENCE` or `_IMAGE`: the steps
@@ -238,6 +286,7 @@ named; a rule naming none is a convention held at review):
   image references and are not judged as one. A value without a registry
   host under any other name (`BUILDER: golang:1.27`) is not read as a
   reference: name a builder var `*_REFERENCE` or `*_IMAGE`.
+  Check: `scripts/lint-pins.sh`.
 - Every `git+` source url carries a version ref, and the `checksum:` of its
   own entry (the same `files:` item, above or below the url) is the commit
   hash, exactly 40 lower-case hex (review F6). Both are read from the parsed
@@ -251,6 +300,7 @@ named; a rule naming none is a convention held at review):
   of its own (even when a later file has one) fail. Whether the hash
   is still the commit upstream's tag names is the daily
   `check-authenticity.sh`'s question, not the lint's: the lint is offline.
+  Check: `scripts/lint-pins.sh`.
 - **Prebuilt-tarball archetype** (grafana, authenticity class
   `cross-origin-checksum`): the source is a versioned vendor URL naming the
   target architecture, the per-build path upstream does not rewrite
@@ -285,18 +335,37 @@ named; a rule naming none is a convention held at review):
   its url, and with the step removed as well fails naming both the url and
   `GRAFANA_SHA256`; grafana as shipped, with
   `echo "${GRAFANA_SHA256}  ${source.dir}/grafana.tar.gz" | sha256sum -c -`,
-  passes.
+  passes. Check: `scripts/lint-pins.sh`; Check: `scripts/verify-arch-pins.sh`.
 - Version state lives in `vars:` with the catalog's names (`VERSION`,
   `SEMVER_*`, `COMMIT_SHA`) — that block is the Renovate bump surface.
-- Runtime `accounts:` declare `nonroot` 65532 with `run-as` (Req 1.4;
-  `scripts/lint-accounts.sh`).
-- Alpine variants only for now; the deb path is unverified (ADR 0001). A
-  convention, not a lint: `lint-pins.sh` accepts a `dhi.io/deb/<distro>/main`
-  repository by shape (Req 1.12), so the first deb definition is a review
-  decision, not a red check.
+  Held at review. `lint-pins.sh` compares the fields with `VERSION` when
+  it is there and skips a definition without one.
+- Runtime `accounts:` declare `nonroot` 65532 with `run-as` (Req 1.4).
+  Check: `scripts/lint-accounts.sh`.
+- Alpine variants only for now; the deb path is unverified (ADR 0001).
+  `lint-pins.sh` reads every `repositories:` entry from the parsed YAML
+  (top-level or a build's; a block list, a flow list or one string) against
+  an allowlist: an entry passes only when it holds the path segment
+  `/alpine/v<M>.<m>/`, and any other fails by line as
+  `<entry> is not an alpine repository (CONVENTIONS alpine-only, ADR 0001)`
+  (review F28). All entries of one definition name one alpine release, one
+  release per definition, else it fails as
+  `alpine releases v3.22 and v3.23 mixed in one definition's repositories:`.
+  An `os-release:` id other than alpine (compared in any case, so `Alpine`
+  passes and `Debian` fails) and a `base:` naming a debian, ubuntu, wolfi
+  or distroless image fail by line as `base is <base>, not alpine`. The
+  `# syntax=` frontend tag is the build tool's OS and is not read. So a
+  `dhi.io/deb/<distro>/main` line, which passes the /main rule (Req 1.12),
+  is refused here: the first deb definition changes ADR 0001 and this rule
+  first. Example: `https://dhi.io/deb/bookworm/main` fails as
+  `https://dhi.io/deb/bookworm/main is not an alpine repository (CONVENTIONS alpine-only, ADR 0001)`,
+  and so does an unnamed source such as `http://10.0.0.5/pool/main`;
+  `https://dhi.io/apk/alpine/v3.23/main` and
+  `https://dl-cdn.alpinelinux.org/alpine/v3.23/community` pass.
+  Check: `scripts/lint-pins.sh`.
 - The linter is the fast gate; the **frontend itself is the authoritative
   validator** — it compiles every definition on each PR build (Req 7.2, which
-  absorbed the retired Req 1.5 on 2026-08-26).
+  absorbed the retired Req 1.5 on 2026-08-26). Check: `.github/workflows/build.yml`.
 
 - **A definition copied or adapted from the DHI catalog carries a
   modification notice.** No definition here is one: each was authored in
@@ -308,7 +377,12 @@ named; a rule naming none is a convention held at review):
   (Apache-2.0 section 4(b)), and keeps every copyright and attribution
   notice the source carried (section 4(c)). `NOTICE` names the substrate's
   copyright and licence; `LICENSES/Apache-2.0.txt` is the licence text
-  (Req 9.16).
+  (Req 9.16). Held at review. The owner's disposition of F28 (2026-11-28)
+  listed this notice among the CI checks; it is held at review instead,
+  because no definition is derived today and nothing in a definition marks
+  one as derived, so a check would have nothing to key on. The owner
+  decides later whether a marker and a check come with the first derived
+  definition.
 
 ## Active set, reference set, deactivation (Req 1.13 to 1.16)
 
@@ -323,29 +397,35 @@ dispatch; the e2e matrix through each chart's `deploys:` list; Renovate's
 tracking scope, rendered into `renovate.json5` (task 14.2); the daily
 authenticity re-check; the probe lint (Req 5.8 to 5.10).
 
-**How an active definition is proved** is declared beside the set. By
-default a chart proves it: the chart names the definition under `deploys:`
-and declares the probe the e2e suite runs once its pods are Ready (Req 5.5,
-5.8). A definition no chart deploys declares a proof of kind `none` in the
-policy file's `proofs:` map, with a reason (Req 5.9): validate prints the
-entry by name on every run, so the gap is never silent; a kind the
-catalogue does not implement, an entry naming a definition outside the
-active set, a none without its reason, or a none for a definition a chart
-deploys is refused by name (Req 5.10; `scripts/definition-lib.sh`'s
-`proof_entries` is the one reader, `scripts/lint-probes.sh` the one
-consumer). A none entry carries no date: the chart pull request that
-closes the gap follows the first publish, and an image no chart will ever
-deploy waits for the smoke kind, not a calendar (design Decision 14). The
-reference instance declares one: the drill definition
-of task 16.2, which no chart will ever deploy. The declaration is what makes adding
-an image two pull requests: the definition with its none entry first, the
-chart after the first publish, when a digest exists to pin (Decision 14;
-the manual's walkthrough).
+- **How an active definition is proved** is declared beside the set. By
+  default a chart proves it: the chart names the definition under `deploys:`
+  and declares the probe the e2e suite runs once its pods are Ready (Req 5.5,
+  5.8). A definition no chart deploys declares a proof of kind `none` in the
+  policy file's `proofs:` map, with a reason (Req 5.9): validate prints the
+  entry by name on every run, so the gap is never silent; a kind the
+  catalogue does not implement, an entry naming a definition outside the
+  active set, a none without its reason, or a none for a definition a chart
+  deploys is refused by name (Req 5.10; `scripts/definition-lib.sh`'s
+  `proof_entries` is the one reader, `scripts/lint-probes.sh` the one
+  consumer). A none entry carries no date: the chart pull request that
+  closes the gap follows the first publish, and an image no chart will ever
+  deploy waits for the smoke kind, not a calendar (design Decision 14). The
+  reference instance declares one: the drill definition
+  of task 16.2, which no chart will ever deploy. The declaration is what makes adding
+  an image two pull requests: the definition with its none entry first, the
+  chart after the first publish, when a digest exists to pin (Decision 14;
+  the manual's walkthrough). Check: `scripts/lint-probes.sh`.
 
-**Deactivating a definition means removing its line, and only that** (a
-definition that declared a `none` proof takes its `proofs:` entry along). The
-directory stays (the reference demonstrates the switch; deleting it needs an
-entry in the removed list, under Pull requests below), and from that moment:
+- **Deactivating a definition means removing its line, and only that** (a
+  definition that declared a `none` proof takes its `proofs:` entry along).
+  The directory stays (the reference demonstrates the switch; deleting it
+  needs an entry in the removed list, under Pull requests below). Example:
+  deactivating grafana is the one line `- grafana` removed from
+  `active_set`; deleting `image/grafana/` as well without a `removed:`
+  entry fails. From that moment the rules below hold for it. That nothing
+  else changes is read at review.
+  Check: `scripts/lint-probes.sh` (a `proofs:` entry left behind);
+  Check: `scripts/lint-removed.sh` (a deleted directory without its entry).
 
 - No new digest is pushed and no new tag applied for it (Req 1.15); the
   nightly does not rebuild it, a dispatch naming it is refused, Renovate
@@ -354,6 +434,8 @@ entry in the removed list, under Pull requests below), and from that moment:
   The rescan asserts the outcome daily, whatever the path: each of its
   declared tags references the digest the last published status recorded,
   and none appeared since (`scripts/check-inactive-digests.sh`; review D7).
+  Check: `scripts/lint-active-set.sh` (the pull request half);
+  Check: `scripts/check-inactive-digests.sh` (the daily half).
 - Its already-published tags keep every tag-driven plane until retention
   retires them, and retention deletes nothing (SECURITY.md): the daily
   enumeration, the scans of every platform manifest, the re-attested
@@ -362,14 +444,15 @@ entry in the removed list, under Pull requests below), and from that moment:
   and public counts, and its findings keep every status lane (a statement
   re-attested, an exception recorded and expiring, an issue closed on
   evidence, a KEV tier) except the fix bump: no release will ever move its
-  tags again.
+  tags again. Held at review.
 - The coherence rules still hold over it: a byte-equal pair or a
   source-grouped monorepo activates or deactivates whole (Req 1.18), every
   chart still names existing definitions, and the chart gate still renders
-  its chart, so the reference tree cannot rot.
+  its chart, so the reference tree cannot rot. Check: `scripts/lint-active-set.sh`.
 - Its `proofs:` entry, if it had one, leaves in the same pull request: the
   reader refuses an entry naming a definition outside the active set
   (Req 5.10), so a declaration for nothing cannot linger.
+  Check: `scripts/lint-probes.sh`.
 
 Deactivation is the **avoid** treatment writ large: the catalogue stops
 standing behind new builds of the image while the record of what it did
@@ -380,14 +463,25 @@ publish stays complete and verifiable. Reactivation is adding the line back
 
 - Runtime images run as UID/GID **65532** (`nonroot`), declared in the definition's
   `accounts:` block. Only `-dev` variants run as root, and only at build time.
+  Check: `scripts/lint-accounts.sh`.
 
 ## Upstream tracking (Req 3, ADR 0002)
 
-Renovate is driven entirely by custom regex managers, every built-in manager
-disabled, so nothing opens a surprise PR. Over `image/*/image.yaml` there is
-**one manager per archetype**, and adding an image means checking its source
-shape is covered; the other pin surfaces (chart versions and chart image pins,
-tool pins, workflow and CI dependency pins) carry one manager each:
+- Renovate runs custom regex managers for the catalogue's own pin surfaces
+  and three built-in managers, each for one named surface; every other
+  built-in manager is off, so nothing opens a surprise PR for an unrelated
+  ecosystem. `enabledManagers` in `renovate.json5` is exactly
+  `custom.regex`, `github-actions` (the SHA-pinned Actions, review D4),
+  `gomod` (the two Go modules, `test/` and `triage/rescan/`, review D4) and
+  `npm` (`test/renovate/package.json` alone, review F29: a packageRule turns
+  every other `package.json` off). Over `image/*/image.yaml` there is
+  **one manager per archetype**, and adding an image means checking its
+  source shape is covered; the other pin surfaces (chart versions and chart
+  image pins, tool pins, workflow and CI dependency pins) carry one manager
+  each, the definition and chart ones in the table below.
+  Check: `test/renovate/managers.test.mjs` (the three built-ins enabled, each
+  manager capturing its own files and not the others). That no further
+  built-in is added is read at review.
 
 | Archetype | Source shape | Datasource | postUpgradeTask |
 |---|---|---|---|
@@ -400,7 +494,12 @@ tool pins, workflow and CI dependency pins) carry one manager each:
 - **The download host and the version datasource are separate concerns.** A
   vendor that ships prebuilt tarballs off its own CDN can still be tracked
   against its GitHub releases; do not assume an untrackable download URL means
-  an untrackable dependency (ADR 0002).
+  an untrackable dependency (ADR 0002). Example: grafana's tarball url on
+  `dl.grafana.com` is read by its own regex manager and looked up as
+  `grafana/grafana` on GitHub Releases, and the git source manager does not
+  read it. Whether a new vendor is tracked this way is read at review.
+  Check: `test/renovate/managers.test.mjs` (grafana's tarball url tracked
+  against `grafana/grafana` releases).
 - A bump PR must leave the definition **coherent**: the postUpgradeTask
   regenerates every version-derived field (tags, `SEMVER_*`, checksums, purl,
   spdx version, annotations, the display name's `<major.minor>.x` suffix)
@@ -410,11 +509,25 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   it can read: release tags, `vars:` (`SEMVER_*` and any `*_VERSION`), the
   SPDX `version:` and `purl`, semver tokens in `url:` values, and the display
   `name:` version suffix — spelled in block style, which the lint enforces.
-  The ldflags version stamp and dotted annotation keys stay with the
-  reviewer. The reviewer is otherwise the fallback, not the mechanism — a
+  Since review F28 it also reads, from the parsed YAML, the ldflags version
+  stamp and the version annotations. In every `ldflags:` value (a list or
+  one string; list items joined with blanks as the go command reads them, so
+  `-X` and its argument may be two items) each `-X <path>.<var>=<value>`,
+  the blank after `-X` optional (`-Xmain.version=0.1.1`, which Go accepts)
+  and quotes around the target or the value stripped, is read when its var
+  is exactly `version`, `Version` or `AppVersion` (`main.version`,
+  `AppVersion`); `main.goVersion`, the Go release, and a commit stamp such as
+  `AppGitCommit` are not read. Every top-level annotation key whose last
+  dotted part is `version` is read, `org.opencontainers.image.version` and
+  `io.dhc.version` alike. Each states `vars: VERSION`, a leading `v` on
+  either side ignored. Example: hardened-app at 0.1.1 stamping
+  `main.version=0.1.0` fails naming the stamp, and so does a `- -X` item
+  followed by a `- main.version=0.1.0` item; `-X main.version='0.1.1'` and
+  `-X 'main.version=0.1.1'` pass. The reviewer
+  is the fallback, not the mechanism: a
   postUpgradeTask that refuses still leaves Renovate free to open the PR
   carrying the manager's partial edit, and grafana 13.1.3 (#36) is what that
-  costs when nothing checks.
+  costs when nothing checks. Check: `scripts/lint-pins.sh`.
 - What automerges, exactly (Req 3.5, 3.12): patch and digest updates of a
   compile-from-source upstream, and digest-only updates of the catalogue's own
   image pins under `chart/`, both behind green required checks. Repackage bumps
@@ -434,6 +547,7 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   never be offered (the debug run of 2026-11-24 showed none for curl-multi
   8.23.0), each pinned by digest or version and reviewed at merge; and the
   fix PR of a vulnerability alert (Req 3.14: speed wins over age).
+  Check: `test/renovate/managers.test.mjs`.
 - Age is one half of independence from a compromised release; the declared
   signal is the other. A refresh verifies the definition's `# authenticity:`
   class before it writes any field of a bump and refuses by name otherwise
@@ -442,23 +556,31 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   (`scripts/verify-arch-pins.sh`, Req 3.9); and the daily rescan re-verifies
   every active definition's signal, failing the run and filing a
   `supply-chain` issue on a mismatch (`scripts/check-authenticity.sh`,
-  Req 3.10).
+  Req 3.10). Check: `test/renovate/managers.test.mjs` (the age);
+  Check: `scripts/verify-arch-pins.sh`; Check: `scripts/check-authenticity.sh`.
 - **Check how the upstream versions its security releases before trusting the
   default versioning.** Grafana ships out-of-band fixes as semver build
   metadata (`v13.0.1+security-01`), and semver *ignores build metadata for
   precedence* — under the default scheme those releases rank equal to their
   base version and Renovate reports "up to date" straight through a security
   fix. Where an upstream does this, set an explicit `versioningTemplate` that
-  maps the counter onto a comparable component (ADR 0002).
+  maps the counter onto a comparable component (ADR 0002). Example: grafana's
+  manager keeps the `+security-01` tail of `v13.0.1+security-01` and its
+  versioning ranks `13.0.1+security-01` above `13.0.1` and below `13.0.2`.
+  How a new upstream versions its security releases is read at review.
+  Check: `test/renovate/managers.test.mjs` (grafana's extract and
+  versioning).
 - **Release tags must be valid OCI references** —
   `[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}`, enforced by `lint-pins.sh`. `+` is
   illegal, so a semver build separator becomes `_` in the tag
   (`13.0.1+security-01` → `13.0.1_security-01-alpine3.23`, the eclipse-temurin
   convention) while every other field keeps the upstream version verbatim.
+  Check: `scripts/lint-pins.sh`.
 - Every manager is covered by `test/renovate/managers.test.mjs`, which asserts
   both that it captures its own definitions and that it does **not** capture
   the others. `renovate-config-validator --strict` proves the config parses;
   only the fixtures prove the regexes still match.
+  Check: `test/renovate/managers.test.mjs`.
 - **The tracking scope is the active set** (`catalogue-policy.yaml`
   `active_set`, Req 1.14; task 14.2). Renovate reads no policy file, so
   `scripts/render-tracking.sh` renders the set into the delimited
@@ -472,10 +594,29 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   `deploys:` list, and `scripts/lint-active-set.sh` holds the set coherent
   (a byte-equal pair or a source-grouped monorepo activates or deactivates
   whole, Req 1.18; every entry is a definition directory, Req 1.19).
+  Check: `scripts/render-tracking.sh` (`--check` in validate);
+  Check: `scripts/lint-active-set.sh`.
 
 ## Chart override style (Req 4)
 
 - Upstream chart templates are never edited, forked, or patched (Req 4.1).
+  A chart directory is adapted when it holds a lowercase `chart.yaml` and no
+  Helm `Chart.yaml`, as `render-chart.sh` decides, and owned when it holds a
+  `Chart.yaml` (and a `chart.yaml` without an `upstream:` key for its
+  `deploys:`). An adapted chart directory holds exactly `chart.yaml`,
+  `README.md` and `config/values-hardened.yaml`; any other file in it,
+  dotfiles included, fails by path, and so does any symlink in it, file or
+  directory (review F28). Its `chart.yaml` carries a non-empty `upstream:`
+  pin, else it fails as `adapted chart without an upstream pin`; a
+  `Chart.yaml` beside an `upstream:` key is read as adapted, so the
+  `Chart.yaml` fails as a file outside the set. Example:
+  `chart/valkey/templates/statefulset.yaml` added by hand fails with
+  `chart directories hold only chart.yaml, README.md and
+  config/values-hardened.yaml; upstream templates are never edited
+  (CONVENTIONS Chart override style)`, and so do `chart/valkey/.helmignore`
+  and a `chart/valkey/templates` symlink pointing elsewhere. An owned chart
+  (`chart/hardened-app`) keeps its templates.
+  Check: `scripts/lint-pins.sh`.
 - **A chart pin is one exact version and the sha256 of its archive** (Req 4.1;
   finding F15). `upstream.version` in `chart/<name>/chart.yaml` is `X.Y.Z`,
   with an optional pre-release and one optional leading `v` (Jetstack's
@@ -486,7 +627,8 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   the e2e installer pull the archive, check it against that value and render
   or install the checked local file, never `--repo/--version`. The version
   and the sha256 always move together, by Renovate or by hand (the manual,
-  "Handling Renovate PRs"). EXAMPLE:
+  "Handling Renovate PRs"). Check: `chart/chart.schema.yaml`;
+  Check: `scripts/render-chart.sh`. EXAMPLE:
 
   ```yaml
   upstream:
@@ -495,7 +637,9 @@ tool pins, workflow and CI dependency pins) carry one manager each:
     version: 0.12.1
     sha256: 4ffe1a53f2902ddefd3774c1aab5bd60bfdc4b74cc670614899967972b153f7d
   ```
-- All deltas live in `chart/<name>/config/values-hardened.yaml`.
+- All deltas live in `chart/<name>/config/values-hardened.yaml`: the
+  allowed-files rule above refuses any other file in an adapted chart.
+  Check: `scripts/lint-pins.sh`.
 - Canonical securityContext block (Req 4.3) — pod level unless the chart only
   exposes container level:
 
@@ -511,10 +655,15 @@ tool pins, workflow and CI dependency pins) carry one manager each:
     capabilities: {drop: [ALL]}
   ```
 
+  Check: `policies/require-nonroot.yaml` (the restricted standard, on the
+  rendered manifests); Check: `test/checks/securitycontext.go` (UID and GID
+  65532 and the read-only root filesystem, on live pods in the e2e).
+
 - Writable paths get named `emptyDir` mounts, one per path, commented with why
-  the workload writes there (Req 4.4).
+  the workload writes there (Req 4.4). Held at review.
 - Every deviation from upstream defaults appears in `chart/<name>/README.md`
   as: *what changed → why → requirement or upstream issue link* (Req 4.7).
+  Held at review.
 - **Every chart declares what it deploys and how it is proved.**
   `chart/<c>/chart.yaml` names the definition directories the chart deploys
   (`deploys:`, the e2e matrix and the tracking scope read it, task 14.2) and
@@ -527,56 +676,73 @@ tool pins, workflow and CI dependency pins) carry one manager each:
   declared names and registrations equal both ways. There is no
   placeholder: a chart with nothing to prove declares no probe, and its
   definitions stay inactive or declare their gap.
+  Check: `scripts/lint-probes.sh`; Check: `test/e2e/probes_registry_test.go`;
+  Check: `scripts/lint-active-set.sh` (`deploys:`).
 
 ## Policy gate (Req 4.6)
 
-Rendered manifests of every chart are evaluated by the Kyverno policies in
-`policies/`: images referenced by digest, only from the declared registry
-namespace (`catalogue-policy.yaml` `verification.registry`), and every pod
-meeting the restricted Pod Security Standard (`require-nonroot.yaml`, Kyverno's
-`validate.podSecurity` at level restricted, version v1.32; finding F16): the
-pod and every container, init container and ephemeral container. EXAMPLE: a
-pod with `runAsNonRoot: true` whose container sets `runAsUser: 0` fails, and
-so does a non-root pod with no seccomp profile. What restricted does not
-check, the exact UID and GID 65532 and a read-only root filesystem, the e2e
-asserts on live pods (Req 5.4), on pull requests only. The registry policy is rendered from that value by
-`scripts/render-verification.sh` and drift-checked like the verification
-policy (Req 7.8, 7.9; task 14.1), so a fork's gate admits the fork's
-namespace by editing one line; `policies/tests/resources.yaml` names the
-reference namespace literally and is the one fixture that edit touches.
-Policy fixtures live in `policies/tests/` and run via `kyverno test` in CI
-(no kyverno binary in the devcontainer: an operating convention, recorded in
-the repository's CLAUDE.md and the design document's Development Process
-section since Req 8 was retired on 2026-08-26).
+- Rendered manifests of every chart are evaluated by the Kyverno policies in
+  `policies/`: images referenced by digest, only from the declared registry
+  namespace (`catalogue-policy.yaml` `verification.registry`), and every pod
+  meeting the restricted Pod Security Standard (`require-nonroot.yaml`, Kyverno's
+  `validate.podSecurity` at level restricted, version v1.32; finding F16): the
+  pod and every container, init container and ephemeral container. EXAMPLE: a
+  pod with `runAsNonRoot: true` whose container sets `runAsUser: 0` fails, and
+  so does a non-root pod with no seccomp profile. What restricted does not
+  check, the exact UID and GID 65532 and a read-only root filesystem, the e2e
+  asserts on live pods (Req 5.4), on pull requests only.
+  Check: `policies/require-image-digest.yaml`;
+  Check: `policies/restrict-registries.yaml`;
+  Check: `policies/require-nonroot.yaml`.
+- The registry policy is rendered from that value by
+  `scripts/render-verification.sh` and drift-checked like the verification
+  policy (Req 7.8, 7.9; task 14.1), so a fork's gate admits the fork's
+  namespace by editing one line; `policies/tests/resources.yaml` names the
+  reference namespace literally and is the one fixture that edit touches.
+  Check: `scripts/render-verification.sh` (`--check` in validate).
+- Policy fixtures live in `policies/tests/` and run via `kyverno test` in CI
+  (no kyverno binary in the devcontainer: an operating convention, recorded in
+  the repository's CLAUDE.md and the design document's Development Process
+  section since Req 8 was retired on 2026-08-26).
+  Check: `.github/workflows/validate.yml` (the kyverno policy tests step).
 
 ## Scanning & triage (Req 6)
 
-Every image a PR builds is scanned by Trivy for `HIGH,CRITICAL` in
-`build.yml`; the gate fails on any finding **not** excused by an OpenVEX
-statement in `triage/vex/` or a time-boxed exception in
-`triage/accepted-risk/<image>.yaml`, and a Grype second opinion runs on any
-surviving `CRITICAL` (the criterion behind that step, Req 6.6, was retired in
-the 2026-08-26 primitives pass in favour of the declared-consumer machinery,
-Req 9.11 to 9.13, which runs Grype on every scan as the second consumer; the
-step stays as a convention, not a promise). Red gates are cleared by a recorded decision — drop the
-component, a fix-bump PR, an OpenVEX statement (`vexctl`, `cosign attest`), or an
-accepted-risk entry — plus a `triage/LOG.md` entry, never by silencing the
-scanner.
+- Every image a PR builds is scanned by Trivy for `HIGH,CRITICAL` in
+  `build.yml`; the gate fails on any finding **not** excused by an OpenVEX
+  statement in `triage/vex/` or a time-boxed exception in
+  `triage/accepted-risk/<image>.yaml`. Check: `.github/workflows/build.yml`.
+- A Grype second opinion runs on any surviving `CRITICAL` (the criterion
+  behind that step, Req 6.6, was retired in the 2026-08-26 primitives pass in
+  favour of the declared-consumer machinery, Req 9.11 to 9.13, which runs
+  Grype on every scan as the second consumer; the step stays as a
+  convention, not a promise). The step runs in `build.yml` and fails
+  nothing; a person reads what it reports. Held at review.
+- Red gates are cleared by a recorded decision (drop the component, a
+  fix-bump PR, an OpenVEX statement with `vexctl` and `cosign attest`, or an
+  accepted-risk entry) plus a `triage/LOG.md` entry, never by silencing the
+  scanner. Check: `scripts/lint-log-anchors.sh` (a decision without its
+  LOG citation); Check: `scripts/lint-accepted-risk.sh` (a Trivy ignore
+  file outside the lane). Whether the decision is the right one is read at
+  review.
 
-The two suppression lanes are **not** interchangeable. VEX states a vulnerability
-does not apply (or that this release carries the remedy), is attested to the
-image, and never expires; `triage/accepted-risk/` records that it *does* apply
-and we ship anyway for a bounded time, and is published in the same attested
-document as an `affected` statement, **never as `not_affected` or `fixed`**
-(Req 6.8): that would launder a business decision into a machine-readable claim
-of technical inapplicability, and every consumer would inherit it. An `affected`
-statement suppresses nothing (Req 6.35); it tells a consumer the truth, with the
-treatment, the upstream issue, the binaries and the expiry in its action
-statement (Req 6.38). Exceptions carry a treatment
-(`accept` / `transfer`), an owner, the reason avoidance and remediation were
-unavailable, a `decided_at`, and an `expired_at` no later than that decision date plus the policy file's largest ceiling (`catalogue-policy.yaml` `triage.ceilings`; the gate and the rescan then hold each entry to the tier its finding earns: the KEV ceiling when CISA lists it, else its severity's ceiling, Req 6.50, 6.51);
-`scripts/lint-accepted-risk.sh` enforces that and rejects any Trivy ignore file
-living anywhere else (Req 6.11, 6.12).
+- The two suppression lanes are **not** interchangeable. VEX states a vulnerability
+  does not apply (or that this release carries the remedy), is attested to the
+  image, and never expires; `triage/accepted-risk/` records that it *does* apply
+  and we ship anyway for a bounded time, and is published in the same attested
+  document as an `affected` statement, **never as `not_affected` or `fixed`**
+  (Req 6.8): that would launder a business decision into a machine-readable claim
+  of technical inapplicability, and every consumer would inherit it. An `affected`
+  statement suppresses nothing (Req 6.35); it tells a consumer the truth, with the
+  treatment, the upstream issue, the binaries and the expiry in its action
+  statement (Req 6.38). Exceptions carry a treatment
+  (`accept` / `transfer`), an owner, the reason avoidance and remediation were
+  unavailable, a `decided_at`, and an `expired_at` no later than that decision date plus the policy file's largest ceiling (`catalogue-policy.yaml` `triage.ceilings`; the gate and the rescan then hold each entry to the tier its finding earns: the KEV ceiling when CISA lists it, else its severity's ceiling, Req 6.50, 6.51);
+  `scripts/lint-accepted-risk.sh` enforces that and rejects any Trivy ignore file
+  living anywhere else (Req 6.11, 6.12).
+  Check: `scripts/lint-accepted-risk.sh` (the fields, the ceiling and no
+  ignore file elsewhere); the `affected` statement is written by
+  `scripts/compile-vex.sh`.
 
 A daily `rescan.yml` cron re-scans every platform manifest of every published
 digest for CVEs that land after merge, attests today's reports and re-attests
@@ -606,14 +772,18 @@ rewrites the catalogue status issue with every finding's clocks (Req 6.46,
   (Req 9.13): a step that fails or a suppression the authoritative consumer
   misses fails the run. Adding a consumer means: the list, an adapter case,
   a recipe step in `render-verification.sh`, a pinned install (Req 7.5).
+  Check: `scripts/vex-portability.sh` (the block, and the gate under
+  `consumers.gating`); Check: `scripts/render-verification.sh` (the
+  recipe, `--check` in validate).
 - Reading a divergence and deciding whether it matters is register row M19
-  below.
+  below. Held at review.
 - **Every decision cites the LOG, and the citation resolves** (Req 9.18):
   an exception's `ref:` and a statement's `status_notes` name a
   `triage/LOG.md` heading as `LOG.md#<slug>` (the heading's GitHub anchor)
   or `LOG.md <date>` (a day heading); `scripts/lint-log-anchors.sh` fails
   validate on a citation that names no heading and on a decision without
   one, so renaming a heading is caught by the records that rest on it.
+  Check: `scripts/lint-log-anchors.sh`.
 
 ## Manual controls (Req 9.14)
 
@@ -672,27 +842,73 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
 ## Pull requests (Req 7)
 
 - One logical change per PR; definition bumps and chart changes do not mix
-  unless a bump forces the chart change (say so).
-- PR description references the requirement IDs it serves.
+  unless a bump forces the chart change (say so). Held at review.
+- PR description references the requirement IDs it serves: at least one
+  requirement as the requirements document numbers it, both numbers
+  (`Req 7.4`, `Req 1.16`; `Req 7` alone is not one), or a review finding,
+  an uppercase `F` standing alone with a number of 1 or more (`F28`; `xF28`,
+  `F28a` and `F0` are not one). A disposition (`D1`), a task
+  (`task 14.2`), an issue (`#441`) or a commit hash holding F and digits
+  (`af28c1d`) does not count. Before this test and the TL;DR test below,
+  `scripts/check-pr-body.sh` removes HTML comments (one line or several; one
+  left open runs to the end of the body), fenced code blocks (opened by three or
+  more backticks or tildes; one left open runs to the end) and inline code spans, so an id only
+  inside them does not count. Example: a body made from
+  `.github/PULL_REQUEST_TEMPLATE.md` names no id until the author writes one
+  outside its comments, and an id written in backticks does not count;
+  `Serves Req 7.4 (F28).` as plain text does. The check runs in its own
+  workflow, `.github/workflows/pr-body.yml`, whose job `PR body` is a
+  required check of the `main_sec` ruleset.
+  Check: `.github/workflows/pr-body.yml`; Check: `scripts/check-pr-body.sh`.
 - The PR body opens with a `## TL;DR` section: what the pull request ships
   as of its head, in a few lines a reader can merge from. It is updated
   whenever a review comes in, naming each finding's disposition (fixed in
   which commit, accepted, re-decided), so the body, not the threads, says
-  what landed (rule of 2026-10-16).
-- Green checks required; patch and digest bumps of a from-source upstream and
-  digest-only bumps of catalogue image pins under `chart/` automerge on green
-  required checks, nothing else does (Req 3.5, 3.12); majors
-  wait behind Dependency Dashboard approval (Req 3.4); every third-party
-  release bump has aged three days before its PR exists (Req 3.7), except
-  the exemptions in the pin rules above (the docker datasource, the probe
-  image, versioned runners, a vulnerability alert's fix).
+  what landed (rule of 2026-10-16). `scripts/check-pr-body.sh` reads the
+  first non-empty line once comments and code are removed (the rule above):
+  with blanks and a CR trimmed on both sides it must be exactly `## TL;DR`.
+  Example: a body whose first line is `## TL;DR` passes, and so does one
+  opening with an HTML comment and then `## TL;DR`; one opening with
+  `## Summary`, `TL;DR: adds the lint`, `## TL;DR: x`, `##TL;DR` or
+  `# TL;DR`, or with `## TL;DR` only inside a fenced block, fails with
+  `::error::check-pr-body: the body does not open with a '## TL;DR' heading`.
+  An empty body fails. `.github/workflows/pr-body.yml` runs on `opened`,
+  `edited`, `synchronize` and `reopened`, so editing the body re-runs that
+  one job, not validate. No author is exempt: Renovate opens its pull
+  requests as mm-weber with the owner's token (`RENOVATE_TOKEN`), and its
+  bodies open with the `prHeader` of `renovate.json5`, `## TL;DR` and then
+  `Dependency update by Renovate (Req 3.2): the table below names each
+  update, its source and age.`, above Renovate's own updates table. It is set
+  at the top level only, so no packageRule and not `vulnerabilityAlerts`
+  takes it away (an automerge pull request the check fails never merges,
+  Req 3.5, 3.12). That the TL;DR is updated when a review comes in is read
+  at review.
+  Check: `.github/workflows/pr-body.yml`; Check: `scripts/check-pr-body.sh`;
+  Check: `test/renovate/managers.test.mjs` (the `prHeader`: Renovate's
+  default body under it passes `check-pr-body.sh` for every manager and
+  update type, a vulnerability fix included).
+- Green checks required: the `main_sec` ruleset requires them before merge.
+  No pull request check reads the ruleset, so a pull request never fails on
+  this rule: the daily rescan detects drift, comparing the ruleset's required
+  checks with `.github/rulesets/main_sec.json` (`scripts/check-governance.sh`
+  in `rescan.yml`, Req 9.8, 9.9) and failing that run by name, after the
+  fact. Held at review.
+- Patch and digest bumps of a from-source upstream and digest-only bumps of
+  catalogue image pins under `chart/` automerge on green required checks,
+  nothing else does (Req 3.5, 3.12); majors wait behind Dependency Dashboard
+  approval (Req 3.4); every third-party release bump has aged three days
+  before its PR exists (Req 3.7), except the exemptions in the pin rules
+  above (the docker datasource, the probe image, versioned runners, a
+  vulnerability alert's fix).
+  Check: `test/renovate/managers.test.mjs` (the automerge scope and the age).
 - Review checklist: pins intact, conventions above, README deviations updated,
-  test evidence for behavior claims.
+  test evidence for behavior claims. Held at review.
 - A definition outside the active set is frozen: a pull request changing a
   file under its directory, or under a chart deploying no active definition,
   fails validation naming it (Req 1.16). Activate the definition in the same
   pull request (`active_set` in `catalogue-policy.yaml`) or leave it; deleting
   the directory passes this check, since a deletion changes nothing frozen.
+  Check: `scripts/lint-active-set.sh`.
 - A published pair (definition directory, the repository its `image:` line
   names) leaves the tree only with an entry in the `removed:` list of
   `catalogue-policy.yaml`, in the same pull request: a deleted directory, a
@@ -703,8 +919,14 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   published again, so one for a pair that never existed stays: check it
   before merging. A push to `main` is compared with the commit before it, so
   a merge over a red check or a direct push is reported after the fact.
+  Check: `scripts/lint-removed.sh`; Check: `scripts/check-removed.sh`.
 - The ruleset that enforces the gates is code: `.github/rulesets/main_sec.json`
-  (GitHub's export format) is compared daily against the live ruleset
-  through anonymous reads, both directions (Req 9.8, 9.9); `CODEOWNERS` names
+  (GitHub's export format) matches the live ruleset; `CODEOWNERS` names
   the maintainer per lane (Req 9.10), and `require_code_owner_review` in the
-  export is the switch a second maintainer flips.
+  export is the switch a second maintainer flips. No pull request check
+  reads this: the daily rescan detects drift, comparing the export with the
+  live ruleset through anonymous reads in both directions
+  (`scripts/check-governance.sh` in `rescan.yml`, Req 9.8, 9.9) and failing
+  that run by name, after the fact. Example: a required check added to the
+  export (as `PR body` was) and not yet applied live turns the next rescan
+  red. Held at review.

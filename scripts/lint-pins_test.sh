@@ -130,8 +130,9 @@ printf '%s\nfiles:\n  - url: git+https://github.com/x/y.git#v1\n    path: /src\n
 run_case "git source without checksum fails" 1 "checksum"
 
 # 14: definition top-level image: is the PUBLISH name — bare ref passes
+#     (it declares the VERSION its tag is compared with, review F28 point 5)
 fresh
-printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 1.0.0-alpine3.23\n' "$SYNTAX" > "$SB/image/app/image.yaml"
+printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 1.0.0-alpine3.23\nvars:\n  VERSION: 1.0.0\n' "$SYNTAX" > "$SB/image/app/image.yaml"
 run_case "definition publish name passes" 0
 
 # 15: definition publish name must NOT carry a tag (tags live under tags:)
@@ -159,9 +160,10 @@ printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 13.0.1+security-01-alpin
 run_case "tag with '+' fails" 1 "13.0.1+security-01-alpine3.23"
 run_case "tag with '+' cites OCI validity" 1 "not a valid OCI tag"
 
-# 19: the '_' form of the same tag is valid and passes
+# 19: the '_' form of the same tag is valid and passes (at the VERSION it
+#     states, review F28 point 5)
 fresh
-printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 13.0.1_security-01-alpine3.23\n' "$SYNTAX" > "$SB/image/app/image.yaml"
+printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 13.0.1_security-01-alpine3.23\nvars:\n  VERSION: 13.0.1+security-01\n' "$SYNTAX" > "$SB/image/app/image.yaml"
 run_case "tag with '_' passes" 0
 
 # 20: a tag may not start with '.' or '-' (OCI: first char is alnum or '_')
@@ -346,6 +348,9 @@ run_case "chart values not version-checked" 0
 # skipped rather than failed, so the rule cannot block an archetype that does
 # not version this way. The fixture carries version-shaped tags and urls so
 # this case alone fails if the skip guard is ever lost (empty-anchor compares).
+# Since review F28 point 5 its tag is refused by the release tag shape (no
+# VERSION to compare), and that is the one violation: the coherence check
+# still skips.
 fresh
 cat > "$SB/image/app/image.yaml" <<EOF
 $SYNTAX
@@ -365,7 +370,8 @@ contents:
           runs: |
             echo "\${APP_SHA256}  \${source.dir}/app.tar.gz" | sha256sum -c -
 EOF
-run_case "definition without VERSION skipped" 0
+run_case "definition without VERSION: its tag is refused by the release tag shape" 1 "no VERSION to compare"
+run_case "definition without VERSION: coherence skipped, the tag is the one violation" 1 "lint-pins: 1 violation(s)"
 
 # --- review fixes (PR #46 review comment): anchor scoping, flow style,
 #     purl grammar, tag wording, mutation killers ---
@@ -420,12 +426,14 @@ fresh
 coherent_defn 1.29 > "$SB/image/app/image.yaml"
 run_case "two-part VERSION passes" 0
 
-# 46: a tag exactly equal to the (transformed) version or a truncation states
-# the declared version — no variant suffix required for coherence
+# 46: a tag exactly equal to the (transformed) version states the declared
+# version, so coherence alone let it pass; since review F28 a release tag
+# carries the full Naming shape, and a bare version tag is refused by it
+# (cases 199-204)
 fresh
 coherent_defn 13.1.2 > "$SB/image/app/image.yaml"
 sed -i 's#^  - 13.1.2-alpine3.23#  - 13.1.2#' "$SB/image/app/image.yaml"
-run_case "bare exact-version tag passes" 0
+run_case "bare exact-version tag is refused by the release tag shape" 1 "release tag shape"
 
 # 47: 'latest' states no version — the message says what is missing instead
 # of claiming the tag "states another version"
@@ -644,7 +652,15 @@ sed -i 's|https://dhi.io/apk/alpine/v3.23/main|https://dhi.io/apk/alpine/v3.23/s
 run_case "dhi.io: an entitlement-gated line fails, naming it" 1 "dhi.io package repository 'https://dhi.io/apk/alpine/v3.23/security' is not of shape"
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
 sed -i 's|https://dhi.io/apk/alpine/v3.23/main|https://dhi.io/deb/debian/main|' "$SB/image/app/image.yaml"
-run_case "dhi.io: the deb main line passes" 0
+# The deb main line has the Req 1.12 shape, but since review F28 a definition
+# is alpine only (ADR 0001, case 191): it is refused as no alpine repository,
+# not as a repository of the wrong shape.
+run_case "dhi.io: the deb main line is refused as no alpine repository, not by shape" 1 "https://dhi.io/deb/debian/main is not an alpine repository"
+if "$LINT" "$SB" 2>&1 | grep -qF "is not of shape"; then
+  echo "FAIL dhi.io: the deb main line is refused by the Req 1.12 shape check"; FAILURES=$((FAILURES+1))
+else
+  echo "ok   dhi.io: the deb main line keeps the Req 1.12 shape"
+fi
 fresh; auth_def "url: git+https://github.com/mm-weber/app.git#v1.0.0" "            # authenticity: signed-tag" > "$SB/image/app/image.yaml"
 sed -i 's|https://dhi.io/apk/alpine/v3.23/main|https://dhi.io/apk/alpine/main|' "$SB/image/app/image.yaml"
 run_case "dhi.io: an apk line without a release fails" 1 "Req 1.12"
@@ -1775,6 +1791,639 @@ run_case "renovate image: the real renovate.yml with the real lockfile passes" 0
 RENOVATE_LINE=$(grep -n 'renovatebot/github-action@' "$SB/.github/workflows/renovate.yml" | cut -d: -f1)
 sed -i "s#@$RENOVATE_INDEX##" "$SB/.github/workflows/renovate.yml"
 run_case "renovate image: the real renovate.yml without the digest fails, naming file:line" 1 ".github/workflows/renovate.yml:$RENOVATE_LINE"
+
+# --- alpine-only base (review F28, ADR 0001) ---------------------------------
+# docs/CONVENTIONS.md (Naming, Definitions) says definitions are alpine only
+# for now (ADR 0001: the deb path is unverified on this tier), and no CI step
+# checked it. A definition's base OS is where its packages come from: every
+# repositories: entry (the top-level contents: or a build's), read from the
+# parsed YAML, names an alpine release by the path segment /alpine/v<M>.<m>/;
+# any other entry is refused by file:line as '<entry> is not an alpine
+# repository (CONVENTIONS alpine-only, ADR 0001)' (an allowlist since review
+# F28 point 5, cluster 3.15: a blocklist of distro words let any unnamed
+# source through). os-release: id:, when given, is alpine in any case; a
+# base: key does not name a distroless image, refused naming the base, the
+# convention and ADR 0001. The frontend tag (dhi.io/build:2-alpine3.23) is the
+# build tool's own OS, not the image's, and is not read; a definition naming
+# no repositories and no os-release (most fixtures above) has no base to judge.
+
+base_def() { # repositories-block [os-release-id] -> a signed-tag definition
+  cat <<EOF
+$SYNTAX
+vars:
+  VERSION: 1.0.0
+contents:
+  repositories:
+$1
+  keyring:
+    - https://dhi.io/keyring/dhi-apk@docker-0F81AD7700D99184.rsa.pub
+  builds:
+    - name: app
+      contents:
+        files:
+          - url: git+https://github.com/mm-weber/app.git#v1.0.0
+            # authenticity: signed-tag
+            checksum: 73f83dfd5f84221455606ad7c3813d4f0ec1330d
+os-release:
+  id: ${2:-alpine}
+  version-id: "3.23"
+EOF
+}
+ALPINE_REPOS="    - https://dhi.io/apk/alpine/v3.23/main
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/community"
+base_line() { # fixed string -> the line of its first match in the fixture
+  grep -nF -- "$1" "$SB/image/app/image.yaml" | head -1 | cut -d: -f1
+}
+
+# 191: the dhi.io deb line (Req 1.12 shape) is a debian base, refused by
+#      file:line in the example's words
+fresh; base_def "    - https://dhi.io/deb/debian/main" > "$SB/image/app/image.yaml"
+LN=$(base_line "dhi.io/deb/debian/main")
+run_case "alpine only: a dhi.io deb repository fails, naming file:line and the entry" 1 "image/app/image.yaml:$LN: https://dhi.io/deb/debian/main is not an alpine repository (CONVENTIONS alpine-only, ADR 0001)"
+
+# 192: the public Debian, Ubuntu and Wolfi package repositories, each refused
+#      by its line, naming the entry
+for url in https://deb.debian.org/debian http://archive.ubuntu.com/ubuntu https://packages.wolfi.dev/os; do
+  fresh; base_def "    - $url" > "$SB/image/app/image.yaml"
+  LN=$(base_line "$url")
+  run_case "alpine only: repository $url fails, naming file:line" 1 "image/app/image.yaml:$LN: $url is not an alpine repository"
+  run_case "alpine only: repository $url fails, naming the convention and ADR 0001" 1 "(CONVENTIONS alpine-only, ADR 0001)"
+done
+
+# 193: one debian line among the alpine ones is refused by its own line
+fresh; base_def "$ALPINE_REPOS
+    - https://deb.debian.org/debian" > "$SB/image/app/image.yaml"
+LN=$(base_line "deb.debian.org")
+run_case "alpine only: a debian line after alpine lines fails, naming its line" 1 "image/app/image.yaml:$LN: https://deb.debian.org/debian is not an alpine repository"
+
+# 194: a flow-style list and a build's own repositories: are read like the
+#      top-level block list
+fresh; base_def "$ALPINE_REPOS" | sed 's|^  repositories:$|  repositories: [https://dl-cdn.alpinelinux.org/alpine/v3.23/main, https://deb.debian.org/debian]|; /^    - https:\/\/\(dhi\.io\/apk\|dl-cdn\)/d' > "$SB/image/app/image.yaml"
+grep -q '^  repositories: \[' "$SB/image/app/image.yaml" || { echo "FAIL case 194 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+LN=$(base_line "deb.debian.org")
+run_case "alpine only: a debian line in a flow-style list fails, naming its line" 1 "image/app/image.yaml:$LN: https://deb.debian.org/debian is not an alpine repository"
+fresh; base_def "$ALPINE_REPOS" | sed 's|^      contents:$|      contents:\n        repositories:\n          - http://archive.ubuntu.com/ubuntu|' > "$SB/image/app/image.yaml"
+grep -q '^          - http://archive.ubuntu.com/ubuntu$' "$SB/image/app/image.yaml" || { echo "FAIL case 194 fixture: build sed did not apply"; FAILURES=$((FAILURES+1)); }
+LN=$(base_line "archive.ubuntu.com")
+run_case "alpine only: an ubuntu line under a build's contents: fails, naming its line" 1 "image/app/image.yaml:$LN: http://archive.ubuntu.com/ubuntu is not an alpine repository"
+
+# 195: os-release: id: names the base the image says it is; anything but
+#      alpine is refused by the id line, the alpine repositories notwithstanding
+for os in debian ubuntu wolfi; do
+  fresh; base_def "$ALPINE_REPOS" "$os" > "$SB/image/app/image.yaml"
+  LN=$(base_line "  id: $os")
+  run_case "alpine only: os-release id $os fails, naming file:line" 1 "image/app/image.yaml:$LN: base is $os, not alpine"
+done
+
+# 196: a base: naming a distroless image is refused by its line, digest-pinned
+#      or not (the pin is a different rule)
+fresh; { base_def "$ALPINE_REPOS"; printf 'base: gcr.io/distroless/static-debian12@%s\n' "$DIGEST"; } > "$SB/image/app/image.yaml"
+LN=$(base_line "base: gcr.io/distroless")
+run_case "alpine only: a distroless base: fails, naming file:line" 1 "image/app/image.yaml:$LN: base is distroless, not alpine"
+
+# 197: controls: the alpine shape of the shipped definitions passes; so does a
+#      neutral base: (case 1), a debian frontend tag (the build tool's OS, not
+#      the image's) and a definition naming no repositories and no os-release
+fresh; base_def "$ALPINE_REPOS" > "$SB/image/app/image.yaml"
+run_case "alpine only: alpine repositories and os-release id alpine pass" 0
+fresh; base_def "$ALPINE_REPOS" | sed "1s|.*|# syntax=dhi.io/build:2-debian13@${DIGEST}|" > "$SB/image/app/image.yaml"
+run_case "alpine only: a debian frontend tag is not the image's base, passes" 0
+fresh; { base_def "$ALPINE_REPOS"; printf 'base: ghcr.io/mm-weber/dhc/base@%s\n' "$DIGEST"; } > "$SB/image/app/image.yaml"
+run_case "alpine only: a base: naming no other OS passes" 0
+fresh; base_def "$ALPINE_REPOS" | sed '/^  repositories:$/,/community$/d; /^os-release:$/,$d' > "$SB/image/app/image.yaml"
+grep -qE 'repositories|os-release' "$SB/image/app/image.yaml" && { echo "FAIL case 197 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "alpine only: a definition naming no repositories and no os-release passes" 0
+
+# 198: every shipped definition passes, each on its own so a refusal names it
+for d in "$HERE"/../image/*/; do
+  n=$(basename "$d")
+  fresh; rm -rf "$SB/image/app"; cp -r "$d" "$SB/image/$n"
+  run_case "alpine only: the shipped definition $n passes" 0
+done
+
+# --- release tag shape (review F28, docs/CONVENTIONS.md Naming) ---------------
+# CONVENTIONS.md Naming says an image is tagged <semver>-<os><osver>[-<variant>]:
+# the upstream version without a 'v', the alpine release in the catalog's
+# dotted form (alpine3.23), a -dev or -compat suffix for those variants and
+# none for runtime, plus the major and major.minor aliases (0-alpine3.23,
+# 0.1-alpine3.23). The lint read only the OCI form and the version (cases
+# 18-21, 25). Every tag under a definition's top-level tags: is now one of
+#   <version>-alpine<M>.<m>[<suffix>]
+#   <major>-alpine<M>.<m>[<suffix>]
+#   <major>.<minor>-alpine<M>.<m>[<suffix>]
+# where <version> is vars: VERSION (a '+' build separator spelled '_', case
+# 35), <M>.<m> is the alpine release the definition's repositories name
+# (.../alpine/v3.23/... -> alpine3.23), and <suffix> follows the top-level
+# variant: key (runtime or no key: none; dev: -dev; compat: -compat). Any
+# other tag fails by file:line, naming the release tag shape and CONVENTIONS
+# Naming. With no repositories named the release is not compared, but it is
+# still the dotted alpine<M>.<m>; with no vars: VERSION the version is not
+# compared (the case 37 skip).
+
+tag_def() { # version variant alpine-release tag... -> a definition declaring those tags
+  local v="$1" variant="$2" rel="$3" t; shift 3
+  printf '%s\nimage: ghcr.io/mm-weber/dhc/app\nvariant: %s\ntags:\n' "$SYNTAX" "$variant"
+  for t in "$@"; do printf '  - %s\n' "$t"; done
+  cat <<EOF
+vars:
+  VERSION: $v
+contents:
+  repositories:
+    - https://dhi.io/apk/alpine/v$rel/main
+    - https://dl-cdn.alpinelinux.org/alpine/v$rel/main
+    - https://dl-cdn.alpinelinux.org/alpine/v$rel/community
+  keyring:
+    - https://dhi.io/keyring/dhi-apk@docker-0F81AD7700D99184.rsa.pub
+  builds:
+    - name: app
+      contents:
+        files:
+          - url: git+https://github.com/mm-weber/app.git#v$v
+            # authenticity: signed-tag
+            checksum: 73f83dfd5f84221455606ad7c3813d4f0ec1330d
+os-release:
+  id: alpine
+  version-id: "$rel"
+EOF
+}
+tag_line() { # tag -> the line of the tags: entry declaring it
+  grep -nxF -- "  - $1" "$SB/image/app/image.yaml" | head -1 | cut -d: -f1
+}
+# shape_refused name tag: the lint fails, and one output line names the
+# tag's file:line, the release tag shape, the tag itself and CONVENTIONS Naming
+shape_refused() {
+  local name="$1" t="$2" LN out
+  LN=$(tag_line "$t")
+  [ -n "$LN" ] || { echo "FAIL $name fixture: tag $t not declared"; FAILURES=$((FAILURES+1)); return; }
+  run_case "$name, naming file:line and the release tag shape" 1 "image/app/image.yaml:$LN: release tag shape"
+  out=$("$LINT" "$SB" 2>&1)
+  if grep -F "image/app/image.yaml:$LN: release tag shape" <<<"$out" | grep -F -- "$t" | grep -qF "CONVENTIONS Naming"; then
+    echo "ok   $name, naming the tag and CONVENTIONS Naming"
+  else
+    echo "FAIL $name: no line names file:line, the release tag shape, '$t' and CONVENTIONS Naming"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  fi
+}
+
+# 199: controls: the full shape with both aliases passes for each variant,
+#      and the alpine release is read from the repositories, not fixed at 3.23
+fresh; tag_def 0.1.0 runtime 3.23 0-alpine3.23 0.1-alpine3.23 0.1.0-alpine3.23 > "$SB/image/app/image.yaml"
+run_case "release tag shape: runtime tags with both aliases pass" 0
+fresh; tag_def 0.1.0 compat 3.23 0-alpine3.23-compat 0.1-alpine3.23-compat 0.1.0-alpine3.23-compat > "$SB/image/app/image.yaml"
+run_case "release tag shape: compat tags with the -compat suffix pass" 0
+fresh; tag_def 0.1.0 dev 3.23 0-alpine3.23-dev 0.1-alpine3.23-dev 0.1.0-alpine3.23-dev > "$SB/image/app/image.yaml"
+run_case "release tag shape: dev tags with the -dev suffix pass" 0
+fresh; tag_def 0.1.0 runtime 3.22 0-alpine3.22 0.1-alpine3.22 0.1.0-alpine3.22 > "$SB/image/app/image.yaml"
+run_case "release tag shape: tags on the release the repositories name (v3.22) pass" 0
+fresh; tag_def 13.0.1+security-01 runtime 3.23 13-alpine3.23 13.0-alpine3.23 13.0.1_security-01-alpine3.23 > "$SB/image/app/image.yaml"
+run_case "release tag shape: '+' build metadata spelled '_' passes" 0
+
+# 200: the owner's examples, each refused by its own line
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 v0.1.0-alpine3.23 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a 'v' prefix fails" v0.1.0-alpine3.23
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-alpine323 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: an undotted alpine release fails" 0.1.0-alpine323
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-alpine3.22 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: alpine3.22 on v3.23 repositories fails" 0.1.0-alpine3.22
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-alpine3.23-debug > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: an unknown variant suffix fails" 0.1.0-alpine3.23-debug
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.2-alpine3.23 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a major.minor alias of another version fails" 0.2-alpine3.23
+
+# 201: the aliases and the full tag are exact: a wrong major alias, a bare
+#      version (case 46) and a tag missing the alpine segment are refused
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 1-alpine3.23 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a major alias of another version fails" 1-alpine3.23
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a bare version fails" 0.1.0
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-compat > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a tag without the alpine release fails" 0.1.0-compat
+
+# 202: the suffix follows the variant: key
+fresh; tag_def 0.1.0 runtime 3.23 0.1.0-alpine3.23 0.1.0-alpine3.23-compat > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a -compat suffix on a runtime definition fails" 0.1.0-alpine3.23-compat
+fresh; tag_def 0.1.0 compat 3.23 0.1.0-alpine3.23-compat 0.1-alpine3.23 > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a compat definition's tag without -compat fails" 0.1-alpine3.23
+fresh; tag_def 0.1.0 dev 3.23 0.1.0-alpine3.23-dev 0.1.0-alpine3.23-compat > "$SB/image/app/image.yaml"
+shape_refused "release tag shape: a -compat suffix on a dev definition fails" 0.1.0-alpine3.23-compat
+
+# 203: a definition naming no repositories still needs the dotted release
+fresh
+coherent_defn 13.1.2 > "$SB/image/app/image.yaml"
+sed -i 's#^  - 13.1.2-alpine3.23#  - 13.1.2-alpine323#' "$SB/image/app/image.yaml"
+grep -q '^  - 13.1.2-alpine323$' "$SB/image/app/image.yaml" || { echo "FAIL case 203 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+shape_refused "release tag shape: an undotted release with no repositories named fails" 13.1.2-alpine323
+
+# 204: every shipped definition passes the shape, side by side as in the repo
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
+run_case "release tag shape: the shipped definitions pass" 0
+
+# --- ldflags version stamp and dotted annotation keys (review F28) ------------
+# docs/CONVENTIONS.md, Upstream tracking: a bump PR leaves the definition
+# coherent, the postUpgradeTask regenerating every version-derived field from
+# the one value Renovate changed, and "The ldflags version stamp and dotted
+# annotation keys stay with the reviewer": the two version-bearing fields the
+# line reader above cannot see. A '- -X pkg.Var=value' item has no key for it,
+# and a key with dots (org.opencontainers.image.version) is not a key to it.
+# Owner's disposition 2026-11-28: CI checks them. So, read from the parsed
+# YAML:
+#   - in every ldflags: value of a build step (block list, flow list or one
+#     string), each '-X <import path>.<var>=<value>' whose var is the version
+#     stamp (AppVersion, version: the forms refresh-definition.sh writes)
+#     states vars: VERSION, with or without a leading 'v' (cert-manager stamps
+#     AppVersion=v1.21.3, hardened-app main.version=0.1.1); the commit stamp
+#     (AppGitCommit) is not a version and is not read here;
+#   - a top-level annotations: key whose last dotted part is 'version'
+#     (org.opencontainers.image.version) states vars: VERSION.
+# A stale value fails by file:line, naming the field, the value it states,
+# the declared VERSION and CONVENTIONS Upstream tracking. Today four
+# definitions build Go (cert-manager-cainjector, -controller, -webhook:
+# AppVersion=v1.21.3 and AppGitCommit; hardened-app: main.version=0.1.1);
+# none carries a version annotation (description, source, licenses only).
+
+go_def() { # version stamp... -> a signed-tag Go definition whose build passes these -X stamps
+  local v="$1" s; shift
+  cat <<EOF
+$SYNTAX
+image: ghcr.io/mm-weber/dhc/app
+tags:
+  - ${v%%.*}-alpine3.23
+  - $(printf '%s' "$v" | cut -d. -f1,2)-alpine3.23
+  - ${v}-alpine3.23
+vars:
+  VERSION: $v
+contents:
+  repositories:
+$ALPINE_REPOS
+  keyring:
+    - https://dhi.io/keyring/dhi-apk@docker-0F81AD7700D99184.rsa.pub
+  builds:
+    - name: app
+      contents:
+        files:
+          - url: git+https://github.com/mm-weber/app.git#v$v
+            # authenticity: signed-tag
+            checksum: 73f83dfd5f84221455606ad7c3813d4f0ec1330d
+      pipeline:
+        - name: build
+          uses: go/build@v1
+          with:
+            ldflags:
+              - -w
+              - -s
+EOF
+  for s in "$@"; do printf '              - %s\n' "$s"; done
+  printf '            output: ${target.dir}/usr/local/bin/app\n            packages: .\n'
+  printf 'annotations:\n  org.opencontainers.image.source: https://github.com/mm-weber/dhc-pipeline\n'
+}
+CM_COMMIT="-X github.com/cert-manager/cert-manager/pkg/util.AppGitCommit=925c22283de556172d48d96a165dc2fa27f7a6ff"
+# version_refused name needle field words...: the lint fails, and one output
+# line names the needle's file:line and the field, and holds every word given
+version_refused() {
+  local name="$1" needle="$2" field="$3" LN out hit w; shift 3
+  LN=$(base_line "$needle")
+  [ -n "$LN" ] || { echo "FAIL $name fixture: '$needle' not in the definition"; FAILURES=$((FAILURES+1)); return; }
+  run_case "$name, naming file:line and the $field" 1 "image/app/image.yaml:$LN: $field"
+  out=$("$LINT" "$SB" 2>&1)
+  hit=$(grep -F "image/app/image.yaml:$LN: $field" <<<"$out")
+  for w in "$@" "(CONVENTIONS Upstream tracking)"; do
+    if ! grep -qF -- "$w" <<<"$hit"; then
+      echo "FAIL $name: no line names file:line, the $field and '$w'"; echo "$out" | sed 's/^/    /'
+      FAILURES=$((FAILURES+1)); return
+    fi
+  done
+  echo "ok   $name, naming the stated value, the declared VERSION and the convention"
+}
+
+# 205: controls: the shipped shapes pass. cert-manager's two stamps (version
+#      with its 'v', the commit not read as a version), hardened-app's
+#      main.version without one, the drill's flow list, and a version
+#      annotation that states VERSION
+fresh; go_def 1.21.3 "-X github.com/cert-manager/cert-manager/pkg/util.AppVersion=v1.21.3" "$CM_COMMIT" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: cert-manager's AppVersion=v1.21.3 and AppGitCommit at VERSION 1.21.3 pass" 0
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: hardened-app's main.version=0.1.1 at VERSION 0.1.1 passes" 0
+fresh; go_def 0.1.0 | sed '/^            ldflags:$/,/^              - -s$/c\            ldflags: [-w, -X main.version=0.1.0]' > "$SB/image/app/image.yaml"
+grep -q '^            ldflags: \[-w, -X main.version=0.1.0\]$' "$SB/image/app/image.yaml" || { echo "FAIL case 205 fixture: flow sed did not apply"; FAILURES=$((FAILURES+1)); }
+run_case "ldflags stamp: the drill's flow list [-w, -X main.version=0.1.0] at VERSION 0.1.0 passes" 0
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  org.opencontainers.image.version: 0.1.1\n' >> "$SB/image/app/image.yaml"
+run_case "dotted annotation: org.opencontainers.image.version stating VERSION passes" 0
+
+# 206: a stale stamp, the half-edited bump the convention names, refused by
+#      its own line
+fresh; go_def 0.1.1 "-X main.version=0.1.0" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: main.version=0.1.0 at VERSION 0.1.1 fails" "-X main.version=0.1.0" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+fresh; go_def 1.21.3 "-X github.com/cert-manager/cert-manager/pkg/util.AppVersion=v1.21.2" "$CM_COMMIT" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: cert-manager's AppVersion=v1.21.2 at VERSION 1.21.3 fails" "AppVersion=v1.21.2" "ldflags version stamp" "AppVersion=v1.21.2" "VERSION 1.21.3"
+
+# 207: the stamp is read wherever ldflags: is spelled: a flow list and a
+#      single string, each refused by the ldflags: line
+fresh; go_def 0.1.1 | sed '/^            ldflags:$/,/^              - -s$/c\            ldflags: [-w, -X main.version=0.1.0]' > "$SB/image/app/image.yaml"
+grep -q '^            ldflags: \[-w, -X main.version=0.1.0\]$' "$SB/image/app/image.yaml" || { echo "FAIL case 207 fixture: flow sed did not apply"; FAILURES=$((FAILURES+1)); }
+version_refused "ldflags stamp: a stale stamp in a flow list fails" "ldflags: [" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 | sed '/^            ldflags:$/,/^              - -s$/c\            ldflags: -w -s -X main.version=0.1.0' > "$SB/image/app/image.yaml"
+grep -q '^            ldflags: -w -s -X main.version=0.1.0$' "$SB/image/app/image.yaml" || { echo "FAIL case 207 fixture: string sed did not apply"; FAILURES=$((FAILURES+1)); }
+version_refused "ldflags stamp: a stale stamp in a single string fails" "ldflags: -w" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+
+# 208: a dotted version annotation that drifted is refused by its line
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  org.opencontainers.image.version: 0.1.0\n' >> "$SB/image/app/image.yaml"
+version_refused "dotted annotation: org.opencontainers.image.version 0.1.0 at VERSION 0.1.1 fails" "org.opencontainers.image.version" "annotation org.opencontainers.image.version" "0.1.0" "VERSION 0.1.1"
+
+# 209: every shipped definition passes, side by side as in the repo
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
+run_case "ldflags stamp and dotted annotation keys: the shipped definitions pass" 0
+
+# --- chart directories hold only their allowed files (review F28) -------------
+# docs/CONVENTIONS.md, Chart override style: "Upstream chart templates are
+# never edited, forked, or patched (Req 4.1)" and "All deltas live in
+# chart/<name>/config/values-hardened.yaml"; the pin is chart/<name>/chart.yaml
+# and every deviation is told in chart/<name>/README.md (the manual's layout
+# table: "chart.yaml pin manifest + config/values-hardened.yaml overlay +
+# README"). The upstream chart is pulled and checked against upstream.sha256
+# at render time (cluster 3.11), never vendored. Owner's disposition
+# 2026-11-28: CI checks that chart directories are limited to their allowed
+# files. So an adapted chart directory (its chart.yaml carries an upstream:
+# pin) holds exactly chart.yaml, README.md and config/values-hardened.yaml;
+# any other file in it, a template, a second values file, a Helm Chart.yaml,
+# a text file, fails by path, naming the allowed set and the convention. The
+# owned chart (chart/hardened-app: a Helm Chart.yaml and no upstream: pin) is
+# the catalogue's own and keeps its templates. Files directly under chart/
+# (chart.schema.yaml, .gitkeep) belong to no chart directory.
+
+CHART_ALLOWED="chart directories hold only chart.yaml, README.md and config/values-hardened.yaml; upstream templates are never edited (CONVENTIONS Chart override style)"
+real_charts() { # the shipped chart/ tree, side by side as in the repo
+  rm -rf "$SB/chart"; mkdir -p "$SB/chart"; cp -r "$HERE"/../chart/. "$SB/chart/"
+}
+# chart_refused name path: the lint fails, and one output line names the
+# path, the allowed set and the convention, as a GitHub annotation on the file
+chart_refused() {
+  local name="$1" path="$2" out
+  run_case "$name, naming the path, the allowed files and the convention" 1 "$path: $CHART_ALLOWED"
+  out=$("$LINT" "$SB" 2>&1)
+  if ! grep -F "::error file=$path::" <<<"$out" | grep -qF "$path: $CHART_ALLOWED"; then
+    echo "FAIL $name: no '::error file=$path::' annotation carries the message"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1)); return
+  fi
+  echo "ok   $name, as an annotation on $path"
+}
+
+# 210: control: every shipped chart directory passes, the three adapted ones
+#      (cert-manager, grafana, valkey) and the owned hardened-app with its
+#      templates, values.yaml and .helmignore
+fresh; real_charts
+run_case "chart directories: the shipped chart/ tree passes" 0
+
+# 211: the owner's example, a template added by hand to an adapted chart
+fresh; real_charts
+mkdir -p "$SB/chart/valkey/templates"
+printf 'apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: dhc-valkey\n' > "$SB/chart/valkey/templates/statefulset.yaml"
+chart_refused "chart directories: chart/valkey/templates/statefulset.yaml fails" "chart/valkey/templates/statefulset.yaml"
+
+# 212: a delta outside values-hardened.yaml, a second values file, fails
+fresh; real_charts
+printf 'replicaCount: 2\n' > "$SB/chart/grafana/config/values-extra.yaml"
+chart_refused "chart directories: chart/grafana/config/values-extra.yaml fails" "chart/grafana/config/values-extra.yaml"
+fresh; real_charts
+printf 'replicaCount: 2\n' > "$SB/chart/cert-manager/values.yaml"
+chart_refused "chart directories: chart/cert-manager/values.yaml fails" "chart/cert-manager/values.yaml"
+
+# 213: a Helm Chart.yaml in an adapted chart (a fork that looks owned) fails,
+#      and a file that is not YAML is read too
+fresh; real_charts
+printf 'apiVersion: v2\nname: valkey\nversion: 0.12.1\n' > "$SB/chart/valkey/Chart.yaml"
+chart_refused "chart directories: chart/valkey/Chart.yaml beside an upstream: pin fails" "chart/valkey/Chart.yaml"
+fresh; real_charts
+printf 'patched by hand\n' > "$SB/chart/valkey/NOTES.txt"
+chart_refused "chart directories: chart/valkey/NOTES.txt fails" "chart/valkey/NOTES.txt"
+
+# --- alpine-only as an allowlist, the release one, the variant and the tag
+#     VERSION (review F28 point 5 and the tag minors, cluster 3.15) ----------
+# Measured: the alpine-only rule was a blocklist of distro words, so a deb
+# suite (bookworm, trixie, noble), a bare IP pool and the Chainguard and Wolfi
+# hosts under another name all passed, while an alpine mirror whose host holds
+# the word ubuntu was refused; the os-release id was compared case-sensitively.
+# Now: every repositories: entry (top-level contents: and each build's; block,
+# flow or string form) holds the path segment /alpine/v<M>.<m>/, any other
+# fails by its line as '<entry> is not an alpine repository (CONVENTIONS
+# alpine-only, ADR 0001)'; all entries of one definition name the same alpine
+# release, else it fails naming both ('v3.22 and v3.23 mixed'); the os-release
+# id is compared case-insensitively; an unknown variant: value fails by its
+# own line, with or without tags (survivor M10); and with no vars: VERSION
+# every tag is refused by the release tag shape as 'no VERSION to compare'.
+
+# line_refused name needle words...: the lint fails, and one output line names
+# the needle's file:line and holds every word given
+line_refused() {
+  local name="$1" needle="$2" LN out hit w; shift 2
+  LN=$(base_line "$needle")
+  [ -n "$LN" ] || { echo "FAIL $name fixture: '$needle' not in the definition"; FAILURES=$((FAILURES+1)); return; }
+  run_case "$name, naming file:line" 1 "image/app/image.yaml:$LN: "
+  out=$("$LINT" "$SB" 2>&1)
+  hit=$(grep -F "image/app/image.yaml:$LN: " <<<"$out")
+  for w in "$@"; do
+    if ! grep -qF -- "$w" <<<"$hit"; then
+      echo "FAIL $name: no line names file:line and '$w'"; echo "$out" | sed 's/^/    /'
+      FAILURES=$((FAILURES+1)); return
+    fi
+  done
+  echo "ok   $name, naming what is wrong"
+}
+
+# 214: the measured passes, each refused by its own line as no alpine
+#      repository: deb suites without a distro word, a bare IP pool, the
+#      Chainguard hosts, and an alpine path without a release (edge)
+for url in https://dhi.io/deb/bookworm/main https://mirror.example/trixie/main https://mirror.example/noble/main http://10.0.0.5/pool/main https://apk.cgr.dev/chainguard https://packages.cgr.dev/os https://dl-cdn.alpinelinux.org/alpine/edge/main; do
+  fresh; base_def "$ALPINE_REPOS
+    - $url" > "$SB/image/app/image.yaml"
+  line_refused "alpine only: repository $url fails" "$url" "$url is not an alpine repository (CONVENTIONS alpine-only, ADR 0001)"
+done
+
+# 215: the allowlist reads every form: a flow list, a single string and a
+#      build's own contents: repositories
+fresh; base_def "$ALPINE_REPOS" | sed 's|^  repositories:$|  repositories: [https://dl-cdn.alpinelinux.org/alpine/v3.23/main, https://apk.cgr.dev/chainguard]|; /^    - https:\/\/\(dhi\.io\/apk\|dl-cdn\)/d' > "$SB/image/app/image.yaml"
+grep -q '^  repositories: \[' "$SB/image/app/image.yaml" || { echo "FAIL case 215 fixture: flow sed did not apply"; FAILURES=$((FAILURES+1)); }
+line_refused "alpine only: a Chainguard line in a flow-style list fails" "repositories: [" "https://apk.cgr.dev/chainguard is not an alpine repository"
+fresh; base_def "$ALPINE_REPOS" | sed '/^  repositories:$/,/community$/c\  repositories: http://10.0.0.5/pool/main' > "$SB/image/app/image.yaml"
+grep -q '^  repositories: http://10.0.0.5/pool/main$' "$SB/image/app/image.yaml" || { echo "FAIL case 215 fixture: string sed did not apply"; FAILURES=$((FAILURES+1)); }
+line_refused "alpine only: a single-string repositories: value fails" "repositories: http://10.0.0.5" "http://10.0.0.5/pool/main is not an alpine repository"
+fresh; base_def "$ALPINE_REPOS" | sed 's|^      contents:$|      contents:\n        repositories:\n          - https://dhi.io/deb/bookworm/main|' > "$SB/image/app/image.yaml"
+grep -q '^          - https://dhi.io/deb/bookworm/main$' "$SB/image/app/image.yaml" || { echo "FAIL case 215 fixture: build sed did not apply"; FAILURES=$((FAILURES+1)); }
+line_refused "alpine only: a bookworm line under a build's contents: fails" "dhi.io/deb/bookworm" "https://dhi.io/deb/bookworm/main is not an alpine repository"
+
+# 216: control: an alpine mirror whose host holds a distro word passes, the
+#      release path segment is what counts
+fresh; base_def "$ALPINE_REPOS
+    - https://mirror.ubuntu-tools.example/alpine/v3.23/community" > "$SB/image/app/image.yaml"
+run_case "alpine only: https://mirror.ubuntu-tools.example/alpine/v3.23/community passes" 0
+
+# 217: one definition, one alpine release: v3.22 beside v3.23 fails naming
+#      both, at the top level and between the top level and a build
+alpine_mixed() { # name: the lint fails, and one line names the file and both releases
+  local name="$1" out
+  run_case "$name" 1 "v3.22 and v3.23 mixed"
+  out=$("$LINT" "$SB" 2>&1)
+  if grep -F "image/app/image.yaml" <<<"$out" | grep -qF "v3.22 and v3.23 mixed"; then
+    echo "ok   $name, naming the definition"
+  else
+    echo "FAIL $name: no line names image/app/image.yaml and 'v3.22 and v3.23 mixed'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  fi
+}
+fresh; base_def "$ALPINE_REPOS
+    - https://dl-cdn.alpinelinux.org/alpine/v3.22/community" > "$SB/image/app/image.yaml"
+alpine_mixed "alpine only: v3.22 and v3.23 repositories in one list fail"
+fresh; base_def "$ALPINE_REPOS" | sed 's|^      contents:$|      contents:\n        repositories:\n          - https://dl-cdn.alpinelinux.org/alpine/v3.22/main|' > "$SB/image/app/image.yaml"
+grep -q '^          - https://dl-cdn.alpinelinux.org/alpine/v3.22/main$' "$SB/image/app/image.yaml" || { echo "FAIL case 217 fixture: build sed did not apply"; FAILURES=$((FAILURES+1)); }
+alpine_mixed "alpine only: a build's v3.22 repository beside top-level v3.23 fails"
+
+# 218: os-release id is compared case-insensitively: Alpine passes, Debian
+#      fails by its line
+fresh; base_def "$ALPINE_REPOS" Alpine > "$SB/image/app/image.yaml"
+run_case "alpine only: os-release id Alpine passes" 0
+fresh; base_def "$ALPINE_REPOS" Debian > "$SB/image/app/image.yaml"
+line_refused "alpine only: os-release id Debian fails" "  id: Debian" "not alpine (CONVENTIONS alpine-only, ADR 0001)"
+
+# 219: an unknown variant: value fails by its own line, not silently: with no
+#      tags (passed before) and with tags (refused only by the tag lines)
+fresh; tag_def 0.1.0 debug 3.23 | sed '/^tags:$/d' > "$SB/image/app/image.yaml"
+grep -q '^tags:' "$SB/image/app/image.yaml" && { echo "FAIL case 219 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+line_refused "variant: an unknown value 'debug' with no tags fails" "variant: debug" "variant" "'debug'"
+fresh; tag_def 0.1.0 debug 3.23 0.1.0-alpine3.23-debug > "$SB/image/app/image.yaml"
+line_refused "variant: an unknown value 'debug' with tags fails" "variant: debug" "variant" "'debug'"
+
+# 220: a definition with no vars: VERSION has every tag refused by the release
+#      tag shape as 'no VERSION to compare', the measured 9-dev-alpine3.23 on a
+#      runtime definition and a well-shaped tag alike
+fresh; tag_def 9.1.3 runtime 3.23 9-dev-alpine3.23 9.1.3-alpine3.23 | sed '/^vars:$/d; /^  VERSION: /d' > "$SB/image/app/image.yaml"
+grep -q 'VERSION' "$SB/image/app/image.yaml" && { echo "FAIL case 220 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+for t in 9-dev-alpine3.23 9.1.3-alpine3.23; do
+  line_refused "release tag shape: '$t' with no VERSION fails" "  - $t" "release tag shape" "'$t'" "no VERSION to compare" "CONVENTIONS Naming"
+done
+
+# 221: the shipped definitions pass every rule above, side by side
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
+run_case "alpine only, variant and tag VERSION: the shipped definitions pass" 0
+
+# --- ldflags stamp read as Go reads it, chart directories by their manifest
+#     (review F28 point 6 and the chart minors, cluster 3.15) ------------------
+# Measured: the stamp reader matched '-X\s*(\S+?)=(\S*)' item by item and took
+# any var ending in 'version' (case-insensitive). So quotes stayed in the value
+# (-X main.version='0.1.1' and -X 'main.version=0.1.1' were refused at VERSION
+# 0.1.1, the value read as 0.1.1'), a '-X' and its argument written as two list
+# items were never read, and -X main.goVersion=1.22 (the Go release, not the
+# app's) was refused; '-Xmain.version=' (no blank, which Go accepts) and a
+# non-OCI dotted annotation (io.dhc.version) were read but untested (survivors
+# M22, M14). The chart read took a directory as adapted when its chart.yaml
+# held the key upstream:, so deleting the key made an adapted chart owned
+# (render-chart.sh decides by which manifest exists, Chart.yaml or chart.yaml),
+# an empty upstream: passed untested (M16), os.walk did not report a
+# symlinked directory (templates -> elsewhere) and a symlinked file under an
+# allowed name passed, and a dotfile was refused but untested (M18).
+# Now: quotes around the target or value are stripped before comparing; list
+# items are joined with spaces, so a split '-X' is read; the stamp is the app
+# version when the var's last name part is exactly 'version', 'Version' or
+# 'AppVersion' (goVersion, GoVersion are not); every annotation key whose last
+# dotted part is 'version' is compared. A chart directory with a lowercase
+# chart.yaml and no Helm Chart.yaml is adapted: its upstream: missing or empty
+# fails as 'adapted chart without an upstream pin', and every symlink in it,
+# file or directory, fails by path.
+
+# 222: controls: quoted stamps that state VERSION pass, and a Go release stamp
+#      (goVersion, GoVersion) is not the app version
+fresh; go_def 0.1.1 "-X main.version='0.1.1'" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: -X main.version='0.1.1' at VERSION 0.1.1 passes" 0
+fresh; go_def 0.1.1 "-X 'main.version=0.1.1'" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: -X 'main.version=0.1.1' at VERSION 0.1.1 passes" 0
+fresh; go_def 0.1.1 "-X main.version=0.1.1" "-X main.goVersion=1.22" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: -X main.goVersion=1.22 at VERSION 0.1.1 is not the app version, passes" 0
+fresh; go_def 0.1.1 "-X main.version=0.1.1" "-X main.GoVersion=1.22" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: -X main.GoVersion=1.22 at VERSION 0.1.1 is not the app version, passes" 0
+
+# 223: stale quoted stamps are refused, the value compared without its quotes
+fresh; go_def 0.1.1 "-X main.version='0.1.0'" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: -X main.version='0.1.0' at VERSION 0.1.1 fails" "main.version='0.1.0'" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 "-X 'main.version=0.1.0'" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: -X 'main.version=0.1.0' at VERSION 0.1.1 fails" "'main.version=0.1.0'" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+
+# 224: a '-X' and its argument as two list items are read as one stamp,
+#      refused by the line of the '-X' item; a correct split stamp passes
+fresh; go_def 0.1.1 "-X" "main.version=0.1.0" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: '- -X' and '- main.version=0.1.0' at VERSION 0.1.1 fail" "- -X" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 "-X" "main.version=0.1.1" > "$SB/image/app/image.yaml"
+run_case "ldflags stamp: '- -X' and '- main.version=0.1.1' at VERSION 0.1.1 pass" 0
+
+# 225: survivor M22: '-Xmain.version=' (no blank after -X) is read
+fresh; go_def 0.1.1 "-Xmain.version=0.1.0" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: -Xmain.version=0.1.0 at VERSION 0.1.1 fails" "-Xmain.version=0.1.0" "ldflags version stamp" "main.version=0.1.0" "VERSION 0.1.1"
+
+# 226: the stamp var is case-sensitive: Version and AppVersion are read
+fresh; go_def 0.1.1 "-X main.Version=0.1.0" > "$SB/image/app/image.yaml"
+version_refused "ldflags stamp: -X main.Version=0.1.0 at VERSION 0.1.1 fails" "main.Version=0.1.0" "ldflags version stamp" "main.Version=0.1.0" "VERSION 0.1.1"
+
+# 227: survivor M14: any annotation key whose last dotted part is 'version',
+#      a non-OCI one (io.dhc.version) and a bare 'version', is compared
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  io.dhc.version: 0.1.0\n' >> "$SB/image/app/image.yaml"
+version_refused "dotted annotation: io.dhc.version 0.1.0 at VERSION 0.1.1 fails" "io.dhc.version" "annotation io.dhc.version" "0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  version: 0.1.0\n' >> "$SB/image/app/image.yaml"
+version_refused "annotation: a bare version key 0.1.0 at VERSION 0.1.1 fails" "  version: 0.1.0" "annotation version" "0.1.0" "VERSION 0.1.1"
+fresh; go_def 0.1.1 "-X main.version=0.1.1" > "$SB/image/app/image.yaml"
+printf '  io.dhc.version: 0.1.1\n' >> "$SB/image/app/image.yaml"
+run_case "dotted annotation: io.dhc.version stating VERSION passes" 0
+
+# chart_path_refused name path words...: the lint fails, and one
+# '::error file=<path>::' annotation holds every word given
+chart_path_refused() {
+  local name="$1" path="$2" out hit w before=$FAILURES; shift 2
+  run_case "$name, naming the path" 1 "::error file=$path::"
+  [ "$FAILURES" -eq "$before" ] || return
+  out=$("$LINT" "$SB" 2>&1)
+  hit=$(grep -F "::error file=$path::" <<<"$out")
+  for w in "$@"; do
+    if ! grep -qF -- "$w" <<<"$hit"; then
+      echo "FAIL $name: no '::error file=$path::' annotation holds '$w'"; echo "$out" | sed 's/^/    /'
+      FAILURES=$((FAILURES+1)); return
+    fi
+  done
+  echo "ok   $name, as an annotation on $path"
+}
+NO_PIN="adapted chart without an upstream pin (CONVENTIONS Chart override style)"
+
+# 228: an adapted chart's upstream: missing or empty fails by its chart.yaml
+#      (survivor M16); deleting the key no longer makes the chart owned
+fresh; real_charts
+sed -i '/^upstream:$/,/^  sha256: /d' "$SB/chart/valkey/chart.yaml"
+grep -q '^upstream:' "$SB/chart/valkey/chart.yaml" && { echo "FAIL case 228 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: chart/valkey/chart.yaml with upstream: deleted fails" "chart/valkey/chart.yaml" "chart/valkey/chart.yaml: $NO_PIN"
+fresh; real_charts
+sed -i '/^upstream:$/,/^  sha256: /c\upstream:' "$SB/chart/valkey/chart.yaml"
+grep -q '^upstream:$' "$SB/chart/valkey/chart.yaml" && ! grep -q '^  repository:' "$SB/chart/valkey/chart.yaml" || { echo "FAIL case 228 fixture: empty sed did not apply"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: chart/valkey/chart.yaml with an empty upstream: fails" "chart/valkey/chart.yaml" "chart/valkey/chart.yaml: $NO_PIN"
+
+# 229: a symlink in an adapted chart fails by its path: a templates directory
+#      pointing elsewhere, and an allowed file name that is a link
+fresh; real_charts
+ln -s ../hardened-app/templates "$SB/chart/valkey/templates"
+chart_path_refused "chart directories: a symlinked chart/valkey/templates directory fails" "chart/valkey/templates"
+fresh; real_charts
+mv "$SB/chart/grafana/config/values-hardened.yaml" "$SB/chart/grafana/config/elsewhere.txt.orig"
+mkdir -p "$SB/elsewhere"; mv "$SB/chart/grafana/config/elsewhere.txt.orig" "$SB/elsewhere/values-hardened.yaml"
+ln -s ../../../elsewhere/values-hardened.yaml "$SB/chart/grafana/config/values-hardened.yaml"
+[ -L "$SB/chart/grafana/config/values-hardened.yaml" ] && [ -f "$SB/chart/grafana/config/values-hardened.yaml" ] || { echo "FAIL case 229 fixture: link did not resolve"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: a symlinked chart/grafana/config/values-hardened.yaml fails" "chart/grafana/config/values-hardened.yaml"
+
+# 230: survivor M18: a dotfile in an adapted chart fails by its path
+fresh; real_charts
+printf '.git\n' > "$SB/chart/cert-manager/.helmignore"
+chart_refused "chart directories: chart/cert-manager/.helmignore fails" "chart/cert-manager/.helmignore"
+
+# 231: the shipped tree passes every rule above, definitions and charts
+fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"; real_charts
+run_case "ldflags stamp, annotations and chart directories: the shipped tree passes" 0
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

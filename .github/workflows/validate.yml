@@ -50,6 +50,13 @@ jobs:
       - name: trust-boundary table names every dependency (Req 9.15)
         run: scripts/lint-trust-table.sh
 
+      # Review F28, Req 7.4: every rule in docs/CONVENTIONS.md names the
+      # check that holds it ('Check: <path>', an existing file) or says
+      # 'Held at review.', never both; a rule without its marking fails by
+      # line. Python's standard library only.
+      - name: every convention names its check or review (F28; Req 7.4)
+        run: scripts/lint-conventions.sh
+
       # Req 9.20 (task 19.3): every relative link and heading anchor in every
       # tracked Markdown file resolves. lychee runs offline: no remote address
       # is fetched, so the answer never depends on another site being up, and
@@ -418,6 +425,12 @@ jobs:
 
       - name: time rule lint unit tests (T1 to T4)
         run: scripts/lint-time_test.sh
+
+      - name: PR-body check unit tests (F28; Req 7.4)
+        run: scripts/check-pr-body_test.sh
+
+      - name: conventions marking lint unit tests (F28; Req 7.4)
+        run: scripts/lint-conventions_test.sh
 
       - name: Dependabot alert read check unit tests (F14; Req 3.14)
         run: scripts/check-alert-read_test.sh
