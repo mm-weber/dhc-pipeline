@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Tests for scripts/apply-tags.sh (cluster 3.17b of the requirements check,
-# Req 2.35 and 2.36): the release leg's tags are moved one at a time, the full
+# Req 2.34, 2.35 and 2.36): no tag is moved when the commit the leg was built
+# from (RUN_SHA) is no longer the tip of main, read with git ls-remote before
+# any crane call; otherwise the release leg's tags are moved one at a time, the full
 # version tag first, then major.minor, then major, each copied from the signed
 # digest with crane and read back with crane before the next is written; a
 # read-back that names another digest, or a write that fails, stops the run
 # with the tags not yet written left where they were.
 # crane is stubbed, a directory stands in for the registry: registry/<tag>
 # holds the digest the tag resolves to. docker is stubbed too, only to see
-# that it is never called (no docker buildx imagetools).
+# that it is never called (no docker buildx imagetools). git is stubbed: its
+# ls-remote answers main's tip from the sandbox's file tip.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APPLY="$HERE/apply-tags.sh"
@@ -25,6 +28,10 @@ IMAGE="ghcr.io/mm-weber/valkey"
 SIGNED="sha256:$(printf 'a%.0s' $(seq 64))"
 OTHER="sha256:$(printf 'b%.0s' $(seq 64))"
 OLD="sha256:$(printf 'c%.0s' $(seq 64))"
+# commits: main's tip as the stub lists it, and an older commit of main
+TIP="4a12e725a55a520476eac1a4c123e8461024bbef"
+BEHIND="5076ef4694884edd1d0c12ae890bf96bec08d528"
+SERVER="https://github.com"; REPO="mm-weber/dhc-pipeline"
 FULL="$IMAGE:9.1.3-alpine3.23"
 MINOR="$IMAGE:9.1-alpine3.23"
 MAJOR="$IMAGE:9-alpine3.23"
@@ -78,23 +85,43 @@ SB="$(cd "$(dirname "$0")/.." && pwd)"
 printf 'docker %s\n' "$*" >> "$SB/docker.log"
 exit 1
 STUB
-  chmod +x "$SB/bin/crane" "$SB/bin/docker"
+  # git: 'git ls-remote <url> refs/heads/main' prints '<tip>\trefs/heads/main'
+  # from the file tip (nothing when the file is empty); where the case made
+  # a file git-fail it fails the way ls-remote does without a network. Every
+  # call is logged in git.log with the number of crane calls made before it.
+  cat > "$SB/bin/git" <<'STUB'
+#!/usr/bin/env bash
+SB="$(cd "$(dirname "$0")/.." && pwd)"
+printf 'git %s (crane calls before: %s)\n' "$*" "$(wc -l < "$SB/crane.log")" >> "$SB/git.log"
+[ "$1" = ls-remote ] || { echo "stub git: unexpected $*" >&2; exit 2; }
+if [ -e "$SB/git-fail" ]; then
+  echo "fatal: unable to access '$2/': Could not resolve host: github.com" >&2; exit 128
+fi
+[ "$3" = refs/heads/main ] || exit 0
+tip=$(cat "$SB/tip"); [ -n "$tip" ] && printf '%s\trefs/heads/main\n' "$tip"
+exit 0
+STUB
+  chmod +x "$SB/bin/crane" "$SB/bin/docker" "$SB/bin/git"
+  : > "$SB/git.log"
+  # main's tip is the commit the leg was built from, unless the case says otherwise
+  printf '%s\n' "$TIP" > "$SB/tip"; R="$TIP"
   # every tag starts on the last good release
   for t in 9.1.3-alpine3.23 9.1-alpine3.23 9-alpine3.23 9.1.3-alpine3.23-compat 9.1-alpine3.23-compat 9-alpine3.23-compat; do
     printf '%s\n' "$OLD" > "$SB/registry/$t"
   done
 }
 
-run() { # run [name...]: apply-tags.sh with IMAGE, DIGEST, TAGS, NAME taken from I, D, T, N, the names given left unset
+run() { # run [name...]: apply-tags.sh with IMAGE, DIGEST, TAGS, NAME, RUN_SHA taken from I, D, T, N, R, the names given left unset
   # a name given is removed with env -u and its assignment left out: env
   # applies the assignments after the removals, so one given would set it again
   local unset=() assign=() v src
   for v in "$@"; do unset+=(-u "$v"); done
-  for v in IMAGE:I DIGEST:D TAGS:T NAME:N; do
+  for v in IMAGE:I DIGEST:D TAGS:T NAME:N RUN_SHA:R; do
     src="${v#*:}"; v="${v%%:*}"
     case " $* " in *" $v "*) ;; *) assign+=("$v=${!src}") ;; esac
   done
   env "${unset[@]}" PATH="$SB/bin:$PATH" GITHUB_STEP_SUMMARY="$SB/summary" \
+    GITHUB_SERVER_URL="$SERVER" GITHUB_REPOSITORY="$REPO" DHC_RETRY_RESTS="0 0 0" \
     "${assign[@]}" \
     bash "$APPLY" > "$SB/stdout" 2> "$SB/stderr"
   echo $? > "$SB/rc"
@@ -105,7 +132,7 @@ writes() { sed -n 's/^write \([^ ]*\) from .*/\1/p' "$SB/events"; }
 show() { if [ -s "$1" ]; then sed 's/^/  /' "$1"; else echo "  (empty)"; fi; }
 
 # --- 1. a missing variable: exit 2 naming it, nothing written ---------------
-for v in IMAGE DIGEST TAGS NAME; do
+for v in IMAGE DIGEST TAGS NAME RUN_SHA; do
   fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey
   run "$v"
   if [ "$(rc)" = 2 ] && both | grep -q "$v" && [ ! -s "$SB/crane.log" ]; then
@@ -207,6 +234,72 @@ grep -i "not moved" "$SB/summary" | grep -qF "$MAJOR" || problems+=("summary has
 grep -q "published" "$SB/summary" && problems+=("summary says published after a stop:" "$(show "$SB/summary")")
 if [ ${#problems[@]} -eq 0 ]; then pass "6 the major.minor write fails: stop naming it, major untouched"
 else fail "6 the major.minor write fails: stop naming it, major untouched" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
+
+# --- 7. a malformed RUN_SHA: exit 2, nothing written (Req 2.34) -------------
+for bad in "4a12e72" "${TIP}0" "${TIP%?}" "$(tr 'a-f' 'A-F' <<<"$TIP")" "g${TIP#?}"; do
+  fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey R="$bad"
+  run
+  if [ "$(rc)" = 2 ] && both | grep -q "RUN_SHA" && [ ! -s "$SB/crane.log" ]; then
+    pass "7 RUN_SHA '$bad' refused: exit 2 naming it, no crane call"
+  else
+    fail "7 RUN_SHA '$bad' refused: exit 2 naming it, no crane call" "exit: $(rc), wanted 2" "crane calls:" "$(show "$SB/crane.log")" "stdout+stderr:" "$(both | sed 's/^/  /')"
+  fi
+done
+
+# --- 8. main has moved on: no tag moved, the skip named (Req 2.34) ----------
+# e.g. a re-run of nightly 39402331027 on its original commit after a valkey
+# bump merged: the aliases would have gone back to the older build
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$MAJOR" "$MINOR" "$FULL") N=valkey R="$BEHIND"
+run
+problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+[ ! -s "$SB/crane.log" ] || problems+=("crane called:" "$(show "$SB/crane.log")")
+grep -qE "^git ls-remote ${SERVER}/${REPO}(\.git)? refs/heads/main " "$SB/git.log" \
+  || problems+=("no 'git ls-remote ${SERVER}/${REPO} refs/heads/main' read; git calls:" "$(show "$SB/git.log")")
+skip="valkey: not tagged: built from ${BEHIND:0:7}, main is now at ${TIP:0:7} (Req 2.34)"
+grep -qxF "::notice::${skip}" "$SB/stdout" || problems+=("stdout has no line '::notice::${skip}':" "$(show "$SB/stdout")")
+grep -qF "$skip" "$SB/summary" || problems+=("summary does not name the skip '${skip}':" "$(show "$SB/summary")")
+grep -q "published" "$SB/summary" && problems+=("summary says published:" "$(show "$SB/summary")")
+for t in 9.1.3-alpine3.23 9.1-alpine3.23 9-alpine3.23; do
+  [ "$(cat "$SB/registry/$t")" = "$OLD" ] || problems+=("tag $t moved to $(cat "$SB/registry/$t"), wanted it left on $OLD")
+done
+if [ ${#problems[@]} -eq 0 ]; then pass "8 built from a commit main has left: no crane call, exit 0, notice and summary name the skip"
+else fail "8 built from a commit main has left: no crane call, exit 0, notice and summary name the skip" "${problems[@]}" "stderr:" "$(show "$SB/stderr")"; fi
+
+# --- 9. main's tip cannot be read: no tag moved, exit 1 naming the read -----
+tip_unknown_case() { # label; the sandbox is set up by the caller
+  local label="$1" problems=()
+  [ "$(rc)" = 1 ] || problems+=("exit: $(rc), wanted 1")
+  [ ! -s "$SB/crane.log" ] || problems+=("crane called on an unknown tip:" "$(show "$SB/crane.log")")
+  both | grep -F "${SERVER}/${REPO}" | grep -qF "refs/heads/main" \
+    || problems+=("no line naming the read (${SERVER}/${REPO}, refs/heads/main)")
+  grep -q "published" "$SB/summary" && problems+=("summary says published:" "$(show "$SB/summary")")
+  [ ${#extra[@]} -eq 0 ] || problems+=("${extra[@]}")
+  if [ ${#problems[@]} -eq 0 ]; then pass "9 $label"
+  else fail "9 $label" "${problems[@]}" "git calls:" "$(show "$SB/git.log")" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
+}
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey
+: > "$SB/git-fail"
+run
+extra=()
+[ "$(grep -c "ls-remote" "$SB/git.log")" -eq 4 ] || extra+=("ls-remote attempts: $(grep -c "ls-remote" "$SB/git.log"), wanted 4 (three retries, DHC_RETRY_RESTS='0 0 0')")
+tip_unknown_case "(a) ls-remote fails every time: retried, then exit 1 naming the read, no crane call"
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey
+: > "$SB/tip"
+run
+extra=()
+tip_unknown_case "(b) ls-remote lists no main: exit 1 naming the read, no crane call"
+
+# --- 10. built from main's tip: the tip is read before any crane call -------
+fresh; I="$IMAGE" D="$SIGNED" T=$(printf '%s\n' "$FULL" "$MINOR" "$MAJOR") N=valkey
+run
+problems=()
+[ "$(rc)" = 0 ] || problems+=("exit: $(rc), wanted 0")
+grep -qE "^git ls-remote ${SERVER}/${REPO}(\.git)? refs/heads/main \(crane calls before: 0\)$" "$SB/git.log" \
+  || problems+=("main's tip not read with ls-remote before the first crane call; git calls:" "$(show "$SB/git.log")")
+[ "$(writes | wc -l)" -eq 3 ] || problems+=("writes: $(writes | tr '\n' ' '), wanted three")
+if [ ${#problems[@]} -eq 0 ]; then pass "10 built from main's tip: tip read before any crane call, the three tags written"
+else fail "10 built from main's tip: tip read before any crane call, the three tags written" "${problems[@]}" "stdout+stderr:" "$(both | sed 's/^/  /')"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
