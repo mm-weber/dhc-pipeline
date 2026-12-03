@@ -4789,3 +4789,95 @@ tables.
 
 > Measured on the published 13.1.5 binaries (index digest 9228cff90ec4,
 > linux/amd64), pulled from ghcr.io and read in place:
+
+## 2026-12-03: the ledger's evidence re-read through GitHub's API (F31)
+
+*Images: none (only this log and `docs/live-evidence.md` change). Finding F31
+of the requirements check, track requirements-check_20261122, cluster 3.16; the
+owner's decision A of 2026-12-03. Twenty-six ledger rows rest on a run or a
+pull request and cited no heading of this log; this entry is the one they cite.
+The twelve rows whose evidence is a document cite the seeding entry (LOG
+2026-10-08).*
+
+**What was read.** For every run and pull request the 26 rows name, what
+GitHub's REST API answered on 2026-12-03: a run's workflow, event, creation
+date, head commit, branch and conclusion, its jobs and their steps with their
+conclusions; a pull request's title, merge date and merge commit. Rows 5.2 to
+5.4 name no run of their own and rely on 5.1's run 29954368216. Rows 6.29, 6.32
+and 7.8 name no run; for them the latest successful runs on main of today are
+recorded, with the step that carries the mechanism, as a re-observation dated
+today.
+
+**The limit.** Runs, jobs and steps were read through the API, which gives a
+step's name and its result and nothing the step printed. The step logs were not
+read: the devcontainer's firewall blocks the host that serves them, and for
+runs older than GitHub's log retention none could be read anyway. So a line the
+ledger quotes from a log (`NOT ADMITTED`, "private vulnerability reporting is
+disabled", a kept artifact's name) is not re-observed here, only the result of
+the step that prints it. For the six runs of July (30561386824, 29817266076,
+29864322196, 29926193911, 29950977951, 29954368216) the API listed the jobs
+with no steps at all. Artifacts and pull request bodies were not read.
+
+**The reads.**
+
+| Row | Run or pull request | What the API showed |
+|---|---|---|
+| 1.3 | build 30561386824 | pull_request on `first-triage`, 2026-07-30, head 36ad539, failure; jobs `affected definitions` success, `build grafana` failure, `build hardened-app` success; no steps listed |
+| 1.3, 3.9 | build 31181738110 | pull_request on `renovate/grafana-grafana-13.x`, 2026-08-07, head 27144ba, failure; in `build grafana` the step `verify per-arch pinned checksums` failed and every later step was skipped except `upload scan reports` (success) and the job's cleanup steps |
+| 1.4, 5.1 to 5.4 | e2e 29954368216 | pull_request on `cve-scan-gate`, 2026-07-22, head 4c42b36, success; job `affected components` success, the matrix job `e2e ${{ matrix.component }}` skipped; no steps listed |
+| 1.4 | validate 47114248057 (today) | push on main, 2026-12-03, head a2af1e3, success; step `runtime account lint (Req 1.4)` success |
+| 2.4 | build 29817266076 | push on main, 2026-07-21, head 35e8137, success; `affected definitions` and the four builds (cert-manager-webhook, cert-manager-controller, cert-manager-cainjector, hardened-app) success; no steps listed, so the step `verify package is private` is not seen |
+| 2.5 | build 29864322196 | pull_request on `grafana-definition`, 2026-07-21, head 79a2bde, failure; `build grafana` failure; no steps listed |
+| 2.5 | build 35447653480 | push on main, 2026-09-19, head 5f279cc, conclusion success; the job list holds every job name twice. In one set `build valkey` and `build valkey-compat` failed at the docker/build-push-action step with every later step skipped, `apply definition-derived tags (Req 2.7, 2.9)` among them, and `build gate` failed; the five other builds of that set succeeded through their tag step. In the other set every job succeeded |
+| 2.20 | rescan 33803244102 | workflow_dispatch on main, 2026-09-03, head c691eac, failure; step `invariants (Req 2.21, 2.24, 6.44, 6.51)` failed, the six steps after it skipped, `summary` and `upload rescan artifacts` success |
+| 3.11 | #167, #168 | #167 "chore(deps): update helm release cert-manager to v1.21.1", merged 2026-09-08, merge 2ef7240; #168 "chore(deps): update helm release valkey to v0.12.0", merged 2026-09-08, merge 49dc6f9 |
+| 4.1 | chart 29950977951; #168 | push on main, 2026-07-22, head a886bfa, success; job `render + policy gate` success; no steps listed. #168 as above |
+| 4.4 | #50 | "feat(valkey): hardened chart adaptation, and the compat variant it needs (8.1)", merged 2026-08-12, merge 9a3e187 |
+| 5.5 | #246 | "chore(deps): update dependency grafana/grafana to v13.1.7", merged 2026-10-05, merge 5df295d; the row names no run of the e2e gate on it, and none was read |
+| 5.6 | e2e 33692479682 | pull_request on `renovate/grafana-grafana-13.1.x`, 2026-09-02, head 72e4f0c, success; in `e2e grafana` the steps `create kind cluster`, `compute upgrade-from on a bump` and `run e2e suite` success, the two diagnostics steps skipped; `e2e gate` success |
+| 5.7 | e2e 29926193911 | pull_request on `e2e-workflow-fix`, 2026-07-22, head 96d5481, failure; `affected components` success, `e2e hardened-app` failure; no steps listed |
+| 6.17 | validate 31535132029 | pull_request on `renovate/grafana-grafana-13.x`, 2026-08-11, head 819e879, failure; in `yamllint, pin lint, policy tests` the step `VEX product identity lint (Req 6.17-6.21)` failed and the three steps after it were skipped |
+| 6.26 | build 37346826858; #246 | pull_request on `renovate/grafana-grafana-13.1.x`, 2026-10-05, head 47547aa, success; in `build grafana` the steps `Trivy scan (VEX + accepted risk)` and the scan gate success; the step list names no separate accepted-risk report step. #246 as above |
+| 6.29, 6.32 | rescan 47060256296 (today) | schedule on main, 2026-12-03, head e0ad2f0, success; step `scan every platform manifest of every tag-referenced digest` success, the step in which `rescan.yml` runs `compile-vex.sh` with each digest and `COMPILE_VEX_REPORT`; step `summary`, which renders the Applied and Dropped table, success |
+| 6.29, 6.32 | build 47114248333 (today) | push on main, 2026-12-03, head a2af1e3, success; `affected definitions` and `build gate` success, the matrix job `build ${{ matrix.name }}` skipped: this run compiled nothing |
+| 6.33 | rescan 37786030952 | schedule on main, 2026-10-08, head b5a3ccd, success; step `summary` success |
+| 6.58 | build 34684357895 | schedule on main, 2026-09-12, head c6a0928, success; in all seven builds `scheduled rebuild, local only (Req 2.14)` and `publish-on-change comparator (Req 2.15-2.17)` success; cert-manager-controller and cert-manager-webhook went on through `sign and attest (Req 2.9)` and `apply definition-derived tags (Req 2.7, 2.9)`, success, the other five skipped the release steps |
+| 7.3 | #239, #240 | #239 "triage: upstream draft, the valkey chart's standalone Deployment cannot start on their main", merged 2026-10-01, merge 3e39e44; #240 "spec: live drills, every mechanism exercised once on the real catalogue (Req 7.11, Decision 13, task group 16)", merged 2026-10-01, merge 8bee204 |
+| 7.8 | validate 47114248057 (today) | push on main, 2026-12-03, head a2af1e3, success; step `verification renderings drift check (Req 7.8, 7.9)` success |
+| 9.3, 9.9 | rescan 34220645771 | schedule on main, 2026-09-08, head a2eb8c6, failure; step `posture invariants (Req 9.3, 9.7, 9.9)` failed, `summary` and `upload rescan artifacts` after it success |
+
+**Row 6.17 named the wrong criterion.** Run 31535132029 failed the product
+lint, and the step's name covers 6.17 to 6.21, so the step result alone does not
+say which criterion refused. The entry "13.1.3, a bump that changes no finding
+(#36)" of 2026-08-13 says it: the lint failed the three statements pinned to
+`13.1.2-alpine3.23`, a tag 13.1.3 does not publish, under Req 6.20, and row
+6.20 already counts this run. The run shows 6.20, not 6.17: no live refusal of a
+non-OCI or foreign product is recorded anywhere. Row 6.17's evidence now says
+so: the lint ran live on 2026-08-11 and refused under 6.20, and it passes over
+the real statements on every validate run (today's 47114248057, step `VEX
+product identity lint (Req 6.17, 6.19, 6.20)`). Its status stays `exercised`
+for the owner's call, since a pass is not a refusal.
+
+**Run 29954368216 ran no e2e.** The run is green, but its one e2e job was
+skipped: it created no kind cluster and asserted nothing. So it does not show
+what rows 5.1 to 5.4 and the e2e half of 1.4 cite it for. What the API does
+show: e2e 29926193911 ran the hardened-app job on 2026-07-22 and it failed,
+and e2e 33692479682 ran the suite green on grafana on 2026-09-02. The count of
+703 green pull-request runs by 2026-09-27 is the seeding audit's (LOG
+2026-10-08) and was not re-read. The rows now say this; their dates are left as
+seeded. For 1.4 the read shows that the runtime account lint step passed, not
+the UID itself.
+
+**Run 35447653480 published, beside its two failed jobs.** The two valkey
+builds that failed skipped every release step, so they published nothing, as
+row 2.5 claims of a failed build; but the run did not publish nothing: the five
+other builds of the same set went through their tag step, and a second set of
+jobs, all green, gives the run its conclusion. Row 2.5 now says the failed
+builds, not the run, published nothing.
+
+**Not re-observed, the step result only.** Rows 1.3 and 3.9 give two causes for
+the failed checksum step of 31181738110 (a wrong artifact, unfetchable URLs);
+which one is in the log. 2.4's count of 37 runs of the private-package step,
+2.20's three digests, 5.7's kept artifact, 6.26's twelve entries, the quoted
+lines of 9.3 and 9.9, and 7.3's template being followed are log, artifact or
+body content and stand as the seed recorded them (LOG 2026-10-08).
