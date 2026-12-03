@@ -8,18 +8,28 @@
 # PR_AUTHOR, never from its arguments; an argument, or either variable unset,
 # is a usage error (exit 2). An empty body fails.
 #
-# One author is exempt: a pull request whose PR_AUTHOR is exactly
-# 'renovate[bot]' exits 0 with one notice line, whatever its body (empty or
-# Renovate's default). renovate.json5 sets no prHeader or prBodyTemplate, so
-# every Renovate pull request, the automerged ones too (Req 3.5, 3.12), would
-# otherwise go red; the login comes from the event payload and cannot be chosen
-# by a human author. A login that only looks like it ('renovate',
-# 'renovate-bot', 'Renovate[bot]', 'renovate[bot] ') is checked like any other.
+# No author is exempt (review 3.15, blocker 1): all 38 Renovate pull requests
+# among the last 100 were opened by mm-weber, since Renovate runs with the
+# owner's PAT (RENOVATE_TOKEN), so a 'renovate[bot]' exemption never fired.
+# Renovate bodies instead carry a '## TL;DR' header naming Req 3.2
+# (renovate.json5 prHeader). PR_AUTHOR is still required, for the message only.
 #
-# The ids that count: a requirement as the requirements document numbers it
-# ('Req 7.4', 'Req 1.16') and a review finding ('F28'). A review disposition
-# (D1), a task number (task 14.2), an issue number (#441) or a commit hash
-# that happens to hold F and digits (af28c1d) is not one.
+# Before both tests, HTML comments (one line or several), fenced code blocks
+# and inline code spans are removed (review 3.15, blocker 2): an id or a
+# TL;DR heading found only inside them does not count. So a body made from
+# .github/PULL_REQUEST_TEMPLATE.md, whose comment holds 'e.g. "Req 3.2, Req
+# 4.7"', names no id until the author writes one, and a comment above the
+# heading does not hide it.
+#
+# The heading line is exactly '## TL;DR' once blanks and CR are trimmed on
+# both sides: '## TL;DR: x' and '##TL;DR' are not it.
+#
+# The ids that count: a requirement as the requirements document numbers it,
+# both numbers ('Req 7.4', 'Req 1.16'; 'Req 7' alone is not one) and a review
+# finding ('F28': an uppercase F standing alone, n at least 1; xF28, F28a and
+# F0 are not one). A review disposition (D1), a task number (task 14.2), an
+# issue number (#441) or a commit hash that happens to hold F and digits
+# (af28c1d) is not one.
 #
 # Fixtures: the bodies of #467 and #468 (the last two merged pull requests,
 # read from the GitHub API on 2026-12-03) must pass as they are.
@@ -124,7 +134,7 @@ It also found evasion and parse gaps; all of them are closed.
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 BODY468
 )
-# Renovate's default body (no prHeader or prBodyTemplate in renovate.json5)
+# Renovate's default body (before renovate.json5 sets a prHeader)
 RENOVATE=$(cat <<'RENOVATE'
 This PR contains the following updates:
 
@@ -192,27 +202,74 @@ expect "both missing fails naming both" 1 "$RC" "$OUT" "TL;DR" "requirement id"
 fresh; run '' mm-weber
 expect "an empty body fails" 1 "$RC" "$OUT" "::error::check-pr-body: "
 
-# 14: renovate[bot] is exempt: exit 0 and exactly one notice line, whatever the body
-NOTICE='::notice::check-pr-body: renovate[bot] pull request, body not checked (CONVENTIONS Pull requests: bot PRs carry Renovate'"'"'s own body)'
-exempt() { # name, body
-  fresh; run "$2" 'renovate[bot]'
-  expect "$1" 0 "$RC" "$OUT" "$NOTICE"
-  [ "$OUT" = "$NOTICE" ] && pass "$1: the notice is the only output" \
-    || fail "$1: the notice is the only output" "$OUT"
-}
-exempt "renovate[bot] with Renovate's default body is exempt" "$RENOVATE"
-exempt "renovate[bot] with an empty body is exempt" ''
-exempt "renovate[bot] with a TL;DR and an id is exempt" $'## TL;DR\n\nBumps checkout (Req 3.5).'
-exempt "renovate[bot] with a body that opens with text is exempt" 'Bumps a pin.'
-
-# 14b: a login that only looks like renovate[bot] is checked like any other
-for who in 'renovate' 'renovate-bot' 'Renovate[bot]' 'renovate[bot] ' ' renovate[bot]'; do
+# 14: no author is exempt (review 3.15 blocker 1; replaces the renovate[bot]
+# exemption cases): Renovate's default body fails for every login, the bot's
+# own included, and prints no notice
+for who in 'renovate[bot]' 'mm-weber' 'renovate' 'renovate-bot' 'Renovate[bot]' 'renovate[bot] ' ' renovate[bot]'; do
   fresh; run "$RENOVATE" "$who"
-  expect "login '$who' with Renovate's default body is not exempt" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR" "requirement id"
+  expect "login '$who' with Renovate's default body fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR" "requirement id"
   grep -qF '::notice::' <<<"$OUT" && fail "login '$who' prints no notice" "$OUT" || pass "login '$who' prints no notice"
 done
-fresh; run $'## TL;DR\n\nBumps checkout (Req 3.5).' 'renovate-bot'
-expect "login 'renovate-bot' with a TL;DR and an id passes on its body" 0 "$RC" "$OUT"
+fresh; run '' 'renovate[bot]'
+expect "renovate[bot] with an empty body fails" 1 "$RC" "$OUT" "::error::check-pr-body: "
+# 14b: a Renovate body with the prHeader passes on its body, whoever opened it
+RENOVATE_HEADED="## TL;DR"$'\n\n'"Dependency update by Renovate (Req 3.2)."$'\n\n'"$RENOVATE"
+for who in 'mm-weber' 'renovate[bot]'; do
+  fresh; run "$RENOVATE_HEADED" "$who"
+  expect "login '$who' with Renovate's body under the prHeader passes" 0 "$RC" "$OUT"
+done
+
+# 14c: HTML comments, fenced code blocks and inline code spans do not count
+# (review 3.15 blocker 2)
+fresh; run $'## TL;DR\n\nTidies the README.\n\n<!-- Req 3.2 -->' mm-weber
+expect "an id only inside a one-line HTML comment fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "requirement id"
+fresh; run $'## TL;DR\n\nTidies the README.\n\n<!-- Req IDs this PR serves,\n     e.g. "Req 3.2, Req 4.7". -->' mm-weber
+expect "an id only inside a multi-line HTML comment fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "requirement id"
+fresh; run $'## TL;DR\n\nTidies the README.\n\n```\nsee F28\n```' mm-weber
+expect "an id only inside a fenced code block fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "requirement id"
+fresh; run $'## TL;DR\n\nTidies the README, see `Req 7.4` and `F28`.' mm-weber
+expect "an id only inside inline code spans fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "requirement id"
+fresh; run $'```\n## TL;DR\n```\n\nF28.' mm-weber
+expect "a TL;DR heading only inside a fenced code block fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR"
+fresh; run $'<!-- ## TL;DR -->\n\nF28.' mm-weber
+expect "a TL;DR heading only inside an HTML comment fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR"
+fresh; run $'<!-- One logical change per PR.\n     Bumps and charts do not mix. -->\n\n## TL;DR\n\n**What:** a check (F28)' mm-weber
+expect "a multi-line comment above the heading is stripped and the body passes" 0 "$RC" "$OUT"
+fresh; run $'<!-- note -->\r\n\r\n## TL;DR\r\n\r\nF28.\r\n' mm-weber
+expect "a comment above the heading, CRLF line ends, passes" 0 "$RC" "$OUT"
+fresh; run $'## TL;DR\n\nSee `af28c1d` and the block below (Req 7.4).\n\n```\nx\n```' mm-weber
+expect "an id outside code and comments still counts" 0 "$RC" "$OUT"
+
+# 14d: the heading line is exactly '## TL;DR' after trimming blanks and CR
+fresh; run $'## TL;DR: ships F28\n\nF28.' mm-weber
+expect "'## TL;DR: x' fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR"
+fresh; run $'##TL;DR\n\nF28.' mm-weber
+expect "'##TL;DR' fails" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR"
+fresh; run $'  ## TL;DR \t\r\n\nF28.' mm-weber
+expect "'## TL;DR' with blanks and CR around it passes" 0 "$RC" "$OUT"
+
+# 14e: the id forms: both numbers of a Req, an F standing alone with n >= 1
+for body in 'Req 7 alone.' 'see xF28.' 'see F28a.' 'see F0.' 'see f28.' 'Req 7. only'; do
+  fresh; run "## TL;DR"$'\n\n'"$body" mm-weber
+  expect "'$body' names no requirement id" 1 "$RC" "$OUT" "::error::check-pr-body: " "requirement id"
+done
+for body in '(F1)' 'F28.' 'Req 1.16,' 'F100'; do
+  fresh; run "## TL;DR"$'\n\n'"$body" mm-weber
+  expect "'$body' is a requirement id" 0 "$RC" "$OUT"
+done
+
+# 14f: the real pull request template opens with '## TL;DR'; a body made from
+# it names no id until the author writes one, and passes once one is written
+TEMPLATE="$ROOT/.github/PULL_REQUEST_TEMPLATE.md"
+first_line=$(head -n 1 "$TEMPLATE" | tr -d '\r')
+[ "$first_line" = '## TL;DR' ] && pass "the template's first line is '## TL;DR'" \
+  || fail "the template's first line is '## TL;DR'" "it is: $first_line"
+fresh; run "$(cat "$TEMPLATE")" mm-weber
+expect "a body that is the bare template fails only on the id" 1 "$RC" "$OUT" "::error::check-pr-body: " "requirement id"
+grep -qF "'## TL;DR' heading" <<<"$OUT" && fail "the bare template passes the heading test" "$OUT" \
+  || pass "the bare template passes the heading test"
+fresh; run "$(cat "$TEMPLATE")"$'\n\nServes Req 7.4.' mm-weber
+expect "the template with an id written outside its comments passes" 0 "$RC" "$OUT"
 
 # 15, 16: the body is inert: command substitution, backticks and expansions
 # in it run nothing, in a passing body and in a failing one
