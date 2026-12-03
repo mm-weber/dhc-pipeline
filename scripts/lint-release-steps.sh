@@ -129,7 +129,7 @@ conc = jobs[scan_job].get("concurrency")
 if conc is not None and not isinstance(conc, dict):
     err(f"job '{scan_job}' has concurrency: '{conc}'; concurrency must be a mapping with group, cancel-in-progress and queue, since a plain string leaves cancel-in-progress and queue at GitHub's defaults (Req 2.33)")
 elif not isinstance(conc, dict) or not conc.get("group"):
-    err(f"job '{scan_job}' has no concurrency group, so two runs can tag one definition at once; it needs concurrency: {{ group: release-${{{{ matrix.name }}}}, cancel-in-progress: false }} (Req 2.33)")
+    err(f"job '{scan_job}' has no concurrency group, so two runs can tag one definition at once; it needs a concurrency mapping with group: ${{{{ github.ref == 'refs/heads/main' && format('release-{{0}}', matrix.name) || format('build-{{0}}-{{1}}', matrix.name, github.run_id) }}}}, cancel-in-progress: false and queue: max (Req 2.33)")
 else:
     group = conc.get("group")
     split = re.fullmatch(r"\$\{\{github\.ref=='refs/heads/main'&&(.+?)\|\|(.+)\}\}", compact(group))

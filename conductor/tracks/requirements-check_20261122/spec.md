@@ -69,14 +69,14 @@ The owner's go of 2026-12-03 (finding F10, inside pull request #471): four new c
 **The criteria** (requirements.md, Requirement 2):
 
 - 2.33: WHILE a release leg is tagging a definition THE CI Pipeline SHALL run no other release leg for that definition.
-- 2.34: IF the commit a leg was built from is no longer the tip of main when tagging starts THEN THE CI Pipeline SHALL move no tag and SHALL name the skip in the run's summary.
+- 2.34 (reworded by the owner's decision B, 2026-12-03, the review round below): IF a newer commit on main than the one a leg was built from changes that definition's inputs when tagging starts, THEN THE CI Pipeline SHALL move no tag and SHALL name the skip and the change in the run's summary.
 - 2.35: WHEN a leg tags a definition THE CI Pipeline SHALL copy the signed manifest's bytes to each tag in turn, the full version tag first, then major.minor, then major, and SHALL read each tag back before writing the next.
 - 2.36: IF a tag read back does not resolve to the signed digest THEN THE CI Pipeline SHALL move no further tag and SHALL fail the leg naming the tag, the digest read and the signed digest.
 
 **The design.**
 
-1. A per-definition concurrency group on build.yml's release job, keyed by the matrix name on main (a pull request's legs keyed apart, so they never wait on a release), without cancel-in-progress. GitHub keeps one pending run per group unless the group sets `queue: max`, and without it a third run arriving cancels the one waiting, so a re-run of an older leg can cancel a newer waiting release, which then never tags; the group sets `queue: max`, so waiting runs queue in order and 2.34 skips any whose commit is no longer main's tip.
-2. A new `scripts/apply-tags.sh`: it compares the leg's commit with the tip of main and, when they differ, moves nothing and writes the skip to the summary; otherwise it copies the signed digest to each tag with crane (already installed in the release job), the full version tag first, then major.minor, then major, and reads each back with crane before the next, stopping and failing at the first that resolves elsewhere.
+1. A per-definition concurrency group on build.yml's release job, keyed by the matrix name on main (a pull request's legs keyed apart, so they never wait on a release), without cancel-in-progress. GitHub keeps one pending run per group unless the group sets `queue: max`, and without it a third run arriving cancels the one waiting, so a re-run of an older leg can cancel a newer waiting release, which then never tags; the group sets `queue: max`, so waiting runs queue in order and none is cancelled; 2.34 skips any whose definition a newer commit on main changes.
+2. A new `scripts/apply-tags.sh`: it compares the leg's commit with the tip of main and, when they differ, reads the files changed between them from GitHub's compare API and hands them to `push_selection` (scripts/definition-lib.sh, the selection build.yml's job "affected definitions" makes on a push, today `image/<name>/image.yaml`); when one picks this definition it moves nothing and writes the skip and the path to the summary, when none does it tags and the summary says main moved without changing it, and an unreadable or possibly incomplete compare (not `ahead`, 300 files or more) moves nothing and fails; otherwise it copies the signed digest to each tag with crane (already installed in the release job), the full version tag first, then major.minor, then major, and reads each back with crane before the next, stopping and failing at the first that resolves elsewhere.
 3. The tag step calls that script in place of its inline create and loop.
 
 **Slices, test-first** (a failing test by one agent, the code by another, one behaviour each; crane and git stubbed in the test's sandbox):
@@ -87,6 +87,12 @@ The owner's go of 2026-12-03 (finding F10, inside pull request #471): four new c
 4. The step: build.yml's tag step calls the script; the existing workflow lints stay green.
 5. The concurrency group on the release job, held by a check reading build.yml.
 6. The documents and the ledger: the manual's release path, docs/lanes.md's release lane and Tags row, live-evidence rows 2.33 to 2.36 brought to the code.
+
+**The review round (2026-12-03),** slices RED/GREEN-106 to 108 and the test dd86403, after the documents of 2c1803d:
+
+- F4 to F7 (RED/GREEN-106): every TAGS line must be `<IMAGE>:<tag>`, any other exits 2 before anything is read, and the `crane copy` branch is gone (a bare `9.1.3` would have named Docker Hub's `library/9.1.3`); `crane tag` gets the bare tag; a failed read-back stops by name; the summary's `moved:` and `not moved:` lines share no tag.
+- F1, F3, F9 (RED/GREEN-107): the group sets `queue: max`, so a re-run of an older valkey leg no longer cancels a newer valkey release waiting in `release-valkey`; the pull request side keys on `matrix.name` and `github.run_id`; the lint refuses a string-form concurrency, a missing `queue: max`, env values from elsewhere, and a tag-step `if:` in which the main condition is or-ed with anything.
+- 2.34, the owner's decision B (RED/GREEN-108, dd86403): the leg skips only when a newer commit on main changes this definition's inputs, the paths `push_selection` picks it by on a push, since that commit's push run releases it. Example: a docs merge at 04:55 during the nightly's grafana leg leaves grafana tagged, the summary saying `grafana: built from a1b2c3d, main moved to e4f5a6b without changing grafana (Req 2.34)`; before, it held grafana's security fix back to the next nightly. Known limit: one commit that edits a definition and takes it out of the active set leaves it on its last good release, which is what deactivation wants.
 
 **Not taken: rollback.** Moving the tags back after a failure is itself a set of tag writes that can fail the way the write it undoes did; with the order of 2.35 a failure halfway leaves every tag on a signed release, the full tag on the new one and the aliases on the last good one, which the next release moves on.
 

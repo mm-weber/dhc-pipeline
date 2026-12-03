@@ -71,6 +71,7 @@ One cluster per pull request, in this order: consumer exposure first, then what 
     - [x] Slice 4: build.yml's tag step calls the script, its wiring held by lint-release-steps.sh (RED/GREEN-104)
     - [x] Slice 5: a per-definition concurrency group on the release job, held by a check (RED/GREEN-104); a pull request's legs keyed apart, never waiting on a release (RED/GREEN-105)
     - [x] Slice 6: the manual, docs/lanes.md and live-evidence rows 2.33 to 2.36 brought to the code
+    - [x] The review round (2026-12-03): F4 to F7, apply-tags.sh refuses a TAGS line outside IMAGE's repository, no crane copy (RED/GREEN-106); F1, F3, F9, `queue: max` and the lint's tighter refusals (RED/GREEN-107); Req 2.34 reworded by the owner's decision B, a skip only when a newer commit on main changes this definition, read from GitHub's compare through `push_selection` (RED/GREEN-108, test dd86403); the manual, lanes.md, this spec, review.md F10 and live-evidence rows 2.33 to 2.36 brought to it
     - [ ] The first release run after #471 merges: live-evidence rows 2.33 to 2.36 read and moved off awaiting
 
 ## Phase 4: the evidence (task 20.4)

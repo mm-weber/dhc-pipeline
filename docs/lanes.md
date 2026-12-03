@@ -594,9 +594,9 @@ flowchart TB
     VEX["Compile the digest's one OpenVEX document<br/>an uncovered finding: under_investigation,<br/>with the report's timestamp<br/>Req 2.12, 6.37 · ADR 0003"]
     SIGN["Sign the index and every manifest<br/>each manifest: SPDX, CycloneDX, OpenVEX<br/>the index: each SPDX, the same OpenVEX<br/>Req 2.9 · Decision 6 · ADR 0003"]
     PROV["SLSA provenance, unless its mode is off<br/>drawn in the SLSA provenance lane<br/>Req 2.27 to 2.30 · Decision 15"]
-    TIP{"Is main's tip still the commit<br/>this leg was built from?<br/>Req 2.34"}
+    TIP{"Has a newer commit on main changed<br/>this definition (push_selection,<br/>read from GitHub's compare)?<br/>Req 2.34"}
     TAG["Copy each tag with crane, full version first,<br/>then major.minor, then major; read each<br/>back before the next · Req 2.7, 2.9, 2.35 · Decision 6"]
-    SKIP(["No tag moves, the leg is green;<br/>the skip named in the summary · Req 2.34"])
+    SKIP(["No tag moves, the leg is green;<br/>the skip and the changed path named<br/>in the summary; that commit's push run<br/>releases it · Req 2.34"])
     PUB(["Published: tagged, signed, attested<br/>Req 2.10; the daily rescan takes over"])
     WITH(["Withheld: each finding named, nothing<br/>signed or attested, no tag · Req 2.13"])
     STOP(["No tag moves; the digest stays<br/>frozen, the step named · Req 2.11, 2.26"])
@@ -604,9 +604,9 @@ flowchart TB
     DIG --> MAN --> SCAN --> FCD
     FC --> FCD
     FCD -->|no| ATTR --> VEX --> SIGN --> PROV --> TIP
-    TIP -->|yes| TAG --> PUB
-    TIP -.->|no| SKIP
-    TIP -.->|cannot be read| STOP
+    TIP -->|"no: main is still the leg's commit,<br/>or moved without changing it"| TAG --> PUB
+    TIP -.->|yes| SKIP
+    TIP -.->|"cannot be read,<br/>or the compare may be incomplete"| STOP
     FCD -.->|yes| WITH
     MAN -.->|no platform manifest| STOP
     SCAN -.->|a manifest without a report| STOP
@@ -627,7 +627,7 @@ flowchart TB
 | Sign and attest | `build.yml`, step "sign and attest (Req 2.9)": `cosign sign --recursive` on the index; Syft's SBOMs and each `cosign attest` made per target, not by `--recursive` | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 7 | Req 2.9; Decision 6; ADR 0003 |
 | Provenance | the four steps from "name the provenance subjects (Req 2.27)" to "verify the provenance of each digest (Req 2.9, 2.28)" | [SLSA provenance](#slsa-provenance), the graph "At release" | Req 2.27 to 2.30; Decision 15 |
 | One release per definition | `build.yml`, job `release`, its `concurrency:` block: on `main` the group `release-<name>` with `cancel-in-progress: false`, elsewhere a group of the run's own (`build-<name>-<run id>`); held by `validate.yml`, step "release steps stay stopped by a failed scan (Req 2.26)", [`lint-release-steps.sh`](../scripts/lint-release-steps.sh) | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 9 | Req 2.33. The whole leg holds the group, not the tag step alone; GitHub keeps one waiting run per group, so a third arrival cancels the waiting one. A pull request's leg never waits on a release |
-| Tags | `build.yml`, step "apply definition-derived tags (Req 2.7, 2.9)": [`apply-tags.sh`](../scripts/apply-tags.sh), the tip check with `git ls-remote`, then per tag a crane write and a `crane digest` read-back, the full version first, then major.minor, then major; the step's wiring held by `lint-release-steps.sh` | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 9 | Req 2.7, 2.9, 2.10, 2.34 to 2.36; Decision 6 (tag last). A stop halfway leaves the tags written on the new release and the rest on the last good one; nothing is rolled back (the amendment note of 2.33 to 2.36 says why). A leg whose commit is no longer main's tip is green with no tag moved |
+| Tags | `build.yml`, step "apply definition-derived tags (Req 2.7, 2.9)": [`apply-tags.sh`](../scripts/apply-tags.sh), the tip check with `git ls-remote` and, when main has moved, GitHub's compare API read with the job's token, its paths handed to `push_selection` in [`definition-lib.sh`](../scripts/definition-lib.sh), the function the job "affected definitions" picks a push's definitions with; then per tag `crane tag` and a `crane digest` read-back, the full version first, then major.minor, then major; the step's wiring held by `lint-release-steps.sh` | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 9 | Req 2.7, 2.9, 2.10, 2.34 to 2.36; Decision 6 (tag last). A newer commit on main that changes this definition's `image/<name>/image.yaml` moves no tag and the leg is green, since that commit's push run releases it; one that does not (a docs merge at 04:55 during the nightly's grafana leg) leaves the tags moving, the summary saying `grafana: built from a1b2c3d, main moved to e4f5a6b without changing grafana`. An unreadable tip or compare, a compare not `ahead` or of 300 files or more, moves no tag and the leg is red. A stop halfway leaves the tags written on the new release and the rest on the last good one; nothing is rolled back (the amendment note of 2.33 to 2.36 says why). Known limit: one commit that edits a definition and takes it out of the active set leaves it on its last good release, which is what deactivation wants |
 | The fan-in | `build.yml`, job "build gate", its one step (no `name:`), on `main` as on a pull request | [branch protection](user-manual.md#branch-protection) | Req 9.8: a red leg makes the run's build gate red |
 
 ## SLSA provenance
