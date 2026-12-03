@@ -6,22 +6,30 @@
 # where the seams are".
 #
 # Collected from their declarations:
-#   D1 every 'uses: owner/repo@...' in .github/workflows/*.yml, as owner/repo
-#      (a subpath action or a reusable workflow counts as its repository; a
-#      local './' action is skipped);
+#   D1 every 'uses: owner/repo@...' in .github/workflows/*.yml and *.yaml,
+#      as owner/repo (a subpath action or a reusable workflow counts as its
+#      repository; a local './' action is skipped);
 #   D2 every container image a workflow names, as its name without tag or
 #      digest: a string 'image:' value (job container, service, an action's
 #      'with: image'; an 'image:' whose value is a mapping is not an image),
-#      an 'image=...' line of 'with: driver-opts', and the bot image of
-#      renovatebot/github-action ('with: renovate-image', by default
-#      ghcr.io/renovatebot/renovate);
+#      a job 'container:' or a service given as a string, an 'env:' value
+#      whose key ends in _IMAGE, a 'uses: docker://...' action, an image
+#      pinned by digest ('<image>@sha256:...') in a 'run:' command of the
+#      form 'docker run ...' (backslash continuation lines included, at the
+#      line the image stands on), an 'image=...' line of 'with: driver-opts',
+#      and the bot image of renovatebot/github-action ('with:
+#      renovate-image', by default ghcr.io/renovatebot/renovate);
 #   D3 every tool scripts/install-tool.sh installs: the arms of its
-#      'case "$TOOL" in' block;
+#      'case "$TOOL" in' block, each name of an arm such as 'crane|cosign)';
 #   D4 every package of .github/requirements-ci.txt (compared by its PEP 503
 #      name: case and the separators - _ . do not matter);
 #   D5 every feed under the top-level 'feeds:' key of catalogue-policy.yaml.
 # Workflows and the policy file are read as YAML (python3 with PyYAML) for
-# their line numbers; a value holding a GitHub expression is skipped.
+# their line numbers; a value holding a GitHub expression is skipped (that
+# value alone). A workflow or the policy file that is not exactly one YAML
+# document (none, several, or one YAML cannot parse) fails by name, at the
+# line YAML stops at:
+#   <file>:<line>: not one YAML document (lint-trust-table cannot check it)
 #
 # It passes when each collected name stands, as a whole name (not inside a
 # longer word), in the first or second cell of some row of that table, alone
@@ -109,6 +117,21 @@ def image_name(ref):
 def scalar(node):
     return isinstance(node, yaml.ScalarNode) and isinstance(node.value, str) and "${{" not in node.value
 
+def block_line(v, line, off):
+    # the file line of line off of a scalar's value: a block scalar starts
+    # on the line after its '|' or '>' indicator
+    return line + (off + 1 if v.style in ("|", ">") else off)
+
+def docker_run_images(v, rel, line):
+    inside = False
+    for off, rl in enumerate(v.value.splitlines()):
+        if re.search(r"\bdocker\s+run\b", rl):
+            inside = True
+        if inside:
+            for m in re.finditer(r"(?<![\w./:@$}-])([A-Za-z0-9][\w./:-]*)@sha256:", rl):
+                add(image_name(m.group(1)), rel, block_line(v, line, off))
+        inside = inside and rl.rstrip().endswith("\\")
+
 def walk(node, rel):
     if isinstance(node, yaml.SequenceNode):
         for n in node.value:
@@ -138,8 +161,18 @@ def walk(node, rel):
                             if wk.value == "renovate-image" and scalar(wv) and wv.value.strip():
                                 bot = wv.value
                     add(image_name(bot), rel, line)
-        elif key == "image" and scalar(v) and v.value.strip():
+        elif key in ("image", "container") and scalar(v) and v.value.strip():
             add(image_name(v.value), rel, line)
+        elif key == "services" and isinstance(v, yaml.MappingNode):
+            for _, sv in v.value:
+                if scalar(sv) and sv.value.strip():
+                    add(image_name(sv.value), rel, sv.start_mark.line + 1)
+        elif key == "env" and isinstance(v, yaml.MappingNode):
+            for ek, ev in v.value:
+                if isinstance(ek, yaml.ScalarNode) and str(ek.value).endswith("_IMAGE") and scalar(ev) and ev.value.strip():
+                    add(image_name(ev.value), rel, ev.start_mark.line + 1)
+        elif key == "run" and isinstance(v, yaml.ScalarNode) and isinstance(v.value, str):
+            docker_run_images(v, rel, line)
         elif key == "driver-opts" and scalar(v):
             for off, dl in enumerate(v.value.splitlines()):
                 m = re.match(r"^\s*image=(\S+)", dl)
@@ -147,11 +180,27 @@ def walk(node, rel):
                     add(image_name(m.group(1)), rel, line + (off + 1 if v.style == "|" else 0))
         walk(v, rel)
 
-# D1, D2: workflows
-for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.yml"))):
-    rel = os.path.relpath(path, root)
+broken = []  # files that are not exactly one YAML document
+
+def compose_one(path, rel):
+    # the single document of a YAML file, or None after recording it as broken
     with open(path, encoding="utf-8") as f:
-        doc = yaml.compose(f)
+        text = f.read()
+    try:
+        doc = yaml.compose(text)
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None) or getattr(e, "context_mark", None)
+        broken.append((rel, mark.line + 1 if mark else 1))
+        return None
+    if doc is None:
+        broken.append((rel, 1))
+    return doc
+
+# D1, D2: workflows
+wf = glob.glob(os.path.join(root, ".github/workflows/*.yml")) + glob.glob(os.path.join(root, ".github/workflows/*.yaml"))
+for path in sorted(wf):
+    rel = os.path.relpath(path, root)
+    doc = compose_one(path, rel)
     if doc is not None:
         walk(doc, rel)
 
@@ -186,8 +235,7 @@ if os.path.isfile(path):
 rel = "catalogue-policy.yaml"
 path = os.path.join(root, rel)
 if os.path.isfile(path):
-    with open(path, encoding="utf-8") as f:
-        doc = yaml.compose(f)
+    doc = compose_one(path, rel)
     if isinstance(doc, yaml.MappingNode):
         for k, v in doc.value:
             if k.value == "feeds" and isinstance(v, yaml.MappingNode):
@@ -201,7 +249,9 @@ for name, rel, line, pip in found:
     seen.add(name)
     if not covered(name, pip):
         missing.append("%s:%d: %s has no row in the trust-boundary table (%s)" % (rel, line, name, MANUAL))
+for rel, line in broken:
+    print("%s:%d: not one YAML document (lint-trust-table cannot check it)" % (rel, line))
 for m in missing:
     print(m)
-sys.exit(1 if missing else 0)
+sys.exit(1 if missing or broken else 0)
 PY
