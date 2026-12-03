@@ -114,22 +114,34 @@
 # The ldflags version stamp and dotted annotation keys state the version too
 # (review F28, docs/CONVENTIONS.md Upstream tracking), read from the parsed
 # YAML since the line reader cannot see them: in every ldflags: value (block
-# list, flow list or one string) each '-X <path>.<var>=<value>' whose var ends
-# in 'version' (main.version, AppVersion) states vars: VERSION, a leading 'v'
-# on either side ignored; a commit stamp (AppGitCommit) is not read. A
-# top-level annotations: key ending in '.version' states VERSION the same way.
+# list, flow list or one string; list items joined with blanks as the go
+# command reads them, so a '-X' and its argument may be two items) each
+# '-X <path>.<var>=<value>' (the blank after -X optional, quotes around the
+# target or value stripped) whose var is exactly 'version', 'Version' or
+# 'AppVersion' (main.version, AppVersion; goVersion, the Go release, is not
+# read) states vars: VERSION, a leading 'v' on either side ignored; a commit
+# stamp (AppGitCommit) is not read. A top-level annotations: key whose last
+# dotted part is 'version' (org.opencontainers.image.version, io.dhc.version)
+# states VERSION the same way.
 # A stale value fails by file:line, naming the field, its value, the declared
 # VERSION and CONVENTIONS Upstream tracking.
 #
 # Chart directories hold only their allowed files (review F28, owner
 # 2026-11-28; docs/CONVENTIONS.md Chart override style): upstream templates
 # are never edited and every delta lives in config/values-hardened.yaml, the
-# pin in chart.yaml and the deviations told in README.md. So an adapted chart
-# directory (its chart.yaml, read from the parsed YAML, carries an upstream:
-# pin) holds exactly chart.yaml, README.md and config/values-hardened.yaml;
+# pin in chart.yaml and the deviations told in README.md. A directory is
+# adapted when it holds a lowercase chart.yaml and no Helm Chart.yaml, and
+# owned when it holds a Chart.yaml, as render-chart.sh decides (every chart
+# directory holds a chart.yaml, an owned one for its deploys: declaration); a
+# Chart.yaml beside an upstream: key is both at once and fails, read as an
+# adapted chart holding a file outside its allowed set. An adapted chart
+# directory holds exactly chart.yaml, README.md and config/values-hardened.yaml;
 # any other file in it (dotfiles included) fails by path, naming the allowed
-# set and the convention. An owned chart (a Helm Chart.yaml, no upstream:
-# pin) keeps its templates; files directly under chart/ belong to no chart.
+# set and the convention, and so does any symlink in it, file or directory
+# (os.walk would not descend one). Its chart.yaml, read from the parsed YAML,
+# carries a non-empty upstream: pin, else it fails as 'adapted chart without
+# an upstream pin'. An owned chart keeps its templates; files directly under
+# chart/ belong to no chart.
 #
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
@@ -405,9 +417,10 @@ PY
 
   # The ldflags version stamp and dotted version annotation (review F28,
   # docs/CONVENTIONS.md Upstream tracking): each '-X <path>.<var>=<value>' in
-  # an ldflags: value whose var ends in 'version', and each top-level
-  # annotations: key ending in '.version', states vars: VERSION ('v' prefix
-  # ignored). A commit stamp (AppGitCommit) is not a version.
+  # an ldflags: value whose var is version, Version or AppVersion, and each
+  # top-level annotations: key whose last dotted part is 'version', states
+  # vars: VERSION ('v' prefix ignored). A commit stamp (AppGitCommit) is not a
+  # version.
   if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
     stamp_out=$(python3 - "$file" "$rel" <<'PY'
 import re, sys
@@ -432,17 +445,25 @@ if not ver:
     sys.exit(0)  # an empty or missing VERSION is reported by the coherence read
 bare = lambda s: s[1:] if s.startswith("v") else s
 tail = "(CONVENTIONS Upstream tracking)"
-stamp = re.compile(r'-X\s*(\S+?)=(\S*)')
+# '-X' then the target, a blank between them optional (Go accepts -Xpkg.var=v);
+# a quote before the target or around the value is stripped
+stamp = re.compile(r'-X\s*[\'"]?([^\s=\'"]+)=(\S*)')
+app_var = ("version", "Version", "AppVersion")
 def check_ldflags(node):
     items = node.value if isinstance(node, yaml.SequenceNode) else [node]
+    items = [i for i in items if isinstance(i, yaml.ScalarNode)]
+    # the items joined with blanks, as the go command sees them, so a '-X'
+    # and its argument in two items are read; each item's start offset gives
+    # the line of a match
+    joined, starts = "", []
     for item in items:
-        if not isinstance(item, yaml.ScalarNode):
-            continue
-        ln = item.start_mark.line + 1
-        for target, val in stamp.findall(item.value):
-            var = target.rsplit(".", 1)[-1]
-            if var.lower().endswith("version") and bare(val) != bare(ver):
-                print(f"::error file={rel},line={ln}::{rel}:{ln}: ldflags version stamp {target}={val} states {val}, the definition declares VERSION {ver} {tail}")
+        starts.append((len(joined), item.start_mark.line + 1))
+        joined += item.value + " "
+    for m in stamp.finditer(joined):
+        target, val = m.group(1), m.group(2).strip("'\"")
+        ln = [l for off, l in starts if off <= m.start()][-1]
+        if target.rsplit(".", 1)[-1] in app_var and bare(val) != bare(ver):
+            print(f"::error file={rel},line={ln}::{rel}:{ln}: ldflags version stamp {target}={val} states {val}, the definition declares VERSION {ver} {tail}")
 def walk(node):
     if isinstance(node, yaml.MappingNode):
         for k, v in node.value:
@@ -457,7 +478,7 @@ walk(root)
 ann = get(root, "annotations")
 if isinstance(ann, yaml.MappingNode):
     for k, v in ann.value:
-        if isinstance(k, yaml.ScalarNode) and k.value.endswith(".version") and isinstance(v, yaml.ScalarNode):
+        if isinstance(k, yaml.ScalarNode) and k.value.rsplit(".", 1)[-1] == "version" and isinstance(v, yaml.ScalarNode):
             if bare(v.value.strip()) != bare(ver):
                 ln = k.start_mark.line + 1
                 print(f"::error file={rel},line={ln}::{rel}:{ln}: annotation {k.value} states {v.value.strip()}, the definition declares VERSION {ver} {tail}")
@@ -1349,22 +1370,41 @@ allowed = ("chart.yaml", "README.md", "config/values-hardened.yaml")
 msg = ("chart directories hold only chart.yaml, README.md and config/values-hardened.yaml; "
        "upstream templates are never edited (CONVENTIONS Chart override style)")
 chart = os.path.join(root, "chart")
+style = "(CONVENTIONS Chart override style)"
 for name in sorted(os.listdir(chart)) if os.path.isdir(chart) else []:
     d = os.path.join(chart, name)
     if not os.path.isdir(d):
         continue
+    # adapted or owned by which manifest exists, as render-chart.sh decides:
+    # a lowercase chart.yaml without a Helm Chart.yaml is adapted; a
+    # Chart.yaml beside an upstream: key is both, read as adapted so the
+    # Chart.yaml fails as a file outside the allowed set
+    entries = os.listdir(d)
+    if "chart.yaml" not in entries:
+        continue  # an owned chart, or no chart
     try:
         with open(os.path.join(d, "chart.yaml")) as f:
             pin = yaml.safe_load(f)
     except (OSError, yaml.YAMLError):
-        continue  # no readable pin manifest: validate reports it against the schema
-    if not isinstance(pin, dict) or "upstream" not in pin:
+        pin = None  # no readable pin manifest: validate reports it against the schema
+    has_key = isinstance(pin, dict) and "upstream" in pin
+    if "Chart.yaml" in entries and not has_key:
         continue  # an owned chart
-    for top, _, files in os.walk(d):
-        for fn in files:
+    if isinstance(pin, dict) and not pin.get("upstream"):
+        path = f"chart/{name}/chart.yaml"
+        print(f"::error file={path}::{path}: adapted chart without an upstream pin {style}")
+    for top, dirs, files in os.walk(d):
+        for dn in sorted(dirs):
+            if os.path.islink(os.path.join(top, dn)):
+                path = f"chart/{name}/{os.path.relpath(os.path.join(top, dn), d)}"
+                print(f"::error file={path}::{path}: a symlinked directory in an adapted chart; {msg}")
+        dirs[:] = sorted(dn for dn in dirs if not os.path.islink(os.path.join(top, dn)))
+        for fn in sorted(files):
             rel = os.path.relpath(os.path.join(top, fn), d)
-            if rel not in allowed:
-                path = f"chart/{name}/{rel}"
+            path = f"chart/{name}/{rel}"
+            if os.path.islink(os.path.join(top, fn)):
+                print(f"::error file={path}::{path}: a symlink in an adapted chart; {msg}")
+            elif rel not in allowed:
                 print(f"::error file={path}::{path}: {msg}")
 PY
 )
