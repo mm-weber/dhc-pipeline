@@ -316,6 +316,7 @@ workflows:
       packages: write # re-attestation pushes .att manifests (task 10.3, Req 6.42, 6.43)
       id-token: write # keyless signing as the re-attester role
       issues: write
+      vulnerability-alerts: read # the actions-alerts step reads the Dependabot alerts (review F14, Req 3.14)
     jobs:
       page:
         permissions:

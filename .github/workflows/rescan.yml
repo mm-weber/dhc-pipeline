@@ -69,6 +69,9 @@ permissions:
   packages: write
   id-token: write
   issues: write # file new-CVE issues
+  # Review F14 (Req 3.14): the actions-alerts step reads the Dependabot alerts
+  # with this workflow token (see that step).
+  vulnerability-alerts: read
 
 jobs:
   rescan:
@@ -565,17 +568,21 @@ jobs:
       # against actions/checkout) opens no fix pull request. This step lists
       # the open actions alerts and files or updates one issue per alert,
       # labelled security and actions-alert, so a person bumps the pin by
-      # hand. The alerts are read with RENOVATE_TOKEN, not the workflow token:
-      # GITHUB_TOKEN has no permission scope for Dependabot alerts, so no
-      # permissions block could grant it the read. Unmeasured in CI until the
-      # first run that carries this step. The issues are read and written
-      # with GH_TOKEN, as the rescan's other issue steps do. A failed read
-      # fails the step by name and is never reported as "no alerts".
+      # hand. The alerts are read with the workflow token as ALERTS_TOKEN,
+      # through 'vulnerability-alerts: read' in the permissions block above:
+      # GitHub documents that permission for the workflow token since
+      # 2026-04-23 (github/docs 9e93d7c). The first rescan run that carries
+      # this step measures it: if GitHub refuses, the step goes red naming the
+      # permission, and the fallback is one line, ALERTS_TOKEN from
+      # secrets.RENOVATE_TOKEN (a PAT holding 'Dependabot alerts: read'). The
+      # issues are read and written with GH_TOKEN, as the rescan's other issue
+      # steps do. A failed read fails the step by name and is never reported
+      # as "no alerts".
       - name: open Dependabot alerts in the actions ecosystem (F14; Req 3.14)
         id: actions_alerts
         if: always() # reads the repository's alerts and issues, nothing from this run
         env:
-          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          ALERTS_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
