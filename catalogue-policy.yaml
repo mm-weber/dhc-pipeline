@@ -359,6 +359,10 @@ workflows:
     schedule: null
     permissions:
       contents: read
+  pr-body.yml:
+    schedule: null
+    permissions:
+      contents: read
   chart.yml:
     schedule: null
     permissions:
