@@ -23,14 +23,24 @@
 # GOLANG_REFERENCE), whatever its value looks like; versions, shas, tarball
 # urls and checksums are not references (F5).
 #
+# Every workflow (*.yml, *.yaml) parses as exactly one YAML document; one that
+# does not (two documents, a YAML error, no document) fails by name and line,
+# once, since the workflow rules below cannot read it (review findings 3, 4).
+#
 # npm trees in workflows come from a committed lockfile (review F29, Req 7.5):
-# a step that runs 'npm install' (or 'npm i', 'npm add') or 'npx' / 'npm exec'
-# resolves packages at run time and fails by file:line; 'npm ci' passes only
-# where its working-directory holds a package-lock.json beside a package.json,
-# and a later step of the same job runs 'npm audit signatures' in that
-# directory. Read from the parsed workflow YAML; a 'cd' inside the run text is
-# not followed, the working directory is the step's, the job's or the
-# workflow's defaults.run.working-directory.
+# an npm invocation whose subcommand is not 'ci' or 'audit' (options before
+# the subcommand skipped, as 'npm --prefix dir install'; a backslash line
+# break joined), and any yarn, pnpm, npx, bunx or corepack invocation,
+# resolves packages at run time and fails by file:line; text after a '#'
+# comment is not a command. 'npm ci' passes only where its working directory
+# holds a package-lock.json, and 'npm audit signatures' runs after it in that
+# directory (a later step of the same job, or later in the same step). An
+# audit that cannot fail the job (its step has continue-on-error, 'set +e'
+# precedes it in the run, or '||' follows it) is refused by file:line and does
+# not count. Read from the parsed workflow YAML; the working directory is the
+# step's, the job's or the workflow's defaults.run.working-directory, joined
+# with a leading 'cd <dir> &&' of the same run line; any other 'cd' is not
+# followed.
 #
 # BuildKit and binfmt in workflows are pinned by digest (review F30, Req 7.5):
 # docker/setup-buildx-action and docker/setup-qemu-action otherwise pull
@@ -663,16 +673,52 @@ if [ -d "$ROOT/image" ]; then
   done < <(find "$ROOT/image" -mindepth 2 -maxdepth 2 -type f -name 'image.yaml' | sort)
 fi
 
+# --- every workflow is one YAML document (review findings 3 and 4, 3.14) ----
+# The workflow rules below read each workflow as one parsed YAML document and
+# would pass over a file that is not one (two documents, a YAML error, no
+# document at all) without a word. Such a file fails here, once, by name and
+# line.
+if [ -d "$ROOT/.github/workflows" ]; then
+  parse_out=$(python3 - "$ROOT" <<'PY'
+import os, sys, glob
+import yaml
+root = sys.argv[1]
+paths = glob.glob(os.path.join(root, ".github/workflows/*.yml")) + glob.glob(os.path.join(root, ".github/workflows/*.yaml"))
+for path in sorted(paths):
+    rel = os.path.relpath(path, root)
+    ln, why = 1, "no document"
+    try:
+        with open(path) as f:
+            doc = yaml.compose(f)
+        if doc is not None:
+            continue
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        ln, why = (mark.line + 1 if mark else 1), str(e).splitlines()[0]
+    print(f"::error file={rel},line={ln}::{rel}: not one YAML document (lint-pins cannot check it): {why}")
+PY
+)
+  if [ -n "$parse_out" ]; then
+    printf '%s\n' "$parse_out"
+    violations=$((violations + $(printf '%s\n' "$parse_out" | wc -l)))
+  fi
+fi
+
 # --- npm installs from a committed lockfile (review F29, Req 7.5) -----------
 if [ -d "$ROOT/.github/workflows" ]; then
   npm_out=$(python3 - "$ROOT" <<'PY'
 import os, re, sys, glob
 import yaml
 root = sys.argv[1]
-fetch = [(re.compile(r'(^|[\s;&|(])npm\s+(install|i|add)(\s|$)'), "npm install"),
-         (re.compile(r'(^|[\s;&|(])(npx|npm\s+exec)(\s|$)'), "npx")]
-ci = re.compile(r'(^|[\s;&|(])npm\s+ci(\s|$)')
-audit = re.compile(r'(^|[\s;&|(])npm\s+audit\s+signatures(\s|$)')
+# a command word starts the text or follows a blank or a shell operator
+word = re.compile(r'(?:^|(?<=[\s;&|(`"\']))(npm|yarn|pnpm|npx|bunx|corepack)(?=$|[\s;&|)`"\'])')
+runners = ("yarn", "pnpm", "npx", "bunx", "corepack")
+# npm options that take the next word as their value
+valued = ("--prefix", "-C", "-w", "--workspace", "--userconfig", "--cache", "--registry", "--loglevel")
+audit = re.compile(r'(?:^|(?<=[\s;&|(`"\']))npm\s+audit\s+signatures(?=$|[\s;&|)`"\'])')
+swallow = re.compile(r'\s*\|\|')
+errexit_off = re.compile(r'(?:^|[\s;&|(])set\s+(?:\+[a-zA-Z]*e|\+o\s+errexit)')
+lead_cd = re.compile(r'\s*cd\s+([^\s;&|]+)\s*&&')
 def scalar(node, key):
     if isinstance(node, yaml.MappingNode):
         for k, v in node.value:
@@ -685,6 +731,13 @@ def wdir(node):
     return v.value if isinstance(v, yaml.ScalarNode) else None
 def norm(d):
     return os.path.normpath(d or ".")
+def subcommand(rest):
+    # the first word after npm that is neither an option nor an option's value
+    words = rest.split()
+    k = 0
+    while k < len(words) and words[k].startswith("-"):
+        k += 2 if words[k] in valued else 1
+    return words[k] if k < len(words) else None
 for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
     rel = os.path.relpath(path, root)
     with open(path) as f:
@@ -693,7 +746,7 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
     try:
         doc = yaml.compose(text)
     except yaml.YAMLError:
-        continue  # yamllint and actionlint report an unreadable workflow
+        continue  # reported above as not one YAML document
     jobs = scalar(doc, "jobs")
     if not isinstance(jobs, yaml.MappingNode):
         continue
@@ -703,30 +756,69 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
         if not isinstance(steps, yaml.SequenceNode):
             continue
         job_dir = wdir(job) or wf_dir
-        cis, audits = [], []   # (step index, dir, line)
+        cis, audits = [], []   # (order in the job, dir, line)
+        order = 0
         for i, step in enumerate(steps.value):
             run = scalar(step, "run")
             if not isinstance(run, yaml.ScalarNode):
                 continue
             wd = scalar(step, "working-directory")
             d = norm(wd.value if isinstance(wd, yaml.ScalarNode) else job_dir)
-            # each command is found on its raw line, comments left out, so
-            # the report names the line a reader sees
-            for n in range(run.start_mark.line, min(run.end_mark.line + 1, len(raw))):
+            coe = scalar(step, "continue-on-error")
+            can_fail = not (isinstance(coe, yaml.ScalarNode) and coe.value.strip() != "false")
+            # each command is found on its raw lines, comments left out and a
+            # backslash line break joined, so the report names the line a
+            # reader sees; a block scalar ends on the line before its end mark
+            last = run.end_mark.line if run.end_mark.column > 0 else run.end_mark.line - 1
+            logical, start = "", None
+            lines = []
+            for n in range(run.start_mark.line, min(last + 1, len(raw))):
                 line = re.sub(r'(^|\s)#.*$', '', raw[n])
                 if n == run.start_mark.line:
                     line = line.split("run:", 1)[-1]
-                for rx, what in fetch:
-                    if rx.search(line):
-                        print(f"::error file={rel},line={n + 1}::{rel}:{n + 1}: {what} without a lockfile (Req 7.5): use npm ci in a directory that commits package.json and package-lock.json (as test/renovate/)")
-                if ci.search(line):
-                    cis.append((i, d, n + 1))
-                if audit.search(line):
-                    audits.append((i, d))
-        for i, d, ln in cis:
+                if start is None:
+                    start = n
+                if line.rstrip().endswith("\\"):
+                    logical += line.rstrip()[:-1] + " "
+                    continue
+                lines.append((start, logical + line))
+                logical, start = "", None
+            if start is not None:
+                lines.append((start, logical))
+            errexit = True
+            for n, line in lines:
+                ld = d
+                m = lead_cd.match(line)
+                if m:
+                    ld = norm(os.path.join(d, m.group(1)))
+                for w in word.finditer(line):
+                    tool = w.group(1)
+                    if tool in runners:
+                        what = tool
+                    else:
+                        sub = subcommand(line[w.end():])
+                        if sub in (None, "ci", "audit"):
+                            if sub == "ci":
+                                order += 1
+                                cis.append((order, ld, n + 1))
+                            continue
+                        what = f"npm {sub}"
+                    print(f"::error file={rel},line={n + 1}::{rel}:{n + 1}: {what} without a lockfile (Req 7.5): use npm ci in a directory that commits package.json and package-lock.json (as test/renovate/)")
+                for a in audit.finditer(line):
+                    off = errexit_off.search(line, 0, a.start())
+                    if off:
+                        errexit = False
+                    if not can_fail or not errexit or swallow.match(line, a.end()):
+                        print(f"::error file={rel},line={n + 1}::{rel}:{n + 1}: npm audit signatures cannot fail the job (continue-on-error, set +e before it, or || after it) (Req 7.5)")
+                        continue
+                    order += 1
+                    audits.append((order, ld))
+                if errexit_off.search(line):
+                    errexit = False
+        for k, d, ln in cis:
             if not os.path.isfile(os.path.join(root, d, "package-lock.json")):
                 print(f"::error file={rel},line={ln}::{rel}:{ln}: npm ci in {d}/ has no package-lock.json committed beside a package.json (Req 7.5)")
-            elif not any(j > i and ad == d for j, ad in audits):
+            elif not any(j > k and ad == d for j, ad in audits):
                 print(f"::error file={rel},line={ln}::{rel}:{ln}: npm ci in {d}/ is not followed in job '{jk.value}' by npm audit signatures in that directory (Req 7.5)")
 PY
 )
