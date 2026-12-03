@@ -105,8 +105,13 @@ GOOD_TOP=""
 # The release group (Req 2.33, cluster 3.17b): per definition for runs on
 # refs/heads/main, unique per run otherwise, so a pull request's leg never
 # waits in, cancels or is cancelled from a definition's release queue.
-conc() { # group, cancel-in-progress: the job's concurrency block
+# queue: max (cluster 3.17b F1): without it GitHub keeps one pending job per
+# group, so a re-run of an older valkey leg cancels a newer valkey release
+# waiting in the group, which then never tags; with it up to 100 wait in
+# order (github/docs, data/reusables/actions/actions-group-concurrency.md).
+conc() { # group, cancel-in-progress, [queue, max by default; empty leaves the key out]
   printf '    concurrency:\n      group: %s\n      cancel-in-progress: %s\n' "$1" "$2"
+  [ -z "${3-max}" ] || printf '      queue: %s\n' "${3-max}"
 }
 MAIN_GROUP=$'${{ github.ref == \'refs/heads/main\' && format(\'release-{0}\', matrix.name) || format(\'build-{0}-{1}\', matrix.name, github.run_id) }}'
 GOOD_CONC=$(conc "$MAIN_GROUP" false)$'\n'
@@ -174,6 +179,15 @@ $shape: said: $out"
 #    04:47 nightly's valkey leg never share a group (pr-shares-release is
 #    refused); the nightly and a merge to main do (main-side-per-run is
 #    refused).
+#    Cluster 3.17b (F1, F3, F9): the group carries queue: max, since without
+#    it GitHub keeps one pending job per group and a re-run of an older
+#    valkey leg cancels a newer valkey release waiting there, which never
+#    tags (no-queue is refused by name); the side off refs/heads/main holds
+#    matrix.name as well as github.run_id, since format('build-{0}',
+#    github.run_id) puts every leg of one pull request in one group
+#    (pr-side-no-name is refused); and a concurrency written as a plain
+#    string is refused saying it must be a mapping with group,
+#    cancel-in-progress and queue (string-form), not that it has no group.
 report=""; wrong=0
 fresh; release_wf
 judge good 0 "Req 2.33"
@@ -193,6 +207,12 @@ fresh; release_wf "$GOOD_TOP" "$(conc "$MAIN_GROUP" true)"$'\n'
 judge cancel-in-progress 1 "cancel-in-progress" "Req 2.33"
 fresh; release_wf $'concurrency:\n  group: build-${{ github.ref }}\n  cancel-in-progress: false\n'
 judge workflow-level 1 "workflow-level" "Req 2.33"
+fresh; release_wf "$GOOD_TOP" "$(conc "$MAIN_GROUP" false "")"$'\n'
+judge no-queue 1 "queue: max" "Req 2.33"
+fresh; release_wf "$GOOD_TOP" "$(conc $'${{ github.ref == \'refs/heads/main\' && format(\'release-{0}\', matrix.name) || format(\'build-{0}\', github.run_id) }}' false)"$'\n'
+judge pr-side-no-name 1 "matrix.name" "Req 2.33"
+fresh; release_wf "$GOOD_TOP" "    concurrency: $MAIN_GROUP"$'\n'
+judge string-form 1 "concurrency must be a mapping with group, cancel-in-progress and queue" "Req 2.33"
 # The exit slot carries how many shapes got an exit other than the one
 # wanted (0 for the good shape, 1 for each of the others), so it is 0.
 expect "the release job tags one definition at a time on main, a pull request's leg apart from it (Req 2.33)" 0 "$wrong" "$report" \
@@ -204,7 +224,10 @@ expect "the release job tags one definition at a time on main, a pull request's 
   "pr-side-is-release: exit 1" "pr-side-is-release: names pull request: yes" "pr-side-is-release: names Req 2.33: yes" \
   "main-side-per-run: exit 1" "main-side-per-run: names refs/heads/main: yes" "main-side-per-run: names Req 2.33: yes" \
   "cancel-in-progress: exit 1" "cancel-in-progress: names cancel-in-progress: yes" "cancel-in-progress: names Req 2.33: yes" \
-  "workflow-level: exit 1" "workflow-level: names workflow-level: yes" "workflow-level: names Req 2.33: yes"
+  "workflow-level: exit 1" "workflow-level: names workflow-level: yes" "workflow-level: names Req 2.33: yes" \
+  "no-queue: exit 1" "no-queue: names queue: max: yes" "no-queue: names Req 2.33: yes" \
+  "pr-side-no-name: exit 1" "pr-side-no-name: names matrix.name: yes" "pr-side-no-name: names Req 2.33: yes" \
+  "string-form: exit 1" "string-form: names concurrency must be a mapping with group, cancel-in-progress and queue: yes" "string-form: names Req 2.33: yes"
 
 # 4: Req 2.34 to 2.36 wired. The step "apply definition-derived tags" runs
 #    exactly scripts/apply-tags.sh, which checks main's tip and moves the
@@ -218,6 +241,15 @@ expect "the release job tags one definition at a time on main, a pull request's 
 #    of every tag in one call, read back afterwards) is refused by name, and
 #    so is a job with no tag step at all: a lint that cannot find the step
 #    has held nothing about it.
+#    Cluster 3.17b F9: the main condition is required, not merely present:
+#    the condition is false whenever github.ref is not refs/heads/main, so
+#    the existing github.ref == 'refs/heads/main' && (...) passes and a main
+#    condition or-ed with anything is refused, written before or after it or
+#    left open by && binding tighter than ||. And the env values are the
+#    real step's: IMAGE from steps.meta.outputs.image, DIGEST from
+#    steps.build.outputs.digest, TAGS from steps.meta.outputs.tags, NAME
+#    from matrix.name; an empty value (TAGS: "") or a value from elsewhere
+#    is refused by its name.
 report=""; wrong=0
 fresh; release_wf
 judge good 0 "Req 2.34"
@@ -237,6 +269,23 @@ fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "" "$GOOD_TAG" "$GOOD_CRANE"
 judge crane-after-the-step 1 "crane" "apply definition-derived tags"
 fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" ""
 judge no-tag-step 1 "apply definition-derived tags"
+tag_with() { # if-line, env block: the tag step with RUN_SHA and the run line kept
+  printf '%s' "$TAG_NAME$1$2$TAG_SHA"$'        run: scripts/apply-tags.sh\n'
+}
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$(tag_with $'        if: github.ref == \'refs/heads/main\' || github.event_name == \'pull_request\'\n' "$TAG_ENV")"
+judge main-or-after 1 "apply definition-derived tags" "refs/heads/main"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$(tag_with $'        if: github.event_name == \'pull_request\' || github.ref == \'refs/heads/main\'\n' "$TAG_ENV")"
+judge main-or-before 1 "apply definition-derived tags" "refs/heads/main"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$(tag_with $'        if: github.ref == \'refs/heads/main\' && github.event_name != \'schedule\' || steps.psd.outputs.publish == \'true\'\n' "$TAG_ENV")"
+judge main-and-then-or 1 "apply definition-derived tags" "refs/heads/main"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$(tag_with "$TAG_IF" "${TAG_ENV/'TAGS: ${{ steps.meta.outputs.tags }}'/'TAGS: ""'}")"
+judge tags-empty 1 "TAGS" "Req 2.34"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$(tag_with "$TAG_IF" "${TAG_ENV/'IMAGE: ${{ steps.meta.outputs.image }}'/'IMAGE: ghcr.io/example/valkey'}")"
+judge image-literal 1 "IMAGE" "Req 2.34"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$(tag_with "$TAG_IF" "${TAG_ENV/'DIGEST: ${{ steps.build.outputs.digest }}'/'DIGEST: ${{ steps.buildlocal.outputs.digest }}'}")"
+judge digest-elsewhere 1 "DIGEST" "Req 2.34"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$(tag_with "$TAG_IF" "${TAG_ENV/'NAME: ${{ matrix.name }}'/'NAME: ${{ github.ref_name }}'}")"
+judge name-elsewhere 1 "NAME" "Req 2.34"
 expect "the tag step runs scripts/apply-tags.sh with its env, on main, after crane (Req 2.34 to 2.36)" 0 "$wrong" "$report" \
   "good: exit 0" "good: names Req 2.34: yes" \
   "inline-imagetools: exit 1" "inline-imagetools: names apply definition-derived tags: yes" "inline-imagetools: names scripts/apply-tags.sh: yes" \
@@ -246,7 +295,14 @@ expect "the tag step runs scripts/apply-tags.sh with its env, on main, after cra
   "no-main-condition: exit 1" "no-main-condition: names apply definition-derived tags: yes" "no-main-condition: names refs/heads/main: yes" \
   "no-crane: exit 1" "no-crane: names crane: yes" "no-crane: names apply definition-derived tags: yes" \
   "crane-after-the-step: exit 1" "crane-after-the-step: names crane: yes" "crane-after-the-step: names apply definition-derived tags: yes" \
-  "no-tag-step: exit 1" "no-tag-step: names apply definition-derived tags: yes"
+  "no-tag-step: exit 1" "no-tag-step: names apply definition-derived tags: yes" \
+  "main-or-after: exit 1" "main-or-after: names apply definition-derived tags: yes" "main-or-after: names refs/heads/main: yes" \
+  "main-or-before: exit 1" "main-or-before: names apply definition-derived tags: yes" "main-or-before: names refs/heads/main: yes" \
+  "main-and-then-or: exit 1" "main-and-then-or: names apply definition-derived tags: yes" "main-and-then-or: names refs/heads/main: yes" \
+  "tags-empty: exit 1" "tags-empty: names TAGS: yes" "tags-empty: names Req 2.34: yes" \
+  "image-literal: exit 1" "image-literal: names IMAGE: yes" "image-literal: names Req 2.34: yes" \
+  "digest-elsewhere: exit 1" "digest-elsewhere: names DIGEST: yes" "digest-elsewhere: names Req 2.34: yes" \
+  "name-elsewhere: exit 1" "name-elsewhere: names NAME: yes" "name-elsewhere: names Req 2.34: yes"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
