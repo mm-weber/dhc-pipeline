@@ -181,6 +181,16 @@ jobs:
       packages: write   # push to the declared registry namespace
       id-token: write    # cosign keyless (GitHub OIDC)
       attestations: write # GitHub's provenance statement (Req 2.27, 2.30)
+    # Req 2.33: one release of a definition at a time. The group is keyed by
+    # the definition, so the nightly, a push to main, a dispatch and a re-run
+    # of one definition wait for each other while the other definitions' legs
+    # go on. cancel-in-progress stays false: a leg cancelled halfway through
+    # its tags would leave them split, so the running leg always ends. GitHub
+    # keeps one waiting run per group, so a third arrival cancels the waiting
+    # one, which shows as cancelled, and the newest commit still runs.
+    concurrency:
+      group: release-${{ matrix.name }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -1364,10 +1374,16 @@ jobs:
 
       # Req 2.7/2.9: the tag is the promise, so it is applied only now, after the
       # scan, the signature and every attestation exist and the provenance,
-      # unless its mode is off, has passed the release's own check. imagetools create writes
-      # a new index from the same children, so the run asserts the tag resolves
-      # to the digest that was actually signed: a tag pointing at anything else
-      # would publish an unsigned artifact under a promised name.
+      # unless its mode is off, has passed the release's own check.
+      # scripts/apply-tags.sh moves the tags (Req 2.34 to 2.36): only when
+      # main's tip is still RUN_SHA, the commit this leg was built from; the
+      # full version first, then major.minor, then major; each with crane,
+      # which copies the signed manifest byte for byte, and each read back
+      # before the next is written, so a tag that resolves to anything but the
+      # signed digest stops the run with the remaining tags unmoved.
+      # GITHUB_SERVER_URL and GITHUB_REPOSITORY, which the script reads main's
+      # tip from, are default variables of every GitHub runner, so they are
+      # not passed here. crane comes from the "install cosign and crane" step.
       - name: apply definition-derived tags (Req 2.7, 2.9)
         if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || steps.psd.outputs.publish == 'true')
         env:
@@ -1375,23 +1391,8 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
           TAGS: ${{ steps.meta.outputs.tags }}
           NAME: ${{ matrix.name }}
-        run: |
-          set -euo pipefail
-          mapfile -t tags < <(printf '%s\n' "$TAGS")
-          args=()
-          for t in "${tags[@]}"; do args+=(--tag "$t"); done
-          docker buildx imagetools create "${args[@]}" "${IMAGE}@${DIGEST}"
-          for t in "${tags[@]}"; do
-            # The registry's own answer for what the tag resolves to, rather
-            # than a local re-hash of pretty-printed manifest bytes.
-            got=$(docker buildx imagetools inspect "$t" --format '{{ .Manifest.Digest }}')
-            if [ "$got" != "$DIGEST" ]; then
-              echo "::error::${NAME}: tag ${t} resolves to ${got}, not the signed digest ${DIGEST}; that tag would publish an artifact nothing here signed (Req 2.9, 2.10)"
-              exit 1
-            fi
-            echo "${t} -> ${DIGEST} ✓"
-          done
-          echo "${NAME}: published ${#tags[@]} tag(s) on a signed, attested digest" >> "$GITHUB_STEP_SUMMARY"
+          RUN_SHA: ${{ github.sha }}
+        run: scripts/apply-tags.sh
 
   # Static fan-in for branch protection: the matrix legs above are named
   # dynamically (build <image>), so no leg name can be a required check — a PR
