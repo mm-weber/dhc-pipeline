@@ -115,6 +115,16 @@
 # A stale value fails by file:line, naming the field, its value, the declared
 # VERSION and CONVENTIONS Upstream tracking.
 #
+# Chart directories hold only their allowed files (review F28, owner
+# 2026-11-28; docs/CONVENTIONS.md Chart override style): upstream templates
+# are never edited and every delta lives in config/values-hardened.yaml, the
+# pin in chart.yaml and the deviations told in README.md. So an adapted chart
+# directory (its chart.yaml, read from the parsed YAML, carries an upstream:
+# pin) holds exactly chart.yaml, README.md and config/values-hardened.yaml;
+# any other file in it (dotfiles included) fails by path, naming the allowed
+# set and the convention. An owned chart (a Helm Chart.yaml, no upstream:
+# pin) keeps its templates; files directly under chart/ belong to no chart.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -1296,6 +1306,39 @@ PY
 if [ -n "$gt_out" ]; then
   printf '%s\n' "$gt_out"
   violations=$((violations + $(printf '%s\n' "$gt_out" | wc -l)))
+fi
+
+# Chart directories hold only their allowed files (see the header)
+ch_out=$(python3 - "$ROOT" <<'PY'
+import os, sys
+import yaml
+root = sys.argv[1]
+allowed = ("chart.yaml", "README.md", "config/values-hardened.yaml")
+msg = ("chart directories hold only chart.yaml, README.md and config/values-hardened.yaml; "
+       "upstream templates are never edited (CONVENTIONS Chart override style)")
+chart = os.path.join(root, "chart")
+for name in sorted(os.listdir(chart)) if os.path.isdir(chart) else []:
+    d = os.path.join(chart, name)
+    if not os.path.isdir(d):
+        continue
+    try:
+        with open(os.path.join(d, "chart.yaml")) as f:
+            pin = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError):
+        continue  # no readable pin manifest: validate reports it against the schema
+    if not isinstance(pin, dict) or "upstream" not in pin:
+        continue  # an owned chart
+    for top, _, files in os.walk(d):
+        for fn in files:
+            rel = os.path.relpath(os.path.join(top, fn), d)
+            if rel not in allowed:
+                path = f"chart/{name}/{rel}"
+                print(f"::error file={path}::{path}: {msg}")
+PY
+)
+if [ -n "$ch_out" ]; then
+  printf '%s\n' "$ch_out"
+  violations=$((violations + $(printf '%s\n' "$ch_out" | wc -l)))
 fi
 
 if [ "$violations" -gt 0 ]; then
