@@ -389,10 +389,20 @@
       // a from-source bump records is pinned at bump time, so a tag rewritten
       // after the wait cannot move what was merged (review F2 c). Every
       // third-party version datasource is listed; no matchUpdateTypes, so
-      // minors and majors age too. docker is deliberately absent: it carries
-      // the catalogue's own published digests, which must reach the charts
-      // the day they are published, and the hand-reviewed build layer.
-      matchDatasources: ["github-tags", "github-releases", "npm", "pypi", "helm", "go"],
+      // minors and majors age too. golang-version is the `go` directive in
+      // test/go.mod and triage/rescan/go.mod (gomod), and waits like the rest
+      // (review F13). Exempt, each for its reason (Req 3.7):
+      //   docker: the catalogue's own published digests, which must reach
+      //     the charts the day they are published; the hand-reviewed
+      //     build layer; and the probe image PROBE_IMAGE (e2e.yml), which
+      //     publishes no release timestamp, so under timestamp-required it
+      //     would never update; it is pinned by digest, reviewed at merge.
+      //   github-runners: versioned runners such as ubuntu-24.04 publish no
+      //     release timestamp either; pinned by version, reviewed at merge.
+      //   vulnerability alerts (Req 3.14, speed wins): Renovate applies its
+      //     default minimumReleaseAge: null to an alert update with force,
+      //     and vulnerabilityAlerts above leaves it in place.
+      matchDatasources: ["github-tags", "github-releases", "npm", "pypi", "helm", "go", "golang-version"],
       minimumReleaseAge: "3 days",
       minimumReleaseAgeBehaviour: "timestamp-required",
     },
