@@ -181,15 +181,18 @@ jobs:
       packages: write   # push to the declared registry namespace
       id-token: write    # cosign keyless (GitHub OIDC)
       attestations: write # GitHub's provenance statement (Req 2.27, 2.30)
-    # Req 2.33: one release of a definition at a time. The group is keyed by
-    # the definition, so the nightly, a push to main, a dispatch and a re-run
-    # of one definition wait for each other while the other definitions' legs
-    # go on. cancel-in-progress stays false: a leg cancelled halfway through
-    # its tags would leave them split, so the running leg always ends. GitHub
-    # keeps one waiting run per group, so a third arrival cancels the waiting
-    # one, which shows as cancelled, and the newest commit still runs.
+    # Req 2.33: one release of a definition at a time. On refs/heads/main the
+    # group is keyed by the definition, so the nightly, a push to main, a
+    # dispatch and a re-run of one definition wait for each other while the
+    # other definitions' legs go on. cancel-in-progress stays false: a leg
+    # cancelled halfway through its tags would leave them split, so the
+    # running leg always ends. GitHub keeps one waiting run per group, so a
+    # third arrival cancels the waiting one, which shows as cancelled, and the
+    # newest commit still runs. Any other run (a pull request's leg) gets a
+    # group unique to the run, so it never waits behind, cancels or is
+    # cancelled by a release of its definition (cluster 3.17b).
     concurrency:
-      group: release-${{ matrix.name }}
+      group: ${{ github.ref == 'refs/heads/main' && format('release-{0}', matrix.name) || format('build-{0}-{1}', matrix.name, github.run_id) }}
       cancel-in-progress: false
     strategy:
       fail-fast: false

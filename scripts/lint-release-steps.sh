@@ -17,9 +17,17 @@
 #
 # The same job, the release job that runs the definitions matrix, is held to
 # two more rules. Req 2.33: no two runs tag one definition at once, so the job
-# carries `concurrency:` with a group that contains matrix.name and
-# cancel-in-progress false (a leg cancelled halfway through its tags would
-# leave them split); a job with no group, a group without matrix.name,
+# carries `concurrency:` with cancel-in-progress false (a leg cancelled
+# halfway through its tags would leave them split) and a group of the shape
+# ${{ github.ref == 'refs/heads/main' && <main side> || <other side> }}: the
+# main side contains matrix.name and not github.run_id, so the nightly, a
+# merge to main, a dispatch and a re-run of one definition on main queue
+# behind each other; the other side contains github.run_id, so a pull
+# request's leg never waits in, cancels or is cancelled from a definition's
+# release queue (GitHub keeps one waiting run per group; cluster 3.17b). A job
+# with no group, a group without matrix.name (on the whole or on the main
+# side), a group a pull request shares with the release (such as plain
+# release-${{ matrix.name }}), a main side unique per run,
 # cancel-in-progress true, or a workflow-level concurrency block (which
 # queues or cancels whole runs, every definition with them) is refused by
 # name. Req 2.34 to 2.36 wired: the step "apply definition-derived tags"
@@ -85,8 +93,20 @@ if isinstance(conc, str):
 if not isinstance(conc, dict) or not conc.get("group"):
     err(f"job '{scan_job}' has no concurrency group, so two runs can tag one definition at once; it needs concurrency: {{ group: release-${{{{ matrix.name }}}}, cancel-in-progress: false }} (Req 2.33)")
 else:
-    if "matrix.name" not in compact(conc.get("group")):
-        err(f"job '{scan_job}' concurrency group '{conc.get('group')}' does not contain matrix.name, so it does not key one queue per definition (Req 2.33)")
+    group = conc.get("group")
+    split = re.fullmatch(r"\$\{\{github\.ref=='refs/heads/main'&&(.+?)\|\|(.+)\}\}", compact(group))
+    if "matrix.name" not in compact(group):
+        err(f"job '{scan_job}' concurrency group '{group}' does not contain matrix.name, so it does not key one queue per definition (Req 2.33)")
+    elif split is None:
+        err(f"job '{scan_job}' concurrency group '{group}' is the same for a pull request's leg as for a release on main, so a pull request's leg waits behind a running release of its definition and can cancel a waiting one or be cancelled by it; it needs group: ${{{{ github.ref == 'refs/heads/main' && format('release-{{0}}', matrix.name) || format('build-{{0}}-{{1}}', matrix.name, github.run_id) }}}} (Req 2.33)")
+    else:
+        main_side, other_side = split.groups()
+        if "matrix.name" not in main_side:
+            err(f"job '{scan_job}' concurrency group '{group}' leaves matrix.name out of its refs/heads/main side, so every definition on main waits in one queue (Req 2.33)")
+        if "github.run_id" in main_side:
+            err(f"job '{scan_job}' concurrency group '{group}' is unique per run on its refs/heads/main side, so the nightly and a merge to main can tag one definition at once (Req 2.33)")
+        if "github.run_id" not in other_side:
+            err(f"job '{scan_job}' concurrency group '{group}' lacks github.run_id on its side for runs off refs/heads/main, so a pull request's leg can share a definition's release queue, wait behind it and cancel or be cancelled from it (Req 2.33)")
     if conc.get("cancel-in-progress") not in (None, False, "false"):
         err(f"job '{scan_job}' has cancel-in-progress: {conc.get('cancel-in-progress')}; a leg cancelled halfway through its tags leaves them split, so it stays false (Req 2.33)")
 
@@ -114,6 +134,6 @@ if violations:
     print(f"lint-release-steps: {violations} violation(s)")
     sys.exit(1)
 print(f"lint-release-steps: {len(later)} step(s) after the release-time scan keep the default success() condition; a failed scan stops the gate, the attestations, the signing and the tag (Req 2.26)")
-print(f"lint-release-steps: job '{scan_job}' releases one definition at a time, its concurrency group keyed by matrix.name with cancel-in-progress false (Req 2.33)")
+print(f"lint-release-steps: job '{scan_job}' releases one definition at a time on refs/heads/main, its concurrency group keyed by matrix.name there and unique per run elsewhere, so a pull request's leg never shares a release queue, with cancel-in-progress false (Req 2.33)")
 print(f"lint-release-steps: step '{steps[ti].get('name')}' runs scripts/apply-tags.sh on main with IMAGE, DIGEST, TAGS, NAME and RUN_SHA from github.sha, after crane is installed (Req 2.34 to 2.36)")
 PY
