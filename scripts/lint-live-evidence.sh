@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lint-live-evidence.sh [root]
+# lint-live-evidence.sh [--cut] [root]
 #
 # The live-evidence ledger covers every criterion (task 16.1, Req 7.11).
 # docs/live-evidence.md records, for every criterion the requirements name,
@@ -22,11 +22,18 @@
 # Holds that every criterion has exactly one row, every row names a criterion
 # that exists, every row's status is one of exercised, defect, drill 16.N
 # (one or more group-16 tasks, `drill 16.4, 16.5`) or unexercised, and every
-# row names its mechanism and carries its evidence or its reason. Every
+# row names its mechanism and carries its evidence or its reason. An
+# unexercised row's reason names its kind: 'harms consumers: <why>', the one
+# reason Req 7.11 admits, or 'awaiting: <event>', allowed until the track's
+# cut; any other reason, or a kind with no text after it, fails by row id.
+# With --cut (run by task 12.1, which cuts the successor) every awaiting row
+# fails too, naming its event. Every
 # failure is reported, not just the first. Exit 1 on any failure, exit 2 when
 # either input is missing.
 set -euo pipefail
-[ $# -le 1 ] || { echo "::error::lint-live-evidence: usage: lint-live-evidence.sh [root]" >&2; exit 2; }
+CUT=0
+if [ "${1:-}" = "--cut" ]; then CUT=1; shift; fi
+[ $# -le 1 ] || { echo "::error::lint-live-evidence: usage: lint-live-evidence.sh [--cut] [root]" >&2; exit 2; }
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 ROOT="${ROOT%/}"
 REQS="$ROOT/.specs/dhc-catalogue-mvp/requirements.md"
@@ -34,12 +41,13 @@ LEDGER="$ROOT/docs/live-evidence.md"
 [ -f "$LEDGER" ] || { echo "::error::lint-live-evidence: no docs/live-evidence.md under ${ROOT}; nothing to hold against the criteria (Req 7.11)" >&2; exit 2; }
 [ -f "$REQS" ] || { echo "::error::lint-live-evidence: no .specs/dhc-catalogue-mvp/requirements.md under ${ROOT}; no criteria to cover (Req 7.11)" >&2; exit 2; }
 
-python3 - "$REQS" "$LEDGER" <<'PY'
+python3 - "$REQS" "$LEDGER" "$CUT" <<'PY'
 import re, sys
 
-reqs, ledger = sys.argv[1:3]
+reqs, ledger, cut = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 REL = "docs/live-evidence.md"
 CELLS = 6  # criterion, mechanism, status, first live exercise, evidence, induced by
+KINDS = ("harms consumers:", "awaiting:")  # the two kinds of an unexercised reason
 STATUS = re.compile(r"^(?:exercised|defect|unexercised|drill 16\.\d{1,2}(?:, 16\.\d{1,2})*)$")
 
 # the criteria: N.M for every `M. ...` line inside a `### Requirement N:` section
@@ -87,6 +95,15 @@ for line in open(ledger, encoding="utf-8"):
         error(f"row {name} status '{status}' is not exercised, defect, drill 16.N or unexercised")
     if not evidence:
         error(f"row {name} carries no evidence or reason")
+    elif status == "unexercised":
+        kind = next((k for k in KINDS if evidence.startswith(k)), None)
+        text = evidence[len(kind):].strip() if kind else ""
+        if kind is None:
+            error(f"row {name} unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'")
+        elif not text:
+            error(f"row {name} reason '{kind}' gives no text after its kind")
+        elif cut and kind == "awaiting:":
+            error(f"{name} is still awaiting: {text} at the cut (Req 7.11)")
 
 # every criterion has exactly one row, in numeric order
 for name in sorted(criteria, key=lambda c: tuple(int(x) for x in c.split("."))):
@@ -97,7 +114,7 @@ for name in sorted(criteria, key=lambda c: tuple(int(x) for x in c.split("."))):
         error(f"criterion {name} has {n} ledger rows")
 
 if failures:
-    print(f"lint-live-evidence: {failures} failure(s); every criterion has one ledger row, every row a known status and its evidence or reason (Req 7.11)")
+    print(f"lint-live-evidence: {failures} failure(s); every criterion has one ledger row, every row a known status and its evidence or reason, every unexercised reason harms consumers or awaits an event (Req 7.11)")
     sys.exit(1)
 print(f"lint-live-evidence: {len(criteria)} criteria, one ledger row each ({counts['exercised']} exercised, {counts['defect']} defect, {counts['drill']} drill, {counts['unexercised']} unexercised)")
 PY
