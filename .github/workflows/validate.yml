@@ -53,6 +53,13 @@ jobs:
       - name: trust-boundary table names every dependency (Req 9.15)
         run: scripts/lint-trust-table.sh
 
+      # Review F28, Req 7.4: every rule in docs/CONVENTIONS.md names the
+      # check that holds it ('Check: <path>', an existing file) or says
+      # 'Held at review.', never both; a rule without its marking fails by
+      # line. Python's standard library only.
+      - name: every convention names its check or review (F28; Req 7.4)
+        run: scripts/lint-conventions.sh
+
       # Review F28, Req 7.4: a pull request's body opens with a '## TL;DR'
       # heading and names the requirement ids it serves (docs/CONVENTIONS.md,
       # Pull requests). renovate[bot]'s pull requests are exempt with a notice.
@@ -436,6 +443,9 @@ jobs:
 
       - name: PR-body check unit tests (F28; Req 7.4)
         run: scripts/check-pr-body_test.sh
+
+      - name: conventions marking lint unit tests (F28; Req 7.4)
+        run: scripts/lint-conventions_test.sh
 
       - name: Dependabot alert read check unit tests (F14; Req 3.14)
         run: scripts/check-alert-read_test.sh
