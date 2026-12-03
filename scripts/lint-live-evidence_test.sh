@@ -9,7 +9,11 @@
 # says what its evidence or its reason is. An unexercised row's reason names
 # its kind: 'harms consumers: <why>', the one reason Req 7.11 admits, or
 # 'awaiting: <event>', allowed until the track's cut; with --cut (task 12.1)
-# an awaiting row fails.
+# an awaiting row fails. Every exercised or defect row cites at least one
+# triage/LOG.md heading, 'LOG <date>' as the ledger writes it or the anchor
+# forms lint-log-anchors.sh reads ('LOG.md <date>', 'LOG.md#<slug>', with or
+# without 'triage/'), and every citation resolves, by that script's resolver
+# (F31, owner 2026-11-28); drill and unexercised rows need none.
 #
 # Row shape, the ledger's own: a Markdown table row whose first cell is the
 # criterion number:
@@ -21,8 +25,25 @@ FAILURES=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 
-fresh() { # a sandbox with a three-criterion spec; 2.2 is a retired number
-  SB=$(mktemp -d); mkdir -p "$SB/.specs/dhc-catalogue-mvp" "$SB/docs"
+fresh() { # a sandbox with a three-criterion spec (2.2 is a retired number) and a LOG with two day headings
+  SB=$(mktemp -d); mkdir -p "$SB/.specs/dhc-catalogue-mvp" "$SB/docs" "$SB/triage"
+  cat > "$SB/triage/LOG.md" <<'EOF'
+# Triage log
+
+## Rules this log holds itself to
+
+prose
+
+## 2026-08-04 first treatment of CVE-2026-27145 (#22)
+
+### Scope note
+
+reasoning
+
+## 2026-08-05 the tempo fix (#23)
+
+reasoning, and a date in prose: 2026-08-06
+EOF
   cat > "$SB/.specs/dhc-catalogue-mvp/requirements.md" <<'EOF'
 # Requirements
 
@@ -48,8 +69,8 @@ ledger() { # writes the ledger from the rows given as arguments (full table rows
     printf '%s\n' "$@"
   } > "$SB/docs/live-evidence.md"
 }
-R11='| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076 | nature |'
-R12='| 1.2 | the second thing | defect | 2026-09-01 | the field is empty in every attested report, measured 2026-09-27 | nature |'
+R11='| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076; LOG 2026-08-04. | nature |'
+R12='| 1.2 | the second thing | defect | 2026-09-01 | the field is empty in every attested report, measured 2026-09-27 (LOG 2026-08-05) | nature |'
 R21='| 2.1 | the reaction | drill 16.4 | | the step has run daily since 2026-07-29 with nothing to warn about | pull request |'
 R23='| 2.3 | the refusal | unexercised | | awaiting: a 16.15 commit adding the violation | pull request |'
 run() { "$LINT" "$SB" 2>&1; }
@@ -159,6 +180,34 @@ fresh; ledger "$R11" "$R12" "$R21" "$R23"
 out=$("$LINT" --cut "$SB" 2>&1); rc=$?
 [ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): 2.3 is still awaiting: a 16.15 commit adding the violation at the cut (Req 7.11)" <<<"$out" \
   && pass "an awaiting row fails at the cut" || fail "awaiting at the cut" "rc=$rc" "$out"
+
+# 18: an exercised or a defect row that cites no LOG heading fails by row id; drill and unexercised rows need none (case 1)
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076 | nature |' \
+  '| 1.2 | the second thing | defect | 2026-09-01 | the field is empty, measured 2026-09-27 | nature |' "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.1 exercised cites no LOG <date> heading (Req 7.11)" <<<"$out" \
+  && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.2 defect cites no LOG <date> heading (Req 7.11)" <<<"$out" \
+  && pass "an exercised or defect row without a LOG citation is refused" || fail "row without LOG citation" "rc=$rc" "$out"
+
+# 19: a citation that resolves to no heading fails by row id, naming it; every citation is checked,
+#     a good one beside it does not hide it, and a date that is only in prose is no heading
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076; LOG 2026-09-30. | nature |' \
+  '| 1.2 | the second thing | defect | 2026-09-01 | measured 2026-09-27, LOG 2026-08-05 and LOG 2026-08-06 | nature |' \
+  '| 2.1 | the reaction | exercised | 2026-08-04 | run 1, LOG.md#no-such-heading | pull request |' "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.1 cites 'LOG 2026-09-30', which resolves to no heading in triage/LOG.md" <<<"$out" \
+  && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.2 cites 'LOG 2026-08-06', which resolves to no heading in triage/LOG.md" <<<"$out" \
+  && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.1 cites 'LOG.md#no-such-heading', which resolves to no heading in triage/LOG.md" <<<"$out" \
+  && ! grep -qF "'LOG 2026-08-05'" <<<"$out" \
+  && pass "an unresolved LOG citation is named by row" || fail "unresolved LOG citation" "rc=$rc" "$out"
+
+# 20: the anchor forms lint-log-anchors.sh reads resolve too: a day, a slug, with or without triage/
+fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | run 1, triage/LOG.md 2026-08-04 | nature |' \
+  '| 1.2 | the second thing | defect | 2026-09-01 | measured 2026-09-27, LOG.md#scope-note | nature |' \
+  '| 2.1 | the reaction | exercised | 2026-08-05 | run 2, LOG.md 2026-08-05 | pull request |' "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && grep -q "(2 exercised, 1 defect, 0 drill, 1 unexercised)" <<<"$out" \
+  && pass "the anchor forms resolve" || fail "anchor forms" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-live-evidence tests passed"; else echo "$FAILURES lint-live-evidence test(s) FAILED"; exit 1; fi
