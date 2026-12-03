@@ -1327,12 +1327,15 @@ check(
     !/RENOVATE_VERSION|JSON5_VERSION/.test(read(".github/workflows/validate.yml")),
   );
 
-  // (b) docker: the buildkit and binfmt images build.yml pins.
+  // (b) docker: the buildkit and binfmt images build.yml pins. Each
+  // versioning is anchored at both ends with literal dots (review 3.14): an
+  // rc or suffixed tag (v0.36.0-rc1, v0.35.1-alpha, qemu-v10.2.3-68) or a
+  // floating one (latest, master, buildx-stable-1) is never proposed as a pin.
   const buildDeps = await customDeps(".github/workflows/build.yml");
   const buildText = read(".github/workflows/build.yml");
   for (const [name, re, valid, invalid, newer] of [
-    ["moby/buildkit", /image=moby\/buildkit:(\S+)@(sha256:[a-f0-9]{64})/, /^v\d+\.\d+\.\d+$/, [], [["v0.35.2", "v0.35.1"], ["v0.36.0", "v0.35.1"]]],
-    ["tonistiigi/binfmt", /image:\s*tonistiigi\/binfmt:(\S+)@(sha256:[a-f0-9]{64})/, /^qemu-v\d+\.\d+\.\d+$/, ["qemu-v10.2.3-68", "latest", "desktop-v8.1.5"], [["qemu-v10.2.4", "qemu-v10.2.3"], ["qemu-v11.0.0", "qemu-v10.2.3"]]],
+    ["moby/buildkit", /image=moby\/buildkit:(\S+)@(sha256:[a-f0-9]{64})/, /^v\d+\.\d+\.\d+$/, ["v0.36.0-rc1", "v0.35.1-alpha", "buildx-stable-1", "latest", "master", "v0x35x1"], [["v0.35.2", "v0.35.1"], ["v0.36.0", "v0.35.1"]]],
+    ["tonistiigi/binfmt", /image:\s*tonistiigi\/binfmt:(\S+)@(sha256:[a-f0-9]{64})/, /^qemu-v\d+\.\d+\.\d+$/, ["qemu-v10.2.3-68", "latest", "desktop-v8.1.5", "qemu-v10x2x3"], [["qemu-v10.2.4", "qemu-v10.2.3"], ["qemu-v11.0.0", "qemu-v10.2.3"]]],
   ]) {
     const pin = re.exec(buildText);
     check(`pin rules docker: build.yml pins ${name} by tag and digest`, !!pin && valid.test(pin[1]), pin?.[0]);
