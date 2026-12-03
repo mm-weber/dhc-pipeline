@@ -46,6 +46,28 @@
 # the run exits 1 with an ::error:: line naming the reason: never tag on an
 # unknown tip or an unknown change set.
 #
+# No tag moves back to an older build either (Req 2.34, the backwards-move
+# hole of decision B): after the tip check and before any write, each tag is
+# read with 'crane manifest IMAGE:<tag>'. A tag not there yet
+# (MANIFEST_UNKNOWN) is a first publish; any other failed read moves no tag,
+# exit 1. A tag on another digest than DIGEST (the sha256 of the bytes read)
+# has its build commit read from BuildKit's provenance record: the index's
+# entries annotated vnd.docker.reference.type == attestation-manifest, in each
+# the layer annotated in-toto.io/predicate-type ==
+# https://slsa.dev/provenance/v1 (crane manifest, crane blob), the statement's
+# .predicate.runDetails.metadata.buildkit_metadata.vcs.revision, else
+# .predicate.buildDefinition.internalParameters.github_workflow_sha. A digest
+# with no readable record (published before provenance mode=max) is treated
+# as older: '::warning::<NAME>: <tag> has no build record (published before
+# provenance mode=max), treated as older'. Otherwise, unless that commit is
+# RUN_SHA, GET <GITHUB_API_URL>/repos/<repo>/compare/<RUN_SHA>...<commit> is
+# read as above: 'ahead' (the tag's build is newer) moves no tag,
+# '::notice::<NAME>: not tagged: <tag> already serves a build of <commit
+# short>, newer than <RUN_SHA short> (Req 2.34)' is printed and appended to
+# GITHUB_STEP_SUMMARY, exit 0; 'behind' or 'identical' lets the tags move;
+# 'diverged', any other status or a compare that cannot be read moves no tag,
+# exit 1 with an ::error:: line naming it.
+#
 # The order (Req 2.35): the full version tag first, then major.minor, then
 # major, counted by the dot-separated parts of the version before the first
 # '-' (9.1.3-alpine3.23, then 9.1-alpine3.23, then 9-alpine3.23), whatever the
@@ -114,15 +136,16 @@ while :; do
   echo "retrying git ls-remote ${url} refs/heads/main in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason%% }" >&2
   sleep "${rest%%|*}"
 done
+# The headers of every compare read (Req 2.34); the token never in curl's arguments.
+headers=$(mktemp); served=$(mktemp); served_err=$(mktemp)
+trap 'rm -f "$headers" "$served" "$served_err"' EXIT
+{
+  echo "Accept: application/vnd.github+json"
+  [ -z "${GITHUB_TOKEN:-}" ] || printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN"
+} >"$headers"
 if [ "$tip" != "$RUN_SHA" ]; then
   # What changed between RUN_SHA and the tip, from GitHub's compare API.
   compare="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/compare/${RUN_SHA}...${tip}"
-  headers=$(mktemp)
-  trap 'rm -f "$headers"' EXIT
-  {
-    echo "Accept: application/vnd.github+json"
-    [ -z "${GITHUB_TOKEN:-}" ] || printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN"
-  } >"$headers"
   if ! answer=$(read_origin "$compare" -H "@${headers}"); then
     echo "::error::${NAME}: the change from ${RUN_SHA:0:7} to main's tip ${tip:0:7} could not be read (${answer}); no tag moved (Req 2.34)"
     exit 1
@@ -179,6 +202,95 @@ mapfile -t tags < <(
     i=$((i + 1))
   done <<<"$TAGS" | sort -t $'\t' -k1,1nr -k2,2n | cut -f3-
 )
+
+# pick index|attestation|statement: from the JSON on stdin, the digests of
+# the index's attestation manifests, the digests of an attestation manifest's
+# SLSA v1 provenance layers, or the build commit a provenance statement
+# names; nothing where there is none.
+pick() {
+  python3 -I -c '
+import json, re, sys
+try:
+    o = json.load(sys.stdin)
+except ValueError:
+    sys.exit()
+def get(o, *keys):
+    for k in keys:
+        o = o.get(k) if isinstance(o, dict) else None
+    return o
+mode = sys.argv[1]
+if mode == "index":
+    for m in get(o, "manifests") or []:
+        if get(m, "annotations", "vnd.docker.reference.type") == "attestation-manifest" and isinstance(get(m, "digest"), str):
+            print(m["digest"])
+elif mode == "attestation":
+    for l in get(o, "layers") or []:
+        if get(l, "annotations", "in-toto.io/predicate-type") == "https://slsa.dev/provenance/v1" and isinstance(get(l, "digest"), str):
+            print(l["digest"])
+else:
+    for c in (get(o, "predicate", "runDetails", "metadata", "buildkit_metadata", "vcs", "revision"),
+              get(o, "predicate", "buildDefinition", "internalParameters", "github_workflow_sha")):
+        if isinstance(c, str) and re.fullmatch("[0-9a-f]{40}", c):
+            print(c); break
+' "$1" 2>/dev/null || true
+}
+# build_commit: the build commit of the index in $served, from BuildKit's
+# provenance record attested to it; nothing when no record can be read.
+build_commit() {
+  local att layer commit
+  for att in $(pick index <"$served"); do
+    for layer in $(crane manifest "${IMAGE}@${att}" 2>/dev/null | pick attestation); do
+      commit=$(crane blob "${IMAGE}@${layer}" 2>/dev/null | pick statement)
+      [ -z "$commit" ] || { echo "$commit"; return; }
+    done
+  done
+}
+
+# No tag moves back to an older build (Req 2.34): each tag already on another
+# digest has that build's commit compared with RUN_SHA before any write.
+declare -A checked=()
+for ref in "${tags[@]}"; do
+  tag="${ref#"${IMAGE}:"}"
+  if ! crane manifest "$ref" >"$served" 2>"$served_err"; then
+    grep -q MANIFEST_UNKNOWN "$served_err" && continue # a first publish
+    echo "::error::${NAME}: what ${tag} serves could not be read ($(tr '\n' ' ' <"$served_err")); no tag moved (Req 2.34)"
+    exit 1
+  fi
+  digest="sha256:$(sha256sum "$served" | cut -d' ' -f1)"
+  [ "$digest" != "$DIGEST" ] || continue
+  commit=$(build_commit)
+  if [ -z "$commit" ]; then
+    echo "::warning::${NAME}: ${tag} has no build record (published before provenance mode=max), treated as older"
+    continue
+  fi
+  [ "$commit" != "$RUN_SHA" ] && [ -z "${checked[$commit]:-}" ] || continue
+  checked[$commit]=1
+  compare="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/compare/${RUN_SHA}...${commit}"
+  if ! answer=$(read_origin "$compare" -H "@${headers}"); then
+    echo "::error::${NAME}: ${tag} serves a build of ${commit:0:7}, whose order against ${RUN_SHA:0:7} could not be read (${answer}); no tag moved (Req 2.34)"
+    exit 1
+  fi
+  status=$(python3 -I -c '
+import json, sys
+try:
+    o = json.load(sys.stdin)
+except ValueError:
+    sys.exit()
+s = o.get("status") if isinstance(o, dict) else None
+print(s if isinstance(s, str) else "")
+' <<<"$answer") || status=""
+  case "$status" in
+    ahead)
+      hold="${NAME}: not tagged: ${tag} already serves a build of ${commit:0:7}, newer than ${RUN_SHA:0:7} (Req 2.34)"
+      echo "::notice::${hold}"
+      echo "$hold" >>"$SUMMARY"
+      exit 0 ;;
+    behind|identical) ;;
+    *)
+      echo "::error::${NAME}: ${tag} serves a build of ${commit:0:7}; the compare status against ${RUN_SHA:0:7} is ${status:-unreadable}${status:+ (diverged: neither build is newer)} (${compare}); no tag moved (Req 2.34)"
+      exit 1 ;;
+  esac
+done
 
 moved=()
 stop() { # stop <index of the tag that failed> <message>
