@@ -516,8 +516,22 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: test/go.mod
+          go-version: '1.26.0'
           cache-dependency-path: test/go.sum
+
+      # setup-go only bootstraps (review F30 part 2b): go-version is the go.mod
+      # go line, so the go command fetches the GOTOOLCHAIN version through the
+      # module proxy and the checksum database. This shows the switch happened.
+      - name: go version is the GOTOOLCHAIN version
+        working-directory: test
+        run: |
+          set -euo pipefail
+          v=$(go version)
+          echo "$v"
+          case "$v" in
+            *" $GOTOOLCHAIN "*) ;;
+            *) echo "::error::go version does not name $GOTOOLCHAIN: the toolchain switch did not happen"; exit 1 ;;
+          esac
 
       # Fast, Docker-free guard on the e2e Go module (Req 5.1). The kind cluster
       # matrix that actually runs the Ginkgo specs is a separate workflow
@@ -566,10 +580,39 @@ jobs:
         working-directory: test
         run: go test ./...
 
-      # The CVE rescan reporter (task 7.2) is its own stdlib-only module: a pure,
-      # unit-tested tool that the daily rescan.yml drives to open issues
-      # unattended. Gate it here (same Go toolchain) so a broken reporter can
-      # never merge.
+  # The CVE rescan reporter (task 7.2) is its own stdlib-only module: a pure,
+  # unit-tested tool that the daily rescan.yml drives to open issues
+  # unattended. Gated in its own job on rescan.yml's Go toolchain (one
+  # GOTOOLCHAIN per job, lint-pins.sh) so a broken reporter can never merge.
+  go-rescan:
+    name: go module (rescan tool)
+    runs-on: ubuntu-latest
+    env:
+      # The Go that runs here is the triage/rescan/go.mod toolchain line, exactly
+      # (review F30, Req 7.5; lint-pins.sh holds the two equal).
+      GOTOOLCHAIN: go1.25.14
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.25.7'
+          cache: false # stdlib-only tool, no go.sum to key a cache on
+
+      # setup-go only bootstraps (review F30 part 2b): go-version is the go.mod
+      # go line, so the go command fetches the GOTOOLCHAIN version through the
+      # module proxy and the checksum database. This shows the switch happened.
+      - name: go version is the GOTOOLCHAIN version
+        working-directory: triage/rescan
+        run: |
+          set -euo pipefail
+          v=$(go version)
+          echo "$v"
+          case "$v" in
+            *" $GOTOOLCHAIN "*) ;;
+            *) echo "::error::go version does not name $GOTOOLCHAIN: the toolchain switch did not happen"; exit 1 ;;
+          esac
+
       - name: rescan tool gofmt
         working-directory: triage/rescan
         run: test -z "$(gofmt -l .)" || { echo 'gofmt needed:'; gofmt -l .; exit 1; }

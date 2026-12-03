@@ -133,8 +133,22 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: test/go.mod
+          go-version: '1.26.0'
           cache-dependency-path: test/go.sum
+
+      # setup-go only bootstraps (review F30 part 2b): go-version is the go.mod
+      # go line, so the go command fetches the GOTOOLCHAIN version through the
+      # module proxy and the checksum database. This shows the switch happened.
+      - name: go version is the GOTOOLCHAIN version
+        working-directory: test
+        run: |
+          set -euo pipefail
+          v=$(go version)
+          echo "$v"
+          case "$v" in
+            *" $GOTOOLCHAIN "*) ;;
+            *) echo "::error::go version does not name $GOTOOLCHAIN: the toolchain switch did not happen"; exit 1 ;;
+          esac
 
       # Pin + sha256 live in the script (Req 7.5); installed as the runner
       # user, same pattern as install-scanners.sh in build.yml — the old

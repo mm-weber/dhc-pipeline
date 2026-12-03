@@ -48,9 +48,16 @@
 # shape fails by file:line), and a job using setup-go sets GOTOOLCHAIN (the
 # step's, the job's or the workflow's env) to exactly the toolchain line of
 # the go.mod its go-version-file names, or without one of the go.mod beside
-# the job's go commands; missing, different, 'local', 'auto', 'path' or a
-# '+' suffix fails by the step's file:line, as does a step with no go.mod to
-# read. Read from the parsed workflow YAML.
+# the job's go commands (their working-directory, and 'go -C dir'); missing,
+# different, 'local', 'auto', 'path' or a '+' suffix fails by the step's
+# file:line, as does a step with no go.mod to read. setup-go only bootstraps
+# (review F30 part 2b): given a go.mod with a toolchain line through
+# go-version-file it installs that toolchain from its own download, so the go
+# command never fetches it through the proxy. A setup-go step gives
+# 'go-version' equal to the 'go' line of that go.mod; go-version-file on a
+# go.mod with a toolchain line, a go-version other than the go line, and a
+# go-version equal to the GOTOOLCHAIN in force fail by the step's file:line.
+# Read from the parsed workflow YAML.
 #
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
@@ -770,7 +777,7 @@ import os, re, sys, glob
 import yaml
 root = sys.argv[1]
 version = re.compile(r'go1\.\d+\.\d+')
-gocmd = re.compile(r'(^|[\s;&|(])go\s')
+gocmd = re.compile(r'(?:^|[\s;&|(])go\s+(?:-C\s+(\S+))?')
 def scalar(node, key):
     if isinstance(node, yaml.MappingNode):
         for k, v in node.value:
@@ -781,8 +788,9 @@ def text(node):
     return node.value.strip() if isinstance(node, yaml.ScalarNode) else ""
 def wdir(node):
     return text(scalar(scalar(scalar(node, "defaults"), "run"), "working-directory")) or None
-# every go.mod: its toolchain line, or None when it has none fit to pin
-toolchain = {}
+# every go.mod: its toolchain line, or None when it has none fit to pin;
+# and its go line, or None
+toolchain, goline = {}, {}
 for dirpath, dirs, files in os.walk(root):
     dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "node_modules")
     if "go.mod" not in files:
@@ -792,6 +800,8 @@ for dirpath, dirs, files in os.walk(root):
     lines = open(path).read().splitlines()
     tc = [(n + 1, l.split()) for n, l in enumerate(lines) if re.match(r'\s*toolchain(\s|$)', l)]
     toolchain[rel] = None
+    gl = [l.split() for l in lines if re.match(r'\s*go\s', l)]
+    goline[rel] = gl[0][1] if gl and len(gl[0]) == 2 else None
     if not tc:
         ln = next((n + 1 for n, l in enumerate(lines) if re.match(r'\s*go\s', l)), 1)
         print(f"::error file={rel},line={ln}::{rel}:{ln}: no 'toolchain go1.x.y' line (Req 7.5): the go command fetches that toolchain through the module proxy, checked by the checksum database")
@@ -816,12 +826,12 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
         if not isinstance(steps, yaml.SequenceNode):
             continue
         job_env, job_dir = text(scalar(scalar(job, "env"), "GOTOOLCHAIN")), wdir(job) or wf_dir
-        # the go.mod files the job's go commands run beside
+        # the go.mod files the job's go commands run beside (or name by -C)
         built = set()
         for step in steps.value:
-            if gocmd.search(text(scalar(step, "run"))):
+            for m in gocmd.finditer(text(scalar(step, "run"))):
                 d = os.path.normpath(text(scalar(step, "working-directory")) or job_dir or ".")
-                built.add(os.path.normpath(os.path.join(d, "go.mod")))
+                built.add(os.path.normpath(os.path.join(d, m.group(1) or ".", "go.mod")))
         for step in steps.value:
             uses = scalar(step, "uses")
             if not text(uses).startswith("actions/setup-go@"):
@@ -848,6 +858,20 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
                 print(f"{err} with GOTOOLCHAIN={got}, refused: it lets a toolchain the proxy did not serve run; set GOTOOLCHAIN={want} {src} (Req 7.5)")
             elif got != want:
                 print(f"{err} with GOTOOLCHAIN={got}, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+            # setup-go only bootstraps: the go line, never the toolchain itself
+            gos = {goline[m] for m in mods}
+            give = gos.pop() if len(gos) == 1 and None not in gos else None
+            give_s = f"go-version {give}" if give else "go-version equal to the go line"
+            if vf:
+                print(f"{err} installs the toolchain itself (go-version-file {mods[0]} has toolchain {want}): give {give_s} so GOTOOLCHAIN fetches {want} through the proxy (Req 7.5)")
+                continue
+            gv = text(scalar(scalar(step, "with"), "go-version"))
+            if not give:
+                print(f"{err} builds go.mod files without one go line ({', '.join(mods)}): one go-version cannot match them (Req 7.5)")
+            elif gv != give:
+                print(f"{err} with go-version {gv or '(none)'}, not go-version {give} ({', '.join(mods)} go line): setup-go only bootstraps, GOTOOLCHAIN fetches {want} through the proxy (Req 7.5)")
+            if gv and got and "go" + gv == got:
+                print(f"{err} with go-version {gv} equal to GOTOOLCHAIN={got}: the bootstrap would be the toolchain itself, so the proxy never serves it (Req 7.5)")
 PY
 )
 if [ -n "$gt_out" ]; then
