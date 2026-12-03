@@ -59,6 +59,17 @@
 # go-version equal to the GOTOOLCHAIN in force fail by the step's file:line.
 # Read from the parsed workflow YAML.
 #
+# The Renovate bot image is pinned by digest (review F30 part 3, Req 7.5):
+# renovatebot/github-action runs 'docker run <renovate-image>:<renovate-version>'
+# (defaults ghcr.io/renovatebot/renovate and the moving major '41'), so the
+# bot could change under the pinned action SHA. A step using the action fails
+# by file:line unless its 'with: renovate-version' is <version>@sha256:<64 hex>
+# and renovate-image is absent or ghcr.io/renovatebot/renovate (a digest in
+# renovate-image would get ':<version>' appended after it), and fails when
+# that <version> differs from the renovate the validator's lockfile holds
+# (test/renovate/package-lock.json, packages["node_modules/renovate"].version)
+# or that lockfile is missing. Read from the parsed workflow YAML.
+#
 # Scope note: only whole-reference keys are checked. Split repository/tag/
 # digest keys in chart values are validated by their chart's own config
 # conventions once definitions exist; extend here when that lands.
@@ -768,6 +779,65 @@ PY
   if [ -n "$bk_out" ]; then
     printf '%s\n' "$bk_out"
     violations=$((violations + $(printf '%s\n' "$bk_out" | wc -l)))
+  fi
+fi
+
+# --- the Renovate bot image pinned by digest (review F30 part 3, Req 7.5) ---
+if [ -d "$ROOT/.github/workflows" ]; then
+  rb_out=$(python3 - "$ROOT" <<'PY'
+import os, re, sys, glob, json
+import yaml
+root = sys.argv[1]
+default_image = "ghcr.io/renovatebot/renovate"
+pinned = re.compile(r'([A-Za-z0-9_][A-Za-z0-9._-]{0,127})@sha256:[a-f0-9]{64}')
+lock_rel = "test/renovate/package-lock.json"
+def scalar(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return v
+    return None
+def text(node):
+    return node.value.strip() if isinstance(node, yaml.ScalarNode) else ""
+try:
+    with open(os.path.join(root, lock_rel)) as f:
+        locked = json.load(f)["packages"]["node_modules/renovate"]["version"]
+except (OSError, ValueError, KeyError, TypeError):
+    locked = None
+for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
+    rel = os.path.relpath(path, root)
+    try:
+        with open(path) as f:
+            doc = yaml.compose(f)
+    except yaml.YAMLError:
+        continue  # yamllint and actionlint report an unreadable workflow
+    jobs = scalar(doc, "jobs")
+    if not isinstance(jobs, yaml.MappingNode):
+        continue
+    for _, job in jobs.value:
+        steps = scalar(job, "steps")
+        if not isinstance(steps, yaml.SequenceNode):
+            continue
+        for step in steps.value:
+            uses = scalar(step, "uses")
+            if not text(uses).startswith("renovatebot/github-action@"):
+                continue
+            ln = uses.start_mark.line + 1
+            err = f"::error file={rel},line={ln}::{rel}:{ln}:"
+            with_ = scalar(step, "with")
+            image = text(scalar(with_, "renovate-image"))
+            m = pinned.fullmatch(text(scalar(with_, "renovate-version")))
+            if image not in ("", default_image) or not m:
+                print(f"{err} renovatebot/github-action without a bot image digest (renovate-version {locked or '<version>'}@sha256:<64 hex>, renovate-image absent or {default_image}); the action runs <renovate-image>:<renovate-version> (Req 7.5)")
+            elif locked is None:
+                print(f"{err} bot image {m.group(1)} has no validator lockfile renovate version to match ({lock_rel}, packages[\"node_modules/renovate\"].version) (Req 7.5)")
+            elif m.group(1) != locked:
+                print(f"{err} bot image {m.group(1)} differs from the validator lockfile renovate {locked} ({lock_rel}) (Req 7.5)")
+PY
+)
+  if [ -n "$rb_out" ]; then
+    printf '%s\n' "$rb_out"
+    violations=$((violations + $(printf '%s\n' "$rb_out" | wc -l)))
   fi
 fi
 
