@@ -84,7 +84,9 @@ ROOT="$(cd "$ROOT" && pwd)"
 AUTH=$("$HERE/triage-policy.sh" "$ROOT" authoritative-consumer) || exit 2
 mapfile -t OTHERS < <("$HERE/triage-policy.sh" "$ROOT" other-consumers)
 
-# 1. the recipe, extracted and run verbatim
+# 1. the recipe, extracted; its published commands run unchanged, one step per
+#    shell, with REF set to one supported digest; each step is ok or failed,
+#    and a failed step reports its exit code
 WORK=$(mktemp -d)
 trap '[ -n "${SMOKE_KEEP_WORK:-}" ] || rm -rf "$WORK"' EXIT
 python3 - "$README" "$REF" "$WORK/steps" <<'PY'
