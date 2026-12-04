@@ -1387,4 +1387,4 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 1. **Split the schema.** Two includes, `withdrawn-delete` (no tombstone) and `withdrawn-tombstone` (tombstone required), the same shape as the `replaced`/`withdrawn` split at :4. Cost: one small slice with a fixture each way.
 2. **Leave it until B2 is built.** The first tombstone definition (user-manual.md:1119-1121) is the natural moment to tighten the schema.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes: Decided 2026-12-04 (owner): option 1 (the schema split now, tombstones not built); done in this branch (RED-111, GREEN-111). drill-app could not have been a tombstone: B2 was not built on 2026-11-05 and the drill's spec records why delete-version was used.
