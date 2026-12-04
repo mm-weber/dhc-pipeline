@@ -1340,7 +1340,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 2. **Re-decide the date without re-verifying.** A new date with a recorded reason (for example "no Docker change seen"), the compat pattern. Cost: docs only. Risk: the statement rests on a three-month-old reading.
 3. **Add a register-date check.** A lint fails validate when a register row's date has passed, like the compat date (Req 4.8). Cost: one or two slices; it would have caught this, and it changes nothing about the memo itself, so it comes on top of 1 or 2.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-04 (owner): option 1; done in this branch. The re-verification is data/dhi-terms-2026-12-04.md, from GitHub sources read by the agent and the DSSA, Terms of Use and blog pasted by the owner (data/docker-terms-excerpts-2026-12-04.md). Every conclusion holds; the Terms of Use now carry the "not on a standalone basis" sentence too. SECURITY.md, register row M6 and tasks/todo.md carry the new date, 2027-03-04. Remaining gap: the DHI product page and FAQ were not re-read; they are named for the 2027-03-04 reading.
 
 ## F93: Decision 10 says the daily checks are all anonymous
 

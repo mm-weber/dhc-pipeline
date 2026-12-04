@@ -390,7 +390,6 @@ track (`conductor/tracks.md`).
 - 2026-10-22: register row M5, re-measure cosign v3 with the current kyverno
   and trivy.
 - 2026-10-29: the valkey-helm fork PAT expires (`/workspace/repos/valkey-helm/.keys/fork.pat`).
-- 2026-11-21: register row M6, re-verify the DHI terms memo.
 - 2026-12-24: the valkey compat decision's review-by date (re-decided
   2026-11-23 from 2026-11-24, one month, for upstream #263's rebase onto
   chart 1.0; 4.8 lapses the day after unless renewed).
@@ -420,6 +419,10 @@ track (`conductor/tracks.md`).
   login, nothing built); rotated by the owner the same day, the re-run of
   20:45Z green. The new expiries are unknown here (secrets API 403): note
   them beside this line.
+- 2027-03-04: register row M6, re-verify the DHI terms memo. The
+  2026-11-21 re-verification was done on 2026-12-04
+  (`data/dhi-terms-2026-12-04.md`, finding F92); the product page and FAQ
+  were not re-read then, so they are read at this one.
 
 ## Working rules the owner set (apply in every session)
 
