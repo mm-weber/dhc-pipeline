@@ -1,7 +1,10 @@
 # yamale schema for triage/revocations.yaml (Req 9.6; task 13.3). validate.yml
 # runs `yamale -s triage/revocations.schema.yaml triage/revocations.yaml`;
-# a violation fails validation naming the entry and the field.
-revocations: list(any(include('replaced'), include('withdrawn')), required=True)
+# a violation fails validation naming the entry and the field. A withdrawal is
+# split by its move (F94): delete-version carries no tombstone key, tombstone
+# must name the manifest the tags were parked on (yamale is strict, so an
+# extra key fails).
+revocations: list(any(include('replaced'), include('withdrawn-delete'), include('withdrawn-tombstone')), required=True)
 ---
 replaced:
   image: regex('^[a-z0-9.-]+(/[a-z0-9._-]+)+$')
@@ -10,12 +13,20 @@ replaced:
   replacement: regex('^sha256:[0-9a-f]{64}$')
   advisory: regex('^https://github\.com/[^/]+/[^/]+/security/advisories/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$')
   date: day()
-withdrawn:
+withdrawn-delete:
   image: regex('^[a-z0-9.-]+(/[a-z0-9._-]+)+$')
   digest: regex('^sha256:[0-9a-f]{64}$')
   reason: str(min=1)
   replacement: enum('none')
-  withdrawal: enum('delete-version', 'tombstone')
-  tombstone: regex('^sha256:[0-9a-f]{64}$', required=False)
+  withdrawal: enum('delete-version')
+  advisory: regex('^https://github\.com/[^/]+/[^/]+/security/advisories/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$')
+  date: day()
+withdrawn-tombstone:
+  image: regex('^[a-z0-9.-]+(/[a-z0-9._-]+)+$')
+  digest: regex('^sha256:[0-9a-f]{64}$')
+  reason: str(min=1)
+  replacement: enum('none')
+  withdrawal: enum('tombstone')
+  tombstone: regex('^sha256:[0-9a-f]{64}$')
   advisory: regex('^https://github\.com/[^/]+/[^/]+/security/advisories/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$')
   date: day()
