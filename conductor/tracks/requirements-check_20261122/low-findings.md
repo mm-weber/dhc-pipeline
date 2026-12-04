@@ -496,7 +496,9 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 2. **Docs only, now and alone.** The same edit in the documents cluster (3.17). Risk: written before F37's wording exists, it may need a second edit.
 3. **Leave it.** Risk: the one list a consumer reads first points at the record nothing verifies.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F53: Decision 10 says the manual's recipe runs daily; the README's copy is what runs
 
@@ -516,7 +518,9 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 1. **Docs only, with F90 in cluster 3.2.** design.md:642 says "the README's consumer recipe (rendered with the manual's from one source, held equal by the drift check) runs daily", and the word "verbatim" follows whatever F90 decides. Cost: one sentence.
 2. **Leave it.** The copies are byte-identical and the drift check keeps them so.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F54: The documents say every built-in Renovate manager is off; two are on
 
@@ -663,7 +667,9 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 1. **Docs only.** The comment drops "(needs the private image)". Cost: one line.
 2. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F61: The none-proof report is not printed on every validation run
 
@@ -1287,7 +1293,9 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 2. **Docs, plus record every exit code.** As 1, and the report records each step's exit code, not only ok or failed. Cost: one small slice.
 3. **Run the recipe as one script.** No splitting: the whole recipe, with REF set, in one shell. Cost: one or two slices. Risk: the report loses per-step results, the thing the summary is built on.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F91: SECURITY.md says no digest has been revoked and no advisory published
 
@@ -1308,7 +1316,9 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 2. **Docs only, in the documents cluster (3.17).**
 3. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F92: The terms memo's re-verification date has passed
 
@@ -1354,7 +1364,9 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 2. **Make the consumer-facing reads anonymous.** The smoke test and the revoked-tags listing run with an empty Docker config, so they see exactly what a consumer sees. Cost: two slices. Risk: rate limits on anonymous pulls; none measured.
 3. **Leave it.** lanes.md already tells the truth.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F94: The revocation schema does not require the tombstone digest
 

@@ -31,7 +31,8 @@ dhc-pipeline publishes hardened, non-root, digest-pinned container images to
 `ghcr.io/mm-weber/dhc`, plus Helm chart adaptations that deploy them under a
 restricted Pod Security profile. Every image is built from a reviewable YAML
 definition, signed with cosign (keyless, GitHub OIDC), and shipped with an
-SPDX SBOM, BuildKit provenance, and OpenVEX vulnerability statements attached
+SPDX SBOM, BuildKit provenance, a signed SLSA provenance statement (unless
+the provenance mode is `off`), and OpenVEX vulnerability statements attached
 as attestations.
 
 The repository is also the *operation* of that catalogue. Two unattended loops
@@ -208,10 +209,19 @@ What each artifact gives you:
   exactly this platform manifest, suppressed findings included, the input the
   VEX document's `under_investigation` and `affected` statements derive from
   (Req 2.12, 6.38).
-- **Provenance** (BuildKit, `mode=max`) — the builder, the invocation, and
-  every input with its *resolved* digest. This is what connects the SBOM's
-  claims to verifiable materials (see [The trust chain](#the-trust-chain-checksum--purl--sbom--provenance--signature)
+- **BuildKit provenance** (`mode=max`, attached by every build on main): the
+  builder, the invocation, and every input with its *resolved* digest. It is
+  not signed and no policy verifies it; it is what the Build L1 claim in
+  SECURITY.md rests on (see [The trust chain](#the-trust-chain-checksum--purl--sbom--provenance--signature)
   in Part VI).
+- **SLSA provenance statement** (from GitHub's provenance service,
+  `actions/attest-build-provenance`, on every digest released while
+  `release.provenance` is not `off`): the builder, the build type, the
+  repository, the workflow file and the ref, signed keyless under the release
+  workflow's identity. The recipe's last step checks the signer and holds
+  the statement to the five expectations `catalogue-policy.yaml` declares. A
+  digest released under `off`, or before the provenance steps (2026-11-18),
+  carries none.
 - **OpenVEX** — the maintainer's applicability decisions for known CVEs,
   *compiled for exactly this digest* (Req 6.34), so your own scanner can
   consume it directly (e.g. `trivy image --vex <predicate>.json "$REF"`).
@@ -329,7 +339,7 @@ tells you how portable the statements have proven to be so far, and
 | `chart.yml`    | every PR + main            | Render *every* chart, evaluate with the Kyverno policies; `ct lint` on owned charts |
 | `e2e.yml`      | PR + dispatch              | Per affected component: kind cluster, install the hardened chart, run the Ginkgo suite |
 | `renovate.yml` | cron every 4h (Req 3.1: at most 6h) + dispatch | Self-hosted Renovate over the custom managers; postUpgradeTasks recompute derived fields |
-| `rescan.yml`   | daily 06:17 UTC + dispatch (`drill` input: `none`, `kev-outage`, `kev-synthetic`; task 16.8) | Enumerate every catalogue tag; visibility invariant, the tags left in removed repositories and admission proof; scan every platform manifest by digest; attest today's reports and re-attest the OpenVEX document on change, replacing (exactly one per digest, proven daily); file new-CVE issues for the supported set, close them on evidence with graded labels and reopen them on recurrence; the clocks over the supported set to the catalogue status issue and the catalogue page to GitHub Pages; expiry warnings; the VEX portability block over the supported set and the consumer smoke test (the README recipe run verbatim against one digest) |
+| `rescan.yml`   | daily 06:17 UTC + dispatch (`drill` input: `none`, `kev-outage`, `kev-synthetic`; task 16.8) | Enumerate every catalogue tag; visibility invariant, the tags left in removed repositories and admission proof; scan every platform manifest by digest; attest today's reports and re-attest the OpenVEX document on change, replacing (exactly one per digest, proven daily); file new-CVE issues for the supported set, close them on evidence with graded labels and reopen them on recurrence; the clocks over the supported set to the catalogue status issue and the catalogue page to GitHub Pages; expiry warnings; the VEX portability block over the supported set and the consumer smoke test (the README recipe's published commands run unchanged, one step per shell, against one supported digest with `REF` set to it, each step reported ok or failed, a failed step with its exit code) |
 
 Every GitHub Action is pinned to a full commit SHA, and every third-party
 executable a workflow installs is pinned to an exact version and checked
@@ -838,8 +848,10 @@ bottom:
   `module → not measured`.
 
 The daily rescan's summary adds the **consumer smoke test** (Req 9.13: the
-README's verify recipe run verbatim against one supported digest, each
-step's result (ok or failed), a missing opening line named, each
+README's verify recipe, its published commands run unchanged, one step per
+shell, against one supported digest (`REF` set to it), each step's result
+(ok or failed, a failed step with its exit code), a missing opening line
+named, each
 suppressing statement counted as suppressed a
 reported finding, nothing to suppress (the finding is not reported at
 all) or missing (Trivy still reports the finding, which fails the run), and
@@ -1617,7 +1629,8 @@ each compared for equality with one field of the statement.
 
 Four readers take the five from there and derive none: the release's
 self-check and the rescan's coverage (`check-provenance.sh`), the consumer
-recipe in the README and here, which the daily smoke test runs verbatim,
+recipe in the README and here, whose published commands the daily smoke
+test runs unchanged, one step per shell,
 and the Kyverno rule. That rule is rendered into
 `policies/verify-catalogue-images.yaml` only where `release.provenance` is
 `required`: one more attestation of the image entry, admitted from the
@@ -2866,7 +2879,7 @@ documentation — each states what it enforces and why it exists.
 | `check-unscanned.sh` | `<record file>` | The rescan's last step: fails the run naming each platform manifest whose scan failed today, whose digest's VEX compile failed or whose digest's definition could not be read; a missing record fails by name too (Req 2.22, 6.3, 6.42) |
 | `vex-consumer.sh` | `<consumer> <out.jsonl> --root <dir> (--report <trivy.json> \| --scan <ref> …)` | One adapter per declared consumer, emitting the normalised suppression shape (Req 9.11) |
 | `vex-portability.sh` | `--root <dir> --label <l> --out <md> --json <auth.jsonl> [<other.jsonl>…]` | The portability block: agree, DIVERGENCE, absent per statement and consumer (Req 9.12) |
-| `consumer-smoke.sh` | `--root <dir> --readme <file> --ref <digest> --out <md> --json <f>` | The README's verify recipe run verbatim against one supported digest, the provenance step among its steps; the report names each step with its result (Req 9.13) |
+| `consumer-smoke.sh` | `--root <dir> --readme <file> --ref <digest> --out <md> --json <f>` | The README's verify recipe, its published commands run unchanged, one step per shell, against one supported digest (`REF` set to it), the provenance step among its steps; the report names each step with its result (ok or failed), a failed step with its exit code (Req 9.13) |
 
 ### Renovate managers
 

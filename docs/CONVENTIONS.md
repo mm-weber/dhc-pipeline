@@ -768,8 +768,9 @@ rewrites the catalogue status issue with every finding's clocks (Req 6.46,
   DIVERGENCE row and a green run; a Trivy report that could not be
   normalised leaves no block and a red run. The README recipe
   carries one scan step per declared consumer, rendered from the list, and
-  the rescan runs that recipe verbatim daily against one supported digest
-  (Req 9.13): a step that fails or a suppression the authoritative consumer
+  the rescan runs that recipe's published commands unchanged daily, one step
+  per shell, against one supported digest (`REF` set to it), each step
+  reported ok or failed with a failed step's exit code (Req 9.13): a step that fails or a suppression the authoritative consumer
   misses fails the run. Adding a consumer means: the list, an adapter case,
   a recipe step in `render-verification.sh`, a pinned install (Req 7.5).
   Check: `scripts/vex-portability.sh` (the block, and the gate under

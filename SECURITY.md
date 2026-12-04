@@ -220,7 +220,9 @@ too.
 
 Catalogue-level advisories (a revoked digest, a wrong published status, a
 compromised input) are published as GitHub repository security advisories on
-this repository. None has been published as of 2026-09-07.
+this repository. One has been published, in a drill:
+[GHSA-mxcv-w9jx-vj6j](https://github.com/mm-weber/dhc-pipeline/security/advisories/GHSA-mxcv-w9jx-vj6j),
+on 2026-11-07, for the drill revocation under "Revocation" below.
 
 ## Revocation
 
@@ -232,7 +234,10 @@ is the user manual's section
 [Revoke a digest](docs/user-manual.md#revoke-a-digest); it names the
 moves GHCR actually has. The daily rescan fails by name while any catalogue
 tag still references a recorded digest, and the status issue lists every
-entry. No digest has been revoked.
+entry. One digest has been revoked, in a drill: drill-app's
+`sha256:cf147012fad2...`, withdrawn on 2026-11-05 with no replacement and its
+version deleted, nothing compromised (drill 16.12, the only entry in
+[`triage/revocations.yaml`](triage/revocations.yaml)).
 
 ## Upstream authenticity, per definition
 

@@ -3,9 +3,11 @@
 #                   --out <smoke.md> --json <smoke.json>
 #
 # The daily consumer smoke test (task 13.4, Req 9.13): the verification
-# recipe README.md publishes between the render-verification markers, run
-# VERBATIM against one published digest, so the README's verify section is
-# a tested contract rather than prose. Three parts:
+# recipe README.md publishes between the render-verification markers: its
+# published commands run unchanged, one step per shell, against one supported
+# digest (REF set to it), each step reported ok or failed with a failed step's
+# exit code, so the README's verify section is a tested contract rather than
+# prose. Three parts:
 #
 #   1. The recipe, step by step. The fenced block is extracted, its REF=
 #      line replaced by the smoke digest, and each step (a command with its
