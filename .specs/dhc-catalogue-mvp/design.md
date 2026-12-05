@@ -371,8 +371,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      ceiling from `decided_at` (Req 6.11), the gate enforces the tier per finding with the
      KEV feed it now fetches (Req 6.50), and the rescan re-evaluates daily because KEV
      status changes after the fact (Req 6.51). The clocks are computed from attestations and
-     the enumeration (Req 6.46) and published to one status issue plus a workflow artifact
-     (Req 6.47); badges were retired before they were built (task 10.5, Req 6.48 removed:
+     the enumeration (Req 6.46) and published to one status issue per UTC month plus a
+     workflow artifact (Req 6.47, 6.66, 6.67; finding F72, the owner's design of 2026-12-05:
+     one issue kept every fixed row for ever, #151 was 88,362 characters; a month's first
+     status opens "Catalogue status YYYY-MM" from the previous status's open findings and
+     closes the previous issue with a link, #151 closed as the legacy issue); badges were retired before they were built (task 10.5, Req 6.48 removed:
      the status issue is the publication), Pages later. Issues and clocks run
      over the **supported set**, the digests each definition's current `tags:` reference:
      the industry scopes its promises to version streams because a frozen digest's report
@@ -1327,30 +1330,52 @@ previous OpenVEX document of a digest the registry shows an OpenVEX attestation 
 cannot say whether it carries one, is read up to three times; when no attempt verifies a
 document, that digest fails by name and its document is not re-attested, because compiling
 without it would stamp today as first seen for every statement (6.40). The two reads of the
-open cve issues, the map for the compile and the ids for the dedup, go through
+cve issues, the map of the open ones for the compile and the ids of every filed one, open or
+closed, for the dedup (mode `filed`, finding F76, Req 6.65: a finding whose issue was closed
+is never filed again, the lifecycle reopens that issue on an attested day), go through
 `scripts/open-cve-issues.sh`: retried, then the step fails by name and leaves no file. On
 a day the map read fails nothing is attested or re-attested, so the lifecycle withholds and
-no status and no page are published, while new issues are still filed when the ids read
-succeeds; on a day the ids read fails no issue is filed, and the status and the page still run.
+no status and no page are published, while new issues are still filed when the dedup's read
+succeeds; on a day the dedup's read fails no issue is filed, and the status and the page still run.
 
-The lookup of the one open status issue fails closed the same way (cluster 3.4). It goes
-through `scripts/status-issue.sh`, which reads GitHub's plain list of the open issues, every page
+The lookup of the month's status issue fails closed the same way (cluster 3.4; one issue per
+UTC month since finding F72). It goes through `scripts/status-issue.sh <body-file> <month>`,
+the month read once per run with `date -u +%Y-%m`, which reads GitHub's plain list of the
+issues, open and closed, every page
 (`gh api --paginate
-"repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc"`, oldest
+"repos/{owner}/{repo}/issues?state=all&per_page=100&sort=created&direction=asc"`, oldest
 first), and does not use `gh issue list`: with a label that call is sent as a search query, and a search
 answer can be stale or incomplete and still look like "no status issue yet". The plain
 list is not the search and does not depend on the `status` label, which the workflow
-still puts on the issue it opens as a convenience for people; pagination reads every
+still puts on each issue it opens as a convenience for people; pagination reads every
 page, so no limit cuts the list. An issue counts only when its body carries the status
-marker (a pull request in the list never counts, an empty body carries no marker), a
+marker (a pull request in the list never counts, an empty body carries no marker), and its
+month is read from a second marker, `<!-- catalogue-status-month: YYYY-MM -->`; a marked
+issue without it is the legacy issue, #151. The answer is `current N` (the month's issue),
+`rollover M` (the latest earlier month's issue, open or closed, else the legacy issue) or
+`none`, then `close K` for every other marked issue still open. A
 failed lookup is retried and then fails its step by name, and a body file that cannot
 be written is a failure too, leaving no temporary file and no new body file behind (a body
 file that existed before keeps its old content). A failed call is never "no status issue yet", which once
-lost the fix dates carried in the issue's JSON and opened a second status issue. More than
-one open issue carrying the marker is refused, naming each; the first is never picked. On
+lost the fix dates carried in the issue's JSON and opened a second status issue. The
+lookup refuses by name what it cannot answer without losing or splitting a month's
+history: more than one legacy issue, a month marker that is not `YYYY-MM`, two issues
+naming one month (`#170, #172 both name 2026-12`), a month later than the run's, and the
+month's issue closed; the first is never picked. On
 such a day no status, no status artifact and no page are published and the check of the
 inactive definitions does not run; the scan, the re-attestation, the lifecycle and the
 filing of new issues do not depend on it.
+
+On a rollover the status is built with `--rollover`, which drops the previous status's fixed
+rows, so a month starts from its open findings and a fixed finding stays in the month it was
+fixed in. The publish step creates "Catalogue status YYYY-MM" first; only after it succeeded
+each earlier issue still open gets the comment "Closed at the monthly rollover; continued in
+#NEW", the legacy issue the title "Catalogue status (legacy, to YYYY-MM-DD)", and is closed.
+A failed create changes nothing and the next run rolls over again; a failed comment, retitle
+or close fails the step by name and the next run's `close` line repeats it. Two limits stay:
+a legacy retitle that fails after the create is not repeated (the next run closes #151
+without the legacy title, which the owner then sets by hand), and the monthly issue bounds
+the fixed rows, not the open ones.
 
 The two feeds an issue quotes are held the same way (cluster 3.6; findings F18, F19, F26).
 A KEV file is the catalogue only when its `vulnerabilities` is a non-empty list and the
@@ -1530,11 +1555,14 @@ pull without credentials and the first rescan of the check is expected clean.
   the limit with a manual step.
 
 `scripts/lint-rescan-reads.sh` holds the shape of all these reads in the workflow (rules R1
-to R9). The three reads of the open cve issues, the map, the ids and the bodies, each go
+to R9). The three reads of the cve issues, the map and the bodies of the open ones and the
+dedup's read of every filed one, open or closed (mode `filed`, F76), each go
 through `scripts/open-cve-issues.sh` with no fallback, and the re-attestation and the
 reporter run only when their read succeeded. For the status issue the shape is the exact
-command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")` after a `set -e...`
-line, without which a failed lookup would not fail the step (rule R6). For the fill-in step
+command `answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")` after a `set -e...`
+line, without which a failed lookup would not fail the step, and in the publish step a
+`gh issue create` with `--title "Catalogue status ${MONTH}"` and no fallback before any
+comment, close or retitle, and a `gh issue close` (rule R6, findings F4, F72). For the fill-in step
 it is `--asked "$OUT/cves.txt"` beside every `--epss "$OUT/epss.json"`, with the enrich
 step's lookup reading the same list (rule R7). The same lint holds the scan step's
 call of `scripts/compile-vex.sh` (rule R8): no fallback anywhere in the command, and
@@ -2238,9 +2266,10 @@ ports:
 | The VEX compile of a digest fails in the daily rescan | one error line names the digest; none of its platform manifests is scanned without its VEX, each is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan | 2.22, 6.3, 6.42 |
 | The definition of a digest cannot be read from its build record in the daily rescan: the index lists no attestation manifest, a platform manifest has no build record or an attestation manifest refers to a digest the index does not list, the index, an attestation manifest or the statement is not of the expected shape, an attestation manifest has no provenance layer or more than one, a digest is not `sha256:<64 hex>`, the field is missing or empty, the platforms disagree, the value is not `image/<one name>`, the named definition does not exist or publishes to another repository, a registry read still fails after its retries, or the registry says it does not hold the reference (refused at once, no retry) | `scripts/definition-of.sh` names the reason in one error line and the scan step names the digest in another; nothing is compiled or scanned under a guessed name, each of its platform manifests is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan. When the scan step could read it and the re-attestation's own read fails, `scripts/reattest.sh` fails that digest by name before it attests anything for it; red run, the lifecycle and the status withheld that day | 2.22, 6.3, 6.42; 6.38, 6.41, 6.51 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
-| The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
-| The open status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47 |
-| More than one open issue carries the status marker | the lookup step fails naming each and picks none; no status or page that day, every day until the owner has closed all but the one holding the clock history | 6.46, 6.47 |
+| The cve issues cannot be read (the map of the open ones for the compile, or the ids of every filed one, open or closed, for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the dedup's read succeeds; without the dedup's read no issue is filed that day | 6.3, 6.37, 6.65 |
+| The month's status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47, 6.67 |
+| The lookup cannot answer without losing or splitting a month's history: more than one issue carries the status marker without a month marker, a month marker is not `YYYY-MM`, two issues name one month, an issue names a month later than the run's, or the month's issue is closed | the lookup step fails naming each issue and picks none; no status or page that day, every day until the owner has removed the extra markers, corrected the marker or reopened the month's issue | 6.46, 6.47, 6.67 |
+| On a month's first status, the month's issue cannot be created, or an earlier issue cannot be commented on, retitled or closed | the create comes first: a failed create changes nothing and the next run rolls over again; a failed comment, retitle or close fails the publish step by name after the month's issue exists, and the next run's lookup lists the issue left open to close (a legacy title not set then is set by hand) | 6.66, 6.67 |
 | The served status data is not this run's after the page deployment | the read-back compares `generated_at`, a UTC timestamp to the second, twelve times ten seconds apart; then the page job fails by name. An earlier run of the same day does not pass | 6.62 |
 | The EPSS lookup still fails after its retries (every kind of failure is retried), or its answer is cut by the API's page size (`total` larger than the rows it holds) | the day's new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)` and the run warns, not red; the first later run whose lookup answers and asks for the id fills the cell in on the open issue | 6.3 |
 | The ids the EPSS lookup asked for (`cves.txt`) are missing or unreadable | the lookup script ends with exit 2 naming the file and the enrich step fails, so no issue set is built; on a day the lookup answered, the step that fills in the cells refuses by name without the list and edits no open issue | 6.3 |

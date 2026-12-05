@@ -775,7 +775,7 @@ jobs:
               ;;
           esac
 
-      - name: dedup — already-open CVE issues
+      - name: dedup, already-filed CVE issues (open or closed)
         id: dedup
         if: always() && steps.enrich.outcome == 'success'
         env:

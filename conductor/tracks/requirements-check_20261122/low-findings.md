@@ -941,7 +941,7 @@ Decided 2026-12-05 (owner): option 2, withhold per digest. The status, the statu
 
 **Decision:** [ ] 1  [ ] 2  [ ] 3   Notes: the owner's own design (below)
 
-Decided 2026-12-05 (owner): none of the three options; the owner's own design, a monthly status issue. #151 (88,362 characters on 2026-12-05 by the owner's count, still updating) is closed as a legacy record, its title marked legacy; 'Catalogue status 2026-12' carries on for the rest of December; on the first run of each new month the rescan closes the previous month's issue (title kept, a closing note linking the new one) and opens 'Catalogue status YYYY-MM' with the previous status's open findings only. The rollover is done by the workflow code, the legacy step included. Req 6.66 and 6.67 (new), 6.47 reworded. Plan: spec.md, 'Plan 2.4, batch 2', PR B.
+Decided 2026-12-05 (owner): none of the three options; the owner's own design, a monthly status issue; done in this branch. #151 (88,362 characters on 2026-12-05 by the owner's count, still updating) is closed as a legacy record, its title marked legacy; 'Catalogue status 2026-12' carries on for the rest of December; on the first run of each new month the rescan closes the previous month's issue (title kept, a closing note linking the new one) and opens 'Catalogue status YYYY-MM' with the previous status's open findings only. The rollover is done by the workflow code, the legacy step included. Req 6.66 and 6.67 (new), 6.47 reworded. Plan: spec.md, 'Plan 2.4, batch 2', PR B.
 
 ## F73: The triage READMEs say the folders start empty
 
@@ -1025,7 +1025,7 @@ Decided 2026-12-05 (owner): none of the three options; the owner's own design, a
 
 **Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
 
-Decided 2026-12-05 (owner): option 2. The duplicate check reads open and closed cve issues, every page, so a closed issue's finding is never filed again; the lifecycle reopens that issue on an attested day. Req 6.65 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR B.
+Decided 2026-12-05 (owner): option 2; done in this branch. The duplicate check reads open and closed cve issues, every page, so a closed issue's finding is never filed again; the lifecycle reopens that issue on an attested day. Req 6.65 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR B.
 
 ## F77: The documents say an expired exception reddens only the affected pull request; it reddens every one
 

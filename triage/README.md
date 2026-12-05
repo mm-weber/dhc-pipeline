@@ -247,7 +247,9 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    manifest unscanned (a failed scan, or a failed VEX compile of its digest)
    blocks every close. The
    comment states evidence, never a decision (Req 6.54).
-4. **New issues.** Findings not tracked by an open `cve` issue are enriched
+4. **New issues.** Findings not tracked by a `cve` issue, open or closed
+   (Req 6.65, finding F76: a closed issue's finding is reopened by the
+   lifecycle on an attested day, never filed again), are enriched
    with **EPSS** (FIRST.org) and **CISA KEV** status and filed one **issue per
    finding id**, a CVE or a GHSA advisory (Req 6.3; `cmd/rescan-report`),
    carrying a `<!-- rescan-cve: <id> -->` marker, the durable identity the
@@ -271,13 +273,18 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    decided from the attested statements and fixed as the first day absent from
    every supported digest of its repository, carried forward from the
    previously published data (Req 6.46; `cmd/rescan-status`), rewritten into
-   the one "Catalogue status" issue and uploaded as the `catalogue-status`
-   artifact (Req 6.47). The issue is looked up through
-   `scripts/status-issue.sh`, in GitHub's plain list of the open issues
-   (every page, oldest first, no label and no search involved), by the
-   marker in its body: a lookup that still fails after its retries
-   fails the step, it is never "no status issue yet", and more than one open
-   issue carrying the marker is refused by name. The data's `generated_at`
+   the month's "Catalogue status YYYY-MM" issue and uploaded as the
+   `catalogue-status` artifact (Req 6.47, 6.66, 6.67; finding F72). A
+   month's first status opens that month's issue from the previous status's
+   open findings, then comments "Closed at the monthly rollover; continued
+   in #NEW" on the previous issue and closes it (#151, from before F72, is
+   retitled "Catalogue status (legacy, to YYYY-MM-DD)"). The issue is looked
+   up through `scripts/status-issue.sh`, in GitHub's plain list of the
+   issues, open and closed (every page, oldest first, no title, label or
+   search involved), by the marker in its body and a month marker: a lookup
+   that still fails after its retries fails the step, it is never "no
+   status issue yet", and what it cannot answer (two issues for one month,
+   the month's issue closed) is refused by name. The data's `generated_at`
    is the time of the build in UTC to the second; the day the clocks count
    from is a separate date.
 6. **Invariants** (Req 2.21, 2.24, 6.44, 6.45, 6.51): visibility, the admission
