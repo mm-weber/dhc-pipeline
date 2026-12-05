@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# Tests for scripts/status-issue.sh: the rescan's lookup of the one open
-# "Catalogue status" issue (finding F4). The issue counts only when its body
-# carries the marker <!-- catalogue-status -->; the lookup prints its number
-# and writes its body to the file it is given.
+# Tests for scripts/status-issue.sh: the rescan's lookup of the
+# "Catalogue status" issue (finding F4), one issue per month since F72. An
+# issue counts only when its body carries the marker <!-- catalogue-status -->;
+# its month is read from <!-- catalogue-status-month: YYYY-MM -->, and a
+# marked issue without that second marker is the legacy issue (#151 today).
+# The lookup is given <body-file> <month>, prints one answer line (current N,
+# rollover M or none), then one 'close K' line per other marked issue still
+# open, and writes the body of the issue it names to <body-file>.
+#
+# Every case before 17 runs for the month $MONTH with the legacy issue alone
+# marked, so its answer is 'rollover 12' (or 'none' with no marked issue).
 #
 # gh is stubbed on PATH. The stub answers the REST list call ('gh api
-# --paginate' on the open issues) with its canned JSON
+# --paginate' on the issues) with its canned JSON
 # ($STUB_DIR/issues.json), through real jq when it is given --jq, the way gh
 # does. Every call is logged to $STUB_ARGV, one line per call.
 # shellcheck disable=SC2015  # `test && pass || fail`: pass never fails, so the idiom is exact here
@@ -55,9 +62,10 @@ STUB
   : > "$SB/argv"
   BODY="$SB/body"
 }
-issue() { # <number> <body> -> one issue as the REST list of open issues returns it (number and body only)
-  jq -n --argjson n "$1" --arg b "$2" '{number: $n, body: $b}'
+issue() { # <number> <body> [state] -> one issue as the REST list returns it (number, body, state; open unless given)
+  jq -n --argjson n "$1" --arg b "$2" --arg s "${3:-open}" '{number: $n, body: $b, state: $s}'
 }
+MONTH=2026-12
 run() { # [body-file]; the caller's prefix assignments (STUB_GH_*) reach the stub
   OUT=$(PATH="$SB/bin:$PATH" STUB_DIR="$SB" STUB_ARGV="$SB/argv" DHC_RETRY_RESTS="0 0" \
     "$STATUS" "$@" 2>"$SB/stderr"); RC=$?
@@ -72,34 +80,34 @@ fresh
 MARKED=$'<!-- catalogue-status -->\n## Catalogue status\n\n| image | clock |\n|---|---|\n| grafana | 2026-11-01 |'
 { issue 7 $'The "Catalogue status" issue shows a wrong clock for grafana.'
   issue 12 "$MARKED"; } | jq -s . > "$SB/issues.json"
-run "$BODY"
+run "$BODY" "$MONTH"
 [ "$RC" -eq 0 ] && pass "one marked issue of two: exit 0" || fail "one marked issue of two: rc=$RC, want 0" "$ERR"
-[ "$OUT" = "12" ] && pass "one marked issue of two: stdout is the marked issue's number" \
-  || fail "one marked issue of two: stdout is not the marked issue's number" "want: 12" "got: $OUT" "stderr: $ERR"
+[ "$OUT" = "rollover 12" ] && pass "one marked issue of two: stdout is the marked issue's number" \
+  || fail "one marked issue of two: stdout is not the marked issue's number" "want: rollover 12" "got: $OUT" "stderr: $ERR"
 [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && pass "one marked issue of two: the body file holds the marked issue's body" \
   || fail "one marked issue of two: the body file does not hold the marked issue's body" "want: $MARKED" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq 1 ] && pass "one marked issue of two: gh called once" || fail "one marked issue of two: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
 
 # 2: no issue in the REST list carries the marker (the listed ones only quote
 #    the title), or the list holds no issue at all: there is no status
-#    issue yet. Nothing on stdout, the body file exists and is empty, exit 0.
+#    issue yet. 'none' on stdout, the body file exists and is empty, exit 0.
 fresh
 { issue 7 $'The "Catalogue status" issue shows a wrong clock for grafana.'
   issue 9 $'Rename "Catalogue status" to something shorter?'; } | jq -s . > "$SB/issues.json"
-run "$BODY"
+run "$BODY" "$MONTH"
 [ "$RC" -eq 0 ] && pass "unmarked issues only: exit 0" || fail "unmarked issues only: rc=$RC, want 0" "$ERR"
-[ -z "$OUT" ] && pass "unmarked issues only: nothing on stdout" \
-  || fail "unmarked issues only: something on stdout" "want: (nothing)" "got: $OUT" "stderr: $ERR"
+[ "$OUT" = "none" ] && pass "unmarked issues only: stdout is 'none'" \
+  || fail "unmarked issues only: stdout is not 'none'" "want: none" "got: $OUT" "stderr: $ERR"
 [ -f "$BODY" ] && [ ! -s "$BODY" ] && pass "unmarked issues only: the body file exists and is empty" \
   || fail "unmarked issues only: the body file is missing or not empty" "want: an empty file" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq 1 ] && pass "unmarked issues only: gh called once" || fail "unmarked issues only: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
 
 fresh
 echo '[]' > "$SB/issues.json"
-run "$BODY"
+run "$BODY" "$MONTH"
 [ "$RC" -eq 0 ] && pass "empty answer: exit 0" || fail "empty answer: rc=$RC, want 0" "$ERR"
-[ -z "$OUT" ] && pass "empty answer: nothing on stdout" \
-  || fail "empty answer: something on stdout" "want: (nothing)" "got: $OUT" "stderr: $ERR"
+[ "$OUT" = "none" ] && pass "empty answer: stdout is 'none'" \
+  || fail "empty answer: stdout is not 'none'" "want: none" "got: $OUT" "stderr: $ERR"
 [ -f "$BODY" ] && [ ! -s "$BODY" ] && pass "empty answer: the body file exists and is empty" \
   || fail "empty answer: the body file is missing or not empty" "want: an empty file" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq 1 ] && pass "empty answer: gh called once" || fail "empty answer: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
@@ -113,7 +121,7 @@ fresh
 { issue 7 $'The "Catalogue status" issue shows a wrong clock for grafana.'
   issue 12 "$MARKED"
   issue 15 $'<!-- catalogue-status -->\n## Catalogue status\n\n| image | clock |\n|---|---|\n| grafana | 2026-11-29 |'; } | jq -s . > "$SB/issues.json"
-run "$BODY"
+run "$BODY" "$MONTH"
 ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
 ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
 [ "$RC" -eq 1 ] && pass "two marked issues: exit 1" || fail "two marked issues: rc=$RC, want 1" "$ERR"
@@ -137,10 +145,10 @@ grep -Eq '#12([^0-9]|$)' <<<"$ERRLINE" && grep -Eq '#15([^0-9]|$)' <<<"$ERRLINE"
 fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
 TOTAL=$(DHC_RETRY_RESTS="0 0" bash -c 'source "$1"; retry_total' _ "$HERE/definition-lib.sh")
-STUB_GH_FAIL_FIRST=1 run "$BODY"
+STUB_GH_FAIL_FIRST=1 run "$BODY" "$MONTH"
 [ "$RC" -eq 0 ] && pass "retried lookup: exit 0" || fail "retried lookup: rc=$RC, want 0" "$ERR"
-[ "$OUT" = "12" ] && pass "retried lookup: stdout is the marked issue's number" \
-  || fail "retried lookup: stdout is not the marked issue's number" "want: 12" "got: $OUT" "stderr: $ERR"
+[ "$OUT" = "rollover 12" ] && pass "retried lookup: stdout is the marked issue's number" \
+  || fail "retried lookup: stdout is not the marked issue's number" "want: rollover 12" "got: $OUT" "stderr: $ERR"
 [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && pass "retried lookup: the body file holds the marked issue's body" \
   || fail "retried lookup: the body file does not hold the marked issue's body" "want: $MARKED" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq 2 ] && pass "retried lookup: gh called twice" || fail "retried lookup: gh called $(calls) time(s), want 2" "$(cat "$SB/argv")"
@@ -151,7 +159,7 @@ STUB_GH_FAIL_FIRST=1 run "$BODY"
 fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
 printf 'HTTP 502: Bad Gateway\nHTTP 502: Bad Gateway\nHTTP 503: Service Unavailable\n' > "$SB/errors"
-STUB_GH_FAIL_FIRST=99 STUB_GH_ERRORS="$SB/errors" run "$BODY"
+STUB_GH_FAIL_FIRST=99 STUB_GH_ERRORS="$SB/errors" run "$BODY" "$MONTH"
 [ "$RC" -eq 1 ] && pass "lookup failed: exit 1" || fail "lookup failed: rc=$RC, want 1" "$ERR"
 NAMED="::error::status-issue: the status issue could not be read after $TOTAL attempts: HTTP 503: Service Unavailable"
 grep -qxF -- "$NAMED" <<<"$ERR" && pass "lookup failed: named on stderr with the attempts and gh's last error" \
@@ -174,10 +182,10 @@ fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
 mkdir "$SB/answers"
 echo '{"message":"rate limited"}' > "$SB/answers/1"
-STUB_GH_ANSWERS="$SB/answers" run "$BODY"
+STUB_GH_ANSWERS="$SB/answers" run "$BODY" "$MONTH"
 [ "$RC" -eq 0 ] && pass "answer not an array, then the list: exit 0" || fail "answer not an array, then the list: rc=$RC, want 0" "$ERR"
-[ "$OUT" = "12" ] && pass "answer not an array, then the list: stdout is the marked issue's number" \
-  || fail "answer not an array, then the list: stdout is not the marked issue's number" "want: 12" "got: $OUT" "stderr: $ERR"
+[ "$OUT" = "rollover 12" ] && pass "answer not an array, then the list: stdout is the marked issue's number" \
+  || fail "answer not an array, then the list: stdout is not the marked issue's number" "want: rollover 12" "got: $OUT" "stderr: $ERR"
 [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && pass "answer not an array, then the list: the body file holds the marked issue's body" \
   || fail "answer not an array, then the list: the body file does not hold the marked issue's body" "want: $MARKED" "got: $(cat "$BODY" 2>&1)"
 [ "$(calls)" -eq 2 ] && pass "answer not an array, then the list: gh called twice" \
@@ -198,7 +206,7 @@ for n in $(seq 1 "$TOTAL"); do
     0) echo '<html>502 Bad Gateway</html>' > "$SB/answers/$n" ;;
   esac
 done
-STUB_GH_ANSWERS="$SB/answers" run "$BODY"
+STUB_GH_ANSWERS="$SB/answers" run "$BODY" "$MONTH"
 [ "$RC" -eq 1 ] && pass "no answer is an array: exit 1" || fail "no answer is an array: rc=$RC, want 1" "$ERR"
 NAMED="::error::status-issue: the status issue could not be read after $TOTAL attempts: "
 [ "$(grep -cF -- "$NAMED" <<<"$ERR")" -eq 1 ] && grep -F -- "$NAMED" <<<"$ERR" | grep -q 'not a JSON array' \
@@ -213,17 +221,18 @@ RETRIES=$(grep -c "(attempt [0-9]* of $TOTAL): .*not a JSON array" <<<"$ERR")
 [ "$(calls)" -eq "$TOTAL" ] && pass "no answer is an array: gh called $TOTAL times" \
   || fail "no answer is an array: gh called $(calls) time(s), want $TOTAL" "$(cat "$SB/argv")"
 
-# 6: called without an argument, or with more than one, the lookup is not
-#    started: exit 2 with the usage line on stderr, nothing on stdout, and gh
-#    is not asked.
-for half in "no argument" "two arguments"; do
+# 6: called with other than two arguments (<body-file> <month>), the lookup
+#    is not started: exit 2 with the usage line on stderr, nothing on stdout,
+#    and gh is not asked.
+for half in "no argument" "one argument" "three arguments"; do
   fresh
   issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
   case "$half" in
     "no argument") run ;;
-    "two arguments") run "$BODY" "$SB/other" ;;
+    "one argument") run "$BODY" ;;
+    "three arguments") run "$BODY" "$MONTH" "$SB/other" ;;
   esac
-  [ "$RC" -eq 2 ] && [ "$ERR" = "usage: status-issue.sh <body-file>" ] && [ -z "$OUT" ] && [ "$(calls)" -eq 0 ] \
+  [ "$RC" -eq 2 ] && [ "$ERR" = "usage: status-issue.sh <body-file> <month>" ] && [ -z "$OUT" ] && [ "$(calls)" -eq 0 ] \
     && pass "$half: exit 2 with the usage line, gh not asked" \
     || fail "$half: want exit 2, the usage line on stderr, empty stdout, no gh call" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)"
 done
@@ -234,28 +243,28 @@ done
 fresh
 jq -n --arg m "$MARKED" \
   '[range(1; 100) | {number: (. + 100), body: "Quotes \"Catalogue status\" only."}] + [{number: 12, body: $m}]' > "$SB/issues.json"
-run "$BODY"
+run "$BODY" "$MONTH"
 ! grep -qE -- ' --limit( |=|$)' "$SB/argv" && pass "no limit: gh is asked without --limit" \
   || fail "no limit: gh is asked with --limit" "got: $(cat "$SB/argv")"
-[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ "$(calls)" -eq 1 ] && pass "a page of 100 issues: the list is read, the marked issue's number on stdout" \
-  || fail "a page of 100 issues: the list is not read" "want: exit 0, 12 on stdout, one gh call" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)"
+[ "$RC" -eq 0 ] && [ "$OUT" = "rollover 12" ] && [ "$(calls)" -eq 1 ] && pass "a page of 100 issues: the list is read, the marked issue's number on stdout" \
+  || fail "a page of 100 issues: the list is not read" "want: exit 0, rollover 12 on stdout, one gh call" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)"
 
 # 8: the lookup does not go through GitHub's issue search: a search answer can
 #    be stale or incomplete and still be a valid array, which reads as "no
 #    status issue yet". 'gh issue list --label' is such a search too (case
-#    11), so the gh call of a plain successful lookup asks for the open issues
-#    ('state=open') and holds neither '--label' nor '--search'. The marker
+#    11), so the gh call of a plain successful lookup asks for the open and
+#    closed issues ('state=all', F72) and holds neither '--label' nor '--search'. The marker
 #    filter stays (case 1).
 fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
-run "$BODY"
+run "$BODY" "$MONTH"
 CALL=$(head -n 1 "$SB/argv")
-[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ "$(calls)" -eq 1 ] \
-  && grep -qF -- 'state=open' <<<"$CALL" \
+[ "$RC" -eq 0 ] && [ "$OUT" = "rollover 12" ] && [ "$(calls)" -eq 1 ] \
+  && grep -qF -- 'state=all' <<<"$CALL" \
   && ! grep -qE -- ' --label( |=|$)' <<<"$CALL" && ! grep -qE -- ' --search( |=|$)' <<<"$CALL" \
-  && pass "not a search: gh is asked for state=open, without --label and without --search" \
-  || fail "not a search: gh is not asked for state=open without --label and --search" \
-       "want: one gh call holding 'state=open', and no ' --label', no ' --search'" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got: $(cat "$SB/argv")"
+  && pass "not a search: gh is asked for state=all, without --label and without --search" \
+  || fail "not a search: gh is not asked for state=all without --label and --search" \
+       "want: one gh call holding 'state=all', and no ' --label', no ' --search'" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got: $(cat "$SB/argv")"
 
 # 9: a body file that cannot be written is a failed lookup (review finding
 #    M3): the number with exit 0 beside a cut or missing body reads downstream
@@ -271,7 +280,7 @@ for half in "one marked issue" "no marked issue"; do
     "no marked issue") echo '[]' > "$SB/issues.json" ;;
   esac
   BODY="$SB/missing-dir/body"
-  run "$BODY"
+  run "$BODY" "$MONTH"
   ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
   ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
   [ "$RC" -eq 1 ] && pass "body file not writable, $half: exit 1" \
@@ -292,7 +301,7 @@ for half in "one marked issue" "no marked issue"; do
     "no marked issue") echo '[]' > "$SB/issues.json" ;;
   esac
   mkdir "$SB/out"; BODY="$SB/out/body"
-  run "$BODY"
+  run "$BODY" "$MONTH"
   [ "$RC" -eq 0 ] && [ "$(ls -A "$SB/out")" = "body" ] \
     && pass "body file written, $half: nothing but the body file is left in its directory" \
     || fail "body file written, $half: the body file's directory does not hold the body file alone" "want: exit 0 and only 'body'" "rc=$RC" "got: $(ls -A "$SB/out" 2>&1)" "stderr: $ERR"
@@ -308,10 +317,10 @@ fresh
 LATE=$'Maintained by the daily rescan, do not edit by hand.\n\n<!-- catalogue-status -->\n## Catalogue status\n\n| image | clock |\n|---|---|\n| grafana | 2026-11-01 |'
 { issue 7 $'The catalogue-status marker is missing from the page footer.'
   issue 12 "$LATE"; } | jq -s . > "$SB/issues.json"
-run "$BODY"
-[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] \
+run "$BODY" "$MONTH"
+[ "$RC" -eq 0 ] && [ "$OUT" = "rollover 12" ] \
   && pass "marker pins: the marker after other text counts, catalogue-status in prose does not" \
-  || fail "marker pins: the issue with the marker after other text is not the one status issue" "want: exit 0 and 12 on stdout" "rc=$RC" "stdout: $OUT" "stderr: $ERR"
+  || fail "marker pins: the issue with the marker after other text is not the one status issue" "want: exit 0 and rollover 12 on stdout" "rc=$RC" "stdout: $OUT" "stderr: $ERR"
 printf '%s' "$LATE" > "$SB/want-body"
 cmp -s "$SB/want-body" "$BODY" && pass "marker pins: the body file holds the body byte for byte, no newline added" \
   || fail "marker pins: the body file is not the body byte for byte" "want: $(od -c "$SB/want-body" | tail -n 3)" "got: $(od -c "$BODY" 2>&1 | tail -n 3)"
@@ -319,17 +328,17 @@ cmp -s "$SB/want-body" "$BODY" && pass "marker pins: the body file holds the bod
 #     them): the named failure carries the last non-empty line, not the first
 fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
-STUB_GH_FAIL_FIRST=99 STUB_GH_ERROR_TEXT=$'Post "https://api.github.com/graphql": context deadline exceeded\nHTTP 504: Gateway Timeout\n' run "$BODY"
+STUB_GH_FAIL_FIRST=99 STUB_GH_ERROR_TEXT=$'Post "https://api.github.com/graphql": context deadline exceeded\nHTTP 504: Gateway Timeout\n' run "$BODY" "$MONTH"
 NAMED="::error::status-issue: the status issue could not be read after $TOTAL attempts: HTTP 504: Gateway Timeout"
 [ "$RC" -eq 1 ] && grep -qxF -- "$NAMED" <<<"$ERR" && pass "two-line gh error: the named failure carries the last non-empty line" \
   || fail "two-line gh error: no '$NAMED' on stderr" "rc=$RC" "stderr: $ERR"
 
-# 11: the lookup reads the REST list of open issues, not 'gh issue list'
+# 11: the lookup reads the REST list of issues, not 'gh issue list'
 #     (second review, H1 and M1): 'gh issue list --label' is sent as a search
 #     query, so it hangs on the search index and on the label staying on the
 #     issue. The REST list is neither.
 # (a) the gh call is 'gh api --paginate' on a path holding
-#     'issues?state=open&per_page=100', with no 'issue list', '--label' or
+#     'issues?state=all&per_page=100', with no 'issue list', '--label' or
 #     '--search'; (b) with --paginate gh prints one array per page (a gh that joins
 #     the pages into one array is read the same way), and the
 #     pages are read as one list: the marked issue on the second page is found,
@@ -337,16 +346,16 @@ NAMED="::error::status-issue: the status issue could not be read after $TOTAL at
 fresh
 { jq -n '[range(1; 101) | {number: (. + 100), body: "Quotes \"Catalogue status\" only."}]'
   issue 12 "$MARKED" | jq -s .; } > "$SB/issues.json"
-run "$BODY"
+run "$BODY" "$MONTH"
 CALL=$(head -n 1 "$SB/argv")
-[ "$(calls)" -eq 1 ] && grep -qE -- '^gh api( .*)? --paginate( |$)' <<<"$CALL" && grep -qF -- 'issues?state=open&per_page=100' <<<"$CALL" \
+[ "$(calls)" -eq 1 ] && grep -qE -- '^gh api( .*)? --paginate( |$)' <<<"$CALL" && grep -qF -- 'issues?state=all&per_page=100' <<<"$CALL" \
   && ! grep -qF -- 'issue list' <<<"$CALL" && ! grep -qE -- ' --label( |=|$)' <<<"$CALL" && ! grep -qE -- ' --search( |=|$)' <<<"$CALL" \
-  && pass "REST list: gh is asked once with 'gh api --paginate' for issues?state=open&per_page=100, without issue list, --label, --search" \
-  || fail "REST list: gh is not asked once with 'gh api --paginate' for the open issues" \
-       "want: one call 'gh api --paginate ...issues?state=open&per_page=100...' holding no 'issue list', ' --label', ' --search'" "got: $(cat "$SB/argv")"
-[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] \
+  && pass "REST list: gh is asked once with 'gh api --paginate' for issues?state=all&per_page=100, without issue list, --label, --search" \
+  || fail "REST list: gh is not asked once with 'gh api --paginate' for the issues" \
+       "want: one call 'gh api --paginate ...issues?state=all&per_page=100...' holding no 'issue list', ' --label', ' --search'" "got: $(cat "$SB/argv")"
+[ "$RC" -eq 0 ] && [ "$OUT" = "rollover 12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] \
   && pass "REST list, two pages: the marked issue on the second page is found, its number on stdout, its body in the file" \
-  || fail "REST list, two pages: the marked issue on the second page is not found" "want: exit 0, 12 on stdout, its body in the file" \
+  || fail "REST list, two pages: the marked issue on the second page is not found" "want: exit 0, rollover 12 on stdout, its body in the file" \
        "rc=$RC" "stdout: $OUT" "stderr: $ERR" "body file: $(cat "$BODY" 2>&1)"
 # (c) the REST list also returns pull requests, as entries with a pull_request
 #     key: one carrying the marker in its body is not the status issue, and is
@@ -354,20 +363,20 @@ CALL=$(head -n 1 "$SB/argv")
 fresh
 { jq -n --arg m "$MARKED" '{number: 30, body: $m, pull_request: {url: "https://api.github.com/repos/o/r/pulls/30"}}'
   issue 12 "$MARKED"; } | jq -s . > "$SB/issues.json"
-run "$BODY"
-[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] \
+run "$BODY" "$MONTH"
+[ "$RC" -eq 0 ] && [ "$OUT" = "rollover 12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] \
   && pass "REST list, marked pull request: it is not the status issue, the marked issue beside it is" \
-  || fail "REST list, marked pull request: the marked issue beside it is not the one status issue" "want: exit 0, 12 on stdout, its body in the file" \
+  || fail "REST list, marked pull request: the marked issue beside it is not the one status issue" "want: exit 0, rollover 12 on stdout, its body in the file" \
        "rc=$RC" "stdout: $OUT" "stderr: $ERR"
 # (d) the REST list gives body null for an empty body: such an issue beside
 #     the marked one does not break the lookup
 fresh
 { jq -n '{number: 8, body: null}'
   issue 12 "$MARKED"; } | jq -s . > "$SB/issues.json"
-run "$BODY"
-[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] \
+run "$BODY" "$MONTH"
+[ "$RC" -eq 0 ] && [ "$OUT" = "rollover 12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] \
   && pass "REST list, null body: an issue with body null beside the marked one does not break the lookup" \
-  || fail "REST list, null body: an issue with body null beside the marked one breaks the lookup" "want: exit 0, 12 on stdout, its body in the file" \
+  || fail "REST list, null body: an issue with body null beside the marked one breaks the lookup" "want: exit 0, rollover 12 on stdout, its body in the file" \
        "rc=$RC" "stdout: $OUT" "stderr: $ERR"
 
 # 12: the body file is written through a temporary file beside it and moved
@@ -409,9 +418,9 @@ for half in "move fails" "body extraction fails"; do
   issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
   mkdir "$SB/out"; BODY="$SB/out/body"
   case "$half" in
-    "move fails") STUB_MV_FAIL=1 run "$BODY"
+    "move fails") STUB_MV_FAIL=1 run "$BODY" "$MONTH"
       [ -e "$SB/mv-fired" ] && pass "body file, $half: the stub mv was called" || fail "body file, $half: the stub mv was not called" ;;
-    "body extraction fails") STUB_JQ_FAIL_BODY=1 run "$BODY"
+    "body extraction fails") STUB_JQ_FAIL_BODY=1 run "$BODY" "$MONTH"
       [ -e "$SB/jq-fired" ] && pass "body file, $half: the stub jq failed the body extraction" || fail "body file, $half: the stub jq did not see the body extraction call" ;;
   esac
   ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
@@ -430,7 +439,7 @@ done
 fresh; write_stubs
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
 mkdir -p "$SB/out/body"; BODY="$SB/out/body"
-run "$BODY"
+run "$BODY" "$MONTH"
 ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
 ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
 [ "$RC" -eq 1 ] && [ -z "$OUT" ] && pass "body file is a directory: exit 1, nothing on stdout" \
@@ -452,7 +461,7 @@ fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
 mkdir "$SB/answers"
 for n in $(seq 1 "$TOTAL"); do echo '[1,2]' > "$SB/answers/$n"; done
-STUB_GH_ANSWERS="$SB/answers" run "$BODY"
+STUB_GH_ANSWERS="$SB/answers" run "$BODY" "$MONTH"
 [ "$RC" -eq 1 ] && pass "array items not objects: exit 1" || fail "array items not objects: rc=$RC, want 1" "$ERR"
 NAMED="::error::status-issue: the status issue could not be read after $TOTAL attempts: "
 [ "$(grep -cF -- "$NAMED" <<<"$ERR")" -eq 1 ] \
@@ -478,11 +487,11 @@ fresh
     issue 12 "$MARKED"; } | jq -s .
   { issue 12 "$MARKED"
     issue 5 $'Rename "Catalogue status" to something shorter?'; } | jq -s .; } > "$SB/issues.json"
-run "$BODY"
-[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && ! grep -q '^::error::status-issue: ' <<<"$ERR" \
+run "$BODY" "$MONTH"
+[ "$RC" -eq 0 ] && [ "$OUT" = "rollover 12" ] && [ -f "$BODY" ] && [ "$(cat "$BODY")" = "$MARKED" ] && ! grep -q '^::error::status-issue: ' <<<"$ERR" \
   && pass "same issue on two pages: it is one status issue, its number on stdout, its body in the file" \
   || fail "same issue on two pages: the marked issue returned on both pages is not read as one status issue" \
-       "want: exit 0, 12 on stdout, its body in the file, no ::error::status-issue: line" \
+       "want: exit 0, rollover 12 on stdout, its body in the file, no ::error::status-issue: line" \
        "rc=$RC" "stdout: $OUT" "stderr: $ERR" "body file: $(cat "$BODY" 2>&1)"
 
 # 15: the list is read oldest first (third review, L-3). Read newest first,
@@ -491,20 +500,20 @@ run "$BODY"
 #     status issue the answer is "none". Read oldest first, the long-lived
 #     status issue sits near the start and a close only moves entries
 #     earlier. So the path of the gh api call holds sort=created and
-#     direction=asc beside state=open and per_page=100, each as one query
+#     direction=asc beside state=all and per_page=100, each as one query
 #     parameter; their order is free.
 fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
-run "$BODY"
+run "$BODY" "$MONTH"
 CALL=$(head -n 1 "$SB/argv")
 MISSING=""
-for param in state=open per_page=100 sort=created direction=asc; do
+for param in state=all per_page=100 sort=created direction=asc; do
   grep -qE -- "issues\?([^ ]*&)?${param}(&|[[:space:]]|$)" <<<"$CALL" || MISSING="$MISSING $param"
 done
-[ "$RC" -eq 0 ] && [ "$OUT" = "12" ] && [ "$(calls)" -eq 1 ] && [ -z "$MISSING" ] \
-  && pass "oldest first: the gh api path holds state=open, per_page=100, sort=created and direction=asc" \
-  || fail "oldest first: the gh api path does not ask for the open issues oldest first" \
-       "want: one gh api call whose issues? query holds state=open, per_page=100, sort=created, direction=asc" \
+[ "$RC" -eq 0 ] && [ "$OUT" = "rollover 12" ] && [ "$(calls)" -eq 1 ] && [ -z "$MISSING" ] \
+  && pass "oldest first: the gh api path holds state=all, per_page=100, sort=created and direction=asc" \
+  || fail "oldest first: the gh api path does not ask for every issue oldest first" \
+       "want: one gh api call whose issues? query holds state=all, per_page=100, sort=created, direction=asc" \
        "missing:${MISSING:- (none)}" "rc=$RC" "stdout: $OUT" "stderr: $ERR" "got: $(cat "$SB/argv")"
 
 # 16: the lookup keeps gh's stderr in a temporary file made by mktemp (third
@@ -517,7 +526,7 @@ done
 #     nothing on stdout, the body file not written.
 fresh
 issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
-TMPDIR="$SB/no-such-dir" run "$BODY"
+TMPDIR="$SB/no-such-dir" run "$BODY" "$MONTH"
 ERRLINES=$(grep -c '^::error::status-issue: ' <<<"$ERR")
 ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
 [ "$RC" -eq 1 ] && pass "no temporary file: exit 1" || fail "no temporary file: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
@@ -531,6 +540,84 @@ ERRLINE=$(grep '^::error::status-issue: ' <<<"$ERR")
 [ -z "$OUT" ] && pass "no temporary file: nothing on stdout" || fail "no temporary file: something on stdout" "got: $OUT"
 [ ! -e "$BODY" ] && pass "no temporary file: the body file is not written" \
   || fail "no temporary file: the body file was written" "got: $(cat "$BODY" 2>&1)"
+
+# 17: the month lookup (F72, Req 6.66): one status issue per month. The REST
+#     list holds open and closed issues; of the marked ones, each issue's month
+#     is its <!-- catalogue-status-month: YYYY-MM --> marker, and the one
+#     without it is the legacy issue (#151). Neither the title nor the status
+#     label plays a part: #175 below is titled "Catalogue status 2026-12" and
+#     labelled status, but its body carries no marker. The lookup for
+#     2026-12 prints one answer line, then one 'close K' line per other marked
+#     issue still open (their order is free), and writes the body of the issue
+#     the answer names.
+#     (a) current: December's issue #170 is open: 'current 170', its body in
+#         the file, no close line (the legacy #151 and November's #160 are
+#         closed). #170 sits on the second page.
+#     (b) rollover: no December issue; of November's #160 and October's #165
+#         (opened later, by hand) the latest earlier month is the answer,
+#         whatever the list order or the number: 'rollover 160', November's
+#         body in the file.
+#     (c) rollover from the legacy issue: only #151, closed, is marked:
+#         'rollover 151', its body in the file, no close line.
+#     (d) current with leftovers: #170 open, and the legacy #151 and November's
+#         #160 still open (yesterday's close failed): 'current 170', then
+#         'close 151' and 'close 160'.
+#     (e) rollover with leftovers: #160 (November) and the legacy #151 open,
+#         no December issue: 'rollover 160', then 'close 151' only (#160 is the
+#         answer, the publish step closes it as M).
+missue() { # <number> <month> <state> -> a marked issue of that month, with title and the status label
+  jq -n --argjson n "$1" --arg m "$2" --arg s "$3" \
+    '{number: $n, state: $s, title: "Catalogue status \($m)", labels: [{name: "status"}],
+      body: "<!-- catalogue-status -->\n<!-- catalogue-status-month: \($m) -->\n## Catalogue status \($m)\n\n| image | clock |\n|---|---|\n| grafana | \($m)-01 |"}'
+}
+mbody() { jq -j '.body' <<<"$(missue "$1" "$2" open)"; }
+LEGACY=$'<!-- catalogue-status -->\n## Catalogue status\n\n| image | clock |\n|---|---|\n| grafana | 2026-10-01 |'
+legacy() { # <state> -> #151, marked, no month marker, as today's issue is
+  jq -n --arg b "$LEGACY" --arg s "$1" '{number: 151, state: $s, title: "Catalogue status", labels: [{name: "status"}], body: $b}'
+}
+decoy() { # #175: the title and label of December's issue, no marker in its body
+  jq -n '{number: 175, state: "open", title: "Catalogue status 2026-12", labels: [{name: "status"}], body: "Why is grafana red in the Catalogue status 2026-12?"}'
+}
+# check_answer <label> <want answer line> <want body> [want close numbers...]
+check_answer() {
+  local label=$1 want_line=$2 want_body=$3; shift 3
+  local want_close got_close
+  want_close=$(for k in "$@"; do echo "close $k"; done | sort)
+  got_close=$(tail -n +2 <<<"$OUT" | sort)
+  [ "$RC" -eq 0 ] && [ "$(head -n 1 <<<"$OUT")" = "$want_line" ] && [ "$got_close" = "$want_close" ] \
+    && pass "month lookup, $label: '$want_line'$( [ $# -eq 0 ] && echo ', no close line' || echo ", then $(paste -sd, - <<<"$want_close")")" \
+    || fail "month lookup, $label: the answer is not '$want_line'$( [ $# -gt 0 ] && echo " with $(paste -sd, - <<<"$want_close")")" \
+         "want: $want_line" "want close lines: ${want_close:-(none)}" "rc=$RC" "stdout: $OUT" "stderr: $ERR"
+  printf '%s' "$want_body" > "$SB/want-body"
+  [ -f "$BODY" ] && cmp -s "$SB/want-body" "$BODY" && pass "month lookup, $label: the body file holds the named issue's body" \
+    || fail "month lookup, $label: the body file does not hold the named issue's body" "want: $want_body" "got: $(cat "$BODY" 2>&1)"
+}
+# (a)
+fresh
+{ { legacy closed; missue 160 2026-11 closed; decoy; } | jq -s .
+  missue 170 2026-12 open | jq -s .; } > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_answer "current" "current 170" "$(mbody 170 2026-12)"
+# (b)
+fresh
+{ legacy closed; missue 160 2026-11 closed; missue 165 2026-10 closed; decoy; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_answer "rollover from the latest earlier month" "rollover 160" "$(mbody 160 2026-11)"
+# (c)
+fresh
+{ legacy closed; decoy; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_answer "rollover from the closed legacy issue" "rollover 151" "$LEGACY"
+# (d)
+fresh
+{ legacy open; missue 160 2026-11 open; missue 170 2026-12 open; decoy; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_answer "current with earlier issues open" "current 170" "$(mbody 170 2026-12)" 151 160
+# (e)
+fresh
+{ legacy open; missue 160 2026-11 open; decoy; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_answer "rollover with the legacy issue open" "rollover 160" "$(mbody 160 2026-11)" 151
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
