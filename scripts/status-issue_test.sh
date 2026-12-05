@@ -619,5 +619,88 @@ fresh
 run "$BODY" "$MONTH"
 check_answer "rollover with the legacy issue open" "rollover 160" "$(mbody 160 2026-11)" 151
 
+# 18: the lookup's refusals (F72, Req 6.67). Each one is a state the lookup
+#     cannot answer without losing or splitting a month's history, so it
+#     fails by name: exit 1, one ::error::status-issue: line naming the issue
+#     or issues as #N, nothing on stdout (so no 'close K' line either), the
+#     body file not written, gh asked once (asking again returns the same
+#     list). The run's month is 2026-12. More than one legacy issue is
+#     refused by case 3.
+#     (a) two issues for one month: December's #170 open and #172 closed,
+#         both marked 2026-12. The line holds '#170, #172 both name 2026-12'.
+#     (b) the same for an earlier month: November's #160 and #162, both
+#         closed, beside December's #170 open. The line holds
+#         '#160, #162 both name 2026-11'.
+#     (c) the current month's issue closed: #170 (2026-12) closed. Read as
+#         'current' the run would edit a closed issue; read as 'rollover' a
+#         second December issue would start without December's history. The
+#         line names #170 and says to reopen it.
+#     (d) a month marker that is not YYYY-MM: #170 carries
+#         <!-- catalogue-status-month: 2026-1 -->. It is not read as legacy
+#         (that would answer 'rollover 151' and close nothing, or refuse two
+#         legacy issues without saying why): the line names #170 and the
+#         marker's value 2026-1.
+#     (e) a month later than the run's: #180 marked 2027-01, open, beside
+#         December's #170 open (a clock or marker error). Never closed: the
+#         line names #180 and 2027-01.
+# check_refusal <label> <grep -E pattern the error line must hold...>
+check_refusal() {
+  local label=$1 p missing=""; shift
+  local errlines errline
+  errlines=$(grep -c '^::error::status-issue: ' <<<"$ERR")
+  errline=$(grep '^::error::status-issue: ' <<<"$ERR")
+  for p in "$@"; do grep -Eq -- "$p" <<<"$errline" || missing="$missing '$p'"; done
+  [ "$RC" -eq 1 ] && pass "refusal, $label: exit 1" || fail "refusal, $label: rc=$RC, want 1" "stdout: $OUT" "stderr: $ERR"
+  [ "$errlines" -eq 1 ] && [ -z "$missing" ] \
+    && pass "refusal, $label: one ::error::status-issue: line naming it" \
+    || fail "refusal, $label: no one ::error::status-issue: line naming it" "missing on the line:${missing:- (none)}" "stderr: $ERR"
+  [ -z "$OUT" ] && pass "refusal, $label: nothing on stdout" \
+    || fail "refusal, $label: something on stdout" "want: (nothing)" "got: $OUT"
+  [ ! -e "$BODY" ] && pass "refusal, $label: the body file is not written" \
+    || fail "refusal, $label: the body file was written" "got: $(cat "$BODY" 2>&1)"
+  [ "$(calls)" -eq 1 ] && pass "refusal, $label: gh called once" || fail "refusal, $label: gh called $(calls) time(s), want 1" "$(cat "$SB/argv")"
+}
+# (a)
+fresh
+{ legacy closed; missue 170 2026-12 open; missue 172 2026-12 closed; decoy; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_refusal "two issues for the run's month" '#170, #172 both name 2026-12'
+# (b)
+fresh
+{ legacy closed; missue 160 2026-11 closed; missue 162 2026-11 closed; missue 170 2026-12 open; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_refusal "two issues for an earlier month" '#160, #162 both name 2026-11'
+# (c)
+fresh
+{ legacy closed; missue 160 2026-11 closed; missue 170 2026-12 closed; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_refusal "the run's month's issue closed" '#170([^0-9]|$)' '[Rr]eopen'
+# (d)
+fresh
+{ legacy closed; missue 160 2026-11 closed; missue 170 2026-1 open; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_refusal "a month marker that is not YYYY-MM" '#170([^0-9]|$)' '2026-1([^0-9]|$)'
+# (e)
+fresh
+{ legacy closed; missue 170 2026-12 open; missue 180 2027-01 open; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_refusal "a month later than the run's" '#180([^0-9]|$)' '2027-01'
+
+# 19: the <month> argument is YYYY-MM (F72, decided by the orchestrator):
+#     any other value is a usage error, the lookup is not started. Exit 2,
+#     one line on stderr naming the value given, nothing on stdout, gh not
+#     asked, the body file not written. Examples: 2026-1 (no leading zero),
+#     202612 (no dash), 2026-12-05 (a date), an empty string.
+for bad in 2026-1 202612 2026-12-05 ""; do
+  fresh
+  issue 12 "$MARKED" | jq -s . > "$SB/issues.json"
+  run "$BODY" "$bad"
+  [ "$RC" -eq 2 ] && [ "$(grep -c . <<<"$ERR")" -eq 1 ] && grep -qF -- "'$bad'" <<<"$ERR" \
+    && [ -z "$OUT" ] && [ "$(calls)" -eq 0 ] && [ ! -e "$BODY" ] \
+    && pass "month argument '$bad': exit 2, one line naming it, gh not asked" \
+    || fail "month argument '$bad': want exit 2, one stderr line holding '$bad' in quotes, empty stdout, no gh call, no body file" \
+         "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)" "body file: $( [ -e "$BODY" ] && echo written || echo absent)"
+done
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
