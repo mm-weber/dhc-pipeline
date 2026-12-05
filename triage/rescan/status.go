@@ -167,8 +167,10 @@ type StatusData struct {
 	// 2.29, 2.30), as the status tool loaded it; nil when it was given none.
 	Provenance *ProvenanceStatus `json:"provenance,omitempty"`
 	// PreviousIssue is the earlier month's status issue the body links
-	// ("Earlier months: #M"); a run's input, not part of the data.
-	PreviousIssue int `json:"-"`
+	// ("Earlier months: #M"). It is published data (F72 follow-up): the
+	// workflow passes --previous-issue only on the rollover day, so the next
+	// days carry it forward from the previous status; absent when 0.
+	PreviousIssue int `json:"previous_issue,omitempty"`
 }
 
 // SupportStatement names the supported set and what a superseded digest
@@ -821,13 +823,26 @@ func BuildStatus(in StatusInputs) StatusData {
 		SchemaVersion: StatusSchemaVersion,
 		GeneratedAt:   now.UTC().Format("2006-01-02T15:04:05Z"),
 		Month:         in.Month,
-		PreviousIssue: in.PreviousIssue,
+		PreviousIssue: previousIssue(in),
 		Run:           in.Run,
 		Policy:        StatusPolicy{Aperture: in.Aperture, Ceilings: in.Ceilings, KEVCeiling: in.KEVCeiling},
 		Repositories:  repoList,
 		Findings:      rows,
 		Aggregates:    aggregate(rows),
 	}
+}
+
+// previousIssue is the earlier month's issue the status links: the run's
+// --previous-issue when given, else, outside a rollover, the number the
+// previous status carried (F72 follow-up). A rollover without one links none.
+func previousIssue(in StatusInputs) int {
+	if in.PreviousIssue > 0 {
+		return in.PreviousIssue
+	}
+	if !in.Rollover && in.Previous != nil {
+		return in.Previous.PreviousIssue
+	}
+	return 0
 }
 
 func ceilingFor(in StatusInputs, severity string, kev bool) (int, bool) {
