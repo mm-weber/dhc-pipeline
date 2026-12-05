@@ -702,5 +702,38 @@ for bad in 2026-1 202612 2026-12-05 ""; do
          "rc=$RC" "stdout: $OUT" "stderr: $ERR" "gh calls: $(calls)" "body file: $( [ -e "$BODY" ] && echo written || echo absent)"
 done
 
+# 20: the refusals of 18 (a) and 3 say what clears them (found writing the
+#     manual). The lookup reads closed issues too, so closing an extra issue
+#     changes nothing; and an issue left with only the status marker is a
+#     second legacy issue, refused by 3. So each line says which marker lines
+#     to delete, and no longer says 'close all but'.
+#     (a) two legacy issues, #151 closed and #460 open: the line holds
+#         "#151, #460; remove the '<!-- catalogue-status -->' marker line from
+#         the body of every issue except the one holding the clock history
+#         (closing them is not enough, closed issues are read too)".
+#     (b) #170 open and #172 closed both name 2026-12 (keep #170, delete both
+#         marker lines from #172's body): the line holds "#170, #172 both name
+#         2026-12; remove both markers ('<!-- catalogue-status -->' and
+#         '<!-- catalogue-status-month: YYYY-MM -->') from every issue for that
+#         month except the one holding its history".
+# check_advice <label> <fixed text the error line must hold>
+check_advice() {
+  local errline
+  errline=$(grep '^::error::status-issue: ' <<<"$ERR")
+  [ "$RC" -eq 1 ] && grep -qF -- "$2" <<<"$errline" && ! grep -qF 'close all but' <<<"$errline" \
+    && pass "refusal advice, $1: the line says which marker lines to delete" \
+    || fail "refusal advice, $1: the line does not say which marker lines to delete" "want on the line: $2" "and not: close all but" "rc=$RC" "stderr: $ERR"
+}
+# (a)
+fresh
+{ legacy closed; issue 460 "$MARKED" open; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_advice "two legacy issues" "#151, #460; remove the '<!-- catalogue-status -->' marker line from the body of every issue except the one holding the clock history (closing them is not enough, closed issues are read too)"
+# (b)
+fresh
+{ legacy closed; missue 170 2026-12 open; missue 172 2026-12 closed; } | jq -s . > "$SB/issues.json"
+run "$BODY" "$MONTH"
+check_advice "two issues for one month" "#170, #172 both name 2026-12; remove both markers ('<!-- catalogue-status -->' and '<!-- catalogue-status-month: YYYY-MM -->') from every issue for that month except the one holding its history"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all status-issue tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
