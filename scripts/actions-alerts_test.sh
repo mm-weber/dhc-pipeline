@@ -187,11 +187,13 @@ next() { printf 'https://api.github.com/repos/acme/dhc/dependabot/alerts?state=o
 issue() { # <number> <title> [body] -> one open issue as the REST list returns it
   jq -cn --argjson n "$1" --arg t "$2" --arg b "${3:-}" '{number: $n, title: $t, body: $b, state: "open"}'
 }
-run() { # [args...], default acme/dhc and the report file; the caller's prefix assignments (STUB_GH_*, TOKEN) reach the stubs
+run() { # [args...], default acme/dhc and the report file; the caller's prefix assignments (STUB_GH_*, TOKEN, REPO_ID) reach the stubs
+  # GITHUB_REPOSITORY_ID (a runner default) is unset unless the caller gives REPO_ID: the suite reads the same on a runner and here
   local args=("$@"); [ $# -gt 0 ] || args=(acme/dhc "$REPORT")
+  local repo_id=(-u GITHUB_REPOSITORY_ID); [ -z "${REPO_ID+x}" ] || repo_id+=("GITHUB_REPOSITORY_ID=$REPO_ID")
   OUT=$(PATH="$SB/bin:$PATH" STUB_DIR="$SB" STUB_ARGV="$SB/argv" DHC_RETRY_RESTS="0 0" \
     GH_TOKEN=ambient GITHUB_TOKEN=ambient RENOVATE_TOKEN=ambient-renovate ALERTS_TOKEN="${TOKEN-alerts-secret}" \
-    timeout 60 "$ALERTS" "${args[@]}" 2>"$SB/stderr"); RC=$?
+    env "${repo_id[@]}" timeout 60 "$ALERTS" "${args[@]}" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
   grep '^curl ' "$SB/argv" >> "$SEEN"
   { printf '%s\n%s\n' "$OUT" "$ERR"; report; } >> "$SEEN_OUT"
@@ -576,6 +578,65 @@ for half in "edit fails" "create fails"; do
     || fail "$half: want exit 1 and an ::error::actions-alerts: line naming '$WANT_MSG'" "rc=$RC" "stderr: $ERR"
   [ ! -e "$REPORT" ] && pass "$half: no report written" || fail "$half: a report was written after a failure" "report: $(report)"
 done
+
+# 18: rescan run 47359767343 (2026-12-04, scheduled) failed on 'a Link header
+#     that leaves the alert list': GitHub's Link for this endpoint names the
+#     repository by its numeric id (/repositories/<id>/dependabot/alerts, a
+#     cursor in after=), not by owner/repo. (a) the first request asks
+#     ecosystem=actions, state=open kept; (b) a next link on the same scheme
+#     and host whose path is /repositories/<GITHUB_REPOSITORY_ID>/dependabot/alerts
+#     is read; (c) any other id, host, endpoint or http is refused by name and
+#     never asked; (d) with GITHUB_REPOSITORY_ID unset the id form is refused,
+#     the refusal naming GITHUB_REPOSITORY_ID; (e) an id-form link back to a
+#     page already read is still refused.
+ID_PAGE="https://api.github.com/repositories/123456789/dependabot/alerts?state=open&per_page=100&after=Y3Vyc29yOnYyOpK0"
+fresh
+page first 200 "$ID_PAGE" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+page Y3Vyc29yOnYyOpK0 200 - "$(alert 4 actions actions/checkout GHSA-dddd-eeee-ffff | alerts)"
+REPO_ID=123456789 run
+FIRST_URL=$(head -n 1 "$SB/auth" | cut -f1)
+grep -qE '^https://api\.github\.com/repos/acme/dhc/dependabot/alerts\?' <<<"$FIRST_URL" && grep -qE '[?&]ecosystem=actions(&|$)' <<<"$FIRST_URL" \
+  && grep -qE '[?&]state=open(&|$)' <<<"$FIRST_URL" \
+  && pass "repository-id link: the first request asks ecosystem=actions and state=open" \
+  || fail "repository-id link: the first request does not ask ecosystem=actions and state=open" "got: $FIRST_URL"
+[ "$RC" -eq 0 ] && [ "$(curls)" -eq 2 ] && [ "$(sed -n 2p "$SB/auth" | cut -f1)" = "$ID_PAGE" ] \
+  && pass "repository-id link: GITHUB_REPOSITORY_ID=123456789, the second page at /repositories/123456789/... is read, exit 0" \
+  || fail "repository-id link: want exit 0 and the second call to $ID_PAGE" "rc=$RC" "stderr: $ERR" "asked: $(cut -f1 "$SB/auth")"
+[ "$(jq -rs 'map(.title) | sort | join("|")' "$SB/created")" = "$TITLE_CO|$TITLE_DL" ] && [ "$(report_lines)" -eq 2 ] \
+  && pass "repository-id link: both pages' alerts filed and reported" \
+  || fail "repository-id link: not both alerts filed and reported" "created: $(cat "$SB/created")" "report: $(report)"
+while IFS='|' read -r label link; do
+  fresh
+  page first 200 "$link" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+  REPO_ID=123456789 run
+  [ "$RC" -eq 1 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF "leaves the alert list" \
+    && pass "$label: exit 1, the ::error::actions-alerts: line names 'leaves the alert list'" \
+    || fail "$label: want exit 1 and an ::error::actions-alerts: line naming 'leaves the alert list'" "rc=$RC" "stderr: $ERR"
+  [ "$(cut -f1 "$SB/auth" | sort -u | grep -c .)" -eq 1 ] && [ "$(creates)" -eq 0 ] && [ ! -e "$REPORT" ] \
+    && pass "$label: the link is never asked, no issue filed, no report" \
+    || fail "$label: the link was asked, or an issue filed or a report written" "asked: $(cut -f1 "$SB/auth" | sort -u)" "created: $(cat "$SB/created")"
+done <<'LINKS'
+another repository id (987654321)|https://api.github.com/repositories/987654321/dependabot/alerts?state=open&per_page=100&after=Y3Vyc29yOnYyOpK0
+an id the right id begins (1234567890)|https://api.github.com/repositories/1234567890/dependabot/alerts?state=open&per_page=100&after=Y3Vyc29yOnYyOpK0
+another host|https://api.example.com/repositories/123456789/dependabot/alerts?state=open&per_page=100&after=Y3Vyc29yOnYyOpK0
+another endpoint|https://api.github.com/repositories/123456789/issues?state=open&per_page=100&after=Y3Vyc29yOnYyOpK0
+a path below the alert list|https://api.github.com/repositories/123456789/dependabot/alerts/5?state=open&after=Y3Vyc29yOnYyOpK0
+http|http://api.github.com/repositories/123456789/dependabot/alerts?state=open&per_page=100&after=Y3Vyc29yOnYyOpK0
+LINKS
+fresh
+page first 200 "$ID_PAGE" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+run
+[ "$RC" -eq 1 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF "leaves the alert list" && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF GITHUB_REPOSITORY_ID \
+  && [ "$(cut -f1 "$SB/auth" | sort -u | grep -c .)" -eq 1 ] && [ "$(creates)" -eq 0 ] && [ ! -e "$REPORT" ] \
+  && pass "GITHUB_REPOSITORY_ID unset: the id-form link is refused, the error names GITHUB_REPOSITORY_ID, never asked" \
+  || fail "GITHUB_REPOSITORY_ID unset: want exit 1, an ::error::actions-alerts: line naming 'leaves the alert list' and GITHUB_REPOSITORY_ID, the link never asked" "rc=$RC" "stderr: $ERR" "asked: $(cut -f1 "$SB/auth" | sort -u)"
+fresh
+page first 200 "$ID_PAGE" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+page Y3Vyc29yOnYyOpK0 200 "$ID_PAGE" "$(alert 4 actions actions/checkout GHSA-dddd-eeee-ffff | alerts)"
+REPO_ID=123456789 run
+[ "$RC" -eq 1 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF "already read" && [ "$(creates)" -eq 0 ] && [ ! -e "$REPORT" ] \
+  && pass "repository-id link back to a page already read: exit 1 naming 'already read', no issue, no report" \
+  || fail "repository-id link back to a page already read: want exit 1 and an ::error::actions-alerts: line naming 'already read'" "rc=$RC" "stderr: $ERR"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all actions-alerts tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
