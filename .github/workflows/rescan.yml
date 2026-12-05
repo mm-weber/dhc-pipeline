@@ -59,6 +59,18 @@ on:
 env:
   TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2
 
+# One rescan at a time (review of PR B, finding 1). Two overlapping runs at a
+# month start, the 06:17 schedule and a dispatch at 06:20, both opened
+# 'Catalogue status 2026-12', and the next day's lookup refused the pair, so
+# the status stopped being published. With this group the dispatch waits for
+# the schedule instead. GitHub keeps one pending run per group and a third
+# arrival replaces it, which a daily cron can afford; cancel-in-progress stays
+# false so a running rescan is never cut off. scripts/lint-rescan-steps.sh
+# holds the rule.
+concurrency:
+  group: rescan
+  cancel-in-progress: false
+
 permissions:
   contents: read
   # Task 10.3 (Req 6.42, 6.43): the rescan attests today's scan reports and,
