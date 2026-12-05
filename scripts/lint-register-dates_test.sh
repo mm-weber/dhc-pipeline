@@ -29,6 +29,10 @@
 #     by' column, fails by name (exit 1).
 #   - Exit 2 on usage: more than one argument, or a root without
 #     docs/CONVENTIONS.md. With no argument the root is the script's parent.
+#   - Exit 2, naming the hole, when today or the warning window cannot be
+#     read: a malformed DHC_TODAY (2027-3-5) or a catalogue-policy.yaml
+#     without triage.expiry_warning. Exit 2 lets the rescan step report 'not
+#     evaluated' instead of an error row; python's sys.exit(message) is 1.
 #
 # Every fixture is a sandbox root; the real register is not read here.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
@@ -193,6 +197,14 @@ expect "two arguments are a usage error" 2 "$RC" "$OUT"
 rm "$(doc)"
 OUT=$(timeout 30 "$LINT" "$R" </dev/null 2>&1); RC=$?
 expect "a root without docs/CONVENTIONS.md is a usage error" 2 "$RC" "$OUT" "docs/CONVENTIONS.md"
+
+# 12: today or the warning window that cannot be read exits 2, naming it
+fresh
+OUT=$(DHC_TODAY=2027-3-5 timeout 30 "$LINT" "$R" </dev/null 2>&1); RC=$?
+expect "a malformed DHC_TODAY exits 2 naming it" 2 "$RC" "$OUT" "DHC_TODAY '2027-3-5'"
+fresh; sed -i '/expiry_warning:/d' "$R/catalogue-policy.yaml"
+run
+expect "a policy without expiry_warning exits 2 naming it" 2 "$RC" "$OUT" "expiry_warning is missing"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
