@@ -2653,3 +2653,110 @@ func TestBuildStatus_GeneratedAtIsTheWallClockWhenNowIsUnset(t *testing.T) {
 			before.Format(time.RFC3339), after.Format(time.RFC3339), s.GeneratedAt)
 	}
 }
+
+// -----------------------------------------------------------------------------
+// Req 6.66, 6.47 (F72): one status issue per UTC month, the rollover in the builder
+// -----------------------------------------------------------------------------
+
+// The month in the status and the rollover (spec.md, Plan 2.4, batch 2, PR B
+// item 12). rescan-status takes --month, --rollover and --previous-issue;
+// they reach the builder as StatusInputs.Month, .Rollover and .PreviousIssue.
+// With the rollover, the previous rows with status fixed are dropped before
+// the clocks are computed, so the new month starts from the previous status's
+// open findings only. The spec's example: December's issue holds 40 rows, 12
+// of them fixed; January's first issue starts from the 28 open ones; a
+// finding fixed on 2027-01-01 itself is computed against December's open rows
+// and is January's first fixed row. The body carries both markers (the one
+// scripts/status-issue.sh finds the issue by, and the month it reads) and
+// "Earlier months: #M"; the JSON carries the month.
+func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testing.T) {
+	const decemberIssue = 500
+	cve := func(n int) string { return "CVE-2026-2" + strconv.Itoa(1000+n) }
+	// December's rows: 0..23 undecided, 24..27 decided (affected), 28..39 fixed
+	var december []FindingClock
+	for n := 0; n < 40; n++ {
+		f := FindingClock{Repository: grafanaRepo, ID: cve(n), Severity: "HIGH", FirstSeen: "2026-11-15T00:00:00Z"}
+		switch {
+		case n < 24:
+			f.Status = "undecided"
+		case n < 28:
+			f.Status, f.Decision, f.Decided = "decided", "affected", "2026-11-20T00:00:00Z"
+		default:
+			f.Status, f.Fixed, f.DaysToFix = "fixed", "2026-12-0"+strconv.Itoa(1+n%9), days(17)
+		}
+		december = append(december, f)
+	}
+	// the open row 23 is first seen on 2026-12-10 and absent on 2027-01-01
+	december[23].FirstSeen = "2026-12-10T00:00:00Z"
+
+	january := func(rollover bool) StatusData {
+		in := policyInputs("2027-01-01")
+		in.Month = "2027-01"
+		in.Rollover = rollover
+		in.PreviousIssue = decemberIssue
+		in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Findings: december}
+		var reported []TrivyVuln
+		var sts []VEXStatement
+		for n := 0; n < 28; n++ {
+			if n == 23 {
+				continue // fixed today
+			}
+			reported = append(reported, high(cve(n)))
+			if n >= 24 {
+				sts = append(sts, affected(cve(n), "2026-11-20T00:00:00Z", "2026-11-20T00:00:00Z"))
+			}
+		}
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+			Document: doc(sts...), Reports: []TrivyReport{present("2027-01-01T06:00:00Z", reported, nil)}}}
+		return BuildStatus(in)
+	}
+
+	s := january(true)
+	for n := 28; n < 40; n++ {
+		if _, ok := packageClock(s, grafanaRepo, cve(n), ""); ok {
+			t.Errorf("a row fixed in December stays in December's issue; %s is in January's", cve(n))
+		}
+	}
+	if ag := s.Aggregates; ag.Findings != 28 || ag.Undecided != 23 || ag.Decided != 4 || ag.Fixed != 1 {
+		t.Errorf("January starts from December's 28 open rows, one of them fixed today; got %+v", ag)
+	}
+	if f := clock(t, s, grafanaRepo, cve(23)); f.Status != "fixed" || f.Fixed != "2027-01-01" || f.DaysToFix == nil || *f.DaysToFix != 22 {
+		t.Errorf("a finding absent on 2027-01-01 is computed against December's open rows and is January's first fixed row, 22 days after first seen; got %+v", f)
+	}
+	if s.Month != "2027-01" {
+		t.Errorf("the status carries its month; got %q", s.Month)
+	}
+
+	body := RenderStatusIssue(s)
+	for _, want := range []string{StatusMarker, "<!-- catalogue-status-month: 2027-01 -->", "Earlier months: #500", "fixed (1)"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the January body carries %q; got:\n%s", want, body)
+		}
+	}
+	raw, ok := ExtractFencedJSON(body)
+	if !ok {
+		t.Fatalf("no fenced json block in:\n%s", body)
+	}
+	var data map[string]any
+	if err := json.Unmarshal(raw, &data); err != nil {
+		t.Fatalf("fenced block does not parse: %v", err)
+	}
+	if data["month"] != "2027-01" {
+		t.Errorf("month joins the JSON; got %v in:\n%s", data["month"], raw)
+	}
+	if back, err := ParseStatus(raw); err != nil || back.Month != "2027-01" {
+		t.Errorf("the month round-trips through the data; got %q, %v", back.Month, err)
+	}
+
+	// without --previous-issue there is no "Earlier months" line
+	s.PreviousIssue = 0
+	if body := RenderStatusIssue(s); strings.Contains(body, "Earlier months") {
+		t.Errorf("no earlier issue given, none named; got:\n%s", body)
+	}
+
+	// without --rollover the previous fixed rows are carried forward, as before
+	kept := january(false)
+	if ag := kept.Aggregates; ag.Findings != 40 || ag.Fixed != 13 {
+		t.Errorf("only the rollover drops the fixed rows; without it all 40 stay, 13 fixed; got %+v", ag)
+	}
+}
