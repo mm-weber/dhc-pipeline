@@ -72,8 +72,23 @@
 #      workflow file never holds the text REATTEST_DEFINITION_OF, in a
 #      comment either: scripts/reattest.sh asks the same helper as step
 #      scan, and a replaced helper there would make the two disagree.
+#   R10 (finding F58, Req 4.10) the rescan summary never prints 0 for a
+#      compat check not made: in the run block of step authenticity a
+#      command calls scripts/check-authenticity.sh and every such command
+#      keeps its output with | tee "$OUT/authenticity.txt"; a command writes
+#      lapsed= and every such command greps the script's closing line
+#      ('^check-authenticity: ... lapsed compat review-by date') in
+#      "$OUT/authenticity.txt", so lapsed stays empty when the script exited
+#      before it (the active-set read refused, say); a command writes
+#      compat_unevaluated= as the count of the compat records with
+#      ok == null. In the run block of step summary no line naming
+#      steps.authenticity.outputs.lapsed carries a fallback ("||"), the text
+#      'compat review-by dates: not evaluated' is there and
+#      steps.authenticity.outputs.compat_unevaluated is named. Example: a
+#      run whose active-set read refused printed "0 lapsed"; it reads "not
+#      evaluated".
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2, R5, R6, R7, R8 and R9 is the whole command and a "||" counts wherever it sits
+# R2, R5, R6, R7, R8, R9 and R10 is the whole command and a "||" counts wherever it sits
 # in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
@@ -100,6 +115,11 @@
 #   For R9 also: what the 'if ! ' branch of the definition read does is not
 #   read, as for R8; that the read comes before the compile and the scan,
 #   and that nothing overwrites the variable between them are not found.
+#   For R10 also: that the grep sits in the condition of the lapsed write
+#   (and not beside it), that the summary's branches are in the right order
+#   and print the right outputs, and that rc is taken from the pipeline are
+#   not found; the closing line's wording is held by
+#   scripts/check-authenticity_test.sh, not here.
 # The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
@@ -136,6 +156,15 @@ COMPILE_ARGS, COMPILE_GUESS = '"$definition" "$digest"', '"$name" "$digest"'
 SCAN_ARGS, SCAN_GUESS = '"$ref" "$definition"', '"$ref" "$name"'
 DEFINITION_CALL = 'if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then'  # the whole command (R9)
 OVERRIDE = "REATTEST_DEFINITION_OF"                    # the re-attestation's helper seam, the tests' only (R9)
+AUTH, SUMMARY = "authenticity", "summary"              # the compat check and the summary line it feeds (R10)
+AUTH_SCRIPT = "scripts/check-authenticity.sh"
+AUTH_TEE = '| tee "$OUT/authenticity.txt"'
+AUTH_TXT = '"$OUT/authenticity.txt"'
+CLOSING = "lapsed compat review-by date"               # the script's closing line, which the lapsed write greps (R10)
+UNEVAL_COUNT = 'select(.class == "compat" and .ok == null)'
+LAPSED_OUT = "steps.authenticity.outputs.lapsed"
+UNEVAL_OUT = "steps.authenticity.outputs.compat_unevaluated"
+NOT_EVALUATED = "compat review-by dates: not evaluated"
 # 'if ! ', then any env assignments, then the script path (R8)
 COMPILE_IF = re.compile(r'''\s*if ! (?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*''' + re.escape(COMPILE) + r'(?:\s|;|$)')
 try:
@@ -171,7 +200,7 @@ def err(msg):
     global violations
     print(f"::error file={path}::lint-rescan-reads: {msg}")
     violations += 1
-for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS]:
+for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS, AUTH, SUMMARY]:
     if sid not in by_id:
         err(f"no step with `id: {sid}` in any job; the rules are measured on it")
 if violations:
@@ -260,8 +289,31 @@ if not epss_lines:
 for l in epss_lines:
     if ASKED_ARG not in l:
         err(f"step '{FILL}' sets {EPSS_ARG} without {ASKED_ARG} on the line '{l.strip()}'; the reporter fills in an EPSS cell only for an id the lookup asked, and that list is cves.txt (F18, R7)")
+auth_lines = run_lines(by_id[AUTH])
+auth_calls = [l for l in auth_lines if AUTH_SCRIPT in l]
+if not auth_calls:
+    err(f"step '{AUTH}' does not call {AUTH_SCRIPT}; the compat review-by dates are read from its records and its closing line (F58, Req 4.10, R10)")
+for l in auth_calls:
+    if AUTH_TEE not in l:
+        err(f"step '{AUTH}' calls {AUTH_SCRIPT} in the command '{l.strip()}' without '{AUTH_TEE}'; the script's output is kept so the lapsed write can grep its closing line (F58, Req 4.10, R10)")
+lapsed_writes = [l for l in auth_lines if re.search(r'(?<![A-Za-z_])lapsed=', l)]
+if not lapsed_writes:
+    err(f"step '{AUTH}' writes no lapsed= output; the summary reads it (F58, Req 4.10, R10)")
+for l in lapsed_writes:
+    if not ("grep" in l and "^check-authenticity: " in l and CLOSING in l and AUTH_TXT in l):
+        err(f"step '{AUTH}' writes lapsed= in the command '{l.strip()}', which does not grep the script's closing line ('^check-authenticity: ... {CLOSING}(s)') in {AUTH_TXT}; written unguarded, a script that exited before its compat loop reads as 0 lapsed (F58, Req 4.10, R10)")
+if not any("compat_unevaluated=" in l and UNEVAL_COUNT in l for l in auth_lines):
+    err(f"step '{AUTH}' writes no compat_unevaluated= output counting the compat records not evaluated ({UNEVAL_COUNT}); a chart.yaml that does not parse would read as 0 lapsed (F58, Req 4.10, R10)")
+summary_lines = run_lines(by_id[SUMMARY])
+for l in summary_lines:
+    if LAPSED_OUT in l and "||" in l:
+        err(f"step '{SUMMARY}' names {LAPSED_OUT} with a fallback ('||') on the line '{l.strip()}'; an empty lapsed is a compat check not made, never 0 lapsed (F58, Req 4.10, R10)")
+if not any(NOT_EVALUATED in l for l in summary_lines):
+    err(f"step '{SUMMARY}' never prints '{NOT_EVALUATED}'; a compat check not made is said by name (F58, Req 4.10, R10)")
+if not any(UNEVAL_OUT in l for l in summary_lines):
+    err(f"step '{SUMMARY}' does not name {UNEVAL_OUT}; the charts whose compat review-by date was not evaluated are counted, never 0 lapsed (F58, Req 4.10, R10)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), and the workflow never names {OVERRIDE}")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT})")
 PY

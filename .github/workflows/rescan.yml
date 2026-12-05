@@ -562,13 +562,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          scripts/check-authenticity.sh . "$OUT/authenticity.jsonl"; rc=$?
+          scripts/check-authenticity.sh . "$OUT/authenticity.jsonl" | tee "$OUT/authenticity.txt"; rc=$?
           {
             echo "verified=$(jq -s '[.[] | select(.class != "compat" and .ok == true)] | length' "$OUT/authenticity.jsonl")"
             echo "mismatched=$(jq -s '[.[] | select(.class != "compat" and .ok == false)] | length' "$OUT/authenticity.jsonl")"
             echo "unmeasured=$(jq -s '[.[] | select(.ok == null)] | length' "$OUT/authenticity.jsonl")"
-            echo "lapsed=$(jq -s '[.[] | select(.class == "compat" and .ok == false)] | length' "$OUT/authenticity.jsonl")"
           } >> "$GITHUB_OUTPUT"
+          # F58 (Req 4.10): lapsed is written only when the script printed its
+          # closing line, so a script that exited before its compat loop (the
+          # active-set read refused) leaves it empty and the summary says
+          # "not evaluated", never "0 lapsed". compat_unevaluated counts the
+          # charts whose chart.yaml does not parse (ok == null). Held by
+          # scripts/lint-rescan-reads.sh, R10.
+          if grep -qE '^check-authenticity: .* lapsed compat review-by date\(s\)' "$OUT/authenticity.txt"; then echo "lapsed=$(jq -s '[.[] | select(.class == "compat" and .ok == false)] | length' "$OUT/authenticity.jsonl")" >> "$GITHUB_OUTPUT"; fi
+          echo "compat_unevaluated=$(jq -s '[.[] | select(.class == "compat" and .ok == null)] | length' "$OUT/authenticity.jsonl")" >> "$GITHUB_OUTPUT"
           # One open issue per definition with a mismatch (`ok == false`, never
           # a not-measured `ok == null`), found by its marker (the cve issues'
           # convention): a signal that persists is one issue that stays open,
@@ -1167,6 +1174,7 @@ jobs:
           exit "$rc"
 
       - name: summary
+        id: summary
         if: always()
         run: |
           set -euo pipefail
@@ -1192,7 +1200,16 @@ jobs:
               echo "- open cve issues with an EPSS or KEV cell filled in: the fill-in step did not run or did not finish (F18, F19)"
             fi
             echo "- removed repositories (F8, Req 2.32): ${{ steps.removed.outcome == 'success' && 'no unpublished one serves a tag to an anonymous consumer' || steps.removed.outcome == 'failure' && 'the check failed, the step names why' || 'not checked' }}"
-            echo "- authenticity signals: ${{ steps.authenticity.outputs.verified || 0 }} verified, ${{ steps.authenticity.outputs.mismatched || 0 }} mismatched, ${{ steps.authenticity.outputs.unmeasured || 0 }} not measured, ${{ steps.authenticity.outputs.lapsed || 0 }} lapsed compat review-by date(s)"
+            echo "- authenticity signals: ${{ steps.authenticity.outputs.verified || 0 }} verified, ${{ steps.authenticity.outputs.mismatched || 0 }} mismatched, ${{ steps.authenticity.outputs.unmeasured || 0 }} not measured"
+            # F58 (Req 4.10): a compat check not made is said by name, never 0
+            # lapsed (scripts/lint-rescan-reads.sh, R10).
+            if [ "${{ steps.authenticity.outputs.compat_unevaluated || 0 }}" != 0 ]; then
+              echo "- compat review-by dates: not evaluated for ${{ steps.authenticity.outputs.compat_unevaluated }} chart(s) whose chart.yaml does not parse (Req 4.10)"
+            elif [ -z "${{ steps.authenticity.outputs.lapsed }}" ]; then
+              echo "- compat review-by dates: not evaluated, check-authenticity.sh did not finish (the authenticity step names why; Req 4.10)"
+            else
+              echo "- compat review-by dates: ${{ steps.authenticity.outputs.lapsed }} lapsed (Req 4.9)"
+            fi
             echo "- governance: private vulnerability reporting ${{ steps.governance.outputs.reporting || 'not checked' }}, ${{ steps.governance.outputs.compared || 0 }} committed ruleset(s) compared, ${{ steps.governance.outputs.differences || 0 }} difference(s), ${{ steps.governance.outputs.live_only || 0 }} live-only ruleset(s)"
             echo "- revocations: ${{ steps.governance.outputs.revoked || 0 }} recorded, ${{ steps.governance.outputs.revoked_referenced || 0 }} still referenced by a catalogue tag"
             echo "- consumer smoke test: ${{ steps.smoke.outputs.ref || 'not run' }}, ${{ steps.smoke.outputs.failed_steps || 0 }} failed step(s); statements: ${{ steps.smoke.outputs.suppressed || 0 }} suppressed a reported finding, ${{ steps.smoke.outputs.unneeded || 0 }} had nothing to suppress, ${{ steps.smoke.outputs.missing || 0 }} missing in the authoritative consumer"
