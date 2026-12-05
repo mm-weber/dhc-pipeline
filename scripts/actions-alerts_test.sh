@@ -638,5 +638,56 @@ REPO_ID=123456789 run
   && pass "repository-id link back to a page already read: exit 1 naming 'already read', no issue, no report" \
   || fail "repository-id link back to a page already read: want exit 1 and an ::error::actions-alerts: line naming 'already read'" "rc=$RC" "stderr: $ERR"
 
+# 19: a refused next-page link is named (rescan run 47359767343 logged four
+#     'a Link header that leaves the alert list' lines and no url, so nobody
+#     could see which link GitHub sent). Every refusal of a rel="next" link
+#     names the refused url: the ::error::actions-alerts: line and every
+#     retrying line that gives the refusal carry it, e.g. 'a Link header that
+#     leaves the alert list: https://api.example.com/repositories/123456789/...'.
+#     (a) another repository, (b) another host on the id form, (c) the id form
+#     with GITHUB_REPOSITORY_ID unset, (d) a link back to a page already read.
+#     (e) a link that is not printable ASCII (an escape sequence, a non-ASCII
+#     letter) is named '<unprintable link>' and none of its bytes is printed.
+#     No token and no header other than the url is printed.
+while IFS='|' read -r label repo_id want link; do
+  fresh
+  case "$label" in
+    "page already read")
+      page first 200 "$(next CUR2)" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+      page CUR2 200 "$(next CUR3)" "$(alert 4 actions actions/checkout GHSA-dddd-eeee-ffff | alerts)"
+      page CUR3 200 "$(next CUR2)" "$(alert 5 actions actions/cache GHSA-gggg-hhhh-iiii | alerts)"
+      link=$(next CUR2) ;;
+    *) page first 200 "$link" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)" ;;
+  esac
+  if [ "$repo_id" = - ]; then run; else REPO_ID="$repo_id" run; fi
+  ERRLINE=$(grep '^::error::actions-alerts: ' <<<"$ERR")
+  [ "$RC" -eq 1 ] && grep -qF "$want" <<<"$ERRLINE" && grep -qF "$link" <<<"$ERRLINE" \
+    && ! grep -F "$want" <<<"$ERR" | grep -vqF "$link" \
+    && pass "named refusal, $label: the ::error:: line and every retrying line name '$want' and the url" \
+    || fail "named refusal, $label: want exit 1 and every line naming '$want' to name $link" "rc=$RC" "stderr: $ERR"
+  ! grep -qF -- 'alerts-secret' <<<"$OUT$ERR" && ! grep -qiE 'rel=|content-type|authorization|bearer' <<<"$ERR" \
+    && pass "named refusal, $label: no token and no other header printed" \
+    || fail "named refusal, $label: a token or another header printed" "stderr: $ERR"
+done <<'LINKS'
+another repository|-|leaves the alert list|https://api.github.com/repos/acme/other/dependabot/alerts?state=open&per_page=100&after=X
+another host|123456789|leaves the alert list|https://api.example.com/repositories/123456789/dependabot/alerts?after=X
+GITHUB_REPOSITORY_ID unset|-|GITHUB_REPOSITORY_ID|https://api.github.com/repositories/123456789/dependabot/alerts?state=open&per_page=100&after=Y3Vyc29yOnYyOpK0
+page already read|-|already read|
+LINKS
+for label in "an escape sequence" "a non-ASCII letter"; do
+  fresh
+  case "$label" in
+    "an escape sequence") link=$'https://api.github.com/repos/acme/other/dependabot/alerts?after=X\e]0;pwned\a' ;;
+    "a non-ASCII letter") link=$'https://api.github.com/repos/acme/other/dependabot/alerts?after=pwn\xc3\xa9d' ;;
+  esac
+  page first 200 "$link" "$(alert 3 actions actions/download-artifact GHSA-aaaa-bbbb-cccc | alerts)"
+  run
+  [ "$RC" -eq 1 ] && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF "leaves the alert list" \
+    && grep '^::error::actions-alerts: ' <<<"$ERR" | grep -qF '<unprintable link>' \
+    && ! LC_ALL=C grep -q '[^ -~]' <<<"$ERR" && ! grep -qF 'pwn' <<<"$ERR" \
+    && pass "named refusal, $label: the link is named '<unprintable link>', none of its bytes printed" \
+    || fail "named refusal, $label: want exit 1, '<unprintable link>' on the ::error:: line and only printable ASCII on stderr" "rc=$RC" "stderr: $(LC_ALL=C cat -v <<<"$ERR")"
+done
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all actions-alerts tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
