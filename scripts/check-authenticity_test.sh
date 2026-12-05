@@ -155,6 +155,23 @@ grep -q "::warning::check-authenticity: chart valkey: the compat decision's revi
 grep -q "1 lapsed compat review-by date(s)" <<<"$out" && pass "and counted" || fail "count" "$out"
 [ "$(rec 'select(.class == "compat" and .ok) | .definition')" = "chart/grafana" ] && pass "a future date is recorded as ahead" || fail "future" "$(cat "$SB/out.jsonl")"
 
+# 6b: Req 4.10 (F58): a chart.yaml that does not parse is not skipped in
+#     silence. It is named on an ::error line, recorded with no verdict
+#     (ok: null, "not evaluated"), counted with the not measured, and the run
+#     exits 2 as for any unmeasured signal; it is neither lapsed nor ahead. A
+#     chart with no compat: block stays silent, as before.
+fresh
+git_def valkey signed-commit valkey-io/valkey 9.1.2 "$COMMIT"; refs "refs/tags/9.1.2^{}|" "refs/tags/9.1.2|$COMMIT"; verification commit valkey-io/valkey "$COMMIT" true valid
+mkdir -p "$SB/root/chart/valkey" "$SB/root/chart/grafana"
+printf 'upstream:\n  name: valkey\ncompat:\n  reason: the chart assumes a shell\n review_by: 2026-09-01\n' > "$SB/root/chart/valkey/chart.yaml" # a broken indent
+printf 'upstream:\n  name: grafana\n' > "$SB/root/chart/grafana/chart.yaml"
+out=$(run); rc=$?
+[ "$rc" -eq 2 ] && pass "a chart.yaml that does not parse fails the run with the not-measured code" || fail "rc=$rc" "$out"
+grep -qF "::error::check-authenticity: chart valkey: chart.yaml does not parse; its compat review-by date was not evaluated (Req 4.10)" <<<"$out" && pass "the chart that does not parse is named on an error line" || fail "unparsed chart" "$out"
+[ "$(rec 'select(.class == "compat") | [.definition, (.ok | tostring), .detail] | join("|")')" = "chart/valkey|null|not evaluated: chart.yaml does not parse" ] && pass "one compat record, no verdict, not evaluated" || fail "record" "$(cat "$SB/out.jsonl")"
+grep -q "1 signal(s) verified, 0 mismatch(es), 1 not measured, 0 lapsed compat review-by date(s)" <<<"$out" && pass "counted with the not measured, not as lapsed" || fail "summary" "$out"
+grep -q "grafana" <<<"$out" && fail "a chart without compat: is named" "$out" || pass "a chart without a compat: block stays silent"
+
 # 7: Req 3.10 (task 14.2): an inactive definition is outside the tracking
 #    scope, so its signal is not re-verified: a tag that moved under it does
 #    not fail the run, no record is written for it, and the summary says so
