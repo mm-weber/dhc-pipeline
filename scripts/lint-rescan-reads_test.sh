@@ -4,7 +4,8 @@
 # open cve issues fail closed. The lint reads the workflow as YAML and fails
 # naming each step that breaks one of three rules:
 #   R1 the step with id issues_map runs scripts/open-cve-issues.sh map and
-#      the step with id dedup runs scripts/open-cve-issues.sh ids;
+#      the step with id dedup runs scripts/open-cve-issues.sh filed (the ids
+#      of every cve issue, open or closed; F76, Req 6.65);
 #   R2 no line calling scripts/open-cve-issues.sh in either step carries a
 #      fallback (a "||" anywhere on that line);
 #   R3 the step with id reattest has an if: naming
@@ -40,7 +41,7 @@ wf() { # writes $SB/rescan.yml from the step lines given
 fresh() { SB=$(mktemp -d); }
 # The good workflow's variable parts; a bad variant overrides exactly one.
 MAP_READ='scripts/open-cve-issues.sh map > "$OUT/issues.json"'
-IDS_READ='scripts/open-cve-issues.sh ids > "$OUT/existing.json"'
+IDS_READ='scripts/open-cve-issues.sh filed > "$OUT/existing.json"'  # the dedup read: every cve issue, open or closed (F76)
 REATTEST_IF="always() && steps.issues_map.outcome == 'success'"
 REPORT_IF="always() && steps.dedup.outcome == 'success'"
 # The unscanned record's parts (R4, R5). reads_wf writes them by default, so
@@ -202,7 +203,7 @@ CONT='            '  # a continuation line's indent inside the run block
 fresh; reads_wf "scripts/open-cve-issues.sh map \\${NL}${CONT}"'> "$OUT/issues.json" || echo "{}" > "$OUT/issues.json"' "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R2: a fallback on the continuation line of the map read fails naming issues_map" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "issues_map" "||"
-fresh; reads_wf "$MAP_READ" "scripts/open-cve-issues.sh ids \\${NL}${CONT}"'> "$OUT/existing.json" || echo "[]" > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
+fresh; reads_wf "$MAP_READ" "scripts/open-cve-issues.sh filed \\${NL}${CONT}"'> "$OUT/existing.json" || echo "[]" > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R2: a fallback on the continuation line of the ids read fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "dedup" "||"
 UNSCANNED_CHECK="$CHECK_GOOD \\${NL}${CONT}|| true"
@@ -220,7 +221,7 @@ out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R2: the fallback put back on the ids read fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "||" "R2"
 fresh; reads_wf "$MAP_READ" 'gh issue list --state open --label cve --json body > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
-expect "R1: the ids read done inline with gh fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh ids" "R1"
+expect "R1: the ids read done inline with gh fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh filed" "R1"
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 grep -vxF '        id: dedup' "$SB/rescan.yml" > "$SB/no-dedup.yml"
 out=$("$LINT" "$SB/no-dedup.yml" 2>&1); rc=$?
@@ -557,6 +558,17 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 grep -vxF '        id: summary' "$SB/rescan.yml" > "$SB/no-summary.yml"
 out=$("$LINT" "$SB/no-summary.yml" 2>&1); rc=$?
 expect "R10: a workflow without the step id summary is refused by name" 1 "$rc" "$out" "::error file=$SB/no-summary.yml::" "id: summary"
+
+# 15: the duplicate check reads every filed cve issue, open or closed (F76,
+#     Req 6.65; R1). Example: CVE-2026-100349 on kin-openapi in grafana, its
+#     issue closed, is reported again on a day the lifecycle withholds
+#     reopens. Read with mode ids (open issues only, today's shape) the id is
+#     not in existing.json and a second issue is filed; read with mode filed
+#     it is, nothing is filed, and the next attested day the lifecycle
+#     reopens the closed issue (Req 6.57)
+fresh; reads_wf "$MAP_READ" 'scripts/open-cve-issues.sh ids > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R1: step dedup reading the open issues only (mode ids) fails naming dedup and mode filed" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh filed" "R1"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
