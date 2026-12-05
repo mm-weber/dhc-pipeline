@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# status-issue.sh <body-file>
+# status-issue.sh <body-file> <month>
 #
-# The rescan's lookup of the open "Catalogue status" issue (finding F4). The
-# daily rescan reads the clock history from that issue's body and updates the
-# issue in place.
+# The rescan's lookup of the "Catalogue status" issue (finding F4), one issue
+# per UTC month since F72 (Req 6.66, 6.67). <month> is YYYY-MM, the month of
+# the run (the workflow passes date -u +%Y-%m, read once per run). The daily
+# rescan reads the clock history from the named issue's body.
 #
-# gh is asked for the REST list of the repository's open issues (gh api
-# --paginate
-# "repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc";
+# gh is asked for the REST list of the repository's issues, open and closed
+# (gh api --paginate
+# "repos/{owner}/{repo}/issues?state=all&per_page=100&sort=created&direction=asc";
 # gh fills {owner}/{repo} from GH_REPO or the checkout), once per attempt. The
 # list is read oldest first (sort=created, direction=asc): read newest first,
-# an issue closed between two page requests moves a later entry back across
-# the page boundary, where it is never read, and if that is the status issue
-# the answer is "none"; read oldest first, the long-lived status issue sits
-# near the start and closes only move entries earlier. The list is
+# an issue opened between two page requests moves a later entry across the
+# page boundary, where it is never read; read oldest first, the status issues
+# sit near the start. The list is
 # not read with 'gh issue list': gh sends that call, with --label as with
 # --search, as a search query, and a search answer can be stale or incomplete
 # and still be a valid array, which would read as "no status issue yet"; it
@@ -29,10 +29,24 @@
 # offset-based: an issue opened between two page requests pushes an entry
 # onto the next page, so the same issue can come back on two pages. Entries
 # with the same number and the same body are one issue and count once.
+# Neither the title nor the status label plays a part: an issue titled
+# "Catalogue status 2026-12" whose body carries no marker is not read.
 #
-# The marked issue's number is printed on stdout and its body is written to
-# <body-file>. When no open issue carries the marker there is no status issue
-# yet: nothing is printed, <body-file> is left existing and empty, exit 0.
+# A marked issue's month is read from a second marker in its body,
+# <!-- catalogue-status-month: YYYY-MM -->. A marked issue without it is the
+# legacy issue (#151 today), older than every month.
+#
+# The answer is one line on stdout:
+#   current N   issue N is <month>'s issue;
+#   rollover M  <month> has no issue yet; M is the issue of the latest month
+#               before <month>, or the legacy issue when no such month has
+#               one (example: for 2026-12, November's issue before October's,
+#               whatever their numbers or their order in the list);
+#   none        no issue carries the marker: there is no status issue yet.
+# Then one line 'close K' for every other marked issue still open (example:
+# 'current 170' with the legacy #151 and November's #160 still open is
+# followed by 'close 151' and 'close 160'). The body of N or M is written to
+# <body-file>; with 'none', <body-file> is left existing and empty. Exit 0.
 #
 # <body-file> is written whole or not at all: the content goes to a temporary
 # file beside it, which is then moved into place. When any step of that
@@ -41,13 +55,13 @@
 # fails) the lookup fails by name on stderr, naming the file, prints nothing
 # on stdout and leaves no temporary file and no new body file behind, exit 1
 # (a body file that existed before stays as it was, with its old content): a
-# cut or missing body would read downstream as "no history", so the number is
+# cut or missing body would read downstream as "no history", so the answer is
 # never printed beside one.
 #
-# More than one open issue carrying the marker is refused: the lookup cannot
-# say which one holds the clock history, so it does not pick the first. It
-# fails by name on stderr, naming every marked issue as #N, prints nothing on
-# stdout and does not write <body-file>, exit 1.
+# More than one legacy issue (marked, no month marker) is refused: the
+# lookup cannot say which one holds the clock history, so it does not pick
+# the first. It fails by name on stderr, naming every legacy issue as #N,
+# prints nothing on stdout and does not write <body-file>, exit 1.
 #
 # A gh call that fails, or whose answer is not one JSON array of objects per
 # page, or one array joining the pages (nothing at all, an object among the documents, an array item that is
@@ -65,10 +79,10 @@
 # on stdout and <body-file> is not written, exit 1.
 #
 # Exit codes: 0 the lookup answered (one status issue, or none yet); 1 the
-# lookup failed after every attempt, more than one issue carries the marker,
-# <body-file> could not be written, or the temporary file for gh's stderr
-# could not be created; 2 usage (not exactly one argument: gh
-# is not asked).
+# lookup failed after every attempt, more than one legacy issue carries the
+# marker, <body-file> could not be written, or the temporary file for gh's
+# stderr could not be created; 2 usage (not exactly two arguments: gh is not
+# asked).
 #
 # Seams for the tests: a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
@@ -79,8 +93,8 @@ set -uo pipefail
 # The marker a status issue's body carries.
 MARKER='<!-- catalogue-status -->'
 
-if [ $# -ne 1 ]; then echo "usage: status-issue.sh <body-file>" >&2; exit 2; fi
-body_file=$1
+if [ $# -ne 2 ]; then echo "usage: status-issue.sh <body-file> <month>" >&2; exit 2; fi
+body_file=$1 month=$2
 
 # err holds gh's stderr of the last attempt; tmp is the body's temporary file
 # while it is not yet moved into place. Neither outlives the lookup.
@@ -106,7 +120,7 @@ write_body() {
 
 attempt=1; total=$(retry_total)
 while :; do
-  if out=$(gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc" 2>"$err"); then
+  if out=$(gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100&sort=created&direction=asc" 2>"$err"); then
     jq -es 'length >= 1 and all(.[]; type == "array" and all(.[]; type == "object"))' <<<"$out" >/dev/null 2>&1 && break
     reason="gh's answer is not a JSON array of objects"
   else
@@ -118,17 +132,35 @@ while :; do
     exit 1
   fi
   attempt=$((attempt + 1))
-  echo "retrying gh api (open issues) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
+  echo "retrying gh api (issues) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
   sleep "${rest%%|*}"
 done
+# The answer, read from the marked issues: refuse (the legacy issues, when
+# more than one), line (the answer line), named (the issue it names, as a
+# one-element array, or none), close (every other marked issue still open).
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
-marked=$(jq -cs --arg m "$MARKER" '[.[][] | select((has("pull_request") | not) and ((.body // "") | contains($m)))] | unique_by([.number, .body])' <<<"$out") || exit 1
-count=$(jq 'length' <<<"$marked")
-if [ "$count" -eq 0 ]; then write_body :; exit 0; fi
-if [ "$count" -gt 1 ]; then
+answer=$(jq -cs --arg m "$MARKER" --arg month "$month" '
+  [.[][] | select((has("pull_request") | not) and ((.body // "") | contains($m)))]
+  | unique_by([.number, .body])
+  | map(. + {month: ((.body | capture("<!-- catalogue-status-month: (?<m>[0-9]{4}-[0-9]{2}) -->") | .m) // null)})
+  | map(select(.month == null)) as $legacy
+  | if ($legacy | length) > 1 then {refuse: [$legacy[].number]}
+    else
+      (first(.[] | select(.month == $month))
+       // (map(select(.month != null and .month < $month)) | max_by(.month))
+       // ($legacy | first)) as $pick
+      | {refuse: [],
+         line: (if $pick == null then "none"
+                elif $pick.month == $month then "current \($pick.number)"
+                else "rollover \($pick.number)" end),
+         named: [$pick // empty],
+         close: [.[] | select(.state == "open" and .number != $pick.number) | .number]}
+    end' <<<"$out") || exit 1
+if [ "$(jq '.refuse | length' <<<"$answer")" -gt 0 ]; then
   # shellcheck disable=SC2016  # jq expressions, not shell expansion
-  echo "::error::status-issue: ${count} open issues carry the status marker, the lookup needs exactly one: $(jq -r '[.[] | "#\(.number)"] | join(", ")' <<<"$marked"); close all but the one holding the clock history" >&2
+  echo "::error::status-issue: $(jq '.refuse | length' <<<"$answer") issues carry the status marker without a month marker (legacy), the lookup needs at most one: $(jq -r '[.refuse[] | "#\(.)"] | join(", ")' <<<"$answer"); close all but the one holding the clock history" >&2
   exit 1
 fi
-write_body jq -j '.[0].body' <<<"$marked"
-jq -r '.[0].number' <<<"$marked"
+named=$(jq -c '.named' <<<"$answer")
+if [ "$(jq 'length' <<<"$named")" -eq 0 ]; then write_body :; else write_body jq -j '.[0].body' <<<"$named"; fi
+jq -r '.line, (.close[] | "close \(.)")' <<<"$answer"
