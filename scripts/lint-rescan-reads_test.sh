@@ -130,6 +130,20 @@ AUTH_LAPSED="$AUTH_LAPSED_GOOD"  # the authenticity step's line writing lapsed
 AUTH_UNEVAL="$AUTH_UNEVAL_GOOD"  # the authenticity step's line counting the compat records not evaluated
 SUMMARY_COMPAT_GOOD='if [ "${{ steps.authenticity.outputs.compat_unevaluated || 0 }}" != 0 ]; then'"${NL}          "'  echo "- compat review-by dates: not evaluated for ${{ steps.authenticity.outputs.compat_unevaluated }} chart(s) whose chart.yaml does not parse (Req 4.10)"'"${NL}          "'elif [ -z "${{ steps.authenticity.outputs.lapsed }}" ]; then'"${NL}          "'  echo "- compat review-by dates: not evaluated, check-authenticity.sh did not finish (the authenticity step names why; Req 4.10)"'"${NL}          "'else'"${NL}          "'  echo "- compat review-by dates: ${{ steps.authenticity.outputs.lapsed }} lapsed (Req 4.9)"'"${NL}          "'fi'
 SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"  # the summary step's lines reporting the compat review-by dates
+# The status after a failed re-attestation (F71, Req 6.63; R6). The status
+# step reads the re-attestation record: it refuses by name when
+# "$OUT/reattest.jsonl" is missing or empty (scripts/reattest.sh's exit 2,
+# unusable inputs, writes no line), before it calls rescan-status, and hands
+# the record on with --reattest-record. The summary's status line names the
+# digests not re-attested today. reads_wf writes them by default, so every
+# good workflow of this file carries them; a case overrides one variable for
+# one variant and restores it.
+RECORD_GUARD_GOOD='[ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
+STATUS_BUILD_GOOD='go -C triage/rescan run ./cmd/rescan-status \'"${NL}            "'--enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" \'"${NL}            "'--out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"'
+SUMMARY_STATUS_GOOD='notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u)'"${NL}          "'[ -z "$notre" ] || echo "- catalogue status: $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'
+RECORD_GUARD="$RECORD_GUARD_GOOD"    # the status step's refusal on a missing or empty record
+STATUS_BUILD="$STATUS_BUILD_GOOD"    # the status step's call of rescan-status
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"  # the summary step's lines naming the digests not re-attested today
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -152,15 +166,16 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: fill in the EPSS and KEV cells of open cve issues' '        id: refresh' "        if: always() && steps.dedup.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $REFRESH_READ" '          mv "$RUNNER_TEMP/open-bodies.json" "$OUT/open-bodies.json"' "          $REFRESH_EPSS" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
-     '      - name: previous status issue' '        id: status_previous' "        if: always() && steps.reattest.outcome == 'success'" \
+     '      - name: previous status issue' '        id: status_previous' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
      '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" "          $STATUS_ANSWER" "          $STATUS_HANDOFF" \
-     '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" '        run: true' \
+     '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" \
+     '        run: |' '          set -euo pipefail' "          $RECORD_GUARD" "          $STATUS_BUILD" \
      '      - name: catalogue status, published' '        id: status_publish' "        if: always() && steps.status.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $STATUS_PUBLISH" \
      '      - name: authenticity signals' '        id: authenticity' '        if: always()' \
      '        run: |' '          set -uo pipefail' "          $AUTH_CALL" "          $AUTH_LAPSED" "          $AUTH_UNEVAL" '          exit "$rc"' \
      '      - name: summary' '        id: summary' '        if: always()' \
-     '        run: |' '          set -euo pipefail' "          $SUMMARY_COMPAT" \
+     '        run: |' '          set -euo pipefail' "          $SUMMARY_COMPAT" "          $SUMMARY_STATUS" \
      "${tail[@]}"
 }
 
@@ -661,6 +676,65 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 grep -vxF '        id: status_publish' "$SB/rescan.yml" > "$SB/no-status-publish.yml"
 out=$("$LINT" "$SB/no-status-publish.yml" 2>&1); rc=$?
 expect "R6 (F72): a workflow without the step id status_publish is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status-publish.yml::" 'no step with `id: status_publish`'
+
+# 17: the status is built after a failed re-attestation (F71, Req 6.63;
+#     R6). The status step reads the re-attestation record: a line refusing
+#     by name when "$OUT/reattest.jsonl" is missing or empty ('[ -s ... ]'
+#     with an '::error::'), before the call of cmd/rescan-status, and every
+#     such call carries --reattest-record "$OUT/reattest.jsonl". The summary
+#     names the digests not re-attested today. Example: valkey@sha256:1a2b...
+#     failed with "compile"; the status is still built, its rows keep their
+#     last known clocks, and the summary reads "1 digest(s) not re-attested
+#     today: valkey@sha256:1a2b...". On a day reattest.sh exits 2 (unusable
+#     inputs) no line is written, and the status step refuses by name rather
+#     than read every digest as missing. The good shape passes; the call
+#     without the record, the record under another path, no call at all, the
+#     guard removed, a guard that tests only that the file exists, a guard
+#     after the call, a guard that names nothing and a summary that never
+#     says "not re-attested today" each fail naming the step and the rule
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): the status refuses an empty record, hands it on, the summary names the digests: exit 0" 0 "$rc" "$out"
+STATUS_BUILD="${STATUS_BUILD_GOOD/ --reattest-record \"\$OUT\/reattest.jsonl\"/}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): rescan-status called without --reattest-record fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '--reattest-record "$OUT/reattest.jsonl"' "R6"
+STATUS_BUILD="${STATUS_BUILD_GOOD/--reattest-record \"\$OUT\/reattest.jsonl\"/--reattest-record \"\$OUT\/status\/reattest.jsonl\"}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): --reattest-record pointing at another file fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '--reattest-record "$OUT/reattest.jsonl"' "R6"
+STATUS_BUILD='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a status step that never calls cmd/rescan-status fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "cmd/rescan-status" "R6"
+RECORD_GUARD='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): no refusal on a missing or empty record fails naming status and the test" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "R6"
+RECORD_GUARD="${RECORD_GUARD_GOOD/\[ -s /[ -e }"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard testing only that the record exists ('[ -e', an empty record passes) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "R6"
+RECORD_GUARD='true'; STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"; STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): the guard only after the call of rescan-status fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "R6"
+RECORD_GUARD='[ -s "$OUT/reattest.jsonl" ] || exit 1'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard that exits without an '::error::' line fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "::error::" "R6"
+SUMMARY_STATUS='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that never says 'not re-attested today' fails naming summary" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "not re-attested today" "R6"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
