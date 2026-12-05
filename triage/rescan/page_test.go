@@ -185,3 +185,30 @@ func TestRenderPage_ShowsThePackageOfEachRow(t *testing.T) {
 		t.Errorf("two packages of one id render as two table rows: found %d", got)
 	}
 }
+
+// The card draws each digest's attestation word (F69, Req 6.64; task 17), not
+// a yes or no read from whether a document was compiled today. grafana 13.1.2
+// (sha256:9f8e...) whose arm64 scan failed was skipped by the re-attestation
+// with an OpenVEX attestation shown on it: it reads "not scanned, attested
+// earlier, not re-checked today", never "not attested".
+func TestRenderCataloguePage_DrawsTheAttestationOfEachDigest(t *testing.T) {
+	const skipped = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+	s := StatusData{
+		SchemaVersion: 1, GeneratedAt: "2026-12-05",
+		Policy: StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14},
+		Repositories: []RepoStatus{
+			{Repository: grafanaRepo, Digests: []DigestStatus{{Digest: skipped, Tags: []string{"13.1.2-alpine3.23"}, Platforms: []string{"linux/amd64", "linux/arm64"},
+				Scanned: false, Document: false, Attestation: "attested earlier, not re-checked today"}}}},
+	}
+	p := BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.2-alpine3.23"}}}, nil)
+	if len(p.Cards) != 1 || len(p.Cards[0].Digests) != 1 || p.Cards[0].Digests[0].Attestation != "attested earlier, not re-checked today" {
+		t.Fatalf("the card digest carries the status's attestation: %+v", p.Cards)
+	}
+	html := RenderCataloguePage(p)
+	if !strings.Contains(html, "attested earlier, not re-checked today") {
+		t.Errorf("the skipped digest reads \"attested earlier, not re-checked today\" on its card")
+	}
+	if strings.Contains(html, ">not attested<") {
+		t.Errorf("a digest the registry shows attested is not drawn as \"not attested\"")
+	}
+}

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/mm-weber/dhc-pipeline/triage/rescan"
 )
 
 func TestLoadSupported(t *testing.T) {
@@ -61,6 +63,113 @@ func TestLoadSupported(t *testing.T) {
 	must(os.WriteFile(filepath.Join(dir, "trivy", "grafana__837727cbdb70__linux-arm64.json"), []byte("not json"), 0o644))
 	if _, err := LoadSupported(filepath.Join(dir, "enumeration.tsv"), "", filepath.Join(dir, "trivy")); err == nil {
 		t.Errorf("a report that does not parse is an error, not an empty input")
+	}
+}
+
+// The re-attestation record as the status's per-digest input (F69, Req 6.64;
+// task 17). scripts/reattest.sh writes one line per digest of the enumeration:
+// a full line for a digest re-attested or found unchanged (reattested true or
+// false, no failed key), a skip line with what the registry showed on the
+// digest's .att tag (openvex_before.index.openvex: 1 or more, 0, or -1 when
+// the registry could not say), or a failed line naming the step that failed.
+// Each digest's attestation is read from its own line; a digest with no line
+// is an error naming it, because a missing line is not a guess.
+func TestLoadReattestRecord(t *testing.T) {
+	const (
+		grafana = "ghcr.io/mm-weber/dhc/grafana"
+		valkey  = "ghcr.io/mm-weber/dhc/valkey"
+		// grafana 13.1.5 re-attested today; grafana 13.1.2 skipped, its arm64
+		// scan failed, the registry shows one OpenVEX attestation on it
+		reattested = "sha256:4c1d2acf6fbf654a3289b370f2891c1869d9b0f82bb4c9a2e18e859e578a86cd"
+		skipped1   = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		// valkey: unchanged, skipped with two attestations shown, skipped
+		// with none, skipped with the registry unable to say, failed
+		unchanged = "sha256:7e3f95ad3e780dc7ebf53bc7fb7d46de1272aea37caf2f10b53eb90c8fe9aac1"
+		skipped2  = "sha256:b05c011ed7be6e7b37fffc58251f6cf006775b343c68c9887efadd64775c9953"
+		skipped0  = "sha256:d2a97040718fedbc08efceaa8893eee7bc0ceb1aa4ae9edb07b78dc6a10276a3"
+		skippedU  = "sha256:38f6e8c212327b140ebcb68cd8e2310ec0f984bc1b11d5d28aef5acad85c3572"
+		failed    = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
+		arm       = "sha256:5cd944df4068e6422fb257f35a9f2ba03bd72527db8cd945827c6b803c046fe9"
+	)
+	full := func(repo, digest string, reattested bool) string {
+		did := "false"
+		differs := "false"
+		if reattested {
+			did, differs = "true", "true"
+		}
+		return `{"repository":"` + repo + `","digest":"` + digest + `","status":"supported","tags":["13.1.5-alpine3.23"],"manifests":["` + arm + `"],` +
+			`"reports_attested":1,"previous_documents":1,"retries":0,"openvex_before":{"index":{"openvex":1,"rekor":[512345678]},"manifests":{"` + arm + `":{"openvex":1,"rekor":[512345679]}}},` +
+			`"differs":` + differs + `,"wrong_count":false,"reattested":` + did + `,"dry_run":false,"openvex_after":{"index":{"openvex":1,"rekor":[512399999]}},"rekor_retained":[],` +
+			`"compiled":{"statements":14,"affected":1,"under_investigation":0,"lapsed":0}}`
+	}
+	skip := func(repo, digest string, openvex int, rekor string) string {
+		return `{"repository":"` + repo + `","digest":"` + digest + `","skipped":"missing report: ` + arm + ` (linux/arm64)","openvex_before":{"index":{"openvex":` +
+			strconv.Itoa(openvex) + `,"rekor":` + rekor + `}}}`
+	}
+	lines := []string{
+		full(grafana, reattested, true),
+		skip(grafana, skipped1, 1, "[512345678]"),
+		full(valkey, unchanged, false),
+		skip(valkey, skipped2, 2, "[512345678,512345690]"),
+		skip(valkey, skipped0, 0, "[]"),
+		skip(valkey, skippedU, -1, "[]"),
+		`{"repository":"` + valkey + `","digest":"` + failed + `","failed":"compile","retries":0}`,
+	}
+	dir := t.TempDir()
+	record := filepath.Join(dir, "reattest.jsonl")
+	if err := os.WriteFile(record, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	digests := func() []rescan.SupportedDigest {
+		return []rescan.SupportedDigest{
+			{Repository: grafana, Digest: reattested},
+			{Repository: grafana, Digest: skipped1},
+			{Repository: valkey, Digest: unchanged},
+			{Repository: valkey, Digest: skipped2},
+			{Repository: valkey, Digest: skipped0},
+			{Repository: valkey, Digest: skippedU},
+			{Repository: valkey, Digest: failed},
+		}
+	}
+	ds := digests()
+	if err := LoadReattestRecord(record, ds); err != nil {
+		t.Fatalf("every digest of the enumeration has its line: %v", err)
+	}
+	for _, c := range []struct {
+		name, digest, attestation, failed string
+	}{
+		{"re-attested today", reattested, "attested", ""},
+		{"skipped, the registry shows one OpenVEX attestation", skipped1, "attested earlier, not re-checked today", ""},
+		{"unchanged today", unchanged, "attested", ""},
+		{"skipped, the registry shows two", skipped2, "attested earlier, not re-checked today", ""},
+		{"skipped, the registry shows none", skipped0, "not attested", ""},
+		{"skipped, the registry could not say", skippedU, "not re-checked, attestation unknown", ""},
+		{"failed, with the step that failed", failed, "not re-attested today", "compile"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got *rescan.SupportedDigest
+			for i := range ds {
+				if ds[i].Digest == c.digest {
+					got = &ds[i]
+				}
+			}
+			if got.Attestation != c.attestation || got.AttestationFailed != c.failed {
+				t.Errorf("%s@%s: want attestation %q, failed %q; got %q, %q", got.Repository, c.digest, c.attestation, c.failed, got.Attestation, got.AttestationFailed)
+			}
+		})
+	}
+
+	// A digest of the enumeration the record has no line for: the error names it.
+	short := filepath.Join(dir, "short.jsonl")
+	if err := os.WriteFile(short, []byte(strings.Join(lines[:6], "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := LoadReattestRecord(short, digests())
+	if err == nil {
+		t.Fatalf("valkey@%s has no line in the record: an error, not a guess", failed)
+	}
+	if !strings.Contains(err.Error(), valkey+"@"+failed) {
+		t.Errorf("the error names the digest without a line as repository@digest: %v", err)
 	}
 }
 

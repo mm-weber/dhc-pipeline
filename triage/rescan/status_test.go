@@ -2357,6 +2357,84 @@ func TestBuildStatus_FixtureAttestations(t *testing.T) {
 	}
 }
 
+// The attestation of each digest (F69, Req 6.64; task 17): the status carries,
+// per digest, what the re-attestation record says of it, in one of five words,
+// beside the document field the reader of older data reads. Example: grafana
+// 13.1.2 (sha256:9f8e...) whose arm64 scan failed today was skipped by the
+// re-attestation; the registry shows its OpenVEX attestation, so it reads
+// "attested earlier, not re-checked today", not "not attested".
+func TestBuildStatus_EachDigestCarriesItsAttestation(t *testing.T) {
+	const (
+		skipped    = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		reattested = "sha256:4c1d2acf6fbf654a3289b370f2891c1869d9b0f82bb4c9a2e18e859e578a86cd"
+		unchanged  = "sha256:7e3f95ad3e780dc7ebf53bc7fb7d46de1272aea37caf2f10b53eb90c8fe9aac1"
+		none       = "sha256:d2a97040718fedbc08efceaa8893eee7bc0ceb1aa4ae9edb07b78dc6a10276a3"
+		unknown    = "sha256:38f6e8c212327b140ebcb68cd8e2310ec0f984bc1b11d5d28aef5acad85c3572"
+		failed     = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
+	)
+	report := TrivyReport{CreatedAt: "2026-12-05T06:00:00Z", ArtifactName: grafanaRepo + "@" + reattested}
+	in := policyInputs("2026-12-05")
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: reattested, Tags: []string{"13.1.5-alpine3.23"}, Document: doc(), Reports: []TrivyReport{report}, Attestation: "attested"},
+		{Repository: grafanaRepo, Digest: skipped, Tags: []string{"13.1.2-alpine3.23"}, Attestation: "attested earlier, not re-checked today"},
+		{Repository: valkeyRepo, Digest: unchanged, Tags: []string{"9-alpine3.23"}, Document: doc(), Attestation: "attested"},
+		{Repository: valkeyRepo, Digest: none, Tags: []string{"9.1-alpine3.23"}, Attestation: "not attested"},
+		{Repository: valkeyRepo, Digest: unknown, Tags: []string{"9.0-alpine3.23"}, Attestation: "not re-checked, attestation unknown"},
+		{Repository: valkeyRepo, Digest: failed, Tags: []string{"9-alpine3.23-compat"}, Attestation: "not re-attested today", AttestationFailed: "compile"},
+	}
+	data, err := json.Marshal(BuildStatus(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Repositories []struct {
+			Repository string
+			Digests    []map[string]any
+		}
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	byDigest := map[string]map[string]any{}
+	for _, r := range got.Repositories {
+		for _, d := range r.Digests {
+			byDigest[d["digest"].(string)] = d
+		}
+	}
+	for _, c := range []struct {
+		name, digest, attestation, failed string
+		document                          bool
+	}{
+		{"re-attested today", reattested, "attested", "", true},
+		{"skipped, attested earlier", skipped, "attested earlier, not re-checked today", "", false},
+		{"unchanged today", unchanged, "attested", "", true},
+		{"skipped, none shown", none, "not attested", "", false},
+		{"skipped, the registry could not say", unknown, "not re-checked, attestation unknown", "", false},
+		{"failed, with its reason", failed, "not re-attested today", "compile", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, ok := byDigest[c.digest]
+			if !ok {
+				t.Fatalf("%s is in the status", c.digest)
+			}
+			if d["attestation"] != c.attestation {
+				t.Errorf("attestation of %s: want %q, got %v", c.digest, c.attestation, d["attestation"])
+			}
+			if c.failed != "" && d["attestation_failed"] != c.failed {
+				t.Errorf("a failed re-attestation carries its reason: want %q, got %v", c.failed, d["attestation_failed"])
+			}
+			if c.failed == "" {
+				if _, has := d["attestation_failed"]; has {
+					t.Errorf("only a failed re-attestation carries a reason: got %v", d["attestation_failed"])
+				}
+			}
+			if doc, has := d["document"]; !has || doc != c.document {
+				t.Errorf("the document field stays in the JSON for the reader of older data: want %v, got %v (present %v)", c.document, doc, has)
+			}
+		})
+	}
+}
+
 func TestBuildStatus_PartialScanInventsNoAbsence(t *testing.T) {
 	in := policyInputs("2026-09-05")
 	arm := "sha256:5cd9002a2e453d1134f8f028bb173cab19a3870171dbba5ce85baf6da2791690"
