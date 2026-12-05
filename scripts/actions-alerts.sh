@@ -7,15 +7,21 @@
 # no fix pull request; this script makes each one visible instead. Alerts of
 # the other ecosystems are left out: Renovate opens their fixes.
 #
-# The alerts: GET https://api.github.com/repos/<owner/repo>/dependabot/alerts?state=open&per_page=100
+# The alerts: GET https://api.github.com/repos/<owner/repo>/dependabot/alerts?state=open&ecosystem=actions&per_page=100
 # with ALERTS_TOKEN as a bearer token (not RENOVATE_TOKEN, GH_TOKEN or
 # GITHUB_TOKEN: the rescan's own workflow token when it holds
 # 'vulnerability-alerts: read', else a PAT holding 'Dependabot alerts: read';
 # F14 review); it never appears in curl's arguments or in the output,
 # a process list on the runner shows those: the Authorization header goes to
 # curl on stdin (-H @-), written by printf, a shell builtin), every page, following the Link
-# header's rel="next" (a cursor on the same list). A page that does not answer
-# HTTP 200 with a JSON list (a failed connection, any other status, 401 and
+# header's rel="next" (a cursor on the same list). A next link is followed
+# only on the first url's scheme and host, at the first url's path or at
+# /repositories/<id>/dependabot/alerts, the form GitHub's Link uses for this
+# list (rescan 47359767343, 2026-12-04), where <id> is GITHUB_REPOSITORY_ID
+# (a runner default; unset, only the /repos/ form is followed and the refusal
+# says so): another repository, id, host or endpoint, or http, is refused by
+# name. The ecosystem is asked of GitHub and checked again here. A page
+# that does not answer HTTP 200 with a JSON list (a failed connection, any other status, 401 and
 # 403 among them, a body that is no list, a Link that leaves the alert list or
 # returns to a page already read) is tried again, resting as definition-lib.sh
 # sets it (retry_total, retry_rest; DHC_RETRY_RESTS), each retry one line on
@@ -85,15 +91,15 @@ fi
 trap 'rm -rf "$WORK"' EXIT
 : > "$WORK/alerts"
 
-# read_page <url>: judges the page in $WORK/body and $WORK/headers. A list:
+# read_page <url> <first url>: judges the page in $WORK/body and $WORK/headers. A list:
 # its alerts are appended to $WORK/alerts (one JSON line each), its url to
 # $WORK/seen, and the next page's url (empty on the last page) is on stdout.
 # Anything else: the problem on stdout, exit 1, and no file is written.
 read_page() {
-  python3 - "$1" "$WORK" <<'PY'
+  python3 - "$1" "$2" "$WORK" <<'PY'
 import json, os, re, sys
-from urllib.parse import urljoin
-url, work = sys.argv[1:]
+from urllib.parse import urljoin, urlsplit
+url, first, work = sys.argv[1:]
 def refuse(msg):
     print(msg)
     sys.exit(1)
@@ -119,7 +125,17 @@ following = ""
 seen_file = os.path.join(work, "seen")
 if found:
     following = urljoin(url, found.group(1))
-    if not following.startswith(url.split("?", 1)[0] + "?") or not re.fullmatch(r"[!-~]+", following):
+    # GitHub names the next page by the repository's numeric id
+    # (/repositories/<id>/dependabot/alerts), taken only for this repository's id.
+    base, nxt = urlsplit(first), urlsplit(following)
+    repo_id = os.environ.get("GITHUB_REPOSITORY_ID", "")
+    paths = [base.path]
+    if re.fullmatch(r"[0-9]+", repo_id):
+        paths.append("/repositories/" + repo_id + "/dependabot/alerts")
+    if ((nxt.scheme, nxt.netloc) != (base.scheme, base.netloc) or nxt.path not in paths
+            or "?" not in following or not re.fullmatch(r"[!-~]+", following)):
+        if len(paths) == 1 and re.fullmatch(r"/repositories/[0-9]+/dependabot/alerts", nxt.path):
+            refuse("a Link header that leaves the alert list (a /repositories/<id>/ link is followed only for GITHUB_REPOSITORY_ID, which is unset)")
         refuse("a Link header that leaves the alert list")
     seen = [url]
     if os.path.exists(seen_file):
@@ -136,7 +152,8 @@ PY
 }
 
 # The alerts, every page, each page retried on its own.
-url="https://api.github.com/repos/${REPO}/dependabot/alerts?state=open&per_page=100"
+url="https://api.github.com/repos/${REPO}/dependabot/alerts?state=open&ecosystem=actions&per_page=100"
+first="$url"
 total=$(retry_total)
 while [ -n "$url" ]; do
   attempt=1
@@ -149,7 +166,7 @@ while [ -n "$url" ]; do
       reason=$(tr -d '\r' < "$WORK/err" | grep . | tail -n 1)
       reason="${reason:-curl failed without a message}"
     elif [ "$code" = 200 ]; then
-      if next_url=$(read_page "$url"); then url="$next_url"; continue 2; fi
+      if next_url=$(read_page "$url" "$first"); then url="$next_url"; continue 2; fi
       reason="${next_url:-the answer could not be read}"
     else
       remaining=""
