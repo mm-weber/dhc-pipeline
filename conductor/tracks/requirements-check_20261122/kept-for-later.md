@@ -35,6 +35,13 @@ check covers beyond the fix.
   daily checks are anonymous by design (Decision 10), and whether the
   workflow token can list them is unmeasured.
 - **Recorded:** owner, 2026-11-24.
+- **Note 2026-12-04 (F93):** the reason no longer holds as written. Decision
+  10 now says which daily checks are anonymous (governance, visibility,
+  removed repositories) and which run under the workflow's ghcr.io login (the
+  smoke test, the portability scans, the revoked-tags listing through
+  `crane ls`). So the daily checks already carry a token; what still holds is
+  that whether the workflow token can list the namespace's packages through
+  GitHub's packages API is unmeasured. The decision (not now) is unchanged.
 
 ### I2. Pin the Renovate bot's image (from F29)
 

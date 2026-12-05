@@ -642,14 +642,16 @@ jobs:
         if: always() && steps.scan.outcome == 'success'
         run: scripts/portability-step.sh "$OUT" "$GITHUB_OUTPUT"
 
-      # Task 13.4 (Req 9.13): the published consumer recipe, run verbatim
-      # against one supported digest every day, so README's verify section
-      # is a tested contract. A failed instruction step or a suppression
-      # missing in the authoritative consumer fails the run by name; every
-      # other consumer's result goes into the portability block. ADR 0004's
-      # regression check rides along (trivy --vex oci must suppress what the
-      # extracted document suppresses). The digest is the first supported
-      # full-release tag in the enumeration, so it rotates as releases do.
+      # Task 13.4 (Req 9.13): the published consumer recipe, its commands run
+      # unchanged, one step per shell, with REF set to one supported digest
+      # every day (each step ok or failed, with a failed step's exit code), so
+      # README's verify section is a tested contract. A failed instruction
+      # step or a suppression missing in the authoritative consumer fails the
+      # run by name; every other consumer's result goes into the portability
+      # block. ADR 0004's regression check rides along (trivy --vex oci must
+      # suppress what the extracted document suppresses). The digest is the
+      # first supported full-release tag in the enumeration, so it rotates as
+      # releases do.
       - name: consumer smoke test (Req 9.13)
         id: smoke
         if: always() && steps.enumerate.outcome == 'success'

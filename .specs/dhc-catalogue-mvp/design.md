@@ -677,8 +677,10 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      flips. VEX consumers are a declared list of adapters in the policy file
      (9.11, Trivy authoritative, Grype measured second, Scout a fork adds); a
      portability block in every scan summary names divergences (9.12); the
-     manual's consumer recipe runs verbatim daily against one published digest
-     (9.13), turning the README's verification section into a tested contract
+     README's consumer recipe (rendered with the manual's from one source,
+     held equal by render-verification.sh --check) runs daily against one
+     published digest, its published commands unchanged (9.13), turning the
+     README's verification section into a tested contract
      and carrying the trivy-vex-oci regression check from task 10.3. The
      manual-controls register labels every human step deliberate or pending
      automation (9.14); the trust-boundary table lists owner class and seam
@@ -686,8 +688,19 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      notice file and the non-affiliation sentence close F12's obligations
      (9.16, 9.17), unblocking the "production-ready" wording.
    - **Trade-offs**: the daily invariants gain four assertions (reporting
-     enabled, ruleset drift, revoked tags, consumer smoke), all anonymous
-     reads or pulls, no new permissions; the register is one more file humans
+     enabled, ruleset drift, revoked tags, consumer smoke) and no new
+     permissions. Not all of them read anonymously: the rescan job logs in to
+     ghcr.io with the workflow token at its start and never logs out, so a
+     tool that reads docker's config reads under that login. Anonymous: the
+     governance check (check-governance.sh: reporting enabled and ruleset
+     drift, plain HTTPS reads with no token), the visibility check
+     (check-visibility.sh) and the removed-repositories check
+     (check-removed.sh), both curl with no credentials. Under the login: the
+     consumer smoke test, the portability scans, and the revoked-tags check,
+     which reads the tag list enumerate-catalogue.sh takes with `crane ls`.
+     That every catalogue image can be pulled anonymously is asserted by Req
+     2.21 (the visibility check), not by the smoke test. The register is one
+     more file humans
      must keep honest, accepted because unlabelled toil is how F13 happened.
      Costs owned plainly: the portability block runs every declared consumer
      over each supported digest's suppressed statements, roughly multiplying

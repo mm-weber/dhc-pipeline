@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Tests for scripts/consumer-smoke.sh: the daily consumer smoke test (task
 # 13.4, Req 9.13). The recipe README.md publishes between the
-# render-verification markers is extracted and run VERBATIM against one
-# published digest, every step's exit code checked; then the authoritative
+# render-verification markers is extracted and its commands run unchanged,
+# one step per shell, with REF set to one published digest; each step is ok
+# or failed, and a failed step reports its exit code; then the authoritative
 # consumer's suppressions are asserted from the same extracted document: a
 # not_affected or fixed statement whose finding the authoritative consumer
 # still REPORTS is a missing suppression and fails the run; the other
