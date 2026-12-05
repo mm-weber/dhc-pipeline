@@ -92,6 +92,22 @@ DEFINITION_READ_GOOD='if ! definition=$(scripts/definition-of.sh "$repo" "$diges
 DEFINITION_READ="$DEFINITION_READ_GOOD"  # the scan step's line reading the definition
 IMAGE_SCAN_GOOD='if scripts/scan-image.sh "$ref" "$definition" "$vexdir" "$out" --remote; then'
 IMAGE_SCAN="$IMAGE_SCAN_GOOD"    # the scan step's line calling scripts/scan-image.sh
+# The compat report of step authenticity and the summary line it feeds (F58,
+# Req 4.10; R10). reads_wf writes them by default, so every good workflow of
+# this file carries them; a case overrides one variable for one variant and
+# restores it. The step keeps the script's output with tee, writes lapsed
+# only when the script's closing line was printed, and counts the compat
+# records not evaluated; the summary prints "not evaluated" for either,
+# never a 0 for a check not made.
+NL=$'\n'                         # a new line inside a variable's value
+AUTH_CALL_GOOD='scripts/check-authenticity.sh . "$OUT/authenticity.jsonl" | tee "$OUT/authenticity.txt"; rc=$?'
+AUTH_LAPSED_GOOD="if grep -qE '^check-authenticity: .* lapsed compat review-by date\\(s\\)' \"\$OUT/authenticity.txt\"; then echo \"lapsed=\$(jq -s '[.[] | select(.class == \"compat\" and .ok == false)] | length' \"\$OUT/authenticity.jsonl\")\" >> \"\$GITHUB_OUTPUT\"; fi"
+AUTH_UNEVAL_GOOD="echo \"compat_unevaluated=\$(jq -s '[.[] | select(.class == \"compat\" and .ok == null)] | length' \"\$OUT/authenticity.jsonl\")\" >> \"\$GITHUB_OUTPUT\""
+AUTH_CALL="$AUTH_CALL_GOOD"      # the authenticity step's call of the script
+AUTH_LAPSED="$AUTH_LAPSED_GOOD"  # the authenticity step's line writing lapsed
+AUTH_UNEVAL="$AUTH_UNEVAL_GOOD"  # the authenticity step's line counting the compat records not evaluated
+SUMMARY_COMPAT_GOOD='if [ "${{ steps.authenticity.outputs.compat_unevaluated || 0 }}" != 0 ]; then'"${NL}          "'  echo "- compat review-by dates: not evaluated for ${{ steps.authenticity.outputs.compat_unevaluated }} chart(s) whose chart.yaml does not parse (Req 4.10)"'"${NL}          "'elif [ -z "${{ steps.authenticity.outputs.lapsed }}" ]; then'"${NL}          "'  echo "- compat review-by dates: not evaluated, check-authenticity.sh did not finish (the authenticity step names why; Req 4.10)"'"${NL}          "'else'"${NL}          "'  echo "- compat review-by dates: ${{ steps.authenticity.outputs.lapsed }} lapsed (Req 4.9)"'"${NL}          "'fi'
+SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"  # the summary step's lines reporting the compat review-by dates
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -117,6 +133,10 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: previous status issue' '        id: status_previous' "        if: always() && steps.reattest.outcome == 'success'" \
      '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" '          echo "number=${number}" >> "$GITHUB_OUTPUT"' \
      '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" '        run: true' \
+     '      - name: authenticity signals' '        id: authenticity' '        if: always()' \
+     '        run: |' '          set -uo pipefail' "          $AUTH_CALL" "          $AUTH_LAPSED" "          $AUTH_UNEVAL" '          exit "$rc"' \
+     '      - name: summary' '        id: summary' '        if: always()' \
+     '        run: |' '          set -euo pipefail' "          $SUMMARY_COMPAT" \
      "${tail[@]}"
 }
 
@@ -485,6 +505,58 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 awk '{print} $0 == "        id: reattest" {print "        # REATTEST_DEFINITION_OF: scripts/other-helper.sh"}' "$SB/rescan.yml" > "$SB/comment.yml"
 out=$("$LINT" "$SB/comment.yml" 2>&1); rc=$?
 expect "R9 (pin N54): REATTEST_DEFINITION_OF in a YAML comment only fails naming the variable" 1 "$rc" "$out" "::error file=$SB/comment.yml::" "the workflow names REATTEST_DEFINITION_OF" "R9" "lint-rescan-reads: 1 violation(s)"
+
+# 14: the summary never prints 0 for a compat check not made (F58, Req 4.10;
+#     R10). Step authenticity keeps the script's output with tee, writes
+#     lapsed only on a command that greps the script's closing line
+#     ('check-authenticity: ... lapsed compat review-by date(s)'), and writes
+#     compat_unevaluated, the count of compat records with ok == null; step
+#     summary carries no fallback on steps.authenticity.outputs.lapsed, prints
+#     'compat review-by dates: not evaluated' and names
+#     steps.authenticity.outputs.compat_unevaluated. Example: a run whose
+#     active-set read refuses (check-authenticity.sh exits before the compat
+#     loop) printed "0 lapsed"; it reads "not evaluated". The good shape
+#     passes; today's summary line, a summary without the "not evaluated"
+#     text, a summary that ignores the not-evaluated count, today's unguarded
+#     lapsed write, a call without tee, no not-evaluated count and a missing
+#     step id summary each fail naming the step and the rule
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: lapsed written on the closing line, not-evaluated counted, the summary says not evaluated: exit 0" 0 "$rc" "$out"
+SUMMARY_COMPAT='echo "- authenticity signals: ${{ steps.authenticity.outputs.verified || 0 }} verified, ${{ steps.authenticity.outputs.lapsed || 0 }} lapsed compat review-by date(s)"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: today's summary line ('lapsed || 0') fails naming summary and the fallback" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "steps.authenticity.outputs.lapsed" "||" "R10"
+SUMMARY_COMPAT='echo "- compat review-by dates: ${{ steps.authenticity.outputs.lapsed }} lapsed, ${{ steps.authenticity.outputs.compat_unevaluated }} chart(s) not parsed"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: a summary that never prints 'not evaluated' fails naming summary" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "compat review-by dates: not evaluated" "R10"
+SUMMARY_COMPAT='if [ -z "${{ steps.authenticity.outputs.lapsed }}" ]; then echo "- compat review-by dates: not evaluated"; else echo "- compat review-by dates: ${{ steps.authenticity.outputs.lapsed }} lapsed"; fi'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: a summary that ignores the count of charts not evaluated fails naming summary" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "steps.authenticity.outputs.compat_unevaluated" "R10"
+AUTH_LAPSED="echo \"lapsed=\$(jq -s '[.[] | select(.class == \"compat\" and .ok == false)] | length' \"\$OUT/authenticity.jsonl\")\" >> \"\$GITHUB_OUTPUT\""
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+AUTH_LAPSED="$AUTH_LAPSED_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: lapsed written whether or not the closing line was printed (today's shape) fails naming authenticity" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'authenticity'" "lapsed compat review-by date" "R10"
+AUTH_CALL='scripts/check-authenticity.sh . "$OUT/authenticity.jsonl"; rc=$?'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+AUTH_CALL="$AUTH_CALL_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: the script's output not kept with tee fails naming authenticity" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'authenticity'" "tee" "R10"
+AUTH_UNEVAL='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+AUTH_UNEVAL="$AUTH_UNEVAL_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: no count of the compat records not evaluated fails naming authenticity" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'authenticity'" "compat_unevaluated" "R10"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: summary' "$SB/rescan.yml" > "$SB/no-summary.yml"
+out=$("$LINT" "$SB/no-summary.yml" 2>&1); rc=$?
+expect "R10: a workflow without the step id summary is refused by name" 1 "$rc" "$out" "::error file=$SB/no-summary.yml::" "id: summary"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
