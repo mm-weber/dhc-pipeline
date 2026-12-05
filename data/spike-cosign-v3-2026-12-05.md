@@ -9,7 +9,7 @@
 > `triage/LOG.md`, entry 2026-12-05 "cosign v3 re-measured for register row
 > M5". A dated record, not kept current.
 
-Register row M5 (docs/CONVENTIONS.md, found at line 476, not 805 as the task said) keeps cosign on v2 because
+Register row M5 (docs/CONVENTIONS.md, the manual controls register) keeps cosign on v2 because
 "cosign v3 writes a bundle layout Kyverno 1.18.2 and Trivy 0.72.0 could not find (measured 2026-08-22)".
 The 2026-08-22 measurement lives in ADR 0003 ("Spike evidence"); triage/LOG.md has no 2026-08-22 entry about cosign
 (its only mention of that date, line 1174, is the legacy-tag decision). This spike repeats ADR 0003's method:
