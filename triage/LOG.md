@@ -4891,3 +4891,60 @@ which one is in the log. 2.4's count of 37 runs of the private-package step,
 2.20's three digests, 5.7's kept artifact, 6.26's twelve entries, the quoted
 lines of 9.3 and 9.9, and 7.3's template being followed are log, artifact or
 body content and stand as the seed recorded them (LOG 2026-10-08).
+
+## 2026-12-05: cosign v3 re-measured for register row M5
+
+*Images: none (no rebuild: only documents change). Register row M5, ADR 0003
+decision 4, ADR 0004. The notes, with every command and its output:
+`data/spike-cosign-v3-2026-12-05.md`.*
+
+**Why now.** M5's review date, 2026-10-22, had passed 44 days earlier without
+anyone noticing. The register-date lint (the owner's option 3 on finding F92,
+2026-12-05) failed on it the day it was written, so the row was re-measured
+before its date was moved.
+
+**The method.** ADR 0003's, repeated: a local registry (distribution 3.0.0,
+which has no referrers API), key-based signing with a throwaway key pair and
+no transparency log, and the published hardened-app 0.1.0 image pushed there
+twice. One copy was signed and attested (SPDX SBOM, OpenVEX) with cosign
+v3.1.6, the newest v3; the other with v2.6.5, the repository's pin. Then each
+consumer read both: Kyverno with `kyverno apply`, one pod per apply as
+`scripts/verify-catalogue.sh` does, on the repository's verify policy with a
+key attestor in place of keyless; Trivy with `trivy image --vex oci`, the
+reading of `scripts/vex-consumer.sh --vex-oci`. Controls: kyverno 1.18.2 and
+trivy 0.72.0, the versions of 2026-08-22. Nothing was written to ghcr.io.
+
+**Results per consumer.**
+- Trivy 0.76.1 (the pin) reads v3. `--vex oci` finds the v3 OpenVEX
+  attestation and applies it: with one not_affected statement,
+  CVE-2026-78667 is suppressed and 3 of 4 findings are left, the same as on
+  the v2 copy. Trivy 0.72.0 on the same v3 copy still says "No VEX
+  attestations found", so the change is Trivy's. Trivy is no longer a
+  blocker.
+- Kyverno 1.19.2 (the pin) reads v3 only with `type: SigstoreBundle`. The
+  repository's policy shape (the default type, Cosign) refuses the v3 copy
+  with "no signatures found", as 1.18.2 did, and admits the v2 copy. With
+  `type: SigstoreBundle` the v3 copy is admitted (signature, SBOM, OpenVEX),
+  a wrong key and a missing provenance attestation are still refused, and the
+  v2 copy is refused. A policy holding both entries refuses both copies (the
+  entries must all pass), so no single policy admits the v2 digests already
+  published and new v3 ones.
+- cosign itself: v3.1.6 verifies the v2 copy, and v2.6.5 verifies the v3 copy
+  once it has a trusted root. v3.1.6 has no `attest --replace` (absent from
+  `attest --help`), which `scripts/reattest.sh` uses to replace the one
+  OpenVEX document per digest (ADR 0004).
+
+**Not measured.** Keyless signing with the workflows' real identity and Rekor
+(needs OIDC, and the SigstoreBundle keyless path needs TUF, blocked here);
+ghcr.io itself (referrers API or fallback tag); multi-arch indexes; Kyverno's
+ImageValidatingPolicy; signing one digest with both versions; several OpenVEX
+attestations on one v3 digest; grype; cosign v2.6.6, released 2026-12-03.
+
+**The decision.** The owner's, 2026-12-05: stay on cosign v2. Register row
+M5's review date becomes 2027-03-01, to re-measure; a move to v3 needs all
+three of: cosign v3 has an `attest --replace` equivalent, or re-attestation
+is redesigned without it; the admission policy moves to `type:
+SigstoreBundle` with a plan for the digests signed with v2; keyless signing
+with v3 is measured in CI. The row's reason now carries these results, and
+its stale pins are corrected (it named kyverno 1.19.0 and trivy 0.74.0; the
+pins are 1.19.2 and 0.76.1). ADR 0003 has a dated note pointing here.

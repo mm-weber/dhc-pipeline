@@ -747,6 +747,38 @@ jobs:
           fi
           printf '%s\n' "$expiring"
 
+      # The owner's option 3 on finding F92 (2026-12-05; Req 9.14): the review
+      # dates of the manual controls register (docs/CONVENTIONS.md) are read
+      # every day, so a date that comes or passes between pull requests shows
+      # in the summary. validate fails a pull request on a passed date; this
+      # step only reports and never fails the run on its own: exit 0 and 1
+      # are a judged register (its warnings and failures are listed), any
+      # other exit judged nothing and the summary says "not evaluated".
+      # PyYAML (the policy window) from the expiries step's pip install.
+      - name: register review dates (F92; Req 9.14)
+        if: always() # reads docs/CONVENTIONS.md, nothing from this run
+        run: |
+          set -uo pipefail
+          rc=0
+          out=$(scripts/lint-register-dates.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          due=$(grep -E '^::(warning|error)::lint-register-dates: ' <<<"$out" || true)
+          {
+            echo "### Register review dates"
+            echo
+            if [ "$rc" -gt 1 ]; then
+              echo "_not evaluated: lint-register-dates.sh exited ${rc}; the step log names the cause_"
+            elif [ -n "$due" ]; then
+              printf '%s\n' "$due" \
+                | sed -E 's/^::(warning|error)::lint-register-dates: /- \1: /'
+              echo
+              echo "_Each row needs its review (register row in docs/CONVENTIONS.md, Manual controls), then a new date by pull request._"
+            else
+              echo "_none due within the warning window_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
       - name: enrich — EPSS + CISA KEV
         id: enrich
         if: always() && steps.scan.outcome == 'success'

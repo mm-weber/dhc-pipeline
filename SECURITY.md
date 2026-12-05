@@ -292,7 +292,8 @@ open source licenses". No Docker document says in words which governs DHI
 content; the memos take the position that Apache-2.0 and the packages'
 upstream licences govern this catalogue, which ships dhi.io packages in its
 own builds and republishes no Docker image, and flag the point as
-unresolved. Its sources are re-verified by 2027-03-04. "Docker" and
+unresolved. Its sources are re-verified by the date in register row M6 of
+`docs/CONVENTIONS.md`, which `scripts/lint-register-dates.sh` holds. "Docker" and
 "Docker Hardened Images" are Docker, Inc.'s names, used here descriptively; this catalogue is not affiliated with,
 sponsored by or endorsed by Docker, Inc.
 
