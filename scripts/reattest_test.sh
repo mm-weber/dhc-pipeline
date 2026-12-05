@@ -570,5 +570,45 @@ chmod +x "$SB/bin/cosign"
 failure_recorded "openvex attestation" 2 \
   "a failed OpenVEX attestation is recorded: one line, failed \"openvex attestation\""
 
+# 18: a skipped digest says what the registry shows (F69; Req 6.64; spec
+#     "Plan 2.4, batch 2", PR C, item 16). Before the skip for a missing
+#     report, the digest's .att tag is read once, as step 2 reads it, and the
+#     skip line carries it: {"skipped":"missing report: ...",
+#     "openvex_before":{"index":{"openvex":n,"rekor":[...]}}}. The status
+#     draws "attested earlier, not re-checked today" from n of 1 or more,
+#     "not attested" from 0, and "attestation unknown" from -1 (the registry
+#     could not say). Nothing is attested for the digest and the run exits 0.
+skip_says() { # <want index JSON> <test name> [env for run...]
+  local want="$1" name="$2" lines got_skipped got_index att_reads; shift 2
+  rm "$SB"/out/trivy/*.json
+  out=$(env "$@" PATH="$SB/bin:$PATH" "$REATTEST" "$SB/root" "$SB/enum.tsv" "$SB/out" 2>&1); rc=$?
+  lines=$(jq -c --arg d "$INDEX" 'select(.digest == $d)' "$SB/out/reattest.jsonl" | grep -c . || true)
+  got_skipped=$(rec 'select(.digest == "'"$INDEX"'") | .skipped // "no skipped key"' | head -n1)
+  got_index=$(rec 'select(.digest == "'"$INDEX"'") | .openvex_before.index // "none" | tojson' | head -n1)
+  att_reads=$(calls "^crane manifest ghcr.io/acme/dhc/grafana:sha256-${INDEX#sha256:}.att")
+  [ "$rc" -eq 0 ] && [ "$lines" -eq 1 ] && [[ "$got_skipped" == "missing report: "* ]] \
+    && [ "$got_index" = "$want" ] && [ "$att_reads" -eq 1 ] && [ "$(calls 'cosign attest')" -eq 0 ] \
+    && pass "$name" \
+    || fail "$name" "rc=$rc, want 0" "record lines for ${INDEX}: $lines, want 1" \
+         "skipped: $got_skipped, want: missing report: ..." \
+         "openvex_before.index: $got_index, want: $want" \
+         ".att reads of the digest: $att_reads, want 1" \
+         "cosign attest calls: $(calls 'cosign attest'), want 0" \
+         "record: $(cat "$SB/out/reattest.jsonl")" "$out"
+}
+# the registry shows one OpenVEX attestation (the default sandbox, log index 4242)
+fresh
+skip_says '{"openvex":1,"rekor":[4242]}' \
+  "a skipped digest the registry shows one OpenVEX attestation on: the skip line carries openvex 1 and its log index"
+# the registry shows none: the .att tag is not there (MANIFEST_UNKNOWN)
+fresh; new_digest
+skip_says '{"openvex":0,"rekor":[]}' \
+  "a skipped digest the registry shows no OpenVEX attestation on: the skip line carries openvex 0"
+# the registry could not say: the .att read fails with another error
+fresh
+skip_says '{"openvex":-1,"rekor":[]}' \
+  "a skipped digest whose .att tag could not be read: the skip line carries openvex -1, unknown" \
+  STUB_CRANE_FAIL="GET https://ghcr.io/v2/acme/dhc/grafana/manifests/x: unexpected status code 503 Service Unavailable"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
