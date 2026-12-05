@@ -17,9 +17,13 @@
 # two, so a failed read is never "no open issue to bring up to date". The
 # rules this lint holds:
 #   R1 step issues_map runs scripts/open-cve-issues.sh map, step dedup
-#      runs scripts/open-cve-issues.sh ids and step refresh runs
+#      runs scripts/open-cve-issues.sh filed (the ids of every cve issue,
+#      open or closed; F76, Req 6.65) and step refresh runs
 #      scripts/open-cve-issues.sh bodies (the script is the tested read
-#      that refuses on a failed read);
+#      that refuses on a failed read). Example for filed: CVE-2026-100349
+#      on kin-openapi in grafana, its issue closed, reported again on a day
+#      the lifecycle withholds reopens; read with mode ids (open issues
+#      only) a second issue is filed, read with mode filed none is;
 #   R2 no line of those run blocks that calls scripts/open-cve-issues.sh
 #      carries a fallback (a "||" anywhere on that line);
 #   R3 the consumer of each read runs only when its read succeeded: step
@@ -137,7 +141,7 @@ python3 - "$WF" <<'PY'
 import re, sys, yaml
 path = sys.argv[1]
 SCRIPT = "scripts/open-cve-issues.sh"
-READS = {"issues_map": "map", "dedup": "ids", "refresh": "bodies"}  # step id -> mode (R1, R2)
+READS = {"issues_map": "map", "dedup": "filed", "refresh": "bodies"}  # step id -> mode (R1, R2)
 CONSUMERS = {"reattest": "issues_map", "report": "dedup"}  # step id -> its read (R3)
 SCAN = "scan"                                          # step id writing the record (R4)
 RECORD = '"$OUT/unscanned.tsv"'
@@ -210,7 +214,7 @@ for sid, mode in READS.items():
     calls = [l for l in run_lines(by_id[sid]) if SCRIPT in l]
     want = f"{SCRIPT} {mode}"
     if not any(want in l for l in calls):
-        err(f"step '{sid}' does not run '{want}'; the read of the open cve issues goes through the tested script, which refuses on a failed read (F24, R1)")
+        err(f"step '{sid}' does not run '{want}'; the read of the cve issues goes through the tested script, which refuses on a failed read (F24, R1), and step 'dedup' reads every filed issue, open or closed, so a finding whose issue was closed is not filed again (F76, Req 6.65)")
     for l in calls:
         if "||" in l:
             err(f"step '{sid}' calls {SCRIPT} with a fallback ('||') on the line '{l.strip()}'; a failed read fails the step, it is never an empty answer (F24, R2)")
@@ -315,5 +319,5 @@ if not any(UNEVAL_OUT in l for l in summary_lines):
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT})")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT})")
 PY

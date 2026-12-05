@@ -785,16 +785,21 @@ jobs:
           # Our issues carry a stable marker: <!-- rescan-cve: <ID> -->, where <ID>
           # is the scanner's vulnerability id — a CVE (CVE-2026-1234), a GHSA
           # advisory (GHSA-hrxh-6v49-42gf), or any other id. The whole id is
-          # read from every open `cve` issue so the reporter skips duplicates. A
-          # CVE-only match silently re-filed GHSA findings on every daily run.
+          # read from every `cve` issue, open or closed, so the reporter skips
+          # duplicates. A CVE-only match silently re-filed GHSA findings on
+          # every daily run. Closed issues count too (mode filed; F76, Req
+          # 6.65): CVE-2026-100349 on kin-openapi in grafana, its issue closed
+          # and reported again on a day the lifecycle withholds reopens, is not
+          # filed a second time; the next attested day the lifecycle reopens
+          # the closed issue (Req 6.57).
           # The read is scripts/open-cve-issues.sh (F24; Req 6.3, 6.57): a read
           # that still fails after its retries fails this step and leaves no
           # existing.json behind, where it used to leave an empty list. The
           # reporter below runs only when this step succeeded, so that day no
           # issue is filed, rather than every finding filed a second time.
-          scripts/open-cve-issues.sh ids > "${RUNNER_TEMP}/open-cve-issues.ids.json"
-          mv "${RUNNER_TEMP}/open-cve-issues.ids.json" "$OUT/existing.json"
-          echo "already open: $(jq 'length' "$OUT/existing.json")"
+          scripts/open-cve-issues.sh filed > "${RUNNER_TEMP}/open-cve-issues.filed.json"
+          mv "${RUNNER_TEMP}/open-cve-issues.filed.json" "$OUT/existing.json"
+          echo "already filed (open or closed): $(jq 'length' "$OUT/existing.json")"
 
       # F18, F19 (Req 6.3): the EPSS and CISA KEV cells of an issue are
       # written when it is filed, and both can go stale: an EPSS cell filed
