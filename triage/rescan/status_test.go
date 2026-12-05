@@ -2760,3 +2760,81 @@ func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testin
 		t.Errorf("only the rollover drops the fixed rows; without it all 40 stay, 13 fixed; got %+v", ag)
 	}
 }
+
+// The earlier month's issue is part of the published data (F72 follow-up,
+// found by GREEN-121). The workflow passes --previous-issue only on the
+// rollover day, so the number has to ride in the status data (JSON
+// "previous_issue", absent when 0) and be carried forward from the previous
+// status when no --previous-issue is given and no rollover happens; a
+// rollover with --previous-issue sets the new value. December rolls over from
+// #151 on 2026-12-06; on 2026-12-07 rescan-status runs without
+// --previous-issue and the body still says "Earlier months: #151"; on
+// 2027-01-01 it rolls over with --previous-issue 170 and says "#170".
+func TestBuildStatus_PreviousIssueIsCarriedForwardInTheData(t *testing.T) {
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) (string, map[string]any, StatusData) {
+		t.Helper()
+		body := RenderStatusIssue(s)
+		raw, ok := ExtractFencedJSON(body)
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", body)
+		}
+		var data map[string]any
+		if err := json.Unmarshal(raw, &data); err != nil {
+			t.Fatalf("fenced block does not parse: %v", err)
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return body, data, back
+	}
+
+	// before any rollover: no earlier issue, no key in the data
+	in := policyInputs("2026-12-05")
+	in.Month = "2026-12"
+	_, data, november := publish(BuildStatus(in))
+	if _, ok := data["previous_issue"]; ok {
+		t.Errorf("no earlier issue, no previous_issue in the data; got %v", data["previous_issue"])
+	}
+
+	// 2026-12-06: the rollover from #151
+	in = policyInputs("2026-12-06")
+	in.Month = "2026-12"
+	in.Rollover = true
+	in.PreviousIssue = 151
+	in.Previous = &november
+	body, data, dec6 := publish(BuildStatus(in))
+	if !strings.Contains(body, "Earlier months: #151") {
+		t.Errorf("the rollover day links #151; got:\n%s", body)
+	}
+	if data["previous_issue"] != float64(151) {
+		t.Errorf("the data carries previous_issue 151; got %v", data["previous_issue"])
+	}
+
+	// 2026-12-07: no --previous-issue, no rollover; the number is carried forward
+	in = policyInputs("2026-12-07")
+	in.Month = "2026-12"
+	in.Previous = &dec6
+	body, data, dec7 := publish(BuildStatus(in))
+	if !strings.Contains(body, "Earlier months: #151") {
+		t.Errorf("the day after the rollover still links #151; got:\n%s", body)
+	}
+	if data["previous_issue"] != float64(151) {
+		t.Errorf("previous_issue 151 is carried forward; got %v", data["previous_issue"])
+	}
+
+	// 2027-01-01: the rollover with --previous-issue 170 sets the new value
+	in = policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 170
+	in.Previous = &dec7
+	body, data, _ = publish(BuildStatus(in))
+	if !strings.Contains(body, "Earlier months: #170") || strings.Contains(body, "#151") {
+		t.Errorf("January links #170 and no longer #151; got:\n%s", body)
+	}
+	if data["previous_issue"] != float64(170) {
+		t.Errorf("the rollover sets previous_issue 170; got %v", data["previous_issue"])
+	}
+}
