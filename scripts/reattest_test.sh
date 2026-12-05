@@ -516,5 +516,59 @@ run_split; rc=$?
        "want: definition-of ghcr.io/acme/dhc/valkey ${R_INDEX} $SB/root" "got: $(grep '^definition-of ' "$STUB_ARGV" || echo none)"
 unset STUB_CRANE_RECORDS
 
+# 17: every failure is recorded (Req 6.63; spec "Plan 2.4, batch 2", PR C,
+#     item 15). The lifecycle withholds a day's closes for each record line
+#     with `failed` (rescan.yml, "select(.failed != null)"), so a failure that
+#     writes no such line lets a close through. Three paths, each made to fail
+#     alone on the one grafana digest: the vexctl merge of two previously
+#     attested documents, the compile (here an issue map that does not exist,
+#     which compile-vex.sh refuses), and the OpenVEX attest after its three
+#     attempts. Each writes exactly one line for the digest, with its
+#     repository, the reason in `failed` and the retries, and the run exits 1.
+failure_recorded() { # <want failed> <want retries> <test name> [env for run...]
+  local want="$1" want_retries="$2" name="$3" lines got_failed got_repo got_retries; shift 3
+  out=$(env REATTEST_RETRY_DELAY=0 "$@" PATH="$SB/bin:$PATH" "$REATTEST" "$SB/root" "$SB/enum.tsv" "$SB/out" 2>&1); rc=$?
+  lines=$(jq -c --arg d "$INDEX" 'select(.digest == $d)' "$SB/out/reattest.jsonl" | grep -c . || true)
+  got_failed=$(rec 'select(.digest == "'"$INDEX"'") | .failed // "no failed key"' | head -n1)
+  got_repo=$(rec 'select(.digest == "'"$INDEX"'") | .repository' | head -n1)
+  got_retries=$(rec 'select(.digest == "'"$INDEX"'") | .retries // "none"' | head -n1)
+  [ "$rc" -eq 1 ] && [ "$lines" -eq 1 ] && [ "$got_failed" = "$want" ] \
+    && [ "$got_repo" = "ghcr.io/acme/dhc/grafana" ] && [ "$got_retries" = "$want_retries" ] \
+    && pass "$name" \
+    || fail "$name" "rc=$rc, want 1" "record lines for ${INDEX}: $lines, want 1" \
+         "failed: $got_failed, want: $want" "repository: $got_repo, want: ghcr.io/acme/dhc/grafana" \
+         "retries: $got_retries, want: $want_retries" "record: $(cat "$SB/out/reattest.jsonl")" "$out"
+}
+# the merge: two documents verify on the digest (as case 5), and vexctl fails
+fresh; att "$INDEX" 2 5001 5002; envelope build "$FIRST"; envelope rescan "$FIRST"
+cat > "$SB/bin/vexctl" <<'STUB'
+#!/usr/bin/env bash
+printf 'vexctl %s\n' "$*" >> "${STUB_ARGV}"
+echo "stub: merge refused" >&2; exit 1
+STUB
+chmod +x "$SB/bin/vexctl"
+failure_recorded "previous documents merge" 0 \
+  "a failed vexctl merge of the previous documents is recorded: one line, failed \"previous documents merge\""
+# the compile: the real compiler refuses an issue map that does not exist
+fresh; new_digest
+failure_recorded "compile" 0 \
+  "a failed compile is recorded: one line, failed \"compile\"" \
+  REATTEST_ISSUES="$SB/no-such-issue-map.json"
+# the OpenVEX attest: the report attest succeeds, every OpenVEX attest is
+# refused, three attempts (two retries)
+fresh; new_digest
+mv "$SB/bin/cosign" "$SB/bin/cosign-stub"
+cat > "$SB/bin/cosign" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = attest ] && [[ " $* " == *" --type openvex "* ]]; then
+  printf 'cosign %s\n' "$*" >> "${STUB_ARGV}"
+  echo "stub: openvex attest refused" >&2; exit 1
+fi
+exec "$(dirname "$0")/cosign-stub" "$@"
+STUB
+chmod +x "$SB/bin/cosign"
+failure_recorded "openvex attestation" 2 \
+  "a failed OpenVEX attestation is recorded: one line, failed \"openvex attestation\""
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
