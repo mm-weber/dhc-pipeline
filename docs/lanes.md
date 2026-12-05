@@ -877,7 +877,7 @@ flowchart TB
     REMV[/"removed<br/>Req 2.31, 2.32"/]
     WIN[/"triage.expiry_warning<br/>Req 6.10, 6.49"/]
     LEFT["No removed repository serves<br/>a tag to an anonymous consumer<br/>Req 2.32"]
-    AUTH["Each active definition's authenticity signal<br/>against its origin; lapsed compat review dates<br/>Req 3.10, 3.13, 4.9 · Decision 8"]
+    AUTH["Each active definition's authenticity signal<br/>against its origin; lapsed compat review dates<br/>Req 3.10, 3.13, 4.9, 4.10 · Decision 8"]
     EXP["Accepted-risk expiries: lapsed,<br/>or lapsing within the window · Req 6.10"]
     POST["Posture: rulesets equal the live ones,<br/>private reporting on, no tag<br/>on a revoked digest; drawn in the posture lane<br/>Req 9.3, 9.7, 9.9 · Decision 10"]
     SCI(["One supply-chain issue per definition,<br/>kept open while the mismatch lasts · Req 3.10"])
@@ -888,14 +888,14 @@ flowchart TB
     WIN --> EXP --> EXPL
     LEFT -.->|a tag left, or a list<br/>that cannot be read| RED
     AUTH -.->|mismatch| SCI
-    AUTH -.->|mismatch, or origin not measured| RED
+    AUTH -.->|mismatch, origin not measured,<br/>or a chart.yaml that does not parse| RED
     POST -.-> RED
 ```
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Removed repositories | `rescan.yml`, step "removed repositories serve no tag (F8; Req 2.32)", right after the invariants step; [`check-removed.sh`](../scripts/check-removed.sh) | [a published pair that leaves the tree](user-manual.md#a-published-pair-that-leaves-the-tree) | Req 2.32; finding F8 (2026-12-01): the removed list's repositories that no current definition publishes to are asked for every page of their tags with no credentials; a tag left, or a list that cannot be read after its retries, fails by name every day. Only the registry's own refusal means nobody can pull: a 401, 403 or 404 with JSON errors DENIED, UNAUTHORIZED or NAME_UNKNOWN, no Retry-After and the quota not exhausted; anything else is retried and fails by name. It needs neither the enumeration nor a scan |
-| Authenticity | `rescan.yml`, step "authenticity signals (Req 3.10, 3.13, 4.9)"; [`check-authenticity.sh`](../scripts/check-authenticity.sh) | [SECURITY.md, upstream authenticity](../SECURITY.md#upstream-authenticity-per-definition), [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.10, 3.13, 4.9; Decision 8: an origin that did not answer files no issue. Only active definitions are checked; an inactive one is counted, not re-verified |
+| Authenticity | `rescan.yml`, step "authenticity signals (Req 3.10, 3.13, 4.9)"; [`check-authenticity.sh`](../scripts/check-authenticity.sh) | [SECURITY.md, upstream authenticity](../SECURITY.md#upstream-authenticity-per-definition), [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.10, 3.13, 4.9, 4.10; Decision 8: an origin that did not answer files no issue. Only active definitions are checked; an inactive one is counted, not re-verified. A `chart.yaml` that does not parse is named and counted not measured, and the summary's line "compat review-by dates" says "not evaluated" when a chart could not be read or the script stopped before the charts, never 0 lapsed (finding F58; the summary held by `lint-rescan-reads.sh`, rule R10) |
 | Expiries | `rescan.yml`, step "accepted-risk expiries (Req 6.10)"; [`lint-accepted-risk.sh`](../scripts/lint-accepted-risk.sh) | [expiries](user-manual.md#expiries) | Req 6.10. The gate's "expired" is Trivy's and the notice's is the lint's; both read `expired_at` as the first day without coverage (the lint through `expired()` in [`days.py`](../scripts/days.py), decided 2026-12-01), so an entry is listed as lapsed on the day the gate counts its finding. Warnings count down from 14 to 1. The step reads the lint's exit (finding F20): 0 and 1 are reported, and 1 does not fail the run; any other exit (2: the lint could not evaluate, for example `expiry_warning` missing from the policy file) puts "not evaluated" in the summary and fails the step by name, and the status step, which requires the lint's closing line `lint-accepted-risk: N exception(s) checked` in `accepted-risk.txt`, publishes no status and no page that day. Until 2026-12-02 that case printed "none" and stayed green |
 | Posture | `rescan.yml`, step "posture invariants (Req 9.3, 9.7, 9.9)"; [`check-governance.sh`](../scripts/check-governance.sh), [`check-revocations.sh`](../scripts/check-revocations.sh) | [branch protection](user-manual.md#branch-protection), [revoke a digest](user-manual.md#revoke-a-digest) | Req 9.3, 9.7, 9.9; Decision 10: it runs last so a governance failure never starves the issues and status |
 

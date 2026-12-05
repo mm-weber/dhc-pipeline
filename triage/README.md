@@ -244,7 +244,8 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    `resolved:not_affected`, `resolved:fixed`, the weakest grade first, naming
    the covering artifact). A closed issue reopens, history intact, when its
    finding is reported again on a supported digest. A digest with a platform
-   manifest unscanned, or scanned without its VEX, blocks every close. The
+   manifest unscanned (a failed scan, or a failed VEX compile of its digest)
+   blocks every close. The
    comment states evidence, never a decision (Req 6.54).
 4. **New issues.** Findings not tracked by an open `cve` issue are enriched
    with **EPSS** (FIRST.org) and **CISA KEV** status and filed one **issue per

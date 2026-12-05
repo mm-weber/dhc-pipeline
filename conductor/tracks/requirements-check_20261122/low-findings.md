@@ -44,6 +44,8 @@ What the daily run shows the owner and a consumer: what "attested" means on the 
 | F81 | The manual says a Pages dashboard does not exist yet | open |
 | F80 | design.md says a drill run publishes attestations only | open |
 
+**Decided 2026-12-05** by the owner, each entry below says how; the plan is in [spec.md](./spec.md), "Plan 2.4, batch 2".
+
 ### Batch 3. Triage and exceptions
 
 The triage evidence and exceptions the owner decides on: the expiry claim that reddens every pull request, the LOG citation and its evidence, the module-level rule, ignore files elsewhere, dead exceptions, the README claims, and no fix-to-pull-request link.
@@ -626,7 +628,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 1. **Report "not evaluated", never zero.** A chart.yaml that does not parse records a refusal (an `::error` naming the chart, counted as not measured); when the script exits early, the summary prints "compat dates not evaluated" instead of 0. Cost: two test-first slices. Risk: none.
 2. **Leave it.** Validate refuses both inputs; case 1 is already a red run with the reader's message.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-05 (owner): option 1. A chart.yaml that does not parse is named and counted as not evaluated; when the script stops before the compat loop the summary says the compat dates were not evaluated, never 0. Req 4.10 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR A.
 
 ## F59: CONVENTIONS.md says there is no kyverno binary in the devcontainer
 
@@ -863,7 +867,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 2. **Draw the skipped case honestly.** For a digest skipped today, the page shows "attested earlier, not re-checked today" (from the re-attestation record). Cost: one or two slices in the status builder and the template.
 3. **Leave it.** The same row already says "not scanned".
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-05 (owner): option 2. A digest skipped today is drawn 'attested earlier, not re-checked today' from the re-attestation record, which then carries what the registry shows on it; 'not attested' only when the registry shows no OpenVEX attestation. Req 6.64 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C.
 
 ## F70: The "scanned without its VEX" safeguard can never trigger
 
@@ -886,7 +892,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 2. **Write the failure marker the design describes.** A failed compile writes a report with an empty digest, so `VEXUnresolved` fires as designed, and the reporter skips that digest. Cost: two slices (compiler, reporter fence). Risk: the scan still runs unsuppressed, wasted work.
 3. **Docs only.** Remove the claim from the four documents and the comment. Risk: a failed compile can still file wrong issues.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-05 (owner): finish the cleanup of option 1, whose workflow half #456 built. Remove the unreachable `VEXUnresolved` path (inputs.go, status.go, findings.go, lifecycle.go and their tests, the `--vex-reports` flag of rescan-status and rescan-lifecycle, the status step's check for the vex directory), the summary row 'unresolved, no VEX applied', and fix the stale sentences: rescan.yml's comment 'every path writes a report', docs/user-manual.md's compile-report paragraph ('digest unresolved, no VEX applied') and troubleshooting row ('the scan ran unsuppressed'), design.md's 'It fails soft, scanning with no VEX applied'. No requirement changes. Plan: spec.md, 'Plan 2.4, batch 2', PR A.
 
 ## F71: One failed re-attestation withholds the whole day's status, issue and page
 
@@ -906,7 +914,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 1. **Leave it.** The choice is deliberate and named; a status built on a missing document would be a guess.
 2. **Withhold per digest.** The status is built for every definition, and a digest whose re-attestation failed is shown as "not re-attested today" with yesterday's clocks. Cost: three or more slices across reattest.sh, the status builder and the page. Risk: a new "partial status" state to get right; more than the finding is worth unless failures become frequent.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [ ] 1  [x] 2   Notes:
+
+Decided 2026-12-05 (owner): option 2, withhold per digest. The status, the status issue and the page are built for every definition; a digest whose re-attestation failed shows 'not re-attested today' with its last known clocks; the run stays red naming the digest. Req 6.63 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C.
 
 ## F72: The status issue body grows without limit
 
@@ -929,7 +939,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 2. **Warn before the limit.** The status step warns when the body passes a set share of 65,536 characters (for example 80 percent), so the owner decides before it breaks. Cost: one test-first slice.
 3. **Bound the growth.** Fixed findings older than a set age leave the issue body and live only in the uploaded status data (rescan.yml:884-887). Cost: two or three slices; the previous-status read must then come from the artifact, a larger change.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes: the owner's own design (below)
+
+Decided 2026-12-05 (owner): none of the three options; the owner's own design, a monthly status issue. #151 (88,362 characters on 2026-12-05 by the owner's count, still updating) is closed as a legacy record, its title marked legacy; 'Catalogue status 2026-12' carries on for the rest of December; on the first run of each new month the rescan closes the previous month's issue (title kept, a closing note linking the new one) and opens 'Catalogue status YYYY-MM' with the previous status's open findings only. The rollover is done by the workflow code, the legacy step included. Req 6.66 and 6.67 (new), 6.47 reworded. Plan: spec.md, 'Plan 2.4, batch 2', PR B.
 
 ## F73: The triage READMEs say the folders start empty
 
@@ -1011,7 +1023,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 2. **Docs, and dedup against closed issues too.** The read at :630 lists open and closed `cve` issues, so a closed issue's finding is not refiled (the lifecycle reopens it on an attested day). Cost: one test-first slice, in cluster 3.3 beside F24's change to the same line. Risk: the list grows with closed issues, so the 500 limit needs raising or paging.
 3. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-05 (owner): option 2. The duplicate check reads open and closed cve issues, every page, so a closed issue's finding is never filed again; the lifecycle reopens that issue on an attested day. Req 6.65 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR B.
 
 ## F77: The documents say an expired exception reddens only the affected pull request; it reddens every one
 
@@ -1091,7 +1105,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 1. **Docs only.** design.md:1744 says what the manual says, per drill. Cost: two sentences.
 2. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-05 (owner): option 1. design.md says what each drill publishes, as the manual does. Plan: spec.md, 'Plan 2.4, batch 2', PR A.
 
 ## F81: The manual says a Pages dashboard does not exist yet
 
@@ -1110,7 +1126,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 1. **Docs only.** "The catalogue page (below) is presentation over that JSON and nothing else", with a link. Cost: one sentence.
 2. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catalogue page that exists today (one page rendered daily from the status JSON and deployed to GitHub Pages) apart from a fuller website, which is not built (for example a page per image, or the history of the clocks), so a reader knows which one a sentence means. Plan: spec.md, 'Plan 2.4, batch 2', PR A.
 
 ## F82: yamllint skips three paths
 

@@ -80,14 +80,13 @@ func ParseVEX(data []byte) (VEXDocument, error) {
 // digest was skipped) and the scan reports of its platform manifests (none
 // when it was not scanned).
 type SupportedDigest struct {
-	Repository    string
-	Digest        string
-	Tags          []string
-	Manifests     []string // its platform manifest digests, from the enumeration
-	Platforms     []string // its platforms (os/arch), from the enumeration, in order (Req 6.61)
-	Document      *VEXDocument
-	Reports       []TrivyReport
-	VEXUnresolved bool // the VEX compile for it failed today: scanned without --vex, so over-reporting
+	Repository string
+	Digest     string
+	Tags       []string
+	Manifests  []string // its platform manifest digests, from the enumeration
+	Platforms  []string // its platforms (os/arch), from the enumeration, in order (Req 6.61)
+	Document   *VEXDocument
+	Reports    []TrivyReport
 }
 
 type StatusInputs struct {

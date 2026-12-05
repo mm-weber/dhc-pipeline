@@ -30,6 +30,29 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
 - [x] **2.2 The fix clusters**: the dispositions grouped into pull requests and ordered, consumer and release exposure first; this plan's phase 3 written out from them
 - [ ] **2.3 The pull request** with the dispositions, `kept-for-later.md` and this plan, after a read-only review; the owner merges
 - [ ] **2.4 The 56 low findings (F39 to F94)**: decided by the owner by hand from `low-findings.md`, a sheet with each finding's options written by a separate agent, its suggestions apart in `low-findings-suggestions.md`; the decisions recorded in `review.md`, their fixes clustered after phase 3's
+  - **Batch 2** (F58, F69, F70, F71, F72, F76, F80, F81; the owner's decisions of 2026-12-05; [spec](./spec.md#plan-24-batch-2-rescan-status-issue-and-page-added-2026-12-05)): Req 4.10 and 6.63 to 6.67 added and 6.47 reworded, documents first; then three pull requests, code test-first
+    - [ ] Documents first: the decisions ticked in low-findings.md, the spec section, the criteria and their amendment note, the ledger rows awaiting
+    - [x] PR A, slice 1: F70, the unreachable `VEXUnresolved` path and the `--vex-reports` flag removed; the existing unscanned tests stay green
+    - [x] PR A, slice 2: F70, the summary row "unresolved, no VEX applied" and the stale sentences (rescan.yml:233-234, manual :881 and :3108, design.md:1885-1892)
+    - [x] PR A, slice 3: F80, design.md:2297 says per drill what it publishes
+    - [x] PR A, slice 4: F81, the manual tells the catalogue page that exists apart from a fuller website that is not built
+    - [x] PR A, slice 5: F58, a chart.yaml that does not parse is named and counted not evaluated (check-authenticity_test.sh)
+    - [x] PR A, slice 6: F58, the summary prints "not evaluated" when the script never reached the compat loop, never 0 (lint-rescan-reads R10)
+    - [x] PR A, slice 7: the manual's summary and troubleshooting lines, live-evidence row 4.10
+    - [ ] PR B, slice 8: F76, open-cve-issues.sh `filed`: every cve issue open or closed, every page, no limit
+    - [ ] PR B, slice 9: F76, the dedup step reads `filed` (lint-rescan-reads R1)
+    - [ ] PR B, slice 10: F72, status-issue.sh `<body-file> <month>`: open and closed issues, the month marker, the answers `current`, `rollover`, `none` and `close`
+    - [ ] PR B, slice 11: F72, the lookup's refusals: two issues for one month, the current month's issue closed, two legacy issues, a malformed month marker
+    - [ ] PR B, slice 12: F72, rescan-status `--month`, `--rollover` (the previous fixed rows dropped), `--previous-issue`
+    - [ ] PR B, slice 13: F72, the publish step creates the month's issue first, then comments on, retitles (legacy only) and closes the earlier ones (lint-rescan-reads R6)
+    - [ ] PR B, slice 14: the manual's status issue section, lanes.md's status lane, design.md, triage/README.md, live-evidence rows 6.47 and 6.65 to 6.67
+    - [ ] PR C, slice 15: reattest.sh writes a `failed` line on every failure path (merge, compile, OpenVEX attest)
+    - [ ] PR C, slice 16: F69, a skipped digest's line carries what the registry shows (`openvex_before`)
+    - [ ] PR C, slice 17: F69, rescan-status `--reattest-record`, `attestation` per digest, a digest with no line refused; the page draws it
+    - [ ] PR C, slice 18: F71, a finding only a failed digest carries keeps its last published clocks; no fix date in that repository that day
+    - [ ] PR C, slice 19: F71, status_previous runs after a failed re-attestation; the status refuses a missing record; the run stays red (lint-rescan-reads R6, lint-rescan-steps)
+    - [ ] PR C, slice 20: the manual, design.md, lanes.md and live-evidence rows 6.61, 6.63 and 6.64
+    - [ ] The first rescans after each merge: live-evidence rows 4.10 and 6.63 to 6.67 read and moved off awaiting
 
 ## Phase 3: the fixes (task 20.3)
 
