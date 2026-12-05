@@ -32,10 +32,10 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
 - [ ] **2.4 The 56 low findings (F39 to F94)**: decided by the owner by hand from `low-findings.md`, a sheet with each finding's options written by a separate agent, its suggestions apart in `low-findings-suggestions.md`; the decisions recorded in `review.md`, their fixes clustered after phase 3's
   - **Batch 2** (F58, F69, F70, F71, F72, F76, F80, F81; the owner's decisions of 2026-12-05; [spec](./spec.md#plan-24-batch-2-rescan-status-issue-and-page-added-2026-12-05)): Req 4.10 and 6.63 to 6.67 added and 6.47 reworded, documents first; then three pull requests, code test-first
     - [ ] Documents first: the decisions ticked in low-findings.md, the spec section, the criteria and their amendment note, the ledger rows awaiting
-    - [ ] PR A, slice 1: F70, the unreachable `VEXUnresolved` path and the `--vex-reports` flag removed; the existing unscanned tests stay green
-    - [ ] PR A, slice 2: F70, the summary row "unresolved, no VEX applied" and the stale sentences (rescan.yml:233-234, manual :881 and :3108, design.md:1885-1892)
-    - [ ] PR A, slice 3: F80, design.md:2297 says per drill what it publishes
-    - [ ] PR A, slice 4: F81, the manual tells the catalogue page that exists apart from a fuller website that is not built
+    - [x] PR A, slice 1: F70, the unreachable `VEXUnresolved` path and the `--vex-reports` flag removed; the existing unscanned tests stay green
+    - [x] PR A, slice 2: F70, the summary row "unresolved, no VEX applied" and the stale sentences (rescan.yml:233-234, manual :881 and :3108, design.md:1885-1892)
+    - [x] PR A, slice 3: F80, design.md:2297 says per drill what it publishes
+    - [x] PR A, slice 4: F81, the manual tells the catalogue page that exists apart from a fuller website that is not built
     - [ ] PR A, slice 5: F58, a chart.yaml that does not parse is named and counted not evaluated (check-authenticity_test.sh)
     - [ ] PR A, slice 6: F58, the summary prints "not evaluated" when the script never reached the compat loop, never 0 (lint-rescan-reads R10)
     - [ ] PR A, slice 7: the manual's summary and troubleshooting lines, live-evidence row 4.10

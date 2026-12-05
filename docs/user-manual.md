@@ -877,10 +877,11 @@ portability block uses, version included: no statement ever matched a
 finding, every one counted as nothing to suppress, and missing could not
 happen. Then the **VEX
 compilation report** (Req 6.33):
-per image, the scanned digest, statements applied, statements dropped — with
-"digest unresolved, no VEX applied" called out. This is what distinguishes
-"compiled nothing" from "never compiled"; both otherwise produce an identical
-green run.
+per image, the scanned digest, statements applied, statements dropped. A
+digest whose compile failed has no row: it is not scanned, and the job's last
+step names each of its platform manifests as not scanned (troubleshooting
+below). This is what distinguishes "compiled nothing" from "never compiled";
+both otherwise produce an identical green run.
 
 A red rescan names every promise it did not keep that day, not only the
 first: since review disposition D1 (2026-09-09) every step after the scan
@@ -1547,8 +1548,11 @@ and the next rescan reads it back, so a fix date survives the reports being
 replaced. Superseded digests hold no clocks:
 the support statement in `catalogue-policy.yaml` says so, and the issue's
 opening paragraph quotes it verbatim from there, so the statement and the
-status cannot disagree. A Pages dashboard, if one is ever wanted, is
-presentation over that JSON and nothing else.
+status cannot disagree. The [catalogue page](#the-catalogue-page) exists
+today: one page, rendered daily from that JSON and deployed to GitHub Pages.
+A fuller website, for example a page per image or the history of the clocks
+over the months, is not built; it would be presentation over the same JSON
+and nothing else.
 
 The line "generated" in the issue's summary list, the page's lead and the
 field `generated_at` of the JSON carry one value: the time the status was
@@ -1687,7 +1691,9 @@ Beneath the cards: the support statement with the day's superseded count,
 the clocks table with the decision beside each clock (the full attested
 statement opens under the row, no script needed), the revocation record,
 and `metrics.json`, the data the page was drawn from. Every number is that JSON's or a count over it; the
-page loads nothing from anywhere and runs no code.
+page loads nothing from anywhere and runs no code. It is this one page, today's
+picture: there is no page per image and no history across days, a fuller
+website that is not built.
 
 Publication is a Pages deployment from a workflow artifact, never a commit:
 the rescan job uploads `rescan-out/site/` (index.html and metrics.json) and
@@ -3105,7 +3111,6 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | `rescan` fails with *"::error::fill in the cells: …/cves.txt is missing, the ids the EPSS lookup asked for; no open issue is edited today (F18)"*, or the fill-in step's log ends with *"rescan-report: asked: …"* | A guard that should not be seen, as in the row above. The enrich step's lookup reads the same list and ends with exit code 2 when it cannot (two rows up), after which this step is skipped; so the line means a step's `if:` condition or the handling of the file changed, or the file went away between the two steps. What the guard protects: without the list the step cannot tell an id that has no score from an id nobody asked about, so it edits no open issue, the KEV cells included. Checked only on a day the lookup answered; the day's new issues are still filed | Compare the `if:` conditions and the scan step, which writes `cves.txt`, with the last run that was green; correct the change by pull request, then re-dispatch rescan |
 | An open issue's EPSS cell still says `unavailable (lookup failed on <date>)` although later lookups answered | By design: the cell is filled in only for an id the day's lookup asked for, and the finding has not been in the supported reports since (its platform manifest was not scanned, or the finding is gone and the issue waits for its close). Nobody asked FIRST.org about the id, so the cell does not claim an answer | None. The first run that reports the finding again asks for the id and fills the cell in; an issue whose finding is gone is closed by the rescan on evidence |
 | `rescan`: the fill-in step's log shows *"rescan-report: epss: … (leaving the EPSS cells alone)"* | The EPSS file on disk is no score list: it cannot be read, does not parse, or parses but holds no `data` list (the middle of the line says which). A warning: the KEV cells are still refreshed and no EPSS cell is rewritten, so an `unavailable` cell is not turned into `n/a` by a file that holds no answer | None; the next run whose file holds a data list fills the cells in |
-| Rescan summary: *"unresolved — no VEX applied"* for an image | The registry digest lookup failed; the scan ran unsuppressed (safe direction — may refile issues) | Check the image/tag exists on ghcr; re-dispatch rescan |
 | Kyverno gate fails `require-image-digest` on a new chart | Tag-only or placeholder image reference | Pin the real digest; if the image hasn't published yet, leave it unpinned and land the image first (never placeholder) |
 | `validate` fails at "chart pins and compat decisions (Req 4.5, 4.8)" with *"upstream.version: '>=0.0.0' is not a regex match."* | The chart pin is not one exact version: a range, a wildcard or build metadata (finding F15). Helm would read it as a constraint and could render a newer chart | Pin one exact version (`X.Y.Z`, one leading `v` only where the repository writes it) and its sha256: [bumping a chart pin by hand](#bumping-a-chart-pin-by-hand) |
 | `validate` fails at the same step with *"upstream.sha256: Required field missing"*, or *"upstream.sha256: '…' is not a regex match."* | The pin has no archive checksum, or one in another shape (upper case, too short, a `sha256:` prefix) | Record the 64 lower-case hex of the archive: [bumping a chart pin by hand](#bumping-a-chart-pin-by-hand) |

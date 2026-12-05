@@ -49,9 +49,6 @@ func manifestOf(r TrivyReport) string {
 // did not list manifests (older callers, tests) counts as scanned when it
 // has any report at all.
 func (d SupportedDigest) scanState() (complete bool, missing []string) {
-	if d.VEXUnresolved {
-		return false, []string{"VEX not applied (compile failed), so its reports over-report"}
-	}
 	if len(d.Manifests) == 0 {
 		return len(d.Reports) > 0, nil
 	}

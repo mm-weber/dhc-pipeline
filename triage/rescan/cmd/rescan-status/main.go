@@ -60,7 +60,6 @@ func main() {
 	enumeration := flag.String("enumeration", "", "the rescan's enumeration.tsv (required)")
 	reattestDir := flag.String("reattest", "", "re-attest work directory (rescan-out/reattest) (required)")
 	reportsDir := flag.String("reports", "", "supported-set scan reports (rescan-out/trivy) (required)")
-	vexReports := flag.String("vex-reports", "", "the scan step's compile reports (rescan-out/vex); a digest whose VEX did not resolve counts as unscanned (optional)")
 	kevFile := flag.String("kev", "", "CISA KEV catalog JSON (optional)")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (required)")
 	ceilingsFlag := flag.String("ceilings", "", "exception ceilings in days per severity, SEV=days comma-separated (required)")
@@ -115,7 +114,7 @@ func main() {
 		ceilings[strings.ToUpper(strings.TrimSpace(parts[0]))] = n
 	}
 
-	digests, err := inputs.LoadSupported(*enumeration, *reattestDir, *reportsDir, *vexReports)
+	digests, err := inputs.LoadSupported(*enumeration, *reattestDir, *reportsDir)
 	if err != nil {
 		fatal(err.Error())
 	}

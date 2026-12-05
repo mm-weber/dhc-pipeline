@@ -230,7 +230,9 @@ jobs:
             # product identity is the MANIFEST digest, and a document without
             # it suppresses nothing. The tags are the registry's own for this
             # digest, so a claim scoped to another release stays dropped
-            # (Req 6.30). Req 6.32/6.33: every path writes a report, so
+            # (Req 6.30). Req 6.32/6.33: a compile that succeeds writes a
+            # report, one that compiled nothing included; a compile that fails
+            # writes none, and its digest is counted unscanned (below), so
             # "compiled nothing" and "never compiled" stay distinguishable.
             # A compile that fails is not scanned around (time rule review of
             # 2026-12-01, finding 5): it leaves an empty VEX directory, which
@@ -337,7 +339,7 @@ jobs:
           go -C triage/rescan run ./cmd/rescan-lifecycle \
             --enumeration "$OUT/enumeration.tsv" --reports "$OUT/trivy" --sboms "$OUT/lifecycle/sbom" \
             --issues "$OUT/lifecycle/issues.json" --scanner "$OUT/lifecycle/scanner.json" \
-            --vex-dir "${GITHUB_WORKSPACE}/triage/vex" --vex-reports "$OUT/vex" --labels "$OUT/lifecycle/labels.json" \
+            --vex-dir "${GITHUB_WORKSPACE}/triage/vex" --labels "$OUT/lifecycle/labels.json" \
             --aperture "$(scripts/triage-policy.sh . aperture)" --out "$OUT/lifecycle/actions.json"
           for k in close reopen relabel kept; do
             echo "${k}=$(jq ".${k} | length" "$OUT/lifecycle/actions.json")" >> "$GITHUB_OUTPUT"
@@ -1031,7 +1033,6 @@ jobs:
             [ -e "$f" ] || { echo "::error::catalogue status: ${f} is missing (the step that produces it reports why); no status published today (Req 6.46, 6.47)"; exit 1; }
           done
           [ -d "$OUT/reattest" ] || { echo "::error::catalogue status: ${OUT}/reattest is missing; the clocks need today's documents (Req 6.46)"; exit 1; }
-          [ -d "$OUT/vex" ] || { echo "::error::catalogue status: ${OUT}/vex is missing; without the compile reports a digest scanned without its VEX cannot be told from a scanned one (Req 6.46)"; exit 1; }
           # The catalogue page's two other inputs (Req 6.61): the day's
           # admission proof and the exception lint's report, each named
           # when missing rather than drawn as "not checked".
@@ -1061,9 +1062,6 @@ jobs:
           for sev in ${aperture//,/ }; do
             ceilings="${ceilings:+${ceilings},}${sev}=$(scripts/triage-policy.sh . ceiling "$sev")"
           done
-          # --vex-reports is the fence the lifecycle tool already gets (D2):
-          # a digest scanned without its VEX over-reports, and its findings
-          # count as unscanned in the clocks the way they block every close.
           # The support statement is read from the policy file through its
           # one reader and published in the issue (Req 6.49; review D7): a
           # hole in the declaration fails here by name, not in the issue.
@@ -1080,7 +1078,6 @@ jobs:
           fi
           go -C triage/rescan run ./cmd/rescan-status \
             --enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reports "$OUT/trivy" \
-            --vex-reports "$OUT/vex" \
             --kev "$OUT/kev.json" --aperture "$aperture" --ceilings "$ceilings" \
             --kev-ceiling "$(scripts/triage-policy.sh . kev-ceiling)" --support "$support" \
             --previous-body "$OUT/status/previous.md" --revocations "$OUT/revocations.json" \
@@ -1206,8 +1203,8 @@ jobs:
             echo "- inactive definitions: ${{ steps.inactive.outputs.inactive || 'not checked' }}, ${{ steps.inactive.outputs.asserted || 0 }} tag(s) held to the last status, ${{ steps.inactive.outputs.gains || 0 }} gain(s)"
             echo
             # Req 6.33. Without this the run is green whether every statement
-            # applied or none of them did: an unresolved digest suppresses
-            # nothing, and the findings it should have excused are deduped away
+            # applied or none of them did: a digest whose statements were all
+            # dropped suppresses nothing, and the findings it should have excused are deduped away
             # by their own already-open issues. Green, empty issue set, both
             # ways. The counts are what tell those apart.
             echo "#### VEX compilation (Req 6.28-6.30)"
@@ -1215,11 +1212,7 @@ jobs:
             if compgen -G "$OUT/vex/*.report.json" > /dev/null; then
               echo "| Image | Scanned digest | Applied | Dropped |"
               echo "|---|---|---|---|"
-              jq -r 'if .digest == "" then
-                       "| \(.image) | **unresolved — no VEX applied** | – | – |"
-                     else
-                       "| \(.image) | `\(.digest[0:19])…` | \(.compiled) | \(.dropped) |"
-                     end' "$OUT"/vex/*.report.json
+              jq -r '"| \(.image) | `\(.digest[0:19])…` | \(.compiled) | \(.dropped) |"' "$OUT"/vex/*.report.json
               echo
               # Only kind=tag is listed. A statement for another catalogue image
               # was never going to apply and would bury the signal — the last

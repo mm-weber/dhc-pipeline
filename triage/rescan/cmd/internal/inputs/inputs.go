@@ -20,13 +20,11 @@ import (
 )
 
 // LoadSupported reads the enumeration and, for every supported digest, its
-// platform manifests, the document (when reattestDir is given), the reports,
-// and, when vexReportsDir is given, whether today's VEX compile for it
-// resolved (<vexReportsDir>/<name>__<12 hex>.report.json with an empty
-// digest means the scan ran without --vex). A document or report that does
+// platform manifests, the document (when reattestDir is given) and the
+// reports. A document or report that does
 // not parse is an error, not an empty input: a computation over half the
 // evidence would be wrong by construction.
-func LoadSupported(enumeration, reattestDir, reportsDir, vexReportsDir string) ([]rescan.SupportedDigest, error) {
+func LoadSupported(enumeration, reattestDir, reportsDir string) ([]rescan.SupportedDigest, error) {
 	f, err := os.Open(enumeration)
 	if err != nil {
 		return nil, err
@@ -93,17 +91,6 @@ func LoadSupported(enumeration, reattestDir, reportsDir, vexReportsDir string) (
 				return nil, fmt.Errorf("%s: %w", r, err)
 			}
 			d.Reports = append(d.Reports, rep)
-		}
-		if vexReportsDir != "" {
-			if data, err := os.ReadFile(filepath.Join(vexReportsDir, work+".report.json")); err == nil {
-				var rep struct {
-					Digest string `json:"digest"`
-				}
-				if err := json.Unmarshal(data, &rep); err != nil {
-					return nil, fmt.Errorf("%s: %w", filepath.Join(vexReportsDir, work+".report.json"), err)
-				}
-				d.VEXUnresolved = rep.Digest == ""
-			}
 		}
 		out = append(out, *d)
 	}

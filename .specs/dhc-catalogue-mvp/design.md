@@ -443,7 +443,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      learns of a reopened one tomorrow; the link is a pointer, not a status. And the
      status tool was not handed `--vex-reports`, the fence the lifecycle tool gets, so a
      digest scanned without its VEX (over-reporting) fed the clocks while the same digest
-     blocked every close; both tools now read the compile reports.
+     blocked every close; both tools now read the compile reports. (Since finding F70 of
+     2026-12-05 neither does: a failed compile writes no report and its digest is counted
+     unscanned in the scan step, so the flag and the fence were removed.)
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open
@@ -1884,11 +1886,15 @@ source to scan input instead of a `jq` expression in YAML.
 
 **Compilation reports itself (Req 6.32, 6.33).** The rescan resolves the digest
 from the registry, and that lookup can fail — a credential problem, a tag that
-moved. It fails soft, scanning with no VEX applied, because over-reporting is
-the safe direction. But the two outcomes are observationally identical from
-outside: an unresolved digest suppresses nothing, and the findings it should
-have excused are deduped away by their own already-open issues, so the run is
-green with an empty issue set either way. That is the inert-versus-correct
+moved. A compile that fails writes no report: none of the digest's platform
+manifests is scanned, each is recorded as unscanned, and the run fails by
+their names (time rule review of 2026-12-01, finding 5; until then the scan
+ran with no VEX applied, which shows every decided finding as open again).
+A compile that succeeds can still apply nothing, and from outside that looks
+like one that applied everything: a digest whose statements were all dropped
+suppresses nothing, and the findings it should have excused are deduped away
+by their own already-open issues, so the run is green with an empty issue set
+either way. That is the inert-versus-correct
 problem again, one level up from the statements themselves.
 
 So `COMPILE_VEX_REPORT` makes the compiler emit JSON beside its prose — image,
@@ -2294,7 +2300,7 @@ ports:
 
 ### Live drills (Req 7.11, Decision 13)
 - `docs/live-evidence.md`: one row per mechanism the criteria name, its first live exercise and the evidence (run, issue, pull request, registry state). Task group 16 fills the empty rows through the drill definition and one-run switch flips; a row no drill reaches without harming consumers names its reason instead.
-- Drill inputs (task 16.8, track kev-drill-input_20261023): a `drill` choice on `rescan.yml`'s `workflow_dispatch` substitutes a declared value for one run, the KEV feed address first (`kev-outage`, an address under the reserved `.invalid` domain; `kev-synthetic`, a feed of this repository naming the drill definition's HIGH for task 16.3). The input's allowed values are declared in `catalogue-policy.yaml` (`workflows.<wf>.inputs`, held by `lint-workflow-policy.sh`, Req 7.10) and the substitutes in its `triage.drills` map (read by `triage-policy.sh drill-feed`); the run prints the drill in its summary. A drill run is red by name and publishes attestations only: the issue set, the status and the page wait for the next scheduled run. The gate's half is a drill branch, never merged, whose policy file names the outage address.
+- Drill inputs (task 16.8, track kev-drill-input_20261023): a `drill` choice on `rescan.yml`'s `workflow_dispatch` substitutes a declared value for one run, the KEV feed address first (`kev-outage`, an address under the reserved `.invalid` domain; `kev-synthetic`, a feed of this repository naming the drill definition's HIGH for task 16.3). The input's allowed values are declared in `catalogue-policy.yaml` (`workflows.<wf>.inputs`, held by `lint-workflow-policy.sh`, Req 7.10) and the substitutes in its `triage.drills` map (read by `triage-policy.sh drill-feed`); the run prints the drill in its summary. A drill run attests today's reports as any dispatch does; what else it publishes depends on the drill. With `kev-outage` the fetch fails, the run is red by name and publishes no issue set, status or page. With `kev-synthetic` the feed is read, and the issue set, the status and the page publish with the KEV column from that feed; the run is red only when an exception breaches the 14-day KEV tier, by name. The next scheduled run reads the declared feed and publishes (docs/user-manual.md, "Crons and cadence"). The gate's half is a drill branch, never merged, whose policy file names the outage address.
 
 ## Security Considerations
 

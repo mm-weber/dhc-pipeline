@@ -472,20 +472,6 @@ func TestLifecycle_StaleResolvedLabels(t *testing.T) {
 	}
 }
 
-func TestLifecycle_UnresolvedVEXDigestIsNoEvidence(t *testing.T) {
-	in := baseLifecycle()
-	in.Digests[0].VEXUnresolved = true
-	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, []TrivyVuln{high("CVE-2026-21728")})}
-	in.Issues = []CVEIssue{
-		{Number: 23, ID: "CVE-2026-21728", State: "closed", Labels: []string{"resolved:fixed"}},
-		{Number: 32, ID: "CVE-2026-00098", State: "open"},
-	}
-	a := Lifecycle(in)
-	if len(a.Reopen) != 0 || len(a.Close) != 0 || len(a.Kept) != 1 || !strings.Contains(a.Kept[0].Reason, "VEX not applied") {
-		t.Errorf("a digest scanned without its VEX reports covered findings as reported: no reopen from it, no close today; got %+v", a)
-	}
-}
-
 func TestLifecycle_SuppressedOutsideTheAperture(t *testing.T) {
 	in := baseLifecycle()
 	medium := [4]string{"CVE-2026-42151", "not_affected", "rescan-out/vex/grafana__837727c/grafana.openvex.json", "The vulnerability is in the Prometheus server"}
