@@ -97,6 +97,72 @@ func LoadSupported(enumeration, reattestDir, reportsDir string) ([]rescan.Suppor
 	return out, nil
 }
 
+// LoadReattestRecord sets each digest's attestation from its own line of the
+// re-attestation record, scripts/reattest.sh's reattest.jsonl (F69, Req 6.64;
+// task 17): a failed line is "not re-attested today" with the failed step; a
+// skip line reads what the registry showed on the digest's .att tag
+// (openvex_before.index.openvex 1 or more: "attested earlier, not re-checked
+// today", 0: "not attested", -1 or absent: "not re-checked, attestation
+// unknown"); any other line (re-attested or unchanged) is "attested". A
+// digest of the enumeration with no line is an error naming it: a missing
+// line is not a guess.
+func LoadReattestRecord(path string, digests []rescan.SupportedDigest) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	type line struct {
+		Repository    string `json:"repository"`
+		Digest        string `json:"digest"`
+		Skipped       string `json:"skipped"`
+		Failed        string `json:"failed"`
+		OpenVEXBefore struct {
+			Index struct {
+				OpenVEX *int `json:"openvex"`
+			} `json:"index"`
+		} `json:"openvex_before"`
+	}
+	byRef := map[string]line{}
+	for i, raw := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		var l line
+		if err := json.Unmarshal([]byte(raw), &l); err != nil {
+			return fmt.Errorf("%s:%d: %w", path, i+1, err)
+		}
+		byRef[l.Repository+"@"+l.Digest] = l
+	}
+	var missing []string
+	for i := range digests {
+		d := &digests[i]
+		ref := d.Repository + "@" + d.Digest
+		l, ok := byRef[ref]
+		switch {
+		case !ok:
+			missing = append(missing, ref)
+		case l.Failed != "":
+			d.Attestation, d.AttestationFailed = "not re-attested today", l.Failed
+		case l.Skipped != "":
+			n := l.OpenVEXBefore.Index.OpenVEX
+			switch {
+			case n != nil && *n >= 1:
+				d.Attestation = "attested earlier, not re-checked today"
+			case n != nil && *n == 0:
+				d.Attestation = "not attested"
+			default:
+				d.Attestation = "not re-checked, attestation unknown"
+			}
+		default:
+			d.Attestation = "attested"
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%s: no line for %s", path, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
 // The catalogue page's inputs (Req 6.61; task 15.8).
 
 // LoadDefinitions reads the definitions list the status step derives through

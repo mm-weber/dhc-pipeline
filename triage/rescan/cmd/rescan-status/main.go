@@ -6,7 +6,7 @@
 //
 // Usage:
 //
-//	rescan-status --enumeration <tsv> --reattest <dir> --reports <dir> \
+//	rescan-status --enumeration <tsv> --reattest <dir> [--reattest-record reattest.jsonl] --reports <dir> \
 //	  --aperture CRITICAL,HIGH --ceilings CRITICAL=30,HIGH=90 --kev-ceiling 14 \
 //	  --support '{"supported_set": "...", "superseded": "..."}' \
 //	  [--kev f] [--previous metrics.json | --previous-body issue.md] [--today YYYY-MM-DD] [--run url] \
@@ -44,6 +44,9 @@
 // --reattest is the re-attest work directory: <name>__<12 hex>/out/*.openvex.json
 // is the document attested today. --reports holds the supported set's scan
 // reports, <name>__<12 hex>__<platform>.json, scanned with --show-suppressed.
+// --reattest-record is scripts/reattest.sh's reattest.jsonl: each digest's
+// attestation (F69, Req 6.64) is read from its own line; a digest of the
+// enumeration with no line is an error naming it.
 // A document or report that does not parse is an error, not an empty input:
 // a clock read from half the evidence would be wrong by construction.
 package main
@@ -65,6 +68,7 @@ import (
 func main() {
 	enumeration := flag.String("enumeration", "", "the rescan's enumeration.tsv (required)")
 	reattestDir := flag.String("reattest", "", "re-attest work directory (rescan-out/reattest) (required)")
+	reattestRecord := flag.String("reattest-record", "", "scripts/reattest.sh's reattest.jsonl; each digest's attestation is read from its line, a digest without one is an error (optional; F69, Req 6.64)")
 	reportsDir := flag.String("reports", "", "supported-set scan reports (rescan-out/trivy) (required)")
 	kevFile := flag.String("kev", "", "CISA KEV catalog JSON (optional)")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (required)")
@@ -132,6 +136,11 @@ func main() {
 	digests, err := inputs.LoadSupported(*enumeration, *reattestDir, *reportsDir)
 	if err != nil {
 		fatal(err.Error())
+	}
+	if *reattestRecord != "" {
+		if err := inputs.LoadReattestRecord(*reattestRecord, digests); err != nil {
+			fatal("reattest-record: " + err.Error())
+		}
 	}
 
 	in := rescan.StatusInputs{

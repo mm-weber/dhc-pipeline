@@ -87,6 +87,12 @@ type SupportedDigest struct {
 	Platforms  []string // its platforms (os/arch), from the enumeration, in order (Req 6.61)
 	Document   *VEXDocument
 	Reports    []TrivyReport
+	// Attestation is what the re-attestation record says of the digest
+	// (F69, Req 6.64): "attested", "attested earlier, not re-checked today",
+	// "not attested", "not re-checked, attestation unknown" or "not
+	// re-attested today"; AttestationFailed is the failed step of the last.
+	Attestation       string
+	AttestationFailed string
 }
 
 type StatusInputs struct {
@@ -224,6 +230,11 @@ type DigestStatus struct {
 	Platforms []string `json:"platforms,omitempty"` // os/arch per platform manifest (task 15.8)
 	Scanned   bool     `json:"scanned"`             // at least one platform manifest report today
 	Document  bool     `json:"document"`            // a compiled document today
+	// Attestation is the re-attestation record's word for the digest, and
+	// AttestationFailed the failed step when it was not re-attested today
+	// (F69, Req 6.64). Document stays for the reader of older data.
+	Attestation       string `json:"attestation,omitempty"`
+	AttestationFailed string `json:"attestation_failed,omitempty"`
 	// Admitted is the day's admission proof for this digest (verify-catalogue,
 	// Req 2.23): true when the verification policy admitted it, false when it
 	// did not, absent when no proof was read (task 15.8).
@@ -616,7 +627,8 @@ func BuildStatus(in StatusInputs) StatusData {
 		}
 		complete, _ := d.scanState()
 		repos[d.Repository].Digests = append(repos[d.Repository].Digests, DigestStatus{
-			Digest: d.Digest, Tags: d.Tags, Platforms: d.Platforms, Scanned: complete, Document: d.Document != nil})
+			Digest: d.Digest, Tags: d.Tags, Platforms: d.Platforms, Scanned: complete, Document: d.Document != nil,
+			Attestation: d.Attestation, AttestationFailed: d.AttestationFailed})
 		// A repository counts as looked at only when every platform manifest
 		// of every supported digest has a report: absence read from half a
 		// scan would be a fix date invented.

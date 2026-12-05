@@ -53,6 +53,10 @@ type CardDigest struct {
 	Scanned   bool
 	Document  bool
 	Admitted  *bool
+	// Attestation and AttestationFailed are the status's words for the
+	// digest (F69, Req 6.64); empty in data written before them.
+	Attestation       string
+	AttestationFailed string
 }
 
 // SeverityCount is a card's findings of one aperture severity.
@@ -97,7 +101,8 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 			}
 			mine[ds.Digest] = true
 			c.Digests = append(c.Digests, CardDigest{Digest: ds.Digest, Tags: tags, Platforms: ds.Platforms,
-				Scanned: ds.Scanned, Document: ds.Document, Admitted: ds.Admitted})
+				Scanned: ds.Scanned, Document: ds.Document, Admitted: ds.Admitted,
+				Attestation: ds.Attestation, AttestationFailed: ds.AttestationFailed})
 		}
 		for _, t := range d.Tags {
 			if !carried[t] {
