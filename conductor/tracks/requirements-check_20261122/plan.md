@@ -39,13 +39,14 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR A, slice 5: F58, a chart.yaml that does not parse is named and counted not evaluated (check-authenticity_test.sh)
     - [x] PR A, slice 6: F58, the summary prints "not evaluated" when the script never reached the compat loop, never 0 (lint-rescan-reads R10)
     - [x] PR A, slice 7: the manual's summary and troubleshooting lines, live-evidence row 4.10
-    - [ ] PR B, slice 8: F76, open-cve-issues.sh `filed`: every cve issue open or closed, every page, no limit
-    - [ ] PR B, slice 9: F76, the dedup step reads `filed` (lint-rescan-reads R1)
-    - [ ] PR B, slice 10: F72, status-issue.sh `<body-file> <month>`: open and closed issues, the month marker, the answers `current`, `rollover`, `none` and `close`
-    - [ ] PR B, slice 11: F72, the lookup's refusals: two issues for one month, the current month's issue closed, two legacy issues, a malformed month marker
-    - [ ] PR B, slice 12: F72, rescan-status `--month`, `--rollover` (the previous fixed rows dropped), `--previous-issue`
-    - [ ] PR B, slice 13: F72, the publish step creates the month's issue first, then comments on, retitles (legacy only) and closes the earlier ones (lint-rescan-reads R6)
-    - [ ] PR B, slice 14: the manual's status issue section, lanes.md's status lane, design.md, triage/README.md, live-evidence rows 6.47 and 6.65 to 6.67
+    - [x] PR B, slice 8: F76, open-cve-issues.sh `filed`: every cve issue open or closed, every page, no limit
+    - [x] PR B, slice 9: F76, the dedup step reads `filed` (lint-rescan-reads R1)
+    - [x] PR B, slice 10: F72, status-issue.sh `<body-file> <month>`: open and closed issues, the month marker, the answers `current`, `rollover`, `none` and `close`
+    - [x] PR B, slice 11: F72, the lookup's refusals: two issues for one month, the current month's issue closed, two legacy issues, a malformed month marker
+    - [x] PR B, slice 12: F72, rescan-status `--month`, `--rollover` (the previous fixed rows dropped), `--previous-issue`
+    - [x] PR B, slice 13: F72, the publish step creates the month's issue first, then comments on, retitles (legacy only) and closes the earlier ones (lint-rescan-reads R6)
+    - [x] PR B, slice 14: the manual's status issue section, lanes.md's status lane, design.md, triage/README.md, live-evidence rows 6.47 and 6.65 to 6.67
+    - [x] PR B, review round ([spec](./spec.md#pr-b-one-issue-per-finding-open-or-closed-and-the-monthly-status-issue-f76-f72)): findings 1 to 5; RED/GREEN-124 one rescan at a time (concurrency group `rescan`), RED/GREEN-125 the `legacy K` line and refusal advice without comment delimiters, RED/GREEN-126 the publish as scripts/status-publish.sh with a stub-gh test; the pins for mutants G2 and G7 in status_test.go (test only); the manual, lanes.md, design.md and live-evidence rows 6.47, 6.66, 6.67 brought to the script
     - [ ] PR C, slice 15: reattest.sh writes a `failed` line on every failure path (merge, compile, OpenVEX attest)
     - [ ] PR C, slice 16: F69, a skipped digest's line carries what the registry shows (`openvex_before`)
     - [ ] PR C, slice 17: F69, rescan-status `--reattest-record`, `attestation` per digest, a digest with no line refused; the page draws it
