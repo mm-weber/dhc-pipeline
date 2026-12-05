@@ -388,7 +388,10 @@ track (`conductor/tracks.md`).
   reads it either, the hardened-app clone uses its own key (below). Dates
   measured 2026-10-19 from the API's expiry header, never from a token.
 - 2026-10-22: register row M5, re-measure cosign v3 with the current kyverno
-  and trivy.
+  and trivy. Done 2026-12-05 (LOG 2026-12-05, stay on v2); the next date,
+  2027-03-01, is in the row and `scripts/lint-register-dates.sh` holds it
+  (validate fails once it passes, the rescan warns 14 days ahead), so this
+  line is redundant.
 - 2026-10-29: the valkey-helm fork PAT expires (`/workspace/repos/valkey-helm/.keys/fork.pat`).
 - 2026-12-24: the valkey compat decision's review-by date (re-decided
   2026-11-23 from 2026-11-24, one month, for upstream #263's rebase onto
@@ -422,7 +425,8 @@ track (`conductor/tracks.md`).
 - 2027-03-04: register row M6, re-verify the DHI terms memo. The
   2026-11-21 re-verification was done on 2026-12-04
   (`data/dhi-terms-2026-12-04.md`, finding F92); the product page and FAQ
-  were not re-read then, so they are read at this one.
+  were not re-read then, so they are read at this one. Redundant since
+  2026-12-05: `scripts/lint-register-dates.sh` holds the date in row M6.
 
 ## Working rules the owner set (apply in every session)
 

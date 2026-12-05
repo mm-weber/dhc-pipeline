@@ -57,6 +57,15 @@ jobs:
       - name: every convention names its check or review (F28; Req 7.4)
         run: scripts/lint-conventions.sh
 
+      # The owner's option 3 on finding F92 (2026-12-05; Req 9.14): every
+      # 'Review by' cell of the manual controls register in
+      # docs/CONVENTIONS.md starts with a date, none or 'per ', and a date
+      # before today fails the job by row id (M5 passed 2026-10-22 unseen).
+      # A date within triage.expiry_warning only warns; the daily rescan
+      # reports both. PyYAML (the policy window) from the yamllint step above.
+      - name: register review dates have not passed (F92; Req 9.14)
+        run: scripts/lint-register-dates.sh
+
       # Req 9.20 (task 19.3): every relative link and heading anchor in every
       # tracked Markdown file resolves. lychee runs offline: no remote address
       # is fetched, so the answer never depends on another site being up, and
@@ -447,6 +456,9 @@ jobs:
 
       - name: conventions marking lint unit tests (F28; Req 7.4)
         run: scripts/lint-conventions_test.sh
+
+      - name: register review-date lint unit tests (F92; Req 9.14)
+        run: scripts/lint-register-dates_test.sh
 
       - name: Dependabot alert read check unit tests (F14; Req 3.14)
         run: scripts/check-alert-read_test.sh

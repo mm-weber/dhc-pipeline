@@ -1362,6 +1362,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 Decided 2026-12-04 (owner): option 1; done in this branch. The re-verification is data/dhi-terms-2026-12-04.md, from GitHub sources read by the agent and the DSSA, Terms of Use and blog pasted by the owner (data/docker-terms-excerpts-2026-12-04.md). Every conclusion holds; the Terms of Use now carry the "not on a standalone basis" sentence too. SECURITY.md, register row M6 and tasks/todo.md carry the new date, 2027-03-04. Remaining gap: the DHI product page and FAQ were not re-read; they are named for the 2027-03-04 reading.
 
+Option 3 added 2026-12-05 (owner): `scripts/lint-register-dates.sh` reads every "Review by" date of the register; validate fails on a passed one and the daily rescan lists passed and near ones in its summary. On its first run it failed on M5 (2026-10-22, 44 days passed), re-measured the same day (LOG 2026-12-05), and on M13's cell, rewritten to point at `chart/<name>/chart.yaml`. SECURITY.md now points at row M6 for the date instead of repeating it.
+
 ## F93: Decision 10 says the daily checks are all anonymous
 
 **Status 2026-12-03 (main 7c6024e): still open.** Decision 10's sentence is unchanged, and rescan still logs in with no logout. New since the sheet: #459 added a third anonymous check, check-removed.sh (rescan.yml:530-541, via curl, which does not read docker's config). That leaves the logged-in checks as they were. Confidence: high. Not verified here: re-check check-visibility.sh beyond its header.
