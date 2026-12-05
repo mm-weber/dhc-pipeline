@@ -48,7 +48,12 @@
 #   none        no issue carries the marker: there is no status issue yet.
 # Then one line 'close K' for every other marked issue still open (example:
 # 'current 170' with the legacy #151 and November's #160 still open is
-# followed by 'close 151' and 'close 160'). The body of N or M is written to
+# followed by 'close 151' and 'close 160'). Then one line 'legacy K' for every
+# legacy issue (marked, no month marker) among those 'close K' lines, so the caller
+# retitles K whatever the answer: 'current 477' with the legacy #151 left open
+# after a partial rollover is followed by 'close 151' and 'legacy 151'; an
+# open legacy issue that is the answer ('rollover 151') gets none, nor does a
+# closed one. The body of N or M is written to
 # <body-file>; with 'none', <body-file> is left existing and empty. Exit 0.
 #
 # <body-file> is written whole or not at all: the content goes to a temporary
@@ -69,9 +74,12 @@
 #   more than one legacy issue (marked, no month marker): it cannot say which
 #     one holds the clock history, so it does not pick the first; the line
 #     says to remove the status marker line from every other one (closing
-#     them is not enough, closed issues are read too);
+#     them is not enough, closed issues are read too); the advice names the
+#     markers without their comment delimiters ("the catalogue-status marker
+#     line", "the catalogue-status-month marker line"), so no refusal line
+#     holds a marker that would be planted by pasting it into an issue;
 #   a month marker whose value is not YYYY-MM with a month 01 to 12 (2026-1,
-#     2026-13): named with its value, not read as a legacy issue;
+#     2026-00, 2026-13): named with its value, not read as a legacy issue;
 #   two issues for one month, open or closed ('#170, #172 both name 2026-12');
 #     the line says to remove both markers from every issue for that month
 #     but the one holding its history (keep #170, delete both marker lines
@@ -164,22 +172,21 @@ done
 # still open). A month marker's value is read whatever its shape, so that a
 # wrong one is refused by name instead of reading as the legacy issue.
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
-# The refusals quote the marker lines to delete: qm and qmm carry them in
-# single quotes, which cannot be written inside the single-quoted program.
-answer=$(jq -cs --arg m "$MARKER" --arg month "$month" \
-  --arg qm "'$MARKER'" --arg qmm "'<!-- catalogue-status-month: YYYY-MM -->'" '
+# The refusals name the marker lines to delete without their comment
+# delimiters, so that no refusal line pasted into an issue plants a marker.
+answer=$(jq -cs --arg m "$MARKER" --arg month "$month" '
   [.[][] | select((has("pull_request") | not) and ((.body // "") | contains($m)))]
   | unique_by([.number, .body])
   | map(. + {month: ((.body | capture("<!-- catalogue-status-month:\\s*(?<m>.*?)\\s*-->") | .m) // null)})
   | map(select(.month == null)) as $legacy
   | def nums: map("#\(.number)") | join(", ");
     [ (if ($legacy | length) > 1 then
-         "\($legacy | length) issues carry the status marker without a month marker (legacy), the lookup needs at most one: \($legacy | nums); remove the \($qm) marker line from the body of every issue except the one holding the clock history (closing them is not enough, closed issues are read too)"
+         "\($legacy | length) issues carry the status marker without a month marker (legacy), the lookup needs at most one: \($legacy | nums); remove the catalogue-status marker line from the body of every issue except the one holding the clock history (closing them is not enough, closed issues are read too)"
        else empty end),
       (.[] | select(.month != null and (.month | test("^[0-9]{4}-(0[1-9]|1[0-2])$") | not))
        | "#\(.number) carries the month marker \"\(.month)\", which is not a month YYYY-MM (01 to 12); correct the marker"),
       (map(select(.month != null)) | group_by(.month)[] | select(length > 1)
-       | "\(sort_by(.number) | nums) both name \(.[0].month); remove both markers (\($qm) and \($qmm)) from every issue for that month except the one holding its history"),
+       | "\(sort_by(.number) | nums) both name \(.[0].month); remove both markers (the catalogue-status marker line and the catalogue-status-month marker line) from every issue for that month except the one holding its history"),
       (.[] | select(.month != null and (.month | test("^[0-9]{4}-(0[1-9]|1[0-2])$")) and .month > $month)
        | "#\(.number) names \(.month), a month later than \($month), the month of the run; correct the marker or the clock"),
       (if ([.[] | select(.month == $month)] | length) > 1 then empty else
@@ -196,7 +203,8 @@ answer=$(jq -cs --arg m "$MARKER" --arg month "$month" \
                 elif $pick.month == $month then "current \($pick.number)"
                 else "rollover \($pick.number)" end),
          named: [$pick // empty],
-         close: [.[] | select(.state == "open" and .number != $pick.number) | .number]}
+         close: [.[] | select(.state == "open" and .number != $pick.number) | .number],
+         legacy: [$legacy[] | select(.state == "open" and .number != $pick.number) | .number]}
     end' <<<"$out") || exit 1
 if [ "$(jq '.refuse | length' <<<"$answer")" -gt 0 ]; then
   echo "::error::status-issue: $(jq -r '.refuse | join("; ")' <<<"$answer")" >&2
@@ -204,4 +212,4 @@ if [ "$(jq '.refuse | length' <<<"$answer")" -gt 0 ]; then
 fi
 named=$(jq -c '.named' <<<"$answer")
 if [ "$(jq 'length' <<<"$named")" -eq 0 ]; then write_body :; else write_body jq -j '.[0].body' <<<"$named"; fi
-jq -r '.line, (.close[] | "close \(.)")' <<<"$answer"
+jq -r '.line, (.close[] | "close \(.)"), (.legacy[] | "legacy \(.)")' <<<"$answer"
