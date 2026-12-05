@@ -18,6 +18,12 @@
 # contain `always()`, keyed on the rescan job's outputs rather than its
 # result, so the page goes live whatever else failed that day.
 #
+# One rescan at a time (review of PR B, finding 1): the workflow carries a
+# workflow-level `concurrency:` with `group: rescan` and
+# `cancel-in-progress: false`. Without it the 06:17 schedule and a dispatch
+# at 06:20 at a month start both opened 'Catalogue status 2026-12' and the
+# next day's lookup refused the pair.
+#
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing scan step or an unreadable file is a refusal, not a vacuous pass.
 # Exit 1 on any violation.
@@ -43,6 +49,14 @@ steps = jobs[scan_job].get("steps") or []
 scan = next(i for i, s in enumerate(steps) if s.get("id") == "scan")
 violations = 0
 others = 0
+conc = (wf or {}).get("concurrency")
+if not isinstance(conc, dict) or conc.get("group") != "rescan":
+    what = "has no workflow-level concurrency" if conc is None else f"has concurrency: '{conc.get('group') if isinstance(conc, dict) else conc}'"
+    print(f"::error file={path}::lint-rescan-steps: the workflow {what}; it needs concurrency with group: rescan and cancel-in-progress: false, so two rescans (the 06:17 schedule and a dispatch) never run at once and open the month's status issue twice (review of PR B, finding 1)")
+    violations += 1
+elif conc.get("cancel-in-progress") is not False:
+    print(f"::error file={path}::lint-rescan-steps: the workflow's concurrency group rescan has cancel-in-progress: {conc.get('cancel-in-progress')}; it needs cancel-in-progress: false, so a queued rescan waits and never cuts off a running one (review of PR B, finding 1)")
+    violations += 1
 for name, job in jobs.items():
     if name == scan_job:
         continue
@@ -64,5 +78,5 @@ for s in later:
 if violations:
     print(f"lint-rescan-steps: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-steps: {len(later)} step(s) after the scan and {others} other job(s) conditioned on always(); no daily assertion or publication is suspended by an unrelated failure")
+print(f"lint-rescan-steps: {len(later)} step(s) after the scan and {others} other job(s) conditioned on always(), one rescan at a time (concurrency group rescan); no daily assertion or publication is suspended by an unrelated failure")
 PY

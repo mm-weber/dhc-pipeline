@@ -59,6 +59,18 @@ on:
 env:
   TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2
 
+# One rescan at a time (review of PR B, finding 1). Two overlapping runs at a
+# month start, the 06:17 schedule and a dispatch at 06:20, both opened
+# 'Catalogue status 2026-12', and the next day's lookup refused the pair, so
+# the status stopped being published. With this group the dispatch waits for
+# the schedule instead. GitHub keeps one pending run per group and a third
+# arrival replaces it, which a daily cron can afford; cancel-in-progress stays
+# false so a running rescan is never cut off. scripts/lint-rescan-steps.sh
+# holds the rule.
+concurrency:
+  group: rescan
+  cancel-in-progress: false
+
 permissions:
   contents: read
   # Task 10.3 (Req 6.42, 6.43): the rescan attests today's scan reports and,
@@ -807,7 +819,7 @@ jobs:
               ;;
           esac
 
-      - name: dedup — already-open CVE issues
+      - name: dedup, already-filed CVE issues (open or closed)
         id: dedup
         if: always() && steps.enrich.outcome == 'success'
         env:
@@ -817,16 +829,21 @@ jobs:
           # Our issues carry a stable marker: <!-- rescan-cve: <ID> -->, where <ID>
           # is the scanner's vulnerability id — a CVE (CVE-2026-1234), a GHSA
           # advisory (GHSA-hrxh-6v49-42gf), or any other id. The whole id is
-          # read from every open `cve` issue so the reporter skips duplicates. A
-          # CVE-only match silently re-filed GHSA findings on every daily run.
+          # read from every `cve` issue, open or closed, so the reporter skips
+          # duplicates. A CVE-only match silently re-filed GHSA findings on
+          # every daily run. Closed issues count too (mode filed; F76, Req
+          # 6.65): CVE-2026-100349 on kin-openapi in grafana, its issue closed
+          # and reported again on a day the lifecycle withholds reopens, is not
+          # filed a second time; the next attested day the lifecycle reopens
+          # the closed issue (Req 6.57).
           # The read is scripts/open-cve-issues.sh (F24; Req 6.3, 6.57): a read
           # that still fails after its retries fails this step and leaves no
           # existing.json behind, where it used to leave an empty list. The
           # reporter below runs only when this step succeeded, so that day no
           # issue is filed, rather than every finding filed a second time.
-          scripts/open-cve-issues.sh ids > "${RUNNER_TEMP}/open-cve-issues.ids.json"
-          mv "${RUNNER_TEMP}/open-cve-issues.ids.json" "$OUT/existing.json"
-          echo "already open: $(jq 'length' "$OUT/existing.json")"
+          scripts/open-cve-issues.sh filed > "${RUNNER_TEMP}/open-cve-issues.filed.json"
+          mv "${RUNNER_TEMP}/open-cve-issues.filed.json" "$OUT/existing.json"
+          echo "already filed (open or closed): $(jq 'length' "$OUT/existing.json")"
 
       # F18, F19 (Req 6.3): the EPSS and CISA KEV cells of an issue are
       # written when it is filed, and both can go stale: an EPSS cell filed
@@ -1019,17 +1036,32 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$OUT/status"
+          # One issue per UTC month (F72, Req 6.66, 6.67). The month is read
+          # once per run, here, and handed to the status and publish steps,
+          # so a run across midnight at a month's end uses one month.
+          MONTH=$(date -u +%Y-%m)
           # The marker identifies the issue, never the title alone (the cve
-          # issues' convention, the same here). The script prints the number
-          # and writes the body; with no status issue yet it prints nothing
-          # and leaves the body file empty.
-          number=$(scripts/status-issue.sh "$OUT/status/previous.md")
-          if [ -n "$number" ]; then
-            echo "previous status issue: #${number}"
-          else
-            echo "no status issue yet: the clocks start from today's evidence"
-          fi
-          echo "number=${number}" >> "$GITHUB_OUTPUT"
+          # issues' convention, the same here). The script answers 'current
+          # N', 'rollover M' or 'none', then one 'close K' line per other
+          # marked issue still open and one 'legacy K' line per legacy issue
+          # among them, and writes the body of N or M (empty with 'none').
+          answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")
+          # The whole answer goes to the publish step in a file
+          # (scripts/status-publish.sh reads its close and legacy lines).
+          printf '%s\n' "$answer" > "$OUT/status/answer.txt"
+          read -r mode number <<<"$(head -n 1 <<<"$answer")"
+          case "$mode" in
+            current|rollover) [[ "$number" =~ ^[0-9]+$ ]] || { echo "::error::catalogue status: the lookup answered '${mode}' without an issue number; nothing is published on a guess (F72)"; exit 1; } ;;
+            none) number="" ;;
+            *) echo "::error::catalogue status: the lookup's answer '${mode}' is none of current, rollover, none (F72)"; exit 1 ;;
+          esac
+          close=$(sed -n 's/^close //p' <<<"$answer" | paste -sd ' ')
+          echo "status issue for ${MONTH}: ${mode}${number:+ #${number}}${close:+, to close: ${close}}"
+          {
+            echo "month=${MONTH}"
+            echo "mode=${mode}"
+            echo "number=${number}"
+          } >> "$GITHUB_OUTPUT"
 
       # The detective half of Req 1.15 (review D7): an inactive definition's
       # declared tags reference today what they referenced at the last
@@ -1063,6 +1095,9 @@ jobs:
         if: always() && steps.status_previous.outcome == 'success'
         env:
           PROVENANCE_MODE: ${{ steps.switches.outputs.provenance }}
+          MONTH: ${{ steps.status_previous.outputs.month }}
+          STATUS_MODE: ${{ steps.status_previous.outputs.mode }}
+          NUMBER: ${{ steps.status_previous.outputs.number }}
         run: |
           set -euo pipefail
           # The clocks read today's attested documents, today's reports, the
@@ -1115,6 +1150,13 @@ jobs:
           else
             echo "::warning::catalogue status: no provenance coverage was measured today (the provenance coverage step reports why); the status is published without that line (Req 2.29)"
           fi
+          # The month's marker joins the body (F72, Req 6.66); on a rollover
+          # the month starts from its open findings and links the issue it
+          # continues.
+          month=(--month "$MONTH")
+          if [ "$STATUS_MODE" = rollover ]; then
+            month+=(--rollover --previous-issue "$NUMBER")
+          fi
           go -C triage/rescan run ./cmd/rescan-status \
             --enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reports "$OUT/trivy" \
             --kev "$OUT/kev.json" --aperture "$aperture" --ceilings "$ceilings" \
@@ -1123,7 +1165,7 @@ jobs:
             --run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             --definitions "$OUT/status/definitions.tsv" --admission "$OUT/verify-catalogue.json" --expiries "$OUT/accepted-risk.txt" \
             --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}" --statements "${GITHUB_WORKSPACE}/triage/vex" \
-            ${provenance[@]+"${provenance[@]}"} \
+            ${provenance[@]+"${provenance[@]}"} "${month[@]}" \
             --out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"
           # The site is the page and the data it was drawn from, nothing else.
           cp "$OUT/status/metrics.json" "$OUT/site/metrics.json"
@@ -1137,18 +1179,19 @@ jobs:
         if: always() && steps.status.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NUMBER: ${{ steps.status_previous.outputs.number }}
+          MONTH: ${{ steps.status_previous.outputs.month }}
         run: |
           set -euo pipefail
-          if [ -n "$NUMBER" ]; then
-            gh issue edit "$NUMBER" --body-file "$OUT/status/issue.md" > /dev/null
-            url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues/${NUMBER}"
-          else
-            gh label create status --color 0075CA --description "The catalogue's clocks, maintained by the rescan" 2>/dev/null || true
-            url=$(gh issue create --title "Catalogue status" --label status --body-file "$OUT/status/issue.md")
-          fi
-          echo "url=${url}" >> "$GITHUB_OUTPUT"
-          echo "status issue: ${url}"
+          # The monthly rollover (F72, Req 6.47, 6.66, 6.67) is
+          # scripts/status-publish.sh, tested with a stub gh
+          # (scripts/status-publish_test.sh): 'current' edits the month's
+          # issue; 'rollover' and 'none' create it first, so a failed create
+          # changes nothing; then the issue rolled over from and every issue
+          # the lookup listed to close get a note, the legacy issue its
+          # legacy title, and are closed, each failure named. Its one stdout
+          # line, url=, is the summary's link. This call is held by
+          # scripts/lint-rescan-reads.sh (R6).
+          scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"
 
       - name: upload the status data (Req 6.47)
         id: status_upload

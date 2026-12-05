@@ -4,7 +4,8 @@
 # open cve issues fail closed. The lint reads the workflow as YAML and fails
 # naming each step that breaks one of three rules:
 #   R1 the step with id issues_map runs scripts/open-cve-issues.sh map and
-#      the step with id dedup runs scripts/open-cve-issues.sh ids;
+#      the step with id dedup runs scripts/open-cve-issues.sh filed (the ids
+#      of every cve issue, open or closed; F76, Req 6.65);
 #   R2 no line calling scripts/open-cve-issues.sh in either step carries a
 #      fallback (a "||" anywhere on that line);
 #   R3 the step with id reattest has an if: naming
@@ -40,7 +41,7 @@ wf() { # writes $SB/rescan.yml from the step lines given
 fresh() { SB=$(mktemp -d); }
 # The good workflow's variable parts; a bad variant overrides exactly one.
 MAP_READ='scripts/open-cve-issues.sh map > "$OUT/issues.json"'
-IDS_READ='scripts/open-cve-issues.sh ids > "$OUT/existing.json"'
+IDS_READ='scripts/open-cve-issues.sh filed > "$OUT/existing.json"'  # the dedup read: every cve issue, open or closed (F76)
 REATTEST_IF="always() && steps.issues_map.outcome == 'success'"
 REPORT_IF="always() && steps.dedup.outcome == 'success'"
 # The unscanned record's parts (R4, R5). reads_wf writes them by default, so
@@ -69,7 +70,7 @@ REFRESH_EPSS="$ASKED_GOOD"       # the refresh step's line setting the reporter'
 # The status issue's parts (R6). reads_wf writes them by default, so every
 # good workflow of this file carries them; a case overrides one of the two
 # variables for one variant and restores it.
-STATUS_READ_GOOD='number=$(scripts/status-issue.sh "$OUT/status/previous.md")'
+STATUS_READ_GOOD='answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")'  # the month lookup (F72, Req 6.66)
 STATUS_IF_GOOD="always() && steps.status_previous.outcome == 'success' && steps.enrich.outcome == 'success'"
 STATUS_READ="$STATUS_READ_GOOD"  # the status_previous step's line(s) reading the status issue
 STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
@@ -77,6 +78,28 @@ STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
 # overrides it for one variant and restores it.
 STATUS_SET_GOOD='set -euo pipefail'
 STATUS_SET="$STATUS_SET_GOOD"    # the status_previous step's line before the read
+# The status_previous step's lines after the read (F72): the answer's mode,
+# number and close list handed to the publish step. Inert, no case overrides
+# it; it replaces the former 'echo "number=${number}"' of the one-number read.
+STATUS_HANDOFF='read -r mode number <<<"$(head -n 1 <<<"$answer")"; { echo "mode=${mode}"; echo "number=${number}"; echo "close=$(sed -n "s/^close //p" <<<"$answer" | paste -sd " ")"; } >> "$GITHUB_OUTPUT"'
+NL=$'\n'                         # a new line inside a variable's value
+PUB_IND='            '  # a line inside one if/for level of the run block
+# The status_previous step's hand-off of the lookup's whole answer to the
+# publish step (F72; review of PR B, finding 3; R6). reads_wf writes it by
+# default; case 16 overrides it for one variant and restores it.
+STATUS_ANSWER_GOOD="printf '%s\\n' \"\$answer\" > \"\$OUT/status/answer.txt\""
+STATUS_ANSWER="$STATUS_ANSWER_GOOD"  # the status_previous step's line writing the answer file
+# The status_publish step's run block after its set line (F72, Req 6.47,
+# 6.66, 6.67; R6). Since the review of PR B (finding 3) it is exactly the
+# call of the tested scripts/status-publish.sh. It replaces the inline shape
+# this file pinned before (create with the month's title, then comment,
+# retitle the legacy issue, close), which case 16 now proves refused.
+# reads_wf writes it by default; case 16 overrides it for one variant and
+# restores it.
+STATUS_PUBLISH_GOOD='scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"'
+# The inline publish the step held before finding 3 (the former good shape).
+STATUS_PUBLISH_INLINE='if [ "$MODE" = current ]; then'"${NL}${PUB_IND}"'gh issue edit "$NUMBER" --body-file "$OUT/status/issue.md" > /dev/null'"${NL}          "'else'"${NL}${PUB_IND}"'url=$(gh issue create --title "Catalogue status ${MONTH}" --label status --body-file "$OUT/status/issue.md")'"${NL}${PUB_IND}"'new=${url##*/}'"${NL}${PUB_IND}"'for k in ${NUMBER:+"$NUMBER"} $CLOSE; do'"${NL}${PUB_IND}"'  gh issue comment "$k" --body "Closed at the monthly rollover; continued in #${new}"'"${NL}${PUB_IND}"'  if [ "$k" = "$LEGACY" ]; then gh issue edit "$k" --title "Catalogue status (legacy, to $(date -u +%F))"; fi'"${NL}${PUB_IND}"'  gh issue close "$k"'"${NL}${PUB_IND}"'done'"${NL}          "'fi'
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"  # the status_publish step's run block after its set line
 # The scan step's VEX compile (R8). reads_wf writes it by default, so every
 # good workflow of this file carries it; a case overrides the variable for
 # one variant and restores it.
@@ -99,7 +122,6 @@ IMAGE_SCAN="$IMAGE_SCAN_GOOD"    # the scan step's line calling scripts/scan-ima
 # only when the script's closing line was printed, and counts the compat
 # records not evaluated; the summary prints "not evaluated" for either,
 # never a 0 for a check not made.
-NL=$'\n'                         # a new line inside a variable's value
 AUTH_CALL_GOOD='scripts/check-authenticity.sh . "$OUT/authenticity.jsonl" | tee "$OUT/authenticity.txt"; rc=$?'
 AUTH_LAPSED_GOOD="if grep -qE '^check-authenticity: .* lapsed compat review-by date\\(s\\)' \"\$OUT/authenticity.txt\"; then echo \"lapsed=\$(jq -s '[.[] | select(.class == \"compat\" and .ok == false)] | length' \"\$OUT/authenticity.jsonl\")\" >> \"\$GITHUB_OUTPUT\"; fi"
 AUTH_UNEVAL_GOOD="echo \"compat_unevaluated=\$(jq -s '[.[] | select(.class == \"compat\" and .ok == null)] | length' \"\$OUT/authenticity.jsonl\")\" >> \"\$GITHUB_OUTPUT\""
@@ -131,8 +153,10 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '        run: |' '          set -euo pipefail' "          $REFRESH_READ" '          mv "$RUNNER_TEMP/open-bodies.json" "$OUT/open-bodies.json"' "          $REFRESH_EPSS" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
      '      - name: previous status issue' '        id: status_previous' "        if: always() && steps.reattest.outcome == 'success'" \
-     '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" '          echo "number=${number}" >> "$GITHUB_OUTPUT"' \
+     '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" "          $STATUS_ANSWER" "          $STATUS_HANDOFF" \
      '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" '        run: true' \
+     '      - name: catalogue status, published' '        id: status_publish' "        if: always() && steps.status.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' "          $STATUS_PUBLISH" \
      '      - name: authenticity signals' '        id: authenticity' '        if: always()' \
      '        run: |' '          set -uo pipefail' "          $AUTH_CALL" "          $AUTH_LAPSED" "          $AUTH_UNEVAL" '          exit "$rc"' \
      '      - name: summary' '        id: summary' '        if: always()' \
@@ -202,7 +226,7 @@ CONT='            '  # a continuation line's indent inside the run block
 fresh; reads_wf "scripts/open-cve-issues.sh map \\${NL}${CONT}"'> "$OUT/issues.json" || echo "{}" > "$OUT/issues.json"' "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R2: a fallback on the continuation line of the map read fails naming issues_map" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "issues_map" "||"
-fresh; reads_wf "$MAP_READ" "scripts/open-cve-issues.sh ids \\${NL}${CONT}"'> "$OUT/existing.json" || echo "[]" > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
+fresh; reads_wf "$MAP_READ" "scripts/open-cve-issues.sh filed \\${NL}${CONT}"'> "$OUT/existing.json" || echo "[]" > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R2: a fallback on the continuation line of the ids read fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "dedup" "||"
 UNSCANNED_CHECK="$CHECK_GOOD \\${NL}${CONT}|| true"
@@ -220,7 +244,7 @@ out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R2: the fallback put back on the ids read fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "||" "R2"
 fresh; reads_wf "$MAP_READ" 'gh issue list --state open --label cve --json body > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
-expect "R1: the ids read done inline with gh fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh ids" "R1"
+expect "R1: the ids read done inline with gh fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh filed" "R1"
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 grep -vxF '        id: dedup' "$SB/rescan.yml" > "$SB/no-dedup.yml"
 out=$("$LINT" "$SB/no-dedup.yml" 2>&1); rc=$?
@@ -557,6 +581,86 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 grep -vxF '        id: summary' "$SB/rescan.yml" > "$SB/no-summary.yml"
 out=$("$LINT" "$SB/no-summary.yml" 2>&1); rc=$?
 expect "R10: a workflow without the step id summary is refused by name" 1 "$rc" "$out" "::error file=$SB/no-summary.yml::" "id: summary"
+
+# 15: the duplicate check reads every filed cve issue, open or closed (F76,
+#     Req 6.65; R1). Example: CVE-2026-100349 on kin-openapi in grafana, its
+#     issue closed, is reported again on a day the lifecycle withholds
+#     reopens. Read with mode ids (open issues only, today's shape) the id is
+#     not in existing.json and a second issue is filed; read with mode filed
+#     it is, nothing is filed, and the next attested day the lifecycle
+#     reopens the closed issue (Req 6.57)
+fresh; reads_wf "$MAP_READ" 'scripts/open-cve-issues.sh ids > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R1: step dedup reading the open issues only (mode ids) fails naming dedup and mode filed" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh filed" "R1"
+
+# 16: the status issue rolls over monthly (F72, Req 6.47, 6.66, 6.67; R6).
+#     Step status_previous asks the month lookup as its one call, exactly
+#     answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH");
+#     the one-argument call of before F72 makes status-issue.sh exit 2 (a
+#     usage error), so the real run would fail every day. Since the review of
+#     PR B (finding 3) the publish is the tested scripts/status-publish.sh:
+#     step status_previous writes the whole answer to answer.txt and step
+#     status_publish runs exactly the script's call, after a 'set -e...'
+#     line, with no gh call of its own. Example: the first run in December
+#     answers 'rollover 151'; the script creates "Catalogue status 2026-12",
+#     then #151 gets the note, the legacy title and is closed (its order is
+#     held by scripts/status-publish_test.sh). Changed in that review: the
+#     three variants that pinned the inline publish (a close before the
+#     create, a create with '|| true', the publish of before F72 with no
+#     close) are replaced by the ones below. The good shape passes; the
+#     one-argument read, the inline publish of before finding 3, the call
+#     with a fallback, the call without '>> "$GITHUB_OUTPUT"', a gh close
+#     beside the call, the 'set -e' only after the call, no answer file
+#     written and a missing step id status_publish each fail by name
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the month lookup asked as the one call, the publish through scripts/status-publish.sh: exit 0" 0 "$rc" "$out"
+STATUS_READ='number=$(scripts/status-issue.sh "$OUT/status/previous.md")'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F72): today's one-argument lookup fails naming status_previous and the month call" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "$STATUS_READ_GOOD" "R6"
+STATUS_PUBLISH="$STATUS_PUBLISH_INLINE"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): the inline publish of before fails naming status_publish, the script call and its own gh calls" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "$STATUS_PUBLISH_GOOD" "gh issue create" "R6"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD || true"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): the script call with a fallback fails naming status_publish and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "||" "R6"
+STATUS_PUBLISH='scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): the script call without its stdout appended to GITHUB_OUTPUT (the summary's url lost) fails naming status_publish and the exact call" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "$STATUS_PUBLISH_GOOD" "R6"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD${NL}          "'for k in $CLOSE; do gh issue close "$k"; done'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): a gh close of the step's own beside the script call fails naming status_publish" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "gh issue close" "R6"
+# the run block's 'set -euo pipefail' line moved from before the call to after it
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+python3 - "$SB/rescan.yml" "$STATUS_PUBLISH_GOOD" <<'PY'
+import sys
+path, call = sys.argv[1], "          " + sys.argv[2] + "\n"
+set_line = "          set -euo pipefail\n"
+s = open(path).read()
+s = s.replace(set_line + call, call + set_line, 1)
+open(path, "w").write(s)
+PY
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): a 'set -e' only after the script call fails naming status_publish" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "set -e" "R6"
+STATUS_ANSWER='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_ANSWER="$STATUS_ANSWER_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): no answer file written by status_previous fails naming status_previous and answer.txt" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" '"$OUT/status/answer.txt"' "R6"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: status_publish' "$SB/rescan.yml" > "$SB/no-status-publish.yml"
+out=$("$LINT" "$SB/no-status-publish.yml" 2>&1); rc=$?
+expect "R6 (F72): a workflow without the step id status_publish is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status-publish.yml::" 'no step with `id: status_publish`'
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

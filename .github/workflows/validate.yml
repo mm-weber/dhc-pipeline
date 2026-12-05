@@ -396,6 +396,8 @@ jobs:
         run: scripts/epss-lookup_test.sh
       - name: status issue read unit tests (F4; Req 6.46, 6.47)
         run: scripts/status-issue_test.sh
+      - name: status issue publish unit tests (review of PR B, finding 3; F72; Req 6.47, 6.66, 6.67; stub gh)
+        run: scripts/status-publish_test.sh
       - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
         run: scripts/check-unscanned_test.sh
       - name: definition of a digest, read from its build record, unit tests (F25; stub crane)
