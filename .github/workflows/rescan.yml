@@ -1011,9 +1011,12 @@ jobs:
           # The marker identifies the issue, never the title alone (the cve
           # issues' convention, the same here). The script answers 'current
           # N', 'rollover M' or 'none', then one 'close K' line per other
-          # marked issue still open, and writes the body of N or M (empty
-          # with 'none').
+          # marked issue still open and one 'legacy K' line per legacy issue
+          # among them, and writes the body of N or M (empty with 'none').
           answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")
+          # The whole answer goes to the publish step in a file
+          # (scripts/status-publish.sh reads its close and legacy lines).
+          printf '%s\n' "$answer" > "$OUT/status/answer.txt"
           read -r mode number <<<"$(head -n 1 <<<"$answer")"
           case "$mode" in
             current|rollover) [[ "$number" =~ ^[0-9]+$ ]] || { echo "::error::catalogue status: the lookup answered '${mode}' without an issue number; nothing is published on a guess (F72)"; exit 1; } ;;
@@ -1021,19 +1024,11 @@ jobs:
             *) echo "::error::catalogue status: the lookup's answer '${mode}' is none of current, rollover, none (F72)"; exit 1 ;;
           esac
           close=$(sed -n 's/^close //p' <<<"$answer" | paste -sd ' ')
-          # The legacy issue (#151, from before F72) is the one whose body
-          # carries no month marker; only it is retitled when it is closed.
-          legacy=""
-          if [ "$mode" = rollover ] && ! grep -q '<!-- catalogue-status-month:' "$OUT/status/previous.md"; then
-            legacy="$number"
-          fi
           echo "status issue for ${MONTH}: ${mode}${number:+ #${number}}${close:+, to close: ${close}}"
           {
             echo "month=${MONTH}"
             echo "mode=${mode}"
             echo "number=${number}"
-            echo "close=${close}"
-            echo "legacy=${legacy}"
           } >> "$GITHUB_OUTPUT"
 
       # The detective half of Req 1.15 (review D7): an inactive definition's
@@ -1153,50 +1148,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MONTH: ${{ steps.status_previous.outputs.month }}
-          STATUS_MODE: ${{ steps.status_previous.outputs.mode }}
-          NUMBER: ${{ steps.status_previous.outputs.number }}
-          CLOSE: ${{ steps.status_previous.outputs.close }}
-          LEGACY: ${{ steps.status_previous.outputs.legacy }}
         run: |
           set -euo pipefail
-          # The monthly rollover (F72, Req 6.47, 6.66, 6.67). 'current'
-          # edits the month's issue. 'rollover' and 'none' create the month's
-          # issue first: a failed create fails here and changes nothing, so
-          # the next run rolls over again. Only then the issue rolled over
-          # from and every issue the lookup listed to close get a note, the
-          # legacy issue its legacy title, and are closed; a failure there
-          # fails the step by name, and the next run's lookup lists the issue
-          # again to close. The order is held by scripts/lint-rescan-reads.sh
-          # (R6).
-          [[ "$MONTH" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || { echo "::error::catalogue status: the month '${MONTH}' from the lookup step is not YYYY-MM; nothing published (F72)"; exit 1; }
-          if [ "$STATUS_MODE" = current ]; then
-            gh issue edit "$NUMBER" --body-file "$OUT/status/issue.md" > /dev/null
-            new="$NUMBER"
-            closing="$CLOSE"
-          else
-            gh label create status --color 0075CA --description "The catalogue's clocks, maintained by the rescan" 2>/dev/null || true
-            if ! url=$(gh issue create --title "Catalogue status ${MONTH}" --label status --body-file "$OUT/status/issue.md"); then
-              echo "::error::catalogue status: creating the issue 'Catalogue status ${MONTH}' failed; no issue was closed, the next run rolls over again (F72, Req 6.67)"
-              exit 1
-            fi
-            new=${url##*/}
-            [[ "$new" =~ ^[0-9]+$ ]] || { echo "::error::catalogue status: the created issue's URL '${url}' ends in no issue number; no issue was closed (F72)"; exit 1; }
-            closing="${NUMBER:+${NUMBER} }${CLOSE}"
-          fi
-          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues/${new}"
-          echo "url=${url}" >> "$GITHUB_OUTPUT"
-          echo "status issue: ${url}"
-          for k in $closing; do
-            gh issue comment "$k" --body "Closed at the monthly rollover; continued in #${new}" > /dev/null \
-              || { echo "::error::catalogue status: the rollover note on #${k} failed; #${new} is the month's issue, #${k} stays open and the next run closes it (F72, Req 6.67)"; exit 1; }
-            if [ "$k" = "$LEGACY" ]; then
-              gh issue edit "$k" --title "Catalogue status (legacy, to $(date -u +%F))" > /dev/null \
-                || { echo "::error::catalogue status: retitling the legacy issue #${k} failed; it stays open and the next run closes it (F72, Req 6.67)"; exit 1; }
-            fi
-            gh issue close "$k" \
-              || { echo "::error::catalogue status: closing #${k} failed; the next run's lookup lists it again to close (F72, Req 6.67)"; exit 1; }
-            echo "closed #${k}, continued in #${new}"
-          done
+          # The monthly rollover (F72, Req 6.47, 6.66, 6.67) is
+          # scripts/status-publish.sh, tested with a stub gh
+          # (scripts/status-publish_test.sh): 'current' edits the month's
+          # issue; 'rollover' and 'none' create it first, so a failed create
+          # changes nothing; then the issue rolled over from and every issue
+          # the lookup listed to close get a note, the legacy issue its
+          # legacy title, and are closed, each failure named. Its one stdout
+          # line, url=, is the summary's link. This call is held by
+          # scripts/lint-rescan-reads.sh (R6).
+          scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"
 
       - name: upload the status data (Req 6.47)
         id: status_upload

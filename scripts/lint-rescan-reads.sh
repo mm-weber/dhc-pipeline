@@ -49,16 +49,20 @@
 #      so only that line makes a failed lookup fail the step), it holds no
 #      'gh issue list' and no 'gh issue view' of its own, and step status's
 #      if: names steps.status_previous.outcome == 'success'. And (F72, Req
-#      6.47, 6.66, 6.67) step status_publish creates the month's issue: a
-#      command calls 'gh issue create', each such command carries
-#      --title "Catalogue status ${MONTH}" and no fallback ("||"), the run
-#      block has a 'set -e...' line before the first of them, no
-#      'gh issue comment', 'gh issue close' or retitling 'gh issue edit
-#      ... --title' comes before it, and a command calls 'gh issue close'.
-#      Example: the first December run answers 'rollover 151'; "Catalogue
-#      status 2026-12" is created first, then #151 gets the note, the legacy
-#      title and is closed, so a failed create changes nothing and the next
-#      run rolls over again;
+#      6.47, 6.66, 6.67; review of PR B, finding 3) the publish is the tested
+#      scripts/status-publish.sh, never inline shell: step status_previous
+#      hands the lookup's whole answer on in a file, a line that is exactly
+#      printf '%s\n' "$answer" > "$OUT/status/answer.txt", and step
+#      status_publish has a command that, stripped, is exactly
+#      scripts/status-publish.sh "$OUT/status/answer.txt"
+#      "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md"
+#      >> "$GITHUB_OUTPUT" (no fallback, nothing around it), a 'set -e...'
+#      line before it, and no 'gh ' call of its own. Example: the first
+#      December run answers 'rollover 151'; the script creates "Catalogue
+#      status 2026-12" first, then #151 gets the note, the legacy title and
+#      is closed, so a failed create changes nothing and the next run rolls
+#      over again. Inline, all nine workflow mutants of that order survived
+#      (dropping --rollover, not closing #151, new=${url});
 #   R7 the fill-in is handed the ids the EPSS lookup asked for (cluster
 #      3.6, second review): step enrich runs scripts/epss-lookup.sh
 #      "$OUT/cves.txt" "$OUT/epss.json", and in the run block of step
@@ -170,8 +174,9 @@ STATUS = "status"                                      # step id consuming that 
 STATUS_SCRIPT = "scripts/status-issue.sh"
 STATUS_CALL = 'answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")'  # the whole command (R6, F72)
 PUBLISH = "status_publish"                             # step id creating, editing and closing the status issues (R6, F72)
-CREATE, CLOSE = "gh issue create", "gh issue close"
-MONTH_TITLE = '--title "Catalogue status ${MONTH}"'    # the month's issue title (R6, F72)
+PUBLISH_SCRIPT = "scripts/status-publish.sh"
+PUBLISH_CALL = 'scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"'  # the whole command (R6, F72)
+ANSWER_WRITE = 'printf \'%s\\n\' "$answer" > "$OUT/status/answer.txt"'  # status_previous hands the answer on (R6, F72)
 COMPILE = "scripts/compile-vex.sh"                     # the VEX compile of step scan (R8)
 DEFINITION = "scripts/definition-of.sh"                # the definition of a digest in step scan (R9)
 IMAGE_SCAN = "scripts/scan-image.sh"
@@ -304,25 +309,26 @@ cond = str(by_id[STATUS].get("if") or "")
 if want not in cond:
     what = "declares no if:" if not cond else f"has if: '{cond}'"
     err(f"step '{STATUS}' {what}, which does not name {want}; it consumes the status issue read and runs only when the read succeeded (F4, R6)")
+prev_lines = run_lines(by_id[STATUS_READ])
+if not any(l.strip() == ANSWER_WRITE for l in prev_lines):
+    err(f"step '{STATUS_READ}' has no line '{ANSWER_WRITE}'; the publish step reads the lookup's whole answer (its close and legacy lines) from that file (F72, R6)")
 pub_lines = run_lines(by_id[PUBLISH])
-creates = [i for i, l in enumerate(pub_lines) if CREATE in l]
-if not creates:
-    err(f"step '{PUBLISH}' does not call '{CREATE}'; on 'rollover' and 'none' the month's issue is created with {MONTH_TITLE} (F72, Req 6.66, R6)")
-for i in creates:
+pub_calls = [i for i, l in enumerate(pub_lines) if PUBLISH_SCRIPT in l]
+if not pub_calls:
+    err(f"step '{PUBLISH}' does not run '{PUBLISH_CALL}'; the publish (create first, then note, legacy title and close) is the tested script, never inline shell (F72, review of PR B finding 3, R6)")
+for i in pub_calls:
     l = pub_lines[i]
     if "||" in l:
-        err(f"step '{PUBLISH}' calls '{CREATE}' with a fallback ('||') in the command '{l.strip()}'; a failed create fails the step and changes nothing, so the next run rolls over again (F72, R6)")
-    if MONTH_TITLE not in l:
-        err(f"step '{PUBLISH}' calls '{CREATE}' in the command '{l.strip()}' without {MONTH_TITLE}; each month has its own issue, titled with the month of the lookup (F72, Req 6.66, R6)")
-if creates:
-    first = creates[0]
+        err(f"step '{PUBLISH}' calls {PUBLISH_SCRIPT} with a fallback ('||') in the command '{l.strip()}'; a failed publish fails the step by name (F72, R6)")
+    elif l.strip() != PUBLISH_CALL:
+        err(f"step '{PUBLISH}' calls {PUBLISH_SCRIPT} in the command '{l.strip()}', which is not exactly '{PUBLISH_CALL}'; the script is handed the answer file, the new body, the month and the previous body, and its url= line goes to GITHUB_OUTPUT (F72, R6)")
+if pub_calls:
+    first = pub_calls[0]
     if not any(re.match(r'\s*set\s+-[A-Za-z]*e', l) for l in pub_lines[:first]):
-        err(f"step '{PUBLISH}' has no line 'set -e...' before its '{CREATE}'; the job's shell is 'bash {{0}}', so only that line makes a failed create fail the step (F72, R6)")
-    for l in pub_lines[:first]:
-        if "gh issue comment" in l or CLOSE in l or ("gh issue edit" in l and "--title" in l):
-            err(f"step '{PUBLISH}' runs '{l.strip()}' before its '{CREATE}'; the month's issue is created first, so a failed create leaves the old issue open and unchanged (F72, Req 6.67, R6)")
-if not any(CLOSE in l for l in pub_lines):
-    err(f"step '{PUBLISH}' does not call '{CLOSE}'; the issue rolled over from and each issue the lookup lists to close are closed, never left open beside the month's issue (F72, Req 6.67, R6)")
+        err(f"step '{PUBLISH}' has no line 'set -e...' before its call of {PUBLISH_SCRIPT}; the job's shell is 'bash {{0}}', so only that line makes a failed publish fail the step (F72, R6)")
+for l in pub_lines:
+    if re.search(r'(^|[\s;|&(])gh\s', l):
+        err(f"step '{PUBLISH}' runs '{l.strip()}', a gh call of its own; every create, edit, note and close of the status issues is made by {PUBLISH_SCRIPT}, where its order is tested (F72, review of PR B finding 3, R6)")
 if not any(LOOKUP in l for l in run_lines(by_id[ENRICH])):
     err(f"step '{ENRICH}' does not run '{LOOKUP}'; the list the EPSS lookup asks is the one step '{FILL}' hands the reporter as {ASKED_ARG} (F18, R7)")
 epss_lines = [l for l in run_lines(by_id[FILL]) if EPSS_ARG in l]
@@ -357,5 +363,5 @@ if not any(UNEVAL_OUT in l for l in summary_lines):
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{PUBLISH}' creates the month's issue ({MONTH_TITLE}, no fallback) before any comment, retitle or close and closes, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT})")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT})")
 PY
