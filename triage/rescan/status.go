@@ -124,6 +124,10 @@ type StatusInputs struct {
 	PreviousIssue int
 }
 
+// notReattestedToday is the re-attestation record's word for a digest whose
+// re-attestation failed today (F69, F71).
+const notReattestedToday = "not re-attested today"
+
 // ---- the published data (metrics.json) ----
 
 const StatusSchemaVersion = 1
@@ -255,6 +259,10 @@ type FindingClock struct {
 	FirstSeen  string   `json:"first_seen"`         // the statement timestamp, never later than published before
 	Decided    string   `json:"decided,omitempty"`  // action_statement_timestamp (affected) or the statement timestamp
 	Fixed      string   `json:"fixed,omitempty"`    // YYYY-MM-DD: the first day absent from every supported digest of the repository
+	// Attestation marks a row read from today's report alone because the
+	// only digests carrying it were not re-attested today and no previous
+	// row exists (F71, Req 6.63): "not re-attested today"; absent otherwise.
+	Attestation string `json:"attestation,omitempty"`
 
 	// Attested is the decision as the statement the clock was read from
 	// states it (Req 6.47 as amended; task 15.9); carried forward for a
@@ -613,6 +621,10 @@ func BuildStatus(in StatusInputs) StatusData {
 		statement *VEXStatement
 		openSeen  string // first seen of the digest that statement is from
 		firstSeen string
+		// healthy: a digest whose re-attestation did not fail carries it
+		// today; failedSeen: the earliest report time on the failed ones
+		healthy    bool
+		failedSeen string
 	}
 	accs := map[findingKey]*acc{}
 	order := []findingKey{}
@@ -636,6 +648,13 @@ func BuildStatus(in StatusInputs) StatusData {
 			repoScanned[d.Repository] = true
 		}
 		if !complete {
+			repoScanned[d.Repository] = false
+		}
+		// A digest whose re-attestation failed today is not trusted today
+		// (F71, Req 6.63): its document is not read, and its repository
+		// writes no fix date that day.
+		failed := d.Attestation == notReattestedToday
+		if failed {
 			repoScanned[d.Repository] = false
 		}
 		// present today: reported or suppressed alike, within the aperture
@@ -683,6 +702,15 @@ func BuildStatus(in StatusInputs) StatusData {
 				a.rank, a.sev = presentRank[p], presentSev[p]
 			}
 			a.digests = append(a.digests, d.Digest)
+			if failed {
+				if a.failedSeen == "" {
+					a.failedSeen = stamp
+				} else {
+					a.failedSeen = earlier(a.failedSeen, stamp)
+				}
+				continue
+			}
+			a.healthy = true
 			dc := readDigest(d.Document, p.cve, p.pkg, stamp)
 			// First seen of a package is the earliest across all digests
 			// carrying it, decided or not.
@@ -747,6 +775,19 @@ func BuildStatus(in StatusInputs) StatusData {
 					handedOn[without] = true
 				}
 			}
+		}
+		if !a.healthy {
+			// Carried only by digests not re-attested today: the previous
+			// row as it was, or, with none, undecided from today's report.
+			if ok {
+				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
+				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested
+			} else {
+				f.Status, f.FirstSeen, f.Attestation = "undecided", a.failedSeen, notReattestedToday
+			}
+			rows = append(rows, f)
+			seen[k] = true
+			continue
 		}
 		if ok {
 			// First seen of a package never moves later: it is the earlier
