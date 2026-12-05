@@ -107,6 +107,15 @@ type StatusInputs struct {
 	KEV            map[string]bool
 	Digests        []SupportedDigest
 	Previous       *StatusData // the previously published status data, nil on the first run
+	// Month is the UTC month the status issue covers (YYYY-MM, Req 6.66);
+	// empty: no month named. Rollover starts that month: the previous rows
+	// with status fixed stay in the previous month's issue and are dropped
+	// before the clocks are computed, so the month starts from the previous
+	// status's open findings only. PreviousIssue is the earlier month's issue
+	// number the body links, 0 for none.
+	Month         string
+	Rollover      bool
+	PreviousIssue int
 }
 
 // ---- the published data (metrics.json) ----
@@ -115,6 +124,10 @@ const StatusSchemaVersion = 1
 
 // StatusMarker is the hidden marker the workflow finds the status issue by.
 const StatusMarker = "<!-- catalogue-status -->"
+
+// StatusMonthMarker is the second hidden marker, the month the issue covers,
+// as scripts/status-issue.sh reads it (Req 6.66).
+const StatusMonthMarker = "<!-- catalogue-status-month: %s -->"
 
 // Revocation is one entry of triage/revocations.yaml (Req 9.5), read from the
 // JSON scripts/check-revocations.sh derives from it. The status issue lists
@@ -134,6 +147,7 @@ type Revocation struct {
 type StatusData struct {
 	SchemaVersion int              `json:"schema_version"`
 	GeneratedAt   string           `json:"generated_at"`
+	Month         string           `json:"month,omitempty"` // YYYY-MM, the month the issue covers (Req 6.66)
 	Run           string           `json:"run,omitempty"`
 	Policy        StatusPolicy     `json:"policy"`
 	Repositories  []RepoStatus     `json:"repositories"`
@@ -152,6 +166,9 @@ type StatusData struct {
 	// Provenance is the provenance coverage the day's check measured (Req
 	// 2.29, 2.30), as the status tool loaded it; nil when it was given none.
 	Provenance *ProvenanceStatus `json:"provenance,omitempty"`
+	// PreviousIssue is the earlier month's status issue the body links
+	// ("Earlier months: #M"); a run's input, not part of the data.
+	PreviousIssue int `json:"-"`
 }
 
 // SupportStatement names the supported set and what a superseded digest
@@ -559,6 +576,9 @@ func BuildStatus(in StatusInputs) StatusData {
 	previousOrder := []findingKey{}
 	if in.Previous != nil {
 		for _, f := range in.Previous.Findings {
+			if in.Rollover && f.Status == "fixed" {
+				continue // a fixed row stays in the month it was fixed in
+			}
 			k := findingKey{f.Repository, f.ID, f.Package}
 			if _, dup := previous[k]; !dup {
 				previousOrder = append(previousOrder, k)
@@ -800,6 +820,8 @@ func BuildStatus(in StatusInputs) StatusData {
 	return StatusData{
 		SchemaVersion: StatusSchemaVersion,
 		GeneratedAt:   now.UTC().Format("2006-01-02T15:04:05Z"),
+		Month:         in.Month,
+		PreviousIssue: in.PreviousIssue,
 		Run:           in.Run,
 		Policy:        StatusPolicy{Aperture: in.Aperture, Ceilings: in.Ceilings, KEVCeiling: in.KEVCeiling},
 		Repositories:  repoList,
@@ -878,7 +900,13 @@ func shortDigest(d string) string {
 func RenderStatusIssue(s StatusData) string {
 	var b strings.Builder
 	b.WriteString(StatusMarker + "\n")
+	if s.Month != "" {
+		fmt.Fprintf(&b, StatusMonthMarker+"\n", s.Month)
+	}
 	b.WriteString("## Catalogue status\n\n")
+	if s.PreviousIssue > 0 {
+		fmt.Fprintf(&b, "Earlier months: #%d\n\n", s.PreviousIssue)
+	}
 	b.WriteString("The clocks over the supported set (Req 6.46, 6.47), read from the attested OpenVEX statements and today's attested scan reports: ")
 	b.WriteString("first seen is the statement's timestamp, decided its decision time, fixed the first day a finding was absent, reported and suppressed alike, from every supported digest of its repository. ")
 	b.WriteString("Ages of undecided findings are measured against the policy file's ceilings. Maintained by the daily rescan; the JSON block below is the same data as the `catalogue-status` artifact.\n\n")

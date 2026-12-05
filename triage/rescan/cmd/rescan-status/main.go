@@ -13,8 +13,14 @@
 //	  [--definitions definitions.tsv --admission verify-catalogue.json --expiries accepted-risk.txt --out-html index.html] \
 //	  [--source-url <server>/<owner>/<repo>/blob/<ref> --statements triage/vex] \
 //	  [--provenance-mode off|report|required --provenance provenance.tsv] \
+//	  [--month YYYY-MM [--rollover] [--previous-issue N]] \
 //	  --out-json metrics.json --out-body issue.md
 //
+// --month names the UTC month the status issue covers (Req 6.66): the body
+// carries its marker and the data its month. --rollover starts that month:
+// the previous status's fixed rows stay in the earlier issue, the new month
+// starts from its open findings. --previous-issue N adds the line
+// "Earlier months: #N".
 // --support is the support statement as scripts/triage-policy.sh prints it
 // (Req 6.49); the issue publishes it beside the clocks it scopes (review D7).
 // --out-html renders the catalogue page from the same data (Req 6.61; task
@@ -78,6 +84,9 @@ func main() {
 	outHTML := flag.String("out-html", "", "where to write the catalogue page, index.html (optional; Req 6.61)")
 	sourceURL := flag.String("source-url", "", "the base the repository's files are served under (<server>/<owner>/<repo>/blob/<ref>); with it, the files a statement's notes name become links (optional; task 15.9)")
 	statementsDir := flag.String("statements", "", "the hand-written statements directory (triage/vex): a <CVE>.openvex.json there is linked as the decision's source (optional; task 15.9)")
+	monthFlag := flag.String("month", "", "YYYY-MM, the UTC month the status issue covers; its marker joins the body and month the data (optional; Req 6.66)")
+	rollover := flag.Bool("rollover", false, "start the month: the previous status's fixed rows are dropped, the month starts from its open findings (optional; Req 6.66)")
+	previousIssue := flag.Int("previous-issue", 0, "the earlier month's status issue number, linked as \"Earlier months: #N\" (optional)")
 	outJSON := flag.String("out-json", "", "where to write metrics.json (required)")
 	outBody := flag.String("out-body", "", "where to write the issue body (required)")
 	flag.Parse()
@@ -114,6 +123,12 @@ func main() {
 		ceilings[strings.ToUpper(strings.TrimSpace(parts[0]))] = n
 	}
 
+	if *monthFlag != "" {
+		if t, err := time.Parse("2006-01", *monthFlag); err != nil || t.Format("2006-01") != *monthFlag {
+			fatal("--month: expected YYYY-MM, got " + *monthFlag)
+		}
+	}
+
 	digests, err := inputs.LoadSupported(*enumeration, *reattestDir, *reportsDir)
 	if err != nil {
 		fatal(err.Error())
@@ -127,6 +142,10 @@ func main() {
 		KEVCeiling: *kevCeiling,
 		KEV:        map[string]bool{},
 		Digests:    digests,
+
+		Month:         *monthFlag,
+		Rollover:      *rollover,
+		PreviousIssue: *previousIssue,
 	}
 	if *statementsDir != "" {
 		files, err := filepath.Glob(filepath.Join(*statementsDir, "*.openvex.json"))
