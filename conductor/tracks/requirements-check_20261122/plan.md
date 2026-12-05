@@ -36,9 +36,9 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR A, slice 2: F70, the summary row "unresolved, no VEX applied" and the stale sentences (rescan.yml:233-234, manual :881 and :3108, design.md:1885-1892)
     - [x] PR A, slice 3: F80, design.md:2297 says per drill what it publishes
     - [x] PR A, slice 4: F81, the manual tells the catalogue page that exists apart from a fuller website that is not built
-    - [ ] PR A, slice 5: F58, a chart.yaml that does not parse is named and counted not evaluated (check-authenticity_test.sh)
-    - [ ] PR A, slice 6: F58, the summary prints "not evaluated" when the script never reached the compat loop, never 0 (lint-rescan-reads R10)
-    - [ ] PR A, slice 7: the manual's summary and troubleshooting lines, live-evidence row 4.10
+    - [x] PR A, slice 5: F58, a chart.yaml that does not parse is named and counted not evaluated (check-authenticity_test.sh)
+    - [x] PR A, slice 6: F58, the summary prints "not evaluated" when the script never reached the compat loop, never 0 (lint-rescan-reads R10)
+    - [x] PR A, slice 7: the manual's summary and troubleshooting lines, live-evidence row 4.10
     - [ ] PR B, slice 8: F76, open-cve-issues.sh `filed`: every cve issue open or closed, every page, no limit
     - [ ] PR B, slice 9: F76, the dedup step reads `filed` (lint-rescan-reads R1)
     - [ ] PR B, slice 10: F72, status-issue.sh `<body-file> <month>`: open and closed issues, the month marker, the answers `current`, `rollover`, `none` and `close`

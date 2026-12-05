@@ -102,7 +102,7 @@ The owner's go of 2026-12-03 (finding F10, inside pull request #471): four new c
 
 ## Plan 2.4, batch 2: rescan, status issue and page (added 2026-12-05)
 
-The owner's decisions of 2026-12-05 on batch 2 of [low-findings.md](./low-findings.md): F58, F69, F70, F71, F72, F76, F80, F81. Each entry there carries its "Decided 2026-12-05" line. New criteria 4.10 and 6.63 to 6.67 and a reworded 6.47 are in `requirements.md` with the amendment note of 2026-12-05, their ledger rows awaiting. Nothing below is built yet.
+The owner's decisions of 2026-12-05 on batch 2 of [low-findings.md](./low-findings.md): F58, F69, F70, F71, F72, F76, F80, F81. Each entry there carries its "Decided 2026-12-05" line. New criteria 4.10 and 6.63 to 6.67 and a reworded 6.47 are in `requirements.md` with the amendment note of 2026-12-05, their ledger rows awaiting. PR A is built on branch lows-batch2; PR B and PR C are not built yet.
 
 **The decisions, in one line each.**
 
