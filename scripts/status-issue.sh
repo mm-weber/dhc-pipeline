@@ -34,7 +34,10 @@
 #
 # A marked issue's month is read from a second marker in its body,
 # <!-- catalogue-status-month: YYYY-MM -->. A marked issue without it is the
-# legacy issue (#151 today), older than every month.
+# legacy issue (#151 today), older than every month. <month> is refused as a
+# usage error (exit 2, the value named in quotes, gh not asked) unless it is
+# YYYY-MM with a month 01 to 12: 2026-1, 202612, 2026-12-05, 2026-00 and
+# 2026-13 are refused.
 #
 # The answer is one line on stdout:
 #   current N   issue N is <month>'s issue;
@@ -58,10 +61,21 @@
 # cut or missing body would read downstream as "no history", so the answer is
 # never printed beside one.
 #
-# More than one legacy issue (marked, no month marker) is refused: the
-# lookup cannot say which one holds the clock history, so it does not pick
-# the first. It fails by name on stderr, naming every legacy issue as #N,
-# prints nothing on stdout and does not write <body-file>, exit 1.
+# The lookup refuses what it cannot answer without losing or splitting a
+# month's history (F72). Each refusal is a sentence naming the issues as #N;
+# all of them go on one ::error::status-issue: line on stderr, nothing is
+# printed on stdout (so no 'close K' line) and <body-file> is not written,
+# exit 1:
+#   more than one legacy issue (marked, no month marker): it cannot say which
+#     one holds the clock history, so it does not pick the first;
+#   a month marker whose value is not YYYY-MM with a month 01 to 12 (2026-1,
+#     2026-13): named with its value, not read as a legacy issue;
+#   two issues for one month, open or closed ('#170, #172 both name 2026-12');
+#   a month later than <month> (#180 marked 2027-01 on a 2026-12 run): a clock
+#     or marker error, never closed;
+#   <month>'s issue closed: read as 'current' the run would edit a closed
+#     issue, read as 'rollover' a second issue for the month would start
+#     without the month's history; the line says to reopen it.
 #
 # A gh call that fails, or whose answer is not one JSON array of objects per
 # page, or one array joining the pages (nothing at all, an object among the documents, an array item that is
@@ -79,10 +93,9 @@
 # on stdout and <body-file> is not written, exit 1.
 #
 # Exit codes: 0 the lookup answered (one status issue, or none yet); 1 the
-# lookup failed after every attempt, more than one legacy issue carries the
-# marker, <body-file> could not be written, or the temporary file for gh's
-# stderr could not be created; 2 usage (not exactly two arguments: gh is not
-# asked).
+# lookup failed after every attempt, it refused (above), <body-file> could not
+# be written, or the temporary file for gh's stderr could not be created; 2
+# usage (not exactly two arguments, or <month> not YYYY-MM: gh is not asked).
 #
 # Seams for the tests: a gh on PATH, DHC_RETRY_RESTS.
 set -uo pipefail
@@ -95,6 +108,9 @@ MARKER='<!-- catalogue-status -->'
 
 if [ $# -ne 2 ]; then echo "usage: status-issue.sh <body-file> <month>" >&2; exit 2; fi
 body_file=$1 month=$2
+if ! [[ $month =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]]; then
+  echo "usage: status-issue.sh <body-file> <month>: the month '$month' is not YYYY-MM (month 01 to 12)" >&2; exit 2
+fi
 
 # err holds gh's stderr of the last attempt; tmp is the body's temporary file
 # while it is not yet moved into place. Neither outlives the lookup.
@@ -135,16 +151,31 @@ while :; do
   echo "retrying gh api (issues) in ${rest%%|*}s (attempt ${attempt} of ${total}): ${reason}" >&2
   sleep "${rest%%|*}"
 done
-# The answer, read from the marked issues: refuse (the legacy issues, when
-# more than one), line (the answer line), named (the issue it names, as a
-# one-element array, or none), close (every other marked issue still open).
+# The answer, read from the marked issues: refuse (one sentence per refusal,
+# empty when the lookup can answer), line (the answer line), named (the issue
+# it names, as a one-element array, or none), close (every other marked issue
+# still open). A month marker's value is read whatever its shape, so that a
+# wrong one is refused by name instead of reading as the legacy issue.
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
 answer=$(jq -cs --arg m "$MARKER" --arg month "$month" '
   [.[][] | select((has("pull_request") | not) and ((.body // "") | contains($m)))]
   | unique_by([.number, .body])
-  | map(. + {month: ((.body | capture("<!-- catalogue-status-month: (?<m>[0-9]{4}-[0-9]{2}) -->") | .m) // null)})
+  | map(. + {month: ((.body | capture("<!-- catalogue-status-month:\\s*(?<m>.*?)\\s*-->") | .m) // null)})
   | map(select(.month == null)) as $legacy
-  | if ($legacy | length) > 1 then {refuse: [$legacy[].number]}
+  | def nums: map("#\(.number)") | join(", ");
+    [ (if ($legacy | length) > 1 then
+         "\($legacy | length) issues carry the status marker without a month marker (legacy), the lookup needs at most one: \($legacy | nums); close all but the one holding the clock history"
+       else empty end),
+      (.[] | select(.month != null and (.month | test("^[0-9]{4}-(0[1-9]|1[0-2])$") | not))
+       | "#\(.number) carries the month marker \"\(.month)\", which is not a month YYYY-MM (01 to 12); correct the marker"),
+      (map(select(.month != null)) | group_by(.month)[] | select(length > 1)
+       | "\(sort_by(.number) | nums) both name \(.[0].month); close all but the one holding the history of that month and remove the month marker from the others"),
+      (.[] | select(.month != null and (.month | test("^[0-9]{4}-(0[1-9]|1[0-2])$")) and .month > $month)
+       | "#\(.number) names \(.month), a month later than \($month), the month of the run; correct the marker or the clock"),
+      (.[] | select(.month == $month and .state != "open")
+       | "#\(.number), the issue of \($month), the month of the run, is closed; reopen it, or a second \($month) issue would start without its history")
+    ] as $refuse
+  | if ($refuse | length) > 0 then {refuse: $refuse}
     else
       (first(.[] | select(.month == $month))
        // (map(select(.month != null and .month < $month)) | max_by(.month))
@@ -157,8 +188,7 @@ answer=$(jq -cs --arg m "$MARKER" --arg month "$month" '
          close: [.[] | select(.state == "open" and .number != $pick.number) | .number]}
     end' <<<"$out") || exit 1
 if [ "$(jq '.refuse | length' <<<"$answer")" -gt 0 ]; then
-  # shellcheck disable=SC2016  # jq expressions, not shell expansion
-  echo "::error::status-issue: $(jq '.refuse | length' <<<"$answer") issues carry the status marker without a month marker (legacy), the lookup needs at most one: $(jq -r '[.refuse[] | "#\(.)"] | join(", ")' <<<"$answer"); close all but the one holding the clock history" >&2
+  echo "::error::status-issue: $(jq -r '.refuse | join("; ")' <<<"$answer")" >&2
   exit 1
 fi
 named=$(jq -c '.named' <<<"$answer")
