@@ -266,7 +266,9 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
     previous="$work/previous.json"
     if ! vexctl merge "${parts[@]}" > "$previous"; then
       echo "::error::reattest: vexctl merge of ${previous_n} previously attested documents failed for ${repo}@${digest}"
-      failed=$((failed + 1)); echo "::endgroup::"; continue
+      failed=$((failed + 1))
+      jq -cn --arg repo "$repo" --arg digest "$digest" --argjson retries "$retries" '{repository:$repo, digest:$digest, failed:"previous documents merge", retries:$retries}' >> "$RECORD"
+      echo "::endgroup::"; continue
     fi
   fi
 
@@ -277,7 +279,9 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
   if [ -n "${REATTEST_ISSUES:-}" ]; then export COMPILE_VEX_ISSUES="$REATTEST_ISSUES"; else unset COMPILE_VEX_ISSUES; fi
   if ! "$HERE/compile-vex.sh" "$ROOT/triage/vex" "$work/out" "$definition" "$digest" "${tags[@]}"; then
     echo "::error::reattest: compile-vex failed for ${repo}@${digest}"
-    failed=$((failed + 1)); echo "::endgroup::"; continue
+    failed=$((failed + 1))
+    jq -cn --arg repo "$repo" --arg digest "$digest" --argjson retries "$retries" '{repository:$repo, digest:$digest, failed:"compile", retries:$retries}' >> "$RECORD"
+    echo "::endgroup::"; continue
   fi
   unset COMPILE_VEX_SCAN_REPORTS COMPILE_VEX_MANIFEST_DIGESTS COMPILE_VEX_REPORT COMPILE_VEX_ROOT COMPILE_VEX_PREVIOUS COMPILE_VEX_ISSUES
   doc=""; for doc in "$work"/out/*.openvex.json; do break; done
@@ -311,7 +315,13 @@ PY
     else
       echo "::error::reattest: cosign attest --type openvex --replace failed for ${repo}@${digest}"
     fi
-    if [ "$did" = true ]; then reattested=$((reattested + 1)); else failed=$((failed + 1)); fi
+    if [ "$did" = true ]; then
+      reattested=$((reattested + 1))
+    else
+      failed=$((failed + 1))
+      jq -cn --arg repo "$repo" --arg digest "$digest" --argjson retries "$retries" '{repository:$repo, digest:$digest, failed:"openvex attestation", retries:$retries}' >> "$RECORD"
+      echo "::endgroup::"; continue
+    fi
   else
     echo "reattest: ${repo}@${digest}: statement set unchanged and exactly one attestation everywhere — nothing to write"
   fi
