@@ -42,7 +42,10 @@
 #
 # A digest with a report missing (a scan that failed today) is skipped whole:
 # a document compiled from incomplete inputs would state as uncovered what
-# was simply not looked at. Skips are named and counted, never silent.
+# was simply not looked at. Skips are named and counted, never silent. Before
+# the skip the digest's .att tag is read once, as step 2 reads it, and the
+# skip line carries it as openvex_before.index (F69): openvex 1 or more,
+# 0, or -1 when the registry could not say.
 #
 # Every step is recorded in <out-dir>/reattest.jsonl, one object per digest,
 # with the .att layer lists and Rekor log indexes before and after: the first
@@ -182,8 +185,12 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
   if [ "${#missing[@]}" -gt 0 ]; then
     echo "::warning::reattest: ${repo}@${digest} skipped — no scan report today for ${missing[*]}; a document compiled from incomplete inputs would state as uncovered what was not looked at"
     skipped=$((skipped + 1))
-    jq -cn --arg repo "$repo" --arg digest "$digest" --arg reason "missing report: ${missing[*]}" \
-      '{repository:$repo, digest:$digest, skipped:$reason}' >> "$RECORD"
+    # What the registry shows on the digest, read once as step 2 reads it
+    # (F69), so the status can tell "attested earlier, not re-checked today"
+    # (openvex 1 or more) from "not attested" (0) and "unknown" (-1).
+    skip_index=$(att_layers "$repo" "$digest")
+    jq -cn --arg repo "$repo" --arg digest "$digest" --arg reason "missing report: ${missing[*]}" --argjson index "$skip_index" \
+      '{repository:$repo, digest:$digest, skipped:$reason, openvex_before:{index:$index}}' >> "$RECORD"
     echo "::endgroup::"; continue
   fi
 
