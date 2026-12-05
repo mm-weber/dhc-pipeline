@@ -1368,14 +1368,20 @@ filing of new issues do not depend on it.
 
 On a rollover the status is built with `--rollover`, which drops the previous status's fixed
 rows, so a month starts from its open findings and a fixed finding stays in the month it was
-fixed in. The publish step creates "Catalogue status YYYY-MM" first; only after it succeeded
-each earlier issue still open gets the comment "Closed at the monthly rollover; continued in
-#NEW", the legacy issue the title "Catalogue status (legacy, to YYYY-MM-DD)", and is closed.
-A failed create changes nothing and the next run rolls over again; a failed comment, retitle
-or close fails the step by name and the next run's `close` line repeats it. Two limits stay:
-a legacy retitle that fails after the create is not repeated (the next run closes #151
-without the legacy title, which the owner then sets by hand), and the monthly issue bounds
-the fixed rows, not the open ones.
+fixed in. The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
+whole answer, the new body, the month and the previous body; it is tested with a stub `gh`
+(review of PR B, finding 3: as inline shell held only by a lint, all nine mutants of its order
+passed). It creates "Catalogue status YYYY-MM" first; only after it succeeded each earlier
+issue still open gets the comment "Closed at the monthly rollover; continued in #NEW", the
+legacy issue the title "Catalogue status (legacy, to YYYY-MM-DD)", and is closed. A failed
+create changes nothing and the next run rolls over again; a failed comment, retitle or close
+fails the step by name and the next run's `close` line repeats it. The lookup adds a line
+`legacy K` for each legacy issue it lists to close, so a legacy retitle that failed is
+repeated too (finding 2: `current 477`, `close 151`, `legacy 151` retitles and closes
+#151; before, the owner set the title by hand). One rescan runs at a time: the workflow's
+concurrency group `rescan` with `cancel-in-progress: false` (finding 1), so a dispatch on a
+month's first day waits for the scheduled run instead of creating the month's issue twice.
+One limit stays: the monthly issue bounds the fixed rows, not the open ones.
 
 The two feeds an issue quotes are held the same way (cluster 3.6; findings F18, F19, F26).
 A KEV file is the catalogue only when its `vulnerabilities` is a non-empty list and the
@@ -1560,9 +1566,11 @@ dedup's read of every filed one, open or closed (mode `filed`, F76), each go
 through `scripts/open-cve-issues.sh` with no fallback, and the re-attestation and the
 reporter run only when their read succeeded. For the status issue the shape is the exact
 command `answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")` after a `set -e...`
-line, without which a failed lookup would not fail the step, and in the publish step a
-`gh issue create` with `--title "Catalogue status ${MONTH}"` and no fallback before any
-comment, close or retitle, and a `gh issue close` (rule R6, findings F4, F72). For the fill-in step
+line, without which a failed lookup would not fail the step; the lookup step writes the
+whole answer to `answer.txt`, and the publish step runs exactly
+`scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"`
+after a `set -e...` line, with no fallback and no `gh` call of its own (rule R6, findings
+F4, F72, review of PR B finding 3). For the fill-in step
 it is `--asked "$OUT/cves.txt"` beside every `--epss "$OUT/epss.json"`, with the enrich
 step's lookup reading the same list (rule R7). The same lint holds the scan step's
 call of `scripts/compile-vex.sh` (rule R8): no fallback anywhere in the command, and
@@ -2269,7 +2277,8 @@ ports:
 | The cve issues cannot be read (the map of the open ones for the compile, or the ids of every filed one, open or closed, for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the dedup's read succeeds; without the dedup's read no issue is filed that day | 6.3, 6.37, 6.65 |
 | The month's status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47, 6.67 |
 | The lookup cannot answer without losing or splitting a month's history: more than one issue carries the status marker without a month marker, a month marker is not `YYYY-MM`, two issues name one month, an issue names a month later than the run's, or the month's issue is closed | the lookup step fails naming each issue and picks none; no status or page that day, every day until the owner has removed the extra markers, corrected the marker or reopened the month's issue | 6.46, 6.47, 6.67 |
-| On a month's first status, the month's issue cannot be created, or an earlier issue cannot be commented on, retitled or closed | the create comes first: a failed create changes nothing and the next run rolls over again; a failed comment, retitle or close fails the publish step by name after the month's issue exists, and the next run's lookup lists the issue left open to close (a legacy title not set then is set by hand) | 6.66, 6.67 |
+| On a month's first status, the month's issue cannot be created, or an earlier issue cannot be commented on, retitled or closed | the create comes first: a failed create changes nothing and the next run rolls over again; a failed comment, retitle or close fails the publish step (`scripts/status-publish.sh`) by name after the month's issue exists, and the next run's lookup lists the issue left open to close, the legacy one also as `legacy K`, so its title is set then | 6.66, 6.67 |
+| Two rescans run at once on a month's first day (the 06:17 schedule and a dispatch) | the workflow's concurrency group `rescan` (`cancel-in-progress: false`) queues the second until the first ends, so the month's issue is created once; without it both would create one and the lookup would refuse the pair from the next day | 6.66, 6.67 |
 | The served status data is not this run's after the page deployment | the read-back compares `generated_at`, a UTC timestamp to the second, twelve times ten seconds apart; then the page job fails by name. An earlier run of the same day does not pass | 6.62 |
 | The EPSS lookup still fails after its retries (every kind of failure is retried), or its answer is cut by the API's page size (`total` larger than the rows it holds) | the day's new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)` and the run warns, not red; the first later run whose lookup answers and asks for the id fills the cell in on the open issue | 6.3 |
 | The ids the EPSS lookup asked for (`cves.txt`) are missing or unreadable | the lookup script ends with exit 2 naming the file and the enrich step fails, so no issue set is built; on a day the lookup answered, the step that fills in the cells refuses by name without the list and edits no open issue | 6.3 |

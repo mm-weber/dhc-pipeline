@@ -2689,12 +2689,13 @@ func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testin
 	// the open row 23 is first seen on 2026-12-10 and absent on 2027-01-01
 	december[23].FirstSeen = "2026-12-10T00:00:00Z"
 
-	january := func(rollover bool) StatusData {
+	// December's data links November's issue #400
+	january := func(rollover bool, previousIssue int) StatusData {
 		in := policyInputs("2027-01-01")
 		in.Month = "2027-01"
 		in.Rollover = rollover
-		in.PreviousIssue = decemberIssue
-		in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Findings: december}
+		in.PreviousIssue = previousIssue
+		in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", PreviousIssue: 400, Findings: december}
 		var reported []TrivyVuln
 		var sts []VEXStatement
 		for n := 0; n < 28; n++ {
@@ -2711,7 +2712,7 @@ func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testin
 		return BuildStatus(in)
 	}
 
-	s := january(true)
+	s := january(true, decemberIssue)
 	for n := 28; n < 40; n++ {
 		if _, ok := packageClock(s, grafanaRepo, cve(n), ""); ok {
 			t.Errorf("a row fixed in December stays in December's issue; %s is in January's", cve(n))
@@ -2722,6 +2723,12 @@ func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testin
 	}
 	if f := clock(t, s, grafanaRepo, cve(23)); f.Status != "fixed" || f.Fixed != "2027-01-01" || f.DaysToFix == nil || *f.DaysToFix != 22 {
 		t.Errorf("a finding absent on 2027-01-01 is computed against December's open rows and is January's first fixed row, 22 days after first seen; got %+v", f)
+	}
+	// a decided row is open: it crosses the rollover with its first-seen date
+	for n := 24; n < 28; n++ {
+		if f := clock(t, s, grafanaRepo, cve(n)); f.Status != "decided" || f.FirstSeen != "2026-11-15T00:00:00Z" {
+			t.Errorf("a decided row keeps its first-seen date 2026-11-15 across the rollover; got %+v", f)
+		}
 	}
 	if s.Month != "2027-01" {
 		t.Errorf("the status carries its month; got %q", s.Month)
@@ -2755,9 +2762,14 @@ func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testin
 	}
 
 	// without --rollover the previous fixed rows are carried forward, as before
-	kept := january(false)
+	kept := january(false, decemberIssue)
 	if ag := kept.Aggregates; ag.Findings != 40 || ag.Fixed != 13 {
 		t.Errorf("only the rollover drops the fixed rows; without it all 40 stay, 13 fixed; got %+v", ag)
+	}
+
+	// a rollover without --previous-issue links nothing, not December's #400
+	if unlinked := january(true, 0); unlinked.PreviousIssue != 0 || strings.Contains(RenderStatusIssue(unlinked), "Earlier months") {
+		t.Errorf("a rollover without --previous-issue does not carry the previous status's #400; got %d", unlinked.PreviousIssue)
 	}
 }
 

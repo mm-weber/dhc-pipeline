@@ -46,6 +46,7 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR B, slice 12: F72, rescan-status `--month`, `--rollover` (the previous fixed rows dropped), `--previous-issue`
     - [x] PR B, slice 13: F72, the publish step creates the month's issue first, then comments on, retitles (legacy only) and closes the earlier ones (lint-rescan-reads R6)
     - [x] PR B, slice 14: the manual's status issue section, lanes.md's status lane, design.md, triage/README.md, live-evidence rows 6.47 and 6.65 to 6.67
+    - [x] PR B, review round ([spec](./spec.md#pr-b-one-issue-per-finding-open-or-closed-and-the-monthly-status-issue-f76-f72)): findings 1 to 5; RED/GREEN-124 one rescan at a time (concurrency group `rescan`), RED/GREEN-125 the `legacy K` line and refusal advice without comment delimiters, RED/GREEN-126 the publish as scripts/status-publish.sh with a stub-gh test; the pins for mutants G2 and G7 in status_test.go (test only); the manual, lanes.md, design.md and live-evidence rows 6.47, 6.66, 6.67 brought to the script
     - [ ] PR C, slice 15: reattest.sh writes a `failed` line on every failure path (merge, compile, OpenVEX attest)
     - [ ] PR C, slice 16: F69, a skipped digest's line carries what the registry shows (`openvex_before`)
     - [ ] PR C, slice 17: F69, rescan-status `--reattest-record`, `attestation` per digest, a digest with no line refused; the page draws it
