@@ -62,7 +62,9 @@ import days
 try:
     today = days.today(os.environ)
 except ValueError as e:
-    sys.exit(f"::error::lint-register-dates: {e}")
+    # Exit 2, not sys.exit(message)'s 1: today unread is 'not evaluated'.
+    print(f"::error::lint-register-dates: {e}")
+    sys.exit(2)
 
 rel = "docs/CONVENTIONS.md"
 SECTION = "## Manual controls (Req 9.14)"
