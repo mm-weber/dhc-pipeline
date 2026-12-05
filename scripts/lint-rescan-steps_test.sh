@@ -21,7 +21,7 @@ expect() { # name, expected rc, actual rc, output, needles...
   pass "$name"
 }
 wf() { # writes $SB/rescan.yml from the step lines given
-  { printf 'name: rescan\non:\n  schedule:\n    - cron: "17 6 * * *"\njobs:\n  rescan:\n    runs-on: ubuntu-latest\n    steps:\n'; printf '%s\n' "$@"; } > "$SB/rescan.yml"
+  { printf 'name: rescan\non:\n  schedule:\n    - cron: "17 6 * * *"\nconcurrency:\n  group: rescan\n  cancel-in-progress: false\njobs:\n  rescan:\n    runs-on: ubuntu-latest\n    steps:\n'; printf '%s\n' "$@"; } > "$SB/rescan.yml"
 }
 fresh() { SB=$(mktemp -d); }
 
@@ -83,6 +83,27 @@ expect "a second job whose if: lacks always() fails naming it" 1 "$rc" "$out" "j
 fresh; printf 'jobs:\n  a:\n    steps: []\n  b:\n    steps: []\n' > "$SB/rescan.yml"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "no job has a scan step: refused by name" 1 "$rc" "$out" "no step with"
+
+# 8: two overlapping rescans (the 06:17 schedule and a dispatch at 06:20) at
+#    a month start both opened 'Catalogue status 2026-12', and the next day's
+#    lookup refused the pair (review of PR B, finding 1). The workflow carries
+#    a workflow-level concurrency group 'rescan' with cancel-in-progress false,
+#    so the dispatch waits for the schedule; wf() writes that block, and each
+#    case below takes it away or bends it
+fresh; wf '      - name: scan' '        id: scan' '        run: true'
+sed -i '/^concurrency:/,/^  cancel-in-progress:/d' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a rescan.yml without a workflow-level concurrency group is refused" 1 "$rc" "$out" "concurrency" "group: rescan"
+fresh; wf '      - name: scan' '        id: scan' '        run: true'
+sed -i 's/^  cancel-in-progress: false$/  cancel-in-progress: true/' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "cancel-in-progress true is refused by name" 1 "$rc" "$out" "cancel-in-progress"
+fresh; wf '      - name: scan' '        id: scan' '        run: true'
+sed -i 's/^  group: rescan$/  group: daily/' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a concurrency group other than rescan is refused naming it" 1 "$rc" "$out" "daily" "group: rescan"
+out=$("$LINT" "$HERE/../.github/workflows/rescan.yml" 2>&1); rc=$?
+expect "the repo's rescan.yml passes the lint" 0 "$rc" "$out"
 
 # 6: a missing or unparseable file is a refusal by name
 out=$("$LINT" "$SB/nope.yml" 2>&1); rc=$?
