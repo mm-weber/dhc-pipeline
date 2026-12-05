@@ -2928,3 +2928,167 @@ func TestBuildStatus_PreviousIssueIsCarriedForwardInTheData(t *testing.T) {
 		t.Errorf("the rollover sets previous_issue 170; got %v", data["previous_issue"])
 	}
 }
+
+// -----------------------------------------------------------------------------
+// F71, Req 6.63: last known clocks for a digest whose re-attestation failed
+// -----------------------------------------------------------------------------
+
+// The digest of the spec's example (PR C item 18): valkey@sha256:1a2b...,
+// whose re-attestation failed today with "previous document unreadable".
+const failedValkeyIdx = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
+
+// failedValkey is that digest as the status is given it: scanned today, its
+// re-attestation failed with the reason, and whatever document the work
+// directory holds (nil for none).
+func failedValkey(document *VEXDocument, reports ...TrivyReport) SupportedDigest {
+	return SupportedDigest{Repository: valkeyRepo, Digest: failedValkeyIdx, Tags: []string{"9-alpine3.23-compat"},
+		Document: document, Reports: reports,
+		Attestation: "not re-attested today", AttestationFailed: "previous document unreadable"}
+}
+
+// rowJSON is one status row as the published JSON carries it.
+func rowJSON(t *testing.T, f FindingClock) map[string]any {
+	t.Helper()
+	data, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// A finding carried only by a digest whose re-attestation failed keeps its
+// previous row: status, first seen, decided and the attested decision, as
+// the last published status had them, whatever the failed digest's document
+// says today. A repository with a failed digest writes no fix date that day:
+// a previous valkey row absent today stays as it was, while a grafana row
+// absent from its healthy repository turns fixed as before. The spec's
+// example: the HIGH first seen 2026-11-02, decided 2026-11-05, keeps both
+// dates; nothing in valkey turns "fixed" on 2026-12-05.
+func TestBuildStatus_FailedReattestationKeepsTheLastKnownClocks(t *testing.T) {
+	const (
+		kept     = "CVE-2026-31001" // on the failed digest only, with a previous row
+		absentV  = "CVE-2026-31002" // valkey, previous row, absent today
+		absentG  = "CVE-2026-31003" // grafana, previous row, absent today
+		decidedV = "CVE-2026-31004" // valkey, previous fixed row stays fixed
+	)
+	attested := &AttestedDecision{Status: "affected", Treatment: "mitigated",
+		Statement: "mitigated: the listener is bound to localhost", Summary: "affected, mitigated"}
+	in := policyInputs("2026-12-05")
+	in.Previous = previousWith(
+		FindingClock{Repository: valkeyRepo, ID: kept, Severity: "HIGH", Digests: []string{failedValkeyIdx},
+			Status: "decided", Decision: "affected", FirstSeen: "2026-11-02T00:00:00Z", Decided: "2026-11-05T00:00:00Z",
+			Attested: attested, DaysToDecision: days(3)},
+		FindingClock{Repository: valkeyRepo, ID: absentV, Severity: "HIGH",
+			Status: "undecided", FirstSeen: "2026-11-10T00:00:00Z"},
+		FindingClock{Repository: grafanaRepo, ID: absentG, Severity: "HIGH",
+			Status: "undecided", FirstSeen: "2026-11-10T00:00:00Z"},
+		FindingClock{Repository: valkeyRepo, ID: decidedV, Severity: "HIGH",
+			Status: "fixed", FirstSeen: "2026-11-01T00:00:00Z", Fixed: "2026-11-20", DaysToFix: days(19)},
+	)
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(), Attestation: "attested",
+			Reports: []TrivyReport{present("2026-12-05T06:00:00Z", nil, nil)}},
+		{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(), Attestation: "attested",
+			Reports: []TrivyReport{present("2026-12-05T06:00:00Z", nil, nil)}},
+		// the failed digest's work directory holds a document that would
+		// reopen the finding today; it is not the attested one and is not read
+		failedValkey(doc(stmt(kept, "under_investigation", "2026-12-05T05:00:00Z")),
+			present("2026-12-05T06:00:00Z", []TrivyVuln{high(kept)}, nil)),
+	}
+	s := BuildStatus(in)
+
+	f := clock(t, s, valkeyRepo, kept)
+	if f.Status != "decided" || f.Decision != "affected" || f.FirstSeen != "2026-11-02T00:00:00Z" || f.Decided != "2026-11-05T00:00:00Z" {
+		t.Errorf("a finding only on a failed digest keeps its previous row: decided (affected), first seen 2026-11-02, decided 2026-11-05; got %+v", f)
+	}
+	if !reflect.DeepEqual(f.Attested, attested) {
+		t.Errorf("a finding only on a failed digest keeps its previous attested decision %+v; got %+v", attested, f.Attested)
+	}
+	if f.Fixed != "" || f.AgeDays != nil {
+		t.Errorf("the kept row is neither fixed nor aged as undecided; got %+v", f)
+	}
+
+	if g := clock(t, s, valkeyRepo, absentV); g.Status != "undecided" || g.Fixed != "" || g.FirstSeen != "2026-11-10T00:00:00Z" {
+		t.Errorf("a repository with a failed digest writes no fix date that day: the valkey row absent today stays undecided, first seen 2026-11-10; got %+v", g)
+	}
+	if g := clock(t, s, valkeyRepo, decidedV); g.Status != "fixed" || g.Fixed != "2026-11-20" {
+		t.Errorf("a row fixed before keeps its fix date; got %+v", g)
+	}
+	for _, r := range s.Findings {
+		if r.Repository == valkeyRepo && r.Fixed == "2026-12-05" {
+			t.Errorf("nothing in valkey turns fixed on the day a valkey digest failed; got %+v", r)
+		}
+	}
+	if g := clock(t, s, grafanaRepo, absentG); g.Status != "fixed" || g.Fixed != "2026-12-05" {
+		t.Errorf("a repository without a failed digest still writes its fix date: the grafana row absent today is fixed today; got %+v", g)
+	}
+}
+
+// A finding also on a healthy digest of the same repository is computed from
+// the healthy digests alone: the failed digest's document neither reopens it
+// nor moves its first seen. Example: valkey's healthy digest decides the HIGH
+// not_affected, first seen 2026-11-20; the failed digest's work directory
+// holds an under_investigation from 2026-10-01 for it. The row reads decided
+// (not_affected), first seen 2026-11-20.
+func TestBuildStatus_FindingAlsoOnAHealthyDigestIsComputedFromTheHealthyOnes(t *testing.T) {
+	const cve = "CVE-2026-31011"
+	in := policyInputs("2026-12-05")
+	in.Digests = []SupportedDigest{
+		{Repository: valkeyRepo, Digest: valkeyIdx, Attestation: "attested",
+			Document: doc(stmt(cve, "not_affected", "2026-11-20T00:00:00Z")),
+			Reports:  []TrivyReport{present("2026-12-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}},
+		failedValkey(doc(stmt(cve, "under_investigation", "2026-10-01T00:00:00Z")),
+			present("2026-12-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)),
+	}
+	f := clock(t, BuildStatus(in), valkeyRepo, cve)
+	if f.Status != "decided" || f.Decision != "not_affected" || f.Decided != "2026-11-20T00:00:00Z" {
+		t.Errorf("a finding also on a healthy digest is decided as the healthy digest says (not_affected, 2026-11-20); got %+v", f)
+	}
+	if f.FirstSeen != "2026-11-20T00:00:00Z" {
+		t.Errorf("first seen is read from the healthy digest, 2026-11-20, not the failed digest's 2026-10-01; got %q", f.FirstSeen)
+	}
+	if f.Attested == nil || f.Attested.Status != "not_affected" {
+		t.Errorf("the attested decision is the healthy digest's not_affected; got %+v", f.Attested)
+	}
+}
+
+// A finding on a failed digest with no previous row has no attested statement:
+// it is shown undecided from today's report, first seen the report's time,
+// and the row says so in the JSON, "attestation": "not re-attested today".
+// The failed digest's document, which here decides it, is not read. A row
+// computed from a healthy digest carries no such mark.
+func TestBuildStatus_NewFindingOnAFailedDigestIsUndecidedAndMarked(t *testing.T) {
+	const (
+		fresh   = "CVE-2026-31021" // on the failed digest only, no previous row
+		healthy = "CVE-2026-31022" // on the healthy digest
+	)
+	in := policyInputs("2026-12-05")
+	in.Digests = []SupportedDigest{
+		{Repository: valkeyRepo, Digest: valkeyIdx, Attestation: "attested",
+			Document: doc(stmt(healthy, "under_investigation", "2026-12-01T00:00:00Z")),
+			Reports:  []TrivyReport{present("2026-12-05T06:00:00Z", []TrivyVuln{high(healthy)}, nil)}},
+		failedValkey(doc(stmt(fresh, "not_affected", "2026-12-04T00:00:00Z")),
+			present("2026-12-05T06:20:00Z", nil, []TrivyVuln{high(fresh)})),
+	}
+	s := BuildStatus(in)
+
+	f := clock(t, s, valkeyRepo, fresh)
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" || f.Attested != nil {
+		t.Errorf("a finding on a failed digest with no previous row is undecided, with no attested decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if f.FirstSeen != "2026-12-05T06:20:00Z" || f.AgeDays == nil || *f.AgeDays != 0 {
+		t.Errorf("its first seen is today's report, 2026-12-05T06:20:00Z, age 0; got %+v", f)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+
+	h := clock(t, s, valkeyRepo, healthy)
+	if _, has := rowJSON(t, h)["attestation"]; has {
+		t.Errorf("a row computed from a healthy digest carries no attestation mark; got %v", rowJSON(t, h)["attestation"])
+	}
+}
