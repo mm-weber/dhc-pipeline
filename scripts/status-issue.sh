@@ -67,15 +67,22 @@
 # printed on stdout (so no 'close K' line) and <body-file> is not written,
 # exit 1:
 #   more than one legacy issue (marked, no month marker): it cannot say which
-#     one holds the clock history, so it does not pick the first;
+#     one holds the clock history, so it does not pick the first; the line
+#     says to remove the status marker line from every other one (closing
+#     them is not enough, closed issues are read too);
 #   a month marker whose value is not YYYY-MM with a month 01 to 12 (2026-1,
 #     2026-13): named with its value, not read as a legacy issue;
 #   two issues for one month, open or closed ('#170, #172 both name 2026-12');
+#     the line says to remove both markers from every issue for that month
+#     but the one holding its history (keep #170, delete both marker lines
+#     from #172's body); closing is not enough, closed issues are read too;
 #   a month later than <month> (#180 marked 2027-01 on a 2026-12 run): a clock
 #     or marker error, never closed;
 #   <month>'s issue closed: read as 'current' the run would edit a closed
 #     issue, read as 'rollover' a second issue for the month would start
-#     without the month's history; the line says to reopen it.
+#     without the month's history; the line says to reopen it. Not added
+#     when two or more issues name <month>: the line above covers it, and its
+#     advice clears both.
 #
 # A gh call that fails, or whose answer is not one JSON array of objects per
 # page, or one array joining the pages (nothing at all, an object among the documents, an array item that is
@@ -157,23 +164,27 @@ done
 # still open). A month marker's value is read whatever its shape, so that a
 # wrong one is refused by name instead of reading as the legacy issue.
 # shellcheck disable=SC2016  # jq expressions, not shell expansion
-answer=$(jq -cs --arg m "$MARKER" --arg month "$month" '
+# The refusals quote the marker lines to delete: qm and qmm carry them in
+# single quotes, which cannot be written inside the single-quoted program.
+answer=$(jq -cs --arg m "$MARKER" --arg month "$month" \
+  --arg qm "'$MARKER'" --arg qmm "'<!-- catalogue-status-month: YYYY-MM -->'" '
   [.[][] | select((has("pull_request") | not) and ((.body // "") | contains($m)))]
   | unique_by([.number, .body])
   | map(. + {month: ((.body | capture("<!-- catalogue-status-month:\\s*(?<m>.*?)\\s*-->") | .m) // null)})
   | map(select(.month == null)) as $legacy
   | def nums: map("#\(.number)") | join(", ");
     [ (if ($legacy | length) > 1 then
-         "\($legacy | length) issues carry the status marker without a month marker (legacy), the lookup needs at most one: \($legacy | nums); close all but the one holding the clock history"
+         "\($legacy | length) issues carry the status marker without a month marker (legacy), the lookup needs at most one: \($legacy | nums); remove the \($qm) marker line from the body of every issue except the one holding the clock history (closing them is not enough, closed issues are read too)"
        else empty end),
       (.[] | select(.month != null and (.month | test("^[0-9]{4}-(0[1-9]|1[0-2])$") | not))
        | "#\(.number) carries the month marker \"\(.month)\", which is not a month YYYY-MM (01 to 12); correct the marker"),
       (map(select(.month != null)) | group_by(.month)[] | select(length > 1)
-       | "\(sort_by(.number) | nums) both name \(.[0].month); close all but the one holding the history of that month and remove the month marker from the others"),
+       | "\(sort_by(.number) | nums) both name \(.[0].month); remove both markers (\($qm) and \($qmm)) from every issue for that month except the one holding its history"),
       (.[] | select(.month != null and (.month | test("^[0-9]{4}-(0[1-9]|1[0-2])$")) and .month > $month)
        | "#\(.number) names \(.month), a month later than \($month), the month of the run; correct the marker or the clock"),
-      (.[] | select(.month == $month and .state != "open")
-       | "#\(.number), the issue of \($month), the month of the run, is closed; reopen it, or a second \($month) issue would start without its history")
+      (if ([.[] | select(.month == $month)] | length) > 1 then empty else
+       .[] | select(.month == $month and .state != "open")
+       | "#\(.number), the issue of \($month), the month of the run, is closed; reopen it, or a second \($month) issue would start without its history" end)
     ] as $refuse
   | if ($refuse | length) > 0 then {refuse: $refuse}
     else
