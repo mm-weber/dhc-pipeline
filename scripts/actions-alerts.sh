@@ -20,7 +20,8 @@
 # list (rescan 47359767343, 2026-12-04), where <id> is GITHUB_REPOSITORY_ID
 # (a runner default; unset, only the /repos/ form is followed and the refusal
 # says so): another repository, id, host or endpoint, or http, is refused by
-# name. The ecosystem is asked of GitHub and checked again here. A page
+# name, the refused url in the message (only if it is printable ASCII, else
+# '<unprintable link>'; no other part of the header is printed). The ecosystem is asked of GitHub and checked again here. A page
 # that does not answer HTTP 200 with a JSON list (a failed connection, any other status, 401 and
 # 403 among them, a body that is no list, a Link that leaves the alert list or
 # returns to a page already read) is tried again, resting as definition-lib.sh
@@ -103,6 +104,10 @@ url, first, work = sys.argv[1:]
 def refuse(msg):
     print(msg)
     sys.exit(1)
+def named(u):
+    # the refused url, so the log shows which link GitHub sent; only printable
+    # ASCII reaches the log (no escape sequence, no other byte of the header)
+    return u if re.fullmatch(r"[ -~]+", u) else "<unprintable link>"
 try:
     with open(os.path.join(work, "body"), "rb") as f:
         doc = json.load(f)
@@ -135,14 +140,14 @@ if found:
     if ((nxt.scheme, nxt.netloc) != (base.scheme, base.netloc) or nxt.path not in paths
             or "?" not in following or not re.fullmatch(r"[!-~]+", following)):
         if len(paths) == 1 and re.fullmatch(r"/repositories/[0-9]+/dependabot/alerts", nxt.path):
-            refuse("a Link header that leaves the alert list (a /repositories/<id>/ link is followed only for GITHUB_REPOSITORY_ID, which is unset)")
-        refuse("a Link header that leaves the alert list")
+            refuse("a Link header that leaves the alert list (a /repositories/<id>/ link is followed only for GITHUB_REPOSITORY_ID, which is unset): " + named(following))
+        refuse("a Link header that leaves the alert list: " + named(following))
     seen = [url]
     if os.path.exists(seen_file):
         with open(seen_file, encoding="utf-8") as f:
             seen += f.read().splitlines()
     if following in seen:
-        refuse("a Link header to a page already read")
+        refuse("a Link header to a page already read: " + named(following))
 with open(seen_file, "a", encoding="utf-8") as f:
     f.write(url + "\n")
 with open(os.path.join(work, "alerts"), "a", encoding="utf-8") as f:
