@@ -3768,3 +3768,70 @@ func TestBuildStatus_FixedFindingBackOnAReattestedDigestOnTheRolloverKeepsThePub
 		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
 	}
 }
+
+// A finding the previous status shows as fixed in a row without a package,
+// a row published before the rows were split per package, that a
+// re-attested digest carries again with a purl on a month's first run reads
+// the published first seen too (Req 6.66 as amended 2026-12-06, a first
+// seen no later than the previous status's; review of PR E, finding 5). On
+// any other day the migration from rows per CVE id keeps the clock: the
+// published row without a package serves as the previous row of the package
+// found today under its id. The rollover leaves the fixed row in December's
+// issue and remembers only its first seen, under its key without a package,
+// so the row of the package found today must read it from there and not
+// start at the day's document. Example: CVE-2026-100356 (HIGH) in grafana,
+// published without a package, first seen 2026-10-16 and fixed 2026-12-09
+// in December's status, is in the report of the re-attested
+// grafana@sha256:8377... again on 2027-01-01, the run that opens "Catalogue
+// status 2027-01", with the purl pkg:golang/stdlib@v1.26.4 and in no report
+// without a purl; the document's statement for it is of 2027-01-01. The row
+// of pkg:golang/stdlib reads first seen 2026-10-16 and 77 days old, not
+// 2027-01-01 and 0 days.
+func TestBuildStatus_FixedRowWithoutAPackageBackWithOneOnTheRolloverKeepsThePublishedFirstSeen(t *testing.T) {
+	const returned = "CVE-2026-100356" // fixed in December in a row without a package, in the re-attested digest's report with a purl on 2027-01-01
+	const stdlib = "pkg:golang/stdlib"
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 500
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", Findings: []FindingClock{
+		{Repository: grafanaRepo, ID: returned, Severity: "HIGH", Digests: []string{grafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-10-16T00:00:00Z", Decided: "2026-10-20T00:00:00Z", Fixed: "2026-12-09",
+			Attested:       &AttestedDecision{Status: "affected", Treatment: "update", Statement: "update: grafana 13.1.5 removes it", Summary: "affected, update"},
+			DaysToDecision: days(4), DaysToFix: days(54)},
+	}}
+	open := stmt(returned, "under_investigation", "2027-01-01T06:30:00Z")
+	open.Products[0].Subcomponents = []VEXSubcomponent{{ID: stdlib + "@v1.26.4"}}
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(open),
+			Reports:  []TrivyReport{present("2027-01-01T06:20:00Z", []TrivyVuln{highOn(returned, stdlib+"@v1.26.4")}, nil)}},
+	}
+	s := BuildStatus(in)
+
+	rows := 0
+	for _, r := range s.Findings {
+		if r.Repository == grafanaRepo && r.ID == returned {
+			rows++
+		}
+	}
+	if rows != 1 {
+		t.Fatalf("the status holds exactly one row for %s; got %d in %+v", returned, rows, s.Findings)
+	}
+	f, ok := packageClock(s, grafanaRepo, returned, stdlib)
+	if !ok {
+		t.Fatalf("the one row for %s is the row of package %q; got %+v", returned, stdlib, s.Findings)
+	}
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" {
+		t.Errorf("the returned finding is undecided, as the document's under_investigation statement says, not fixed; got %+v", f)
+	}
+	if f.Fixed != "" || f.DaysToFix != nil {
+		t.Errorf("the returned finding carries no fix date in January; got fixed %q, days to fix %s", f.Fixed, intOrNA(f.DaysToFix))
+	}
+	if f.FirstSeen != "2026-10-16T00:00:00Z" {
+		t.Errorf("its first seen is December's published 2026-10-16 of the row without a package, not the 2027-01-01T06:30:00Z of today's document; got %q", f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 77 {
+		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
+	}
+}
