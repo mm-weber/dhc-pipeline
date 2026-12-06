@@ -923,6 +923,32 @@ else
   expect "R6 (F71): a guard skipped whenever STATUS_MODE is set ('[[ -v STATUS_MODE ]] ||', no '\$'; step status declares it under env:, so the record is never tested) fails naming status and STATUS_MODE" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "STATUS_MODE" "(F71, Req 6.63, R6)"
 fi
 
+# 23: the summary outlives a cut-off record line (F71, Req 6.63; R6; PR E,
+#     item 31; a follow-up of case 17, which holds that the summary says
+#     'not re-attested today' but not that it gets that far). The lint runs
+#     step summary's run block under bash in a temporary folder, each
+#     '${{ ... }}' expression replaced by a fixed word, with a record whose
+#     last line is cut off, and requires that the block runs to its end and
+#     that its output says the record could not be read to its end. The
+#     shape this refuses is the summary's read of the record as the real
+#     rescan.yml has it today, written out here (not SUMMARY_STATUS_GOOD,
+#     which a later change rewrites): 'notre=$(jq -r ... "$OUT/reattest.jsonl"
+#     | sort -u)' under 'set -euo pipefail', with nothing that answers a
+#     line jq cannot parse. jq fails on that line and the step stops there,
+#     yet the words 'not re-attested today' are in its text, so a lint that
+#     reads the text passes it. Example: scripts/reattest.sh is killed while
+#     writing, and the record holds valkey@sha256:64cbb1870ae4's failed line
+#     and then half of grafana's line; that day's summary ends before the
+#     status line and loses the provenance and inactive-definitions lines,
+#     the VEX compilation table, the smoke and portability blocks and the
+#     re-attestation table. It fails naming step 'summary', reattest.jsonl
+#     and the rule, "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_STATUS='notre=""'"${NL}${IND}"'if [ -f "$OUT/reattest.jsonl" ]; then'"${NL}${PUB_IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u)'"${NL}${IND}"'fi'"${NL}${IND}"'[ -z "$notre" ] || echo "- catalogue status: $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary whose read of the record stops the step on a cut-off line (jq under 'set -euo pipefail', nothing answers a line it cannot parse) fails naming summary and reattest.jsonl" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "reattest.jsonl" "(F71, Req 6.63, R6)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
