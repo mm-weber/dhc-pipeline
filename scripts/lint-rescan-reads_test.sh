@@ -1234,6 +1234,57 @@ else
 fi
 rm -rf "$JQLESS"
 
+# 32: a run that does not end is refused by name within the timeout, and
+#     the timeout can be shortened for the tests (F71, Req 6.63; R6; PR E,
+#     review finding 13 and the mutant run; a follow-up of cases 20 to 22
+#     and 29, whose runs these are). The lint runs the status step's lines
+#     through the guard, and step summary's run block, under bash with a
+#     timeout of 20 seconds, and refuses a run that does not end within it,
+#     naming the step. The job that runs the lint (conventions in
+#     validate.yml) has no timeout of its own, so without the lint's a
+#     hanging line above the guard would hold that job for hours, until
+#     GitHub stops it after six. The timeout is read from
+#     LINT_RESCAN_READS_TIMEOUT in whole seconds (unset means 20), so a test
+#     can see the refusal without waiting three times 20 seconds. No case
+#     held this before: a lint without the timeout, or one that took a
+#     timeout for a success, passed this file. On a timeout the lint stops
+#     every process the lines started, not bash alone. The shape this
+#     refuses is the line 'sleep 30' above the good guard, so none of the
+#     three runs ends. Example: a wait put above the guard for a file the
+#     runs never make ('until [ -e "$OUT/reattest.done" ]; do sleep 5;
+#     done'); the lint names step 'status' as the one that hangs, and the
+#     'sleep 5' inside it does not live on after the lint. Run with
+#     LINT_RESCAN_READS_TIMEOUT=1, the lint exits 1 naming step 'status',
+#     'within 1 second' and the rule, "(F71, Req 6.63, R6)", in less than
+#     15 seconds (the sleep alone takes 30), and no process whose whole
+#     command line is 'sleep 30' and that was not running before the lint
+#     is running after it. The time and the processes left are each checked
+#     with a message of their own. When pgrep is not found the case fails
+#     with its own message and the lint is not run
+name="R6 (F71): a run that does not end ('sleep 30' above step status's guard), with LINT_RESCAN_READS_TIMEOUT=1, is refused naming status and 'within 1 second', in less than 15 seconds, and leaves no 'sleep 30' running"
+if ! command -v pgrep >/dev/null; then
+  fail "$name" "pgrep was not found on this test's PATH, so a 'sleep 30' left behind could not be seen; install it (procps), the lint was not run"
+else
+  RECORD_GUARD="sleep 30${NL}${IND}$RECORD_GUARD_GOOD"
+  fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+  RECORD_GUARD="$RECORD_GUARD_GOOD"
+  sleeps_before=$(pgrep -xf 'sleep 30')
+  start=$SECONDS
+  out=$(LINT_RESCAN_READS_TIMEOUT=1 "$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  took=$((SECONDS - start))
+  sleeps_left=""
+  for p in $(pgrep -xf 'sleep 30'); do
+    grep -qx -- "$p" <<<"$sleeps_before" || sleeps_left="$sleeps_left $p"
+  done
+  expect "$name" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "within 1 second" "(F71, Req 6.63, R6)"
+  if [ "$took" -ge 15 ]; then
+    fail "$name" "the lint took $took seconds with LINT_RESCAN_READS_TIMEOUT=1, wanted less than 15: it did not take its timeout from the variable, or it waited for the runs to end"
+  fi
+  if [ -n "$sleeps_left" ]; then
+    fail "$name" "after the lint, 'sleep 30' process(es) that were not running before it are still running (pid(s)$sleeps_left): on a timeout the lint stopped bash alone, and what the lines started lives on"
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
