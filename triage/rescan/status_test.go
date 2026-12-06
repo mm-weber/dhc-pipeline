@@ -4344,3 +4344,92 @@ func TestRenderStatusIssue_RemovedRowsAreListedApartAndFolded(t *testing.T) {
 		t.Errorf("the two removed rows are in the removed block after the fixed one; got between the fixed block and the json fence:\n%s", between)
 	}
 }
+
+// -----------------------------------------------------------------------------
+// Req 6.66 as amended 2026-12-06: every earlier month on one line
+// -----------------------------------------------------------------------------
+
+// A rollover grows the line of earlier months instead of replacing it (Req
+// 6.66 as amended 2026-12-06; PR G item 43). The month's issue links, on one
+// line, the status issue that month continues, with the month that issue's
+// status data names where it names one, followed by every status issue that
+// issue linked. The status data carries them as earlier_issues, newest first,
+// each with its number and, where it has one, its month. On a rollover with
+// --previous-issue N the list is N with the previous status's month, then the
+// previous status's list; a previous status that carries only previous_issue
+// (published before this change) counts as the list of that one number,
+// without a month. previous_issue stays N. Example: on 2027-01-01 "Catalogue
+// status 2027-01" rolls over from #479, whose data says month 2026-12 and
+// previous_issue 151 and has no earlier_issues; the line reads "Earlier
+// months: #479 (2026-12), #151". On 2027-02-01 "Catalogue status 2027-02"
+// rolls over from #520, the status of 2027-01; the line reads "Earlier months:
+// #520 (2027-01), #479 (2026-12), #151", and the data's earlier_issues names
+// the three numbers, the months of the first two and no month for #151.
+func TestBuildStatus_ARolloverLinksEveryEarlierMonth(t *testing.T) {
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) (string, map[string]any, StatusData) {
+		t.Helper()
+		body := RenderStatusIssue(s)
+		raw, ok := ExtractFencedJSON(body)
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", body)
+		}
+		var data map[string]any
+		if err := json.Unmarshal(raw, &data); err != nil {
+			t.Fatalf("fenced block does not parse: %v", err)
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return body, data, back
+	}
+
+	// #479, December's status as published before this change: month 2026-12,
+	// previous_issue 151, no earlier_issues
+	december := StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", PreviousIssue: 151}
+
+	// 2027-01-01: January rolls over from #479
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 479
+	in.Previous = &december
+	s := BuildStatus(in)
+	if want := []EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}; !reflect.DeepEqual(s.EarlierIssues, want) {
+		t.Errorf("January links #479 with December's month, then the #151 December linked, without a month;\n got  %+v\n want %+v", s.EarlierIssues, want)
+	}
+	if s.PreviousIssue != 479 {
+		t.Errorf("previous_issue stays the issue the month continues, 479; got %d", s.PreviousIssue)
+	}
+	body, _, january := publish(s)
+	if line := "\nEarlier months: #479 (2026-12), #151\n"; !strings.Contains(body, line) {
+		t.Errorf("January's body carries the line %q; got:\n%s", line, body)
+	}
+
+	// 2027-02-01: February rolls over from #520, January's issue
+	in = policyInputs("2027-02-01")
+	in.Month = "2027-02"
+	in.Rollover = true
+	in.PreviousIssue = 520
+	in.Previous = &january
+	s = BuildStatus(in)
+	if want := []EarlierIssue{{Number: 520, Month: "2027-01"}, {Number: 479, Month: "2026-12"}, {Number: 151}}; !reflect.DeepEqual(s.EarlierIssues, want) {
+		t.Errorf("February links #520 with January's month, then January's list;\n got  %+v\n want %+v", s.EarlierIssues, want)
+	}
+	if s.PreviousIssue != 520 {
+		t.Errorf("previous_issue stays the issue the month continues, 520; got %d", s.PreviousIssue)
+	}
+	body, data, _ := publish(s)
+	if line := "\nEarlier months: #520 (2027-01), #479 (2026-12), #151\n"; !strings.Contains(body, line) {
+		t.Errorf("February's body carries the line %q; got:\n%s", line, body)
+	}
+	want := []any{
+		map[string]any{"number": float64(520), "month": "2027-01"},
+		map[string]any{"number": float64(479), "month": "2026-12"},
+		map[string]any{"number": float64(151)},
+	}
+	if got := data["earlier_issues"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("the data's earlier_issues names #520 (2027-01), #479 (2026-12) and #151 with no month key;\n got  %v\n want %v", got, want)
+	}
+}

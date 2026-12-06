@@ -210,6 +210,17 @@ type StatusData struct {
 	// workflow passes --previous-issue only on the rollover day, so the next
 	// days carry it forward from the previous status; absent when 0.
 	PreviousIssue int `json:"previous_issue,omitempty"`
+	// EarlierIssues are the earlier months' status issues the body links on
+	// one line, newest first (Req 6.66 as amended 2026-12-06); absent when
+	// none.
+	EarlierIssues []EarlierIssue `json:"earlier_issues,omitempty"`
+}
+
+// EarlierIssue is one earlier month's status issue: its number and, where the
+// status it was published in named one, its month (YYYY-MM).
+type EarlierIssue struct {
+	Number int    `json:"number"`
+	Month  string `json:"month,omitempty"`
 }
 
 // SupportStatement names the supported set and what a superseded digest
