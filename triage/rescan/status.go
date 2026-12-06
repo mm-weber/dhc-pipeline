@@ -261,7 +261,9 @@ type FindingClock struct {
 	Fixed      string   `json:"fixed,omitempty"`    // YYYY-MM-DD: the first day absent from every supported digest of the repository
 	// Attestation marks a row read from today's report alone because the
 	// only digests carrying it were not re-attested today and no previous
-	// row exists (F71, Req 6.63): "not re-attested today"; absent otherwise.
+	// row exists (F71, Req 6.63): "not re-attested today". A row carried
+	// from the previous one, its only digests still not re-attested today,
+	// keeps the previous row's mark. Absent otherwise.
 	Attestation string `json:"attestation,omitempty"`
 
 	// Attested is the decision as the statement the clock was read from
@@ -781,7 +783,7 @@ func BuildStatus(in StatusInputs) StatusData {
 			// row as it was, or, with none, undecided from today's report.
 			if ok {
 				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
-				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested
+				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested, f.Attestation = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested, p.Attestation
 			} else {
 				f.Status, f.FirstSeen, f.Attestation = "undecided", a.failedSeen, notReattestedToday
 			}
