@@ -2429,6 +2429,53 @@ REMOVED_WRITE="$REMOVED_WRITE_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (Req 6.68): a comment line naming the removed list's file after its write is not a command: exit 0" 0 "$rc" "$out"
 
+# 83: the 'set -e...' line that puts the write of the removed list under
+#     errexit is looked for before the write alone, and errexit switched
+#     back on before the write counts as on (Req 6.68; R6; review of PR G,
+#     finding 2; a follow-up of case 81). Case 81 refuses a status step with
+#     no 'set -e...' line at all and one with a 'set +e' between that line
+#     and the write; it holds neither of the two readings here. A
+#     'set -euo pipefail' that stands only after the write leaves the write
+#     itself without errexit: a list removed_unpublished refuses (exit 2, its
+#     '::error' line, nothing printed) leaves an empty removed.txt, the step
+#     goes on, and every removed repository's rows stay among the open
+#     findings. Example: the status step's set line turned into
+#     'set -uo pipefail' and a 'set -euo pipefail' added right after the
+#     write, before the call of cmd/rescan-status; catalogue-policy.yaml
+#     declares drill-app's removed pair twice, the write prints nothing, and
+#     drill-app's CVE-2025-30204 stays open, over ceiling from 2027-01-17
+#     on. That variant is refused with exactly one line starting '::error'
+#     that names step 'status', the missing 'set -e', why (an empty file)
+#     and "(Req 6.68, R6)". A status step with a 'set +e' line and then a
+#     'set -euo pipefail' again, both before the write, has errexit on at
+#     the write and passes (a fixture that does not hold the lines as
+#     described fails this case with its own message and the lint is not
+#     run)
+REMOVED_WRITE="$REMOVED_WRITE_GOOD${NL}${IND}set -euo pipefail"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+sed -i '/^        id: status$/,/removed_unpublished/ s/^          set -euo pipefail$/          set -uo pipefail/' "$SB/rescan.yml"
+name="R6 (Req 6.68): a status step whose only 'set -e...' line stands after its write of the removed list (its set line 'set -uo pipefail', a 'set -euo pipefail' right after the write, so a list removed_unpublished refuses still leaves an empty file and the step goes on) fails naming status, the missing 'set -e' and why"
+head_lines=$(status_head)
+after_write=$(grep -A 1 -xF -- "$IND$REMOVED_WRITE_GOOD" "$SB/rescan.yml" | tail -n 1)
+if grep -qE -- "$SET_E" <<<"$head_lines" || ! grep -qxF -- "${IND}set -uo pipefail" <<<"$head_lines" || [ "$after_write" != "${IND}set -euo pipefail" ]; then
+  fail "$name" "the variant does not hold step status's set line as 'set -uo pipefail', no 'set -e...' line before the line '$REMOVED_WRITE_GOOD' and the line 'set -euo pipefail' right after it; fix the fixture, the lint was not run on it" "$(sed -n '/^        id: status$/,/rescan-status/p' "$SB/rescan.yml")"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect_one_error "$name" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "set -e" "empty" "$REMOVED_RULE"
+fi
+REMOVED_WRITE="set +e${NL}${IND}set -euo pipefail${NL}${IND}$REMOVED_WRITE_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+name="R6 (Req 6.68): a status step with a 'set +e' line and then a 'set -euo pipefail' again, both before its write of the removed list (errexit on again at the write), passes"
+head_lines=$(status_head)
+if [ "$(tail -n 3 <<<"$head_lines")" != "${IND}set +e${NL}${IND}set -euo pipefail${NL}${IND}$REMOVED_WRITE_GOOD" ]; then
+  fail "$name" "the variant's step status does not end, through its line '$REMOVED_WRITE_GOOD', with the lines 'set +e' and 'set -euo pipefail' right before it; fix the fixture, the lint was not run on it" "$head_lines"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "$name" 0 "$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"

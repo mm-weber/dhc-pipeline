@@ -362,9 +362,15 @@
 #   refused list is left empty and the step goes on); a second --removed
 #   after the first on the call; errexit switched off in its long spelling
 #   ('set +o errexit') or on the set -e line itself
-#   ('set -euo pipefail; set +e'); and a function named removed_unpublished
+#   ('set -euo pipefail; set +e'); a function named removed_unpublished
 #   defined in the step, which the write line then calls instead of the
-#   reader of scripts/definition-lib.sh.
+#   reader of scripts/definition-lib.sh; a truncation of the file joined to
+#   the call of cmd/rescan-status itself with ';' or '&&'
+#   (': > "$OUT/status/removed.txt" && go ... ./cmd/rescan-status ...'), for
+#   a command that calls cmd/rescan-status is exempt as a whole, so the
+#   build is handed an empty list; and the same file spelled another way
+#   ('"$d/removed.txt"' with d="$OUT/status", or 'status/./removed.txt'),
+#   for the file is found by the text status/removed.txt alone.
 #   In step status_publish the order is the order of the lines, not of
 #   execution (a close inside a function defined above the create
 #   and called after it would be refused; one defined below and called

@@ -592,5 +592,23 @@ check "removed_unpublished: an image.yaml that cannot be read: a non-zero exit, 
   "failed=1 stdout= named=1" \
   "failed=$((rc != 0)) stdout=$out named=$(grep -q '^::error.*image/valkey-compat/image\.yaml' "$SB/stderr" && echo 1 || echo 0)"
 
+# 38: removed_unpublished: a repository counts as published only when a
+#     definition publishes to exactly that name, the whole line, never to a
+#     name it is the beginning of (review of PR G, finding 3). A repository
+#     hidden by a longer published name keeps its rows open without a word.
+#     Example: image/cert-manager-controller publishes to
+#     ghcr.io/mm-weber/dhc/cert-manager-controller; a removed
+#     ghcr.io/mm-weber/dhc/cert-manager is still printed. The other way
+#     round too: image/valkey publishes to ghcr.io/mm-weber/dhc/valkey, a
+#     removed ghcr.io/mm-weber/dhc/valkey-bundle is printed
+fresh
+def cert-manager-controller 'image: ghcr.io/mm-weber/dhc/cert-manager-controller'
+def valkey 'image: ghcr.io/mm-weber/dhc/valkey'
+policy 'active_set: [cert-manager-controller, valkey]' 'removed:' \
+  '  - definition: cert-manager' '    repository: ghcr.io/mm-weber/dhc/cert-manager' '    date: 2026-11-02' '    reason: split into the controller, cainjector and webhook images' \
+  '  - definition: valkey-bundle' '    repository: ghcr.io/mm-weber/dhc/valkey-bundle' '    date: 2026-11-02' '    reason: folded into valkey'
+check "removed_unpublished: a removed name that begins a published one, and a published name that begins a removed one: both printed" \
+  "$(printf 'ghcr.io/mm-weber/dhc/cert-manager\nghcr.io/mm-weber/dhc/valkey-bundle\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

@@ -4225,13 +4225,14 @@ func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) 
 // of open findings. After the folded block of fixed rows and before the
 // fenced JSON, the body carries a second folded block "removed (N)": one
 // sentence saying these are findings of repositories on the policy file's
-// removed list, as last published, counted in none of the numbers above and
-// not carried into the next month's issue (Req 6.68), then a table with the
-// columns Repository, Finding, Package, Severity, First seen, Decided and
-// Last decision, one line per removed row, its cells rendered as the fixed
-// table renders them. A status without a removed row has no such block and
-// reads as before; a status whose only rows not fixed are removed shows the
-// open table's "nothing undecided or decided-and-present today" line.
+// removed list, as last published, counted in none of the numbers above (Req
+// 6.68) and not carried into the next month's issue (Req 6.66 as amended
+// 2026-12-06), then a table with the columns Repository, Finding, Package,
+// Severity, First seen, Decided and Last decision, one line per removed row,
+// its cells rendered as the fixed table renders them. A status without a
+// removed row has no such block and reads as before; a status whose only rows
+// not fixed are removed shows the open table's "nothing undecided or
+// decided-and-present today" line.
 // Example: on 2027-01-20 drill-app, on the removed list since 2026-11-08,
 // has CVE-2025-30204 (golang-jwt) removed, first seen 2026-10-18 and never
 // decided, and CVE-2025-22869 (x/crypto) removed, first seen 2026-10-18 and
@@ -4240,8 +4241,7 @@ func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) 
 // the one open finding.
 func TestRenderStatusIssue_RemovedRowsAreListedApartAndFolded(t *testing.T) {
 	const (
-		drill    = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
-		drillIdx = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+		drill = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
 
 		jwtRemoved    = "CVE-2025-30204"  // drill-app, HIGH, removed, first seen 2026-10-18, never decided
 		cryptoRemoved = "CVE-2025-22869"  // drill-app, HIGH, removed, decided not_affected on 2026-10-25
@@ -4258,10 +4258,10 @@ func TestRenderStatusIssue_RemovedRowsAreListedApartAndFolded(t *testing.T) {
 		removedStart  = "<details><summary>removed (2)</summary>"
 		jsonFence     = "```json\n"
 	)
-	jwtRow := FindingClock{Repository: drill, ID: jwtRemoved, Package: jwt, Severity: "HIGH", Digests: []string{drillIdx},
+	jwtRow := FindingClock{Repository: drill, ID: jwtRemoved, Package: jwt, Severity: "HIGH",
 		Status: "removed", FirstSeen: "2026-10-18T00:00:00Z",
 		Attested: &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision"}}
-	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: xcrypto, Severity: "HIGH", Digests: []string{drillIdx},
+	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: xcrypto, Severity: "HIGH",
 		Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7),
 		Attested: &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
 			Statement: "drill-app runs no SSH server", Summary: "not_affected, vulnerable code not in execute path"}}
