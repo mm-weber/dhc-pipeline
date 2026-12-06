@@ -145,11 +145,22 @@ SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"  # the summary step's lines reporting the 
 # writes them by default, so every good workflow of this file carries them;
 # a case overrides one variable for one variant and restores it.
 RECORD_GUARD_GOOD='[ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
-STATUS_BUILD_GOOD='go -C triage/rescan run ./cmd/rescan-status \'"${NL}            "'--enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" \'"${NL}            "'--out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"'
+STATUS_BUILD_GOOD='go -C triage/rescan run ./cmd/rescan-status \'"${NL}            "'--enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" --removed "$OUT/status/removed.txt" \'"${NL}            "'--out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"'
 SUMMARY_STATUS_GOOD='record_cut=""'"${NL}          "'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole (jq failed on a line of it, as a re-attestation killed while writing leaves one cut off; the step'"'"'s log names the line), so digests may be missing here"'"${NL}          "'notre_line=""'"${NL}          "'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}          "'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}${record_cut}"'
 RECORD_GUARD="$RECORD_GUARD_GOOD"    # the status step's refusal on a missing or empty record
 STATUS_BUILD="$STATUS_BUILD_GOOD"    # the status step's call of rescan-status
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"  # the summary step's lines naming the digests not re-attested today
+# The removed list handed to the status build (Req 6.68; R6; PR G, item
+# 42). Step status writes the repositories of catalogue-policy.yaml's
+# removed list that no current definition publishes to, with exactly the
+# line REMOVED_WRITE_GOOD (removed_unpublished of scripts/definition-lib.sh),
+# after its guard and before its call of cmd/rescan-status, and the call
+# hands that file on with --removed "$OUT/status/removed.txt" (in
+# STATUS_BUILD_GOOD above). reads_wf writes both by default, so every good
+# workflow of this file carries them; case 80 overrides REMOVED_WRITE or
+# STATUS_BUILD for one variant each and restores it.
+REMOVED_WRITE_GOOD='removed_unpublished . > "$OUT/status/removed.txt"'
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"  # the status step's line writing the removed list, between its guard and its call of rescan-status
 # The summary step's group around its lines (F71, Req 6.63; R6; PR E, review
 # finding 3). As in the real rescan.yml, the summary step writes its whole
 # block into the file GITHUB_STEP_SUMMARY ('{ ... } >> "$GITHUB_STEP_SUMMARY"'):
@@ -203,7 +214,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: previous status issue' '        id: status_previous' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
      '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" "          $STATUS_ANSWER" "          $STATUS_HANDOFF" \
      '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" \
-     '        run: |' '          set -euo pipefail' "          $RECORD_GUARD" "          $STATUS_BUILD" \
+     '        run: |' '          set -euo pipefail' "          $RECORD_GUARD" "          $REMOVED_WRITE" "          $STATUS_BUILD" \
      '      - name: catalogue status, published' '        id: status_publish' "        if: always() && steps.status.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $STATUS_PUBLISH" \
      '      - name: authenticity signals' '        id: authenticity' '        if: always()' \
@@ -2211,6 +2222,98 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (Req 6.54): a comment line quoting the lifecycle step's read of the record above the read is not taken for it: exit 0" 0 "$rc" "$out"
+
+# 80: the status build is handed the removed list (Req 6.68; R6; PR G, item
+#     42). Step status writes the repositories of catalogue-policy.yaml's
+#     removed list that no current definition publishes to, with exactly the
+#     line 'removed_unpublished . > "$OUT/status/removed.txt"' (the reader of
+#     scripts/definition-lib.sh, which the real step sources before it builds
+#     definitions.tsv), before its call of cmd/rescan-status, and every such
+#     call carries --removed "$OUT/status/removed.txt", as it carries
+#     --reattest-record "$OUT/reattest.jsonl". Without the list a removed
+#     repository's open row is carried forward for ever: nothing scans that
+#     repository, so the row cannot read fixed, and no definition is left,
+#     so it cannot be decided. Example: drill-app's CVE-2025-30204,
+#     undecided since 2026-10-18 under a ceiling of 90 days, counts as over
+#     ceiling from 2027-01-17 on, where with the list its row reads removed
+#     and leaves the numbers. The good fixture, which carries both lines,
+#     passes (a fixture that lost either line, or wrote the list after the
+#     call, fails this case with its own message and the lint is not run).
+#     Each variant below breaks one of the two and is refused with exactly
+#     one line starting '::error' that names step 'status', what is missing
+#     (the argument, or the line writing the list) and "(Req 6.68, R6)":
+#     the call without --removed; --removed naming another file
+#     ("$OUT/removed.txt", which nothing writes); a second call in the step
+#     without it, beside a first that has it; no write of the list (the line
+#     replaced by 'true'); the write only after the call; an empty list
+#     written in its place (': > "$OUT/status/removed.txt"', which keeps
+#     every removed row open without a word); and the write with '|| true'
+#     behind it (a removed list that removed_unpublished refuses, exit 2 with
+#     its '::error' line and nothing printed, would be handed on empty and
+#     the step would go on)
+# expect_one_error is expect for a refusal of case 80: the exit code, then
+# exactly one line of the output starting '::error', which holds every
+# needle, so the step, what is missing and the rule stand on that one line
+expect_one_error() { # name, expected rc, actual rc, output, needles...
+  local name="$1" want="$2" rc="$3" out="$4"; shift 4
+  if [ "$rc" -ne "$want" ]; then fail "$name" "exit=$rc, wanted $want" "$out"; return; fi
+  local errors count n
+  errors=$(grep -- '^::error' <<<"$out")
+  count=$(grep -c . <<<"$errors")
+  if [ "$count" -ne 1 ]; then fail "$name" "$count line(s) starting '::error', wanted exactly 1" "$out"; return; fi
+  for n in "$@"; do
+    if ! grep -qF -- "$n" <<<"$errors"; then fail "$name" "the '::error' line does not hold '$n'" "$out"; return; fi
+  done
+  pass "$name"
+}
+REMOVED_ARG='--removed "$OUT/status/removed.txt"'  # the argument every call of cmd/rescan-status in step status carries
+REMOVED_RULE='(Req 6.68, R6)'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+name="R6 (Req 6.68): the status step writing the removed list ('$REMOVED_WRITE_GOOD') before its call of cmd/rescan-status and handing it on with $REMOVED_ARG passes"
+at_write=$(grep -nxF -- "          $REMOVED_WRITE_GOOD" "$SB/rescan.yml" | head -n 1 | cut -d: -f1)
+at_call=$(grep -nF -- 'cmd/rescan-status' "$SB/rescan.yml" | head -n 1 | cut -d: -f1)
+if [ -z "$at_write" ] || [ -z "$at_call" ] || [ "$at_write" -ge "$at_call" ] || ! grep -qF -- "$REMOVED_ARG" "$SB/rescan.yml"; then
+  fail "$name" "the good workflow reads_wf wrote does not carry the line '$REMOVED_WRITE_GOOD' at the run block's indent before the first line naming cmd/rescan-status (found at line(s) '$at_write' and '$at_call'), or carries no $REMOVED_ARG; fix the fixture, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "$name" 0 "$rc" "$out"
+fi
+STATUS_BUILD="${STATUS_BUILD_GOOD/" $REMOVED_ARG"/}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): rescan-status called without --removed fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_ARG" "$REMOVED_RULE"
+other='--removed "$OUT/removed.txt"'
+STATUS_BUILD="${STATUS_BUILD_GOOD/"$REMOVED_ARG"/"$other"}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): --removed naming another file ('$other') fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_ARG" "$REMOVED_RULE"
+STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}"'go -C triage/rescan run ./cmd/rescan-status --reattest-record "$OUT/reattest.jsonl" --out-body "$OUT/status/preview.md"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a second call of rescan-status in step status without --removed (beside a first that has it) fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_ARG" "$REMOVED_RULE"
+REMOVED_WRITE='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step that never writes the removed list (the line replaced by 'true') fails naming status and the line" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_WRITE_GOOD" "$REMOVED_RULE"
+REMOVED_WRITE='true'; STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}$REMOVED_WRITE_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"; STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step that writes the removed list only after its call of rescan-status fails naming status and the line" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_WRITE_GOOD" "$REMOVED_RULE"
+REMOVED_WRITE=': > "$OUT/status/removed.txt"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step that writes an empty removed list (': > \"\$OUT/status/removed.txt\"', every removed row kept open) fails naming status and the line" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_WRITE_GOOD" "$REMOVED_RULE"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD || true"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step that writes the removed list with '|| true' behind it (a refused list handed on empty) fails naming status and the line" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_WRITE_GOOD" "$REMOVED_RULE"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
