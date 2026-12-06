@@ -4961,9 +4961,10 @@ three rescans have run: the dispatched 47532084365 and the scheduled
 47537932892 and 47668952402. None has run since #481, #483, #484 and #485,
 which merged on 2026-12-06 after that day's rescan had started. This entry
 records what the three showed and what is still awaited. Read on 2026-12-06
-through GitHub's API: the runs' metadata and step results, the two status
-issues and their comments. The runs' logs were not read: the host that serves
-them is outside the devcontainer's allowlist.
+through GitHub's API: the rescans' metadata and step results, the build runs
+on main since #471 with their jobs and their comparator, sign and tag steps,
+the two status issues and their comments. The runs' logs were not read: the
+host that serves them is outside the devcontainer's allowlist.
 
 **The rollover: run 47537932892, 2026-12-05, scheduled, on c4b6bef (the merge
 of #477), green.**
@@ -5002,8 +5003,8 @@ issue created, then the earlier issue commented on, retitled as legacy and
 closed, and the month holding the open findings only. The read of Req 6.67 ran
 from the month's own issue (2026-12-06) and, on the month's first run, from
 the legacy issue #151, the lookup's answer when no earlier month has an issue.
-Both runs were on the code of #477 and #480, before the amendments of
-2026-12-06 (#483, #485).
+Both runs were on the code of #477 and #480, before the code of #481, #483
+and #485.
 
 **Still awaited.**
 - The first run of 2027-01 that publishes a status: the read from an earlier
@@ -5018,6 +5019,7 @@ Both runs were on the code of #477 and #480, before the amendments of
   closed is reported.
 - Row 6.68 waits for the first rescan after #485.
 - Rows 2.33 to 2.36 wait for the first release after #471. None has run: the
-  eleven pushes to main from #471's own on selected no definition, and the three
+  eleven pushes to main from #471's own on selected no definition, the three
   nightly builds (47275080520, 47527141377 and 47658102342) ran the comparator
-  for all seven definitions and skipped the tag step.
+  for all seven definitions and skipped the tag step, and no build was
+  dispatched on main.
