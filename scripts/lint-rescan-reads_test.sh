@@ -2315,6 +2315,58 @@ REMOVED_WRITE="$REMOVED_WRITE_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect_one_error "R6 (Req 6.68): a status step that writes the removed list with '|| true' behind it (a refused list handed on empty) fails naming status and the line" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_WRITE_GOOD" "$REMOVED_RULE"
 
+# 81: the write of the removed list stands under errexit (Req 6.68; R6; PR G,
+#     item 42, the gap the GREEN of case 80 wrote into the lint's "does not
+#     hold"). The exact line of case 80 fails the step on a refused list only
+#     when the run block runs under errexit: the job's shell is 'bash {0}',
+#     which does not set -e by itself, so only the step's own 'set -e...' line
+#     (set -e or set -euo pipefail, the reading of step status_previous in
+#     case 8) before the write makes removed_unpublished's exit 2 fail the
+#     step. Without it, or with a 'set +e' between that line and the write, a
+#     refused list leaves an empty removed.txt and the step goes on to the
+#     build. Example: catalogue-policy.yaml declares drill-app's removed pair
+#     twice; removed_pairs refuses it (exit 2, its '::error' line, nothing
+#     printed), the status is built with an empty list, and drill-app's
+#     CVE-2025-30204 stays among the open findings, over ceiling from
+#     2027-01-17 on, without a word in the step's outcome. The good fixture,
+#     whose status step starts with 'set -euo pipefail' and has no 'set +e'
+#     before the write, passes (a fixture that lost the line, or holds a
+#     'set +e' there, fails this case with its own message and the lint is
+#     not run). Each variant below is refused with exactly one line starting
+#     '::error' that names step 'status', the missing 'set -e' (or the
+#     'set +e'), why (an empty file, the step going on) and "(Req 6.68, R6)":
+#     the status step's set line without -e ('set -uo pipefail'); and a
+#     'set +e' line between its 'set -euo pipefail' and the write
+status_head() { # step status's lines of $SB/rescan.yml, from its id through its first line naming removed_unpublished
+  sed -n '/^        id: status$/,/removed_unpublished/p' "$SB/rescan.yml"
+}
+SET_E='^ *set -[A-Za-z]*e'  # a 'set -e...' line, as the lint reads it for step status_previous
+SET_PLUS_E='^ *set \+e'      # a 'set +e' line
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+name="R6 (Req 6.68): a status step whose 'set -euo pipefail' line comes before its write of the removed list, with no 'set +e' between, passes"
+head_lines=$(status_head)
+if ! grep -qE -- "$SET_E" <<<"$head_lines" || grep -qE -- "$SET_PLUS_E" <<<"$head_lines" || [ "$(tail -n 1 <<<"$head_lines")" != "          $REMOVED_WRITE_GOOD" ]; then
+  fail "$name" "the good workflow reads_wf wrote has no 'set -e...' line in step status before the line '$REMOVED_WRITE_GOOD', or a 'set +e' between them; fix the fixture, the lint was not run on it" "$head_lines"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "$name" 0 "$rc" "$out"
+fi
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+sed -i '/^        id: status$/,/removed_unpublished/ s/^          set -euo pipefail$/          set -uo pipefail/' "$SB/rescan.yml"
+name="R6 (Req 6.68): a status step with no 'set -e...' line before its write of the removed list (its set line 'set -uo pipefail', so a list removed_unpublished refuses leaves an empty file and the step goes on) fails naming status, the missing 'set -e' and why"
+head_lines=$(status_head)
+if grep -qE -- "$SET_E" <<<"$head_lines" || ! grep -qxF -- '          set -uo pipefail' <<<"$head_lines"; then
+  fail "$name" "the variant did not turn step status's 'set -euo pipefail' into 'set -uo pipefail' before the line '$REMOVED_WRITE_GOOD'; fix the fixture, the lint was not run on it" "$head_lines"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect_one_error "$name" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "set -e" "empty" "$REMOVED_RULE"
+fi
+REMOVED_WRITE="set +e${NL}${IND}$REMOVED_WRITE_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step with a 'set +e' line between its 'set -euo pipefail' and its write of the removed list (a refused list leaves an empty file and the step goes on) fails naming status, the 'set +e' and why" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "set +e" "empty" "$REMOVED_RULE"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
