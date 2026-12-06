@@ -249,7 +249,15 @@
 #   depends on a command's output (date, printenv), are still judged for
 #   the lint's run only. A process the lines start that leaves the run's
 #   process group on its own (setsid, or nohup in a session of its own) is
-#   not stopped on a timeout. A guard inside a block its line does not
+#   not stopped on a timeout, and a process they put in the background with
+#   its output sent elsewhere ('sleep 300 > /dev/null 2>&1 &') lives on when
+#   the run ends normally: the group is killed only on a timeout. A function
+#   or an alias named like the test command ('[') above the guard is not
+#   found: the guard is still found by its text, and the runs judge it as
+#   the function makes it behave there. A guard that depends on a file in
+#   the working directory or in HOME (a relative path, '~/...') is judged
+#   for the lint's temporary folder only, which the runs take for both. A
+#   guard inside a block its line does not
 #   close (an 'if' whose 'fi' comes after the last guard line) is refused,
 #   because the cut lines do not parse. What the step does after the LAST
 #   line that tests the record before the call is not run (that the build
@@ -265,7 +273,10 @@
 #   on one is taken for 0 only; and with an OUT holding only the record, so
 #   its other sections print their "not there" branches (no enumeration, no
 #   VEX reports, no smoke or portability block) and what they print from
-#   those files is not run.
+#   those files is not run. What the summary writes is judged as the raw
+#   text of GITHUB_STEP_SUMMARY, not as the page GitHub draws from it, so a
+#   line inside an HTML comment ('<!-- ... -->'), which the page does not
+#   show, still counts.
 #   In step status_publish the order is the order of the lines, not of
 #   execution (a close inside a function defined above the create
 #   and called after it would be refused; one defined below and called
