@@ -626,12 +626,14 @@ func BuildStatus(in StatusInputs) StatusData {
 
 	previous := map[findingKey]FindingClock{}
 	previousOrder := []findingKey{}
+	fixedSeen := map[findingKey]string{} // the published first seen of each fixed row a rollover leaves behind
 	if in.Previous != nil {
 		for _, f := range in.Previous.Findings {
+			k := findingKey{f.Repository, f.ID, f.Package}
 			if in.Rollover && f.Status == "fixed" {
+				fixedSeen[k] = f.FirstSeen
 				continue // a fixed row stays in the month it was fixed in
 			}
-			k := findingKey{f.Repository, f.ID, f.Package}
 			if _, dup := previous[k]; !dup {
 				previousOrder = append(previousOrder, k)
 			}
@@ -822,12 +824,13 @@ func BuildStatus(in StatusInputs) StatusData {
 			// (Req 6.63 and 6.64 as amended 2026-12-06): the report carries
 			// the finding again, so it is drawn as one with no previous row,
 			// except that its first seen never moves later than the
-			// published one.
+			// published one, on a rollover too, where the fixed row itself
+			// stays in its month and only its first seen is read.
 			if ok && p.Status != "fixed" {
 				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
 				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested, f.Attestation = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested, p.Attestation
 			} else {
-				f.Status, f.FirstSeen, f.Attestation = "undecided", a.untrustedSeen, DigestNotReattestedToday
+				f.Status, f.FirstSeen, f.Attestation = "undecided", earlier(a.untrustedSeen, fixedSeen[k]), DigestNotReattestedToday
 				if ok {
 					f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 				}
