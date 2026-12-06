@@ -624,10 +624,11 @@ func BuildStatus(in StatusInputs) StatusData {
 		statement *VEXStatement
 		openSeen  string // first seen of the digest that statement is from
 		firstSeen string
-		// healthy: a digest whose re-attestation did not fail carries it
-		// today; failedSeen: the earliest report time on the failed ones
-		healthy    bool
-		failedSeen string
+		// healthy: a digest trusted today carries it (one the record calls
+		// attested, or one given no word); untrustedSeen: the earliest
+		// report time on the digests not trusted today
+		healthy       bool
+		untrustedSeen string
 	}
 	accs := map[findingKey]*acc{}
 	order := []findingKey{}
@@ -653,11 +654,15 @@ func BuildStatus(in StatusInputs) StatusData {
 		if !complete {
 			repoScanned[d.Repository] = false
 		}
-		// A digest whose re-attestation failed today is not trusted today
-		// (F71, Req 6.63): its document is not read, and its repository
-		// writes no fix date that day.
-		failed := d.Attestation == notReattestedToday
-		if failed {
+		// A digest the re-attestation record does not call "attested" is
+		// not trusted today: its re-attestation failed (F71, Req 6.63) or
+		// it was skipped, not scanned completely (F69, Req 6.64). No
+		// document of it is read that day, so a finding only such digests
+		// carry holds its last published row (below), and its repository
+		// writes no fix date that day. A digest given no word (no record
+		// read) is trusted.
+		untrusted := d.Attestation != "" && d.Attestation != "attested"
+		if untrusted {
 			repoScanned[d.Repository] = false
 		}
 		// present today: reported or suppressed alike, within the aperture
@@ -705,11 +710,11 @@ func BuildStatus(in StatusInputs) StatusData {
 				a.rank, a.sev = presentRank[p], presentSev[p]
 			}
 			a.digests = append(a.digests, d.Digest)
-			if failed {
-				if a.failedSeen == "" {
-					a.failedSeen = stamp
+			if untrusted {
+				if a.untrustedSeen == "" {
+					a.untrustedSeen = stamp
 				} else {
-					a.failedSeen = earlier(a.failedSeen, stamp)
+					a.untrustedSeen = earlier(a.untrustedSeen, stamp)
 				}
 				continue
 			}
@@ -780,17 +785,21 @@ func BuildStatus(in StatusInputs) StatusData {
 			}
 		}
 		if !a.healthy {
-			// Carried only by digests not re-attested today: the previous
-			// row as it was, or, with none, undecided from today's report.
-			// A previous row that says fixed is not kept (Req 6.63 as
-			// amended 2026-12-06): the report carries the finding again, so
-			// it is drawn as one with no previous row, except that its
-			// first seen never moves later than the published one.
+			// Carried only by digests not trusted today, failed or skipped
+			// (Req 6.63, 6.64): no document of theirs was read, so the row
+			// last published is held as it was, decision and clocks alike,
+			// rather than read undecided from a report alone. With no
+			// previous row it is undecided from today's report, marked not
+			// re-attested today. A previous row that says fixed is not kept
+			// (Req 6.63 and 6.64 as amended 2026-12-06): the report carries
+			// the finding again, so it is drawn as one with no previous row,
+			// except that its first seen never moves later than the
+			// published one.
 			if ok && p.Status != "fixed" {
 				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
 				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested, f.Attestation = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested, p.Attestation
 			} else {
-				f.Status, f.FirstSeen, f.Attestation = "undecided", a.failedSeen, notReattestedToday
+				f.Status, f.FirstSeen, f.Attestation = "undecided", a.untrustedSeen, notReattestedToday
 				if ok {
 					f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 				}
