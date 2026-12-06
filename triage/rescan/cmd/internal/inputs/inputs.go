@@ -23,8 +23,8 @@ import (
 // platform manifests and the reports. A report that does not parse is an
 // error, not an empty input: a computation over half the evidence would be
 // wrong by construction. It reads no documents: LoadDocuments does, and
-// rescan-status calls it after LoadReattestRecord, so that a failed digest's
-// document is not read (F71).
+// rescan-status calls it after LoadReattestRecord, so that the document of a
+// digest the record does not call attested is not read (F71, F69).
 func LoadSupported(enumeration, reportsDir string) ([]rescan.SupportedDigest, error) {
 	f, err := os.Open(enumeration)
 	if err != nil {
@@ -85,15 +85,18 @@ func LoadSupported(enumeration, reportsDir string) ([]rescan.SupportedDigest, er
 
 // LoadDocuments sets each digest's document, the one attested today, from
 // <reattestDir>/<name>__<12 hex>/out/*.openvex.json; a digest without one
-// keeps none. A digest whose re-attestation failed today (AttestationFailed,
-// set by LoadReattestRecord) has its document not read (F71, Req 6.63): the
-// step that failed may have left it cut off, and the digest's findings keep
-// their last known clocks instead. Any other document that does not parse is
-// an error naming the file.
+// keeps none. A digest the record does not call attested (an Attestation set
+// by LoadReattestRecord that is not rescan.DigestAttested, the rule
+// BuildStatus uses) has its document not read: its re-attestation failed
+// (F71, Req 6.63) and the step that failed may have left it cut off, or it
+// was skipped, not scanned completely (F69, Req 6.64), and whatever its
+// folder holds was not attested today. Its findings keep their last known
+// clocks instead. A digest with no word (no record read) has its document
+// read. Any other document that does not parse is an error naming the file.
 func LoadDocuments(reattestDir string, digests []rescan.SupportedDigest) error {
 	for i := range digests {
 		d := &digests[i]
-		if d.AttestationFailed != "" {
+		if d.Attestation != "" && d.Attestation != rescan.DigestAttested {
 			continue
 		}
 		docs, _ := filepath.Glob(filepath.Join(reattestDir, rescan.StatusWorkDirName(d.Repository, d.Digest), "out", "*.openvex.json"))
@@ -116,13 +119,13 @@ func LoadDocuments(reattestDir string, digests []rescan.SupportedDigest) error {
 
 // LoadReattestRecord sets each digest's attestation from its own line of the
 // re-attestation record, scripts/reattest.sh's reattest.jsonl (F69, Req 6.64;
-// task 17): a failed line is "not re-attested today" with the failed step; a
-// skip line reads what the registry showed on the digest's .att tag
-// (openvex_before.index.openvex 1 or more: "attested earlier, not re-checked
-// today", 0: "not attested", -1 or absent: "not re-checked, attestation
-// unknown"); any other line (re-attested or unchanged) is "attested". A
-// digest of the enumeration with no line is an error naming it: a missing
-// line is not a guess.
+// task 17): a failed line is [rescan.DigestNotReattestedToday] with the
+// failed step; a skip line reads what the registry showed on the digest's
+// .att tag (openvex_before.index.openvex 1 or more:
+// [rescan.DigestAttestedEarlier], 0: [rescan.DigestNotAttested], -1 or
+// absent: [rescan.DigestAttestationUnknown]); any other line (re-attested or
+// unchanged) is [rescan.DigestAttested]. A digest of the enumeration with no
+// line is an error naming it: a missing line is not a guess.
 func LoadReattestRecord(path string, digests []rescan.SupportedDigest) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -159,19 +162,19 @@ func LoadReattestRecord(path string, digests []rescan.SupportedDigest) error {
 		case !ok:
 			missing = append(missing, ref)
 		case l.Failed != "":
-			d.Attestation, d.AttestationFailed = "not re-attested today", l.Failed
+			d.Attestation, d.AttestationFailed = rescan.DigestNotReattestedToday, l.Failed
 		case l.Skipped != "":
 			n := l.OpenVEXBefore.Index.OpenVEX
 			switch {
 			case n != nil && *n >= 1:
-				d.Attestation = "attested earlier, not re-checked today"
+				d.Attestation = rescan.DigestAttestedEarlier
 			case n != nil && *n == 0:
-				d.Attestation = "not attested"
+				d.Attestation = rescan.DigestNotAttested
 			default:
-				d.Attestation = "not re-checked, attestation unknown"
+				d.Attestation = rescan.DigestAttestationUnknown
 			}
 		default:
-			d.Attestation = "attested"
+			d.Attestation = rescan.DigestAttested
 		}
 	}
 	if len(missing) > 0 {

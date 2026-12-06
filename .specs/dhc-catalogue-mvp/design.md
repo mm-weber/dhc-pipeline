@@ -457,6 +457,12 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      before the documents: a digest whose re-attestation failed has its document not read,
      its findings keep their last published clocks, its repository writes no fix date that
      day, and the status is still built for every definition (Req 6.63).
+     Since the review of that pull request (its out-of-scope finding, the owner's option A
+     of 2026-12-06) a digest the re-attestation skipped, not scanned completely, is held the
+     same way: no document of it is read, its findings keep their last published clocks,
+     and a row last published fixed that a report of that day carries again reads
+     undecided, as for a failed digest (Req 6.64; before, every finding of its other
+     reports read undecided, the decided ones included).
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open
