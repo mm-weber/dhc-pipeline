@@ -775,6 +775,42 @@ RECORD_GUARD="$RECORD_GUARD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a guard whose '::error::' branch ends in a bare 'exit' (the echo's status, 0) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
 
+# 19: the guard's '::error::' and its exit sit inside the '|| { ...; }' group
+#     (F71, Req 6.63; R6; a follow-up of case 18, which holds that an
+#     'exit N' with N non-zero follows the '::error::' but not that it is
+#     taken only on the refusal). Written as
+#     '[ -s "$OUT/reattest.jsonl" ] || echo "::error::..."; exit 1' the exit
+#     is a command of its own after the guard, so it runs on every run: the
+#     step exits 1 and the status is never built, also on a day the record
+#     is there. '|| { echo "::error::..."; }; exit 1' is the same, its braces
+#     closing before the exit, and so is '|| echo "::error::..." && exit 1'
+#     (bash reads it as '(test || echo) && exit 1', so on a present record
+#     the test succeeds and the exit runs, on a missing one the echo does).
+#     Example: valkey@sha256:1a2b... failed with "compile", the record holds
+#     its failed line beside the healthy digests' lines, and the step still
+#     exits 1 before rescan-status. The real shape
+#     ('|| { echo "::error::..."; exit 1; }') passes; the three shapes each
+#     fail naming step 'status', the guard and the exit,
+#     "(F71, Req 6.63, R6)" like case 18's refusals
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' and exit sit inside its '|| { ...; }' group passes" 0 "$rc" "$out"
+RECORD_GUARD="${RECORD_GUARD_GOOD/\{ /}"; RECORD_GUARD="${RECORD_GUARD%; \}}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): an unbraced guard ('|| echo \"::error::...\"; exit 1', the exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD%; exit 1; \}}; }; exit 1"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose braces close before its exit ('|| { echo \"::error::...\"; }; exit 1') fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD/\{ /}"; RECORD_GUARD="${RECORD_GUARD%; exit 1; \}} && exit 1"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard chained with '&&' ('|| echo \"::error::...\" && exit 1', the exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
