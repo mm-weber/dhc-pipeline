@@ -52,7 +52,7 @@ rests on.
 | `policies/` | Kyverno: the chart gate (digest pins, allowed registry, non-root) and the admission policy the daily proof applies (signature, SBOM and OpenVEX from the declared identities); two of the four are rendered from the policy file |
 | `scripts/` | Tested glue: pin lints, VEX compiler, scanner installs |
 | `.specs/` | EARS requirements, design, task ledger (the honest one — open gaps included) |
-| `docs/` | [User manual](docs/user-manual.md), conventions, ADRs, [the archive](docs/archive/README.md) (the operating-loop evidence among it) |
+| `docs/` | [User manual](docs/user-manual.md), conventions, ADRs, [RFC 0001 (modularity, proposed)](docs/decisions/rfc-0001-modularity.md), [RFC 0002 (the substrate as a choice, proposed)](docs/decisions/rfc-0002-substrate-choice.md), [RFC 0003 (configuration, proposed)](docs/decisions/rfc-0003-configuration.md), [the archive](docs/archive/README.md) (the operating-loop evidence among it) |
 
 ## Verify an image
 
