@@ -85,7 +85,7 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR G, slice 43: every earlier month on one line (RED/GREEN-171)
     - [x] PR G, slice 44: the line is kept through the month (RED/GREEN-172)
     - [x] PR G, slice 45: the manual, design.md, lanes.md and the ledger
-    - [x] PR G, review round ([spec](./spec.md#pr-g-every-earlier-month-linked-and-a-removed-repositorys-rows-stay-behind-the-owners-answers-of-2026-12-06)): nothing blocking; RED/GREEN-174 a row that read removed is a finding again once its repository left the list, RED/GREEN-175 no other command of the step names the removed list's file, pins for the lint's set -e rule and the whole-name match, help texts and the manual's wording; two findings not taken, named in the spec
+    - [x] PR G, review round ([spec](./spec.md#pr-g-every-earlier-month-linked-and-a-removed-repositorys-rows-stay-behind-the-owners-answers-of-2026-12-06)): nothing blocking; RED/GREEN-174 a row that read removed is a finding again once its repository left the list, RED/GREEN-175 no other command of the step names the removed list's file, pins for the lint's set -e rule and the whole-name match, help texts and the manual's wording; RED/GREEN-176 the line of earlier months written from the list (the owner's decision B of 2026-12-06); one finding not taken (the owner's decision A), named in the spec
 
 ## Phase 3: the fixes (task 20.3)
 
