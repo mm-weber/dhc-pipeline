@@ -429,7 +429,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      SBOM version at or above the fix on the installed version's release line, and no
      bump is claimed without every examined manifest's SBOM. The first status run
      inherits the current statements' first-seen times (a rebuilt digest compiles
-     fresh); from then on first seen is carried forward and never moves later. There is
+     fresh); from then on first seen is carried forward and never moves later, on a month's
+     first run too, where a fixed row stays in its month's issue and only its first seen is
+     read for a finding a digest carries again (Req 6.66 as amended 2026-12-06). There is
      no "keep closed" switch: a hand-closed issue whose finding is still reported
      reopens, because only a triage artifact retires a reported finding. Measured on
      2026-09-05 against the real supported set: 25 issues, 7 digests, 14 verified SBOMs,
@@ -1382,7 +1384,10 @@ filing of new issues do not depend on it.
 
 On a rollover the status is built with `--rollover`, which drops the previous status's fixed
 rows, so a month starts from its open findings and a fixed finding stays in the month it was
-fixed in. The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
+fixed in; one of them that a digest carries again on that run starts a new row whose first
+seen is the earlier of the published one and that day's, on a re-attested digest as on one
+not trusted that day, and a fixed row published without a package serves a package back
+under its id the same way (Req 6.66 as amended 2026-12-06). The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
 whole answer, the new body, the month and the previous body; it is tested with a stub `gh`
 (review of PR B, finding 3: as inline shell held only by a lint, all nine mutants of its order
 passed). It creates "Catalogue status YYYY-MM" first; only after it succeeded each earlier
@@ -1584,7 +1589,13 @@ line, without which a failed lookup would not fail the step; the lookup step wri
 whole answer to `answer.txt`, and the publish step runs exactly
 `scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"`
 after a `set -e...` line, with no fallback and no `gh` call of its own (rule R6, findings
-F4, F72, review of PR B finding 3). For the fill-in step
+F4, F72, review of PR B finding 3). For the status step's refusal of a missing or empty
+re-attestation record and for the summary's line naming the digests not re-attested today
+(rule R6, finding F71) the lint does not stop at the shape: it runs the status step's lines
+through the guard, and the summary step's run block, under bash in a temporary folder with
+records it makes up, and judges what they do (the owner's decision of 2026-12-06 on the
+review of batch 2's pull request C, finding 5: a line that reads right can still do nothing,
+`: "::error::..."` exits without a word). For the fill-in step
 it is `--asked "$OUT/cves.txt"` beside every `--epss "$OUT/epss.json"`, with the enrich
 step's lookup reading the same list (rule R7). The same lint holds the scan step's
 call of `scripts/compile-vex.sh` (rule R8): no fallback anywhere in the command, and
