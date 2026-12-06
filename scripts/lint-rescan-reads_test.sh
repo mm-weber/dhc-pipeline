@@ -833,6 +833,31 @@ RECORD_GUARD="$RECORD_GUARD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a guard with an exit after its group ('|| { echo \"::error::...\"; exit 1; }; exit 1', the second exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" 'no status published today (Req 6.63)"; exit 1; }; exit 1' "exit" "(F71, Req 6.63, R6)"
 
+# 20: the guard is run, not read (F71, Req 6.63; R6; PR E, item 28; a
+#     follow-up of cases 17 to 19, which hold the guard line by its text).
+#     The lint runs the status step's lines, from the first through the
+#     guard line, under bash in a temporary folder: with no record, with an
+#     empty record and with a record of one line. Without a record or with
+#     an empty one the lines exit non-zero and print a line starting
+#     '::error::' that names reattest.jsonl; with a record they run to
+#     their end. The first shape this refuses is a guard that names
+#     nothing: written as
+#     '[ -s "$OUT/reattest.jsonl" ] || { : "::error::..."; exit 1; }'
+#     (the ':' no-op where the 'echo' stood) the step exits 1 on a missing
+#     record but prints no '::error::' line, so the run fails without
+#     saying why. Its text still holds '::error::' followed by 'exit 1'
+#     inside the group, so a lint that reads the line passes it. Example:
+#     on a day scripts/reattest.sh exits 2 (unusable inputs) and writes no
+#     line, the status step goes red and nothing in the log names the
+#     missing record. It fails naming step 'status', reattest.jsonl,
+#     '::error::' and the rule, "(F71, Req 6.63, R6)" like the other R6
+#     refusals
+RECORD_GUARD="${RECORD_GUARD_GOOD/echo /: }"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard that names nothing ('|| { : \"::error::...\"; exit 1; }', exit 1 with no '::error::' line) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "reattest.jsonl" "::error::" "(F71, Req 6.63, R6)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
