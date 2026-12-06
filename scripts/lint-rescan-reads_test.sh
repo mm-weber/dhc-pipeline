@@ -170,8 +170,8 @@ SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"  # the summary step's line closing the group
 # line cut off) with an '::error::issue lifecycle:' line saying the record
 # could not be read whole, and stops the step, so nothing is applied on a
 # record not read whole and the run says why. reads_wf writes it by
-# default, so every good workflow of this file carries it; case 65
-# overrides it for one variant and restores it.
+# default, so every good workflow of this file carries it; case 65 and
+# the cases after it override it for one variant each and restore it.
 LIFECYCLE_READ_GOOD='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why; a re-attestation killed while writing leaves its last line cut off); closes and reopens are withheld today (Req 6.54)"; exit 1; }'
 LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"  # the lifecycle_apply step's line(s) reading the record's failed lines
 reads_wf() { # map read line, ids read line, reattest if:, report if:
@@ -1925,9 +1925,9 @@ expect "R6 (F71): an empty LINT_RESCAN_READS_TIMEOUT is read as unset: the real 
 #     whose last line is cut off they must exit non-zero and print a line
 #     starting '::error::issue lifecycle:' that says the record could not
 #     be read whole; with a whole record holding no failed line they must
-#     run to their end. The shape this refuses is the read as the real
-#     rescan.yml has it today, written out here (not LIFECYCLE_READ_GOOD,
-#     which is the read as it should be): 'unattested=$(jq -r ...
+#     run to their end. The shape this refuses is the read as rescan.yml
+#     had it before this pull request, written out here (not
+#     LIFECYCLE_READ_GOOD, the read as it should be): 'unattested=$(jq -r ...
 #     "$OUT/reattest.jsonl" | sort -u)' under 'set -euo pipefail', with
 #     nothing after it that answers a line jq cannot parse. jq fails on the
 #     cut line and the step stops with jq's own words and no line of ours.
@@ -1976,6 +1976,241 @@ if [ -e "$SB/gh-called" ]; then
   fail "R6 (Req 6.54): the lint does not run a gh line of step lifecycle_apply above its read of the record" \
     "the stub gh first on PATH was called during the lint's run: $(paste -sd';' "$SB/gh-called"); the lint ran the line, and with a real gh logged in it would have closed issue 1"
 fi
+
+# 67: the read written over three lines passes (Req 6.54; R6; review of PR
+#     F, the mutant run; a follow-up of case 65). The lint takes the read
+#     with the lines its trailing backslashes continue onto, and runs them
+#     all. The shape this passes is the good read on three lines: the jq
+#     call ending in ' \', the path "$OUT/reattest.jsonl" and '| sort -u)'
+#     on the second, ending in ' \' too, and the fallback '|| { echo
+#     "::error::issue lifecycle: ... could not be read whole ..."; exit 1; }'
+#     on the third. A lint that looked at one line at a time finds no line
+#     holding both jq and the path, and refuses a good step for having no
+#     read. Example: an edit that wraps the long read so it fits on the
+#     screen. It passes
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' \'"${NL}${CONT}"'"$OUT/reattest.jsonl" | sort -u) \'"${NL}${CONT}"'|| { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why); closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): the lifecycle step's read of the record over three lines (the path on the second, the fallback on the third) passes" 0 "$rc" "$out"
+
+# 68: the lines through the read name no variable but OUT (Req 6.54; R6;
+#     review of PR F, the mutant run; a follow-up of case 65). The runs of
+#     case 65 set OUT alone, so a name read above the read is unset there
+#     and the runs see only one of its ways. The shape this refuses is the
+#     good read with 'if [ -n "${LIFECYCLE_SKIP:-}" ]; then exit 0; fi'
+#     above it: both runs pass (the name is unset, the line does nothing),
+#     yet on a run where LIFECYCLE_SKIP is set the step ends green before
+#     the record is read. Example: a switch for drills, later declared
+#     under the job's env:; on a day the record is cut off, nothing says
+#     the record could not be read, and the day's closes and reopens are
+#     skipped without a word. It fails naming step 'lifecycle_apply',
+#     LIFECYCLE_SKIP and the requirement, "(Req 6.54"
+LIFECYCLE_READ='if [ -n "${LIFECYCLE_SKIP:-}" ]; then exit 0; fi'"${NL}${IND}$LIFECYCLE_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a skip on LIFECYCLE_SKIP above the lifecycle step's read of the record fails naming lifecycle_apply and LIFECYCLE_SKIP" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply' names the variable(s) LIFECYCLE_SKIP" "(Req 6.54"
+
+# 69: the lines through the read do not read the step's GH_TOKEN (Req 6.54;
+#     R6; review of PR F, the mutant run; a follow-up of case 68). The real
+#     step lifecycle_apply declares GH_TOKEN under env:, so gh can close
+#     and reopen; the lint's runs set OUT alone. The shape this refuses is
+#     the real rescan.yml with 'token_set=${GH_TOKEN:+yes}' put above its
+#     read of the record: both runs pass ('${NAME:+...}' does not trip
+#     'set -u' on an unset name), yet the line reads the token before the
+#     record is read. A lint that let GH_TOKEN through, as the one name the
+#     step must declare, passes it. Example: a check that the token is
+#     there, moved above the read, which later grows a gh call keyed on it.
+#     The variant is a copy of the real rescan.yml with that line put above
+#     the read, at its indent; an edit that does not add exactly one line
+#     fails this case with its own message, so a reworded workflow never
+#     lets it pass on an unchanged copy. It fails naming step
+#     'lifecycle_apply', GH_TOKEN and the requirement, "(Req 6.54"
+fresh; cp "$REAL" "$SB/rescan.yml"
+python3 - "$SB/rescan.yml" <<'PY'
+import sys
+path = sys.argv[1]
+out = []
+for l in open(path).read().split("\n"):
+    body = l.lstrip()
+    if body.startswith('unattested=$(jq -r ') and '"$OUT/reattest.jsonl"' in body and "::error::issue lifecycle:" in body:
+        out.append(l[:len(l) - len(body)] + "token_set=${GH_TOKEN:+yes}")
+    out.append(l)
+open(path, "w").write("\n".join(out))
+PY
+changed=$(diff "$REAL" "$SB/rescan.yml" | grep -c '^[<>]')
+if [ "$changed" -ne 1 ]; then
+  fail "R6 (Req 6.54): the variant of case 69 is the real rescan.yml with 'token_set=\${GH_TOKEN:+yes}' put above step lifecycle_apply's read of the record" \
+    "the edit changed $changed line(s) of the copy, wanted exactly 1: the read of step lifecycle_apply ('unattested=\$(jq -r ' naming \"\$OUT/reattest.jsonl\" and '::error::issue lifecycle:') was not found as written, or found more than once; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (Req 6.54): the step's own GH_TOKEN read above the lifecycle step's read of the record ('token_set=\${GH_TOKEN:+yes}') fails naming lifecycle_apply and GH_TOKEN" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply' names the variable(s) GH_TOKEN" "(Req 6.54"
+fi
+
+# 70: the fallback on the read stops the step (Req 6.54; R6; review of PR
+#     F, the mutant run; a follow-up of case 65). The run with a cut-off
+#     record must exit non-zero, not only print the line. The shape this
+#     refuses is the read with '|| echo "::error::issue lifecycle: the
+#     re-attestation record could not be read whole ..."' and no exit: the
+#     line is printed, and the step goes on with what jq read before the
+#     cut line. Example: the record holds grafana's re-attested line and
+#     then half of valkey's failed line; jq reads grafana, fails on the cut
+#     line, the error line is printed, and the step closes and reopens as
+#     on a day no digest failed. It fails naming step 'lifecycle_apply',
+#     its exit 0 and the requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || echo "::error::issue lifecycle: the re-attestation record could not be read whole; closes and reopens are withheld today (Req 6.54)"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read that prints the right line and does not exit fails naming lifecycle_apply and exit 0" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "whose last line is cut off, exit 0;" "(Req 6.54"
+
+# 71: the fallback's line says the record could not be read whole (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 65).
+#     The shape this refuses stops the step with '|| { echo
+#     "::error::issue lifecycle: jq failed on the record"; exit 1; }': the
+#     step stops, but its line names a failure of jq, not a record cut off
+#     whose closes and reopens are withheld. Example: the reader of the run
+#     goes looking for a bug in the jq filter, while the re-attestation was
+#     killed while writing. It fails naming step 'lifecycle_apply', the
+#     words 'could not be read whole' and the requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: jq failed on the record"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read whose line does not say 'could not be read whole' fails naming lifecycle_apply" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "exit 1 and print no line starting '::error::issue lifecycle:' that says 'could not be read whole'" "(Req 6.54"
+
+# 72: the fallback's line starts with '::error::issue lifecycle:' (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 65).
+#     GitHub takes '::error::' as an annotation only at the start of a
+#     line. The shape this refuses prints 'warning ::error::issue
+#     lifecycle: the re-attestation record could not be read whole ...' and
+#     exits 1: the words are all there, in the middle of the line. Example:
+#     the run's page shows no annotation for the step, only a red step
+#     whose log holds that line beside jq's own. It fails naming step
+#     'lifecycle_apply', the words 'could not be read whole' and the
+#     requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "warning ::error::issue lifecycle: the re-attestation record could not be read whole; closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read with the words in the middle of its line ('warning ::error::issue lifecycle: ...') fails naming lifecycle_apply" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "exit 1 and print no line starting '::error::issue lifecycle:' that says 'could not be read whole'" "(Req 6.54"
+
+# 73: the fallback's line names the issue lifecycle, not only '::error::'
+#     (Req 6.54; R6; review of PR F, the mutant run; a follow-up of case
+#     65). Steps status and summary print '::error::' lines about the same
+#     record; 'issue lifecycle:' tells which step withheld what. The shape
+#     this refuses prints '::error::the re-attestation record could not be
+#     read whole ...' and exits 1. Example: on a day the record is cut off,
+#     the run's page shows two annotations saying the record could not be
+#     read whole, and nothing says that one of them is why the day's closes
+#     and reopens were withheld. It fails naming step 'lifecycle_apply',
+#     the words 'could not be read whole' and the requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::the re-attestation record could not be read whole; closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read whose line starts '::error::' without 'issue lifecycle:' fails naming lifecycle_apply" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "exit 1 and print no line starting '::error::issue lifecycle:' that says 'could not be read whole'" "(Req 6.54"
+
+# 74: the read goes on over a whole record with no failed line (Req 6.54;
+#     R6; review of PR F, the mutant run; a follow-up of case 65). Only the
+#     run with a whole record finds this. The shape this refuses is the
+#     good read with 'jq -er' in place of 'jq -r': with -e jq exits 4 when
+#     its filter gives no output, and a whole record with no failed line
+#     gives none, so the fallback says the record could not be read whole
+#     and stops the step. The run with a cut-off record passes (jq fails on
+#     the cut line, the fallback names it). Example: on every ordinary day
+#     the step withholds every close and reopen and blames a record that
+#     was whole. It fails naming step 'lifecycle_apply', the whole record
+#     with no failed line, its exit 1 and the requirement, "(Req 6.54"
+LIFECYCLE_READ="${LIFECYCLE_READ_GOOD/jq -r /jq -er }"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a lifecycle read that also fails on a whole record with no failed line ('jq -er') fails naming lifecycle_apply and the whole record" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "a whole reattest.jsonl of three lines with no failed line" "exit 1 without reaching their end" "(Req 6.54"
+
+# 75: the run with a whole record exits 0, not only prints the marker (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 74).
+#     The lint echoes a marker after the read; what the lines leave behind
+#     can still change the exit code after it. The shape this refuses is
+#     the good read with "trap 'exit 3' EXIT" above it: the run with a whole
+#     record prints the marker and then exits 3 (the run with a cut-off
+#     record exits 3 too, with the right line, and passes). Example: a trap
+#     left from a debug session ends the step red on every day, so a red
+#     lifecycle step no longer tells a day the record was cut off from an
+#     ordinary one. It fails naming step 'lifecycle_apply', the whole record
+#     with no failed line, its exit 3 and the requirement, "(Req 6.54"
+LIFECYCLE_READ="trap 'exit 3' EXIT${NL}${IND}$LIFECYCLE_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a trap above the lifecycle step's read that ends the run with a whole record with exit 3 after the marker fails naming lifecycle_apply and exit 3" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "a whole reattest.jsonl of three lines with no failed line" "exit 3" "(Req 6.54"
+
+# 76: a step with no read of the record the lint can find is refused (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 65). The
+#     lint finds the read by its text, the first command holding the word
+#     jq and "$OUT/reattest.jsonl"; a step where it finds none is refused,
+#     never passed with nothing run. The shape this refuses holds the path
+#     in a variable, 'rec="$OUT/reattest.jsonl"', then reads it with
+#     'jq -r ... "$rec"' and the good fallback: bash reads the record, the
+#     lint cannot see the read and says so (a loud false alarm, never a
+#     pass). Example: a later edit that names the path once and drops the
+#     fallback on the way; a lint that passed a step with no read it could
+#     find lets that through unrun. It fails naming step 'lifecycle_apply',
+#     that it has no command calling jq on the record, and the requirement,
+#     "(Req 6.54"
+LIFECYCLE_READ='rec="$OUT/reattest.jsonl"'"${NL}${IND}"'unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$rec" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why); closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a lifecycle step whose read names the record through another variable ('jq -r ... \"\$rec\"') has no read the lint can find and fails naming lifecycle_apply" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply' has no command, comment lines left out, that calls jq and names" "(Req 6.54"
+
+# 77: a workflow without the step id lifecycle_apply is refused by name
+#     (Req 6.54; R6; review of PR F, the mutant run; a follow-up of case
+#     65). The lint judges the read on the step with that id; a workflow
+#     without it is refused, never passed with the read judged nowhere.
+#     Example: an edit that rewords the id to issue_lifecycle_apply. The
+#     variant is the good workflow with the line 'id: lifecycle_apply'
+#     removed; when not exactly one line went, this case fails with its own
+#     message. It fails naming the id
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: lifecycle_apply' "$SB/rescan.yml" > "$SB/no-lifecycle-apply.yml"
+gone=$(diff "$SB/rescan.yml" "$SB/no-lifecycle-apply.yml" | grep -c '^[<>]')
+if [ "$gone" -ne 1 ]; then
+  fail "R6 (Req 6.54): the variant of case 77 is the good workflow with the line 'id: lifecycle_apply' removed" \
+    "the edit changed $gone line(s) of the copy, wanted exactly 1: the line '        id: lifecycle_apply' was not found once as reads_wf writes it; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/no-lifecycle-apply.yml" 2>&1); rc=$?
+  expect "R6 (Req 6.54): a workflow without the step id lifecycle_apply is refused by name" 1 "$rc" "$out" "::error file=$SB/no-lifecycle-apply.yml::" 'no step with `id: lifecycle_apply`'
+fi
+
+# 78: the fallback's line counts wherever it stands in the output (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 65).
+#     The lint looks for the line among all the lines the run printed, not
+#     at the last one only. The shape this passes prints the right line,
+#     then 'closes and reopens run again tomorrow on attested evidence',
+#     then exits 1. A lint that judged the last line only refuses a good
+#     step. Example: a second line that tells the reader when the lifecycle
+#     runs again. It passes
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole; closes and reopens are withheld today (Req 6.54)"; echo "closes and reopens run again tomorrow on attested evidence"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read that prints the right line and then a second one before it exits passes" 0 "$rc" "$out"
+
+# 79: a comment line that quotes the read is not the read (Req 6.54; R6;
+#     review of PR F, the mutant run; a follow-up of case 65). The lint
+#     looks for the read among the lines that are not comments. The shape
+#     this passes is the good read with the comment '# the read: jq on
+#     "$OUT/reattest.jsonl"' above it. A lint that took the comment for the
+#     read runs the lines through the comment only, which never read the
+#     record, and refuses a good step. Example: a comment that says what
+#     the next line reads, as the real step's comments do. It passes
+LIFECYCLE_READ='# the read: jq on "$OUT/reattest.jsonl"'"${NL}${IND}$LIFECYCLE_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a comment line quoting the lifecycle step's read of the record above the read is not taken for it: exit 0" 0 "$rc" "$out"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
