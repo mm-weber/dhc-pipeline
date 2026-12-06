@@ -360,6 +360,9 @@ for d, r in marked if sys.argv[3] == "upstream" else pairs:
 PY
 }
 
+# removed_unpublished <root>: a stub for RED-167 (spec item 40, Req 6.68), no logic yet.
+removed_unpublished() { return 0; }
+
 # --- authenticity (Req 1.10, 1.11, 3.8; task 11.2) ---------------------------
 # Each definition declares, beside its source url, how its upstream's
 # authenticity is established:
