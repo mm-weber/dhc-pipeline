@@ -128,6 +128,7 @@ type StatusInputs struct {
 	Rollover      bool
 	PreviousIssue int
 	// Removed names the repositories the policy file's removed list names and no current definition publishes to (Req 6.68); nil: none.
+	// A previous row shown as removed whose repository is not in it is read as undecided or decided again, outside a rollover.
 	Removed map[string]bool
 }
 
@@ -660,6 +661,22 @@ func BuildStatus(in StatusInputs) StatusData {
 				// seen: nothing scans its repository again (Req 6.66 as
 				// amended 2026-12-06, 6.68)
 				continue
+			}
+			if f.Status == "removed" && !in.Removed[f.Repository] {
+				// a row shown as removed whose repository has left the
+				// removed list is a finding again: the rule holds only
+				// while the list names the repository (Req 6.68). It is
+				// read as it stood before it was removed, decided where it
+				// carries a decision, else undecided, everything else as
+				// published, so every rule below reads it like any other
+				// row. Example: drill-app published again in the month its
+				// rows read removed, its entry gone from the list, its
+				// undecided CVE-2025-30204 reads undecided and over its
+				// ceiling again.
+				f.Status = "undecided"
+				if f.Decision != "" {
+					f.Status = "decided"
+				}
 			}
 			if _, dup := previous[k]; !dup {
 				previousOrder = append(previousOrder, k)
