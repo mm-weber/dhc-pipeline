@@ -952,6 +952,33 @@ SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a summary whose read of the record stops the step on a cut-off line (jq under 'set -euo pipefail', nothing answers a line it cannot parse) fails naming summary and reattest.jsonl" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "reattest.jsonl" "(F71, Req 6.63, R6)"
 
+# 24: the summary names the digests it read from the record (F71, Req 6.63;
+#     R6; PR E, item 32; a follow-up of cases 17 and 23). Case 17 holds that
+#     the summary's text says 'not re-attested today' and case 23 that, run
+#     with a record whose last line is cut off, it reaches its end and says
+#     so; neither holds that the digests it names come from the record. Run
+#     with that record (valkey@sha256:64cbb1870ae4's failed line, then half
+#     of grafana's), the summary prints a line holding both
+#     'not re-attested today' and 'valkey@sha256:64cbb1870ae4' (the
+#     repository's last path part, '@' and the first 19 characters of the
+#     digest, as the real rescan.yml prints it). The shape this refuses is
+#     one echo that reads no record: '- catalogue status: digest(s) not
+#     re-attested today: see the re-attestation step (Req 6.63); the
+#     re-attestation record could not be read to its end'. Its text holds
+#     the words, and run it reaches its end and says the cut-off words, so a
+#     lint that reads the text and runs the block for the cut-off words only
+#     passes it. Example: valkey@sha256:64cbb1870ae4 failed with "compile";
+#     a summary that only says "see the re-attestation step" names no digest
+#     and leaves the reader to search the log for the one that failed. It
+#     fails naming step 'summary', valkey@sha256:64cbb1870ae4,
+#     'not re-attested today' and the rule, "(F71, Req 6.63, R6)" like the
+#     other R6 refusals
+SUMMARY_STATUS='echo "- catalogue status: digest(s) not re-attested today: see the re-attestation step (Req 6.63); the re-attestation record could not be read to its end"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that prints 'not re-attested today' without reading the record (one echo, 'see the re-attestation step') fails naming summary and valkey@sha256:64cbb1870ae4" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "valkey@sha256:64cbb1870ae4" "not re-attested today" "(F71, Req 6.63, R6)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
