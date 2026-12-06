@@ -146,7 +146,7 @@ SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"  # the summary step's lines reporting the 
 # a case overrides one variable for one variant and restores it.
 RECORD_GUARD_GOOD='[ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
 STATUS_BUILD_GOOD='go -C triage/rescan run ./cmd/rescan-status \'"${NL}            "'--enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" \'"${NL}            "'--out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"'
-SUMMARY_STATUS_GOOD='record_cut=""'"${NL}          "'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read to its end (it stops at a line jq cannot read, as a re-attestation killed while writing leaves one), so more digests may be missing here"'"${NL}          "'notre_line=""'"${NL}          "'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}          "'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}${record_cut}"'
+SUMMARY_STATUS_GOOD='record_cut=""'"${NL}          "'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole (jq failed on a line of it, as a re-attestation killed while writing leaves one cut off; the step'"'"'s log names the line), so digests may be missing here"'"${NL}          "'notre_line=""'"${NL}          "'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}          "'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}${record_cut}"'
 RECORD_GUARD="$RECORD_GUARD_GOOD"    # the status step's refusal on a missing or empty record
 STATUS_BUILD="$STATUS_BUILD_GOOD"    # the status step's call of rescan-status
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"  # the summary step's lines naming the digests not re-attested today
@@ -976,7 +976,7 @@ expect "R6 (F71): a summary whose read of the record stops the step on a cut-off
 #     fails naming step 'summary', valkey@sha256:64cbb1870ae4,
 #     'not re-attested today' and the rule, "(F71, Req 6.63, R6)" like the
 #     other R6 refusals
-SUMMARY_STATUS='echo "- catalogue status: digest(s) not re-attested today: see the re-attestation step (Req 6.63); the re-attestation record could not be read to its end"'
+SUMMARY_STATUS='echo "- catalogue status: digest(s) not re-attested today: see the re-attestation step (Req 6.63); the re-attestation record could not be read whole"'
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
@@ -1002,11 +1002,11 @@ expect "R6 (F71): a summary that prints 'not re-attested today' without reading 
 #     cut, and the note means nothing on the day it really is. It fails
 #     naming step 'summary', the cut-off words and the rule,
 #     "(F71, Req 6.63, R6)" like the other R6 refusals
-SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || true'"${NL}${IND}"'record_cut="; the re-attestation record could not be read to its end"'"${NL}${IND}"'[ -z "$notre" ] || echo "- catalogue status: $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)${record_cut}"'"${NL}${IND}"'[ -n "$notre" ] || echo "- catalogue status: published${record_cut}"'
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || true'"${NL}${IND}"'record_cut="; the re-attestation record could not be read whole"'"${NL}${IND}"'[ -z "$notre" ] || echo "- catalogue status: $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)${record_cut}"'"${NL}${IND}"'[ -n "$notre" ] || echo "- catalogue status: published${record_cut}"'
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
-expect "R6 (F71): a summary that says the record could not be read to its end on every run (the read's '||' made harmless, the cut note set after it) fails, run with a whole record holding no failed line, naming summary and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "could not be read to its end" "(F71, Req 6.63, R6)"
+expect "R6 (F71): a summary that says the record could not be read to its end on every run (the read's '||' made harmless, the cut note set after it) fails, run with a whole record holding no failed line, naming summary and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "could not be read whole" "(F71, Req 6.63, R6)"
 
 # 26: the status line itself says the record was cut (F71, Req 6.63; R6;
 #     PR E, review finding 1; a follow-up of cases 23 and 24). Case 23
@@ -1034,7 +1034,7 @@ expect "R6 (F71): a summary that says the record could not be read to its end on
 #     never read. It fails naming step 'summary',
 #     valkey@sha256:64cbb1870ae4, the words 'could not be read' and the
 #     rule, "(F71, Req 6.63, R6)" like the other R6 refusals
-SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut=yes'"${NL}${IND}"'notre_line=""'"${NL}${IND}"'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}${IND}"'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}"'"${NL}${IND}"'[ -z "$record_cut" ] || echo "_the re-attestation record could not be read to its end_"'
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut=yes'"${NL}${IND}"'notre_line=""'"${NL}${IND}"'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}${IND}"'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}"'"${NL}${IND}"'[ -z "$record_cut" ] || echo "_the re-attestation record could not be read whole_"'
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?

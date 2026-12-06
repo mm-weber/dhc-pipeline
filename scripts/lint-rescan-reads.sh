@@ -121,17 +121,20 @@
 #      whose OUT holds only such a record (SUMMARY_RECORD:
 #      valkey@sha256:64cbb1870ae4's failed line, then half of grafana's),
 #      each name declared under env: of the workflow, of the job or of the
-#      step, OUT aside, set to 0; it must exit 0, print the marker, say 'the
-#      re-attestation record could not be read to its end' and print a line
-#      holding both 'not re-attested today' and the name of the record's
+#      step, OUT aside, set to 0; it must exit 0, print the marker and print
+#      one line holding 'not re-attested today', the name of the record's
 #      failed digest (SUMMARY_FAILED, taken from the record's complete line:
 #      the repository's last path part, '@' and the first 19 characters of
-#      the digest), on its output or in GITHUB_STEP_SUMMARY (not ending
-#      within 20 seconds is a refusal too). Examples: read by jq under
+#      the digest) and 'the re-attestation record could not be read whole'
+#      together, on its output or in GITHUB_STEP_SUMMARY (not ending within
+#      20 seconds is a refusal too). Examples: read by jq under
 #      'set -euo pipefail' with nothing answering the cut line, the step
 #      stopped there and that day's summary lost its status line and every
-#      section after it; written to outlive it, the summary names valkey,
-#      says the record was cut and prints the rest; one echo saying
+#      section after it; written to outlive it, the summary's status line
+#      names valkey and says the record could not be read whole, and the
+#      rest is printed; a status line naming valkey with that note on a
+#      later line of its own is taken by its reader for the whole list of
+#      digests not re-attested today, and is refused; one echo saying
 #      'not re-attested today: see the re-attestation step' names no digest
 #      and leaves the reader to search the log, and is refused. The block
 #      is run a second time the same way with a whole record that holds no
@@ -139,13 +142,13 @@
 #      writes it for a digest it re-attested); it must exit 0, print the
 #      marker and claim neither: no line of its output or of
 #      GITHUB_STEP_SUMMARY holds 'not re-attested today', and neither says
-#      'the re-attestation record could not be read to its end'. Example:
+#      'the re-attestation record could not be read whole'. Example:
 #      an ordinary day, every digest re-attested or unchanged and the record
-#      whole; a summary that sets the cut note on every run, or prints
-#      '0 digest(s) not re-attested today', tells the reader of a cut record
-#      or a failed digest that is not there, and on the day there is one it
-#      no longer stands out; a name typed into the step is printed on that
-#      day too, and is refused. The if:
+#      whole; a summary that sets that note on every run, or prints
+#      '0 digest(s) not re-attested today', tells the reader of a record not
+#      read whole or a failed digest that is not there, and on the day there
+#      is one it no longer stands out; a name typed into the step is printed
+#      on that day too, and is refused. The if:
 #      of step status_previous (it runs after a successful or failed
 #      re-attestation) is held by scripts/lint-rescan-steps.sh;
 #   R7 the fill-in is handed the ids the EPSS lookup asked for (cluster
@@ -319,7 +322,7 @@ NOT_REATTESTED = "not re-attested today"               # the summary's words for
 # half of the next. Step summary is run with it (R6, F71).
 SUMMARY_RECORD = ('{"repository":"ghcr.io/mm-weber/dhc/valkey","digest":"sha256:64cbb1870ae42729c1ed2db42256edba17c6a1147271d8eae5df7281adc98078","failed":"compile"}\n'
                   '{"repository":"ghcr.io/mm-weber/dhc/grafana","dig')
-RECORD_CUT = "the re-attestation record could not be read to its end"  # what step summary says on such a record (R6, F71)
+RECORD_CUT = "the re-attestation record could not be read whole"  # what step summary says, on its line naming the failed digest, when jq fails on a line of the record (R6, F71)
 # The name step summary prints, on a line with NOT_REATTESTED, for the failed
 # digest of SUMMARY_RECORD's complete line: the repository's last path part,
 # '@' and the first 19 characters of the digest (R6, F71)
@@ -332,7 +335,7 @@ SUMMARY_FAILED = FAILED_LINE["repository"].rsplit("/", 1)[-1] + "@" + FAILED_LIN
 # reports_attested, previous_documents, openvex_before.index.openvex,
 # differs, reattested, wrong_count and rekor_retained; a line without
 # rekor_retained makes that jq fail ("Cannot iterate over null") and print
-# the cut note, which would be this lint's fault. Step summary is run with
+# RECORD_CUT, which would be this lint's fault. Step summary is run with
 # it too (R6, F71).
 SUMMARY_WHOLE_RECORD = ('{"repository":"ghcr.io/mm-weber/dhc/grafana","digest":"sha256:03d315ad717961a6ecfea757d72d1a8ef33a9d15a23f3564e655628e8feba17b",'
                         '"status":"supported","tags":["12.3.1"],"manifests":["sha256:18cf284f9205657a111b17febf3d7c974ef8dffae8ef128a9ea5d7385784e06b"],'
@@ -659,11 +662,11 @@ if not any(NOT_EVALUATED in l for l in summary_lines):
 if not any(UNEVAL_OUT in l for l in summary_lines):
     err(f"step '{SUMMARY}' does not name {UNEVAL_OUT}; the charts whose compat review-by date was not evaluated are counted, never 0 lapsed (F58, Req 4.10, R10)")
 # the summary is run, not read, twice. With a record whose first line says a
-# digest failed and whose last line is cut off: it reaches its end, says the
-# record could not be read to its end and names that digest on a line with
-# NOT_REATTESTED. With a whole record of one re-attested digest, as on an
-# ordinary day: it reaches its end and claims neither. A run that does not
-# reach its end is refused for that alone (R6, F71)
+# digest failed and whose last line is cut off: it reaches its end and one
+# line names that digest with NOT_REATTESTED and RECORD_CUT together. With a
+# whole record of one re-attested digest, as on an ordinary day: it reaches
+# its end and claims neither. A run that does not reach its end is refused
+# for that alone (R6, F71)
 def ran_summary(holding):
     # what was run, for the messages; holding is what OUT held (R6, F71)
     return "its run block, run under bash in a temporary folder with each ${{ }} expression replaced by 0 and an OUT holding " + holding
@@ -678,20 +681,22 @@ rc, out, written = run_summary(by_id[SUMMARY], summary_names, SUMMARY_RECORD)
 ended = rc == 0 and GUARD_MARKER in out.splitlines()
 said = out + "\n" + written
 ran = ran_summary("a reattest.jsonl whose last line is cut off")
-if not ended or RECORD_CUT not in said:
-    happened = stopped(rc, out) if not ended else f"it reaches its end but never says '{RECORD_CUT}', neither on its output nor in GITHUB_STEP_SUMMARY"
-    err(f"step '{SUMMARY}' does not outlive a re-attestation record whose last line is cut off: {ran}, {happened}; the re-attestation killed while writing leaves such a line, and a summary that stops there, or does not say the record was cut, loses or hides the status line and every section after it (F71, Req 6.63, R6)")
-if ended and not any(NOT_REATTESTED in l and SUMMARY_FAILED in l for l in said.splitlines()):
+naming = [l for l in said.splitlines() if NOT_REATTESTED in l and SUMMARY_FAILED in l]
+if not ended:
+    err(f"step '{SUMMARY}' does not outlive a re-attestation record whose last line is cut off: {ran}, {stopped(rc, out)}; the re-attestation killed while writing leaves such a line, and a summary that stops there loses the status line and every section after it (F71, Req 6.63, R6)")
+elif not naming:
     err(f"step '{SUMMARY}' does not name the digest whose failed line it read: {ran}, reaches its end, but its output (stdout and GITHUB_STEP_SUMMARY) never names '{SUMMARY_FAILED}' on a line with '{NOT_REATTESTED}', although the record's first line says it failed; the summary names the digests from the record's failed lines, so the reader does not have to search the log of the re-attestation step for the one that failed (F71, Req 6.63, R6)")
+elif not any(RECORD_CUT in l for l in naming):
+    err(f"step '{SUMMARY}' names the digest whose failed line it read on a line that does not say the record could not be read whole: {ran}, reaches its end and prints '{naming[0].strip()}', which names '{SUMMARY_FAILED}' with '{NOT_REATTESTED}' but does not say '{RECORD_CUT}', although the read stopped before the record's end; the reader of the status line takes its list of digests for complete, while the line jq could not read may name another digest that failed (F71, Req 6.63, R6)")
 rc, out, written = run_summary(by_id[SUMMARY], summary_names, SUMMARY_WHOLE_RECORD)
 ran = ran_summary("a whole reattest.jsonl of one line, a digest re-attested")
 claimed = [l for l in (out + "\n" + written).splitlines() if NOT_REATTESTED in l or RECORD_CUT in l]
 if rc != 0 or GUARD_MARKER not in out.splitlines():
     err(f"step '{SUMMARY}' does not reach its end on an ordinary day: {ran}, {stopped(rc, out)}; on a day every digest is re-attested and the record is whole, a summary that stops loses the status line and every section after it (F71, Req 6.63, R6)")
 elif claimed:
-    err(f"step '{SUMMARY}' claims a failed digest or a cut record on an ordinary day: {ran}, reaches its end and prints '{claimed[0].strip()}', although no line of the record failed and the record is whole; the summary says '{NOT_REATTESTED}' only for a failed line and '{RECORD_CUT}' only when the read stops, else on an ordinary day it tells the reader of a failed digest or a cut record that is not there, and the real ones no longer stand out (F71, Req 6.63, R6)")
+    err(f"step '{SUMMARY}' claims a failed digest or a record not read whole on an ordinary day: {ran}, reaches its end and prints '{claimed[0].strip()}', although no line of the record failed and the record is whole; the summary says '{NOT_REATTESTED}' only for a failed line and '{RECORD_CUT}' only when jq fails on a line of the record, else on an ordinary day it tells the reader of a failed digest or a record not read whole that is not there, and the real ones no longer stand out (F71, Req 6.63, R6)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through it, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG}, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end saying '{RECORD_CUT}' and naming {SUMMARY_FAILED}, the digest of the record's failed line, on a line with '{NOT_REATTESTED}', and, run with a whole record of one re-attested digest, reaches its end saying neither")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through it, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG}, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end naming {SUMMARY_FAILED}, the digest of the record's failed line, on a line with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of one re-attested digest, reaches its end saying neither")
 PY

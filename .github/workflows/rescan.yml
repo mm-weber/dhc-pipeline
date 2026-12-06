@@ -1308,13 +1308,14 @@ jobs:
             notre=""
             record_cut=""
             if [ -f "$OUT/reattest.jsonl" ]; then
-              # jq stops at a line it cannot read (a re-attestation killed
-              # while writing leaves a last line cut off). The read does not
-              # stop the step there: the names jq printed before that line are
-              # kept, the status line says the record could not be read to
-              # its end, and every section after it is still printed (F71,
-              # Req 6.63).
-              notre=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read to its end (it stops at a line jq cannot read, as a re-attestation killed while writing leaves one), so more digests may be missing here"
+              # jq fails on a line it cannot parse or whose fields its filter
+              # cannot take (a re-attestation killed while writing leaves a
+              # last line cut off; on a whole line, jq names the line in the
+              # step's log and goes on with the next). The read does not stop
+              # the step there: the names jq printed are kept, the status line
+              # says the record could not be read whole, and every section
+              # after it is still printed (F71, Req 6.63).
+              notre=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole (jq failed on a line of it, as a re-attestation killed while writing leaves one cut off; the step's log names the line), so digests may be missing here"
             fi
             notre_line=""
             [ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"
@@ -1366,16 +1367,17 @@ jobs:
               echo
               echo "| Digest | Reports attested | Previous docs | OpenVEX before (index) | Differs | Re-attested | Rekor retained |"
               echo "|---|---|---|---|---|---|---|"
-              # A line jq cannot read (a re-attestation killed while writing
-              # leaves a last line cut off): the rows jq printed before it
-              # stay, a line of its own (after an empty one, so it is not read
-              # as a row) says the record could not be read to its end, and
-              # the step does not fail on it (F71, Req 6.63;
+              # A line jq fails on (a re-attestation killed while writing
+              # leaves a last line cut off; on a whole line, jq names the
+              # line in the step's log and goes on with the next): the rows
+              # jq printed stay, a line of its own (after an empty one, so it
+              # is not read as a row) says the record could not be read
+              # whole, and the step does not fail on it (F71, Req 6.63;
               # scripts/lint-rescan-reads.sh, R6).
               jq -r 'if .skipped then "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | – | – | – | – | skipped: \(.skipped) | – |"
                      elif .failed then "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | – | – | – | – | **failed: \(.failed)** | – |"
                      else "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | \(.reports_attested) | \(.previous_documents) | \(.openvex_before.index.openvex) | \(.differs) | \(.reattested)\(if .wrong_count then " (count repaired)" else "" end) | \([.rekor_retained[] | .retained] | if length == 0 then "–" elif all then "yes" else "NO" end) |"
-                     end' "$OUT/reattest.jsonl" || { echo; echo "_the re-attestation record could not be read to its end (it stops at a line jq cannot read, as a re-attestation killed while writing leaves one); the rows above are the lines before it_"; }
+                     end' "$OUT/reattest.jsonl" || { echo; echo "_the re-attestation record could not be read whole (jq failed on a line of it; the step's log names the line): rows may be missing_"; }
             else
               echo "_the re-attestation step did not run_"
             fi
