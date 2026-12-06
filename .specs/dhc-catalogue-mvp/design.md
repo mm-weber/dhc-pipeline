@@ -309,9 +309,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      when that input is missing, and the four assertions inside `invariants` run
      independently and fail the step together. A validate lint holds the rule
      (`scripts/lint-rescan-steps.sh`). Order still matters for data, never for whether a
-     promise is kept: a failed re-attestation still withholds the status (its documents are
-     the clocks' input), a KEV outage still withholds the tiers, the issue set and the
-     status (a non-evaluation, Req 6.60), and both say so by name.
+     promise is kept: a failed re-attestation withholds only its digest's document, so the
+     status is still built for every definition and that digest keeps its last published
+     clocks (F71, Req 6.63; until batch 2's pull request C it withheld the whole status,
+     because the documents are the clocks' input), a KEV outage still withholds the tiers,
+     the issue set and the status (a non-evaluation, Req 6.60), and both say so by name.
    - **As built, corrected 2026-09-09 (review disposition D2)**: the publish-on-change
      comparator (Req 2.15) read the published CycloneDX SBOM through `cosign download
      attestation`, an unverified read that any attestation under the repository could
@@ -439,16 +441,22 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      own scan reports, before the re-attestation step attested them (Req 6.52 to 6.54,
      6.57); the application now runs after re-attestation and applies nothing on a day the
      re-attestation of any digest failed (its reports were not attested or, since cluster
-     3.3, its previous document could not be read), naming the digests and failing by name (a
-     digest whose scan failed needs no rule: the tool already treats it as unscanned and
-     keeps its issues open). The cost is one day's lag in the compiler's open-issue map,
+     3.3, its previous document could not be read; since batch 2's pull request C also when
+     the merge of several previous documents, the compile or the OpenVEX attest failed,
+     three paths that wrote no `failed` line before and so let the day's closes through),
+     naming the digests and failing by name (a digest whose scan failed needs no rule: the
+     tool already treats it as unscanned and keeps its issues open). The cost is one day's lag in the compiler's open-issue map,
      read before the closes: a statement may name an issue that closes minutes later and
      learns of a reopened one tomorrow; the link is a pointer, not a status. And the
      status tool was not handed `--vex-reports`, the fence the lifecycle tool gets, so a
      digest scanned without its VEX (over-reporting) fed the clocks while the same digest
      blocked every close; both tools now read the compile reports. (Since finding F70 of
      2026-12-05 neither does: a failed compile writes no report and its digest is counted
-     unscanned in the scan step, so the flag and the fence were removed.)
+     unscanned in the scan step, so the flag and the fence were removed.) Since finding F71
+     of 2026-12-05 the status tool reads the re-attestation record (`--reattest-record`)
+     before the documents: a digest whose re-attestation failed has its document not read,
+     its findings keep their last published clocks, its repository writes no fix date that
+     day, and the status is still built for every definition (Req 6.63).
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open

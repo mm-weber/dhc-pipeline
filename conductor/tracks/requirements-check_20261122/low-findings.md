@@ -869,7 +869,7 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 **Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
 
-Decided 2026-12-05 (owner): option 2. A digest skipped today is drawn 'attested earlier, not re-checked today' from the re-attestation record, which then carries what the registry shows on it; 'not attested' only when the registry shows no OpenVEX attestation. Req 6.64 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C.
+Decided 2026-12-05 (owner): option 2; done in this branch. A digest skipped today is drawn 'attested earlier, not re-checked today' from the re-attestation record, which then carries what the registry shows on it; 'not attested' only when the registry shows no OpenVEX attestation. Req 6.64 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C.
 
 ## F70: The "scanned without its VEX" safeguard can never trigger
 
@@ -916,7 +916,7 @@ Decided 2026-12-05 (owner): finish the cleanup of option 1, whose workflow half 
 
 **Decision:** [ ] 1  [x] 2   Notes:
 
-Decided 2026-12-05 (owner): option 2, withhold per digest. The status, the status issue and the page are built for every definition; a digest whose re-attestation failed shows 'not re-attested today' with its last known clocks; the run stays red naming the digest. Req 6.63 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C.
+Decided 2026-12-05 (owner): option 2, withhold per digest; done in this branch. The status, the status issue and the page are built for every definition; a digest whose re-attestation failed shows 'not re-attested today' with its last known clocks; the run stays red naming the digest. Req 6.63 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C.
 
 ## F72: The status issue body grows without limit
 
