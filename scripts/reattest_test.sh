@@ -610,5 +610,44 @@ skip_says '{"openvex":-1,"rekor":[]}' \
   "a skipped digest whose .att tag could not be read: the skip line carries openvex -1, unknown" \
   STUB_CRANE_FAIL="GET https://ghcr.io/v2/acme/dhc/grafana/manifests/x: unexpected status code 503 Service Unavailable"
 
+# 19: an empty .att manifest still gives the skip its line (F69, F71; Req
+#     6.64; spec "Plan 2.4, batch 2", PR C, item 16; PR C review, finding 4).
+#     crane manifest can exit 0 and print nothing. An empty body is no count:
+#     the skip line says openvex -1, the registry could not say, as for a read
+#     that fails. A digest of the enumeration with no line in the record makes
+#     rescan-status refuse the whole day's status ("no line for ...",
+#     triage/rescan/cmd/internal/inputs), which would undo F71 for every other
+#     digest. Two grafana digests: the first has no report today and its .att
+#     read answers nothing; the next has its report and carries no OpenVEX
+#     attestation yet, so it is re-attested. Each gets exactly one line,
+#     nothing is attested for the skipped one, and the run exits 0.
+NEXT="sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+NEXT_M="sha256:e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+fresh
+printf 'ghcr.io/acme/dhc/grafana\t13-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$NEXT" "$NEXT_M" >> "$SB/enum.tsv"
+mv "$SB/out/trivy/grafana__${INDEX:7:12}__linux-amd64.json" "$SB/out/trivy/grafana__${NEXT:7:12}__linux-amd64.json"
+: > "$SB/att-${INDEX#sha256:}.json"   # the crane stub prints this file and exits 0
+att "$NEXT" 0; att "$NEXT_M" 0
+out=$(run); rc=$?
+skip_lines=$(jq -c --arg d "$INDEX" 'select(.digest == $d)' "$SB/out/reattest.jsonl" | grep -c . || true)
+skip_reason=$(rec 'select(.digest == "'"$INDEX"'") | .skipped // "no skipped key"' | head -n1)
+skip_index=$(rec 'select(.digest == "'"$INDEX"'") | .openvex_before.index // "none" | tojson' | head -n1)
+skip_att_reads=$(calls "^crane manifest ghcr.io/acme/dhc/grafana:sha256-${INDEX#sha256:}.att")
+skip_attests=$(grep -cE "^cosign attest .*@(${INDEX}|${M1})( |$)" "$STUB_ARGV" || true)
+next_lines=$(jq -c --arg d "$NEXT" 'select(.digest == $d)' "$SB/out/reattest.jsonl" | grep -c . || true)
+next_reattested=$(rec 'select(.digest == "'"$NEXT"'") | .reattested' | head -n1)
+[ "$rc" -eq 0 ] && [ "$skip_lines" -eq 1 ] && [[ "$skip_reason" == "missing report: "* ]] \
+  && [ "$skip_index" = '{"openvex":-1,"rekor":[]}' ] && [ "$skip_att_reads" -eq 1 ] && [ "$skip_attests" -eq 0 ] \
+  && [ "$next_lines" -eq 1 ] && [ "$next_reattested" = "true" ] \
+  && pass "a skipped digest whose .att manifest read exits 0 with an empty body: the skip line carries openvex -1, unknown, and the next digest still gets its own line" \
+  || fail "a skipped digest whose .att manifest read exits 0 with an empty body: the skip line carries openvex -1, unknown, and the next digest still gets its own line" \
+       "rc=$rc, want 0" "record lines for ${INDEX}: $skip_lines, want 1" \
+       "skipped: $skip_reason, want: missing report: ..." \
+       "openvex_before.index: $skip_index, want: {\"openvex\":-1,\"rekor\":[]}" \
+       ".att reads of the skipped digest: $skip_att_reads, want 1" \
+       "cosign attest calls for the skipped digest or its manifest: $skip_attests, want 0" \
+       "record lines for ${NEXT}: $next_lines, want 1" "reattested for ${NEXT}: ${next_reattested:-none}, want true" \
+       "record: $(cat "$SB/out/reattest.jsonl")" "$out"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
