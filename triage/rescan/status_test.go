@@ -3058,6 +3058,7 @@ func TestBuildStatus_FindingAlsoOnAHealthyDigestIsComputedFromTheHealthyOnes(t *
 
 // A finding on a failed digest with no previous row has no attested statement:
 // it is shown undecided from today's report, first seen the report's time,
+// its severity the report's and its ceiling the policy's for that severity,
 // and the row says so in the JSON, "attestation": "not re-attested today".
 // The failed digest's document, which here decides it, is not read. A row
 // computed from a healthy digest carries no such mark.
@@ -3082,6 +3083,9 @@ func TestBuildStatus_NewFindingOnAFailedDigestIsUndecidedAndMarked(t *testing.T)
 	}
 	if f.FirstSeen != "2026-12-05T06:20:00Z" || f.AgeDays == nil || *f.AgeDays != 0 {
 		t.Errorf("its first seen is today's report, 2026-12-05T06:20:00Z, age 0; got %+v", f)
+	}
+	if f.Severity != "HIGH" || f.CeilingDays == nil || *f.CeilingDays != 90 {
+		t.Errorf("its severity is the report's HIGH and its ceiling the policy's 90 days for HIGH; got severity %q, ceiling %s", f.Severity, intOrNA(f.CeilingDays))
 	}
 	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
 		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
@@ -3358,10 +3362,35 @@ func TestBuildStatus_SkippedDigestKeepsTheLastKnownClocks(t *testing.T) {
 	}
 }
 
+// A held row names the digest carrying the finding today, not the digest
+// its published row named (PR D item 22, Req 6.64; review of PR D, finding
+// 1): the page places a row on a card by its digests, so a held row naming
+// no digest would be drawn on every card of its repository, and one naming
+// yesterday's digest on none. Example: the published status names
+// grafana@sha256:8377... for CVE-2026-32071, decided not_affected; on
+// 2026-12-06 the finding is carried by grafana@sha256:9f8e... alone, skipped
+// for its missing arm64 report. The row keeps its decision and names
+// grafana@sha256:9f8e....
+func TestBuildStatus_HeldRowNamesTheSkippedDigestCarryingItToday(t *testing.T) {
+	const cve = "CVE-2026-32071"
+	in := policyInputs("2026-12-06")
+	in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH", Digests: []string{grafanaIdx},
+		Status: "decided", Decision: "not_affected", FirstSeen: "2026-11-02T00:00:00Z", Decided: "2026-11-05T00:00:00Z", DaysToDecision: days(3)})
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today", present("2026-12-06T06:00:00Z", nil, []TrivyVuln{high(cve)}))}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.Status != "decided" || f.Decision != "not_affected" || f.FirstSeen != "2026-11-02T00:00:00Z" {
+		t.Errorf("the row is held as published: decided (not_affected), first seen 2026-11-02; got %+v", f)
+	}
+	if want := []string{skippedGrafanaIdx}; !reflect.DeepEqual(f.Digests, want) {
+		t.Errorf("the held row names the skipped digest carrying it today, %v, neither the published %s nor none; got %v", want, grafanaIdx, f.Digests)
+	}
+}
+
 // A finding new on a skipped digest, with no previous row, has no attested
 // statement read today (PR D item 23, Req 6.64): it is shown undecided from
-// the digest's remaining report, first seen at that report's time, and the
-// row says so in the published JSON, "attestation": "not re-attested today".
+// the digest's remaining report, first seen at that report's time, its
+// severity that report's and its ceiling the policy's for that severity, and
+// the row says so in the published JSON, "attestation": "not re-attested today".
 // Example: grafana@sha256:9f8e... misses its arm64 report on 2026-12-06; its
 // amd64 report of 06:20 carries CVE-2026-32011, which no published row has.
 func TestBuildStatus_NewFindingOnASkippedDigestIsUndecidedAndMarked(t *testing.T) {
@@ -3374,6 +3403,9 @@ func TestBuildStatus_NewFindingOnASkippedDigestIsUndecidedAndMarked(t *testing.T
 	}
 	if f.FirstSeen != "2026-12-06T06:20:00Z" || f.AgeDays == nil || *f.AgeDays != 0 {
 		t.Errorf("its first seen is the amd64 report's time, 2026-12-06T06:20:00Z, age 0; got %+v", f)
+	}
+	if f.Severity != "HIGH" || f.CeilingDays == nil || *f.CeilingDays != 90 {
+		t.Errorf("its severity is the amd64 report's HIGH and its ceiling the policy's 90 days for HIGH; got severity %q, ceiling %s", f.Severity, intOrNA(f.CeilingDays))
 	}
 	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
 		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
