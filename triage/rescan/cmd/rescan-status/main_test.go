@@ -346,3 +346,156 @@ func TestRescanStatus_ASkippedDigestKeepsItsRows(t *testing.T) {
 		t.Errorf("no grafana row for %s in metrics.json; want the previous row kept", kept)
 	}
 }
+
+// F69, Req 6.64 (review of PR D, finding 4): a digest whose line in the
+// re-attestation record is a skip line has its document NOT read, as a
+// failed digest's is not (TestRescanStatus_AFailedDigestsDocumentIsNotRead):
+// no document of a digest not scanned completely is read that day. A
+// document left cut off in its <reattest>/<name>__<12 hex>/out/ does not
+// stop the status: the status is built, the digest reads its skip word with
+// no failed step and publishes "document": false, and a finding its
+// remaining report carries keeps its previous row. One case per skip word,
+// by the registry's count on the digest's .att tag: 1, 0 and -1. A healthy
+// digest's document that does not parse still ends the run naming the file
+// (subtest b of TestRescanStatus_AFailedDigestsDocumentIsNotRead).
+//
+// The example: grafana@sha256:9f8e..., built for linux/amd64 and
+// linux/arm64, has today's amd64 report only and a skip line; its
+// out/grafana.openvex.json is cut off after the statements' opening
+// bracket. The HIGH CVE-2026-32001 in the amd64 report, first seen
+// 2026-11-02 and decided not_affected 2026-11-05 in the previous status,
+// keeps both dates on 2026-12-06.
+func TestRescanStatus_ASkippedDigestsDocumentIsNotRead(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		grafana = "ghcr.io/mm-weber/dhc/grafana"
+		digest  = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		amd64   = "sha256:e5bab32e4d4bdfed5fb310e9f5944c5199c093a33163cc67d1d4b13cc0134d76"
+		arm64   = "sha256:b38448ee2ee515828df30ef26f1401a6ce78bd7cb01cef74b862fb5074c1b715"
+		work    = "grafana__9f8ebabb37c6"
+		kept    = "CVE-2026-32001"
+
+		truncatedDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","statements":[`
+	)
+
+	for _, c := range []struct {
+		openvex string // openvex_before.index.openvex on the skip line
+		word    string // the digest's attestation in metrics.json
+	}{
+		{"1", "attested earlier, not re-checked today"},
+		{"0", "not attested"},
+		{"-1", "not re-checked, attestation unknown"},
+	} {
+		t.Run(c.word, func(t *testing.T) {
+			dir := t.TempDir()
+			write := func(rel, content string) {
+				t.Helper()
+				p := filepath.Join(dir, rel)
+				must(os.MkdirAll(filepath.Dir(p), 0o755))
+				must(os.WriteFile(p, []byte(content), 0o644))
+			}
+			write("enumeration.tsv",
+				grafana+"\t13.1.2-alpine3.23\t"+digest+"\tlinux/amd64\t"+amd64+"\tsupported\n"+
+					grafana+"\t13.1.2-alpine3.23\t"+digest+"\tlinux/arm64\t"+arm64+"\tsupported\n")
+			// today's amd64 report only: the arm64 scan failed
+			write(filepath.Join("trivy", work+"__linux-amd64.json"),
+				`{"CreatedAt":"2026-12-06T06:00:00Z","ArtifactName":"`+grafana+"@"+amd64+`","Results":[{"Target":"usr/share/grafana/bin/grafana",`+
+					`"Vulnerabilities":[{"VulnerabilityID":"`+kept+`","PkgName":"stdlib","Severity":"HIGH"}]}]}`)
+			// a document left cut off in the skipped digest's work directory
+			write(filepath.Join("reattest", work, "out", "grafana.openvex.json"), truncatedDoc)
+			// the skip line, as scripts/reattest.sh writes it
+			write("reattest.jsonl",
+				`{"repository":"`+grafana+`","digest":"`+digest+`","skipped":"missing report: `+arm64+` (linux/arm64)",`+
+					`"openvex_before":{"index":{"openvex":`+c.openvex+`,"rekor":[]}}}`+"\n")
+			write("previous.json", `{"schema_version":1,"generated_at":"2026-12-05T07:00:00Z",`+
+				`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[],`+
+				`"findings":[{"repository":"`+grafana+`","id":"`+kept+`","severity":"HIGH","kev":false,"digests":["`+digest+`"],`+
+				`"status":"decided","decision":"not_affected","first_seen":"2026-11-02T00:00:00Z","decided":"2026-11-05T00:00:00Z"}],`+
+				`"aggregates":{"findings":1,"undecided":0,"over_ceiling":0,"decided":1,"fixed":0}}`)
+			args := []string{
+				"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+				"--reattest", filepath.Join(dir, "reattest"),
+				"--reports", filepath.Join(dir, "trivy"),
+				"--reattest-record", filepath.Join(dir, "reattest.jsonl"),
+				"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+				"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+				"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
+				"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+			}
+			cmd := exec.Command(bin, args...)
+			var se bytes.Buffer
+			cmd.Stderr = &se
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("%v; want exit 0, %s@%s was skipped and its document is not read (stderr: %q)", err, grafana, digest, se.String())
+			}
+
+			data, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
+			must(err)
+			var s struct {
+				Repositories []struct {
+					Repository string `json:"repository"`
+					Digests    []struct {
+						Digest            string `json:"digest"`
+						Document          bool   `json:"document"`
+						Attestation       string `json:"attestation"`
+						AttestationFailed string `json:"attestation_failed"`
+					} `json:"digests"`
+				} `json:"repositories"`
+				Findings []struct {
+					Repository  string `json:"repository"`
+					ID          string `json:"id"`
+					Status      string `json:"status"`
+					Decision    string `json:"decision"`
+					FirstSeen   string `json:"first_seen"`
+					Decided     string `json:"decided"`
+					Fixed       string `json:"fixed"`
+					Attestation string `json:"attestation"`
+				} `json:"findings"`
+			}
+			must(json.Unmarshal(data, &s))
+			seen := false
+			for _, r := range s.Repositories {
+				for _, d := range r.Digests {
+					if r.Repository != grafana || d.Digest != digest {
+						continue
+					}
+					seen = true
+					if got, want := [2]string{d.Attestation, d.AttestationFailed}, [2]string{c.word, ""}; got != want {
+						t.Errorf("grafana@%s: attestation, attestation_failed %q; want %q", digest, got, want)
+					}
+					if d.Document {
+						t.Errorf("grafana@%s publishes \"document\": true; want false, no document of a skipped digest is read that day", digest)
+					}
+				}
+			}
+			if !seen {
+				t.Errorf("no digest grafana@%s in metrics.json", digest)
+			}
+			found := false
+			for _, f := range s.Findings {
+				if f.Repository != grafana || f.ID != kept {
+					continue
+				}
+				found = true
+				if f.Status != "decided" || f.Decision != "not_affected" || f.FirstSeen != "2026-11-02T00:00:00Z" || f.Decided != "2026-11-05T00:00:00Z" ||
+					f.Fixed != "" || f.Attestation != "" {
+					t.Errorf("%s on the skipped grafana digest keeps its previous row (decided, not_affected, first seen 2026-11-02, decided 2026-11-05, no mark); got %+v", kept, f)
+				}
+			}
+			if !found {
+				t.Errorf("no grafana row for %s in metrics.json; want the previous row kept", kept)
+			}
+		})
+	}
+}
