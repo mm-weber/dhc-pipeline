@@ -285,11 +285,14 @@ type FindingClock struct {
 	Decided    string   `json:"decided,omitempty"`  // action_statement_timestamp (affected) or the statement timestamp
 	Fixed      string   `json:"fixed,omitempty"`    // YYYY-MM-DD: the first day absent from every supported digest of the repository
 	// Attestation marks a row read from today's report alone because the
-	// only digests carrying it were not re-attested today and no previous
-	// row exists, or the previous row says fixed (F71, Req 6.63 as amended
-	// 2026-12-06): "not re-attested today". A row carried from the previous
-	// one, its only digests still not re-attested today, keeps the previous
-	// row's mark. Absent otherwise.
+	// only digests carrying it are ones the re-attestation record does not
+	// call attested, failed or skipped, and no previous row exists or the
+	// previous row says fixed (F69, F71; Req 6.63, 6.64 as amended
+	// 2026-12-06): "not re-attested today". The mark is kept on a row held
+	// from the previous one, its only digests still not called attested,
+	// and on a row carried forward while its repository is not looked at
+	// completely today; a row that turns fixed carries none. Absent
+	// otherwise.
 	Attestation string `json:"attestation,omitempty"`
 
 	// Attested is the decision as the statement the clock was read from
@@ -870,6 +873,10 @@ func BuildStatus(in StatusInputs) StatusData {
 			if f.Fixed == "" {
 				f.Fixed = todayStr
 			}
+		} else {
+			// not looked at completely today: carried as published, its
+			// "not re-attested today" mark included (Req 6.63, 6.64)
+			f.Attestation = p.Attestation
 		}
 		rows = append(rows, f)
 	}
