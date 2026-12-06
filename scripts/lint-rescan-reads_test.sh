@@ -172,7 +172,7 @@ SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"  # the summary step's line closing the group
 # record not read whole and the run says why. reads_wf writes it by
 # default, so every good workflow of this file carries it; case 65
 # overrides it for one variant and restores it.
-LIFECYCLE_READ_GOOD='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (jq failed on a line of it, as a re-attestation killed while writing leaves one cut off); closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+LIFECYCLE_READ_GOOD='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why; a re-attestation killed while writing leaves its last line cut off); closes and reopens are withheld today (Req 6.54)"; exit 1; }'
 LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"  # the lifecycle_apply step's line(s) reading the record's failed lines
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \

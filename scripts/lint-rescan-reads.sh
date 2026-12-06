@@ -185,8 +185,16 @@
 #      not be read whole', and with SUMMARY_WHOLE_RECORD (whole, no failed
 #      line) they must exit 0 and print the marker (not ending within the
 #      timeout is a refusal too). As for the status guard, those lines may
-#      read no variable but OUT and name no name declared under env: (the
-#      step's GH_TOKEN is not read before the record is). Example: the
+#      read no variable but OUT and name no name declared under env:; and
+#      no line of them, comment lines left out and continuation lines
+#      joined, may call gh (the word gh followed by a blank, at the start
+#      of the line or after a blank, ';', '|', '&' or '(', so 'xargs gh'
+#      and '&& gh' count, 'through' and "$OUT/gh.txt" do not): gh takes
+#      GH_TOKEN from the environment, so such a line names no variable.
+#      Each such line is refused, quoted, and the lines are then not run.
+#      With both, the step's GH_TOKEN is not read before the record is, and
+#      everything the step applies (closes, reopens, labels) comes after
+#      the read and its withhold. Example: the
 #      re-attestation is cancelled mid-write, and the record holds
 #      valkey@sha256:64cbb1870ae4's failed line, then half of grafana's;
 #      read bare, 'unattested=$(jq -r ... "$OUT/reattest.jsonl" | sort -u)'
@@ -305,7 +313,13 @@
 #   text (the first command holding the word jq and "$OUT/reattest.jsonl"),
 #   and its lines are run for the two records only; what the step does
 #   after the read (the withhold on a failed line, every close and reopen)
-#   is not run.
+#   is not run. A tool other than gh that changes something outside the
+#   folder (curl, git) above the read is run by the lint and not refused,
+#   and so is a gh call the text above does not match ('"gh" issue close',
+#   '\gh issue close'). A fallback keyed on one exit code of jq
+#   ('[ $? -ne 4 ] || ...') is judged with the jq on the machine that runs
+#   the lint; a fallback that keeps a variable of its own (rc=$?) is
+#   refused as an unknown name, a loud false alarm.
 #   In step status_publish the order is the order of the lines, not of
 #   execution (a close inside a function defined above the create
 #   and called after it would be refused; one defined below and called
@@ -448,6 +462,9 @@ LIFECYCLE = "lifecycle_apply"                          # step id closing and reo
 REATTEST_JSONL = '"$OUT/reattest.jsonl"'               # the re-attestation record as its read names it (R6, Req 6.54)
 LIFECYCLE_ERROR = "::error::issue lifecycle:"          # how the step's refusal of a record not read whole starts (R6, Req 6.54)
 READ_WHOLE = "could not be read whole"                 # what that refusal says (R6, Req 6.54)
+# a gh call: the word gh followed by a blank, at a line's start or after a
+# blank, ';', '|', '&' or '(' (R6, F72, Req 6.54)
+GH_CALL = re.compile(r'(^|[\s;|&(])gh\s')
 COMPILE = "scripts/compile-vex.sh"                     # the VEX compile of step scan (R8)
 DEFINITION = "scripts/definition-of.sh"                # the definition of a digest in step scan (R9)
 IMAGE_SCAN = "scripts/scan-image.sh"
@@ -777,7 +794,7 @@ if pub_calls:
     if not any(re.match(r'\s*set\s+-[A-Za-z]*e', l) for l in pub_lines[:first]):
         err(f"step '{PUBLISH}' has no line 'set -e...' before its call of {PUBLISH_SCRIPT}; the job's shell is 'bash {{0}}', so only that line makes a failed publish fail the step (F72, R6)")
 for l in pub_lines:
-    if re.search(r'(^|[\s;|&(])gh\s', l):
+    if GH_CALL.search(l):
         err(f"step '{PUBLISH}' runs '{l.strip()}', a gh call of its own; every create, edit, note and close of the status issues is made by {PUBLISH_SCRIPT}, where its order is tested (F72, review of PR B finding 3, R6)")
 if not any(LOOKUP in l for l in run_lines(by_id[ENRICH])):
     err(f"step '{ENRICH}' does not run '{LOOKUP}'; the list the EPSS lookup asks is the one step '{FILL}' hands the reporter as {ASKED_ARG} (F18, R7)")
@@ -852,7 +869,8 @@ elif claimed:
 # record's failed lines, with a record whose last line is cut off, stop the
 # step with an '::error::issue lifecycle:' line saying the record could not
 # be read whole, and with a whole record of no failed line reach their end.
-# What the step does after the read is not run (R6, Req 6.54)
+# Before that, a line of them calling gh is refused, and the lines are then
+# not run. What the step does after the read is not run (R6, Req 6.54)
 found = read_prefix(by_id[LIFECYCLE])
 if found is None:
     err(f"step '{LIFECYCLE}' has no command, comment lines left out, that calls jq and names {REATTEST_JSONL}; the step reads which digests failed their re-attestation from the record's failed lines before it closes or reopens any cve issue, so nothing is applied on a digest whose reports were not attested (Req 6.54, R6)")
@@ -861,28 +879,32 @@ else:
     unknown = sorted(names_in(LIFECYCLE, lines) - {"OUT"})
     if unknown:
         err(f"step '{LIFECYCLE}' names the variable(s) {', '.join(unknown)} in its lines from its first through its read of the record '{read}' (read with a '$', or declared under env: and standing there as a word); the lint's runs of those lines set OUT alone, so on a run where another one is set the read may go otherwise than here; the record is read before anything else is, the step's GH_TOKEN included (Req 6.54, R6)")
-    lifecycle_ran = "the step's lines from its first through this read, run under bash in a temporary folder whose OUT holds only"
-    rc, out, _ = run_in_folder(lines, {"reattest.jsonl": SUMMARY_RECORD})
-    named = any(l.startswith(LIFECYCLE_ERROR) and READ_WHOLE in l for l in out.splitlines())
-    last_out = (out.strip().splitlines() or [""])[-1]
-    if rc is None or rc == 0 or not named:
-        if rc is None:
-            happened = f"do not end {WITHIN}"
-        elif rc == 0:
-            happened = "exit 0" + ("" if named else f" and print no line starting '{LIFECYCLE_ERROR}' that says '{READ_WHOLE}'")
-        else:
-            happened = f"exit {rc} and print no line starting '{LIFECYCLE_ERROR}' that says '{READ_WHOLE}'" + (f", their last line of output '{last_out}'" if last_out else "")
-        err(f"step '{LIFECYCLE}' reads the record's failed lines in '{read}'; {lifecycle_ran} a reattest.jsonl whose last line is cut off, {happened}; a re-attestation killed while writing leaves such a line, and on it the step applies nothing and says why by name: gone on, it closes and reopens on a record it could not read whole, and stopped with jq's own words, nothing says why the day's closes and reopens were withheld (Req 6.54, R6)")
-    rc, out, _ = run_in_folder(lines, {"reattest.jsonl": SUMMARY_WHOLE_RECORD})
-    if rc != 0 or GUARD_MARKER not in out.splitlines():
+    gh_calls = [l for l in run_lines({"run": "\n".join(lines)}) if GH_CALL.search(l)]
+    for l in gh_calls:
+        err(f"step '{LIFECYCLE}' runs '{l.strip()}', a gh call, in its lines from its first through its read of the record; gh takes GH_TOKEN from the environment, so the line names no variable and the rule on the names these lines read cannot see it, while on a runner it acts before the record is read; everything this step applies (closes, reopens, labels) comes after the read of the record and its withhold, so nothing is applied on a record not read whole or on a day a re-attestation failed; the lint does not run these lines while a gh call is among them (Req 6.54, R6)")
+    if not gh_calls:
+        lifecycle_ran = "the step's lines from its first through this read, run under bash in a temporary folder whose OUT holds only"
+        rc, out, _ = run_in_folder(lines, {"reattest.jsonl": SUMMARY_RECORD})
+        named = any(l.startswith(LIFECYCLE_ERROR) and READ_WHOLE in l for l in out.splitlines())
         last_out = (out.strip().splitlines() or [""])[-1]
-        if rc is None:
-            happened = f"do not end {WITHIN}"
-        else:
-            happened = f"exit {rc} without reaching their end" + (f", their last line of output '{last_out}'" if last_out else "")
-        err(f"step '{LIFECYCLE}' reads the record's failed lines in '{read}'; {lifecycle_ran} a whole reattest.jsonl of three lines with no failed line (a digest re-attested, a digest unchanged and a digest skipped for a missing scan report), {happened}; on an ordinary day the read lets the step go on to apply the day's closes and reopens, else none is ever applied (Req 6.54, R6)")
+        if rc is None or rc == 0 or not named:
+            if rc is None:
+                happened = f"do not end {WITHIN}"
+            elif rc == 0:
+                happened = "exit 0" + ("" if named else f" and print no line starting '{LIFECYCLE_ERROR}' that says '{READ_WHOLE}'")
+            else:
+                happened = f"exit {rc} and print no line starting '{LIFECYCLE_ERROR}' that says '{READ_WHOLE}'" + (f", their last line of output '{last_out}'" if last_out else "")
+            err(f"step '{LIFECYCLE}' reads the record's failed lines in '{read}'; {lifecycle_ran} a reattest.jsonl whose last line is cut off, {happened}; a re-attestation killed while writing leaves such a line, and on it the step applies nothing and says why by name: gone on, it closes and reopens on a record it could not read whole, and stopped with jq's own words, nothing says why the day's closes and reopens were withheld (Req 6.54, R6)")
+        rc, out, _ = run_in_folder(lines, {"reattest.jsonl": SUMMARY_WHOLE_RECORD})
+        if rc != 0 or GUARD_MARKER not in out.splitlines():
+            last_out = (out.strip().splitlines() or [""])[-1]
+            if rc is None:
+                happened = f"do not end {WITHIN}"
+            else:
+                happened = f"exit {rc} without reaching their end" + (f", their last line of output '{last_out}'" if last_out else "")
+            err(f"step '{LIFECYCLE}' reads the record's failed lines in '{read}'; {lifecycle_ran} a whole reattest.jsonl of three lines with no failed line (a digest re-attested, a digest unchanged and a digest skipped for a missing scan report), {happened}; on an ordinary day the read lets the step go on to apply the day's closes and reopens, else none is ever applied (Req 6.54, R6)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it), step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', run through its read of the record, stops by name ('{LIFECYCLE_ERROR} ... {READ_WHOLE}') on a record whose last line is cut off and reaches its end on a whole one")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it), step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', calling no gh through its read of the record and run through it, stops by name ('{LIFECYCLE_ERROR} ... {READ_WHOLE}') on a record whose last line is cut off and reaches its end on a whole one")
 PY
