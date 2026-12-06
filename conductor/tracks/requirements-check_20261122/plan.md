@@ -74,17 +74,17 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR E, review round ([spec](./spec.md#pr-e-the-guard-is-run-not-read-and-a-returned-fix-keeps-its-first-seen-on-a-rollover-reviews-of-pr-c-and-pr-d)): nothing blocking; RED/GREEN-152 a fixed row without a package on a rollover, 153 the rollover line leaves other days alone, 154 the note on the line naming the digests (the notes reworded), 155 the ordinary-day record with unchanged and skipped lines, 156 only GITHUB_STEP_SUMMARY counts, 157 the last test of the record, 158 one caller of rescan-status, 159 a missing tool named, 160 a run that does not end; Go pins for findings 5 and 6; one finding outside the pull request put to the owner
     - [x] PR F ([spec](./spec.md#pr-f-the-lifecycles-read-of-the-record-fails-by-name-review-of-pr-e-finding-16); review of PR E, finding 16, the owner's option B of 2026-12-06), slice 34: step lifecycle_apply's read of the re-attestation record fails by name on a line jq cannot read; the lint runs the lines (RED/GREEN-161)
     - [x] PR F, slice 35: the manual and ledger row 6.63; review round ([spec](./spec.md#pr-f-the-lifecycles-read-of-the-record-fails-by-name-review-of-pr-e-finding-16)): nothing blocking; RED/GREEN-162 no gh call before the read (the lint ran such a line itself), the message's words, pins from case 67 on
-    - [ ] PR G ([spec](./spec.md#pr-g-every-earlier-month-linked-and-a-removed-repositorys-rows-stay-behind-the-owners-answers-of-2026-12-06); the owner's answers of 2026-12-06: the closed monthly issues are the log, and a removed list), documents first: Req 6.66 amended, Req 6.68 added, ledger row 6.68
-    - [ ] PR G, slice 36: a removed repository's open row reads removed and leaves the numbers (RED/GREEN-163)
-    - [ ] PR G, slice 37: a new month leaves removed rows behind (RED/GREEN-164)
-    - [ ] PR G, slice 38: the issue lists them apart, folded (RED/GREEN-165)
-    - [ ] PR G, slice 39: the page leaves them out (RED/GREEN-166)
-    - [ ] PR G, slice 40: definition-lib's removed_unpublished (RED/GREEN-167)
-    - [ ] PR G, slice 41: rescan-status takes the list, an unreadable file named (RED/GREEN-168, 169)
-    - [ ] PR G, slice 42: the workflow hands it over, held by rule R6 (RED/GREEN-170)
-    - [ ] PR G, slice 43: every earlier month on one line (RED/GREEN-171)
-    - [ ] PR G, slice 44: the line is kept through the month (RED/GREEN-172)
-    - [ ] PR G, slice 45: the manual, design.md, lanes.md and the ledger
+    - [x] PR G ([spec](./spec.md#pr-g-every-earlier-month-linked-and-a-removed-repositorys-rows-stay-behind-the-owners-answers-of-2026-12-06); the owner's answers of 2026-12-06: the closed monthly issues are the log, and a removed list), documents first: Req 6.66 amended, Req 6.68 added, ledger row 6.68
+    - [x] PR G, slice 36: a removed repository's open row reads removed and leaves the numbers (RED/GREEN-163)
+    - [x] PR G, slice 37: a new month leaves removed rows behind (RED/GREEN-164)
+    - [x] PR G, slice 38: the issue lists them apart, folded (RED/GREEN-165)
+    - [x] PR G, slice 39: the page leaves them out (RED/GREEN-166)
+    - [x] PR G, slice 40: definition-lib's removed_unpublished (RED/GREEN-167)
+    - [x] PR G, slice 41: rescan-status takes the list (RED/GREEN-168), an unreadable file named (slice 169, a test shown to fail without the check)
+    - [x] PR G, slice 42: the workflow hands it over, held by rule R6 (RED/GREEN-170); the step's set -e line before the list is written (RED/GREEN-173)
+    - [x] PR G, slice 43: every earlier month on one line (RED/GREEN-171)
+    - [x] PR G, slice 44: the line is kept through the month (RED/GREEN-172)
+    - [x] PR G, slice 45: the manual, design.md, lanes.md and the ledger
     - [ ] PR G, review round
 
 ## Phase 3: the fixes (task 20.3)
