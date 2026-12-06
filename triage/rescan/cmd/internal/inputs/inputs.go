@@ -23,8 +23,8 @@ import (
 // platform manifests and the reports. A report that does not parse is an
 // error, not an empty input: a computation over half the evidence would be
 // wrong by construction. It reads no documents: LoadDocuments does, and
-// rescan-status calls it after LoadReattestRecord, so that a failed digest's
-// document is not read (F71).
+// rescan-status calls it after LoadReattestRecord, so that the document of a
+// digest the record does not call attested is not read (F71, F69).
 func LoadSupported(enumeration, reportsDir string) ([]rescan.SupportedDigest, error) {
 	f, err := os.Open(enumeration)
 	if err != nil {
@@ -85,15 +85,18 @@ func LoadSupported(enumeration, reportsDir string) ([]rescan.SupportedDigest, er
 
 // LoadDocuments sets each digest's document, the one attested today, from
 // <reattestDir>/<name>__<12 hex>/out/*.openvex.json; a digest without one
-// keeps none. A digest whose re-attestation failed today (AttestationFailed,
-// set by LoadReattestRecord) has its document not read (F71, Req 6.63): the
-// step that failed may have left it cut off, and the digest's findings keep
-// their last known clocks instead. Any other document that does not parse is
-// an error naming the file.
+// keeps none. A digest the record does not call attested (an Attestation set
+// by LoadReattestRecord that is not rescan.DigestAttested, the rule
+// BuildStatus uses) has its document not read: its re-attestation failed
+// (F71, Req 6.63) and the step that failed may have left it cut off, or it
+// was skipped, not scanned completely (F69, Req 6.64), and whatever its
+// folder holds was not attested today. Its findings keep their last known
+// clocks instead. A digest with no word (no record read) has its document
+// read. Any other document that does not parse is an error naming the file.
 func LoadDocuments(reattestDir string, digests []rescan.SupportedDigest) error {
 	for i := range digests {
 		d := &digests[i]
-		if d.AttestationFailed != "" {
+		if d.Attestation != "" && d.Attestation != rescan.DigestAttested {
 			continue
 		}
 		docs, _ := filepath.Glob(filepath.Join(reattestDir, rescan.StatusWorkDirName(d.Repository, d.Digest), "out", "*.openvex.json"))
