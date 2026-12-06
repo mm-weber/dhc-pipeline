@@ -4110,3 +4110,109 @@ func TestBuildStatus_ARemovedRepositorysOpenRowsReadRemovedAndLeaveTheNumbers(t 
 		t.Errorf("without Removed: oldest undecided 94 days, median days to decision 5; got %s, %s", intOrNA(ag.OldestUndecidedDays), num(ag.MedianDaysToDecision))
 	}
 }
+
+// A new month leaves a removed repository's rows behind (Req 6.66 as amended
+// 2026-12-06, Req 6.68; PR G item 37). A month's first status carries forward
+// only the previous status's findings neither fixed nor shown as removed. On a
+// rollover a row the previous status shows as removed is not carried, whether
+// or not its repository is in StatusInputs.Removed today, and neither is a row
+// of a repository in Removed that the previous status still shows undecided or
+// decided, because the removed entry was merged after that status was
+// published. Such a row stays in its month's issue, as a fixed row does, and
+// the new status has no row of it; the rows of the other repositories are
+// carried as before. Example: "Catalogue status 2027-01" opens on 2027-01-01
+// from December's status (month 2026-12), which shows drill-app's
+// CVE-2025-30204 as removed, first seen 2026-10-18, and its CVE-2025-22869 as
+// removed with the decision not_affected; January's status has no row of
+// drill-app. smoke-app, put on the removed list on 2026-12-31 after December's
+// last status was published, has a HIGH undecided since 2026-11-20 and one
+// decided affected on 2026-11-25 in that status; January's status has no row
+// of smoke-app either. grafana's HIGH, undecided since 2026-12-10 and in
+// today's report, is January's one finding, 22 days old. Without the
+// rollover the same inputs keep the four rows, each reading removed.
+func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) {
+	const (
+		drill    = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
+		drillIdx = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+		smoke    = "ghcr.io/mm-weber/dhc/smoke-app" // on the removed list since 2026-12-31, after December's last status
+		smokeIdx = "sha256:3f1b8d0c6a7e52f94b0d18c7e3a65f2d9c4b7a01e8f36d25c9a40b7e1d58f2c6"
+
+		jwtOpen       = "CVE-2025-30204" // drill-app, HIGH, removed in December, first seen 2026-10-18
+		cryptoDecided = "CVE-2025-22869" // drill-app, HIGH, removed in December, decided not_affected on 2026-10-25
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+		xcrypto       = "pkg:golang/golang.org/x/crypto"
+		stdlib        = "pkg:golang/stdlib"
+
+		grafanaOpen  = "CVE-2026-100371" // grafana, HIGH, undecided since 2026-12-10, in today's report
+		smokeOpen    = "CVE-2026-100372" // smoke-app, HIGH, undecided in December since 2026-11-20
+		smokeDecided = "CVE-2026-100373" // smoke-app, HIGH, decided affected in December on 2026-11-25
+	)
+	// December's last status, published on 2026-12-31 before smoke-app's removed entry was merged
+	december := func() *StatusData {
+		return &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", PreviousIssue: 400, Findings: []FindingClock{
+			{Repository: drill, ID: cryptoDecided, Package: xcrypto, Severity: "HIGH", Digests: []string{drillIdx},
+				Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7)},
+			{Repository: drill, ID: jwtOpen, Package: jwt, Severity: "HIGH", Digests: []string{drillIdx},
+				Status: "removed", FirstSeen: "2026-10-18T00:00:00Z"},
+			{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
+				Status: "undecided", FirstSeen: "2026-12-10T00:00:00Z", AgeDays: days(21), CeilingDays: days(90)},
+			{Repository: smoke, ID: smokeOpen, Package: stdlib, Severity: "HIGH", Digests: []string{smokeIdx},
+				Status: "undecided", FirstSeen: "2026-11-20T00:00:00Z", AgeDays: days(41), CeilingDays: days(90)},
+			{Repository: smoke, ID: smokeDecided, Package: stdlib, Severity: "HIGH", Digests: []string{smokeIdx},
+				Status: "decided", Decision: "affected", FirstSeen: "2026-11-20T00:00:00Z", Decided: "2026-11-25T00:00:00Z", DaysToDecision: days(5)},
+		}}
+	}
+	january := func(rollover bool, removed map[string]bool) StatusData {
+		in := policyInputs("2027-01-01")
+		in.Month = "2027-01"
+		in.Rollover = rollover
+		in.Previous = december()
+		in.Removed = removed
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(stmt(grafanaOpen, "under_investigation", "2026-12-10T00:00:00Z")),
+			Reports:  []TrivyReport{present("2027-01-01T06:20:00Z", []TrivyVuln{high(grafanaOpen)}, nil)}}}
+		return BuildStatus(in)
+	}
+	// each row as "repository id [package] status", in the status's order
+	rows := func(s StatusData) []string {
+		out := []string{}
+		for _, f := range s.Findings {
+			out = append(out, f.Repository+" "+f.ID+" ["+f.Package+"] "+f.Status)
+		}
+		return out
+	}
+	both := map[string]bool{drill: true, smoke: true}
+	grafanaOnly := []string{grafanaRepo + " " + grafanaOpen + " [] undecided"}
+
+	s := january(true, both)
+	if got := rows(s); !reflect.DeepEqual(got, grafanaOnly) {
+		t.Errorf("January's first status carries grafana's open row alone: drill-app's rows December shows as removed and smoke-app's rows of a repository now in Removed stay in December's issue;\n got  %q\n want %q", got, grafanaOnly)
+	}
+	if f, ok := packageClock(s, grafanaRepo, grafanaOpen, ""); !ok || f.Status != "undecided" || f.FirstSeen != "2026-12-10T00:00:00Z" || f.AgeDays == nil || *f.AgeDays != 22 {
+		t.Errorf("grafana's row is carried as before: undecided, first seen 2026-12-10, 22 days old; got %+v", f)
+	}
+	if ag := s.Aggregates; ag.Findings != 1 || ag.Undecided != 1 || ag.OverCeiling != 0 || ag.Decided != 0 || ag.Fixed != 0 {
+		t.Errorf("counts: grafana's one undecided row, 1 finding, 1 undecided, 0 over ceiling, 0 decided, 0 fixed; got %+v", ag)
+	}
+
+	// a row December shows as removed stays behind with drill-app not in Removed today too
+	if got := rows(january(true, map[string]bool{smoke: true})); !reflect.DeepEqual(got, grafanaOnly) {
+		t.Errorf("a row the previous status shows as removed is not carried whether or not its repository is in Removed today;\n got  %q\n want %q", got, grafanaOnly)
+	}
+
+	// control: the same inputs without the rollover keep the four rows, each reading removed
+	c := january(false, both)
+	kept := []string{
+		drill + " " + cryptoDecided + " [" + xcrypto + "] removed",
+		drill + " " + jwtOpen + " [" + jwt + "] removed",
+		grafanaRepo + " " + grafanaOpen + " [] undecided",
+		smoke + " " + smokeOpen + " [" + stdlib + "] removed",
+		smoke + " " + smokeDecided + " [" + stdlib + "] removed",
+	}
+	if got := rows(c); !reflect.DeepEqual(got, kept) {
+		t.Errorf("without the rollover the removed rows stay, reading removed;\n got  %q\n want %q", got, kept)
+	}
+	if ag := c.Aggregates; ag.Findings != 1 || ag.Undecided != 1 || ag.OverCeiling != 0 || ag.Decided != 0 || ag.Fixed != 0 {
+		t.Errorf("without the rollover the removed rows count nowhere: 1 finding, 1 undecided, 0 over ceiling, 0 decided, 0 fixed; got %+v", ag)
+	}
+}
