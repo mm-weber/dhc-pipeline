@@ -24,6 +24,20 @@
 # at 06:20 at a month start both opened 'Catalogue status 2026-12' and the
 # next day's lookup refused the pair.
 #
+# The status after a failed re-attestation (F71, Req 6.63): step
+# status_previous, the first step of the status build (step status is keyed
+# on its success, held by scripts/lint-rescan-reads.sh R6), runs with exactly
+#   if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')
+# so a digest whose re-attestation failed keeps its last known clocks in a
+# status still built that day, while a re-attestation that was skipped (its
+# read of the cve issues failed) or cancelled wrote no record to build from.
+# Example: valkey@sha256:1a2b... fails with "compile"; the reattest step is
+# red, so the run is red, and the status is still built from the record. The
+# rule is measured when the job holding the scan has a step with id
+# status_previous; a workflow without that id is refused by
+# scripts/lint-rescan-reads.sh, not here. The condition is compared as text
+# after stripping the ends: an equivalent written another way is refused.
+#
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing scan step or an unreadable file is a refusal, not a vacuous pass.
 # Exit 1 on any violation.
@@ -47,6 +61,7 @@ if scan_job is None:
     sys.exit(1)
 steps = jobs[scan_job].get("steps") or []
 scan = next(i for i, s in enumerate(steps) if s.get("id") == "scan")
+STATUS_PREV_IF = "always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')"  # step status_previous (F71, Req 6.63)
 violations = 0
 others = 0
 conc = (wf or {}).get("concurrency")
@@ -75,8 +90,17 @@ for s in later:
         what = "declares no if: (it needs one containing always())" if not cond else f"has if: '{cond}' without always()"
         print(f"::error file={path}::lint-rescan-steps: step '{name}' {what}; every step after the scan runs regardless of earlier failures and refuses by name on a missing input (review disposition D1)")
         violations += 1
+prev = next((s for s in steps if s.get("id") == "status_previous"), None)
+if prev is not None:
+    name = prev.get("name") or "status_previous"
+    cond = str(prev.get("if") or "").strip()
+    if cond != STATUS_PREV_IF:
+        what = "declares no if:" if not cond else f"has if: '{cond}'"
+        print(f"::error file={path}::lint-rescan-steps: step '{name}' (id status_previous) {what}; it needs exactly if: {STATUS_PREV_IF}, so the status is built after a failed re-attestation, its failed digests keeping their last known clocks, and never after a skipped or cancelled one, which wrote no record (F71, Req 6.63)")
+        violations += 1
 if violations:
     print(f"lint-rescan-steps: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-steps: {len(later)} step(s) after the scan and {others} other job(s) conditioned on always(), one rescan at a time (concurrency group rescan); no daily assertion or publication is suspended by an unrelated failure")
+held = ", step status_previous runs after a successful or failed re-attestation" if prev is not None else ""
+print(f"lint-rescan-steps: {len(later)} step(s) after the scan and {others} other job(s) conditioned on always(), one rescan at a time (concurrency group rescan){held}; no daily assertion or publication is suspended by an unrelated failure")
 PY
