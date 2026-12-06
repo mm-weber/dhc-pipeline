@@ -776,9 +776,9 @@ out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a guard whose '::error::' branch ends in a bare 'exit' (the echo's status, 0) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
 
 # 19: the guard's '::error::' and its exit sit inside the '|| { ...; }' group
-#     (F71, Req 6.63; R6; a follow-up of case 18, which holds that an
-#     'exit N' with N non-zero follows the '::error::' but not that it is
-#     taken only on the refusal). Written as
+#     (F71, Req 6.63; R6; a follow-up of case 18, which holds that the
+#     refusal exits non-zero but not that the exit is taken only on the
+#     refusal). Written as
 #     '[ -s "$OUT/reattest.jsonl" ] || echo "::error::..."; exit 1' the exit
 #     is a command of its own after the guard, so it runs on every run: the
 #     step exits 1 and the status is never built, also on a day the record
@@ -810,9 +810,8 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 RECORD_GUARD="$RECORD_GUARD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a guard chained with '&&' ('|| echo \"::error::...\" && exit 1', the exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
-#     The guard line is the test followed by its group and nothing else,
-#     leading indentation aside: what comes before the test and after the
-#     group's closing '}' is read too. Written as
+#     What comes before the test and after the group's closing '}' counts
+#     too, since the whole guard line is run. Written as
 #     '! [ -s "$OUT/reattest.jsonl" ] || { echo "::error::..."; exit 1; }'
 #     the '!' flips the test, so the group runs when the record is there;
 #     written as '[ -s ... ] || { echo "::error::..."; exit 1; }; exit 1'
