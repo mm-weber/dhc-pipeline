@@ -736,6 +736,45 @@ SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a summary that never says 'not re-attested today' fails naming summary" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "not re-attested today" "R6"
 
+# 18: the guard's '::error::' branch exits (F71, Req 6.63; R6; a follow-up
+#     of case 17, which holds the test and the '::error::' but not the
+#     exit). Written as '[ -s "$OUT/reattest.jsonl" ] || echo "::error::..."'
+#     the step prints the refusal and goes on, and rescan-status then fails
+#     on a missing record without the guard's name. The good shape
+#     ('|| { echo "::error::..."; exit 1; }') passes, and so does 'exit 2'
+#     (non-zero is the rule, not 1 only); the echo alone, the braces without
+#     an exit, an 'exit 0' and a bare 'exit' (it exits with the echo's
+#     status, 0, so the step goes on) each fail naming step 'status' and the
+#     rule, "(F71, Req 6.63, R6)" like the other R6 errors
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' branch exits 1 passes" 0 "$rc" "$out"
+RECORD_GUARD="${RECORD_GUARD_GOOD/exit 1/exit 2}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' branch exits 2 passes (non-zero is the rule, not 1 only)" 0 "$rc" "$out"
+RECORD_GUARD="${RECORD_GUARD_GOOD/\{ /}"; RECORD_GUARD="${RECORD_GUARD%; exit 1; \}}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard that prints its '::error::' and goes on ('|| echo', no exit) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD/ exit 1;/}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose braces hold the '::error::' and no exit fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD/exit 1/exit 0}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' branch exits 0 fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD/exit 1/exit}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' branch ends in a bare 'exit' (the echo's status, 0) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
