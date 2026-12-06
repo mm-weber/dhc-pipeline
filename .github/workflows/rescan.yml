@@ -424,7 +424,12 @@ jobs:
           # its issues open. The run is red by the digest's name either way;
           # the lifecycle re-decides tomorrow on attested evidence.
           [ -s "$OUT/reattest.jsonl" ] || { echo "::error::issue lifecycle: no re-attestation record on disk; closes and reopens are withheld today (Req 6.54)"; exit 1; }
-          unattested=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u)
+          # A re-attestation killed while writing leaves the record's last
+          # line cut off, and jq fails on it. The summary step outlives such
+          # a record and says so; this step applies nothing on a record it
+          # could not read whole, and says why by name, not with jq's own
+          # words alone (Req 6.54).
+          unattested=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why; a re-attestation killed while writing leaves its last line cut off); closes and reopens are withheld today (Req 6.54)"; exit 1; }
           if [ -n "$unattested" ]; then
             n=$(jq '(.close | length) + (.reopen | length) + (.relabel | length)' "$OUT/lifecycle/actions.json")
             echo "::error::issue lifecycle: ${n} close, reopen and relabel action(s) withheld today: the re-attestation of $(grep -c . <<<"$unattested") digest(s) failed ($(paste -sd, <<<"$unattested")); the lifecycle re-decides tomorrow on attested evidence (Req 6.52 to 6.54, 6.57)"
