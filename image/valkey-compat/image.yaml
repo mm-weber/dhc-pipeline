@@ -1,4 +1,4 @@
-# syntax=dhi.io/build:2-alpine3.23@sha256:6a1c7de1668d793a3183d4aaef062997e54bc149cee2d1604286f5e1b4aa8340
+# syntax=dhi.io/build:2-alpine3.23@sha256:3ae554ff14eb7b9d89a1855b3b4237a6f60a9fa35b5e038f160c5a852d79040b
 
 # The `-compat` variant of the valkey runtime (docs/CONVENTIONS.md "Naming",
 # docs/concepts.md "The variant taxonomy"): byte-identical to image/valkey/
