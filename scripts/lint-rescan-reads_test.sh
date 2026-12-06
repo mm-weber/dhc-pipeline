@@ -880,6 +880,49 @@ RECORD_GUARD="$RECORD_GUARD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a guard skipped when STATUS_MODE is rollover (the month's first run never tests the record) fails naming status and STATUS_MODE" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "STATUS_MODE" "(F71, Req 6.63, R6)"
 
+# 22: the lines run up to the guard name no env: name, with or without a
+#     '$' (F71, Req 6.63; R6; PR E; a follow-up of case 21). Case 21 finds a
+#     variable by its '$', but bash also reads a name bare: '[[ -v NAME ]]'
+#     tests whether NAME is set, and '(( ))' reads a name without one. The
+#     lines from the step's first through the guard name no name declared
+#     under env: of the workflow, of the job that holds the step or of the
+#     step itself, other than OUT. Written as '[[ -v STATUS_MODE ]] ||' in
+#     front of the guard, the line passes the three runs (STATUS_MODE is not
+#     set there, so the record test decides) and holds no '$STATUS_MODE',
+#     yet step status declares STATUS_MODE under env:, so on the runner it
+#     is set on every run and the record is never tested. Example: on the
+#     month's first run step status_previous answers 'rollover 151' and
+#     STATUS_MODE is rollover (on the other days current, set all the same);
+#     if scripts/reattest.sh exits 2 that day (unusable inputs) and writes
+#     no line, the step goes on to rescan-status and no '::error::' line
+#     names the missing record. The workflow reads_wf writes declares no
+#     env: on step status, so the variant is a copy of the real rescan.yml
+#     with that text put in front of its one guard line (the issue
+#     lifecycle's own test of the same file stays as it is). An edit that
+#     does not change exactly one line fails this case with its own
+#     message, so a reworded workflow never lets it pass on an unchanged
+#     copy. It fails naming step 'status', STATUS_MODE and the rule,
+#     "(F71, Req 6.63, R6)" like the other R6 refusals
+fresh; cp "$REAL" "$SB/rescan.yml"
+python3 - "$SB/rescan.yml" <<'PY'
+import sys
+path = sys.argv[1]
+lines = open(path).read().split("\n")
+for i, l in enumerate(lines):
+    body = l.lstrip()
+    if body.startswith('[ -s "$OUT/reattest.jsonl" ] || {') and "catalogue status" in body:
+        lines[i] = l[:len(l) - len(body)] + "[[ -v STATUS_MODE ]] || " + body
+open(path, "w").write("\n".join(lines))
+PY
+changed=$(diff "$REAL" "$SB/rescan.yml" | grep -c '^>')
+if [ "$changed" -ne 1 ]; then
+  fail "R6 (F71): the variant of case 22 is the real rescan.yml with '[[ -v STATUS_MODE ]] || ' in front of step status's guard line" \
+    "the edit changed $changed line(s) of the copy, wanted exactly 1: the guard line of step status ('[ -s \"\$OUT/reattest.jsonl\" ] || {' naming 'catalogue status') was not found as written, or found more than once; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): a guard skipped whenever STATUS_MODE is set ('[[ -v STATUS_MODE ]] ||', no '\$'; step status declares it under env:, so the record is never tested) fails naming status and STATUS_MODE" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "STATUS_MODE" "(F71, Req 6.63, R6)"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
