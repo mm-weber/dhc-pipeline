@@ -1147,6 +1147,14 @@ jobs:
             grep -qxF "$n" <<<"$active" && continue
             printf '%s\tinactive\t%s\t%s\n' "$n" "$(published_repository "$f")" "$(definition_tags "$f" | paste -sd,)" >> "$OUT/status/definitions.tsv"
           done
+          # The removed list (Req 6.68): each repository of the policy file's
+          # removed list that no current definition publishes to, one a line;
+          # the status reads those repositories' open rows as removed and
+          # leaves them out of the numbers. A list removed_pairs refuses fails
+          # the step here by name, never an empty list that keeps every
+          # removed row open. This line and --removed below are held by
+          # scripts/lint-rescan-reads.sh (R6).
+          removed_unpublished . > "$OUT/status/removed.txt"
           mkdir -p "$OUT/site"
           aperture=$(scripts/triage-policy.sh . aperture)
           ceilings=""
@@ -1181,6 +1189,7 @@ jobs:
             --previous-body "$OUT/status/previous.md" --revocations "$OUT/revocations.json" \
             --run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             --definitions "$OUT/status/definitions.tsv" --admission "$OUT/verify-catalogue.json" --expiries "$OUT/accepted-risk.txt" \
+            --removed "$OUT/status/removed.txt" \
             --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}" --statements "${GITHUB_WORKSPACE}/triage/vex" \
             ${provenance[@]+"${provenance[@]}"} "${month[@]}" \
             --out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"

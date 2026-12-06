@@ -13,14 +13,21 @@
 //	  [--definitions definitions.tsv --admission verify-catalogue.json --expiries accepted-risk.txt --out-html index.html] \
 //	  [--source-url <server>/<owner>/<repo>/blob/<ref> --statements triage/vex] \
 //	  [--provenance-mode off|report|required --provenance provenance.tsv] \
-//	  [--month YYYY-MM [--rollover] [--previous-issue N]] \
+//	  [--month YYYY-MM [--rollover] [--previous-issue N]] [--removed removed.txt] \
 //	  --out-json metrics.json --out-body issue.md
 //
 // --month names the UTC month the status issue covers (Req 6.66): the body
-// carries its marker and the data its month. --rollover starts that month:
-// the previous status's fixed rows stay in the earlier issue, the new month
-// starts from its open findings. --previous-issue N adds the line
-// "Earlier months: #N".
+// carries its marker and the data its month. --rollover starts that month
+// from the previous status's open findings: its fixed rows and the rows it
+// shows as removed, and the rows of a repository in --removed, stay in the
+// earlier issue (Req 6.66 as amended 2026-12-06, 6.68). --previous-issue N,
+// on a rollover, puts #N with the previous status's month in front of the
+// issues the previous status linked: "Earlier months: #479 (2026-12), #151".
+// The list rides in the data as earlier_issues and is kept through the month.
+// --removed names the repositories the policy file's removed list names and
+// no definition publishes to, one a line, as scripts/definition-lib.sh's
+// removed_unpublished prints them (Req 6.68): a row of one that is not fixed
+// reads removed and counts in none of the numbers. A blank line names none.
 // --support is the support statement as scripts/triage-policy.sh prints it
 // (Req 6.49); the issue publishes it beside the clocks it scopes (review D7).
 // --out-html renders the catalogue page from the same data (Req 6.61; task
@@ -93,8 +100,9 @@ func main() {
 	sourceURL := flag.String("source-url", "", "the base the repository's files are served under (<server>/<owner>/<repo>/blob/<ref>); with it, the files a statement's notes name become links (optional; task 15.9)")
 	statementsDir := flag.String("statements", "", "the hand-written statements directory (triage/vex): a <CVE>.openvex.json there is linked as the decision's source (optional; task 15.9)")
 	monthFlag := flag.String("month", "", "YYYY-MM, the UTC month the status issue covers; its marker joins the body and month the data (optional; Req 6.66)")
-	rollover := flag.Bool("rollover", false, "start the month: the previous status's fixed rows are dropped, the month starts from its open findings (optional; Req 6.66)")
-	previousIssue := flag.Int("previous-issue", 0, "the earlier month's status issue number, linked as \"Earlier months: #N\" (optional)")
+	rollover := flag.Bool("rollover", false, "start the month from the previous status's open findings: its fixed rows and the rows it shows as removed, and the rows of a repository in --removed, stay in the earlier issue (optional; Req 6.66, 6.68)")
+	previousIssue := flag.Int("previous-issue", 0, "the earlier month's status issue number; on a rollover #N, with the previous status's month, heads the line of earlier months, followed by the issues the previous status linked: \"Earlier months: #N (YYYY-MM), ...\"; the list is kept through the month (optional; Req 6.66)")
+	removedFile := flag.String("removed", "", "the repositories the policy file's removed list names that no definition publishes to, one a line, as scripts/definition-lib.sh's removed_unpublished prints them; a row of one that is not fixed reads removed and counts in none of the numbers (optional; Req 6.68)")
 	outJSON := flag.String("out-json", "", "where to write metrics.json (required)")
 	outBody := flag.String("out-body", "", "where to write the issue body (required)")
 	flag.Parse()
@@ -171,6 +179,18 @@ func main() {
 		in.HandStatements = map[string]bool{}
 		for _, f := range files {
 			in.HandStatements[strings.TrimSuffix(filepath.Base(f), ".openvex.json")] = true
+		}
+	}
+	if *removedFile != "" {
+		data, err := os.ReadFile(*removedFile)
+		if err != nil {
+			fatal("removed: " + err.Error())
+		}
+		in.Removed = map[string]bool{}
+		for _, line := range strings.Split(string(data), "\n") {
+			if repo := strings.TrimSpace(line); repo != "" {
+				in.Removed[repo] = true
+			}
 		}
 	}
 	if *kevFile != "" {

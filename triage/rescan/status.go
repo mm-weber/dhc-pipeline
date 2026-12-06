@@ -118,11 +118,18 @@ type StatusInputs struct {
 	// empty: no month named. Rollover starts that month: the previous rows
 	// with status fixed stay in the previous month's issue and are dropped
 	// before the clocks are computed, so the month starts from the previous
-	// status's open findings only. PreviousIssue is the earlier month's issue
-	// number the body links, 0 for none.
+	// status's open findings only. The previous rows with status removed and
+	// the rows of a repository in Removed stay behind the same way, leaving
+	// no first seen (Req 6.66 as amended 2026-12-06, 6.68). PreviousIssue is
+	// the issue the month continues, 0 for none; on a rollover it heads the
+	// earlier months the body links, with the previous status's month, and
+	// the previous status's list follows (Req 6.66 as amended 2026-12-06).
 	Month         string
 	Rollover      bool
 	PreviousIssue int
+	// Removed names the repositories the policy file's removed list names and no current definition publishes to (Req 6.68); nil: none.
+	// A previous row shown as removed whose repository is not in it is read as undecided or decided again, outside a rollover.
+	Removed map[string]bool
 }
 
 // The re-attestation record's words for a digest (F69, F71; Req 6.63,
@@ -201,11 +208,27 @@ type StatusData struct {
 	// Provenance is the provenance coverage the day's check measured (Req
 	// 2.29, 2.30), as the status tool loaded it; nil when it was given none.
 	Provenance *ProvenanceStatus `json:"provenance,omitempty"`
-	// PreviousIssue is the earlier month's status issue the body links
-	// ("Earlier months: #M"). It is published data (F72 follow-up): the
+	// PreviousIssue is the earlier month's status issue the month continues,
+	// the first of EarlierIssues. It is published data (F72 follow-up): the
 	// workflow passes --previous-issue only on the rollover day, so the next
-	// days carry it forward from the previous status; absent when 0.
+	// days carry it forward from the previous status; absent when 0. The body
+	// writes the line of earlier months when it or EarlierIssues names an
+	// issue (Req 6.66 as amended 2026-12-06).
 	PreviousIssue int `json:"previous_issue,omitempty"`
+	// EarlierIssues are the earlier months' status issues the body links on
+	// one line, newest first: "Earlier months: #479 (2026-12), #151" (Req
+	// 6.66 as amended 2026-12-06); absent when none. Data with a
+	// PreviousIssue and no EarlierIssues (built by hand, or published before
+	// the list) counts as the list of that one number without a month. The
+	// list alone writes the line, with or without a PreviousIssue.
+	EarlierIssues []EarlierIssue `json:"earlier_issues,omitempty"`
+}
+
+// EarlierIssue is one earlier month's status issue: its number and, where the
+// status it was published in named one, its month (YYYY-MM).
+type EarlierIssue struct {
+	Number int    `json:"number"`
+	Month  string `json:"month,omitempty"`
 }
 
 // SupportStatement names the supported set and what a superseded digest
@@ -279,7 +302,7 @@ type FindingClock struct {
 	Severity   string   `json:"severity"`
 	KEV        bool     `json:"kev"`
 	Digests    []string `json:"digests,omitempty"`  // supported digests carrying it today
-	Status     string   `json:"status"`             // undecided | decided | fixed
+	Status     string   `json:"status"`             // undecided | decided | fixed | removed (a repository on the removed list, not fixed; Req 6.68)
 	Decision   string   `json:"decision,omitempty"` // affected | not_affected | fixed, once decided
 	FirstSeen  string   `json:"first_seen"`         // the statement timestamp, never later than published before
 	Decided    string   `json:"decided,omitempty"`  // action_statement_timestamp (affected) or the statement timestamp
@@ -634,6 +657,29 @@ func BuildStatus(in StatusInputs) StatusData {
 				fixedSeen[k] = f.FirstSeen
 				continue // a fixed row stays in the month it was fixed in
 			}
+			if in.Rollover && (f.Status == "removed" || in.Removed[f.Repository]) {
+				// a removed row, or one of a repository now in Removed,
+				// stays in the month it was shown in and leaves no first
+				// seen: nothing scans its repository again (Req 6.66 as
+				// amended 2026-12-06, 6.68)
+				continue
+			}
+			if f.Status == "removed" && !in.Removed[f.Repository] {
+				// a row shown as removed whose repository has left the
+				// removed list is a finding again: the rule holds only
+				// while the list names the repository (Req 6.68). It is
+				// read as it stood before it was removed, decided where it
+				// carries a decision, else undecided, everything else as
+				// published, so every rule below reads it like any other
+				// row. Example: drill-app published again in the month its
+				// rows read removed, its entry gone from the list, its
+				// undecided CVE-2025-30204 reads undecided and over its
+				// ceiling again.
+				f.Status = "undecided"
+				if f.Decision != "" {
+					f.Status = "decided"
+				}
+			}
 			if _, dup := previous[k]; !dup {
 				previousOrder = append(previousOrder, k)
 			}
@@ -886,14 +932,22 @@ func BuildStatus(in StatusInputs) StatusData {
 		p := previous[k]
 		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: p.Severity, KEV: in.KEV[k.cve] || p.KEV,
 			Status: p.Status, Decision: p.Decision, FirstSeen: p.FirstSeen, Decided: p.Decided, Fixed: p.Fixed, Attested: p.Attested}
-		if repoScanned[k.repo] {
+		switch {
+		case in.Removed[k.repo] && p.Status != "fixed":
+			// a repository on the removed list that no definition publishes
+			// to: nothing scans it, so the row could never read fixed, and
+			// nothing is left to decide for. It reads removed with its first
+			// seen, decision and decision time as published, gets no age or
+			// ceiling and counts in none of the numbers (Req 6.68)
+			f.Status = "removed"
+		case repoScanned[k.repo]:
 			// absent from every supported digest of a repository that was
 			// looked at today: fixed, on the first such day (Req 6.46)
 			f.Status = "fixed"
 			if f.Fixed == "" {
 				f.Fixed = todayStr
 			}
-		} else {
+		default:
 			// not looked at completely today: carried as published, its
 			// "not re-attested today" mark included (Req 6.63, 6.64)
 			f.Attestation = p.Attestation
@@ -948,6 +1002,7 @@ func BuildStatus(in StatusInputs) StatusData {
 		GeneratedAt:   now.UTC().Format("2006-01-02T15:04:05Z"),
 		Month:         in.Month,
 		PreviousIssue: previousIssue(in),
+		EarlierIssues: earlierIssues(in),
 		Run:           in.Run,
 		Policy:        StatusPolicy{Aperture: in.Aperture, Ceilings: in.Ceilings, KEVCeiling: in.KEVCeiling},
 		Repositories:  repoList,
@@ -969,6 +1024,41 @@ func previousIssue(in StatusInputs) int {
 	return 0
 }
 
+// earlierIssues is the list of earlier months the status links (Req 6.66 as
+// amended 2026-12-06): on a rollover with --previous-issue N, N with the
+// previous status's month, then the previous status's list; outside a
+// rollover the previous status's list, unchanged, so the line is kept in
+// every later status of the month. A rollover without --previous-issue
+// links none.
+func earlierIssues(in StatusInputs) []EarlierIssue {
+	if !in.Rollover {
+		if in.Previous == nil {
+			return nil
+		}
+		return earlierOf(*in.Previous)
+	}
+	if in.PreviousIssue <= 0 {
+		return nil
+	}
+	if in.Previous == nil {
+		return []EarlierIssue{{Number: in.PreviousIssue}}
+	}
+	return append([]EarlierIssue{{Number: in.PreviousIssue, Month: in.Previous.Month}}, earlierOf(*in.Previous)...)
+}
+
+// earlierOf is the list of earlier months a status links: its EarlierIssues,
+// or, for data with only a PreviousIssue (built by hand, or published before
+// the list), that one number without a month.
+func earlierOf(s StatusData) []EarlierIssue {
+	if len(s.EarlierIssues) > 0 {
+		return s.EarlierIssues
+	}
+	if s.PreviousIssue > 0 {
+		return []EarlierIssue{{Number: s.PreviousIssue}}
+	}
+	return nil
+}
+
 func ceilingFor(in StatusInputs, severity string, kev bool) (int, bool) {
 	if kev {
 		return in.KEVCeiling, in.KEVCeiling > 0
@@ -978,9 +1068,13 @@ func ceilingFor(in StatusInputs, severity string, kev bool) (int, bool) {
 }
 
 func aggregate(rows []FindingClock) StatusAggregates {
-	ag := StatusAggregates{Findings: len(rows)}
+	ag := StatusAggregates{}
 	var toDecision, toFix []float64
 	for _, f := range rows {
+		if f.Status == "removed" {
+			continue // a removed repository's row counts nowhere (Req 6.68)
+		}
+		ag.Findings++
 		switch f.Status {
 		case "undecided":
 			ag.Undecided++
@@ -1025,8 +1119,9 @@ func median(xs []float64) *float64 {
 // ---- the status issue (Req 6.47) ----
 
 // RenderStatusIssue is the issue body: the marker, the numbers, the open
-// findings against their ceilings, the fixed ones folded away, and the
-// metrics JSON in a fenced block the next run reads back (ExtractFencedJSON).
+// findings against their ceilings, the fixed ones folded away, the removed
+// ones folded apart when there are any (Req 6.68), and the metrics JSON in a
+// fenced block the next run reads back (ExtractFencedJSON).
 // shortDigest renders sha256:<64 hex> as sha256:<12 hex>, the table's width.
 func shortDigest(d string) string {
 	const prefix = "sha256:"
@@ -1043,8 +1138,16 @@ func RenderStatusIssue(s StatusData) string {
 		fmt.Fprintf(&b, StatusMonthMarker+"\n", s.Month)
 	}
 	b.WriteString("## Catalogue status\n\n")
-	if s.PreviousIssue > 0 {
-		fmt.Fprintf(&b, "Earlier months: #%d\n\n", s.PreviousIssue)
+	if earlier := earlierOf(s); len(earlier) > 0 {
+		var names []string
+		for _, e := range earlier {
+			name := fmt.Sprintf("#%d", e.Number)
+			if e.Month != "" {
+				name += " (" + e.Month + ")"
+			}
+			names = append(names, name)
+		}
+		fmt.Fprintf(&b, "Earlier months: %s\n\n", strings.Join(names, ", "))
 	}
 	b.WriteString("The clocks over the supported set (Req 6.46, 6.47), read from the attested OpenVEX statements and today's attested scan reports: ")
 	b.WriteString("first seen is the statement's timestamp, decided its decision time, fixed the first day a finding was absent, reported and suppressed alike, from every supported digest of its repository. ")
@@ -1110,10 +1213,14 @@ func RenderStatusIssue(s StatusData) string {
 
 	open := []FindingClock{}
 	fixed := []FindingClock{}
+	removed := []FindingClock{}
 	for _, f := range s.Findings {
-		if f.Status == "fixed" {
+		switch f.Status {
+		case "fixed":
 			fixed = append(fixed, f)
-		} else {
+		case "removed":
+			removed = append(removed, f)
+		default:
 			open = append(open, f)
 		}
 	}
@@ -1173,6 +1280,20 @@ func RenderStatusIssue(s StatusData) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("</details>\n\n")
+
+	// A removed repository's rows follow, apart and folded (Req 6.68); with
+	// none there is no block, and the body reads as before.
+	if len(removed) > 0 {
+		fmt.Fprintf(&b, "<details><summary>removed (%d)</summary>\n\n", len(removed))
+		b.WriteString("Findings of repositories on the policy file's removed list that no definition publishes to, as last published: counted in none of the numbers above (Req 6.68) and not carried into the next month's issue (Req 6.66).\n\n")
+		b.WriteString("| Repository | Finding | Package | Severity | First seen | Decided | Last decision |\n")
+		b.WriteString("|---|---|---|---|---|---|---|\n")
+		for _, f := range removed {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n",
+				shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, day(f.FirstSeen), day(f.Decided), decisionCell(f.Attested))
+		}
+		b.WriteString("\n</details>\n\n")
+	}
 
 	data, _ := json.MarshalIndent(s, "", " ")
 	b.WriteString("```json\n")

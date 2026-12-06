@@ -1387,7 +1387,15 @@ rows, so a month starts from its open findings and a fixed finding stays in the 
 fixed in; one of them that a digest carries again on that run starts a new row whose first
 seen is the earlier of the published one and that day's, on a re-attested digest as on one
 not trusted that day, and a fixed row published without a package serves a package back
-under its id the same way (Req 6.66 as amended 2026-12-06). The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
+under its id the same way (Req 6.66 as amended 2026-12-06). The rows shown as removed stay
+behind like the fixed ones (Req 6.68, below). The closed issues are the log (the owner's
+decision of 2026-12-06): a month's issue carries nothing of an earlier month but one line
+naming every earlier status issue, newest first, "Earlier months: #479 (2026-12), #151": the
+issue it continues, with the month its data named, then the issues that one linked. The list
+rides in the data as `earlier_issues`, built on the rollover and carried unchanged through
+the month; data published before it, which holds only `previous_issue`, counts as that one
+number. A finding that returns in a later month than the one it was fixed in, after that
+month's first run, starts a new row, and the line leads to the old one. The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
 whole answer, the new body, the month and the previous body; it is tested with a stub `gh`
 (review of PR B, finding 3: as inline shell held only by a lint, all nine mutants of its order
 passed). It creates "Catalogue status YYYY-MM" first; only after it succeeded each earlier
@@ -1400,7 +1408,21 @@ repeated too (finding 2: `current 477`, `close 151`, `legacy 151` retitles and c
 #151; before, the owner set the title by hand). One rescan runs at a time: the workflow's
 concurrency group `rescan` with `cancel-in-progress: false` (finding 1), so a dispatch on a
 month's first day waits for the scheduled run instead of creating the month's issue twice.
-One limit stays: the monthly issue bounds the fixed rows, not the open ones.
+One limit stays: the monthly issue bounds the fixed rows, not the open ones. One kind of
+open row is bounded since Req 6.68 (the owner's decision of 2026-12-06): a finding of a
+repository on the removed list that no current definition publishes to. Nothing scans such a
+repository, so its row could never read fixed, and no definition is left to decide for, so
+it could not be decided either; it stayed open and one day counted as over its ceiling. It
+now reads `removed`, in a folded list of its own in the month's issue, counts in none of the
+numbers, is on no part of the page, and stays behind at the rollover. The status step
+computes the repositories with `removed_unpublished` (definition-lib.sh, over the two
+readers check-removed.sh uses) and hands them to the status tool as `--removed`; rule R6 of
+lint-rescan-reads.sh holds the hand-over, because an empty or missing list would keep those
+rows open without a word. The rule holds while the list names the repository: a row that
+read removed is a finding again, undecided or decided as it stood, once its pair is
+published again and the entry has left the list. Example: drill-app's CVE-2025-30204,
+undecided since 2026-10-18, would have counted as over its 90-day ceiling from 2027-01-17
+on.
 
 The two feeds an issue quotes are held the same way (cluster 3.6; findings F18, F19, F26).
 A KEV file is the catalogue only when its `vulnerabilities` is a non-empty list and the

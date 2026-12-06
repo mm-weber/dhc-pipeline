@@ -275,3 +275,101 @@ func TestRenderCataloguePage_DrawsEachAttestationWordInItsStyle(t *testing.T) {
 		})
 	}
 }
+
+// A removed repository's row is on no list and on no card of the catalogue
+// page (Req 6.68, added 2026-12-06; PR G item 39). The status issue lists such
+// a row apart, folded; the page shows it nowhere: neither among the open
+// findings nor among the fixed ones, and no card counts it. A card is a
+// definition and a repository on the removed list has none, so the case is
+// built with a definition still naming the repository: the removed row names
+// no digest, and a row naming no digest counts on every card of its
+// repository, so only its status keeps it off that card. Example: drill-app,
+// on the removed list since 2026-11-08, has CVE-2025-30204 (HIGH, golang-jwt)
+// first seen 2026-10-18; on 2027-01-20 its row reads removed, and the page
+// lists it nowhere and counts it on no card, while grafana's undecided finding
+// of the day is listed and counted as before. The control: the same row
+// reading undecided is in the open list and on the card.
+func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
+	const (
+		drill       = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08
+		removed     = "CVE-2025-30204"                 // HIGH, golang-jwt, first seen 2026-10-18
+		jwt         = "pkg:golang/github.com/golang-jwt/jwt/v5"
+		grafanaOpen = "CVE-2026-100360" // in grafana's report today, undecided since 2027-01-10
+	)
+	build := func(status string) Page {
+		s := StatusData{
+			SchemaVersion: 1, GeneratedAt: "2027-01-20T06:00:00Z",
+			Policy: StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14},
+			Repositories: []RepoStatus{
+				{Repository: grafanaRepo, Digests: []DigestStatus{{Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Platforms: []string{"linux/amd64", "linux/arm64"},
+					Scanned: true, Document: true, Attestation: "attested"}}}},
+			Findings: []FindingClock{
+				{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx}, Status: "undecided",
+					FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(10), CeilingDays: days(90)},
+				// as BuildStatus carries a removed row: no digest, no age, no ceiling
+				{Repository: drill, ID: removed, Package: jwt, Severity: "HIGH", Status: status, FirstSeen: "2026-10-18T00:00:00Z",
+					Attested: &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision"}},
+			},
+			Aggregates: StatusAggregates{Findings: 1, Undecided: 1, OldestUndecidedDays: days(10)},
+		}
+		p := BuildPage(s, []Definition{
+			{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}},
+			// a definition still naming drill-app's repository: the card that could count the row
+			{Name: "drill-app", Active: false, Repository: drill, Tags: []string{"0-alpine3.23"}},
+		}, nil)
+		if len(p.Cards) != 2 || p.Cards[0].Name != "grafana" || p.Cards[1].Name != "drill-app" {
+			t.Fatalf("one card per definition, declared order: %+v", p.Cards)
+		}
+		return p
+	}
+	listed := func(rows []FindingClock, id string) bool {
+		for _, f := range rows {
+			if f.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	high := func(c Card) SeverityCount {
+		for _, sc := range c.Severities {
+			if sc.Severity == "HIGH" {
+				return sc
+			}
+		}
+		return SeverityCount{}
+	}
+
+	// The control: the same row reading undecided is in the open list and
+	// counted on drill-app's card, so the card is one that could count it.
+	ctl := build("undecided")
+	if !listed(ctl.Open, removed) || high(ctl.Cards[1]).Count != 1 || ctl.Cards[1].Undecided != 1 ||
+		!strings.Contains(RenderCataloguePage(ctl), "<td>"+removed+"</td>") {
+		t.Fatalf("control: drill-app's %s reading undecided is in the open list and on drill-app's card; open %+v, card %+v", removed, ctl.Open, ctl.Cards[1])
+	}
+
+	p := build("removed")
+	if listed(p.Open, removed) {
+		t.Errorf("drill-app's removed %s is not in the page's open list; got %+v", removed, p.Open)
+	}
+	if listed(p.Fixed, removed) {
+		t.Errorf("drill-app's removed %s is not in the page's fixed list; got %+v", removed, p.Fixed)
+	}
+	if len(p.Open) != 1 || p.Open[0].ID != grafanaOpen || len(p.Fixed) != 0 {
+		t.Errorf("the open list is grafana's %s alone and the fixed list is empty; got open %+v, fixed %+v", grafanaOpen, p.Open, p.Fixed)
+	}
+	d := p.Cards[1]
+	for _, sc := range d.Severities {
+		if sc.Count != 0 || sc.Undecided != 0 || sc.OverCeiling != 0 {
+			t.Errorf("drill-app's card counts no %s finding: the removed %s counts on no card; got %+v", sc.Severity, removed, sc)
+		}
+	}
+	if d.Undecided != 0 || d.OverCeiling != 0 || d.Fixed != 0 {
+		t.Errorf("drill-app's card: undecided 0, over ceiling 0, fixed 0; got undecided %d, over ceiling %d, fixed %d", d.Undecided, d.OverCeiling, d.Fixed)
+	}
+	if g := p.Cards[0]; high(g).Count != 1 || high(g).Undecided != 1 || g.Undecided != 1 {
+		t.Errorf("grafana's card counts its undecided %s as before; got %+v", grafanaOpen, g)
+	}
+	if html := RenderCataloguePage(p); strings.Contains(html, removed) {
+		t.Errorf("the rendered page names drill-app's removed %s nowhere", removed)
+	}
+}
