@@ -138,12 +138,15 @@ SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"  # the summary step's lines reporting the 
 # digests not re-attested today, and its read of the record outlives a last
 # line cut off (the re-attestation killed while writing): the names jq
 # printed before that line stay, and the status line says the record could
-# not be read to its end (case 23). reads_wf writes them by default, so every
-# good workflow of this file carries them; a case overrides one variable for
-# one variant and restores it.
+# not be read to its end (case 23). As in the real rescan.yml's summary step,
+# the status line carries the 'not re-attested today' part (notre_line) only
+# when a digest failed, and the cut note (record_cut) only from the '||' of
+# the read, so on an ordinary day it claims neither (case 25). reads_wf
+# writes them by default, so every good workflow of this file carries them;
+# a case overrides one variable for one variant and restores it.
 RECORD_GUARD_GOOD='[ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
 STATUS_BUILD_GOOD='go -C triage/rescan run ./cmd/rescan-status \'"${NL}            "'--enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" \'"${NL}            "'--out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"'
-SUMMARY_STATUS_GOOD='record_cut=""'"${NL}          "'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read to its end (it stops at a line jq cannot read, as a re-attestation killed while writing leaves one), so more digests may be missing here"'"${NL}          "'echo "- catalogue status: $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)${record_cut}"'
+SUMMARY_STATUS_GOOD='record_cut=""'"${NL}          "'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read to its end (it stops at a line jq cannot read, as a re-attestation killed while writing leaves one), so more digests may be missing here"'"${NL}          "'notre_line=""'"${NL}          "'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}          "'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}${record_cut}"'
 RECORD_GUARD="$RECORD_GUARD_GOOD"    # the status step's refusal on a missing or empty record
 STATUS_BUILD="$STATUS_BUILD_GOOD"    # the status step's call of rescan-status
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"  # the summary step's lines naming the digests not re-attested today
