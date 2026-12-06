@@ -189,6 +189,20 @@ Files: scripts/reattest.sh and its test, triage/rescan/{status.go, status_test.g
 
 **What this cannot guarantee.** A status built on a day a digest failed shows that digest's clocks as of the last published status, not today's; a finding that first appeared on that digest today has no attested statement and is drawn from the report. The monthly issue bounds the fixed rows, not the open ones: a month with many open findings is as long as they are. #151's size was the owner's count; the 65,536-character body limit the finding named was not checked against a body of 88,362 characters that still updates.
 
+### PR D: a skipped digest keeps its rows (review of PR C, the out-of-scope finding)
+
+The owner's option A of 2026-12-06. Today (main 2192365) BuildStatus takes only a digest whose re-attestation failed down the path that keeps the previous rows (status.go, `failed := d.Attestation == notReattestedToday`). A digest skipped for a missing report has no document that day, and `readDigest` reads no document as undecided, so every finding its remaining reports carry is drawn undecided. Read in the code and in the review's run on the data of #479 (grafana's 14 decided rows undecided, 2 over ceiling); not seen in a live run. Fix dates are already safe on such a day: a repository with an incomplete scan writes none (`repoScanned`).
+
+21a. **Requirement first**: Req 6.64 amended (requirements.md, the second review amendment of 2026-12-06): the clocks of a digest not scanned completely are the last published ones, with 6.63's exception for a returned fix. No new criterion number: the same event, a day a scan fails, proves both halves, so ledger row 6.64 carries both.
+22. **A skipped digest's findings keep their rows** (test first in status_test.go, one behaviour over the three skip words `attested earlier, not re-checked today`, `not attested` and `not re-checked, attestation unknown`). A finding carried only by digests the record does not call `attested` that day, failed or skipped, keeps its previous row unchanged. Example: the arm64 scan of grafana@sha256:9f8e... fails; a HIGH in its amd64 report, first seen 2026-11-02 and decided not affected 2026-11-05, keeps status, both dates and its attested decision.
+23. **What follows from the same path, pinned** (each pin shown to fail on a mutant, or test first where it does not hold yet): a finding new on a skipped digest reads undecided from the report, marked "not re-attested today"; a row last published fixed that the day's report carries again reads undecided and marked, first seen kept; a finding also on a re-attested digest of the repository is computed from that one; no fix date in the repository that day; at the command level, a skip line of `reattest.jsonl` reaches the builder (cmd/rescan-status/main_test.go).
+24. **Refactor**: the record's words as constants in one place (today literals in cmd/internal/inputs/inputs.go and one constant in status.go).
+25. **Documents and ledger**: the manual (the day a digest's scan fails, beside the day its re-attestation fails; the attestation-word table), design.md and docs/lanes.md where they describe a skipped digest, live-evidence row 6.64.
+
+Files: triage/rescan/{status.go, status_test.go, cmd/internal/inputs/inputs.go, cmd/rescan-status/main_test.go}, docs/user-manual.md, design.md, docs/lanes.md, docs/live-evidence.md. The workflow and scripts/reattest.sh do not change.
+
+**What this cannot guarantee.** On a day a digest is skipped its clocks are those of the last published status; a decision made that day (a new statement in the VEX source) shows on the first day the digest is scanned completely again. A finding that only the platform whose scan failed carries is not seen that day at all; its row is carried forward as it was, as today.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.
