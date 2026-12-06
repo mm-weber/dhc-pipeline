@@ -1945,6 +1945,38 @@ LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (Req 6.54): a lifecycle step whose read of the record stops on a cut-off line with jq's own words (no '||' after it that names the cause) fails naming lifecycle_apply and 'could not be read whole'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "could not be read whole" "(Req 6.54"
 
+# 66: the lines of step lifecycle_apply from its first through its read of
+#     the record call no gh, and the lint does not run such a line (Req
+#     6.54; R6; review of PR F, finding 1; a follow-up of case 65). Case 65
+#     runs those lines with a cut-off record and a whole one, and they may
+#     read no variable but OUT, so the record is read before anything else
+#     is. But gh takes GH_TOKEN from the environment: a line calling gh
+#     names no variable, passes both runs, and on a runner acts before the
+#     record is read. A command word gh in those lines, comment lines left
+#     out, is refused by name, and the lines are then not run. The shape
+#     this refuses is the good read with the line 'gh issue close 1
+#     --comment "closed early" > /dev/null || true' above it in the step.
+#     Example: an edit moves a close above the read; on a day the record is
+#     cut off, issue 1 is closed on evidence that was never attested, and
+#     the step stops by name only after it. And the lint itself, run on a
+#     developer's machine with gh logged in, would have closed issue 1. The
+#     lint runs here with a stub gh first on PATH that writes a line to
+#     gh-called in the case's folder; when that file is there after the
+#     run, this case fails with its own message, since the lint ran the
+#     line. It fails naming step 'lifecycle_apply', gh and the requirement,
+#     "(Req 6.54"
+LIFECYCLE_READ='gh issue close 1 --comment "closed early" > /dev/null || true'"${NL}${IND}$LIFECYCLE_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+mkdir "$SB/bin"
+printf '#!/bin/sh\necho "gh $*" >> "%s/gh-called"\nexit 0\n' "$SB" > "$SB/bin/gh"; chmod +x "$SB/bin/gh"
+out=$(PATH="$SB/bin:$PATH" "$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a gh call above the lifecycle step's read of the record (gh issue close 1, naming no variable, since gh takes GH_TOKEN from the environment) fails naming lifecycle_apply and gh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "gh issue close 1" "(Req 6.54"
+if [ -e "$SB/gh-called" ]; then
+  fail "R6 (Req 6.54): the lint does not run a gh line of step lifecycle_apply above its read of the record" \
+    "the stub gh first on PATH was called during the lint's run: $(paste -sd';' "$SB/gh-called"); the lint ran the line, and with a real gh logged in it would have closed issue 1"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
