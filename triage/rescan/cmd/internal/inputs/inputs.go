@@ -20,10 +20,12 @@ import (
 )
 
 // LoadSupported reads the enumeration and, for every supported digest, its
-// platform manifests, the document (when reattestDir is given) and the
-// reports. A document or report that does
+// platform manifests and the reports, then, when reattestDir is given, every
+// digest's document through LoadDocuments. A document or report that does
 // not parse is an error, not an empty input: a computation over half the
-// evidence would be wrong by construction.
+// evidence would be wrong by construction. rescan-status passes no
+// reattestDir and calls LoadDocuments itself after LoadReattestRecord, so
+// that a failed digest's document is not read.
 func LoadSupported(enumeration, reattestDir, reportsDir string) ([]rescan.SupportedDigest, error) {
 	f, err := os.Open(enumeration)
 	if err != nil {
@@ -64,21 +66,6 @@ func LoadSupported(enumeration, reattestDir, reportsDir string) ([]rescan.Suppor
 	for _, k := range order {
 		d := byKey[k]
 		work := rescan.StatusWorkDirName(d.Repository, d.Digest)
-		if reattestDir != "" {
-			docs, _ := filepath.Glob(filepath.Join(reattestDir, work, "out", "*.openvex.json"))
-			if len(docs) > 0 {
-				sort.Strings(docs)
-				data, err := os.ReadFile(docs[0])
-				if err != nil {
-					return nil, err
-				}
-				doc, err := rescan.ParseVEX(data)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", docs[0], err)
-				}
-				d.Document = &doc
-			}
-		}
 		reports, _ := filepath.Glob(filepath.Join(reportsDir, work+"__*.json"))
 		sort.Strings(reports)
 		for _, r := range reports {
@@ -94,7 +81,43 @@ func LoadSupported(enumeration, reattestDir, reportsDir string) ([]rescan.Suppor
 		}
 		out = append(out, *d)
 	}
+	if reattestDir != "" {
+		if err := LoadDocuments(reattestDir, out); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
+}
+
+// LoadDocuments sets each digest's document, the one attested today, from
+// <reattestDir>/<name>__<12 hex>/out/*.openvex.json; a digest without one
+// keeps none. A digest whose re-attestation failed today (AttestationFailed,
+// set by LoadReattestRecord) has its document not read (F71, Req 6.63): the
+// step that failed may have left it cut off, and the digest's findings keep
+// their last known clocks instead. Any other document that does not parse is
+// an error naming the file.
+func LoadDocuments(reattestDir string, digests []rescan.SupportedDigest) error {
+	for i := range digests {
+		d := &digests[i]
+		if d.AttestationFailed != "" {
+			continue
+		}
+		docs, _ := filepath.Glob(filepath.Join(reattestDir, rescan.StatusWorkDirName(d.Repository, d.Digest), "out", "*.openvex.json"))
+		if len(docs) == 0 {
+			continue
+		}
+		sort.Strings(docs)
+		data, err := os.ReadFile(docs[0])
+		if err != nil {
+			return err
+		}
+		doc, err := rescan.ParseVEX(data)
+		if err != nil {
+			return fmt.Errorf("%s: %w", docs[0], err)
+		}
+		d.Document = &doc
+	}
+	return nil
 }
 
 // LoadReattestRecord sets each digest's attestation from its own line of the

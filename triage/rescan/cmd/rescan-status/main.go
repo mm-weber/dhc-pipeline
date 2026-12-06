@@ -46,9 +46,13 @@
 // reports, <name>__<12 hex>__<platform>.json, scanned with --show-suppressed.
 // --reattest-record is scripts/reattest.sh's reattest.jsonl: each digest's
 // attestation (F69, Req 6.64) is read from its own line; a digest of the
-// enumeration with no line is an error naming it.
-// A document or report that does not parse is an error, not an empty input:
-// a clock read from half the evidence would be wrong by construction.
+// enumeration with no line is an error naming it. The record is read before
+// the documents: a digest whose line is failed has its document not read
+// (F71, Req 6.63), so a document its failed step left cut off does not stop
+// the status; its "document" is false and its findings keep their last known
+// clocks. Without the record every document is read.
+// A document read or a report that does not parse is an error, not an empty
+// input: a clock read from half the evidence would be wrong by construction.
 package main
 
 import (
@@ -68,7 +72,7 @@ import (
 func main() {
 	enumeration := flag.String("enumeration", "", "the rescan's enumeration.tsv (required)")
 	reattestDir := flag.String("reattest", "", "re-attest work directory (rescan-out/reattest) (required)")
-	reattestRecord := flag.String("reattest-record", "", "scripts/reattest.sh's reattest.jsonl; each digest's attestation is read from its line, a digest without one is an error (optional; F69, Req 6.64)")
+	reattestRecord := flag.String("reattest-record", "", "scripts/reattest.sh's reattest.jsonl; each digest's attestation is read from its line, a digest without one is an error, a failed digest's document is not read (optional; F69, F71, Req 6.64, 6.63)")
 	reportsDir := flag.String("reports", "", "supported-set scan reports (rescan-out/trivy) (required)")
 	kevFile := flag.String("kev", "", "CISA KEV catalog JSON (optional)")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (required)")
@@ -133,7 +137,7 @@ func main() {
 		}
 	}
 
-	digests, err := inputs.LoadSupported(*enumeration, *reattestDir, *reportsDir)
+	digests, err := inputs.LoadSupported(*enumeration, "", *reportsDir)
 	if err != nil {
 		fatal(err.Error())
 	}
@@ -141,6 +145,9 @@ func main() {
 		if err := inputs.LoadReattestRecord(*reattestRecord, digests); err != nil {
 			fatal("reattest-record: " + err.Error())
 		}
+	}
+	if err := inputs.LoadDocuments(*reattestDir, digests); err != nil {
+		fatal(err.Error())
 	}
 
 	in := rescan.StatusInputs{
