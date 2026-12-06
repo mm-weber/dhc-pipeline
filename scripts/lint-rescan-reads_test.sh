@@ -1188,6 +1188,52 @@ else
   expect "R6 (F71): a second step calling cmd/rescan-status (status_preview, right after step status, 'if: always()', no guard and no --reattest-record) fails naming status_preview and cmd/rescan-status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "status_preview" "cmd/rescan-status" "(F71, Req 6.63, R6)"
 fi
 
+# 31: without jq on PATH the lint says so by name, before it judges the
+#     workflow (F71, Req 6.63; R6; PR E, review finding 12). Since R6 the
+#     lint runs the run block of step summary under bash, and that block
+#     calls jq to read the re-attestation record. On a machine without jq
+#     the block fails for a reason that is not the workflow's: every read
+#     of the record fails, so no line names the failed digest and the note
+#     that the record could not be read whole is written on an ordinary day
+#     too, and the lint blames step 'summary' for both. The lint names the
+#     missing tool instead: it exits 1 with an '::error::lint-rescan-reads:'
+#     line that holds 'jq' and 'PATH', and judges no step, so no line of its
+#     output names step 'summary'. The run is the real workflow with PATH
+#     set to a folder of links to bash, python3, grep, sort and paste
+#     alone: the lint itself needs bash and python3 (the shebang reaches
+#     env by its full path, and dirname runs only when no workflow is
+#     given), and the runs of step summary call grep, sort and paste beside
+#     jq, so jq is the one tool missing there (with jq linked too, the lint
+#     passes the real workflow in that folder). Example: a developer's
+#     machine without jq; the lint tells them to fix a summary step that is
+#     fine, and they go looking in a block that needs no change. When a
+#     tool to link is not found on this test's PATH, when jq is still found
+#     on the folder's PATH or when python3 cannot import yaml there, the
+#     case fails with its own message and the lint is not run, so it never
+#     passes or fails for another reason
+JQLESS_TOOLS="bash python3 grep sort paste"
+JQLESS=$(mktemp -d)
+for t in $JQLESS_TOOLS; do
+  src=$(type -P "$t") && ln -s "$src" "$JQLESS/$t"
+done
+name="R6 (F71): run without jq on PATH (a folder of links to $JQLESS_TOOLS alone), the lint exits 1 with an '::error::lint-rescan-reads:' line naming jq and PATH, and judges no step (no step 'summary' blamed)"
+missing=""; for t in $JQLESS_TOOLS; do [ -x "$JQLESS/$t" ] || missing="$missing $t"; done
+if [ -n "$missing" ]; then
+  fail "$name" "the tool(s)$missing were not found on this test's PATH, so the folder lacks more than jq; install them, the lint was not run"
+elif found=$(PATH="$JQLESS" "$JQLESS/bash" -c 'command -v jq'); then
+  fail "$name" "jq is still found on the folder's PATH ($found), so the run would not be without jq; fix the folder in this case, the lint was not run"
+elif ! yaml=$(PATH="$JQLESS" "$JQLESS/python3" -c 'import yaml' 2>&1); then
+  fail "$name" "python3 cannot import yaml on the folder's PATH, so the lint would fail for that and not for jq; the lint was not run" "$yaml"
+else
+  out=$(PATH="$JQLESS" "$LINT" "$REAL" 2>&1); rc=$?
+  if grep -qF -- "step 'summary'" <<<"$out"; then
+    fail "$name" "the output names step 'summary': run without jq, the lint judged the workflow and blames step 'summary' for a tool that is missing, where it should name jq and stop" "$out"
+  else
+    expect "$name" 1 "$rc" "$out" "::error::lint-rescan-reads:" "jq" "PATH"
+  fi
+fi
+rm -rf "$JQLESS"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
