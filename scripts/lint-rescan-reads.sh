@@ -223,7 +223,16 @@
 #      'bash {0}', so only that line makes a list removed_unpublished
 #      refuses fail the step; without it the file is left empty and the step
 #      goes on), and a run block without that line, or with a 'set +e'
-#      there, is refused. Example: drill-app's
+#      there, is refused. And the list handed on is the one
+#      removed_unpublished wrote (review of PR G, finding 4): no command of
+#      step status but that line and the commands calling cmd/rescan-status
+#      names the list's file (the text status/removed.txt), so a line that
+#      empties, removes, replaces or appends to it (': >', 'rm -f', 'touch',
+#      'echo ... >>', 'cp /dev/null'), below the write or above it, is
+#      refused; a comment line naming the file is no command. Example: the
+#      real step truncates definitions.tsv with
+#      ': > "$OUT/status/definitions.tsv"'; the same idiom copied below the
+#      write hands the build an empty list. Example: drill-app's
 #      CVE-2025-30204, undecided since 2026-10-18 under a ceiling of 90
 #      days, would count as over ceiling from 2027-01-17 on; with the list
 #      its row reads removed and leaves the numbers.
@@ -346,9 +355,16 @@
 #   refused as an unknown name, a loud false alarm.
 #   For the removed list (Req 6.68): the line writing it is found by its
 #   text, a whole line before the first call, and is not run, and so are
-#   the 'set -e...' and 'set +e' lines before it; a write inside a branch
-#   not taken (an 'if' around it) and a second --removed after the first
-#   on the call are not found.
+#   the 'set -e...' and 'set +e' lines before it and the other commands
+#   naming its file (found by the text status/removed.txt). Not found are:
+#   the write line inside a branch not taken (an 'if' around it), or inside
+#   a function, group or subshell left of '||' (errexit is off there, so a
+#   refused list is left empty and the step goes on); a second --removed
+#   after the first on the call; errexit switched off in its long spelling
+#   ('set +o errexit') or on the set -e line itself
+#   ('set -euo pipefail; set +e'); and a function named removed_unpublished
+#   defined in the step, which the write line then calls instead of the
+#   reader of scripts/definition-lib.sh.
 #   In step status_publish the order is the order of the lines, not of
 #   execution (a close inside a function defined above the create
 #   and called after it would be refused; one defined below and called
@@ -416,6 +432,7 @@ RECORD_ARG = '--reattest-record "$OUT/reattest.jsonl"'  # the re-attestation rec
 RECORD_TEST = '[ -s "$OUT/reattest.jsonl" ]'           # the refusal of a missing or empty record before it (R6, F71)
 REMOVED_ARG = '--removed "$OUT/status/removed.txt"'    # the removed list handed to it (R6, Req 6.68)
 REMOVED_WRITE = 'removed_unpublished . > "$OUT/status/removed.txt"'  # the whole line writing that list before it (R6, Req 6.68)
+REMOVED_FILE = "status/removed.txt"                    # the text naming that list's file, on no other command of step status (R6, Req 6.68)
 # The inputs under OUT that the lines of step status above its guard ask
 # for in the real workflow (.github/workflows/rescan.yml, step id status:
 # the files its loop tests with '[ -e' and the folder it tests with '[ -d');
@@ -778,6 +795,12 @@ elif write_at is not None:
         err(f"step '{STATUS}' has no line 'set -e...' (set -e or set -euo pipefail) before its line '{REMOVED_WRITE}'; {why}")
     elif unset:
         err(f"step '{STATUS}' has the line '{unset[0].strip()}' (a 'set +e') between its 'set -e...' line and its line '{REMOVED_WRITE}'; {why}")
+    # no command of the step names the list's file but the write line and the
+    # calls of STATUS_TOOL, wherever it stands; a step without the write line
+    # is refused for that alone, above (R6, Req 6.68)
+    for l in build_lines:
+        if REMOVED_FILE in l and l.strip() != REMOVED_WRITE and STATUS_TOOL not in l:
+            err(f"step '{STATUS}' names the removed list's file ({REMOVED_FILE}) in the command '{l.strip()}', which is neither its line '{REMOVED_WRITE}' nor a call of {STATUS_TOOL}; the list handed to {STATUS_TOOL} as {REMOVED_ARG} is the one removed_unpublished wrote: nothing may empty, replace or add to it, wherever the line stands, since an empty or missing list keeps every removed repository's rows among the open findings without a word, and a line added to it takes a repository the policy file does not remove out of the numbers (Req 6.68, R6)")
 # the status is built by step status alone: any other step of any job whose
 # run lines call STATUS_TOOL is refused, named by its id, else its name (R6,
 # F71)
@@ -952,5 +975,5 @@ else:
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', calling no gh through its read of the record and run through it, stops by name ('{LIFECYCLE_ERROR} ... {READ_WHOLE}') on a record whose last line is cut off and reaches its end on a whole one")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', calling no gh through its read of the record and run through it, stops by name ('{LIFECYCLE_ERROR} ... {READ_WHOLE}') on a record whose last line is cut off and reaches its end on a whole one")
 PY
