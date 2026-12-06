@@ -118,8 +118,10 @@ type StatusInputs struct {
 	// empty: no month named. Rollover starts that month: the previous rows
 	// with status fixed stay in the previous month's issue and are dropped
 	// before the clocks are computed, so the month starts from the previous
-	// status's open findings only. PreviousIssue is the earlier month's issue
-	// number the body links, 0 for none.
+	// status's open findings only. The previous rows with status removed and
+	// the rows of a repository in Removed stay behind the same way, leaving
+	// no first seen (Req 6.66 as amended 2026-12-06, 6.68). PreviousIssue is
+	// the earlier month's issue number the body links, 0 for none.
 	Month         string
 	Rollover      bool
 	PreviousIssue int
@@ -635,6 +637,13 @@ func BuildStatus(in StatusInputs) StatusData {
 			if in.Rollover && f.Status == "fixed" {
 				fixedSeen[k] = f.FirstSeen
 				continue // a fixed row stays in the month it was fixed in
+			}
+			if in.Rollover && (f.Status == "removed" || in.Removed[f.Repository]) {
+				// a removed row, or one of a repository now in Removed,
+				// stays in the month it was shown in and leaves no first
+				// seen: nothing scans its repository again (Req 6.66 as
+				// amended 2026-12-06, 6.68)
+				continue
 			}
 			if _, dup := previous[k]; !dup {
 				previousOrder = append(previousOrder, k)
