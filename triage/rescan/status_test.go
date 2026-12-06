@@ -3092,3 +3092,59 @@ func TestBuildStatus_NewFindingOnAFailedDigestIsUndecidedAndMarked(t *testing.T)
 		t.Errorf("a row computed from a healthy digest carries no attestation mark; got %v", rowJSON(t, h)["attestation"])
 	}
 }
+
+// A row drawn from a failed digest's report keeps its mark while the digest
+// still fails (F71, Req 6.63, PR C item 18: the previous row is kept
+// unchanged). Day 1's row is new on the failed digest and is marked "not
+// re-attested today"; on day 2 the same digest fails again and the row is
+// carried from day 1's published status, read back from the issue body's
+// JSON as the next run reads it. It keeps the mark, its status and its
+// first seen. Example: valkey@sha256:1a2b... fails with "compile" on
+// 2026-12-06 and again on 2026-12-07; CVE-2026-31004 is new on it on day 1.
+func TestBuildStatus_NewFindingOnAFailedDigestKeepsItsMarkWhileTheDigestStillFails(t *testing.T) {
+	const cve = "CVE-2026-31004"
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) StatusData {
+		t.Helper()
+		raw, ok := ExtractFencedJSON(RenderStatusIssue(s))
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", RenderStatusIssue(s))
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return back
+	}
+	// the failed digest of one day: its re-attestation failed at the compile
+	// step, its report of that day lists the finding, no document is read
+	failedOn := func(reportAt string) SupportedDigest {
+		d := failedValkey(nil, present(reportAt, []TrivyVuln{high(cve)}, nil))
+		d.AttestationFailed = "compile"
+		return d
+	}
+
+	// 2026-12-06: new on the failed digest, no previous row
+	in := policyInputs("2026-12-06")
+	in.Digests = []SupportedDigest{failedOn("2026-12-06T06:20:00Z")}
+	dec6 := publish(BuildStatus(in))
+	first := clock(t, dec6, valkeyRepo, cve)
+	if first.Status != "undecided" || first.FirstSeen != "2026-12-06T06:20:00Z" || first.Attestation != "not re-attested today" {
+		t.Fatalf("day 1: the new finding is undecided, first seen 2026-12-06T06:20:00Z, marked \"not re-attested today\" in the published data; got %+v", first)
+	}
+
+	// 2026-12-07: the same digest fails again; the row is the previous one
+	in = policyInputs("2026-12-07")
+	in.Previous = &dec6
+	in.Digests = []SupportedDigest{failedOn("2026-12-07T06:20:00Z")}
+	f := clock(t, BuildStatus(in), valkeyRepo, cve)
+	if f.Status != "undecided" || f.FirstSeen != "2026-12-06T06:20:00Z" {
+		t.Errorf("day 2: the row keeps its status undecided and first seen 2026-12-06T06:20:00Z; got %+v", f)
+	}
+	if f.Decision != "" || f.Decided != "" || f.Attested != nil {
+		t.Errorf("day 2: the row stays without a decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("day 2: the row keeps \"attestation\": \"not re-attested today\" while its only digest still fails; got %v", got)
+	}
+}
