@@ -21,6 +21,10 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 INDEX="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 M1="sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+# A second grafana digest and its platform manifest, after INDEX in the order
+# reattest.sh walks the enumeration (sorted by repository@digest).
+NEXT="sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+NEXT_M="sha256:e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
 BUILD_ID="https://github.com/acme/dhc/.github/workflows/build.yml@refs/heads/main"
 RESCAN_ID="https://github.com/acme/dhc/.github/workflows/rescan.yml@refs/heads/main"
 # The two facts that name the vulnerability database (Req 6.55): the repository
@@ -46,9 +50,10 @@ envelope() { # <identity: build|rescan> <document.json> -> one DSSE-shaped line 
     | { read -r stmt; printf '{"payloadType":"application/vnd.in-toto+json","payload":"%s","signatures":[]}\n' "$(printf '%s' "$stmt" | base64 -w0)"; } \
     >> "$SB/verify-${who}.jsonl"
 }
-report() { # writes today's report for the one manifest: one uncovered finding
+report() { # [<digest>, INDEX by default] writes today's report for its one manifest: one uncovered finding
+  local d="${1:-$INDEX}"
   mkdir -p "$SB/out/trivy"
-  cat > "$SB/out/trivy/grafana__${INDEX:7:12}__linux-amd64.json" <<JSON
+  cat > "$SB/out/trivy/grafana__${d:7:12}__linux-amd64.json" <<JSON
 {"SchemaVersion":2,"CreatedAt":"2026-09-03T06:00:00Z","ArtifactName":"ghcr.io/acme/dhc/grafana",
  "Results":[{"Target":"usr/share/grafana/bin/grafana","Class":"lang-pkgs","Type":"gobinary","Vulnerabilities":[
    {"VulnerabilityID":"CVE-2026-43871","PkgName":"github.com/apache/thrift","Severity":"HIGH",
@@ -87,6 +92,14 @@ case "$1" in
     echo "no matching attestations" >&2; exit 1 ;;
   attest)
     [ -n "${STUB_FAIL_ATTEST:-}" ] && { echo "stub: refused" >&2; exit 1; }
+    # An attest refused on every attempt for one type and one target, every
+    # other attest answered as below: the file $STUB_DIR/attest-refuse holds
+    # "<vuln|openvex> <target>". Inert unless a case writes it.
+    if [ -f "${STUB_DIR}/attest-refuse" ]; then
+      t=""; p=""; for a in "$@"; do [ "$p" = --type ] && t="$a"; p="$a"; done
+      last="${*: -1}"
+      [ "$t $last" = "$(cat "${STUB_DIR}/attest-refuse")" ] && { echo "stub: $t attest refused for $last" >&2; exit 1; }
+    fi
     # A budget of attempts that fail the way Rekor did on 2026-09-04, then succeed.
     if [ -s "${STUB_DIR}/attest-fail-budget" ] && [ "$(cat "${STUB_DIR}/attest-fail-budget")" -gt 0 ]; then
       echo $(( $(cat "${STUB_DIR}/attest-fail-budget") - 1 )) > "${STUB_DIR}/attest-fail-budget"
@@ -127,12 +140,19 @@ if [ -n "${STUB_CRANE_RECORDS:-}" ] && [[ "$ref" == *@sha256:* ]]; then
   [ -f "$f" ] || { echo "Error: fetching $1 ${ref}: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1; }
   cat "$f"; exit 0
 fi
+# A read of one .att tag that fails with the words in $STUB_DIR/att-<hex>.fail
+# on stderr, every other tag answered as below. Inert unless a case writes it.
+f="${STUB_DIR}/att-${hex}.fail"; [ -f "$f" ] && { echo "Error: fetching manifest ${ref}: $(cat "$f")" >&2; exit 1; }
 f="${STUB_DIR}/att-${hex}.json"; [ -f "$f" ] || { echo MANIFEST_UNKNOWN >&2; exit 1; }
 cat "$f"
 STUB
   cat > "$SB/bin/vexctl" <<'STUB'
 #!/usr/bin/env bash
 printf 'vexctl %s\n' "$*" >> "${STUB_ARGV}"
+# A merge refused for one digest's documents, every other merge answered as
+# below: the file $STUB_DIR/merge-refuse names that digest's work directory
+# (<short name>__<12 hex>). Inert unless a case writes it.
+[ -f "${STUB_DIR}/merge-refuse" ] && [[ "$*" == *"/$(cat "${STUB_DIR}/merge-refuse")/"* ]] && { echo "stub: merge refused" >&2; exit 1; }
 shift; jq -s '{"@context":"https://openvex.dev/ns/v0.2.0","@id":"merged","author":"stub","version":1,"timestamp":"2026-01-01T00:00:00Z",statements:(map(.statements[]))}' "$@"
 STUB
   cat > "$SB/bin/curl" <<'STUB'
@@ -174,6 +194,12 @@ STUB
 # A digest that carries no OpenVEX attestation yet: the first run after a
 # release. Nothing to read, so one read and no retry; the document is attested.
 new_digest() { att "$INDEX" 0; att "$M1" 0; }
+# The healthy digest after INDEX: NEXT has its own report today and carries no
+# OpenVEX attestation yet, so a run that reaches it re-attests it as new.
+next_digest() {
+  printf 'ghcr.io/acme/dhc/grafana\t13-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$NEXT" "$NEXT_M" >> "$SB/enum.tsv"
+  report "$NEXT"; att "$NEXT" 0; att "$NEXT_M" 0
+}
 run() { PATH="$SB/bin:$PATH" "$REATTEST" "$SB/root" "$SB/enum.tsv" "$SB/out" "$@" 2>&1; }
 rec() { jq -r "$1" "$SB/out/reattest.jsonl"; }
 calls() { grep -c "$1" "$STUB_ARGV" || true; }
@@ -516,84 +542,113 @@ run_split; rc=$?
        "want: definition-of ghcr.io/acme/dhc/valkey ${R_INDEX} $SB/root" "got: $(grep '^definition-of ' "$STUB_ARGV" || echo none)"
 unset STUB_CRANE_RECORDS
 
-# 17: every failure is recorded (Req 6.63; spec "Plan 2.4, batch 2", PR C,
-#     item 15). The lifecycle withholds a day's closes for each record line
-#     with `failed` (rescan.yml, "select(.failed != null)"), so a failure that
-#     writes no such line lets a close through. Three paths, each made to fail
-#     alone on the one grafana digest: the vexctl merge of two previously
-#     attested documents, the compile (here an issue map that does not exist,
-#     which compile-vex.sh refuses), and the OpenVEX attest after its three
-#     attempts. Each writes exactly one line for the digest, with its
-#     repository, the reason in `failed` and the retries, and the run exits 1.
+# 17: every failure is recorded, and the run goes on to the next digest
+#     (Req 6.63; spec "Plan 2.4, batch 2", PR C, items 15 and 18; PR C
+#     review, finding 2). The lifecycle withholds a day's closes for each
+#     record line with `failed` (rescan.yml, "select(.failed != null)"), so a
+#     failure that writes no such line lets a close through. A digest of the
+#     enumeration with no line in the record makes rescan-status refuse the
+#     whole day's status ("no line for ...", triage/rescan/cmd/internal/inputs),
+#     which would undo F71 for every other digest, so a failure that ends the
+#     run instead of going on to the next digest loses that digest's line.
+#     Each failure path is made to fail alone on the grafana digest INDEX: its
+#     definition, the attest of its scan report, the read of its previous
+#     document, the vexctl merge of two previously attested documents, the
+#     compile (here INDEX's report for today has no CreatedAt, which
+#     compile-vex.sh refuses; an issue map that does not exist would be
+#     refused for NEXT too), and the OpenVEX attest after its three attempts.
+#     Each writes exactly one line for INDEX, with its repository, the reason
+#     in `failed` and the retries, and the run exits 1. NEXT, the healthy
+#     digest after it in the enumeration, is re-attested and has its own line.
 failure_recorded() { # <want failed> <want retries> <test name> [env for run...]
-  local want="$1" want_retries="$2" name="$3" lines got_failed got_repo got_retries; shift 3
-  out=$(env REATTEST_RETRY_DELAY=0 "$@" PATH="$SB/bin:$PATH" "$REATTEST" "$SB/root" "$SB/enum.tsv" "$SB/out" 2>&1); rc=$?
+  local want="$1" want_retries="$2" name="$3, and the next digest still gets its own line"
+  local lines got_failed got_repo got_retries next_lines next_reattested; shift 3
+  next_digest
+  out=$(env REATTEST_RETRY_DELAY=0 REATTEST_READ_RETRY_DELAY=0 "$@" PATH="$SB/bin:$PATH" "$REATTEST" "$SB/root" "$SB/enum.tsv" "$SB/out" 2>&1); rc=$?
   lines=$(jq -c --arg d "$INDEX" 'select(.digest == $d)' "$SB/out/reattest.jsonl" | grep -c . || true)
   got_failed=$(rec 'select(.digest == "'"$INDEX"'") | .failed // "no failed key"' | head -n1)
   got_repo=$(rec 'select(.digest == "'"$INDEX"'") | .repository' | head -n1)
   got_retries=$(rec 'select(.digest == "'"$INDEX"'") | .retries // "none"' | head -n1)
+  next_lines=$(jq -c --arg d "$NEXT" 'select(.digest == $d)' "$SB/out/reattest.jsonl" | grep -c . || true)
+  next_reattested=$(rec 'select(.digest == "'"$NEXT"'") | .reattested' | head -n1)
   [ "$rc" -eq 1 ] && [ "$lines" -eq 1 ] && [ "$got_failed" = "$want" ] \
     && [ "$got_repo" = "ghcr.io/acme/dhc/grafana" ] && [ "$got_retries" = "$want_retries" ] \
+    && [ "$next_lines" -eq 1 ] && [ "$next_reattested" = "true" ] \
     && pass "$name" \
     || fail "$name" "rc=$rc, want 1" "record lines for ${INDEX}: $lines, want 1" \
          "failed: $got_failed, want: $want" "repository: $got_repo, want: ghcr.io/acme/dhc/grafana" \
-         "retries: $got_retries, want: $want_retries" "record: $(cat "$SB/out/reattest.jsonl")" "$out"
+         "retries: $got_retries, want: $want_retries" \
+         "record lines for ${NEXT}: $next_lines, want 1" "reattested for ${NEXT}: ${next_reattested:-none}, want true" \
+         "record: $(cat "$SB/out/reattest.jsonl")" "$out"
 }
-# the merge: two documents verify on the digest (as case 5), and vexctl fails
+# the definition: the helper refuses for INDEX (as case 15)
+fresh; echo "the index lists no attestation manifest" > "$SB/definition-fail-${INDEX#sha256:}"
+failure_recorded "definition unreadable" 0 \
+  "a digest whose definition cannot be read is recorded: one line, failed \"definition unreadable\""
+# the scan report: every attest of INDEX's report to its manifest is refused,
+# three attempts (two retries)
+fresh; echo "vuln ghcr.io/acme/dhc/grafana@${M1}" > "$SB/attest-refuse"
+failure_recorded "scan report attestation" 2 \
+  "a failed attestation of the scan report is recorded: one line, failed \"scan report attestation\""
+# the previous document: the registry shows one OpenVEX attestation on INDEX
+# (the default sandbox) and nothing verifies in three attempts (as case 13)
+fresh
+failure_recorded "previous document unreadable" 0 \
+  "an OpenVEX attestation the registry shows and no attempt can read is recorded: one line, failed \"previous document unreadable\""
+# the merge: two documents verify on INDEX (as case 5), and vexctl refuses to
+# merge them. The verify stub answers by identity, not by digest, so NEXT
+# reads the same two documents, and its merge goes through.
 fresh; att "$INDEX" 2 5001 5002; envelope build "$FIRST"; envelope rescan "$FIRST"
-cat > "$SB/bin/vexctl" <<'STUB'
-#!/usr/bin/env bash
-printf 'vexctl %s\n' "$*" >> "${STUB_ARGV}"
-echo "stub: merge refused" >&2; exit 1
-STUB
-chmod +x "$SB/bin/vexctl"
+echo "grafana__${INDEX:7:12}" > "$SB/merge-refuse"
 failure_recorded "previous documents merge" 0 \
   "a failed vexctl merge of the previous documents is recorded: one line, failed \"previous documents merge\""
-# the compile: the real compiler refuses an issue map that does not exist
+# the compile: the real compiler refuses a report without a CreatedAt
 fresh; new_digest
+jq 'del(.CreatedAt)' "$SB/out/trivy/grafana__${INDEX:7:12}__linux-amd64.json" > "$SB/no-created-at.json"
+mv "$SB/no-created-at.json" "$SB/out/trivy/grafana__${INDEX:7:12}__linux-amd64.json"
 failure_recorded "compile" 0 \
-  "a failed compile is recorded: one line, failed \"compile\"" \
-  REATTEST_ISSUES="$SB/no-such-issue-map.json"
-# the OpenVEX attest: the report attest succeeds, every OpenVEX attest is
-# refused, three attempts (two retries)
-fresh; new_digest
-mv "$SB/bin/cosign" "$SB/bin/cosign-stub"
-cat > "$SB/bin/cosign" <<'STUB'
-#!/usr/bin/env bash
-if [ "$1" = attest ] && [[ " $* " == *" --type openvex "* ]]; then
-  printf 'cosign %s\n' "$*" >> "${STUB_ARGV}"
-  echo "stub: openvex attest refused" >&2; exit 1
-fi
-exec "$(dirname "$0")/cosign-stub" "$@"
-STUB
-chmod +x "$SB/bin/cosign"
+  "a failed compile is recorded: one line, failed \"compile\""
+# the OpenVEX attest: the report attest succeeds, every OpenVEX attest on INDEX
+# is refused, three attempts (two retries)
+fresh; new_digest; echo "openvex ghcr.io/acme/dhc/grafana@${INDEX}" > "$SB/attest-refuse"
 failure_recorded "openvex attestation" 2 \
   "a failed OpenVEX attestation is recorded: one line, failed \"openvex attestation\""
 
 # 18: a skipped digest says what the registry shows (F69; Req 6.64; spec
-#     "Plan 2.4, batch 2", PR C, item 16). Before the skip for a missing
-#     report, the digest's .att tag is read once, as step 2 reads it, and the
-#     skip line carries it: {"skipped":"missing report: ...",
+#     "Plan 2.4, batch 2", PR C, items 16 and 18; PR C review, findings 2
+#     and 4). Before the skip for a missing report, the digest's .att tag is
+#     read once, as step 2 reads it, and the skip line carries it:
+#     {"skipped":"missing report: ...",
 #     "openvex_before":{"index":{"openvex":n,"rekor":[...]}}}. The status
 #     draws "attested earlier, not re-checked today" from n of 1 or more,
 #     "not attested" from 0, and "attestation unknown" from -1 (the registry
-#     could not say). Nothing is attested for the digest and the run exits 0.
+#     could not say, or answered with a body that is not a manifest). Nothing
+#     is attested for the digest, the run goes on to NEXT, the healthy digest
+#     after it in the enumeration, which is re-attested and has its own line
+#     (as in case 17), and the run exits 0.
 skip_says() { # <want index JSON> <test name> [env for run...]
-  local want="$1" name="$2" lines got_skipped got_index att_reads; shift 2
-  rm "$SB"/out/trivy/*.json
+  local want="$1" name="$2, and the next digest still gets its own line"
+  local lines got_skipped got_index att_reads attests next_lines next_reattested; shift 2
+  next_digest
+  rm "$SB/out/trivy/grafana__${INDEX:7:12}__linux-amd64.json"
   out=$(env "$@" PATH="$SB/bin:$PATH" "$REATTEST" "$SB/root" "$SB/enum.tsv" "$SB/out" 2>&1); rc=$?
   lines=$(jq -c --arg d "$INDEX" 'select(.digest == $d)' "$SB/out/reattest.jsonl" | grep -c . || true)
   got_skipped=$(rec 'select(.digest == "'"$INDEX"'") | .skipped // "no skipped key"' | head -n1)
   got_index=$(rec 'select(.digest == "'"$INDEX"'") | .openvex_before.index // "none" | tojson' | head -n1)
   att_reads=$(calls "^crane manifest ghcr.io/acme/dhc/grafana:sha256-${INDEX#sha256:}.att")
+  attests=$(grep -cE "^cosign attest .*@(${INDEX}|${M1})( |$)" "$STUB_ARGV" || true)
+  next_lines=$(jq -c --arg d "$NEXT" 'select(.digest == $d)' "$SB/out/reattest.jsonl" | grep -c . || true)
+  next_reattested=$(rec 'select(.digest == "'"$NEXT"'") | .reattested' | head -n1)
   [ "$rc" -eq 0 ] && [ "$lines" -eq 1 ] && [[ "$got_skipped" == "missing report: "* ]] \
-    && [ "$got_index" = "$want" ] && [ "$att_reads" -eq 1 ] && [ "$(calls 'cosign attest')" -eq 0 ] \
+    && [ "$got_index" = "$want" ] && [ "$att_reads" -eq 1 ] && [ "$attests" -eq 0 ] \
+    && [ "$next_lines" -eq 1 ] && [ "$next_reattested" = "true" ] \
     && pass "$name" \
     || fail "$name" "rc=$rc, want 0" "record lines for ${INDEX}: $lines, want 1" \
          "skipped: $got_skipped, want: missing report: ..." \
          "openvex_before.index: $got_index, want: $want" \
          ".att reads of the digest: $att_reads, want 1" \
-         "cosign attest calls: $(calls 'cosign attest'), want 0" \
+         "cosign attest calls for the skipped digest or its manifest: $attests, want 0" \
+         "record lines for ${NEXT}: $next_lines, want 1" "reattested for ${NEXT}: ${next_reattested:-none}, want true" \
          "record: $(cat "$SB/out/reattest.jsonl")" "$out"
 }
 # the registry shows one OpenVEX attestation (the default sandbox, log index 4242)
@@ -604,11 +659,19 @@ skip_says '{"openvex":1,"rekor":[4242]}' \
 fresh; new_digest
 skip_says '{"openvex":0,"rekor":[]}' \
   "a skipped digest the registry shows no OpenVEX attestation on: the skip line carries openvex 0"
-# the registry could not say: the .att read fails with another error
-fresh
+# the registry could not say: the read of INDEX's .att tag fails with another
+# error (NEXT's reads answer)
+fresh; echo "GET https://ghcr.io/v2/acme/dhc/grafana/manifests/x: unexpected status code 503 Service Unavailable" > "$SB/att-${INDEX#sha256:}.fail"
 skip_says '{"openvex":-1,"rekor":[]}' \
-  "a skipped digest whose .att tag could not be read: the skip line carries openvex -1, unknown" \
-  STUB_CRANE_FAIL="GET https://ghcr.io/v2/acme/dhc/grafana/manifests/x: unexpected status code 503 Service Unavailable"
+  "a skipped digest whose .att tag could not be read: the skip line carries openvex -1, unknown"
+# the read exits 0 with a body that is JSON and not a manifest: null, and an
+# object with no layers array, are no count, as the empty body of case 19
+fresh; echo 'null' > "$SB/att-${INDEX#sha256:}.json"
+skip_says '{"openvex":-1,"rekor":[]}' \
+  "a skipped digest whose .att manifest read exits 0 with the body null: the skip line carries openvex -1, unknown"
+fresh; echo '{}' > "$SB/att-${INDEX#sha256:}.json"
+skip_says '{"openvex":-1,"rekor":[]}' \
+  "a skipped digest whose .att manifest read exits 0 with the body {}: the skip line carries openvex -1, unknown"
 
 # 19: an empty .att manifest still gives the skip its line (F69, F71; Req
 #     6.64; spec "Plan 2.4, batch 2", PR C, item 16; PR C review, finding 4).
@@ -621,8 +684,6 @@ skip_says '{"openvex":-1,"rekor":[]}' \
 #     read answers nothing; the next has its report and carries no OpenVEX
 #     attestation yet, so it is re-attested. Each gets exactly one line,
 #     nothing is attested for the skipped one, and the run exits 0.
-NEXT="sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-NEXT_M="sha256:e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
 fresh
 printf 'ghcr.io/acme/dhc/grafana\t13-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$NEXT" "$NEXT_M" >> "$SB/enum.tsv"
 mv "$SB/out/trivy/grafana__${INDEX:7:12}__linux-amd64.json" "$SB/out/trivy/grafana__${NEXT:7:12}__linux-amd64.json"
@@ -648,6 +709,30 @@ next_reattested=$(rec 'select(.digest == "'"$NEXT"'") | .reattested' | head -n1)
        "cosign attest calls for the skipped digest or its manifest: $skip_attests, want 0" \
        "record lines for ${NEXT}: $next_lines, want 1" "reattested for ${NEXT}: ${next_reattested:-none}, want true" \
        "record: $(cat "$SB/out/reattest.jsonl")" "$out"
+
+# 20: a .att body that is not a manifest is an unknown count in step 2 too
+#     (F69, F71; Req 6.40, 6.58; PR C review, finding 4). INDEX has its report
+#     today, so it is not skipped; its .att read exits 0 with an empty body,
+#     and the document attested to it does not verify. An unknown count is
+#     read like a shown attestation, in three attempts: nothing verifies, so
+#     the digest fails by name with failed "previous document unreadable" and
+#     has its one record line (case 17's checks, NEXT included). It is never
+#     compiled without its previous document, and never replaced as if it
+#     were a new digest.
+fresh; : > "$SB/att-${INDEX#sha256:}.json"   # the crane stub prints this file and exits 0
+failure_recorded "previous document unreadable" 0 \
+  "a digest whose .att manifest read exits 0 with an empty body and whose document does not verify is recorded: one line, failed \"previous document unreadable\""
+empty_work="$SB/out/reattest/grafana__${INDEX:7:12}"
+empty_compiled=$(compgen -G "$empty_work/out/*.openvex.json" || true)
+empty_openvex=$(grep -cE "^cosign attest .*--type openvex .*@(${INDEX}|${M1})( |$)" "$STUB_ARGV" || true)
+[ ! -e "$empty_work/compile-report.json" ] && [ -z "$empty_compiled" ] && [ "$empty_openvex" -eq 0 ] \
+  && grep -q "::error::reattest: ghcr.io/acme/dhc/grafana@${INDEX}: .*could not be read through verification" <<<"$out" \
+  && pass "a digest whose .att manifest read exits 0 with an empty body is not compiled without its previous document, not replaced as a new digest, and fails by name" \
+  || fail "a digest whose .att manifest read exits 0 with an empty body is not compiled without its previous document, not replaced as a new digest, and fails by name" \
+       "compile report: $([ -e "$empty_work/compile-report.json" ] && echo "$empty_work/compile-report.json" || echo none), want none" \
+       "compiled documents: ${empty_compiled:-none}, want none" \
+       "cosign attest --type openvex calls for the digest or its manifest: $empty_openvex, want 0" \
+       "want an ::error:: line naming ghcr.io/acme/dhc/grafana@${INDEX} and 'could not be read through verification'" "$out"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
