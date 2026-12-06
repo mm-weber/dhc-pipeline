@@ -161,6 +161,19 @@ SUMMARY_OPEN_GOOD='{'
 SUMMARY_CLOSE_GOOD='} >> "$GITHUB_STEP_SUMMARY"'
 SUMMARY_OPEN="$SUMMARY_OPEN_GOOD"    # the summary step's line opening the group, after its set line
 SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"  # the summary step's line closing the group and sending it into GITHUB_STEP_SUMMARY
+# The issue lifecycle's read of the re-attestation record (Req 6.52 to
+# 6.54; R6; PR F, item 34). As in the real rescan.yml, step lifecycle_apply
+# refuses a missing or empty record by name and then reads the record's
+# failed lines with jq under 'set -euo pipefail', before it closes or
+# reopens any cve issue. The read as it should be answers a line jq cannot
+# parse (a re-attestation killed while writing leaves the record's last
+# line cut off) with an '::error::issue lifecycle:' line saying the record
+# could not be read whole, and stops the step, so nothing is applied on a
+# record not read whole and the run says why. reads_wf writes it by
+# default, so every good workflow of this file carries it; case 65
+# overrides it for one variant and restores it.
+LIFECYCLE_READ_GOOD='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (jq failed on a line of it, as a re-attestation killed while writing leaves one cut off); closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"  # the lifecycle_apply step's line(s) reading the record's failed lines
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -176,6 +189,10 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
+     '      - name: issue lifecycle, applied' '        id: lifecycle_apply' "        if: always() && steps.reattest.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' \
+     '          [ -s "$OUT/reattest.jsonl" ] || { echo "::error::issue lifecycle: no re-attestation record on disk; closes and reopens are withheld today (Req 6.54)"; exit 1; }' \
+     "          $LIFECYCLE_READ" '          echo "applying"' \
      '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' '          rc=0' "          $ENRICH_LOOKUP" \
      '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
@@ -1897,6 +1914,36 @@ expect "R6 (F71): LINT_RESCAN_READS_TIMEOUT=1.5 is refused before the workflow i
 #     variable on from an input left empty. The real rescan.yml passes
 out=$(LINT_RESCAN_READS_TIMEOUT= "$LINT" "$REAL" 2>&1); rc=$?
 expect "R6 (F71): an empty LINT_RESCAN_READS_TIMEOUT is read as unset: the real rescan.yml passes" 0 "$rc" "$out"
+
+# 65: the issue lifecycle's read of the record fails by name (Req 6.54;
+#     R6; PR F, item 34; held the way case 23 holds the summary's read).
+#     Step lifecycle_apply reads which digests failed their re-attestation
+#     before it closes or reopens any cve issue. The lint runs its lines
+#     from the first through that read (the first line, comment lines left
+#     out, that calls jq on "$OUT/reattest.jsonl") under bash in a
+#     temporary folder, as it runs the status step's guard: with a record
+#     whose last line is cut off they must exit non-zero and print a line
+#     starting '::error::issue lifecycle:' that says the record could not
+#     be read whole; with a whole record holding no failed line they must
+#     run to their end. The shape this refuses is the read as the real
+#     rescan.yml has it today, written out here (not LIFECYCLE_READ_GOOD,
+#     which is the read as it should be): 'unattested=$(jq -r ...
+#     "$OUT/reattest.jsonl" | sort -u)' under 'set -euo pipefail', with
+#     nothing after it that answers a line jq cannot parse. jq fails on the
+#     cut line and the step stops with jq's own words and no line of ours.
+#     Example: the re-attestation is cancelled mid-write, and the record
+#     holds valkey@sha256:64cbb1870ae4's failed line and then half a line;
+#     the step goes red with "parse error: Unfinished string at EOF" and
+#     nothing says the record is cut off. Nothing is closed or reopened
+#     either way, since the step stops before it applies anything; what is
+#     missing is the name of the cause. It fails naming step
+#     'lifecycle_apply', the words 'could not be read whole' and the
+#     requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u)'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a lifecycle step whose read of the record stops on a cut-off line with jq's own words (no '||' after it that names the cause) fails naming lifecycle_apply and 'could not be read whole'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "could not be read whole" "(Req 6.54"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
