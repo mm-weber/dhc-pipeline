@@ -3835,3 +3835,32 @@ func TestBuildStatus_FixedRowWithoutAPackageBackWithOneOnTheRolloverKeepsThePubl
 		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
 	}
 }
+
+// On a day that is not a month's first run, a finding with no previous row
+// that a re-attested digest carries publishes the first seen today's
+// evidence gives it, exactly as before PR E, also when that value does not
+// parse as a time. PR E added a line that reads the published first seen of
+// a fixed row a rollover leaves behind; outside a rollover there is no such
+// row and that first seen is empty, so the line must change nothing (review
+// of PR E, finding 10). An empty first seen must not take the place of
+// today's one only because today's does not parse. No statement names the
+// finding here, so its first seen is the report's time, and that time does
+// not parse. Example: CVE-2026-100357 (HIGH) in grafana, in no previous
+// status, is in the report of the re-attested grafana@sha256:8377... on
+// 2026-12-06, a report whose CreatedAt reads "not-a-time", and the
+// document names no statement for it. The row reads first seen
+// "not-a-time", not "".
+func TestBuildStatus_OutsideARolloverAFirstSeenThatDoesNotParseIsLeftAsItWas(t *testing.T) {
+	const cve = "CVE-2026-100357" // in no previous status, in the re-attested digest's report on 2026-12-06
+	in := policyInputs("2026-12-06")
+	in.Rollover = false
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(),
+			Reports:  []TrivyReport{present("not-a-time", []TrivyVuln{high(cve)}, nil)}},
+	}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.FirstSeen != "not-a-time" {
+		t.Errorf("outside a rollover the first seen of a finding with no previous row is the report's time as it stands, \"not-a-time\", as before PR E; got %q", f.FirstSeen)
+	}
+}
