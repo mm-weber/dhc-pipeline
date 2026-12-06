@@ -20,13 +20,12 @@ import (
 )
 
 // LoadSupported reads the enumeration and, for every supported digest, its
-// platform manifests and the reports, then, when reattestDir is given, every
-// digest's document through LoadDocuments. A document or report that does
-// not parse is an error, not an empty input: a computation over half the
-// evidence would be wrong by construction. rescan-status passes no
-// reattestDir and calls LoadDocuments itself after LoadReattestRecord, so
-// that a failed digest's document is not read.
-func LoadSupported(enumeration, reattestDir, reportsDir string) ([]rescan.SupportedDigest, error) {
+// platform manifests and the reports. A report that does not parse is an
+// error, not an empty input: a computation over half the evidence would be
+// wrong by construction. It reads no documents: LoadDocuments does, and
+// rescan-status calls it after LoadReattestRecord, so that a failed digest's
+// document is not read (F71).
+func LoadSupported(enumeration, reportsDir string) ([]rescan.SupportedDigest, error) {
 	f, err := os.Open(enumeration)
 	if err != nil {
 		return nil, err
@@ -80,11 +79,6 @@ func LoadSupported(enumeration, reattestDir, reportsDir string) ([]rescan.Suppor
 			d.Reports = append(d.Reports, rep)
 		}
 		out = append(out, *d)
-	}
-	if reattestDir != "" {
-		if err := LoadDocuments(reattestDir, out); err != nil {
-			return nil, err
-		}
 	}
 	return out, nil
 }

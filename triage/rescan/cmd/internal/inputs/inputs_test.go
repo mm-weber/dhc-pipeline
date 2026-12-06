@@ -39,8 +39,9 @@ func TestLoadSupported(t *testing.T) {
 	must(os.MkdirAll(filepath.Join(dir, "trivy"), 0o755))
 	must(os.WriteFile(filepath.Join(dir, "trivy", "grafana__837727cbdb70__linux-amd64.json"),
 		[]byte(`{"CreatedAt":"2026-09-05T06:00:00Z","ArtifactName":"`+repo+`@`+amd+`","Results":[]}`), 0o644))
-	ds, err := LoadSupported(filepath.Join(dir, "enumeration.tsv"), filepath.Join(dir, "reattest"), filepath.Join(dir, "trivy"))
+	ds, err := LoadSupported(filepath.Join(dir, "enumeration.tsv"), filepath.Join(dir, "trivy"))
 	must(err)
+	must(LoadDocuments(filepath.Join(dir, "reattest"), ds))
 	if len(ds) != 1 {
 		t.Fatalf("one supported digest, the superseded row skipped; got %+v", ds)
 	}
@@ -57,11 +58,8 @@ func TestLoadSupported(t *testing.T) {
 	if len(d.Reports) != 1 || d.Reports[0].ArtifactName != repo+"@"+amd {
 		t.Errorf("reports are read by the <name>__<12 hex>__ prefix: %+v", d.Reports)
 	}
-	if _, err := LoadSupported(filepath.Join(dir, "enumeration.tsv"), "", filepath.Join(dir, "trivy")); err != nil {
-		t.Errorf("documents are optional: %v", err)
-	}
 	must(os.WriteFile(filepath.Join(dir, "trivy", "grafana__837727cbdb70__linux-arm64.json"), []byte("not json"), 0o644))
-	if _, err := LoadSupported(filepath.Join(dir, "enumeration.tsv"), "", filepath.Join(dir, "trivy")); err == nil {
+	if _, err := LoadSupported(filepath.Join(dir, "enumeration.tsv"), filepath.Join(dir, "trivy")); err == nil {
 		t.Errorf("a report that does not parse is an error, not an empty input")
 	}
 }
