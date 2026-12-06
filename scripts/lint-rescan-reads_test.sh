@@ -1108,6 +1108,31 @@ SUMMARY_OPEN="$SUMMARY_OPEN_GOOD"; SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a summary whose lines go to stdout only (its group's '{' and '} >> \"\$GITHUB_STEP_SUMMARY\"' each replaced by ':', the file left empty) fails naming summary and GITHUB_STEP_SUMMARY" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "GITHUB_STEP_SUMMARY" "(F71, Req 6.63, R6)"
 
+# 29: every line before the call of cmd/rescan-status that tests the record
+#     is run (F71, Req 6.63; R6; PR E, review finding 15; a follow-up of
+#     cases 18 to 20). The runs of case 20 take the status step's lines
+#     from its first through the first line before that call that holds
+#     '[ -s "$OUT/reattest.jsonl" ]', so a later line holding the same test
+#     is never run. Taken through the last such line, the runs hold every
+#     line before the call that tests the record. The shape this refuses is
+#     the good guard followed, on the next line of the step, by
+#     '[ -s "$OUT/reattest.jsonl" ] && exit 0': without a record and with
+#     an empty one the good guard refuses by name, but with a record the
+#     second line ends the step with success before rescan-status, so that
+#     run does not reach its end. The first line alone passes the three
+#     runs, so a lint that stops at the first such line passes it. Example:
+#     on a day the record is there (valkey@sha256:1a2b...'s failed line
+#     beside the healthy digests' lines), the status step is green without
+#     building the status, so no status is published; the publish step
+#     after it only finds the status body missing, and nothing says the
+#     status step left early. It fails naming step 'status', 'exit 0' and
+#     the rule, "(F71, Req 6.63, R6)" like the other R6 refusals
+RECORD_GUARD="$RECORD_GUARD_GOOD${NL}${IND}"'[ -s "$OUT/reattest.jsonl" ] && exit 0'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a second test of the record after the guard that ends the step with success ('[ -s \"\$OUT/reattest.jsonl\" ] && exit 0' on the next line, the run with a record does not reach its end) fails naming status and 'exit 0'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "exit 0" "(F71, Req 6.63, R6)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
