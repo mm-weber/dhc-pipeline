@@ -1048,8 +1048,9 @@ func median(xs []float64) *float64 {
 // ---- the status issue (Req 6.47) ----
 
 // RenderStatusIssue is the issue body: the marker, the numbers, the open
-// findings against their ceilings, the fixed ones folded away, and the
-// metrics JSON in a fenced block the next run reads back (ExtractFencedJSON).
+// findings against their ceilings, the fixed ones folded away, the removed
+// ones folded apart when there are any (Req 6.68), and the metrics JSON in a
+// fenced block the next run reads back (ExtractFencedJSON).
 // shortDigest renders sha256:<64 hex> as sha256:<12 hex>, the table's width.
 func shortDigest(d string) string {
 	const prefix = "sha256:"
@@ -1133,10 +1134,14 @@ func RenderStatusIssue(s StatusData) string {
 
 	open := []FindingClock{}
 	fixed := []FindingClock{}
+	removed := []FindingClock{}
 	for _, f := range s.Findings {
-		if f.Status == "fixed" {
+		switch f.Status {
+		case "fixed":
 			fixed = append(fixed, f)
-		} else {
+		case "removed":
+			removed = append(removed, f)
+		default:
 			open = append(open, f)
 		}
 	}
@@ -1196,6 +1201,20 @@ func RenderStatusIssue(s StatusData) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("</details>\n\n")
+
+	// A removed repository's rows follow, apart and folded (Req 6.68); with
+	// none there is no block, and the body reads as before.
+	if len(removed) > 0 {
+		fmt.Fprintf(&b, "<details><summary>removed (%d)</summary>\n\n", len(removed))
+		b.WriteString("Findings of repositories on the policy file's removed list that no definition publishes to, as last published: counted in none of the numbers above and not carried into the next month's issue (Req 6.68).\n\n")
+		b.WriteString("| Repository | Finding | Package | Severity | First seen | Decided | Last decision |\n")
+		b.WriteString("|---|---|---|---|---|---|---|\n")
+		for _, f := range removed {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n",
+				shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, day(f.FirstSeen), day(f.Decided), decisionCell(f.Attested))
+		}
+		b.WriteString("\n</details>\n\n")
+	}
 
 	data, _ := json.MarshalIndent(s, "", " ")
 	b.WriteString("```json\n")
