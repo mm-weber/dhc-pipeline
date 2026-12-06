@@ -1384,9 +1384,10 @@ filing of new issues do not depend on it.
 
 On a rollover the status is built with `--rollover`, which drops the previous status's fixed
 rows, so a month starts from its open findings and a fixed finding stays in the month it was
-fixed in; one of them that a digest carries again on that run starts a new row with the
-published first seen, on a re-attested digest as on one not trusted that day (Req 6.66 as
-amended 2026-12-06). The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
+fixed in; one of them that a digest carries again on that run starts a new row whose first
+seen is the earlier of the published one and that day's, on a re-attested digest as on one
+not trusted that day, and a fixed row published without a package serves a package back
+under its id the same way (Req 6.66 as amended 2026-12-06). The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
 whole answer, the new body, the month and the previous body; it is tested with a stub `gh`
 (review of PR B, finding 3: as inline shell held only by a lint, all nine mutants of its order
 passed). It creates "Catalogue status YYYY-MM" first; only after it succeeded each earlier
