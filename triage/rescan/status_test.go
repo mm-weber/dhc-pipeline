@@ -2859,7 +2859,9 @@ func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testin
 // rollover with --previous-issue sets the new value. December rolls over from
 // #151 on 2026-12-06; on 2026-12-07 rescan-status runs without
 // --previous-issue and the body still says "Earlier months: #151"; on
-// 2027-01-01 it rolls over with --previous-issue 170 and says "#170".
+// 2027-01-01 it rolls over with --previous-issue 170 and names both, newest
+// first, #170 with the previous status's month (Req 6.66 as amended
+// 2026-12-06).
 func TestBuildStatus_PreviousIssueIsCarriedForwardInTheData(t *testing.T) {
 	// publish renders the body and reads back the data the next run is given
 	publish := func(s StatusData) (string, map[string]any, StatusData) {
@@ -2915,14 +2917,15 @@ func TestBuildStatus_PreviousIssueIsCarriedForwardInTheData(t *testing.T) {
 	}
 
 	// 2027-01-01: the rollover with --previous-issue 170 sets the new value
+	// and puts it in front of #151
 	in = policyInputs("2027-01-01")
 	in.Month = "2027-01"
 	in.Rollover = true
 	in.PreviousIssue = 170
 	in.Previous = &dec7
 	body, data, _ = publish(BuildStatus(in))
-	if !strings.Contains(body, "Earlier months: #170") || strings.Contains(body, "#151") {
-		t.Errorf("January links #170 and no longer #151; got:\n%s", body)
+	if line := "\nEarlier months: #170 (2026-12), #151\n"; !strings.Contains(body, line) {
+		t.Errorf("January links #170 with the previous status's month, then #151; got:\n%s", body)
 	}
 	if data["previous_issue"] != float64(170) {
 		t.Errorf("the rollover sets previous_issue 170; got %v", data["previous_issue"])

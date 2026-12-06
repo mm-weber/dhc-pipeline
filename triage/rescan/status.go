@@ -121,7 +121,9 @@ type StatusInputs struct {
 	// status's open findings only. The previous rows with status removed and
 	// the rows of a repository in Removed stay behind the same way, leaving
 	// no first seen (Req 6.66 as amended 2026-12-06, 6.68). PreviousIssue is
-	// the earlier month's issue number the body links, 0 for none.
+	// the issue the month continues, 0 for none; on a rollover it heads the
+	// earlier months the body links, with the previous status's month, and
+	// the previous status's list follows (Req 6.66 as amended 2026-12-06).
 	Month         string
 	Rollover      bool
 	PreviousIssue int
@@ -205,14 +207,17 @@ type StatusData struct {
 	// Provenance is the provenance coverage the day's check measured (Req
 	// 2.29, 2.30), as the status tool loaded it; nil when it was given none.
 	Provenance *ProvenanceStatus `json:"provenance,omitempty"`
-	// PreviousIssue is the earlier month's status issue the body links
-	// ("Earlier months: #M"). It is published data (F72 follow-up): the
+	// PreviousIssue is the earlier month's status issue the month continues,
+	// the first of EarlierIssues. It is published data (F72 follow-up): the
 	// workflow passes --previous-issue only on the rollover day, so the next
-	// days carry it forward from the previous status; absent when 0.
+	// days carry it forward from the previous status; absent when 0. The body
+	// has no line of earlier months without it.
 	PreviousIssue int `json:"previous_issue,omitempty"`
 	// EarlierIssues are the earlier months' status issues the body links on
-	// one line, newest first (Req 6.66 as amended 2026-12-06); absent when
-	// none.
+	// one line, newest first: "Earlier months: #479 (2026-12), #151" (Req
+	// 6.66 as amended 2026-12-06); absent when none. Data with a
+	// PreviousIssue and no EarlierIssues (built by hand, or published before
+	// the list) counts as the list of that one number without a month.
 	EarlierIssues []EarlierIssue `json:"earlier_issues,omitempty"`
 }
 
@@ -978,6 +983,7 @@ func BuildStatus(in StatusInputs) StatusData {
 		GeneratedAt:   now.UTC().Format("2006-01-02T15:04:05Z"),
 		Month:         in.Month,
 		PreviousIssue: previousIssue(in),
+		EarlierIssues: earlierIssues(in),
 		Run:           in.Run,
 		Policy:        StatusPolicy{Aperture: in.Aperture, Ceilings: in.Ceilings, KEVCeiling: in.KEVCeiling},
 		Repositories:  repoList,
@@ -997,6 +1003,32 @@ func previousIssue(in StatusInputs) int {
 		return in.Previous.PreviousIssue
 	}
 	return 0
+}
+
+// earlierIssues is the list of earlier months the status links (Req 6.66 as
+// amended 2026-12-06): on a rollover with --previous-issue N, N with the
+// previous status's month, then the previous status's list.
+func earlierIssues(in StatusInputs) []EarlierIssue {
+	if !in.Rollover || in.PreviousIssue <= 0 {
+		return nil
+	}
+	if in.Previous == nil {
+		return []EarlierIssue{{Number: in.PreviousIssue}}
+	}
+	return append([]EarlierIssue{{Number: in.PreviousIssue, Month: in.Previous.Month}}, earlierOf(*in.Previous)...)
+}
+
+// earlierOf is the list of earlier months a status links: its EarlierIssues,
+// or, for data with only a PreviousIssue (built by hand, or published before
+// the list), that one number without a month.
+func earlierOf(s StatusData) []EarlierIssue {
+	if len(s.EarlierIssues) > 0 {
+		return s.EarlierIssues
+	}
+	if s.PreviousIssue > 0 {
+		return []EarlierIssue{{Number: s.PreviousIssue}}
+	}
+	return nil
 }
 
 func ceilingFor(in StatusInputs, severity string, kev bool) (int, bool) {
@@ -1079,7 +1111,15 @@ func RenderStatusIssue(s StatusData) string {
 	}
 	b.WriteString("## Catalogue status\n\n")
 	if s.PreviousIssue > 0 {
-		fmt.Fprintf(&b, "Earlier months: #%d\n\n", s.PreviousIssue)
+		var names []string
+		for _, e := range earlierOf(s) {
+			name := fmt.Sprintf("#%d", e.Number)
+			if e.Month != "" {
+				name += " (" + e.Month + ")"
+			}
+			names = append(names, name)
+		}
+		fmt.Fprintf(&b, "Earlier months: %s\n\n", strings.Join(names, ", "))
 	}
 	b.WriteString("The clocks over the supported set (Req 6.46, 6.47), read from the attested OpenVEX statements and today's attested scan reports: ")
 	b.WriteString("first seen is the statement's timestamp, decided its decision time, fixed the first day a finding was absent, reported and suppressed alike, from every supported digest of its repository. ")
