@@ -1596,8 +1596,9 @@ with the links it carries, the upstream issue and the tracking issue, and
 links into the repository for the records its notes name (the LOG, the
 exception file, a hand-written statement). Only the attested document is
 read, so the column says what the signed statement says; a digest whose
-re-attestation failed today has its document not read at all, and its rows
-keep what the last published status said (below). The table is
+re-attestation failed today has its document not read at all, a digest
+skipped for a failed scan has none that day, and the rows of both keep what
+the last published status said (below). The table is
 for reading; the fenced JSON block under it is the same data as the run's
 `catalogue-status` artifact (each finding's `attested` record included),
 and the next rescan reads it back, so a fix date survives the reports being
@@ -1676,6 +1677,50 @@ re-attestation succeeds. The status is not built at all when the
 re-attestation did not run (the read of the open cve issues failed first) or
 was cancelled, nor when its record is missing or empty: then no digest has a
 line to read ([troubleshooting](#troubleshooting)).
+
+**A day one digest's scan fails** (F69; Req 6.64). When the scan of one
+platform manifest fails, the re-attestation skips the whole digest: a
+document compiled from half a scan would call uncovered what was not looked
+at. Its line in the record says `skipped`, not `failed`, and carries what
+the registry shows on the digest. Until batch 2's pull request D the status
+read a skipped digest as one with no document, so every finding its other
+reports carried was drawn `undecided`, the decided ones included. Now its
+findings are held the way a failed digest's are (the paragraph above): no
+document of it is read that day, and its rows keep what the last published
+status said. Example: the arm64 scan of grafana@sha256:9f8e... fails; its
+line in the record carries `"skipped":"missing report: sha256:... (linux/arm64)"`
+and, in `openvex_before.index`, `"openvex":1`. That day:
+
+- its card reads "today: not scanned, attested earlier, not re-checked
+  today" ([the attestation words](#the-catalogue-page));
+- a HIGH in its amd64 report, first seen 2026-11-02 and decided not
+  affected on 2026-11-05, keeps its status, both dates and its attested
+  decision. Before pull request D it read `undecided` that day, its age
+  counted from 2026-11-02 against the ceiling (90 days for a HIGH, 30 for a
+  CRITICAL), so a finding older than its ceiling showed over it: 2 of
+  grafana's 14 decided rows did in the review's run on the data of the
+  live status issue #479;
+- a finding new in the amd64 report reads `undecided`, first seen at the
+  report's time, with `"attestation": "not re-attested today"`;
+- a row last published `fixed` that the amd64 report carries again reads
+  `undecided`, marked the same way, its first seen kept, as for a failed
+  digest;
+- a finding that another grafana digest carries too, one the record calls
+  `attested`, is computed from that digest, as on any day;
+- nothing in grafana turns `fixed` that day: as before, a repository with
+  an incomplete scan writes no fix date;
+- unlike a failed digest, a skip does not turn the re-attestation step
+  red, and the summary's "not re-attested today" count leaves it out; the
+  run is red in its last step, which names the arm64 manifest as not
+  scanned today, and a supported digest blocks every close, as before
+  ([rescan CVE issues](#rescan-cve-issues)).
+
+What this cannot guarantee (the track's spec names the same limits): on such
+a day the skipped digest's clocks are those of the last published status, so
+a decision made that day (a new statement in the VEX source) shows on the
+first day the digest is scanned completely again. A finding that only the
+platform whose scan failed carries, arm64 here, is not seen that day at all;
+its row is carried forward as it was, as before.
 
 **One issue per month** (F72; Req 6.47, 6.66, 6.67). Until F72 there was
 one issue, #151, and every fixed finding stayed in it for ever, as a table
@@ -2011,9 +2056,9 @@ in red for the four others:
 | The card reads | When | Example |
 |---|---|---|
 | `attested` | re-attested today, or its statement set was unchanged and exactly one OpenVEX attestation stands on the digest and on each platform manifest | a valkey digest with no new decision: "today: scanned, attested, admitted by the verification policy" |
-| `attested earlier, not re-checked today` | a scan report was missing, so the re-attestation skipped the digest, and the registry shows one or more OpenVEX attestations on it (`openvex` 1 or more in the skip line's `openvex_before.index`) | grafana@sha256:9f8e... whose arm64 scan failed: "today: not scanned, attested earlier, not re-checked today" |
-| `not attested` | skipped, and the registry shows no OpenVEX attestation on it (`openvex` 0): its `.att` tag is not there (`MANIFEST_UNKNOWN`), or it is a manifest whose `layers` array holds no OpenVEX layer; nothing else reads 0 | a digest pushed by hand without the release's attestations, whose scan failed |
-| `not re-checked, attestation unknown` | skipped, and the registry could not say (`openvex` -1): the read of its `.att` tag failed with another error, or it exited 0 with a body that is not a manifest (an empty body, `null`, `{}`, JSON with no `layers` array, or text that is not JSON), which the re-attestation step's log names with `::warning::reattest: the .att manifest of <repo>@<digest> is not a manifest (not readable JSON, or no layers array), its attestations are counted as unknown` | a `503 Service Unavailable` from ghcr.io on that read; or `crane manifest` exiting 0 with nothing printed |
+| `attested earlier, not re-checked today` | a scan report was missing, so the re-attestation skipped the digest, and the registry shows one or more OpenVEX attestations on it (`openvex` 1 or more in the skip line's `openvex_before.index`) | grafana@sha256:9f8e... whose arm64 scan failed: "today: not scanned, attested earlier, not re-checked today"; its findings keep their last published clocks that day ([a day one digest's scan fails](#the-catalogue-status-issue)) |
+| `not attested` | skipped, and the registry shows no OpenVEX attestation on it (`openvex` 0): its `.att` tag is not there (`MANIFEST_UNKNOWN`), or it is a manifest whose `layers` array holds no OpenVEX layer; nothing else reads 0 | a digest pushed by hand without the release's attestations, whose scan failed; its findings keep their last published clocks that day ([a day one digest's scan fails](#the-catalogue-status-issue)) |
+| `not re-checked, attestation unknown` | skipped, and the registry could not say (`openvex` -1): the read of its `.att` tag failed with another error, or it exited 0 with a body that is not a manifest (an empty body, `null`, `{}`, JSON with no `layers` array, or text that is not JSON), which the re-attestation step's log names with `::warning::reattest: the .att manifest of <repo>@<digest> is not a manifest (not readable JSON, or no layers array), its attestations are counted as unknown` | a `503 Service Unavailable` from ghcr.io on that read; or `crane manifest` exiting 0 with nothing printed; either way its findings keep their last published clocks that day ([a day one digest's scan fails](#the-catalogue-status-issue)) |
 | `not re-attested today (<step>)` | its re-attestation failed; `<step>` is the record's `failed` value: `definition unreadable`, `scan report attestation`, `previous document unreadable`, `previous documents merge`, `compile` or `openvex attestation` | valkey@sha256:1a2b... whose compile failed: "not re-attested today (compile)"; its findings keep their last published clocks ([the catalogue status issue](#the-catalogue-status-issue)) |
 
 Status data written before F69 has no `attestation` field; for it the page

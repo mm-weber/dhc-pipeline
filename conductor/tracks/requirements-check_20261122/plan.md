@@ -58,10 +58,10 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR C, slice 21 (review finding 1, the owner's option A of 2026-12-06): Req 6.63 amended; a finding last published fixed that a failed digest's report carries again reads undecided, marked, first seen kept (RED/GREEN-140); the manual and live-evidence row 6.63
     - [ ] The first rescans after each merge: live-evidence rows 4.10 and 6.63 to 6.67 read and moved off awaiting
     - [x] PR D ([spec](./spec.md#pr-d-a-skipped-digest-keeps-its-rows-review-of-pr-c-the-out-of-scope-finding); review of PR C, out-of-scope finding, the owner's option A of 2026-12-06), slice 21a: Req 6.64 amended, the clocks of a digest not scanned completely are the last published ones
-    - [ ] PR D, slice 22: a finding carried only by digests the record does not call attested, failed or skipped, keeps its previous row
-    - [ ] PR D, slice 23: the pins (a new finding marked, a returned fix undecided, a finding also on a re-attested digest, no fix date, the record's skip line at the command level)
-    - [ ] PR D, slice 24: refactor, the record's words as constants in one place
-    - [ ] PR D, slice 25: the manual, design.md, lanes.md and live-evidence row 6.64
+    - [x] PR D, slice 22: a finding carried only by digests the record does not call attested, failed or skipped, keeps its previous row
+    - [x] PR D, slice 23: the pins (a new finding marked, a returned fix undecided, a finding also on a re-attested digest, no fix date, the record's skip line at the command level)
+    - [x] PR D, slice 24: refactor, the record's words as constants in one place
+    - [x] PR D, slice 25: the manual, design.md, lanes.md and live-evidence row 6.64
     - [ ] Follow-up after that (review of PR C, finding 5 and item 6, the owner's option B of 2026-12-06): a behavioural check of the status step's guard and the summary step's record lines in place of lint-rescan-reads R6's shape rules
 
 ## Phase 3: the fixes (task 20.3)

@@ -869,7 +869,7 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 **Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
 
-Decided 2026-12-05 (owner): option 2; done in this branch. A digest skipped today is drawn 'attested earlier, not re-checked today' from the re-attestation record, which then carries what the registry shows on it; 'not attested' only when the registry shows no OpenVEX attestation. Req 6.64 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C.
+Decided 2026-12-05 (owner): option 2; done in this branch. A digest skipped today is drawn 'attested earlier, not re-checked today' from the re-attestation record, which then carries what the registry shows on it; 'not attested' only when the registry shows no OpenVEX attestation. Req 6.64 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C. Review of PR C, 2026-12-06 (owner): the out-of-scope finding, option A, extended it to the findings' clocks (Req 6.64 amended): a skipped digest's findings keep their last published clocks, as a failed digest's do; PR D (spec.md, the same plan).
 
 ## F70: The "scanned without its VEX" safeguard can never trigger
 
