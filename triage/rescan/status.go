@@ -88,9 +88,10 @@ type SupportedDigest struct {
 	Document   *VEXDocument
 	Reports    []TrivyReport
 	// Attestation is what the re-attestation record says of the digest
-	// (F69, Req 6.64): "attested", "attested earlier, not re-checked today",
-	// "not attested", "not re-checked, attestation unknown" or "not
-	// re-attested today"; AttestationFailed is the failed step of the last.
+	// (F69, Req 6.64): one of the record's words, DigestAttested,
+	// DigestAttestedEarlier, DigestNotAttested, DigestAttestationUnknown or
+	// DigestNotReattestedToday; AttestationFailed is the failed step of the
+	// last.
 	Attestation       string
 	AttestationFailed string
 }
@@ -124,9 +125,33 @@ type StatusInputs struct {
 	PreviousIssue int
 }
 
-// notReattestedToday is the re-attestation record's word for a digest whose
-// re-attestation failed today (F69, F71).
-const notReattestedToday = "not re-attested today"
+// The re-attestation record's words for a digest (F69, F71; Req 6.63,
+// 6.64). LoadReattestRecord (cmd/internal/inputs) reads each from the
+// digest's own line of scripts/reattest.sh's reattest.jsonl into
+// SupportedDigest.Attestation; the status data and the catalogue page show
+// it as written. page.html.tmpl compares with the literal "attested" and
+// writes "attested" or "not attested" for older data that has no word.
+const (
+	// DigestAttested: a line with neither "failed" nor "skipped", the
+	// closing line of a digest re-attested today or found unchanged.
+	DigestAttested = "attested"
+	// DigestNotReattestedToday: a line with "failed", the digest's
+	// re-attestation failed today (Req 6.63); the step it names is
+	// AttestationFailed. It is also the mark of a finding row read from
+	// today's report alone (FindingClock.Attestation).
+	DigestNotReattestedToday = "not re-attested today"
+	// DigestAttestedEarlier: a line with "skipped", the digest not
+	// scanned completely today, whose openvex_before.index.openvex is 1 or
+	// more: the registry shows an OpenVEX attestation on it (Req 6.64).
+	DigestAttestedEarlier = "attested earlier, not re-checked today"
+	// DigestNotAttested: a skip line whose openvex_before.index.openvex is
+	// 0: the registry shows none (Req 6.64).
+	DigestNotAttested = "not attested"
+	// DigestAttestationUnknown: a skip line whose
+	// openvex_before.index.openvex is -1 or absent: the registry could not
+	// say (Req 6.64).
+	DigestAttestationUnknown = "not re-checked, attestation unknown"
+)
 
 // ---- the published data (metrics.json) ----
 
@@ -661,7 +686,7 @@ func BuildStatus(in StatusInputs) StatusData {
 		// carry holds its last published row (below), and its repository
 		// writes no fix date that day. A digest given no word (no record
 		// read) is trusted.
-		untrusted := d.Attestation != "" && d.Attestation != "attested"
+		untrusted := d.Attestation != "" && d.Attestation != DigestAttested
 		if untrusted {
 			repoScanned[d.Repository] = false
 		}
@@ -799,7 +824,7 @@ func BuildStatus(in StatusInputs) StatusData {
 				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
 				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested, f.Attestation = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested, p.Attestation
 			} else {
-				f.Status, f.FirstSeen, f.Attestation = "undecided", a.untrustedSeen, notReattestedToday
+				f.Status, f.FirstSeen, f.Attestation = "undecided", a.untrustedSeen, DigestNotReattestedToday
 				if ok {
 					f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 				}
