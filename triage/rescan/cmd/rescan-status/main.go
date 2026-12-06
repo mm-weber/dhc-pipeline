@@ -17,10 +17,13 @@
 //	  --out-json metrics.json --out-body issue.md
 //
 // --month names the UTC month the status issue covers (Req 6.66): the body
-// carries its marker and the data its month. --rollover starts that month:
-// the previous status's fixed rows stay in the earlier issue, the new month
-// starts from its open findings. --previous-issue N adds the line
-// "Earlier months: #N".
+// carries its marker and the data its month. --rollover starts that month
+// from the previous status's open findings: its fixed rows and the rows it
+// shows as removed, and the rows of a repository in --removed, stay in the
+// earlier issue (Req 6.66 as amended 2026-12-06, 6.68). --previous-issue N,
+// on a rollover, puts #N with the previous status's month in front of the
+// issues the previous status linked: "Earlier months: #479 (2026-12), #151".
+// The list rides in the data as earlier_issues and is kept through the month.
 // --removed names the repositories the policy file's removed list names and
 // no definition publishes to, one a line, as scripts/definition-lib.sh's
 // removed_unpublished prints them (Req 6.68): a row of one that is not fixed
@@ -97,8 +100,8 @@ func main() {
 	sourceURL := flag.String("source-url", "", "the base the repository's files are served under (<server>/<owner>/<repo>/blob/<ref>); with it, the files a statement's notes name become links (optional; task 15.9)")
 	statementsDir := flag.String("statements", "", "the hand-written statements directory (triage/vex): a <CVE>.openvex.json there is linked as the decision's source (optional; task 15.9)")
 	monthFlag := flag.String("month", "", "YYYY-MM, the UTC month the status issue covers; its marker joins the body and month the data (optional; Req 6.66)")
-	rollover := flag.Bool("rollover", false, "start the month: the previous status's fixed rows are dropped, the month starts from its open findings (optional; Req 6.66)")
-	previousIssue := flag.Int("previous-issue", 0, "the earlier month's status issue number, linked as \"Earlier months: #N\" (optional)")
+	rollover := flag.Bool("rollover", false, "start the month from the previous status's open findings: its fixed rows and the rows it shows as removed, and the rows of a repository in --removed, stay in the earlier issue (optional; Req 6.66, 6.68)")
+	previousIssue := flag.Int("previous-issue", 0, "the earlier month's status issue number; on a rollover #N, with the previous status's month, heads the line of earlier months, followed by the issues the previous status linked: \"Earlier months: #N (YYYY-MM), ...\"; the list is kept through the month (optional; Req 6.66)")
 	removedFile := flag.String("removed", "", "the repositories the policy file's removed list names that no definition publishes to, one a line, as scripts/definition-lib.sh's removed_unpublished prints them; a row of one that is not fixed reads removed and counts in none of the numbers (optional; Req 6.68)")
 	outJSON := flag.String("out-json", "", "where to write metrics.json (required)")
 	outBody := flag.String("out-body", "", "where to write the issue body (required)")

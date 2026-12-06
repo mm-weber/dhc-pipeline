@@ -273,18 +273,18 @@ proof_of() { # root, definition
 # lines. removed_entries is its one reader, with one validation behind two
 # functions: removed_pairs prints every entry, removed_upstream the ones marked
 # served_by: upstream. Both print definition and repository, tab-separated, one
-# line per entry, in declared order. removed_unpublished, below them, reads
-# removed_pairs for the repositories no definition in the tree publishes to. No section, or an empty list, prints
-# nothing. Anything else it cannot read is a refusal (exit
-# 2, one ::error line naming the entry's number, counted from 1, and the
-# problem), never an empty answer: an empty answer drops the repository out of
-# the daily checks. Refused: no policy file, or one that is not a YAML map; a
-# section that is not a list (a bare `removed:` included); an entry that is not
-# a map, or has a missing, extra or malformed key (a served_by that is not
-# upstream included); a pair declared twice; a
-# second top-level `removed:`, or a key repeated in an entry (PyYAML would keep
-# the last one silently).
-# Every entry is checked before any is printed.
+# line per entry, in declared order; removed_unpublished, further down, reads
+# removed_pairs for the repositories no definition in the tree publishes to.
+# The reader removed_entries answers for all three: no section, or an empty
+# list, prints nothing; anything else it cannot read is a refusal (exit 2, one
+# ::error line naming the entry's number, counted from 1, and the problem),
+# never an empty answer: an empty answer drops the repository out of the daily
+# checks. Refused: no policy file, or one that is not a YAML map; a section
+# that is not a list (a bare `removed:` included); an entry that is not a map,
+# or has a missing, extra or malformed key (a served_by that is not upstream
+# included); a pair declared twice; a second top-level `removed:`, or a key
+# repeated in an entry (PyYAML would keep the last one silently). Every entry
+# is checked before any is printed.
 DEFINITION_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" # where days.py is
 removed_pairs() { # root -> "<definition>\t<repository>" per removed entry, declared order
   removed_entries "$1" all

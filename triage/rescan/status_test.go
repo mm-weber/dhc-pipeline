@@ -4137,7 +4137,6 @@ func TestBuildStatus_ARemovedRepositorysOpenRowsReadRemovedAndLeaveTheNumbers(t 
 func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) {
 	const (
 		drill    = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
-		drillIdx = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
 		smoke    = "ghcr.io/mm-weber/dhc/smoke-app" // on the removed list since 2026-12-31, after December's last status
 		smokeIdx = "sha256:3f1b8d0c6a7e52f94b0d18c7e3a65f2d9c4b7a01e8f36d25c9a40b7e1d58f2c6"
 
@@ -4154,9 +4153,9 @@ func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) 
 	// December's last status, published on 2026-12-31 before smoke-app's removed entry was merged
 	december := func() *StatusData {
 		return &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", PreviousIssue: 400, Findings: []FindingClock{
-			{Repository: drill, ID: cryptoDecided, Package: xcrypto, Severity: "HIGH", Digests: []string{drillIdx},
+			{Repository: drill, ID: cryptoDecided, Package: xcrypto, Severity: "HIGH",
 				Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7)},
-			{Repository: drill, ID: jwtOpen, Package: jwt, Severity: "HIGH", Digests: []string{drillIdx},
+			{Repository: drill, ID: jwtOpen, Package: jwt, Severity: "HIGH",
 				Status: "removed", FirstSeen: "2026-10-18T00:00:00Z"},
 			{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
 				Status: "undecided", FirstSeen: "2026-12-10T00:00:00Z", AgeDays: days(21), CeilingDays: days(90)},

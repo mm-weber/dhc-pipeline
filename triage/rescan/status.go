@@ -1283,7 +1283,7 @@ func RenderStatusIssue(s StatusData) string {
 	// none there is no block, and the body reads as before.
 	if len(removed) > 0 {
 		fmt.Fprintf(&b, "<details><summary>removed (%d)</summary>\n\n", len(removed))
-		b.WriteString("Findings of repositories on the policy file's removed list that no definition publishes to, as last published: counted in none of the numbers above and not carried into the next month's issue (Req 6.68).\n\n")
+		b.WriteString("Findings of repositories on the policy file's removed list that no definition publishes to, as last published: counted in none of the numbers above (Req 6.68) and not carried into the next month's issue (Req 6.66).\n\n")
 		b.WriteString("| Repository | Finding | Package | Severity | First seen | Decided | Last decision |\n")
 		b.WriteString("|---|---|---|---|---|---|---|\n")
 		for _, f := range removed {
