@@ -261,9 +261,10 @@ type FindingClock struct {
 	Fixed      string   `json:"fixed,omitempty"`    // YYYY-MM-DD: the first day absent from every supported digest of the repository
 	// Attestation marks a row read from today's report alone because the
 	// only digests carrying it were not re-attested today and no previous
-	// row exists (F71, Req 6.63): "not re-attested today". A row carried
-	// from the previous one, its only digests still not re-attested today,
-	// keeps the previous row's mark. Absent otherwise.
+	// row exists, or the previous row says fixed (F71, Req 6.63 as amended
+	// 2026-12-06): "not re-attested today". A row carried from the previous
+	// one, its only digests still not re-attested today, keeps the previous
+	// row's mark. Absent otherwise.
 	Attestation string `json:"attestation,omitempty"`
 
 	// Attested is the decision as the statement the clock was read from
@@ -781,11 +782,18 @@ func BuildStatus(in StatusInputs) StatusData {
 		if !a.healthy {
 			// Carried only by digests not re-attested today: the previous
 			// row as it was, or, with none, undecided from today's report.
-			if ok {
+			// A previous row that says fixed is not kept (Req 6.63 as
+			// amended 2026-12-06): the report carries the finding again, so
+			// it is drawn as one with no previous row, except that its
+			// first seen never moves later than the published one.
+			if ok && p.Status != "fixed" {
 				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
 				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested, f.Attestation = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested, p.Attestation
 			} else {
 				f.Status, f.FirstSeen, f.Attestation = "undecided", a.failedSeen, notReattestedToday
+				if ok {
+					f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
+				}
 			}
 			rows = append(rows, f)
 			seen[k] = true
