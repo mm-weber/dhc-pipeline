@@ -4436,3 +4436,103 @@ func TestBuildStatus_ARolloverLinksEveryEarlierMonth(t *testing.T) {
 		t.Errorf("the data's earlier_issues names #520 (2027-01), #479 (2026-12) and #151 with no month key;\n got  %v\n want %v", got, want)
 	}
 }
+
+// The line of earlier months is kept through the month (Req 6.66 as amended
+// 2026-12-06: carried "in that issue and in every later status of that
+// month"; PR G item 44). Outside a rollover the list is the previous status's,
+// unchanged; a rollover without --previous-issue links nothing, as before.
+// Example: on 2027-01-01 "Catalogue status 2027-01" rolls over from #479,
+// whose data says month 2026-12 and previous_issue 151 and has no
+// earlier_issues; the line reads "Earlier months: #479 (2026-12), #151", and
+// on 2027-01-02 and 2027-01-03 it reads the same. December's issue as
+// published before this change (previous_issue 151, no earlier_issues) reads
+// "Earlier months: #151" on 2026-12-07, its earlier_issues the one number
+// without a month.
+func TestBuildStatus_TheEarlierMonthsAreKeptThroughTheMonth(t *testing.T) {
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) (string, StatusData) {
+		t.Helper()
+		body := RenderStatusIssue(s)
+		raw, ok := ExtractFencedJSON(body)
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", body)
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return body, back
+	}
+	januaryList := []EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}
+	const januaryLine = "\nEarlier months: #479 (2026-12), #151\n"
+
+	// #479, December's status as published before this change: month 2026-12,
+	// previous_issue 151, no earlier_issues
+	december := StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", PreviousIssue: 151}
+
+	// 2027-01-01: January rolls over from #479
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 479
+	in.Previous = &december
+	s := BuildStatus(in)
+	if !reflect.DeepEqual(s.EarlierIssues, januaryList) {
+		t.Errorf("January 1 links #479 with December's month, then #151;\n got  %+v\n want %+v", s.EarlierIssues, januaryList)
+	}
+	body, jan1 := publish(s)
+	if !strings.Contains(body, januaryLine) {
+		t.Errorf("January 1's body carries the line %q; got:\n%s", januaryLine, body)
+	}
+
+	// 2027-01-02 and 2027-01-03: no rollover, no --previous-issue; each day
+	// reads the day before's published data and keeps its list unchanged
+	previous := jan1
+	for _, today := range []string{"2027-01-02", "2027-01-03"} {
+		in = policyInputs(today)
+		in.Month = "2027-01"
+		prev := previous
+		in.Previous = &prev
+		s = BuildStatus(in)
+		if !reflect.DeepEqual(s.EarlierIssues, januaryList) {
+			t.Errorf("%s keeps the list of January 1, unchanged;\n got  %+v\n want %+v", today, s.EarlierIssues, januaryList)
+		}
+		if s.PreviousIssue != 479 {
+			t.Errorf("%s keeps previous_issue 479; got %d", today, s.PreviousIssue)
+		}
+		body, previous = publish(s)
+		if !strings.Contains(body, januaryLine) {
+			t.Errorf("%s's body carries the line %q, as on January 1; got:\n%s", today, januaryLine, body)
+		}
+	}
+	jan3 := previous
+
+	// 2026-12-07: December's status of 2026-12-06 as published before this
+	// change, previous_issue 151 and no earlier_issues; no rollover
+	dec6 := StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-06T06:00:00Z", Month: "2026-12", PreviousIssue: 151}
+	in = policyInputs("2026-12-07")
+	in.Month = "2026-12"
+	in.Previous = &dec6
+	s = BuildStatus(in)
+	if want := []EarlierIssue{{Number: 151}}; !reflect.DeepEqual(s.EarlierIssues, want) {
+		t.Errorf("data with only previous_issue 151 counts as the list of #151 without a month;\n got  %+v\n want %+v", s.EarlierIssues, want)
+	}
+	body, _ = publish(s)
+	if line := "\nEarlier months: #151\n"; !strings.Contains(body, line) {
+		t.Errorf("December 7's body carries the line %q; got:\n%s", line, body)
+	}
+
+	// 2027-02-01: a rollover without --previous-issue links nothing, as before
+	in = policyInputs("2027-02-01")
+	in.Month = "2027-02"
+	in.Rollover = true
+	in.Previous = &jan3
+	s = BuildStatus(in)
+	if len(s.EarlierIssues) != 0 {
+		t.Errorf("a rollover without --previous-issue has no earlier_issues; got %+v", s.EarlierIssues)
+	}
+	body, _ = publish(s)
+	if strings.Contains(body, "Earlier months") {
+		t.Errorf("a rollover without --previous-issue has no line of earlier months; got:\n%s", body)
+	}
+}
