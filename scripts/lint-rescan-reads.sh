@@ -70,16 +70,20 @@
 #      command tests [ -s "$OUT/reattest.jsonl" ] and prints an '::error::'
 #      (scripts/reattest.sh's exit 2, unusable inputs, writes no line, and a
 #      missing or empty record is refused by name, never read as every
-#      digest missing; '[ -e' would let an empty record through), and the
-#      test is followed by a '|| { ...; }' group that holds both the
+#      digest missing; '[ -e' would let an empty record through); that
+#      line, read as shell words, is the test and its '|| { ...; }' group
+#      alone (leading indentation aside, nothing before the test and
+#      nothing after the group's closing '}'), and the group holds both the
 #      command printing that '::error::' and, right after it, 'exit N' with
-#      N non-zero ('|| { echo "::error::..."; exit 1; }'; the line is read
-#      as shell words, so a ';' inside the quoted message is no separator;
-#      a bare 'exit' exits with the echo's status, 0, with no exit the step
-#      prints the refusal and goes on to the build, and an exit outside the
+#      N non-zero ('[ -s "$OUT/reattest.jsonl" ] || { echo "::error::...";
+#      exit 1; }'; a ';' inside the quoted message is no separator; a bare
+#      'exit' exits with the echo's status, 0, and with no exit the step
+#      prints the refusal and goes on to the build; a '!' before the test
+#      runs the group when the record is there, and an exit outside the
 #      group, as in '|| echo "::error::..."; exit 1', '|| echo
-#      "::error::..." && exit 1' or '|| { echo "::error::..."; }; exit 1',
-#      runs on every run, also on a day the record is there, so the status
+#      "::error::..." && exit 1', '|| { echo "::error::..."; }; exit 1' or
+#      '|| { echo "::error::..."; exit 1; }; exit 1', runs on every run;
+#      either way the step exits on a day the record is there, so the status
 #      is never built); step summary prints 'not re-attested today'.
 #      Example: valkey@sha256:1a2b...
 #      failed with "compile"; the status is still built, its rows keep their
@@ -147,13 +151,13 @@
 #   overwritten after the call, a gh call of the step's own other than
 #   'gh issue list' and 'gh issue view' (gh api, for example), and the
 #   conditions of steps other than 'status' (inactive, status_publish) are
-#   not found. For the F71 part: what comes before the guard's test and
-#   after its group's closing brace is not read (a '!' before the test, or
-#   a '; exit 1' after the '}', exits on a day the record is there, and
-#   passes); that the summary's words are built from the record's failed
-#   lines (only the words are read) and that the record handed on is the
-#   one step reattest wrote are not found. In step status_publish the
-#   order is the order of the lines, not of execution
+#   not found. For the F71 part: the guard line is read whole, as the test
+#   and its group alone (a '!' before the test and an exit after the '}'
+#   are refused), but not the lines around it (a guard inside an 'if' that
+#   is never taken is not found); that the summary's words are built from
+#   the record's failed lines (only the words are read) and that the record
+#   handed on is the one step reattest wrote are not found. In step
+#   status_publish the order is the order of the lines, not of execution
 #   (a close inside a function defined above the create
 #   and called after it would be refused; one defined below and called
 #   before it is not found); that each closed issue first gets its comment,
@@ -267,24 +271,23 @@ def shell_words(line):
     except ValueError:
         return None
 def exits_inside_group(line):
-    # the test is followed by '|| {', and inside that group, before its
-    # closing '}', the command right after the one printing '::error::' is
-    # 'exit N', N a non-zero literal (exit 256 exits 0); an exit after the
-    # '}', or with no braces, runs on every run (R6, F71)
+    # the line is the test and its '|| {' group alone (leading indentation
+    # aside): nothing before the test (a '!' there runs the group when the
+    # record is there) and nothing after the group's closing '}' (an exit
+    # there, or with no braces, runs on every run); inside the group the
+    # command right after the one printing '::error::' is 'exit N', N a
+    # non-zero literal (exit 256 exits 0) (R6, F71)
     words, test = shell_words(line), shell_words(RECORD_TEST)
-    if words is None:
+    if words is None or words[:len(test)] != test or words[len(test):len(test) + 2] != ["||", "{"]:
         return False
-    t = next((t for t in range(len(words)) if words[t:t + len(test)] == test), None)
-    if t is None or words[t + len(test):t + len(test) + 2] != ["||", "{"]:
-        return False
-    start = end = t + len(test) + 2
+    start = end = len(test) + 2
     depth = 1
     while end < len(words):  # the '}' closing the group
         depth += {"{": 1, "}": -1}.get(words[end], 0)
         if depth == 0:
             break
         end += 1
-    if end == len(words):  # no closing '}'
+    if end != len(words) - 1:  # no closing '}', or words after it
         return False
     group = words[start:end]
     i = next((i for i, w in enumerate(group) if "::error::" in w), len(group))
@@ -394,7 +397,7 @@ if not guards:
 elif not any("::error::" in l for l in guards):
     err(f"step '{STATUS}' tests {RECORD_TEST} before its call of {STATUS_TOOL} in '{guards[0].strip()}', which prints no '::error::' line; a missing or empty record is refused by name (F71, Req 6.63, R6)")
 for l in (l for l in guards if "::error::" in l and not exits_inside_group(l)):
-    err(f"step '{STATUS}' tests {RECORD_TEST} before its call of {STATUS_TOOL} in '{l.strip()}', whose '::error::' is not followed by 'exit N' with N non-zero inside the '|| {{ ...; }}' group that follows the test ('|| {{ echo \"::error::...\"; exit 1; }}'); with no exit the step prints the refusal and goes on, and {STATUS_TOOL} then fails on the missing record without the guard's name ('exit 0' and a bare 'exit', the echo's status, go on too), and an exit outside the group ('|| echo \"::error::...\"; exit 1' or '... && exit 1') runs on every run, also on a day the record is there, so the status is never built (F71, Req 6.63, R6)")
+    err(f"step '{STATUS}' tests {RECORD_TEST} before its call of {STATUS_TOOL} in '{l.strip()}', which is not the test and its '|| {{ ...; }}' group alone with the '::error::' followed by 'exit N', N non-zero, inside the group; the line must be exactly '{RECORD_TEST} || {{ echo \"::error::...\"; exit 1; }}', leading indentation aside, nothing before the test and nothing after the group's closing '}}'. With no exit the step prints the refusal and goes on, and {STATUS_TOOL} then fails on the missing record without the guard's name ('exit 0' and a bare 'exit', the echo's status, go on too); a '!' before the test runs the group when the record is there; and an exit outside the group ('|| echo \"::error::...\"; exit 1', '... && exit 1' or '...; exit 1; }}; exit 1') runs on every run, also on a day the record is there, so the status is never built (F71, Req 6.63, R6)")
 prev_lines = run_lines(by_id[STATUS_READ])
 if not any(l.strip() == ANSWER_WRITE for l in prev_lines):
     err(f"step '{STATUS_READ}' has no line '{ANSWER_WRITE}'; the publish step reads the lookup's whole answer (its close and legacy lines) from that file (F72, R6)")
@@ -451,5 +454,5 @@ if not any(NOT_REATTESTED in l for l in summary_lines):
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name ({RECORD_TEST}, its '::error::' and a non-zero exit inside the '|| {{ ...; }}' group after the test) before it calls {STATUS_TOOL} with {RECORD_ARG}, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}) and '{NOT_REATTESTED}' for the digests whose re-attestation failed")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line that is {RECORD_TEST} and its '|| {{ ...; }}' group alone, its '::error::' and a non-zero exit inside the group) before it calls {STATUS_TOOL} with {RECORD_ARG}, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}) and '{NOT_REATTESTED}' for the digests whose re-attestation failed")
 PY
