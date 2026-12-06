@@ -3587,3 +3587,59 @@ func TestBuildStatus_MarkedRowKeepsItsMarkOnASkippedDay(t *testing.T) {
 		t.Errorf("the row keeps \"attestation\": \"not re-attested today\" on a day its only digest is skipped again; got %v", got)
 	}
 }
+
+// A published row marked "not re-attested today" whose finding is in no
+// report today is carried forward as it was published, the mark included,
+// while its repository is not looked at completely (Req 6.64, with 6.63's
+// "last published clocks"; review of PR D, finding 2): the row stays
+// undecided, keeps its first seen, is not fixed and keeps the mark, as a
+// marked row a report of that day still carries does. Day 1's row is new on
+// the skipped digest and marked; on day 2 the digest is skipped again, its
+// remaining report no longer lists the finding, and the row is carried from
+// day 1's published status, read back from the issue body's JSON as the next
+// run reads it. Example: grafana@sha256:9f8e... misses its arm64 report on
+// 2026-12-08 and again on 2026-12-09; CVE-2026-99001 is new in its amd64
+// report on day 1 and no longer in it on day 2.
+func TestBuildStatus_MarkedRowInNoReportKeepsItsMarkWhileItsDigestIsStillSkipped(t *testing.T) {
+	const cve = "CVE-2026-99001"
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) StatusData {
+		t.Helper()
+		raw, ok := ExtractFencedJSON(RenderStatusIssue(s))
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", RenderStatusIssue(s))
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return back
+	}
+
+	// 2026-12-08: new on the skipped digest, no previous row
+	in := policyInputs("2026-12-08")
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
+		present("2026-12-08T06:20:00Z", []TrivyVuln{high(cve)}, nil))}
+	dec8 := publish(BuildStatus(in))
+	first := clock(t, dec8, grafanaRepo, cve)
+	if first.Status != "undecided" || first.FirstSeen != "2026-12-08T06:20:00Z" || first.Attestation != "not re-attested today" {
+		t.Fatalf("day 1: the new finding is undecided, first seen 2026-12-08T06:20:00Z, marked \"not re-attested today\" in the published data; got %+v", first)
+	}
+
+	// 2026-12-09: the same digest is skipped again; its amd64 report no
+	// longer carries the finding, so no report of the day does
+	in = policyInputs("2026-12-09")
+	in.Previous = &dec8
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
+		present("2026-12-09T06:20:00Z", nil, nil))}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.Status != "undecided" || f.FirstSeen != "2026-12-08T06:20:00Z" || f.Fixed != "" || f.DaysToFix != nil {
+		t.Errorf("day 2: the row is carried forward as published: undecided, first seen 2026-12-08T06:20:00Z, not fixed; got %+v", f)
+	}
+	if f.Decision != "" || f.Decided != "" || f.Attested != nil {
+		t.Errorf("day 2: the row stays without a decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("day 2: the row keeps \"attestation\": \"not re-attested today\" while its repository is not looked at completely and no report carries the finding; got %v", got)
+	}
+}
