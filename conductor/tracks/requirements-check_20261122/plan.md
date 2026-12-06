@@ -63,14 +63,14 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR D, slice 24: refactor, the record's words as constants in one place
     - [x] PR D, slice 25: the manual, design.md, lanes.md and live-evidence row 6.64
     - [x] PR D, review round ([spec](./spec.md#pr-d-a-skipped-digest-keeps-its-rows-review-of-pr-c-the-out-of-scope-finding)): finding 1 pinned (test only); RED/GREEN-142 a carried row keeps its mark while its repository is not looked at completely; RED/GREEN-143 a returned fix keeps its published first seen on a rollover; RED/GREEN-144 a skipped digest's document is not read; two points not taken, named in the spec for the owner
-    - [ ] PR E ([spec](./spec.md#pr-e-the-guard-is-run-not-read-and-a-returned-fix-keeps-its-first-seen-on-a-rollover-reviews-of-pr-c-and-pr-d); review of PR C, finding 5 and item 6, the owner's option B, and review of PR D, the first point for the owner, option A, both of 2026-12-06), slice 26: Req 6.66 amended, a returned fix reads a first seen no later than the published one on the run that opens a month's issue
-    - [ ] PR E, slice 27: a finding last published fixed that a re-attested digest carries again on a rollover keeps the published first seen (RED/GREEN-145)
-    - [ ] PR E, slice 28: lint-rescan-reads runs the status step's lines through the guard with no record, an empty record and a record (RED/GREEN-146)
-    - [ ] PR E, slice 29: the pins (a guard in a branch never taken; the shape rule's cases by what the lines do)
-    - [ ] PR E, slice 30: refactor, `exits_inside_group` leaves the lint
-    - [ ] PR E, slice 31: the summary step outlives a cut-off record line and says so; the lint runs the summary's block (RED/GREEN-147)
-    - [ ] PR E, slice 32: the summary's names come from the record, in place of the words-only rule (RED/GREEN-148)
-    - [ ] PR E, slice 33: the manual, design.md and the ledger
+    - [x] PR E ([spec](./spec.md#pr-e-the-guard-is-run-not-read-and-a-returned-fix-keeps-its-first-seen-on-a-rollover-reviews-of-pr-c-and-pr-d); review of PR C, finding 5 and item 6, the owner's option B, and review of PR D, the first point for the owner, option A, both of 2026-12-06), slice 26: Req 6.66 amended, a returned fix reads a first seen no later than the published one on the run that opens a month's issue
+    - [x] PR E, slice 27: a finding last published fixed that a re-attested digest carries again on a rollover keeps the published first seen (RED/GREEN-145)
+    - [x] PR E, slice 28: lint-rescan-reads runs the status step's lines through the guard with no record, an empty record and a record (RED/GREEN-146); those lines read no variable but OUT and the loop's own, and name no env: name, with or without a `    - [x] PR E, slice 28: lint-rescan-reads runs the status step's lines through the guard with no record, an empty record and a record  (RED/GREEN-147, 148)
+    - [ ] PR E, slice 29: the pins, with the review round's mutants
+    - [x] PR E, slice 30: refactor, `exits_inside_group` leaves the lint (REFACTOR-146; cases 17 to 19 keep verdicts and needles)
+    - [x] PR E, slice 31: the summary step outlives a cut-off record line and says so; the lint runs the summary's block (RED/GREEN-149)
+    - [x] PR E, slice 32: the summary's names come from the record, in place of the words-only rule (RED/GREEN-150); on an ordinary day the summary says neither a failed digest nor a cut record (RED/GREEN-151)
+    - [x] PR E, slice 33: the manual, design.md and the ledger
     - [ ] PR E, review round: a read-only review before the pull request
 
 ## Phase 3: the fixes (task 20.3)
