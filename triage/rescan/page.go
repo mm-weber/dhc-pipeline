@@ -119,6 +119,9 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 			if f.Repository != d.Repository {
 				continue
 			}
+			if f.Status == "removed" {
+				continue // a removed repository's row counts on no card (Req 6.68)
+			}
 			if f.Status == "fixed" {
 				c.Fixed++
 				continue
@@ -163,9 +166,12 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 		p.Cards = append(p.Cards, c)
 	}
 	for _, f := range s.Findings {
-		if f.Status == "fixed" {
+		switch f.Status {
+		case "removed":
+			// a removed repository's row is in no list of the page (Req 6.68)
+		case "fixed":
 			p.Fixed = append(p.Fixed, f)
-		} else {
+		default:
 			p.Open = append(p.Open, f)
 		}
 	}
