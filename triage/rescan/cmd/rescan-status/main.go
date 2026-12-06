@@ -13,7 +13,7 @@
 //	  [--definitions definitions.tsv --admission verify-catalogue.json --expiries accepted-risk.txt --out-html index.html] \
 //	  [--source-url <server>/<owner>/<repo>/blob/<ref> --statements triage/vex] \
 //	  [--provenance-mode off|report|required --provenance provenance.tsv] \
-//	  [--month YYYY-MM [--rollover] [--previous-issue N]] \
+//	  [--month YYYY-MM [--rollover] [--previous-issue N]] [--removed removed.txt] \
 //	  --out-json metrics.json --out-body issue.md
 //
 // --month names the UTC month the status issue covers (Req 6.66): the body
@@ -21,6 +21,10 @@
 // the previous status's fixed rows stay in the earlier issue, the new month
 // starts from its open findings. --previous-issue N adds the line
 // "Earlier months: #N".
+// --removed names the repositories the policy file's removed list names and
+// no definition publishes to, one a line, as scripts/definition-lib.sh's
+// removed_unpublished prints them (Req 6.68): a row of one that is not fixed
+// reads removed and counts in none of the numbers. A blank line names none.
 // --support is the support statement as scripts/triage-policy.sh prints it
 // (Req 6.49); the issue publishes it beside the clocks it scopes (review D7).
 // --out-html renders the catalogue page from the same data (Req 6.61; task
@@ -99,7 +103,6 @@ func main() {
 	outJSON := flag.String("out-json", "", "where to write metrics.json (required)")
 	outBody := flag.String("out-body", "", "where to write the issue body (required)")
 	flag.Parse()
-	_ = removedFile
 
 	for name, v := range map[string]string{"--enumeration": *enumeration, "--reattest": *reattestDir, "--reports": *reportsDir,
 		"--aperture": *apertureFlag, "--ceilings": *ceilingsFlag, "--out-json": *outJSON, "--out-body": *outBody} {
@@ -173,6 +176,18 @@ func main() {
 		in.HandStatements = map[string]bool{}
 		for _, f := range files {
 			in.HandStatements[strings.TrimSuffix(filepath.Base(f), ".openvex.json")] = true
+		}
+	}
+	if *removedFile != "" {
+		data, err := os.ReadFile(*removedFile)
+		if err != nil {
+			fatal("removed: " + err.Error())
+		}
+		in.Removed = map[string]bool{}
+		for _, line := range strings.Split(string(data), "\n") {
+			if repo := strings.TrimSpace(line); repo != "" {
+				in.Removed[repo] = true
+			}
 		}
 	}
 	if *kevFile != "" {
