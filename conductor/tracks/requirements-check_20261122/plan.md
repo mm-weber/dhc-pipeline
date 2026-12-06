@@ -62,6 +62,7 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR D, slice 23: the pins (a new finding marked, a returned fix undecided, a finding also on a re-attested digest, no fix date, the record's skip line at the command level)
     - [x] PR D, slice 24: refactor, the record's words as constants in one place
     - [x] PR D, slice 25: the manual, design.md, lanes.md and live-evidence row 6.64
+    - [x] PR D, review round ([spec](./spec.md#pr-d-a-skipped-digest-keeps-its-rows-review-of-pr-c-the-out-of-scope-finding)): finding 1 pinned (test only); RED/GREEN-142 a carried row keeps its mark while its repository is not looked at completely; RED/GREEN-143 a returned fix keeps its published first seen on a rollover; RED/GREEN-144 a skipped digest's document is not read; two points not taken, named in the spec for the owner
     - [ ] Follow-up after that (review of PR C, finding 5 and item 6, the owner's option B of 2026-12-06): a behavioural check of the status step's guard and the summary step's record lines in place of lint-rescan-reads R6's shape rules
 
 ## Phase 3: the fixes (task 20.3)

@@ -201,6 +201,14 @@ The owner's option A of 2026-12-06. Today (main 2192365) BuildStatus takes only 
 
 Files: triage/rescan/{status.go, status_test.go, cmd/internal/inputs/inputs.go, cmd/rescan-status/main_test.go}, docs/user-manual.md, design.md, docs/lanes.md, docs/live-evidence.md. The workflow and scripts/reattest.sh do not change.
 
+**Review round of PR D (2026-12-06).** A read-only review ran the skip day end to end on the data of the live status issue #479 with the binary of this branch and of main (main: 21 undecided, 0 decided, 2 over ceiling, CVE-2026-21728 and CVE-2026-28377; this branch: 16 decided, 5 undecided, 0 over ceiling, the 14 decided grafana rows unchanged), four days in sequence and a rollover, and 39 mutants (35 killed before the pins). Nothing blocking. Dispositions:
+- Finding 1 (a held row's severity and digest list untested): pinned, test only; a held row names today's digest, so the page places it on the right card.
+- Finding 2, a marked row absent from a later untrusted day's report lost its mark (RED-142, GREEN-142): the carry-forward loop now keeps the mark while the repository is not looked at completely; a row that turns fixed carries none. Example: CVE-2026-99001, marked on 2026-12-08, still marked on 2026-12-09 when the amd64 report no longer carries it and the digest is skipped again.
+- Finding 3, a returned fix lost its first seen on a month's first run (RED-143, GREEN-143): the fixed rows a rollover drops still give their published first seen to a finding that comes back that day on a digest not trusted today. Example: CVE-2026-100354 (CRITICAL), first seen 2026-10-16 and fixed 2026-12-09, back on 2027-01-01 on the skipped grafana digest, reads first seen 2026-10-16, 77 days, over its 30-day ceiling, where it read age 0.
+- Finding 4, a skipped digest's document was still parsed when one was there (RED-144, GREEN-144): LoadDocuments leaves out the document of every digest the record does not call attested, the rule BuildStatus uses.
+- Finding 5 (ledger row 6.64's line references, FindingClock.Attestation's comment): corrected.
+- Not taken, read in the code, for the owner: on a month's first run a returned fix on a re-attested digest takes its first seen from the digest's document alone, not from the fixed row the rollover drops, so it can move later than the published one that day; this is the monthly issue's own path (PR B), not a skipped digest's. And a row whose finding is in no report today names no digest, so the page draws it on every card of its repository; this is older than batch 2.
+
 **What this cannot guarantee.** On a day a digest is skipped its clocks are those of the last published status; a decision made that day (a new statement in the VEX source) shows on the first day the digest is scanned completely again. A finding that only the platform whose scan failed carries is not seen that day at all; its row is carried forward as it was, as today.
 
 ## Scope

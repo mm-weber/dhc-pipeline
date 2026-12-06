@@ -1704,7 +1704,10 @@ and, in `openvex_before.index`, `"openvex":1`. That day:
   report's time, with `"attestation": "not re-attested today"`;
 - a row last published `fixed` that the amd64 report carries again reads
   `undecided`, marked the same way, its first seen kept, as for a failed
-  digest;
+  digest; this holds on a month's first run too, where the fixed row itself
+  stays in its month's issue and only its first seen is read;
+- a marked row whose finding is in no report on a later day the digest is
+  still skipped is carried forward as it was, its mark with it;
 - a finding that another grafana digest carries too, one the record calls
   `attested`, is computed from that digest, as on any day;
 - nothing in grafana turns `fixed` that day: as before, a repository with
@@ -1720,7 +1723,11 @@ a day the skipped digest's clocks are those of the last published status, so
 a decision made that day (a new statement in the VEX source) shows on the
 first day the digest is scanned completely again. A finding that only the
 platform whose scan failed carries, arm64 here, is not seen that day at all;
-its row is carried forward as it was, as before.
+its row is carried forward as it was, as before. A fixed finding that comes
+back on a skipped or failed digest in a later month than the one it was
+fixed in, after that month's first run, starts a new row with the first
+seen of the day's report: its fixed row stayed in the earlier month's issue
+([one issue per month](#the-catalogue-status-issue)).
 
 **One issue per month** (F72; Req 6.47, 6.66, 6.67). Until F72 there was
 one issue, #151, and every fixed finding stayed in it for ever, as a table
