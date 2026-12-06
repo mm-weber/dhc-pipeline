@@ -3643,3 +3643,72 @@ func TestBuildStatus_MarkedRowInNoReportKeepsItsMarkWhileItsDigestIsStillSkipped
 		t.Errorf("day 2: the row keeps \"attestation\": \"not re-attested today\" while its repository is not looked at completely and no report carries the finding; got %v", got)
 	}
 }
+
+// A finding last published fixed that a skipped digest's report carries
+// again on a month's first run reads the published first seen too (Req 6.63
+// and 6.64 as amended 2026-12-06, "its first seen the earlier of the
+// published one and that report's"; review of PR D, finding 3): the rollover
+// leaves December's fixed rows in December's issue, but a finding that comes
+// back that very day on a digest not trusted today is shown undecided,
+// marked "not re-attested today", first seen as December published it, its
+// age and over-ceiling flag counted from that date, as on any other day. A
+// fixed finding that does not come back still has no row in the new month.
+// Example: grafana@sha256:9f8e... misses its arm64 report on 2027-01-01, the
+// first run of January; CVE-2026-100354 (CRITICAL), first seen 2026-10-16
+// and fixed 2026-12-09 in December's status, is in its amd64 report again:
+// first seen 2026-10-16, age 77 days, over its 30-day ceiling.
+// CVE-2026-100355, fixed 2026-12-12 in December, is in no report and has no
+// row in January.
+func TestBuildStatus_FixedFindingBackOnASkippedDigestOnTheRolloverKeepsThePublishedFirstSeen(t *testing.T) {
+	const (
+		returned = "CVE-2026-100354" // fixed in December, in the amd64 report again on 2027-01-01
+		gone     = "CVE-2026-100355" // fixed in December, in no report on 2027-01-01
+	)
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 500
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", Findings: []FindingClock{
+		{Repository: grafanaRepo, ID: returned, Severity: "CRITICAL", Digests: []string{skippedGrafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-10-16T00:00:00Z", Decided: "2026-10-20T00:00:00Z", Fixed: "2026-12-09",
+			Attested:       &AttestedDecision{Status: "affected", Treatment: "update", Statement: "update: grafana 13.1.2 removes it", Summary: "affected, update"},
+			DaysToDecision: days(4), DaysToFix: days(54)},
+		{Repository: grafanaRepo, ID: gone, Severity: "HIGH", Digests: []string{skippedGrafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-11-01T00:00:00Z", Decided: "2026-11-03T00:00:00Z", Fixed: "2026-12-12",
+			DaysToDecision: days(2), DaysToFix: days(41)},
+	}}
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
+		present("2027-01-01T06:20:00Z", []TrivyVuln{critical(returned)}, nil))}
+	s := BuildStatus(in)
+
+	f, ok := packageClock(s, grafanaRepo, returned, "")
+	if !ok {
+		t.Fatalf("no row for %s in %+v", returned, s.Findings)
+	}
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" || f.Fixed != "" || f.Attested != nil || f.DaysToFix != nil {
+		t.Errorf("a finding published fixed that the skipped digest's report carries again on the rollover day reads undecided, with no decided date, no fix date and no attested decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+	if f.FirstSeen != "2026-10-16T00:00:00Z" {
+		t.Errorf("its first seen is December's published 2026-10-16, not the 2027-01-01T06:20:00Z of today's report; got %q", f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 77 {
+		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
+	}
+	if f.CeilingDays == nil || *f.CeilingDays != 30 || !f.OverCeiling {
+		t.Errorf("a CRITICAL 77 days old is over its 30-day ceiling; got ceiling %s, over ceiling %v", intOrNA(f.CeilingDays), f.OverCeiling)
+	}
+	if ag := s.Aggregates; ag.OverCeiling != 1 {
+		t.Errorf("the status counts the returned finding over its ceiling: over ceiling 1; got %+v", ag)
+	}
+
+	// the rollover still drops a fixed row whose finding does not come back
+	if g, has := packageClock(s, grafanaRepo, gone, ""); has {
+		t.Errorf("a row fixed in December whose finding is in no report on 2027-01-01 stays in December's issue; got %+v in January's", g)
+	}
+	if ag := s.Aggregates; ag.Findings != 1 || ag.Undecided != 1 || ag.Fixed != 0 {
+		t.Errorf("January holds the returned finding alone, undecided, and no fixed row: findings 1, undecided 1, fixed 0; got %+v", ag)
+	}
+}
