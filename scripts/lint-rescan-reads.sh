@@ -86,8 +86,11 @@
 #      for (GUARD_INPUTS), three times: without reattest.jsonl and with an
 #      empty one they must exit non-zero and print a line starting
 #      '::error::' that names reattest.jsonl, and with a record of one line
-#      they must exit 0 and print the marker (not ending within 20 seconds
-#      is a refusal too). Those lines may read no variable but OUT, which
+#      they must exit 0 and print the marker (not ending within the
+#      timeout, 20 seconds, is a refusal too; LINT_RESCAN_READS_TIMEOUT, a
+#      whole number of seconds of at least 1, shortens it for the tests, and
+#      on a timeout the run's whole process group is killed, so nothing the
+#      lines started lives on). Those lines may read no variable but OUT, which
 #      the runs set, and the names the lines above the guard use as their
 #      own (GUARD_NAMES, today the loop variable f), and name no other name
 #      declared under env: of the workflow, of the job that holds the step
@@ -135,7 +138,7 @@
 #      failed digest (SUMMARY_FAILED, taken from the record's complete line:
 #      the repository's last path part, '@' and the first 19 characters of
 #      the digest) and 'the re-attestation record could not be read whole'
-#      together (not ending within 20 seconds is a refusal too). Only what
+#      together (not ending within the timeout is a refusal too). Only what
 #      the block writes into that file is judged: on a runner the file is
 #      the run's summary page, while what the step prints to stdout goes to
 #      the step log only, so stdout is read for the marker alone (and for
@@ -244,7 +247,9 @@
 #   read it (a loud false alarm, never a pass); a name the runner sets on
 #   its own (GITHUB_*, RUNNER_*) read without a '$', and a guard that
 #   depends on a command's output (date, printenv), are still judged for
-#   the lint's run only. A guard inside a block its line does not
+#   the lint's run only. A process the lines start that leaves the run's
+#   process group on its own (setsid, or nohup in a session of its own) is
+#   not stopped on a timeout. A guard inside a block its line does not
 #   close (an 'if' whose 'fi' comes after the last guard line) is refused,
 #   because the cut lines do not parse. What the step does after the LAST
 #   line that tests the record before the call is not run (that the build
@@ -292,7 +297,9 @@
 # not a vacuous pass. R6 runs lines of the workflow under bash, the summary
 # step's with jq, grep, sort and paste, so each of those must be on PATH: a
 # missing one is refused by name before the workflow is judged, never blamed
-# on a step. Exit 1 on any violation.
+# on a step. Exit 1 on any violation; exit 2, before the workflow is
+# judged, when LINT_RESCAN_READS_TIMEOUT is set to anything but a whole
+# number of seconds of at least 1.
 set -euo pipefail
 
 WF="${1:-$(cd "$(dirname "$0")/.." && pwd)/.github/workflows/rescan.yml}"
@@ -302,7 +309,7 @@ for tool in bash jq grep sort paste; do
 done
 
 python3 - "$WF" <<'PY'
-import json, os, re, subprocess, sys, tempfile, yaml
+import json, os, re, signal, subprocess, sys, tempfile, yaml
 path = sys.argv[1]
 SCRIPT = "scripts/open-cve-issues.sh"
 READS = {"issues_map": "map", "dedup": "filed", "refresh": "bodies"}  # step id -> mode (R1, R2)
@@ -341,7 +348,16 @@ GUARD_INPUTS = ("enumeration.tsv", "kev.json", "revocations.json", "status/previ
 GUARD_NAMES = ("OUT", "f")
 GUARD_RECORD = '{"repository": "ghcr.io/example/valkey", "digest": "sha256:1a2b"}\n'  # a re-attestation record of one line (R6, F71)
 GUARD_MARKER = "lint-rescan-reads-reached-the-end"     # echoed after the guard: the lines ran through it (R6, F71)
-GUARD_TIMEOUT = 20                                     # seconds; a run that does not end is refused (R6, F71)
+# Seconds; a run of the lines that does not end within them is refused and
+# its whole process group killed. LINT_RESCAN_READS_TIMEOUT, a whole number
+# of seconds of at least 1, sets them (the tests' seam); unset or empty, 20.
+# Anything else is a usage error, exit 2 (R6, F71)
+timeout_text = os.environ.get("LINT_RESCAN_READS_TIMEOUT") or "20"
+if not re.fullmatch(r"[0-9]+", timeout_text) or int(timeout_text) < 1:
+    print(f"::error::lint-rescan-reads: LINT_RESCAN_READS_TIMEOUT is '{timeout_text}', not a whole number of seconds of at least 1")
+    sys.exit(2)
+GUARD_TIMEOUT = int(timeout_text)
+WITHIN = f"within {GUARD_TIMEOUT} second" + ("" if GUARD_TIMEOUT == 1 else "s")  # for the messages
 NOT_REATTESTED = "not re-attested today"               # the summary's words for the digests whose re-attestation failed (R6, F71)
 # A re-attestation record whose last line is cut off, with no final new line
 # (the re-attestation killed while writing): one complete failed line, then
@@ -476,7 +492,10 @@ def run_in_folder(lines, inputs, names=(), step_summary=False):
     # and OUT, and with step_summary GITHUB_STEP_SUMMARY, an empty file in
     # the folder; stdin is closed. Returns (exit code, stdout and stderr
     # together, the text of GITHUB_STEP_SUMMARY or ""), the exit code None
-    # when the run did not end within GUARD_TIMEOUT (R6, F71)
+    # when the run did not end within GUARD_TIMEOUT. bash starts a process
+    # group of its own; on the timeout the whole group is killed, so nothing
+    # the lines started lives on, and a process they put in the background
+    # that keeps the output open counts as not ended (R6, F71)
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "OUT")
         os.makedirs(out)
@@ -497,16 +516,19 @@ def run_in_folder(lines, inputs, names=(), step_summary=False):
         if step_summary:
             open(summary, "w").close()
             env["GITHUB_STEP_SUMMARY"] = summary
-        try:
-            p = subprocess.run(["bash", script], cwd=tmp, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, errors="replace", timeout=GUARD_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            return None, "", ""
+        with subprocess.Popen(["bash", script], cwd=tmp, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True) as p:
+            try:
+                stdout, _ = p.communicate(timeout=GUARD_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+                return None, "", ""
         written = ""
         if step_summary and os.path.isfile(summary):
             with open(summary, errors="replace") as f:
                 written = f.read()
-        return p.returncode, p.stdout, written
+        return p.returncode, stdout, written
 def run_guard(lines, record):
     # runs the lines through run_in_folder with OUT holding a made-up copy of
     # each of GUARD_INPUTS and, unless record is None, reattest.jsonl holding
@@ -659,7 +681,7 @@ else:
         rc, out = run_guard(lines, record)
         named = any(l.startswith("::error::") and "reattest.jsonl" in l for l in out.splitlines())
         if rc is None:
-            happened = f"do not end within {GUARD_TIMEOUT} seconds"
+            happened = f"do not end {WITHIN}"
         elif rc == 0:
             happened = "exit 0" + ("" if named else " and print no line starting '::error::' that names reattest.jsonl")
         elif not named:
@@ -671,7 +693,7 @@ else:
     if rc != 0 or GUARD_MARKER not in out.splitlines():
         last_out = (out.strip().splitlines() or [""])[-1]
         if rc is None:
-            happened = f"do not end within {GUARD_TIMEOUT} seconds"
+            happened = f"do not end {WITHIN}"
         else:
             happened = f"exit {rc} without reaching their end" + (f", their last line of output '{last_out}'" if last_out else "")
         err(f"step '{STATUS}' tests {RECORD_TEST} before its call of {STATUS_TOOL} in '{guard}'; {ran('with a re-attestation record of one line')} {happened}; on a day the record is there the guard lets the step go on to the build, else the status is never built (a check above the guard that asks for an input the lint does not make up is added to GUARD_INPUTS in this lint) (F71, Req 6.63, R6)")
@@ -742,7 +764,7 @@ def ran_summary(holding):
 def stopped(rc, out):
     # how a run of the summary did not reach its end (R6, F71)
     if rc is None:
-        return f"it does not end within {GUARD_TIMEOUT} seconds"
+        return f"it does not end {WITHIN}"
     last_out = (out.strip().splitlines() or [""])[-1]
     return f"it exits {rc} without reaching its end" + (f", its last line of output '{last_out}'" if last_out else "")
 summary_names = sorted(env_names(SUMMARY) - {"OUT"})
