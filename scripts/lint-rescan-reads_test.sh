@@ -1008,6 +1008,38 @@ SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a summary that says the record could not be read to its end on every run (the read's '||' made harmless, the cut note set after it) fails, run with a whole record holding no failed line, naming summary and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "could not be read to its end" "(F71, Req 6.63, R6)"
 
+# 26: the status line itself says the record was cut (F71, Req 6.63; R6;
+#     PR E, review finding 1; a follow-up of cases 23 and 24). Case 23
+#     holds that, run with a record whose last line is cut off, the
+#     summary's output says the record could not be read to its end, and
+#     case 24 that a line names the failed digest beside 'not re-attested
+#     today'; the words of case 23 are accepted on any line, so the note of
+#     the re-attestation table at the end of the summary satisfies them
+#     alone. Run with that record (valkey@sha256:64cbb1870ae4's failed
+#     line, then half of grafana's), the line that names the failed digest
+#     beside 'not re-attested today' is itself the line that says the
+#     record could not be read to its end. The shape this refuses is the
+#     good summary with the '||' of its read only setting a flag
+#     (record_cut=yes), the status line printed without the cut note, and
+#     the note printed on a later line of its own when the flag is set. Run
+#     with that record it reaches its end, names valkey on the status line
+#     and says the cut-off words on the next line, and run with a whole
+#     record it claims neither, so a lint that looks for the cut-off words
+#     anywhere in the output passes it. Example: a re-attestation killed
+#     while writing after valkey's failed line; the status line reads
+#     "- catalogue status: ...; 1 digest(s) not re-attested today:
+#     valkey@sha256:64cbb1870ae4 (Req 6.63)", nothing on that line says
+#     more may be missing, and its reader takes valkey for the one digest
+#     not re-attested today, although grafana's line and any after it were
+#     never read. It fails naming step 'summary',
+#     valkey@sha256:64cbb1870ae4, the words 'could not be read' and the
+#     rule, "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut=yes'"${NL}${IND}"'notre_line=""'"${NL}${IND}"'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}${IND}"'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}"'"${NL}${IND}"'[ -z "$record_cut" ] || echo "_the re-attestation record could not be read to its end_"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary whose status line names the digests read before the cut but says nothing of the cut (the note printed on a later line of its own) fails, run with a record whose last line is cut off, naming summary, valkey@sha256:64cbb1870ae4 and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "valkey@sha256:64cbb1870ae4" "could not be read" "(F71, Req 6.63, R6)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
