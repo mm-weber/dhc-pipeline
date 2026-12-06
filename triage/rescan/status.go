@@ -281,7 +281,7 @@ type FindingClock struct {
 	Severity   string   `json:"severity"`
 	KEV        bool     `json:"kev"`
 	Digests    []string `json:"digests,omitempty"`  // supported digests carrying it today
-	Status     string   `json:"status"`             // undecided | decided | fixed
+	Status     string   `json:"status"`             // undecided | decided | fixed | removed (a repository on the removed list, not fixed; Req 6.68)
 	Decision   string   `json:"decision,omitempty"` // affected | not_affected | fixed, once decided
 	FirstSeen  string   `json:"first_seen"`         // the statement timestamp, never later than published before
 	Decided    string   `json:"decided,omitempty"`  // action_statement_timestamp (affected) or the statement timestamp
@@ -888,14 +888,22 @@ func BuildStatus(in StatusInputs) StatusData {
 		p := previous[k]
 		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: p.Severity, KEV: in.KEV[k.cve] || p.KEV,
 			Status: p.Status, Decision: p.Decision, FirstSeen: p.FirstSeen, Decided: p.Decided, Fixed: p.Fixed, Attested: p.Attested}
-		if repoScanned[k.repo] {
+		switch {
+		case in.Removed[k.repo] && p.Status != "fixed":
+			// a repository on the removed list that no definition publishes
+			// to: nothing scans it, so the row could never read fixed, and
+			// nothing is left to decide for. It reads removed with its first
+			// seen, decision and decision time as published, gets no age or
+			// ceiling and counts in none of the numbers (Req 6.68)
+			f.Status = "removed"
+		case repoScanned[k.repo]:
 			// absent from every supported digest of a repository that was
 			// looked at today: fixed, on the first such day (Req 6.46)
 			f.Status = "fixed"
 			if f.Fixed == "" {
 				f.Fixed = todayStr
 			}
-		} else {
+		default:
 			// not looked at completely today: carried as published, its
 			// "not re-attested today" mark included (Req 6.63, 6.64)
 			f.Attestation = p.Attestation
@@ -980,9 +988,13 @@ func ceilingFor(in StatusInputs, severity string, kev bool) (int, bool) {
 }
 
 func aggregate(rows []FindingClock) StatusAggregates {
-	ag := StatusAggregates{Findings: len(rows)}
+	ag := StatusAggregates{}
 	var toDecision, toFix []float64
 	for _, f := range rows {
+		if f.Status == "removed" {
+			continue // a removed repository's row counts nowhere (Req 6.68)
+		}
+		ag.Findings++
 		switch f.Status {
 		case "undecided":
 			ag.Undecided++
