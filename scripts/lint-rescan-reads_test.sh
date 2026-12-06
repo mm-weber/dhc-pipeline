@@ -833,7 +833,7 @@ out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a guard with an exit after its group ('|| { echo \"::error::...\"; exit 1; }; exit 1', the second exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" 'no status published today (Req 6.63)"; exit 1; }; exit 1' "exit" "(F71, Req 6.63, R6)"
 
 # 20: the guard is run, not read (F71, Req 6.63; R6; PR E, item 28; a
-#     follow-up of cases 17 to 19, which hold the guard line by its text).
+#     follow-up of cases 17 to 19, whose guard lines these runs now hold).
 #     The lint runs the status step's lines, from the first through the
 #     guard line, under bash in a temporary folder: with no record, with an
 #     empty record and with a record of one line. Without a record or with
@@ -856,6 +856,29 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 RECORD_GUARD="$RECORD_GUARD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a guard that names nothing ('|| { : \"::error::...\"; exit 1; }', exit 1 with no '::error::' line) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "reattest.jsonl" "::error::" "(F71, Req 6.63, R6)"
+
+# 21: the lines run up to the guard read no variable the lint cannot answer
+#     for (F71, Req 6.63; R6; PR E; a follow-up of case 20). The runs of
+#     case 20 set OUT and give each env: name one made-up word, so their
+#     verdict holds for those values only. The lines from the step's first
+#     through the guard may read OUT and the names the real workflow's lines
+#     above the guard use as their own (its loop variable 'f'), and nothing
+#     else. A guard written as '[ "${STATUS_MODE:-}" = rollover ] ||'
+#     followed by the good guard passes all three runs, since STATUS_MODE is
+#     unset there and the record test decides (the ':-' keeps the runs'
+#     'set -u' quiet), but it skips that test whenever STATUS_MODE is
+#     rollover. Example: on the month's first run step status_previous
+#     answers 'rollover 151', so STATUS_MODE is rollover on the runner; if
+#     scripts/reattest.sh exits 2 that day (unusable inputs) and writes no
+#     line, the step goes on to rescan-status and no '::error::' line names
+#     the missing record. It fails naming step 'status', the variable
+#     STATUS_MODE and the rule, "(F71, Req 6.63, R6)" like the other R6
+#     refusals
+RECORD_GUARD='[ "${STATUS_MODE:-}" = rollover ] || '"$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard skipped when STATUS_MODE is rollover (the month's first run never tests the record) fails naming status and STATUS_MODE" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "STATUS_MODE" "(F71, Req 6.63, R6)"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
