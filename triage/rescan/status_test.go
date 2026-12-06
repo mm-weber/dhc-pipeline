@@ -3212,3 +3212,78 @@ func TestBuildStatus_NewFindingOnTwoFailedDigestsIsFirstSeenAtTheEarlierReport(t
 		})
 	}
 }
+
+// The digest of the amended example (PR C item 18, Req 6.63 as amended on
+// 2026-12-06): valkey@sha256:64cbb1870ae4..., whose re-attestation failed
+// today at the compile step.
+const returnedValkeyIdx = "sha256:64cbb1870ae4c97f9ab18cf5a5165b026a0a186a7acfcb374678297071c33d31"
+
+// A finding last published fixed that a failed digest's report carries again
+// is not kept fixed (F71, Req 6.63 as amended 2026-12-06; review of PR C,
+// finding 1, the owner's option A): kept, the row would say "fixed" on a day
+// the scan sees the finding, which no healthy day says. It is shown
+// undecided, marked "not re-attested today", first seen the earlier of the
+// published one and today's report, with no decided date, no fix date and
+// no attested decision; the status and valkey's card count it among the
+// undecided findings, not the fixed ones. A finding on the same failed digest
+// whose previous row is not fixed is still kept unchanged. Example:
+// valkey@sha256:64cbb1870ae4... fails with "compile" on 2026-12-06; its report
+// carries CVE-2026-31005 (zlib, HIGH), first seen 2026-11-20, decided
+// 2026-11-22 and fixed 2026-12-02 in the published status, and CVE-2026-31006,
+// decided not_affected.
+func TestBuildStatus_FixedFindingBackOnAFailedDigestIsUndecidedAndMarked(t *testing.T) {
+	const (
+		returned = "CVE-2026-31005" // zlib: fixed in the previous row, in today's report again
+		kept     = "CVE-2026-31006" // decided not_affected in the previous row, in today's report
+		zlib     = "pkg:apk/alpine/zlib"
+	)
+	keptAttested := &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+		Statement: "the vulnerable function is not called", Summary: "not_affected, vulnerable code not in execute path"}
+	in := policyInputs("2026-12-06")
+	in.Previous = previousWith(
+		FindingClock{Repository: valkeyRepo, ID: returned, Package: zlib, Severity: "HIGH",
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-11-20T00:00:00Z", Decided: "2026-11-22T00:00:00Z", Fixed: "2026-12-02",
+			Attested: &AttestedDecision{Status: "affected", Treatment: "update",
+				Statement: "update: zlib 1.3.1-r2 removes it", Summary: "affected, update"},
+			DaysToDecision: days(2), DaysToFix: days(12)},
+		FindingClock{Repository: valkeyRepo, ID: kept, Severity: "HIGH", Digests: []string{returnedValkeyIdx},
+			Status: "decided", Decision: "not_affected", FirstSeen: "2026-11-15T00:00:00Z", Decided: "2026-11-18T00:00:00Z",
+			Attested: keptAttested, DaysToDecision: days(3)},
+	)
+	failed := failedValkey(nil, present("2026-12-06T06:20:00Z",
+		[]TrivyVuln{highOn(returned, zlib+"@1.3.1-r2?arch=x86_64&distro=3.23")}, []TrivyVuln{high(kept)}))
+	failed.Digest, failed.AttestationFailed = returnedValkeyIdx, "compile"
+	in.Digests = []SupportedDigest{failed}
+	s := BuildStatus(in)
+
+	f, ok := packageClock(s, valkeyRepo, returned, zlib)
+	if !ok {
+		t.Fatalf("no row for %s on %s in %+v", returned, zlib, s.Findings)
+	}
+	if f.Status != "undecided" {
+		t.Errorf("a finding published fixed that the failed digest's report carries again reads undecided, not %q; got %+v", f.Status, f)
+	}
+	if f.FirstSeen != "2026-11-20T00:00:00Z" || f.AgeDays == nil || *f.AgeDays != 16 {
+		t.Errorf("its first seen is the earlier of the published 2026-11-20 and today's report, age 16 days; got %+v", f)
+	}
+	if f.Decision != "" || f.Decided != "" || f.Fixed != "" || f.Attested != nil || f.DaysToDecision != nil || f.DaysToFix != nil {
+		t.Errorf("it has no decided date, no fix date and no attested decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+
+	k := clock(t, s, valkeyRepo, kept)
+	if k.Status != "decided" || k.Decision != "not_affected" || k.FirstSeen != "2026-11-15T00:00:00Z" ||
+		k.Decided != "2026-11-18T00:00:00Z" || k.Fixed != "" || k.Attestation != "" || !reflect.DeepEqual(k.Attested, keptAttested) {
+		t.Errorf("a finding on the same failed digest whose previous row is not fixed keeps that row unchanged: decided (not_affected), first seen 2026-11-15, decided 2026-11-18, attested %+v, no mark; got %+v (attested %+v)", keptAttested, k, k.Attested)
+	}
+
+	if ag := s.Aggregates; ag.Undecided != 1 || ag.Decided != 1 || ag.Fixed != 0 || ag.MedianDaysToFix != nil {
+		t.Errorf("the aggregates count the returned finding undecided and none fixed: undecided 1, decided 1, fixed 0, no median days to fix; got %+v", ag)
+	}
+	p := BuildPage(s, []Definition{{Name: "valkey", Active: true, Repository: valkeyRepo, Tags: []string{"9-alpine3.23-compat"}}}, nil)
+	if c := p.Cards[0]; c.Undecided != 1 || c.Fixed != 0 {
+		t.Errorf("valkey's card counts the returned finding among the undecided, not the fixed: undecided 1, fixed 0; got undecided %d, fixed %d", c.Undecided, c.Fixed)
+	}
+}
