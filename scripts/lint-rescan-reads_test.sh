@@ -979,6 +979,32 @@ SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a summary that prints 'not re-attested today' without reading the record (one echo, 'see the re-attestation step') fails naming summary and valkey@sha256:64cbb1870ae4" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "valkey@sha256:64cbb1870ae4" "not re-attested today" "(F71, Req 6.63, R6)"
 
+# 25: on an ordinary day the summary claims neither a cut record nor a
+#     failed digest (F71, Req 6.63; R6; PR E; a follow-up of cases 23 and
+#     24). Cases 23 and 24 run step summary with one record only, a failed
+#     line and then a cut-off one, and hold what it says on that day;
+#     nothing holds what it says when the record is whole and no digest
+#     failed. Run with a whole record that holds no failed line (one line of
+#     a re-attested digest), the summary reaches its end, no line of its
+#     output holds 'not re-attested today' and its output does not say the
+#     record could not be read to its end. The shape this refuses is the
+#     good summary with the '||' of its read made harmless ('|| true'), the
+#     cut note set after the read on every run, and a line saying
+#     'published' when no digest failed. Run with the record of cases 23
+#     and 24 it reaches its end, says the cut-off words and names valkey, so
+#     a lint that runs the block with that record only passes it. Example:
+#     every digest re-attested, the record whole; that day's summary reads
+#     "- catalogue status: published; the re-attestation record could not
+#     be read to its end", the reader is told every day that the record is
+#     cut, and the note means nothing on the day it really is. It fails
+#     naming step 'summary', the cut-off words and the rule,
+#     "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || true'"${NL}${IND}"'record_cut="; the re-attestation record could not be read to its end"'"${NL}${IND}"'[ -z "$notre" ] || echo "- catalogue status: $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)${record_cut}"'"${NL}${IND}"'[ -n "$notre" ] || echo "- catalogue status: published${record_cut}"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that says the record could not be read to its end on every run (the read's '||' made harmless, the cut note set after it) fails, run with a whole record holding no failed line, naming summary and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "could not be read to its end" "(F71, Req 6.63, R6)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
