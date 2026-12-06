@@ -4956,22 +4956,26 @@ pins are 1.19.2 and 0.76.1). ADR 0003 has a dated note pointing here.
 
 **Why now.** Batch 2 of the low findings changed what the daily rescan
 publishes (pull requests #476, #477, #480, #481, #483, #484 and #485). Its
-ledger rows were written as awaiting their first live run. Two scheduled
-rescans have run since, and this entry records what they showed and what is
-still awaited. Read on 2026-12-06 through GitHub's API: the runs' metadata and
-step results, the two status issues and their comments. The runs' logs were
-not read: the host that serves them is outside the devcontainer's allowlist.
+ledger rows were written as awaiting their first live run. Since #476 merged,
+three rescans have run: the dispatched 47532084365 and the scheduled
+47537932892 and 47668952402. None has run since #481, #483, #484 and #485,
+which merged on 2026-12-06 after that day's rescan had started. This entry
+records what the three showed and what is still awaited. Read on 2026-12-06
+through GitHub's API: the runs' metadata and step results, the two status
+issues and their comments. The runs' logs were not read: the host that serves
+them is outside the devcontainer's allowlist.
 
 **The rollover: run 47537932892, 2026-12-05, scheduled, on c4b6bef (the merge
 of #477), green.**
-- Before it there was one status issue, #151, rewritten daily since
-  2026-09-06. Its last body, generated at 2026-12-05T15:05:22Z by the
-  dispatched run 47532084365, was 88,362 characters and held 52 findings: 2
-  undecided, 14 decided, 36 fixed. Its data named no month.
-- The run created #479, "Catalogue status 2026-12", at 16:04:54Z, with the
-  label `status`.
-- At 16:04:55Z it commented "Closed at the monthly rollover; continued in
-  #479" on #151; #151 now carries the title "Catalogue status (legacy, to
+- Before it there was one status issue, #151, created on 2026-09-06 and
+  rewritten in place by the rescans since. Its last body, generated at
+  2026-12-05T15:05:22Z by the dispatched run 47532084365, was 88,362
+  characters and held 52 findings: 2 undecided, 14 decided, 36 fixed. Its
+  data named no month.
+- #479, "Catalogue status 2026-12", was created at 16:04:54Z, with the label
+  `status`.
+- At 16:04:55Z #151 got the comment "Closed at the monthly rollover;
+  continued in #479"; it now carries the title "Catalogue status (legacy, to
   2026-12-05)" and was closed at 16:05:00Z.
 - The steps "catalogue status, the previously published data (Req 6.46)",
   "catalogue status, the clocks over the supported set (Req 6.46)" and
@@ -4982,25 +4986,38 @@ of #477), green.**
 - It rewrote the month's issue in place: #479 was updated at 16:11:38Z, its
   data generated at 16:11:37Z and naming that run. No second issue was
   created: two issues carry the label `status`, #479 open and #151 closed.
-- #479 holds 16 findings: 2 undecided, 14 decided, 0 fixed, the numbers of
-  #151's open rows; its 36 fixed rows stayed in #151. The body is 45,114
-  characters. Its data names month 2026-12 and `previous_issue` 151, and the
-  body carries the line "Earlier months: #151".
+- #479 holds 16 findings: 2 undecided, 14 decided, 0 fixed. They are the same
+  16 rows #151 had open, with the same first seen and decisions; #151's 36
+  fixed rows are not in it. Read from the body of 2026-12-06: the body the
+  rollover wrote on 2026-12-05 was overwritten and not read. The body is
+  45,114 characters. Its data names month 2026-12 and `previous_issue` 151,
+  and the body carries the line "Earlier months: #151".
 - Each of the seven supported digests reads `attested`, the word per digest
-  that #480 added, read from the re-attestation record.
+  that #480 added. The record gives that word to a digest re-attested and to
+  one found unchanged alike, so it says that none failed and none was
+  skipped, not how many were re-attested.
 
 **What this shows.** The legacy step of Req 6.66 ran as specified: the month's
-issue was created first, then the earlier issue was commented on, retitled as
-legacy and closed, and the month started from the open findings. The read of
-Req 6.67 ran both ways: from the legacy issue on the month's first run, and
-from the month's own issue the day after.
+issue created, then the earlier issue commented on, retitled as legacy and
+closed, and the month holding the open findings only. The read of Req 6.67 ran
+from the month's own issue (2026-12-06) and, on the month's first run, from
+the legacy issue #151, the lookup's answer when no earlier month has an issue.
+Both runs were on the code of #477 and #480, before the amendments of
+2026-12-06 (#483, #485).
 
-**Still awaited.** The first rollover from one month's issue to the next,
-2027-01-01: the line naming two issues, the title of a month's issue kept, the
-removed rows left behind. The refusals of Req 6.67 (two issues for one month,
-the month's issue closed) have not happened live; `status-issue_test.sh`
-holds them. Rows 4.10, 6.63, 6.64 and 6.65 each wait for their own day: a
-compat decision that cannot be read, a failed re-attestation, a failed scan,
-a finding back whose issue is closed. Row 6.68 waits for the first rescan
-after #485, which merged on 2026-12-06 after that day's rescan. No release has
-run since #471, so rows 2.33 to 2.36 wait too.
+**Still awaited.**
+- The first run of 2027-01 that publishes a status: the read from an earlier
+  month's own issue, the line naming two issues, the title of a month's issue
+  kept, the removed rows left behind, and a fixed finding that is back on
+  that run keeping its first seen.
+- The refusals of Req 6.67 (two issues for one month, the month's issue
+  closed) have not happened live; `status-issue_test.sh` holds them.
+- Rows 4.10, 6.63, 6.64 and 6.65 each wait for their own day: a compat
+  decision that cannot be read, a failed re-attestation, a failed scan, and a
+  day the lifecycle withholds its reopens while a finding whose cve issue is
+  closed is reported.
+- Row 6.68 waits for the first rescan after #485.
+- Rows 2.33 to 2.36 wait for the first release after #471. None has run: the
+  eleven pushes to main from #471's own on selected no definition, and the three
+  nightly builds (47275080520, 47527141377 and 47658102342) ran the comparator
+  for all seven definitions and skipped the tag step.
