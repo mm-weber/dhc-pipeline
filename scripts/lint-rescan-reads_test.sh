@@ -138,7 +138,7 @@ SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"  # the summary step's lines reporting the 
 # digests not re-attested today, and its read of the record outlives a last
 # line cut off (the re-attestation killed while writing): the names jq
 # printed before that line stay, and the status line says the record could
-# not be read to its end (case 23). As in the real rescan.yml's summary step,
+# not be read whole (case 23). As in the real rescan.yml's summary step,
 # the status line carries the 'not re-attested today' part (notre_line) only
 # when a digest failed, and the cut note (record_cut) only from the '||' of
 # the read, so on an ordinary day it claims neither (case 25). reads_wf
@@ -935,7 +935,7 @@ fi
 #     step summary's run block under bash in a temporary folder, each
 #     '${{ ... }}' expression replaced by a fixed word, with a record whose
 #     last line is cut off, and requires that the block runs to its end and
-#     that its output says the record could not be read to its end. The
+#     that its output says the record could not be read whole. The
 #     shape this refuses is the summary's read of the record as the real
 #     rescan.yml has it today, written out here (not SUMMARY_STATUS_GOOD,
 #     which a later change rewrites): 'notre=$(jq -r ... "$OUT/reattest.jsonl"
@@ -967,7 +967,7 @@ expect "R6 (F71): a summary whose read of the record stops the step on a cut-off
 #     digest, as the real rescan.yml prints it). The shape this refuses is
 #     one echo that reads no record: '- catalogue status: digest(s) not
 #     re-attested today: see the re-attestation step (Req 6.63); the
-#     re-attestation record could not be read to its end'. Its text holds
+#     re-attestation record could not be read whole'. Its text holds
 #     the words, and run it reaches its end and says the cut-off words, so a
 #     lint that reads the text and runs the block for the cut-off words only
 #     passes it. Example: valkey@sha256:64cbb1870ae4 failed with "compile";
@@ -990,7 +990,7 @@ expect "R6 (F71): a summary that prints 'not re-attested today' without reading 
 #     failed. Run with a whole record that holds no failed line (one line of
 #     a re-attested digest), the summary reaches its end, no line of its
 #     output holds 'not re-attested today' and its output does not say the
-#     record could not be read to its end. The shape this refuses is the
+#     record could not be read whole. The shape this refuses is the
 #     good summary with the '||' of its read made harmless ('|| true'), the
 #     cut note set after the read on every run, and a line saying
 #     'published' when no digest failed. Run with the record of cases 23
@@ -998,7 +998,7 @@ expect "R6 (F71): a summary that prints 'not re-attested today' without reading 
 #     a lint that runs the block with that record only passes it. Example:
 #     every digest re-attested, the record whole; that day's summary reads
 #     "- catalogue status: published; the re-attestation record could not
-#     be read to its end", the reader is told every day that the record is
+#     be read whole", the reader is told every day that the record is
 #     cut, and the note means nothing on the day it really is. It fails
 #     naming step 'summary', the cut-off words and the rule,
 #     "(F71, Req 6.63, R6)" like the other R6 refusals
@@ -1006,19 +1006,19 @@ SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed !=
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
-expect "R6 (F71): a summary that says the record could not be read to its end on every run (the read's '||' made harmless, the cut note set after it) fails, run with a whole record holding no failed line, naming summary and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "could not be read whole" "(F71, Req 6.63, R6)"
+expect "R6 (F71): a summary that says the record could not be read whole on every run (the read's '||' made harmless, the cut note set after it) fails, run with a whole record holding no failed line, naming summary and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "could not be read whole" "(F71, Req 6.63, R6)"
 
 # 26: the status line itself says the record was cut (F71, Req 6.63; R6;
 #     PR E, review finding 1; a follow-up of cases 23 and 24). Case 23
 #     holds that, run with a record whose last line is cut off, the
-#     summary's output says the record could not be read to its end, and
+#     summary's output says the record could not be read whole, and
 #     case 24 that a line names the failed digest beside 'not re-attested
 #     today'; the words of case 23 are accepted on any line, so the note of
 #     the re-attestation table at the end of the summary satisfies them
 #     alone. Run with that record (valkey@sha256:64cbb1870ae4's failed
 #     line, then half of grafana's), the line that names the failed digest
 #     beside 'not re-attested today' is itself the line that says the
-#     record could not be read to its end. The shape this refuses is the
+#     record could not be read whole. The shape this refuses is the
 #     good summary with the '||' of its read only setting a flag
 #     (record_cut=yes), the status line printed without the cut note, and
 #     the note printed on a later line of its own when the flag is set. Run
@@ -1039,6 +1039,39 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a summary whose status line names the digests read before the cut but says nothing of the cut (the note printed on a later line of its own) fails, run with a record whose last line is cut off, naming summary, valkey@sha256:64cbb1870ae4 and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "valkey@sha256:64cbb1870ae4" "could not be read" "(F71, Req 6.63, R6)"
+
+# 27: on an ordinary day an unchanged digest is not named as not
+#     re-attested today (F71, Req 6.63; R6; PR E, review finding 2; a
+#     follow-up of case 25). Case 25 runs step summary with a whole record
+#     of one line, a digest re-attested, but scripts/reattest.sh writes two
+#     more kinds of line on an ordinary day: a digest whose document did
+#     not change ("reattested": false, no "failed", no "skipped") and a
+#     digest skipped whole for a missing scan report ("skipped": "missing
+#     report: ...", with "openvex_before" and no "reattested"). Neither is
+#     a failure, and in this workflow 'not re-attested today' names the
+#     failed digests only. Run with a whole record that holds a re-attested
+#     line, an unchanged line and a skipped line, the summary reaches its
+#     end and no line of its output holds 'not re-attested today'. The
+#     shape this refuses is the good summary with its read widened from the
+#     failed lines to every line not re-attested and not skipped
+#     ('select(.reattested != true and .skipped == null)'). A failed line
+#     has no "reattested": true either, so run with the record of cases 23
+#     and 24 it still names valkey beside the cut-off words, and run with
+#     the whole record of case 25 (its one line re-attested) it claims
+#     nothing, so a lint that runs the block with those two records only
+#     passes it. Example: an ordinary day, grafana re-attested, valkey
+#     unchanged and cert-manager-controller skipped for a missing report;
+#     that day's summary reads "- catalogue status: ...; 1 digest(s) not
+#     re-attested today: valkey@sha256:...", its reader takes valkey for a
+#     failed re-attestation, and on most days the line lists every
+#     unchanged digest, so a real failure no longer stands out. It fails
+#     naming step 'summary', 'not re-attested today' and the rule,
+#     "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.reattested != true and .skipped == null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole"'"${NL}${IND}"'notre_line=""'"${NL}${IND}"'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}${IND}"'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}${record_cut}"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that names every digest not re-attested and not skipped (its read widened from the failed lines, so an unchanged digest is listed too) fails, run with a whole record holding an unchanged and a skipped line, naming summary and 'not re-attested today'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "not re-attested today" "(F71, Req 6.63, R6)"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
