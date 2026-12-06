@@ -3712,3 +3712,59 @@ func TestBuildStatus_FixedFindingBackOnASkippedDigestOnTheRolloverKeepsThePublis
 		t.Errorf("January holds the returned finding alone, undecided, and no fixed row: findings 1, undecided 1, fixed 0; got %+v", ag)
 	}
 }
+
+// A finding last published fixed that a re-attested digest carries again on
+// a month's first run reads the published first seen too (Req 6.66 as
+// amended 2026-12-06, the third review amendment; PR E item 27): the
+// rollover leaves the fixed row in December's issue, so the finding has no
+// previous row in January, and its digest's document, compiled fresh that
+// day, gives a first seen of that day. The row reads the earlier of the two,
+// as a first seen never moves later on any other day; it is undecided as the
+// document's under_investigation statement says, with no fix date. Example:
+// CVE-2026-100354 (HIGH) in grafana, first seen 2026-10-16 and fixed
+// 2026-12-09 in December's status, is in the report of the re-attested
+// grafana@sha256:8377... again on 2027-01-01, the run that opens "Catalogue
+// status 2027-01"; the document's statement for it is of 2027-01-01. The row
+// reads first seen 2026-10-16 and 77 days old, not 2027-01-01 and 0 days.
+func TestBuildStatus_FixedFindingBackOnAReattestedDigestOnTheRolloverKeepsThePublishedFirstSeen(t *testing.T) {
+	const returned = "CVE-2026-100354" // fixed in December, in the re-attested digest's report again on 2027-01-01
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 500
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", Findings: []FindingClock{
+		{Repository: grafanaRepo, ID: returned, Severity: "HIGH", Digests: []string{grafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-10-16T00:00:00Z", Decided: "2026-10-20T00:00:00Z", Fixed: "2026-12-09",
+			Attested:       &AttestedDecision{Status: "affected", Treatment: "update", Statement: "update: grafana 13.1.5 removes it", Summary: "affected, update"},
+			DaysToDecision: days(4), DaysToFix: days(54)},
+	}}
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(stmt(returned, "under_investigation", "2027-01-01T06:30:00Z")),
+			Reports:  []TrivyReport{present("2027-01-01T06:20:00Z", []TrivyVuln{high(returned)}, nil)}},
+	}
+	s := BuildStatus(in)
+
+	rows := 0
+	for _, r := range s.Findings {
+		if r.Repository == grafanaRepo && r.ID == returned {
+			rows++
+		}
+	}
+	if rows != 1 {
+		t.Fatalf("the status holds exactly one row for %s; got %d in %+v", returned, rows, s.Findings)
+	}
+	f := clock(t, s, grafanaRepo, returned)
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" {
+		t.Errorf("the returned finding is undecided, as the document's under_investigation statement says, not fixed; got %+v", f)
+	}
+	if f.Fixed != "" || f.DaysToFix != nil {
+		t.Errorf("the returned finding carries no fix date in January; got fixed %q, days to fix %s", f.Fixed, intOrNA(f.DaysToFix))
+	}
+	if f.FirstSeen != "2026-10-16T00:00:00Z" {
+		t.Errorf("its first seen is December's published 2026-10-16, not the 2027-01-01T06:30:00Z of today's document; got %q", f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 77 {
+		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
+	}
+}
