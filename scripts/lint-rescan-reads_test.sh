@@ -150,6 +150,17 @@ SUMMARY_STATUS_GOOD='record_cut=""'"${NL}          "'notre=$(jq -r '"'"'select(.
 RECORD_GUARD="$RECORD_GUARD_GOOD"    # the status step's refusal on a missing or empty record
 STATUS_BUILD="$STATUS_BUILD_GOOD"    # the status step's call of rescan-status
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"  # the summary step's lines naming the digests not re-attested today
+# The summary step's group around its lines (F71, Req 6.63; R6; PR E, review
+# finding 3). As in the real rescan.yml, the summary step writes its whole
+# block into the file GITHUB_STEP_SUMMARY ('{ ... } >> "$GITHUB_STEP_SUMMARY"'):
+# on a runner only that file becomes the run's summary page, while stdout
+# goes to the step log. reads_wf writes the group by default, so every good
+# workflow of this file carries it; case 28 overrides both variables for one
+# variant and restores them.
+SUMMARY_OPEN_GOOD='{'
+SUMMARY_CLOSE_GOOD='} >> "$GITHUB_STEP_SUMMARY"'
+SUMMARY_OPEN="$SUMMARY_OPEN_GOOD"    # the summary step's line opening the group, after its set line
+SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"  # the summary step's line closing the group and sending it into GITHUB_STEP_SUMMARY
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -181,7 +192,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: authenticity signals' '        id: authenticity' '        if: always()' \
      '        run: |' '          set -uo pipefail' "          $AUTH_CALL" "          $AUTH_LAPSED" "          $AUTH_UNEVAL" '          exit "$rc"' \
      '      - name: summary' '        id: summary' '        if: always()' \
-     '        run: |' '          set -euo pipefail' "          $SUMMARY_COMPAT" "          $SUMMARY_STATUS" \
+     '        run: |' '          set -euo pipefail' "          $SUMMARY_OPEN" "          $SUMMARY_COMPAT" "          $SUMMARY_STATUS" "          $SUMMARY_CLOSE" \
      "${tail[@]}"
 }
 
@@ -1072,6 +1083,30 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a summary that names every digest not re-attested and not skipped (its read widened from the failed lines, so an unchanged digest is listed too) fails, run with a whole record holding an unchanged and a skipped line, naming summary and 'not re-attested today'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "not re-attested today" "(F71, Req 6.63, R6)"
+
+# 28: what the summary says is what it writes into GITHUB_STEP_SUMMARY
+#     (F71, Req 6.63; R6; PR E, review finding 3; a follow-up of cases 23 to
+#     27). Cases 23 to 27 run step summary's run block and judge what it
+#     says, but they take its stdout and the text of the file
+#     GITHUB_STEP_SUMMARY together. On a runner only that file becomes the
+#     run's summary page; stdout goes to the step log, which the reader of
+#     the summary does not open. The words the lint judges are the ones the
+#     block writes into the file. The shape this refuses is the good
+#     summary with its group's redirect dropped: the same lines, the
+#     opening '{' and the closing '} >> "$GITHUB_STEP_SUMMARY"' each
+#     replaced by ':' (the shell's command that does nothing), so every
+#     line goes to stdout only and the file stays empty. Its output holds
+#     every word cases 23 to 27 look for, so a lint that reads stdout and
+#     the file together passes it. Example: an edit drops the redirect at
+#     the end of the block; the step log shows every line, the run's
+#     summary page is empty, and nobody is told which digest failed. It
+#     fails naming step 'summary', GITHUB_STEP_SUMMARY and the rule,
+#     "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_OPEN=':'; SUMMARY_CLOSE=':'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_OPEN="$SUMMARY_OPEN_GOOD"; SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary whose lines go to stdout only (its group's '{' and '} >> \"\$GITHUB_STEP_SUMMARY\"' each replaced by ':', the file left empty) fails naming summary and GITHUB_STEP_SUMMARY" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "GITHUB_STEP_SUMMARY" "(F71, Req 6.63, R6)"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
