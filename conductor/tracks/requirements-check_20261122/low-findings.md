@@ -916,7 +916,7 @@ Decided 2026-12-05 (owner): finish the cleanup of option 1, whose workflow half 
 
 **Decision:** [ ] 1  [x] 2   Notes:
 
-Decided 2026-12-05 (owner): option 2, withhold per digest; done in this branch. The status, the status issue and the page are built for every definition; a digest whose re-attestation failed shows 'not re-attested today' with its last known clocks; the run stays red naming the digest. Req 6.63 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C.
+Decided 2026-12-05 (owner): option 2, withhold per digest; done in this branch. The status, the status issue and the page are built for every definition; a digest whose re-attestation failed shows 'not re-attested today' with its last known clocks; the run stays red naming the digest. Req 6.63 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C. Review of PR C, 2026-12-06 (owner): finding 1, option A, Req 6.63 amended: a finding last published fixed that the failed digest's report carries again reads undecided, not fixed; findings 5 and the out-of-scope finding go to two follow-up pull requests (spec.md, the review round of PR C).
 
 ## F72: The status issue body grows without limit
 
