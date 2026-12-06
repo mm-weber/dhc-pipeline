@@ -2882,9 +2882,10 @@ func TestBuildStatus_PreviousIssueIsCarriedForwardInTheData(t *testing.T) {
 		return body, data, back
 	}
 
-	// before any rollover: no earlier issue, no key in the data
+	// before any rollover: no earlier issue, no key in the data; built
+	// without a month, as the legacy issue #151 it stands for named none (it
+	// was published before months existed)
 	in := policyInputs("2026-12-05")
-	in.Month = "2026-12"
 	_, data, november := publish(BuildStatus(in))
 	if _, ok := data["previous_issue"]; ok {
 		t.Errorf("no earlier issue, no previous_issue in the data; got %v", data["previous_issue"])

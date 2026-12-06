@@ -1007,9 +1007,18 @@ func previousIssue(in StatusInputs) int {
 
 // earlierIssues is the list of earlier months the status links (Req 6.66 as
 // amended 2026-12-06): on a rollover with --previous-issue N, N with the
-// previous status's month, then the previous status's list.
+// previous status's month, then the previous status's list; outside a
+// rollover the previous status's list, unchanged, so the line is kept in
+// every later status of the month. A rollover without --previous-issue
+// links none.
 func earlierIssues(in StatusInputs) []EarlierIssue {
-	if !in.Rollover || in.PreviousIssue <= 0 {
+	if !in.Rollover {
+		if in.Previous == nil {
+			return nil
+		}
+		return earlierOf(*in.Previous)
+	}
+	if in.PreviousIssue <= 0 {
 		return nil
 	}
 	if in.Previous == nil {
