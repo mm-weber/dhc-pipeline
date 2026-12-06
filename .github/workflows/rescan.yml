@@ -1028,9 +1028,15 @@ jobs:
       # refused, naming them; the first is never picked silently. The steps
       # below run only when this one succeeded. The shape is held by
       # scripts/lint-rescan-reads.sh (R6).
+      # F71 (Req 6.63): this step, and with it the status, runs after a
+      # successful or a failed re-attestation. A digest whose re-attestation
+      # failed keeps its last known clocks (the record names it), and the
+      # reattest step stays red with an ::error:: line per digest, so the run
+      # is red. A re-attestation that was skipped or cancelled wrote no record
+      # to build from. This if: is held by scripts/lint-rescan-steps.sh.
       - name: catalogue status, the previously published data (Req 6.46)
         id: status_previous
-        if: always() && steps.reattest.outcome == 'success'
+        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -1107,6 +1113,12 @@ jobs:
             [ -e "$f" ] || { echo "::error::catalogue status: ${f} is missing (the step that produces it reports why); no status published today (Req 6.46, 6.47)"; exit 1; }
           done
           [ -d "$OUT/reattest" ] || { echo "::error::catalogue status: ${OUT}/reattest is missing; the clocks need today's documents (Req 6.46)"; exit 1; }
+          # The re-attestation record (F69, F71; Req 6.63, 6.64): each digest's
+          # attestation, and the last known clocks of a digest not re-attested
+          # today, are read from its line. scripts/reattest.sh's exit 2
+          # (unusable inputs) writes no line, so a missing or empty record is
+          # refused here by name rather than read as every digest missing.
+          [ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }
           # The catalogue page's two other inputs (Req 6.61): the day's
           # admission proof and the exception lint's report, each named
           # when missing rather than drawn as "not checked".
@@ -1158,7 +1170,7 @@ jobs:
             month+=(--rollover --previous-issue "$NUMBER")
           fi
           go -C triage/rescan run ./cmd/rescan-status \
-            --enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reports "$OUT/trivy" \
+            --enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" \
             --kev "$OUT/kev.json" --aperture "$aperture" --ceilings "$ceilings" \
             --kev-ceiling "$(scripts/triage-policy.sh . kev-ceiling)" --support "$support" \
             --previous-body "$OUT/status/previous.md" --revocations "$OUT/revocations.json" \
@@ -1290,7 +1302,16 @@ jobs:
             echo "- consumer smoke test: ${{ steps.smoke.outputs.ref || 'not run' }}, ${{ steps.smoke.outputs.failed_steps || 0 }} failed step(s); statements: ${{ steps.smoke.outputs.suppressed || 0 }} suppressed a reported finding, ${{ steps.smoke.outputs.unneeded || 0 }} had nothing to suppress, ${{ steps.smoke.outputs.missing || 0 }} missing in the authoritative consumer"
             echo "- VEX portability: ${{ steps.portability.outputs.blocks || 0 }} supported platform manifest(s) compared, ${{ steps.portability.outputs.divergences || 0 }} divergence(s), ${{ steps.portability.outputs.unmeasured || 0 }} consumer scan(s) not measured"
             echo "- issues closed on evidence: ${{ steps.lifecycle_apply.outputs.closed || 0 }} of ${{ steps.lifecycle.outputs.close || 0 }} decided, reopened: ${{ steps.lifecycle_apply.outputs.reopened || 0 }} of ${{ steps.lifecycle.outputs.reopen || 0 }}, kept open: ${{ steps.lifecycle.outputs.kept || 0 }}, withheld (re-attestation failed): ${{ steps.lifecycle_apply.outputs.withheld || 0 }}"
-            echo "- catalogue status: ${{ steps.status_publish.outputs.url || 'not published' }}, ${{ steps.status.outputs.undecided || 0 }} undecided (${{ steps.status.outputs.over_ceiling || 0 }} over ceiling), ${{ steps.status.outputs.decided || 0 }} decided, ${{ steps.status.outputs.fixed || 0 }} fixed"
+            # F71 (Req 6.63): the digests whose re-attestation failed today,
+            # from the record's failed lines; the status keeps their last
+            # known clocks (scripts/lint-rescan-reads.sh, R6).
+            notre=""
+            if [ -f "$OUT/reattest.jsonl" ]; then
+              notre=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u)
+            fi
+            notre_line=""
+            [ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"
+            echo "- catalogue status: ${{ steps.status_publish.outputs.url || 'not published' }}, ${{ steps.status.outputs.undecided || 0 }} undecided (${{ steps.status.outputs.over_ceiling || 0 }} over ceiling), ${{ steps.status.outputs.decided || 0 }} decided, ${{ steps.status.outputs.fixed || 0 }} fixed${notre_line}"
             echo "- provenance: mode ${{ steps.switches.outputs.provenance || 'not read' }}, ${{ steps.provenance.outputs.covered || 0 }} of ${{ steps.provenance.outputs.total || 0 }} supported digests and platform manifests covered"
             echo "- inactive definitions: ${{ steps.inactive.outputs.inactive || 'not checked' }}, ${{ steps.inactive.outputs.asserted || 0 }} tag(s) held to the last status, ${{ steps.inactive.outputs.gains || 0 }} gain(s)"
             echo

@@ -16,9 +16,10 @@
 #      as first seen for every statement (Req 6.40). Whether the digest
 #      carries one is read from its .att tag with crane manifest: only the
 #      registry's error code MANIFEST_UNKNOWN says the tag is not there (no
-#      attestation, a new digest); any other failure of that read leaves the
-#      count unknown, named with a warning, and an unknown count is treated
-#      like a shown attestation: nothing verified, the digest fails;
+#      attestation, a new digest); any other failure of that read, and a
+#      body that is not a manifest, leaves the count unknown, named with a
+#      warning, and an unknown count is treated like a shown attestation:
+#      nothing verified, the digest fails;
 #   3. compile this digest's document from source, exceptions, today's reports,
 #      the previous document and the open-issue map (Req 6.37);
 #   4. when its statement set differs from the attested one, or the digest or
@@ -42,7 +43,10 @@
 #
 # A digest with a report missing (a scan that failed today) is skipped whole:
 # a document compiled from incomplete inputs would state as uncovered what
-# was simply not looked at. Skips are named and counted, never silent.
+# was simply not looked at. Skips are named and counted, never silent. Before
+# the skip the digest's .att tag is read once, as step 2 reads it, and the
+# skip line carries it as openvex_before.index (F69): openvex 1 or more,
+# 0, or -1 when the registry could not say.
 #
 # Every step is recorded in <out-dir>/reattest.jsonl, one object per digest,
 # with the .att layer lists and Rekor log indexes before and after: the first
@@ -106,9 +110,11 @@ mapfile -t OPENVEX_IDS < <(ids_for openvex)
 # <repo> <digest> -> JSON: {"openvex": n, "rekor": [logIndex...]} read from the
 # .att tag. n is 0 only when the registry answers the read with its error code
 # MANIFEST_UNKNOWN (the tag is not there: no attestation; the code decides, as
-# in unpack-provenance.sh). Any other failure of the read, and a manifest that
-# is not readable JSON, is -1: the count is unknown, said with one warning
-# line on stderr, and never "no attestation".
+# in unpack-provenance.sh). Any other failure of the read, and a read that
+# exits 0 with a body that is not a manifest (not readable JSON, or no
+# "layers" array: an empty body, null, {}), is -1: the count is unknown, said
+# with one warning line on stderr, and never "no attestation". 0 is said only
+# by MANIFEST_UNKNOWN and by a manifest with no OpenVEX layer.
 att_layers() {
   local repo="$1" digest="$2" manifest err
   err=$(mktemp)
@@ -122,15 +128,18 @@ att_layers() {
     rm -f "$err"; return
   fi
   rm -f "$err"
-  # A manifest that does not parse is not "one attestation": it is unknown,
-  # which the caller treats as a wrong count (a replace is idempotent and
-  # repairs it) and names.
-  printf '%s' "$manifest" | jq -c --arg t "$OPENVEX" '
-    [.layers[]? | select(.annotations.predicateType == $t)]
+  # A body that is not one manifest is neither "no attestation" nor "one
+  # attestation": it is unknown, which the caller treats as a wrong count (a
+  # replace is idempotent and repairs it) and names. Slurped, so an empty
+  # body is no value at all and fails here rather than printing nothing.
+  printf '%s' "$manifest" | jq -sc --arg t "$OPENVEX" '
+    if length == 1 and (.[0] | type == "object" and (.layers | type == "array")) then .[0]
+    else error("not a manifest") end
+    | [.layers[] | select(.annotations.predicateType == $t)]
     | {openvex: length,
        rekor: [ .[] | .annotations["dev.sigstore.cosign/bundle"] // "" | select(. != "")
                 | (try (fromjson | .Payload.logIndex) catch empty) ]}' 2>/dev/null \
-    || { echo "::warning::reattest: the .att manifest of ${repo}@${digest} is not readable JSON — counted as unknown" >&2; echo '{"openvex":-1,"rekor":[]}'; }
+    || { echo "::warning::reattest: the .att manifest of ${repo}@${digest} is not a manifest (not readable JSON, or no layers array), its attestations are counted as unknown" >&2; echo '{"openvex":-1,"rekor":[]}'; }
 }
 registry_write() { # the one seam between "decided" and "pushed"
   if [ -n "$DRY" ]; then echo "reattest (dry-run): would run: $*"; return 0; fi
@@ -182,8 +191,12 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
   if [ "${#missing[@]}" -gt 0 ]; then
     echo "::warning::reattest: ${repo}@${digest} skipped — no scan report today for ${missing[*]}; a document compiled from incomplete inputs would state as uncovered what was not looked at"
     skipped=$((skipped + 1))
-    jq -cn --arg repo "$repo" --arg digest "$digest" --arg reason "missing report: ${missing[*]}" \
-      '{repository:$repo, digest:$digest, skipped:$reason}' >> "$RECORD"
+    # What the registry shows on the digest, read once as step 2 reads it
+    # (F69), so the status can tell "attested earlier, not re-checked today"
+    # (openvex 1 or more) from "not attested" (0) and "unknown" (-1).
+    skip_index=$(att_layers "$repo" "$digest")
+    jq -cn --arg repo "$repo" --arg digest "$digest" --arg reason "missing report: ${missing[*]}" --argjson index "$skip_index" \
+      '{repository:$repo, digest:$digest, skipped:$reason, openvex_before:{index:$index}}' >> "$RECORD"
     echo "::endgroup::"; continue
   fi
 
@@ -266,7 +279,9 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
     previous="$work/previous.json"
     if ! vexctl merge "${parts[@]}" > "$previous"; then
       echo "::error::reattest: vexctl merge of ${previous_n} previously attested documents failed for ${repo}@${digest}"
-      failed=$((failed + 1)); echo "::endgroup::"; continue
+      failed=$((failed + 1))
+      jq -cn --arg repo "$repo" --arg digest "$digest" --argjson retries "$retries" '{repository:$repo, digest:$digest, failed:"previous documents merge", retries:$retries}' >> "$RECORD"
+      echo "::endgroup::"; continue
     fi
   fi
 
@@ -277,7 +292,9 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
   if [ -n "${REATTEST_ISSUES:-}" ]; then export COMPILE_VEX_ISSUES="$REATTEST_ISSUES"; else unset COMPILE_VEX_ISSUES; fi
   if ! "$HERE/compile-vex.sh" "$ROOT/triage/vex" "$work/out" "$definition" "$digest" "${tags[@]}"; then
     echo "::error::reattest: compile-vex failed for ${repo}@${digest}"
-    failed=$((failed + 1)); echo "::endgroup::"; continue
+    failed=$((failed + 1))
+    jq -cn --arg repo "$repo" --arg digest "$digest" --argjson retries "$retries" '{repository:$repo, digest:$digest, failed:"compile", retries:$retries}' >> "$RECORD"
+    echo "::endgroup::"; continue
   fi
   unset COMPILE_VEX_SCAN_REPORTS COMPILE_VEX_MANIFEST_DIGESTS COMPILE_VEX_REPORT COMPILE_VEX_ROOT COMPILE_VEX_PREVIOUS COMPILE_VEX_ISSUES
   doc=""; for doc in "$work"/out/*.openvex.json; do break; done
@@ -311,7 +328,13 @@ PY
     else
       echo "::error::reattest: cosign attest --type openvex --replace failed for ${repo}@${digest}"
     fi
-    if [ "$did" = true ]; then reattested=$((reattested + 1)); else failed=$((failed + 1)); fi
+    if [ "$did" = true ]; then
+      reattested=$((reattested + 1))
+    else
+      failed=$((failed + 1))
+      jq -cn --arg repo "$repo" --arg digest "$digest" --argjson retries "$retries" '{repository:$repo, digest:$digest, failed:"openvex attestation", retries:$retries}' >> "$RECORD"
+      echo "::endgroup::"; continue
+    fi
   else
     echo "reattest: ${repo}@${digest}: statement set unchanged and exactly one attestation everywhere — nothing to write"
   fi

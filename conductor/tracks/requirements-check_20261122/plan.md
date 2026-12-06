@@ -47,13 +47,18 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR B, slice 13: F72, the publish step creates the month's issue first, then comments on, retitles (legacy only) and closes the earlier ones (lint-rescan-reads R6)
     - [x] PR B, slice 14: the manual's status issue section, lanes.md's status lane, design.md, triage/README.md, live-evidence rows 6.47 and 6.65 to 6.67
     - [x] PR B, review round ([spec](./spec.md#pr-b-one-issue-per-finding-open-or-closed-and-the-monthly-status-issue-f76-f72)): findings 1 to 5; RED/GREEN-124 one rescan at a time (concurrency group `rescan`), RED/GREEN-125 the `legacy K` line and refusal advice without comment delimiters, RED/GREEN-126 the publish as scripts/status-publish.sh with a stub-gh test; the pins for mutants G2 and G7 in status_test.go (test only); the manual, lanes.md, design.md and live-evidence rows 6.47, 6.66, 6.67 brought to the script
-    - [ ] PR C, slice 15: reattest.sh writes a `failed` line on every failure path (merge, compile, OpenVEX attest)
-    - [ ] PR C, slice 16: F69, a skipped digest's line carries what the registry shows (`openvex_before`)
-    - [ ] PR C, slice 17: F69, rescan-status `--reattest-record`, `attestation` per digest, a digest with no line refused; the page draws it
-    - [ ] PR C, slice 18: F71, a finding only a failed digest carries keeps its last published clocks; no fix date in that repository that day
-    - [ ] PR C, slice 19: F71, status_previous runs after a failed re-attestation; the status refuses a missing record; the run stays red (lint-rescan-reads R6, lint-rescan-steps)
-    - [ ] PR C, slice 20: the manual, design.md, lanes.md and live-evidence rows 6.61, 6.63 and 6.64
+    - [x] PR C, slice 15: reattest.sh writes a `failed` line on every failure path (merge, compile, OpenVEX attest)
+    - [x] PR C, slice 16: F69, a skipped digest's line carries what the registry shows (`openvex_before`)
+    - [x] PR C, slice 17: F69, rescan-status `--reattest-record`, `attestation` per digest, a digest with no line refused; the page draws it
+    - [x] PR C, slice 18: F71, a finding only a failed digest carries keeps its last published clocks; no fix date in that repository that day
+    - [x] PR C, slice 19: F71, status_previous runs after a failed re-attestation; the status refuses a missing record; the run stays red (lint-rescan-reads R6, lint-rescan-steps)
+    - [x] PR C, slice 20: the manual, design.md, lanes.md and live-evidence rows 6.61, 6.63 and 6.64
+    - [x] PR C, follow-up slices: RED/GREEN-134 a failed digest's document is not read, REFACTOR-134 LoadSupported no longer reads documents (LoadDocuments does, after LoadReattestRecord); RED/GREEN-135 the record guard must exit, RED/GREEN-136 its exit sits inside its `|| { ...; }` group, RED/GREEN-137 the guard line is the test and its group alone (lint-rescan-reads R6)
+    - [x] PR C, review round ([spec](./spec.md#pr-c-per-digest-not-per-day-f69-f71)): findings 1 to 6 and one out of scope; findings 2 and 6 pinned (test only); RED/GREEN-138 a failed digest's new finding keeps its mark on day 2; RED/GREEN-139 an `.att` body that is not a manifest counts -1 in att_layers, so the skipped digest keeps its line and step 2 never reads an empty body as no previous document; findings 1 and 5 (with the reviewer's item 6) and the out-of-scope finding put to the owner and decided on 2026-12-06 (1: A, slice 21 below; 5: B and the out-of-scope finding: A, follow-ups below); the manual, this spec and live-evidence rows 6.63 and 6.64 brought to it
+    - [x] PR C, slice 21 (review finding 1, the owner's option A of 2026-12-06): Req 6.63 amended; a finding last published fixed that a failed digest's report carries again reads undecided, marked, first seen kept (RED/GREEN-140); the manual and live-evidence row 6.63
     - [ ] The first rescans after each merge: live-evidence rows 4.10 and 6.63 to 6.67 read and moved off awaiting
+    - [ ] Follow-up after PR C (review of PR C, out-of-scope finding, the owner's option A of 2026-12-06): a digest skipped for a failed platform scan keeps its last published rows; a new EARS clause beside Req 6.64 first
+    - [ ] Follow-up after that (review of PR C, finding 5 and item 6, the owner's option B of 2026-12-06): a behavioural check of the status step's guard and the summary step's record lines in place of lint-rescan-reads R6's shape rules
 
 ## Phase 3: the fixes (task 20.3)
 

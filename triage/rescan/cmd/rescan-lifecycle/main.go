@@ -44,7 +44,7 @@ func main() {
 		}
 	}
 
-	digests, err := inputs.LoadSupported(*enumeration, "", *reportsDir)
+	digests, err := inputs.LoadSupported(*enumeration, *reportsDir)
 	if err != nil {
 		fatal(err.Error())
 	}

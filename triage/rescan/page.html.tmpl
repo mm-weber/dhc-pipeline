@@ -52,7 +52,7 @@ Findings {{.Aggregates.Findings}}, undecided {{.Aggregates.Undecided}} (over cei
   {{range .Digests}}
     <li><span class="mono">{{join .Tags}}</span> &rarr; <span class="mono">{{short .Digest}}</span>{{if .Platforms}} ({{join .Platforms}}){{end}}<br>
       today: <span class="{{if .Scanned}}yes{{else}}no{{end}}">{{if .Scanned}}scanned{{else}}not scanned{{end}}</span>,
-      <span class="{{if .Document}}yes{{else}}no{{end}}">{{if .Document}}attested{{else}}not attested{{end}}</span>,
+      {{if .Attestation}}<span class="{{if eq .Attestation "attested"}}yes{{else}}no{{end}}">{{.Attestation}}{{if .AttestationFailed}} ({{.AttestationFailed}}){{end}}</span>{{else}}<span class="{{if .Document}}yes{{else}}no{{end}}">{{if .Document}}attested{{else}}not attested{{end}}</span>{{end}},
       <span class="{{if .Admitted}}{{if deref .Admitted}}yes{{else}}no{{end}}{{else}}na{{end}}">{{admission .Admitted}}</span></li>
   {{end}}
   {{if .Unpublished}}<li class="warn">declared, no digest today: <span class="mono">{{join .Unpublished}}</span></li>{{end}}
