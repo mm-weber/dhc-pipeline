@@ -198,4 +198,28 @@ func TestRescanStatus_AFailedDigestsDocumentIsNotRead(t *testing.T) {
 		dir, args := fixture(t, healthyDoc, truncatedDoc, false)
 		refused(t, dir, args, filepath.Join(dir, "reattest", valkeyWork, "out", "valkey.openvex.json"))
 	})
+
+	// F69, Req 6.64 (review of PR C): an enumerated digest with no line in
+	// --reattest-record ends the run naming it, and no status is written: a
+	// missing line is not a guess. Both documents parse, so only the record
+	// can stop the run; the record holds grafana's line and not valkey's.
+	t.Run("d an enumerated digest with no line in the record ends the run, naming it", func(t *testing.T) {
+		dir, args := fixture(t, healthyDoc, healthyDoc, true)
+		record := filepath.Join(dir, "reattest.jsonl")
+		data, err := os.ReadFile(record)
+		must(err)
+		must(os.WriteFile(record, []byte(strings.SplitAfter(string(data), "\n")[0]), 0o644))
+		stderr, err := run(args)
+		if err == nil {
+			t.Errorf("exit 0; want a non-zero exit naming %s@%s, which has no line in the record (stderr: %q)", valkey, valkeyDigest, stderr)
+		}
+		if !strings.Contains(stderr, valkey+"@"+valkeyDigest) {
+			t.Errorf("stderr does not name the digest without a line, %s@%s: %q", valkey, valkeyDigest, stderr)
+		}
+		for _, out := range []string{"metrics.json", "issue.md"} {
+			if _, err := os.Stat(filepath.Join(dir, out)); err == nil {
+				t.Errorf("%s was written; the status is withheld when a digest has no line in the record", out)
+			}
+		}
+	})
 }

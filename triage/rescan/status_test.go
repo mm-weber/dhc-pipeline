@@ -3148,3 +3148,67 @@ func TestBuildStatus_NewFindingOnAFailedDigestKeepsItsMarkWhileTheDigestStillFai
 		t.Errorf("day 2: the row keeps \"attestation\": \"not re-attested today\" while its only digest still fails; got %v", got)
 	}
 }
+
+// A row carried only by failed digests takes its severity and KEV from the
+// previous row (F71, Req 6.63; review of PR C): the severity is the previous
+// row's whatever today's report rates it, and the row is a KEV finding when
+// the previous row or today's KEV catalogue says so. Example: valkey's failed
+// digest valkey@sha256:1a2b... reports CVE-2026-31031 CRITICAL today, rated
+// HIGH in the previous row, and the row stays HIGH; CVE-2026-31032 was KEV in
+// the previous row and is not in today's catalogue, CVE-2026-31033 is in
+// today's catalogue only: both rows are KEV.
+func TestBuildStatus_RowOnlyOnFailedDigestsKeepsThePreviousSeverityAndKEV(t *testing.T) {
+	const (
+		rerated   = "CVE-2026-31031" // HIGH in the previous row, CRITICAL in today's report
+		kevBefore = "CVE-2026-31032" // KEV in the previous row only
+		kevToday  = "CVE-2026-31033" // KEV in today's catalogue only
+	)
+	row := func(cve string, kev bool) FindingClock {
+		return FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH", KEV: kev, Digests: []string{failedValkeyIdx},
+			Status: "undecided", FirstSeen: "2026-11-02T00:00:00Z"}
+	}
+	in := policyInputs("2026-12-05")
+	in.KEV = map[string]bool{kevToday: true}
+	in.Previous = previousWith(row(rerated, false), row(kevBefore, true), row(kevToday, false))
+	in.Digests = []SupportedDigest{failedValkey(nil,
+		present("2026-12-05T06:00:00Z", []TrivyVuln{critical(rerated), high(kevBefore), high(kevToday)}, nil))}
+	s := BuildStatus(in)
+
+	if f := clock(t, s, valkeyRepo, rerated); f.Severity != "HIGH" {
+		t.Errorf("%s keeps the previous row's severity HIGH, not today's CRITICAL; got %q", rerated, f.Severity)
+	}
+	if f := clock(t, s, valkeyRepo, kevBefore); !f.KEV {
+		t.Errorf("%s was KEV in the previous row: the carried row is KEV; got %+v", kevBefore, f)
+	}
+	if f := clock(t, s, valkeyRepo, kevToday); !f.KEV {
+		t.Errorf("%s is in today's KEV catalogue: the carried row is KEV; got %+v", kevToday, f)
+	}
+}
+
+// A new finding carried by two failed digests of one repository is first seen
+// at the earlier of their two reports, whichever digest comes first (F71, Req
+// 6.63; review of PR C). Example: valkey@sha256:1a2b... and
+// valkey@sha256:505b... both failed at the compile step; CVE-2026-31041 is new
+// on both, reported at 06:20 on the one and 06:05 on the other: first seen
+// 2026-12-05T06:05:00Z.
+func TestBuildStatus_NewFindingOnTwoFailedDigestsIsFirstSeenAtTheEarlierReport(t *testing.T) {
+	const cve = "CVE-2026-31041"
+	later := failedValkey(nil, present("2026-12-05T06:20:00Z", []TrivyVuln{high(cve)}, nil))
+	earlierOne := failedValkey(nil, present("2026-12-05T06:05:00Z", []TrivyVuln{high(cve)}, nil))
+	earlierOne.Digest, earlierOne.Tags = valkeyIdx, []string{"9-alpine3.23"}
+	for _, c := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		{"the later report first", []SupportedDigest{later, earlierOne}},
+		{"the earlier report first", []SupportedDigest{earlierOne, later}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := policyInputs("2026-12-05")
+			in.Digests = c.digests
+			if f := clock(t, BuildStatus(in), valkeyRepo, cve); f.FirstSeen != "2026-12-05T06:05:00Z" {
+				t.Errorf("first seen is the earlier of the two reports, 2026-12-05T06:05:00Z; got %q", f.FirstSeen)
+			}
+		})
+	}
+}

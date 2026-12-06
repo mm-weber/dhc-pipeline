@@ -169,6 +169,23 @@ func TestLoadReattestRecord(t *testing.T) {
 	if !strings.Contains(err.Error(), valkey+"@"+failed) {
 		t.Errorf("the error names the digest without a line as repository@digest: %v", err)
 	}
+
+	// A skip line without openvex_before, the shape scripts/reattest.sh wrote
+	// before PR C, says nothing of what the registry shows: the digest reads
+	// "not re-checked, attestation unknown", never "not attested". It is the
+	// same valkey digest whose skip line above shows 0.
+	bare := filepath.Join(dir, "bare.jsonl")
+	if err := os.WriteFile(bare, []byte(`{"repository":"`+valkey+`","digest":"`+skipped0+`","skipped":"missing report: `+arm+` (linux/arm64)"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	one := []rescan.SupportedDigest{{Repository: valkey, Digest: skipped0}}
+	if err := LoadReattestRecord(bare, one); err != nil {
+		t.Fatalf("the digest has its line: %v", err)
+	}
+	if one[0].Attestation != "not re-checked, attestation unknown" || one[0].AttestationFailed != "" {
+		t.Errorf("%s@%s, skipped without openvex_before: want attestation %q, failed %q; got %q, %q",
+			valkey, skipped0, "not re-checked, attestation unknown", "", one[0].Attestation, one[0].AttestationFailed)
+	}
 }
 
 // The catalogue page's inputs (Req 6.61; task 15.8).

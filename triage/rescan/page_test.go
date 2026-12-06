@@ -212,3 +212,66 @@ func TestRenderCataloguePage_DrawsTheAttestationOfEachDigest(t *testing.T) {
 		t.Errorf("a digest the registry shows attested is not drawn as \"not attested\"")
 	}
 }
+
+// Each attestation word is drawn in its style (F69, Req 6.64; review of PR
+// C): a digest re-attested today reads "attested" in the green style, and a
+// digest whose re-attestation failed reads "not re-attested today" with the
+// step that failed, in the red style. Status data written before F69 has no
+// "attestation" on its digests and is drawn from "document" as before:
+// "attested" green, "not attested" red. Example: grafana@sha256:837727...
+// re-attested today; valkey@sha256:1a2b... failed at the compile step.
+func TestRenderCataloguePage_DrawsEachAttestationWordInItsStyle(t *testing.T) {
+	policy := StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14}
+	defs := []Definition{
+		{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}},
+		{Name: "valkey", Active: true, Repository: valkeyRepo, Tags: []string{"9-alpine3.23"}},
+	}
+	today := StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-05", Policy: policy,
+		Repositories: []RepoStatus{
+			{Repository: grafanaRepo, Digests: []DigestStatus{{Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Platforms: []string{"linux/amd64", "linux/arm64"},
+				Scanned: true, Document: true, Attestation: "attested"}}},
+			{Repository: valkeyRepo, Digests: []DigestStatus{{Digest: failedValkeyIdx, Tags: []string{"9-alpine3.23"}, Platforms: []string{"linux/amd64"},
+				Scanned: true, Document: false, Attestation: "not re-attested today", AttestationFailed: "compile"}}}}}
+	// the same two digests as data written before F69 carries them: no
+	// "attestation" key, only "document"
+	before, err := ParseStatus([]byte(`{"schema_version":1,"generated_at":"2026-11-20",` +
+		`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[` +
+		`{"repository":"` + grafanaRepo + `","digests":[{"digest":"` + grafanaIdx + `","tags":["13.1.5-alpine3.23"],"platforms":["linux/amd64","linux/arm64"],"scanned":true,"document":true}]},` +
+		`{"repository":"` + valkeyRepo + `","digests":[{"digest":"` + failedValkeyIdx + `","tags":["9-alpine3.23"],"platforms":["linux/amd64"],"scanned":true,"document":false}]}],` +
+		`"findings":[],"aggregates":{"findings":0,"undecided":0,"over_ceiling":0,"decided":0,"fixed":0}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// line is one digest's line on its card, from its short digest to the
+	// end of the list item
+	line := func(t *testing.T, html, digest string) string {
+		t.Helper()
+		at := strings.Index(html, shortDigest(digest))
+		if at < 0 {
+			t.Fatalf("%s is not drawn on the page", digest)
+		}
+		end := strings.Index(html[at:], "</li>")
+		if end < 0 {
+			t.Fatalf("the line of %s does not end", digest)
+		}
+		return html[at : at+end]
+	}
+	for _, c := range []struct {
+		name   string
+		s      StatusData
+		digest string
+		want   string
+	}{
+		{"re-attested today: attested, green", today, grafanaIdx, `<span class="yes">attested</span>`},
+		{"failed at the compile step: not re-attested today (compile), red", today, failedValkeyIdx, `<span class="no">not re-attested today (compile)</span>`},
+		{"before F69, a document: attested, green", before, grafanaIdx, `<span class="yes">attested</span>`},
+		{"before F69, no document: not attested, red", before, failedValkeyIdx, `<span class="no">not attested</span>`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := line(t, RenderCataloguePage(BuildPage(c.s, defs, nil)), c.digest)
+			if !strings.Contains(got, c.want) {
+				t.Errorf("%s is drawn %s; got %q", c.digest, c.want, got)
+			}
+		})
+	}
+}
