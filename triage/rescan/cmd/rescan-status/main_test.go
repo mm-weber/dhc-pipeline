@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -498,4 +499,159 @@ func TestRescanStatus_ASkippedDigestsDocumentIsNotRead(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Req 6.68 (PR G item 41, first half): the command takes --removed <file>,
+// the repositories the policy file's removed list names that no definition
+// publishes to, one a line, as scripts/definition-lib.sh's
+// removed_unpublished prints them (an empty file: none), and hands them to
+// BuildStatus as StatusInputs.Removed. A row of such a repository that is not
+// fixed then reads removed in metrics.json, counts in none of the aggregates,
+// and the issue body lists it in its folded block "removed (N)". The same run
+// with an empty file shows the row as before: undecided and counted.
+//
+// The example: on 2026-12-06 the previous status shows drill-app's
+// CVE-2025-30204 (HIGH, golang-jwt) undecided since 2026-10-18; the
+// enumeration has no digest of drill-app, only grafana's. With --removed
+// naming a file whose one line is ghcr.io/mm-weber/dhc/drill-app the row
+// reads removed, the status counts 0 findings and 0 undecided, and the body
+// carries "<details><summary>removed (1)</summary>". With --removed naming an
+// empty file the row reads undecided, 49 days old, and the status counts 1.
+func TestRescanStatus_TheRemovedListIsHandedToTheStatus(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		grafana       = "ghcr.io/mm-weber/dhc/grafana"
+		drill         = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list, no definition publishes to it
+		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
+		drillIdx      = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+		grafanaWork   = "grafana__9f8ebabb37c6"
+		jwtOpen       = "CVE-2025-30204" // drill-app, HIGH, undecided since 2026-10-18
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+
+		healthyDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-06T06:05:00Z","version":1,"statements":[]}`
+		folded     = "<details><summary>removed (1)</summary>"
+	)
+
+	type finding struct {
+		Repository string `json:"repository"`
+		ID         string `json:"id"`
+		Package    string `json:"package"`
+		Severity   string `json:"severity"`
+		Status     string `json:"status"`
+		FirstSeen  string `json:"first_seen"`
+		Decided    string `json:"decided"`
+		Fixed      string `json:"fixed"`
+		AgeDays    *int   `json:"age_days"`
+	}
+	type aggregates struct {
+		Findings            int  `json:"findings"`
+		Undecided           int  `json:"undecided"`
+		OverCeiling         int  `json:"over_ceiling"`
+		Decided             int  `json:"decided"`
+		Fixed               int  `json:"fixed"`
+		OldestUndecidedDays *int `json:"oldest_undecided_days"`
+	}
+	days := func(p *int) string {
+		if p == nil {
+			return "none"
+		}
+		return strconv.Itoa(*p)
+	}
+	// statusOf runs the command with --removed naming a file of the given
+	// content and returns drill-app's row, the aggregates and the body.
+	statusOf := func(t *testing.T, removed string) (row *finding, ag aggregates, body string) {
+		t.Helper()
+		dir := t.TempDir()
+		write := func(rel, content string) {
+			t.Helper()
+			p := filepath.Join(dir, rel)
+			must(os.MkdirAll(filepath.Dir(p), 0o755))
+			must(os.WriteFile(p, []byte(content), 0o644))
+		}
+		// grafana alone is enumerated: nothing scans drill-app
+		write("enumeration.tsv", grafana+"\t13.1.5-alpine3.23\t"+grafanaDigest+"\tlinux/amd64\t"+grafanaAMD64+"\tsupported\n")
+		write(filepath.Join("reattest", grafanaWork, "out", "grafana.openvex.json"), healthyDoc)
+		write(filepath.Join("trivy", grafanaWork+"__linux-amd64.json"),
+			`{"CreatedAt":"2026-12-06T06:00:00Z","ArtifactName":"`+grafana+"@"+grafanaAMD64+`","Results":[{"Target":"usr/share/grafana/bin/grafana","Vulnerabilities":[]}]}`)
+		write("previous.json", `{"schema_version":1,"generated_at":"2026-12-05T07:00:00Z",`+
+			`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[],`+
+			`"findings":[{"repository":"`+drill+`","id":"`+jwtOpen+`","package":"`+jwt+`","severity":"HIGH","kev":false,"digests":["`+drillIdx+`"],`+
+			`"status":"undecided","first_seen":"2026-10-18T00:00:00Z","age_days":48,"ceiling_days":90,"over_ceiling":false}],`+
+			`"aggregates":{"findings":1,"undecided":1,"over_ceiling":0,"decided":0,"fixed":0,"oldest_undecided_days":48}}`)
+		// as scripts/definition-lib.sh's removed_unpublished prints it
+		write("removed.txt", removed)
+		args := []string{
+			"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+			"--reattest", filepath.Join(dir, "reattest"),
+			"--reports", filepath.Join(dir, "trivy"),
+			"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+			"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+			"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
+			"--removed", filepath.Join(dir, "removed.txt"),
+			"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+		}
+		cmd := exec.Command(bin, args...)
+		var se bytes.Buffer
+		cmd.Stderr = &se
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%v; want exit 0 (stderr: %q)", err, se.String())
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
+		must(err)
+		var s struct {
+			Findings   []finding  `json:"findings"`
+			Aggregates aggregates `json:"aggregates"`
+		}
+		must(json.Unmarshal(data, &s))
+		for i, f := range s.Findings {
+			if f.Repository == drill && f.ID == jwtOpen {
+				row = &s.Findings[i]
+			}
+		}
+		if row == nil {
+			t.Fatalf("no drill-app row for %s in metrics.json; want the previous row carried; got %+v", jwtOpen, s.Findings)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "issue.md"))
+		must(err)
+		return row, s.Aggregates, string(b)
+	}
+
+	t.Run("a a repository the file names reads removed and leaves the numbers", func(t *testing.T) {
+		row, ag, body := statusOf(t, drill+"\n")
+		if row.Status != "removed" || row.Severity != "HIGH" || row.Package != jwt || row.FirstSeen != "2026-10-18T00:00:00Z" ||
+			row.Decided != "" || row.Fixed != "" || row.AgeDays != nil {
+			t.Errorf("drill-app's %s reads removed, HIGH, first seen 2026-10-18 as published, no decision, no fix date, no age; got %+v, age %s", jwtOpen, *row, days(row.AgeDays))
+		}
+		if ag.Findings != 0 || ag.Undecided != 0 || ag.OverCeiling != 0 || ag.Decided != 0 || ag.Fixed != 0 || ag.OldestUndecidedDays != nil {
+			t.Errorf("counts: drill-app's removed row counts nowhere, 0 findings, 0 undecided, no oldest undecided; got %+v, oldest %s", ag, days(ag.OldestUndecidedDays))
+		}
+		if !strings.Contains(body, folded) {
+			t.Errorf("the issue body does not carry %q; got:\n%s", folded, body)
+		}
+	})
+
+	t.Run("b an empty file names none and the row reads undecided as before", func(t *testing.T) {
+		row, ag, body := statusOf(t, "")
+		if row.Status != "undecided" || row.FirstSeen != "2026-10-18T00:00:00Z" || row.AgeDays == nil || *row.AgeDays != 49 {
+			t.Errorf("without a removed repository drill-app's %s reads undecided, first seen 2026-10-18, 49 days old; got %+v, age %s", jwtOpen, *row, days(row.AgeDays))
+		}
+		if ag.Findings != 1 || ag.Undecided != 1 || ag.OverCeiling != 0 {
+			t.Errorf("counts: drill-app's undecided row counts, 1 finding, 1 undecided, 0 over ceiling; got %+v", ag)
+		}
+		if strings.Contains(body, "removed (") {
+			t.Errorf("the issue body carries a \"removed (\" block with no removed repository; got:\n%s", body)
+		}
+	})
 }

@@ -95,9 +95,11 @@ func main() {
 	monthFlag := flag.String("month", "", "YYYY-MM, the UTC month the status issue covers; its marker joins the body and month the data (optional; Req 6.66)")
 	rollover := flag.Bool("rollover", false, "start the month: the previous status's fixed rows are dropped, the month starts from its open findings (optional; Req 6.66)")
 	previousIssue := flag.Int("previous-issue", 0, "the earlier month's status issue number, linked as \"Earlier months: #N\" (optional)")
+	removedFile := flag.String("removed", "", "the repositories the policy file's removed list names that no definition publishes to, one a line, as scripts/definition-lib.sh's removed_unpublished prints them; a row of one that is not fixed reads removed and counts in none of the numbers (optional; Req 6.68)")
 	outJSON := flag.String("out-json", "", "where to write metrics.json (required)")
 	outBody := flag.String("out-body", "", "where to write the issue body (required)")
 	flag.Parse()
+	_ = removedFile
 
 	for name, v := range map[string]string{"--enumeration": *enumeration, "--reattest": *reattestDir, "--reports": *reportsDir,
 		"--aperture": *apertureFlag, "--ceilings": *ceilingsFlag, "--out-json": *outJSON, "--out-body": *outBody} {
