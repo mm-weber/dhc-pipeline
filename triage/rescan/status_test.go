@@ -4681,3 +4681,37 @@ func TestBuildStatus_ARowShownAsRemovedIsAFindingAgainOnceItsRepositoryLeftTheLi
 		}
 	})
 }
+
+// The line of earlier months is written from the list (Req 6.66 as amended
+// 2026-12-06: the month's issue links "on one line" every earlier status
+// issue; review of PR G, finding 7, and the owner's decision of 2026-12-06:
+// the line is written whenever the list is there). RenderStatusIssue writes
+// the line whenever the status names at least one earlier issue, by its
+// EarlierIssues or by its PreviousIssue. Data that carries EarlierIssues
+// [{479, "2026-12"}, {151, ""}] and no PreviousIssue reads "Earlier months:
+// #479 (2026-12), #151"; data with only PreviousIssue 151 reads "Earlier
+// months: #151", as before; data with neither has no line of earlier months.
+func TestRenderStatusIssue_TheLineOfEarlierMonthsIsWrittenFromTheList(t *testing.T) {
+	status := func(earlier []EarlierIssue, previousIssue int) StatusData {
+		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-02T06:00:00Z", Month: "2027-01",
+			EarlierIssues: earlier, PreviousIssue: previousIssue}
+	}
+
+	// the list alone, no previous_issue: the line names the list
+	body := RenderStatusIssue(status([]EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}, 0))
+	if line := "\nEarlier months: #479 (2026-12), #151\n"; !strings.Contains(body, line) {
+		t.Errorf("data with earlier_issues and no previous_issue carries the line %q; got:\n%s", line, body)
+	}
+
+	// previous_issue alone, no list: the line names that one number, as before
+	body = RenderStatusIssue(status(nil, 151))
+	if line := "\nEarlier months: #151\n"; !strings.Contains(body, line) {
+		t.Errorf("data with only previous_issue 151 carries the line %q; got:\n%s", line, body)
+	}
+
+	// neither: no line of earlier months
+	body = RenderStatusIssue(status(nil, 0))
+	if strings.Contains(body, "Earlier months") {
+		t.Errorf("data naming no earlier issue has no line of earlier months; got:\n%s", body)
+	}
+}
