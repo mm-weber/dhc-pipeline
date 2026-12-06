@@ -81,13 +81,19 @@
 #      they must exit 0 and print the marker (not ending within 20 seconds
 #      is a refusal too). Those lines may read no variable but OUT, which
 #      the runs set, and the names the lines above the guard use as their
-#      own (GUARD_NAMES, today the loop variable f); any other is unset in
-#      the runs (the env: names of the workflow are not handed to them), so
-#      a guard that depends on it is judged for one value only and the lint
-#      refuses it by name. Example: '[ "${STATUS_MODE:-}" = rollover ] ||
+#      own (GUARD_NAMES, today the loop variable f), and name no other name
+#      declared under env: of the workflow, of the job that holds the step
+#      or of the step itself, with or without a '$' (bash reads a name bare
+#      in '[[ -v NAME ]]' and in '(( ))'); any other is unset in the runs
+#      (the env: names of the workflow are not handed to them), so a guard
+#      that depends on it is judged for one value only and the lint refuses
+#      it by name. Example: '[ "${STATUS_MODE:-}" = rollover ] ||
 #      [ -s "$OUT/reattest.jsonl" ] || { echo "::error::..."; exit 1; }'
 #      passes the three runs, but on the month's first run STATUS_MODE is
-#      rollover and the record is never tested. Examples, each written
+#      rollover and the record is never tested; '[[ -v STATUS_MODE ]] || '
+#      in front of the guard holds no '$', yet step status declares
+#      STATUS_MODE under env:, so it is set on every run and the record is
+#      never tested. Examples, each written
 #      after the test: with
 #      '|| echo "::error::..."' and no exit, or a group ending in 'exit 0'
 #      or a bare 'exit' (it exits with the echo's status, 0), the step
@@ -175,12 +181,13 @@
 #   first through it are run in a temporary folder with inputs the lint
 #   makes up, not on a runner with the day's files. The variables they read
 #   are found in their text ('$NAME', '${NAME...}'), not as bash expands
-#   them, so a name inside single quotes or after a backslash is refused
-#   although bash would not expand it (a loud false alarm, never a pass); a
-#   name read without a '$' (a bare name inside '(( ))', or
-#   '[[ -v NAME ]]') is not found, and a guard that depends on something
-#   other than a variable (the output of a command such as date) is still
-#   judged for the lint's run only. A guard inside a block its line does not
+#   them, and a name declared under env: is found with or without a '$'
+#   (as a word), so a name inside single quotes or after a backslash, or an
+#   env: name as a word of a message, is refused although bash would not
+#   read it (a loud false alarm, never a pass); a name the runner sets on
+#   its own (GITHUB_*, RUNNER_*) read without a '$', and a guard that
+#   depends on a command's output (date, printenv), are still judged for
+#   the lint's run only. A guard inside a block its line does not
 #   close (an 'if' whose 'fi' comes after the guard line) is refused,
 #   because the cut lines do not parse. What the step does after the guard
 #   is not run (that the build reads the record is read from its
@@ -288,11 +295,13 @@ except Exception as e:  # noqa: BLE001
     sys.exit(1)
 by_id = {}
 steps_of = {}  # step id -> the steps of the job that holds it
+job_of = {}    # step id -> the job that holds it
 for job in ((wf or {}).get("jobs") or {}).values():
     for s in ((job or {}).get("steps") or []):
         if s.get("id"):
             by_id[s["id"]] = s
             steps_of[s["id"]] = job["steps"]
+            job_of[s["id"]] = job
 def run_lines(step):
     # comment lines dropped first, then a line ending in a backslash is joined
     # with the next: a call and its continuation lines are one command
@@ -458,14 +467,21 @@ else:
     # through it, without a record, with an empty one and with one of one
     # line (R6, F71)
     lines, guard = found
-    # the variables those lines read, comment lines left out: '$NAME',
-    # '${NAME...}', '${#NAME}' and '${!NAME}'; '$$' is taken whole (the
-    # word after it is no name), and '$1', '$?', '$#', '$@' are no names
-    read = {m.group(1) for l in lines if not l.lstrip().startswith("#")
+    # the variables those lines name, comment lines left out: what they
+    # read with a '$' ('$NAME', '${NAME...}', '${#NAME}' and '${!NAME}';
+    # '$$' is taken whole, the word after it is no name, and '$1', '$?',
+    # '$#', '$@' are no names), and each name declared under env: of the
+    # workflow, of the job that holds the step or of the step itself that
+    # stands in them as a word, with or without a '$' (bash reads a name
+    # bare in '[[ -v NAME ]]' and in '(( ))')
+    code = [l for l in lines if not l.lstrip().startswith("#")]
+    read = {m.group(1) for l in code
             for m in re.finditer(r'\$\$|\$(?:\{[#!]?)?([A-Za-z_][A-Za-z0-9_]*)', l) if m.group(1)}
-    unknown = sorted(read - set(GUARD_NAMES))
+    declared = {str(k) for h in (wf, job_of[STATUS], by_id[STATUS]) if isinstance(h.get("env"), dict) for k in h["env"]}
+    named = {n for n in declared if any(re.search(r'\b' + re.escape(n) + r'\b', l) for l in code)}
+    unknown = sorted((read | named) - set(GUARD_NAMES))
     if unknown:
-        err(f"step '{STATUS}' reads the variable(s) {', '.join(unknown)} in its lines from its first through the guard '{guard}'; the lint's runs of those lines give each one the lint's value only (unset, or the runs' own PATH and HOME), so on a run where it holds another value the record may never be tested; make the refusal independent of it, or, when the name is the lines' own (as the loop variable f above the guard), add it to GUARD_NAMES in this lint (F71, Req 6.63, R6)")
+        err(f"step '{STATUS}' names the variable(s) {', '.join(unknown)} in its lines from its first through the guard '{guard}' (read with a '$', or declared under env: and standing there as a word, which bash reads without a '$' in '[[ -v NAME ]]' and '(( ))'); the lint's runs of those lines give each one the lint's value only (unset, or the runs' own PATH and HOME), so on a run where it is set or holds another value the record may never be tested; make the refusal independent of it, or, when the name is the lines' own (as the loop variable f above the guard), add it to GUARD_NAMES in this lint (F71, Req 6.63, R6)")
     inputs = ", ".join(GUARD_INPUTS)
     def ran(what):
         return f"the step's lines from its first through this test, run under bash {what} in a temporary folder whose OUT holds made-up copies of {inputs},"
@@ -545,5 +561,5 @@ if not any(NOT_REATTESTED in l for l in summary_lines):
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through it, reading no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG}, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}) and '{NOT_REATTESTED}' for the digests whose re-attestation failed")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through it, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG}, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}) and '{NOT_REATTESTED}' for the digests whose re-attestation failed")
 PY
