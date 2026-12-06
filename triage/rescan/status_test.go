@@ -4216,3 +4216,131 @@ func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) 
 		t.Errorf("without the rollover the removed rows count nowhere: 1 finding, 1 undecided, 0 over ceiling, 0 decided, 0 fixed; got %+v", ag)
 	}
 }
+
+// The status issue lists a removed repository's rows apart (Req 6.68, added
+// 2026-12-06; PR G item 38). A row with status "removed" is not in the table
+// of open findings. After the folded block of fixed rows and before the
+// fenced JSON, the body carries a second folded block "removed (N)": one
+// sentence saying these are findings of repositories on the policy file's
+// removed list, as last published, counted in none of the numbers above and
+// not carried into the next month's issue (Req 6.68), then a table with the
+// columns Repository, Finding, Package, Severity, First seen, Decided and
+// Last decision, one line per removed row, its cells rendered as the fixed
+// table renders them. A status without a removed row has no such block and
+// reads as before; a status whose only rows not fixed are removed shows the
+// open table's "nothing undecided or decided-and-present today" line.
+// Example: on 2027-01-20 drill-app, on the removed list since 2026-11-08,
+// has CVE-2025-30204 (golang-jwt) removed, first seen 2026-10-18 and never
+// decided, and CVE-2025-22869 (x/crypto) removed, first seen 2026-10-18 and
+// decided not_affected on 2026-10-25; its CVE-2025-22871 (stdlib) is fixed
+// on 2026-11-02. grafana's CVE-2026-100360, undecided since 2027-01-10, is
+// the one open finding.
+func TestRenderStatusIssue_RemovedRowsAreListedApartAndFolded(t *testing.T) {
+	const (
+		drill    = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
+		drillIdx = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+
+		jwtRemoved    = "CVE-2025-30204"  // drill-app, HIGH, removed, first seen 2026-10-18, never decided
+		cryptoRemoved = "CVE-2025-22869"  // drill-app, HIGH, removed, decided not_affected on 2026-10-25
+		stdlibFixed   = "CVE-2025-22871"  // drill-app, CRITICAL, fixed on 2026-11-02
+		grafanaOpen   = "CVE-2026-100360" // grafana, HIGH, undecided since 2027-01-10
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+		xcrypto       = "pkg:golang/golang.org/x/crypto"
+		stdlib        = "pkg:golang/stdlib"
+
+		openHeader    = "| Repository | Finding | Package | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n"
+		removedHeader = "| Repository | Finding | Package | Severity | First seen | Decided | Last decision |\n|---|---|---|---|---|---|---|\n"
+		nothingOpen   = "| n/a | nothing undecided or decided-and-present today | | | | | | | | |"
+		fixedStart    = "<details><summary>fixed ("
+		removedStart  = "<details><summary>removed (2)</summary>"
+		jsonFence     = "```json\n"
+	)
+	jwtRow := FindingClock{Repository: drill, ID: jwtRemoved, Package: jwt, Severity: "HIGH", Digests: []string{drillIdx},
+		Status: "removed", FirstSeen: "2026-10-18T00:00:00Z",
+		Attested: &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision"}}
+	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: xcrypto, Severity: "HIGH", Digests: []string{drillIdx},
+		Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7),
+		Attested: &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+			Statement: "drill-app runs no SSH server", Summary: "not_affected, vulnerable code not in execute path"}}
+	fixedRow := FindingClock{Repository: drill, ID: stdlibFixed, Package: stdlib, Severity: "CRITICAL",
+		Status: "fixed", FirstSeen: "2026-10-18T00:00:00Z", Fixed: "2026-11-02", DaysToFix: days(15)}
+	openRow := FindingClock{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
+		Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(10), CeilingDays: days(90)}
+	status := func(findings ...FindingClock) StatusData {
+		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Month: "2027-01", Findings: findings}
+	}
+	jwtLine := "| drill-app | " + jwtRemoved + " | golang/github.com/golang-jwt/jwt/v5 | HIGH | 2026-10-18 | n/a | undecided, awaiting a triage decision |"
+	cryptoLine := "| drill-app | " + cryptoRemoved + " | golang/golang.org/x/crypto | HIGH | 2026-10-18 | 2026-10-25 | not_affected, vulnerable code not in execute path |"
+	// parts cuts the body into the open table (everything before the fixed
+	// block), the fixed block, and what follows it up to the JSON fence
+	parts := func(body string) (open, fixed, between string) {
+		t.Helper()
+		f := strings.Index(body, fixedStart)
+		j := strings.Index(body, jsonFence)
+		if f < 0 || j < f {
+			t.Fatalf("the body carries the fixed block before the json fence:\n%s", body)
+		}
+		end := strings.Index(body[f:], "</details>")
+		if end < 0 || f+end > j {
+			t.Fatalf("the fixed block ends before the json fence:\n%s", body)
+		}
+		end += f + len("</details>")
+		return body[:f], body[f:end], body[end:j]
+	}
+
+	body := RenderStatusIssue(status(openRow, jwtRow, cryptoRow, fixedRow))
+	open, fixed, between := parts(body)
+	for _, id := range []string{jwtRemoved, cryptoRemoved} {
+		if strings.Contains(open, id) {
+			t.Errorf("the removed %s is not in the table of open findings; got:\n%s", id, open)
+		}
+	}
+	if !strings.Contains(open, openHeader) || !strings.Contains(open, "| grafana | "+grafanaOpen+" | n/a | HIGH | no | undecided |") {
+		t.Errorf("grafana's open row is in the table of open findings, as before; got:\n%s", open)
+	}
+	if !strings.Contains(fixed, "| drill-app | "+stdlibFixed+" | golang/stdlib | CRITICAL | 2026-10-18 | n/a | 2026-11-02 | 15 | n/a |") {
+		t.Errorf("drill-app's fixed row stays in the fixed block; got:\n%s", fixed)
+	}
+	// the removed block: from its summary to its </details>, after the fixed
+	// block and before the json fence
+	at := strings.Index(between, removedStart)
+	end := -1
+	if at >= 0 {
+		end = strings.Index(between[at:], "</details>")
+	}
+	if at < 0 || end < 0 {
+		t.Errorf("after the fixed block and before the json fence the body carries %q, closed by </details>; got between them:\n%s", removedStart, between)
+	} else {
+		block := between[at : at+end+len("</details>")]
+		for _, want := range []string{"Req 6.68", "removed list", removedHeader, jwtLine, cryptoLine} {
+			if !strings.Contains(block, want) {
+				t.Errorf("the removed block carries %q; got:\n%s", want, block)
+			}
+		}
+		for _, id := range []string{grafanaOpen, stdlibFixed} {
+			if strings.Contains(block, id) {
+				t.Errorf("the removed block lists the removed rows alone, not %s; got:\n%s", id, block)
+			}
+		}
+	}
+
+	// without a removed row there is no such block: the body reads as before
+	if body := RenderStatusIssue(status(openRow, fixedRow)); strings.Contains(body, "removed (") {
+		t.Errorf("a status without a removed row has no removed block; got:\n%s", body)
+	}
+
+	// with removed rows the only ones not fixed, the open table says nothing is open
+	body = RenderStatusIssue(status(jwtRow, cryptoRow, fixedRow))
+	open, _, between = parts(body)
+	if !strings.Contains(open, nothingOpen) {
+		t.Errorf("with every row not fixed removed, the open table shows %q; got:\n%s", nothingOpen, open)
+	}
+	for _, id := range []string{jwtRemoved, cryptoRemoved} {
+		if strings.Contains(open, id) {
+			t.Errorf("the removed %s is not in the table of open findings; got:\n%s", id, open)
+		}
+	}
+	if !strings.Contains(between, removedStart) || !strings.Contains(between, jwtLine) || !strings.Contains(between, cryptoLine) {
+		t.Errorf("the two removed rows are in the removed block after the fixed one; got between the fixed block and the json fence:\n%s", between)
+	}
+}
