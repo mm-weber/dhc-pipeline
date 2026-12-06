@@ -2833,8 +2833,9 @@ func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testin
 		t.Errorf("the month round-trips through the data; got %q, %v", back.Month, err)
 	}
 
-	// without --previous-issue there is no "Earlier months" line
+	// a status naming no earlier issue, by previous_issue or by the list, has no "Earlier months" line
 	s.PreviousIssue = 0
+	s.EarlierIssues = nil
 	if body := RenderStatusIssue(s); strings.Contains(body, "Earlier months") {
 		t.Errorf("no earlier issue given, none named; got:\n%s", body)
 	}

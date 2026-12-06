@@ -212,13 +212,15 @@ type StatusData struct {
 	// the first of EarlierIssues. It is published data (F72 follow-up): the
 	// workflow passes --previous-issue only on the rollover day, so the next
 	// days carry it forward from the previous status; absent when 0. The body
-	// has no line of earlier months without it.
+	// writes the line of earlier months when it or EarlierIssues names an
+	// issue (Req 6.66 as amended 2026-12-06).
 	PreviousIssue int `json:"previous_issue,omitempty"`
 	// EarlierIssues are the earlier months' status issues the body links on
 	// one line, newest first: "Earlier months: #479 (2026-12), #151" (Req
 	// 6.66 as amended 2026-12-06); absent when none. Data with a
 	// PreviousIssue and no EarlierIssues (built by hand, or published before
-	// the list) counts as the list of that one number without a month.
+	// the list) counts as the list of that one number without a month. The
+	// list alone writes the line, with or without a PreviousIssue.
 	EarlierIssues []EarlierIssue `json:"earlier_issues,omitempty"`
 }
 
@@ -1136,9 +1138,9 @@ func RenderStatusIssue(s StatusData) string {
 		fmt.Fprintf(&b, StatusMonthMarker+"\n", s.Month)
 	}
 	b.WriteString("## Catalogue status\n\n")
-	if s.PreviousIssue > 0 {
+	if earlier := earlierOf(s); len(earlier) > 0 {
 		var names []string
-		for _, e := range earlierOf(s) {
+		for _, e := range earlier {
 			name := fmt.Sprintf("#%d", e.Number)
 			if e.Month != "" {
 				name += " (" + e.Month + ")"
