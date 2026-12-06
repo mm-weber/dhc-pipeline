@@ -1635,6 +1635,15 @@ That day:
   published status as it was: status, first seen, decided and the attested
   decision. A HIGH first seen 2026-11-02 and decided 2026-11-05 still shows
   both dates;
+- one row is not kept: a finding last published `fixed` that the failed
+  digest's scan report carries again. Kept, it would say `fixed` on a day
+  the scan sees it. It is drawn `undecided`, with
+  `"attestation": "not re-attested today"`, no decided date and no fix
+  date, its first seen the earlier of the published one and the report's
+  (Req 6.63 as amended 2026-12-06). CVE-2026-31005 (zlib), first seen
+  2026-11-20 and fixed 2026-12-02, back in the failed digest's report on
+  2026-12-06, reads `undecided`, first seen 2026-11-20, and valkey's card
+  counts it among the undecided findings, not the fixed ones;
 - a finding that a healthy digest of valkey carries too is computed from the
   healthy digests, as on any day;
 - no finding in valkey turns `fixed` that day: an absence read beside a
