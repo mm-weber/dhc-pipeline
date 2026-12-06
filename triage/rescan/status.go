@@ -854,9 +854,11 @@ func BuildStatus(in StatusInputs) StatusData {
 		// rollover that holds for a finding the previous status shows
 		// as fixed and a trusted digest carries again too (Req 6.66 as
 		// amended 2026-12-06): the fixed row stays in its month, so its
-		// published first seen is read from fixedFirst, which is empty
-		// on every other run.
-		f.FirstSeen = earlier(f.FirstSeen, fixedFirst)
+		// published first seen is read from fixedFirst, only when a
+		// fixed row left one behind, so an ordinary day is untouched.
+		if fixedFirst != "" {
+			f.FirstSeen = earlier(f.FirstSeen, fixedFirst)
+		}
 		if ok {
 			f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 		}
