@@ -2367,6 +2367,68 @@ REMOVED_WRITE="$REMOVED_WRITE_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect_one_error "R6 (Req 6.68): a status step with a 'set +e' line between its 'set -euo pipefail' and its write of the removed list (a refused list leaves an empty file and the step goes on) fails naming status, the 'set +e' and why" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "set +e" "empty" "$REMOVED_RULE"
 
+# 82: the removed list handed to the status build is the one
+#     removed_unpublished wrote (Req 6.68; R6; review of PR G, finding 4; a
+#     follow-up of case 80). Case 80 refuses a status step without the
+#     exact write line, but with that line in place another line of the
+#     step can still empty, replace or add to the file before the build
+#     reads it, and the status is then built on an empty, missing or changed
+#     list: every removed repository's rows stay among the open findings
+#     without a word. So in step status no line names the list's file (the
+#     text status/removed.txt) but the write line itself and the command(s)
+#     calling cmd/rescan-status, with their continuation lines. Example: the
+#     real step truncates definitions.tsv with
+#     ': > "$OUT/status/definitions.tsv"' 16 lines above its write of the
+#     removed list; the same idiom copied below the write,
+#     ': > "$OUT/status/removed.txt"', hands the build an empty list, and
+#     drill-app's CVE-2025-30204 counts as over ceiling from 2027-01-17 on.
+#     The good fixture, which names the file on the write and on the call
+#     only, passes (case 80). Each variant below puts one more line naming
+#     the file into step status and is refused with exactly one line
+#     starting '::error' that names step 'status', quotes that line, says
+#     why (the list handed on is the one removed_unpublished wrote) and
+#     "(Req 6.68, R6)": ': >' after the write (an empty list); 'rm -f'
+#     after it (no list); 'touch' after it (the second half of the
+#     reviewer's 'rm -f' then 'touch', which hands on an empty list; the
+#     halves are a case each, so each case has one line to refuse); an
+#     append after it ('echo ghcr.io/x/y >>', a repository the policy file
+#     does not remove read as removed, its rows leaving the numbers); and
+#     'cp /dev/null' above the write. The last changes nothing on its own,
+#     as the write replaces what it left, and is refused all the same: the
+#     rule is by text and holds wherever the line stands, as step
+#     status_previous's refusal of a gh call of its own does (cases 7 and
+#     8), since the lint does not run these lines and a line above the write
+#     can decide what the write leaves ('ln -sf /dev/null
+#     "$OUT/status/removed.txt"' above it sends the list into /dev/null and
+#     the build reads it empty). A comment line naming the file (first
+#     non-blank character '#') is not a command and passes
+removed_touched() { # name, REMOVED_WRITE of the variant, the one line naming the file it adds
+  REMOVED_WRITE="$2"
+  fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+  REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+  if ! grep -qxF -- "$IND$REMOVED_WRITE_GOOD" "$SB/rescan.yml" || ! grep -qxF -- "$IND$3" "$SB/rescan.yml"; then
+    fail "$1" "the variant reads_wf wrote does not carry both the line '$REMOVED_WRITE_GOOD' and the line '$3' at the run block's indent; fix the fixture, the lint was not run on it"
+    return
+  fi
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect_one_error "$1" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$3" "removed_unpublished" "$REMOVED_RULE"
+}
+touching=': > "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' after the write of the removed list (the idiom of definitions.tsv; the build handed an empty list) fails naming status and the line" "$REMOVED_WRITE_GOOD${NL}${IND}$touching" "$touching"
+touching='rm -f "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' after the write of the removed list (the build handed no list) fails naming status and the line" "$REMOVED_WRITE_GOOD${NL}${IND}$touching" "$touching"
+touching='touch "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' after the write of the removed list (the second half of 'rm -f' then 'touch', an empty list) fails naming status and the line" "$REMOVED_WRITE_GOOD${NL}${IND}$touching" "$touching"
+touching='echo ghcr.io/x/y >> "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' after the write of the removed list (a repository not removed read as removed) fails naming status and the line" "$REMOVED_WRITE_GOOD${NL}${IND}$touching" "$touching"
+touching='cp /dev/null "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' above the write of the removed list (the rule holds wherever the line stands) fails naming status and the line" "$touching${NL}${IND}$REMOVED_WRITE_GOOD" "$touching"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD${NL}${IND}"'# "$OUT/status/removed.txt" is handed on below as --removed, as removed_unpublished wrote it'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.68): a comment line naming the removed list's file after its write is not a command: exit 0" 0 "$rc" "$out"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
