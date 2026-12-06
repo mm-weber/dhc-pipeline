@@ -839,10 +839,16 @@ func BuildStatus(in StatusInputs) StatusData {
 			seen[k] = true
 			continue
 		}
+		// First seen of a package never moves later: it is the earlier
+		// of today's and the published one. An empty first seen of
+		// today's loses to the published one inside earlier(). On a
+		// rollover that holds for a finding the previous status shows
+		// as fixed and a trusted digest carries again too (Req 6.66 as
+		// amended 2026-12-06): the fixed row stays in its month, so its
+		// published first seen is read from fixedSeen, which is empty
+		// on every other run.
+		f.FirstSeen = earlier(f.FirstSeen, fixedSeen[k])
 		if ok {
-			// First seen of a package never moves later: it is the earlier
-			// of today's and the published one. An empty first seen of
-			// today's loses to the published one inside earlier().
 			f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 		}
 		if a.undecided {
