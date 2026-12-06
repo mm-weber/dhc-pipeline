@@ -289,11 +289,17 @@
 #
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); an
 # unreadable file or a missing step id the rules need is a refusal by name,
-# not a vacuous pass. Exit 1 on any violation.
+# not a vacuous pass. R6 runs lines of the workflow under bash, the summary
+# step's with jq, grep, sort and paste, so each of those must be on PATH: a
+# missing one is refused by name before the workflow is judged, never blamed
+# on a step. Exit 1 on any violation.
 set -euo pipefail
 
 WF="${1:-$(cd "$(dirname "$0")/.." && pwd)/.github/workflows/rescan.yml}"
 [ -f "$WF" ] || { echo "::error::lint-rescan-reads: ${WF} does not exist"; exit 1; }
+for tool in bash jq grep sort paste; do
+  command -v "$tool" >/dev/null || { echo "::error::lint-rescan-reads: ${tool} is not on PATH; rule R6 runs lines of the workflow under bash, the summary step's with jq, grep, sort and paste, and without ${tool} the lint would blame the workflow for a tool missing here"; exit 1; }
+done
 
 python3 - "$WF" <<'PY'
 import json, os, re, subprocess, sys, tempfile, yaml
