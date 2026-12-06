@@ -3287,3 +3287,73 @@ func TestBuildStatus_FixedFindingBackOnAFailedDigestIsUndecidedAndMarked(t *test
 		t.Errorf("valkey's card counts the returned finding among the undecided, not the fixed: undecided 1, fixed 0; got undecided %d, fixed %d", c.Undecided, c.Fixed)
 	}
 }
+
+// -----------------------------------------------------------------------------
+// PR D, Req 6.64: last known clocks for a digest not scanned completely
+// -----------------------------------------------------------------------------
+
+// The digest of the spec's example (PR D item 22): grafana@sha256:9f8e...,
+// built for linux/amd64 and linux/arm64, whose arm64 scan failed today, so
+// the re-attestation skipped it.
+const (
+	skippedGrafanaIdx   = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+	skippedGrafanaAmd64 = "sha256:e5bab32e4d4bdfed5fb310e9f5944c5199c093a33163cc67d1d4b13cc0134d76"
+	skippedGrafanaArm64 = "sha256:b38448ee2ee515828df30ef26f1401a6ce78bd7cb01cef74b862fb5074c1b715"
+)
+
+// skippedGrafana is that digest as the status is given it: the record's word
+// for a skipped digest, no document, and the amd64 report alone, its arm64
+// report missing.
+func skippedGrafana(word string, amd64 TrivyReport) SupportedDigest {
+	amd64.ArtifactName = grafanaRepo + "@" + skippedGrafanaAmd64
+	return SupportedDigest{Repository: grafanaRepo, Digest: skippedGrafanaIdx, Tags: []string{"13.1.2-alpine3.23"},
+		Manifests: []string{skippedGrafanaAmd64, skippedGrafanaArm64}, Platforms: []string{"linux/amd64", "linux/arm64"},
+		Reports: []TrivyReport{amd64}, Attestation: word}
+}
+
+// A finding carried only by a digest the re-attestation skipped keeps its
+// previous row unchanged (PR D item 22, Req 6.64 as amended 2026-12-06):
+// status, decision, first seen, decided date and the attested decision, as
+// the last published status had them, with no mark added, whichever of the
+// record's three words for a skipped digest it carries. The skipped digest
+// has no document that day; its remaining report is no reason to read the
+// finding undecided. The status counts it decided, not undecided and not
+// over its ceiling. Example: grafana@sha256:9f8e... misses its arm64 report
+// on 2026-12-06; its amd64 report carries CVE-2026-32001, a HIGH first seen
+// 2026-11-02 and decided not_affected 2026-11-05 in the published status.
+func TestBuildStatus_SkippedDigestKeepsTheLastKnownClocks(t *testing.T) {
+	const cve = "CVE-2026-32001"
+	attested := &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+		Statement: "the vulnerable function is not called", Summary: "not_affected, vulnerable code not in execute path"}
+	for _, word := range []string{
+		"attested earlier, not re-checked today",
+		"not attested",
+		"not re-checked, attestation unknown",
+	} {
+		t.Run(word, func(t *testing.T) {
+			in := policyInputs("2026-12-06")
+			in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH", Digests: []string{skippedGrafanaIdx},
+				Status: "decided", Decision: "not_affected", FirstSeen: "2026-11-02T00:00:00Z", Decided: "2026-11-05T00:00:00Z",
+				Attested: attested, DaysToDecision: days(3)})
+			in.Digests = []SupportedDigest{skippedGrafana(word, present("2026-12-06T06:00:00Z", nil, []TrivyVuln{high(cve)}))}
+			s := BuildStatus(in)
+
+			f := clock(t, s, grafanaRepo, cve)
+			if f.Status != "decided" || f.Decision != "not_affected" || f.FirstSeen != "2026-11-02T00:00:00Z" || f.Decided != "2026-11-05T00:00:00Z" {
+				t.Errorf("a finding only on a skipped digest keeps its previous row: decided (not_affected), first seen 2026-11-02, decided 2026-11-05; got %+v", f)
+			}
+			if !reflect.DeepEqual(f.Attested, attested) {
+				t.Errorf("a finding only on a skipped digest keeps its previous attested decision %+v; got %+v", attested, f.Attested)
+			}
+			if f.Fixed != "" || f.AgeDays != nil {
+				t.Errorf("the kept row is neither fixed nor aged as undecided; got %+v", f)
+			}
+			if got, has := rowJSON(t, f)["attestation"]; has {
+				t.Errorf("the kept row carries no attestation mark; got %v", got)
+			}
+			if ag := s.Aggregates; ag.Decided != 1 || ag.Undecided != 0 || ag.OverCeiling != 0 {
+				t.Errorf("the status counts the kept row decided, none undecided and none over ceiling; got %+v", ag)
+			}
+		})
+	}
+}
