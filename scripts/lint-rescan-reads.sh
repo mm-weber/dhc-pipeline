@@ -70,7 +70,12 @@
 #      command tests [ -s "$OUT/reattest.jsonl" ] and prints an '::error::'
 #      (scripts/reattest.sh's exit 2, unusable inputs, writes no line, and a
 #      missing or empty record is refused by name, never read as every
-#      digest missing; '[ -e' would let an empty record through); step
+#      digest missing; '[ -e' would let an empty record through), and the
+#      command right after the one printing that '::error::' is 'exit N'
+#      with N non-zero ('|| { echo "::error::..."; exit 1; }'; the line is
+#      read as shell words, so a ';' inside the quoted message is no
+#      separator; a bare 'exit' exits with the echo's status, 0, and with
+#      no exit the step prints the refusal and goes on to the build); step
 #      summary prints 'not re-attested today'. Example: valkey@sha256:1a2b...
 #      failed with "compile"; the status is still built, its rows keep their
 #      last known clocks, and the summary reads "1 digest(s) not re-attested
@@ -137,10 +142,11 @@
 #   overwritten after the call, a gh call of the step's own other than
 #   'gh issue list' and 'gh issue view' (gh api, for example), and the
 #   conditions of steps other than 'status' (inactive, status_publish) are
-#   not found. For the F71 part: that the guard's '::error::' branch exits,
-#   that the summary's words are built from the record's failed lines (only
-#   the words are read) and that the record handed on is the one step
-#   reattest wrote are not found. In step status_publish the order is the
+#   not found. For the F71 part: that the guard's exit is taken only on its
+#   '::error::' branch (an unbraced '|| echo "::error::..."; exit 1' exits
+#   on every run, and passes), that the summary's words are built from the
+#   record's failed lines (only the words are read) and that the record
+#   handed on is the one step reattest wrote are not found. In step status_publish the order is the
 #   order of the lines,
 #   not of execution (a close inside a function defined above the create
 #   and called after it would be refused; one defined below and called
@@ -176,7 +182,7 @@ WF="${1:-$(cd "$(dirname "$0")/.." && pwd)/.github/workflows/rescan.yml}"
 [ -f "$WF" ] || { echo "::error::lint-rescan-reads: ${WF} does not exist"; exit 1; }
 
 python3 - "$WF" <<'PY'
-import re, sys, yaml
+import re, shlex, sys, yaml
 path = sys.argv[1]
 SCRIPT = "scripts/open-cve-issues.sh"
 READS = {"issues_map": "map", "dedup": "filed", "refresh": "bodies"}  # step id -> mode (R1, R2)
@@ -245,6 +251,23 @@ def run_lines(step):
     if cur:
         out.append(cur)
     return out
+def exits_after_error(line):
+    # the line read as shell words (a quoted message stays one word, so a ';'
+    # inside it is no separator): the command right after the one printing
+    # '::error::' is 'exit N', N a non-zero literal (exit 256 exits 0) (R6, F71)
+    lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    try:
+        words = list(lex)
+    except ValueError:  # an unclosed quote
+        return False
+    i = next((i for i, w in enumerate(words) if "::error::" in w), len(words))
+    while i < len(words) and words[i] not in (";", "&&"):
+        if words[i] in ("}", "||", "|", "&", ")"):
+            return False
+        i += 1
+    nxt = words[i + 1:i + 3]
+    return len(nxt) == 2 and nxt[0] == "exit" and re.fullmatch(r"[0-9]+", nxt[1]) is not None and int(nxt[1]) % 256 != 0
 violations = 0
 def err(msg):
     global violations
@@ -344,6 +367,8 @@ if not guards:
     err(f"step '{STATUS}' has no line testing {RECORD_TEST} before its call of {STATUS_TOOL}; scripts/reattest.sh's exit 2 (unusable inputs) writes no line, so a missing or empty record is refused by name, never read as every digest missing ('[ -e' lets an empty record through) (F71, Req 6.63, R6)")
 elif not any("::error::" in l for l in guards):
     err(f"step '{STATUS}' tests {RECORD_TEST} before its call of {STATUS_TOOL} in '{guards[0].strip()}', which prints no '::error::' line; a missing or empty record is refused by name (F71, Req 6.63, R6)")
+for l in (l for l in guards if "::error::" in l and not exits_after_error(l)):
+    err(f"step '{STATUS}' tests {RECORD_TEST} before its call of {STATUS_TOOL} in '{l.strip()}', whose '::error::' is not followed by 'exit N' with N non-zero ('|| {{ echo \"::error::...\"; exit 1; }}'); with no exit the step prints the refusal and goes on, and {STATUS_TOOL} then fails on the missing record without the guard's name ('exit 0' and a bare 'exit', the echo's status, go on too) (F71, Req 6.63, R6)")
 prev_lines = run_lines(by_id[STATUS_READ])
 if not any(l.strip() == ANSWER_WRITE for l in prev_lines):
     err(f"step '{STATUS_READ}' has no line '{ANSWER_WRITE}'; the publish step reads the lookup's whole answer (its close and legacy lines) from that file (F72, R6)")
@@ -400,5 +425,5 @@ if not any(NOT_REATTESTED in l for l in summary_lines):
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name ({RECORD_TEST}) before it calls {STATUS_TOOL} with {RECORD_ARG}, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}) and '{NOT_REATTESTED}' for the digests whose re-attestation failed")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name ({RECORD_TEST}, its '::error::' followed by a non-zero exit) before it calls {STATUS_TOOL} with {RECORD_ARG}, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}) and '{NOT_REATTESTED}' for the digests whose re-attestation failed")
 PY
