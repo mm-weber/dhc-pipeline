@@ -655,3 +655,94 @@ func TestRescanStatus_TheRemovedListIsHandedToTheStatus(t *testing.T) {
 		}
 	})
 }
+
+// Req 6.68 (PR G item 41, slice 169): --removed naming a file the command
+// cannot read ends the run, as every other input does. The line on stderr
+// names the input, "removed: ", and the path; no metrics.json and no issue
+// body are written: the day's status is withheld. A list silently read as
+// empty would keep every removed repository's row among the open findings.
+//
+// The example: on 2026-12-06 the previous status shows drill-app's
+// CVE-2025-30204 (HIGH, golang-jwt) undecided since 2026-10-18, the
+// enumeration holds grafana alone, and --removed names removed.txt in the
+// run's directory, a file that was never written. Read as empty, the list
+// would leave drill-app's row undecided and counted.
+func TestRescanStatus_ARemovedListThatCannotBeReadIsNamed(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		grafana       = "ghcr.io/mm-weber/dhc/grafana"
+		drill         = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list, no definition publishes to it
+		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
+		drillIdx      = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+		grafanaWork   = "grafana__9f8ebabb37c6"
+		jwtOpen       = "CVE-2025-30204" // drill-app, HIGH, undecided since 2026-10-18
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+
+		healthyDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-06T06:05:00Z","version":1,"statements":[]}`
+	)
+
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		must(os.MkdirAll(filepath.Dir(p), 0o755))
+		must(os.WriteFile(p, []byte(content), 0o644))
+	}
+	// grafana alone is enumerated: nothing scans drill-app
+	write("enumeration.tsv", grafana+"\t13.1.5-alpine3.23\t"+grafanaDigest+"\tlinux/amd64\t"+grafanaAMD64+"\tsupported\n")
+	write(filepath.Join("reattest", grafanaWork, "out", "grafana.openvex.json"), healthyDoc)
+	write(filepath.Join("trivy", grafanaWork+"__linux-amd64.json"),
+		`{"CreatedAt":"2026-12-06T06:00:00Z","ArtifactName":"`+grafana+"@"+grafanaAMD64+`","Results":[{"Target":"usr/share/grafana/bin/grafana","Vulnerabilities":[]}]}`)
+	write("previous.json", `{"schema_version":1,"generated_at":"2026-12-05T07:00:00Z",`+
+		`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[],`+
+		`"findings":[{"repository":"`+drill+`","id":"`+jwtOpen+`","package":"`+jwt+`","severity":"HIGH","kev":false,"digests":["`+drillIdx+`"],`+
+		`"status":"undecided","first_seen":"2026-10-18T00:00:00Z","age_days":48,"ceiling_days":90,"over_ceiling":false}],`+
+		`"aggregates":{"findings":1,"undecided":1,"over_ceiling":0,"decided":0,"fixed":0,"oldest_undecided_days":48}}`)
+	// never written: the command cannot read it
+	missing := filepath.Join(dir, "removed.txt")
+
+	cmd := exec.Command(bin,
+		"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+		"--reattest", filepath.Join(dir, "reattest"),
+		"--reports", filepath.Join(dir, "trivy"),
+		"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+		"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+		"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
+		"--removed", missing,
+		"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+	)
+	var so, se bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &so, &se
+	err := cmd.Run()
+	stderr := se.String()
+
+	if err == nil {
+		t.Errorf("exit 0; want a non-zero exit naming the removed list %s, which cannot be read (stderr: %q)", missing, stderr)
+	}
+	named := false
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.Contains(line, "removed: ") && strings.Contains(line, missing) {
+			named = true
+		}
+	}
+	if !named {
+		t.Errorf("no line on stderr names the input, \"removed: \", and the path %s: %q", missing, stderr)
+	}
+	for _, out := range []string{"metrics.json", "issue.md"} {
+		if data, err := os.ReadFile(filepath.Join(dir, out)); err == nil {
+			t.Errorf("%s was written; the status is withheld when the removed list cannot be read; got:\n%s", out, data)
+		}
+	}
+}
