@@ -799,6 +799,7 @@ func BuildStatus(in StatusInputs) StatusData {
 		a := accs[k]
 		f := FindingClock{Repository: k.repo, ID: k.cve, Package: k.pkg, Severity: a.sev, KEV: in.KEV[k.cve], Digests: a.digests, FirstSeen: a.firstSeen}
 		p, ok := previous[k]
+		fixedFirst := fixedSeen[k] // the published first seen of the fixed row a rollover leaves behind for this row, read by both paths below
 		if !ok {
 			// The migration from rows per CVE id: a published row without
 			// a package serves as the previous row of every package found
@@ -811,6 +812,14 @@ func BuildStatus(in StatusInputs) StatusData {
 			if accs[without] == nil {
 				if p, ok = previous[without]; ok {
 					handedOn[without] = true
+				}
+				// On a rollover a fixed row without a package serves its
+				// published first seen the same way, to a package with no
+				// fixed row of its own (Req 6.66 as amended 2026-12-06,
+				// review of PR E, finding 5): the fixed row stays in its
+				// month and only its first seen is left, under its key.
+				if fixedFirst == "" {
+					fixedFirst = fixedSeen[without]
 				}
 			}
 		}
@@ -830,7 +839,7 @@ func BuildStatus(in StatusInputs) StatusData {
 				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
 				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested, f.Attestation = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested, p.Attestation
 			} else {
-				f.Status, f.FirstSeen, f.Attestation = "undecided", earlier(a.untrustedSeen, fixedSeen[k]), DigestNotReattestedToday
+				f.Status, f.FirstSeen, f.Attestation = "undecided", earlier(a.untrustedSeen, fixedFirst), DigestNotReattestedToday
 				if ok {
 					f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 				}
@@ -839,10 +848,18 @@ func BuildStatus(in StatusInputs) StatusData {
 			seen[k] = true
 			continue
 		}
+		// First seen of a package never moves later: it is the earlier
+		// of today's and the published one. An empty first seen of
+		// today's loses to the published one inside earlier(). On a
+		// rollover that holds for a finding the previous status shows
+		// as fixed and a trusted digest carries again too (Req 6.66 as
+		// amended 2026-12-06): the fixed row stays in its month, so its
+		// published first seen is read from fixedFirst, only when a
+		// fixed row left one behind, so an ordinary day is untouched.
+		if fixedFirst != "" {
+			f.FirstSeen = earlier(f.FirstSeen, fixedFirst)
+		}
 		if ok {
-			// First seen of a package never moves later: it is the earlier
-			// of today's and the published one. An empty first seen of
-			// today's loses to the published one inside earlier().
 			f.FirstSeen = earlier(f.FirstSeen, p.FirstSeen)
 		}
 		if a.undecided {
