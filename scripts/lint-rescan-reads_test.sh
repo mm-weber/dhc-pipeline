@@ -810,6 +810,28 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 RECORD_GUARD="$RECORD_GUARD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a guard chained with '&&' ('|| echo \"::error::...\" && exit 1', the exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+#     The guard line is the test followed by its group and nothing else,
+#     leading indentation aside: what comes before the test and after the
+#     group's closing '}' is read too. Written as
+#     '! [ -s "$OUT/reattest.jsonl" ] || { echo "::error::..."; exit 1; }'
+#     the '!' flips the test, so the group runs when the record is there;
+#     written as '[ -s ... ] || { echo "::error::..."; exit 1; }; exit 1'
+#     a second exit follows the group and runs on every run. Either way the
+#     step exits 1 on a day the record is there (valkey@sha256:1a2b...'s
+#     failed line beside the healthy digests' lines), so the status is never
+#     built. Each fails naming step 'status', the guard as written and the
+#     rule, "(F71, Req 6.63, R6)"; the good shapes above, case 18's 'exit 2'
+#     and the real rescan.yml (its guard, line 1121; case 1) still pass
+RECORD_GUARD="! $RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose test is negated ('! [ -s ... ] || { echo \"::error::...\"; exit 1; }', the group runs when the record is there) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '! [ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="$RECORD_GUARD_GOOD; exit 1"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard with an exit after its group ('|| { echo \"::error::...\"; exit 1; }; exit 1', the second exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" 'no status published today (Req 6.63)"; exit 1; }; exit 1' "exit" "(F71, Req 6.63, R6)"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
