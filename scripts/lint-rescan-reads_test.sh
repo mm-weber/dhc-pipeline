@@ -1133,6 +1133,61 @@ RECORD_GUARD="$RECORD_GUARD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (F71): a second test of the record after the guard that ends the step with success ('[ -s \"\$OUT/reattest.jsonl\" ] && exit 0' on the next line, the run with a record does not reach its end) fails naming status and 'exit 0'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "exit 0" "(F71, Req 6.63, R6)"
 
+# 30: cmd/rescan-status is called by step status alone (F71, Req 6.63; R6;
+#     PR E, review variant A10; a follow-up of cases 17 to 20). Cases 17 to
+#     20 hold that step status refuses a missing or empty re-attestation
+#     record by name before it calls cmd/rescan-status, and that every such
+#     call carries --reattest-record "$OUT/reattest.jsonl"; the lint looks
+#     at step status only. A run block of any other step of the workflow
+#     that calls the tool is refused, naming that step. The shape this
+#     refuses is the good workflow with one more step right after step
+#     status: id status_preview, 'if: always()', and a run block of two
+#     lines, 'set -euo pipefail' and 'go -C triage/rescan run
+#     ./cmd/rescan-status --enumeration "$OUT/enumeration.tsv" --out-body
+#     "$OUT/status/preview.md"', with no guard and no record. Step status is
+#     as good as before, so a lint that looks at step status only passes
+#     it. Example: a preview step added later, to show the status before it
+#     is published; on a day valkey@sha256:1a2b... failed with "compile" the
+#     preview, without the record, does not know that valkey's
+#     re-attestation failed, reads every document as attested today and
+#     builds its status from guesses, and on a day scripts/reattest.sh exits
+#     2 (unusable inputs) and writes no line it runs all the same, and no
+#     '::error::' line names the missing record. reads_wf writes a fixed
+#     list of steps, so the variant is the file it writes with the step put
+#     in after step status (the job's last step stays the check of the
+#     failed scans, R5). An edit that does not add exactly one step, with
+#     id status_preview, fails this case with its own message, so a changed
+#     reads_wf never lets it pass on an unchanged copy. It fails naming step
+#     'status_preview', cmd/rescan-status and the rule, "(F71, Req 6.63,
+#     R6)" like the other R6 refusals
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+cp "$SB/rescan.yml" "$SB/good.yml"
+python3 - "$SB/rescan.yml" <<'PY'
+import sys
+path = sys.argv[1]
+lines = open(path).read().split("\n")
+preview = ['      - name: catalogue status, preview',
+           '        id: status_preview',
+           '        if: always()',
+           '        run: |',
+           '          set -euo pipefail',
+           '          go -C triage/rescan run ./cmd/rescan-status --enumeration "$OUT/enumeration.tsv" --out-body "$OUT/status/preview.md"']
+at = next((i for i, l in enumerate(lines) if l == '        id: status'), None)
+if at is not None:
+    end = next((j for j in range(at + 1, len(lines)) if lines[j].startswith('      - ')), len(lines))
+    lines[end:end] = preview
+open(path, "w").write("\n".join(lines))
+PY
+steps=$(( $(grep -c '^      - ' "$SB/rescan.yml") - $(grep -c '^      - ' "$SB/good.yml") ))
+ids=$(grep -c '^        id: status_preview$' "$SB/rescan.yml")
+if [ "$steps" -ne 1 ] || [ "$ids" -ne 1 ]; then
+  fail "R6 (F71): the variant of case 30 is the good workflow with step status_preview put in right after step status" \
+    "the edit added $steps step(s) and the file holds $ids line(s) 'id: status_preview', wanted exactly 1 of each: the line '        id: status' was not found as reads_wf writes it; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): a second step calling cmd/rescan-status (status_preview, right after step status, 'if: always()', no guard and no --reattest-record) fails naming status_preview and cmd/rescan-status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "status_preview" "cmd/rescan-status" "(F71, Req 6.63, R6)"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
