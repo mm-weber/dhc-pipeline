@@ -123,6 +123,8 @@ type StatusInputs struct {
 	Month         string
 	Rollover      bool
 	PreviousIssue int
+	// Removed names the repositories the policy file's removed list names and no current definition publishes to (Req 6.68); nil: none.
+	Removed map[string]bool
 }
 
 // The re-attestation record's words for a digest (F69, F71; Req 6.63,

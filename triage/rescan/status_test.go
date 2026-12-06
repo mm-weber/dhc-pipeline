@@ -3973,3 +3973,140 @@ func TestBuildStatus_FixedRowWithoutAPackageBackWithOneOnASkippedDigestOnTheRoll
 		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
 	}
 }
+
+// -----------------------------------------------------------------------------
+// Req 6.68: a removed repository's rows read removed and leave the numbers
+// -----------------------------------------------------------------------------
+
+// A finding of a repository the policy file's removed list names and no
+// current definition publishes to reads removed and is counted nowhere (Req
+// 6.68, added 2026-12-06; PR G item 36). Nothing scans such a repository, so
+// its open rows can never read fixed, and no definition is left to decide
+// them; carried forward as open, they one day count as over their ceiling. A
+// previous row of a repository in StatusInputs.Removed that no digest carries
+// today and that is not fixed reads status "removed", keeps its first seen,
+// decision, decision time and attested decision as published, has no age and
+// no ceiling, and is counted in none of the aggregates: not in the findings,
+// the undecided, the over ceiling, the decided, the oldest or the medians. A
+// fixed row of that repository stays fixed and is counted as fixed. Example:
+// drill-app, on the removed list since 2026-11-08, has CVE-2025-30204 (HIGH,
+// golang-jwt) undecided since 2026-10-18 under a ceiling of 90 days. On
+// 2027-01-20, an ordinary day of January, its row reads removed and the status
+// counts none over ceiling, where without the removed list the row reads
+// undecided, 94 days old, and the status counts 1. drill-app's CVE-2025-22869,
+// decided not_affected on 2026-10-25, reads removed with that decision; its
+// CVE-2025-22871, fixed on 2026-11-02, stays fixed. grafana's two findings of
+// the day are counted as before.
+func TestBuildStatus_ARemovedRepositorysOpenRowsReadRemovedAndLeaveTheNumbers(t *testing.T) {
+	const (
+		drill    = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
+		drillIdx = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+
+		jwtOpen       = "CVE-2025-30204" // HIGH, undecided since 2026-10-18
+		cryptoDecided = "CVE-2025-22869" // HIGH, decided not_affected on 2026-10-25
+		stdlibFixed   = "CVE-2025-22871" // CRITICAL, fixed on 2026-11-02
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+		xcrypto       = "pkg:golang/golang.org/x/crypto"
+		stdlib        = "pkg:golang/stdlib"
+
+		grafanaOpen    = "CVE-2026-100360" // in grafana's report today, under investigation since 2027-01-10
+		grafanaDecided = "CVE-2026-100361" // in grafana's report today, affected, decided 2027-01-08
+	)
+	underInvestigation := func() *AttestedDecision {
+		return &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision"}
+	}
+	notAffected := func() *AttestedDecision {
+		return &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+			Statement: "drill-app runs no SSH server", Summary: "not_affected, vulnerable code not in execute path"}
+	}
+	// the status published on 2027-01-19
+	previous := func() *StatusData {
+		return &StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-19T06:00:00Z", Month: "2027-01", PreviousIssue: 500, Findings: []FindingClock{
+			{Repository: drill, ID: jwtOpen, Package: jwt, Severity: "HIGH", Digests: []string{drillIdx},
+				Status: "undecided", FirstSeen: "2026-10-18T00:00:00Z", Attested: underInvestigation(),
+				AgeDays: days(93), CeilingDays: days(90), OverCeiling: true},
+			{Repository: drill, ID: cryptoDecided, Package: xcrypto, Severity: "HIGH", Digests: []string{drillIdx},
+				Status: "decided", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z",
+				Attested: notAffected(), DaysToDecision: days(7)},
+			{Repository: drill, ID: stdlibFixed, Package: stdlib, Severity: "CRITICAL",
+				Status: "fixed", FirstSeen: "2026-10-18T00:00:00Z", Fixed: "2026-11-02", DaysToFix: days(15)},
+			{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
+				Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(9), CeilingDays: days(90)},
+			{Repository: grafanaRepo, ID: grafanaDecided, Severity: "HIGH", Digests: []string{grafanaIdx},
+				Status: "decided", Decision: "affected", FirstSeen: "2027-01-05T00:00:00Z", Decided: "2027-01-08T00:00:00Z", DaysToDecision: days(3)},
+		}}
+	}
+	build := func(removed map[string]bool) StatusData {
+		in := policyInputs("2027-01-20")
+		in.Month = "2027-01"
+		in.Previous = previous()
+		in.Removed = removed
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(
+				stmt(grafanaOpen, "under_investigation", "2027-01-10T00:00:00Z"),
+				affected(grafanaDecided, "2027-01-05T00:00:00Z", "2027-01-08T00:00:00Z")),
+			Reports: []TrivyReport{present("2027-01-20T06:20:00Z", []TrivyVuln{high(grafanaOpen)}, []TrivyVuln{high(grafanaDecided)})}}}
+		return BuildStatus(in)
+	}
+	row := func(s StatusData, cve, pkg string) FindingClock {
+		t.Helper()
+		f, ok := packageClock(s, drill, cve, pkg)
+		if !ok {
+			t.Fatalf("drill-app's row of %s on %s is in the status; got %+v", cve, pkg, s.Findings)
+		}
+		return f
+	}
+
+	s := build(map[string]bool{drill: true})
+	open := row(s, jwtOpen, jwt)
+	if open.Status != "removed" || open.Severity != "HIGH" || open.FirstSeen != "2026-10-18T00:00:00Z" || open.Decision != "" || open.Decided != "" || open.Fixed != "" {
+		t.Errorf("drill-app's undecided %s reads removed, HIGH, first seen 2026-10-18 as published, with no decision and no fix date; got %+v", jwtOpen, open)
+	}
+	if !reflect.DeepEqual(open.Attested, underInvestigation()) {
+		t.Errorf("the removed %s keeps its attested decision as published; got %+v", jwtOpen, open.Attested)
+	}
+	if open.AgeDays != nil || open.CeilingDays != nil || open.OverCeiling {
+		t.Errorf("the removed %s has no age and no ceiling and is not over it; got age %s, ceiling %s, over ceiling %v", jwtOpen, intOrNA(open.AgeDays), intOrNA(open.CeilingDays), open.OverCeiling)
+	}
+	decided := row(s, cryptoDecided, xcrypto)
+	if decided.Status != "removed" || decided.Decision != "not_affected" || decided.FirstSeen != "2026-10-18T00:00:00Z" || decided.Decided != "2026-10-25T00:00:00Z" || decided.Fixed != "" {
+		t.Errorf("drill-app's decided %s reads removed with its published decision not_affected, first seen 2026-10-18 and decided 2026-10-25; got %+v", cryptoDecided, decided)
+	}
+	if !reflect.DeepEqual(decided.Attested, notAffected()) {
+		t.Errorf("the removed %s keeps its attested decision as published; got %+v", cryptoDecided, decided.Attested)
+	}
+	if decided.AgeDays != nil || decided.CeilingDays != nil || decided.OverCeiling {
+		t.Errorf("the removed %s has no age and no ceiling and is not over it; got age %s, ceiling %s, over ceiling %v", cryptoDecided, intOrNA(decided.AgeDays), intOrNA(decided.CeilingDays), decided.OverCeiling)
+	}
+	if fixed := row(s, stdlibFixed, stdlib); fixed.Status != "fixed" || fixed.Fixed != "2026-11-02" || fixed.DaysToFix == nil || *fixed.DaysToFix != 15 {
+		t.Errorf("drill-app's fixed %s stays fixed on 2026-11-02, 15 days after first seen; got %+v", stdlibFixed, fixed)
+	}
+	ag := s.Aggregates
+	if ag.Findings != 3 || ag.Undecided != 1 || ag.OverCeiling != 0 || ag.Decided != 1 || ag.Fixed != 1 {
+		t.Errorf("counts: grafana's two rows and drill-app's fixed one, 3 findings, 1 undecided, 0 over ceiling, 1 decided, 1 fixed; the two removed rows count nowhere; got %+v", ag)
+	}
+	if ag.OldestUndecidedDays == nil || *ag.OldestUndecidedDays != 10 {
+		t.Errorf("oldest undecided: grafana's 10 days, not drill-app's 94; got %s", intOrNA(ag.OldestUndecidedDays))
+	}
+	if ag.MedianDaysToDecision == nil || *ag.MedianDaysToDecision != 3 {
+		t.Errorf("median days to decision: grafana's 3 alone, not the median 5 of 3 and drill-app's 7; got %s", num(ag.MedianDaysToDecision))
+	}
+	if ag.MedianDaysToFix == nil || *ag.MedianDaysToFix != 15 {
+		t.Errorf("median days to fix: drill-app's fixed row counts, 15; got %s", num(ag.MedianDaysToFix))
+	}
+
+	// without the removed list, as before: the row is open and over its ceiling
+	c := build(nil)
+	if u := row(c, jwtOpen, jwt); u.Status != "undecided" || u.AgeDays == nil || *u.AgeDays != 94 || u.CeilingDays == nil || *u.CeilingDays != 90 || !u.OverCeiling {
+		t.Errorf("without Removed drill-app's %s reads undecided, 94 days old, over its 90-day ceiling; got %+v", jwtOpen, u)
+	}
+	if d := row(c, cryptoDecided, xcrypto); d.Status != "decided" || d.Decision != "not_affected" {
+		t.Errorf("without Removed drill-app's %s reads decided not_affected; got %+v", cryptoDecided, d)
+	}
+	if ag := c.Aggregates; ag.Findings != 5 || ag.Undecided != 2 || ag.OverCeiling != 1 || ag.Decided != 2 || ag.Fixed != 1 {
+		t.Errorf("without Removed: 5 findings, 2 undecided, 1 over ceiling, 2 decided, 1 fixed; got %+v", ag)
+	}
+	if ag := c.Aggregates; ag.OldestUndecidedDays == nil || *ag.OldestUndecidedDays != 94 || ag.MedianDaysToDecision == nil || *ag.MedianDaysToDecision != 5 {
+		t.Errorf("without Removed: oldest undecided 94 days, median days to decision 5; got %s, %s", intOrNA(ag.OldestUndecidedDays), num(ag.MedianDaysToDecision))
+	}
+}
