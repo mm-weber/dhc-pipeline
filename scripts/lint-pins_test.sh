@@ -1059,19 +1059,23 @@ run_case "download path: a tarball without path: fails, naming the url" 1 "'$TAR
 
 # 114: the real grafana without its path: and its verify step is refused,
 #      naming its url and GRAFANA_SHA256; as shipped it passes (case 95). The
-#      url expected is the one the shipped definition declares, read from the
-#      url: line of its files: entry (its one https download) when the case
-#      copies it: a version bump moves that url to the new release, and must
-#      not break a case about the missing path:. Not exactly one such line is
-#      a fixture failure, never a check against an empty url
+#      url expected is the one the shipped definition declares, read when the
+#      case copies it, so a version bump (a new url) does not break a case
+#      about the missing path:. It is the file's one https url: line, at any
+#      depth, quoted or not; exactly one such line is what makes it the files:
+#      download, and none or several is a fixture failure, never a check
+#      against an empty url. The url is the text from https:// up to the first
+#      whitespace or closing quote (a trailing comment is not part of it), as
+#      the lint names it, without quotes, in its path: message: '<url>' has
+#      no path:
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
-GRAFANA_URL_RE='^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*https://'
+GRAFANA_URL_RE='^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*["'\'']?https://'
 GRAFANA_URLS=$(grep -cE "$GRAFANA_URL_RE" "$HERE/../image/grafana/image.yaml")
-GRAFANA_URL=$(grep -E "$GRAFANA_URL_RE" "$HERE/../image/grafana/image.yaml" | sed -E 's/^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*//; s/[[:space:]]+$//')
+GRAFANA_URL=$(grep -E "$GRAFANA_URL_RE" "$HERE/../image/grafana/image.yaml" | sed -E 's#^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*["'\'']?(https://[^[:space:]"'\'']*).*$#\2#')
 sed -i -e '/^            path: \${source.dir}\/grafana.tar.gz/d' -e '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
 grep -qE 'path: .*grafana.tar.gz|sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 114 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
 if [ "$GRAFANA_URLS" = 1 ]; then
-  run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'$GRAFANA_URL'"
+  run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'$GRAFANA_URL' has no path:"
 else
   echo "FAIL case 114 fixture: image/grafana/image.yaml has ${GRAFANA_URLS:-no} https url: lines, expected exactly one (its files: download)"; FAILURES=$((FAILURES+1))
 fi
