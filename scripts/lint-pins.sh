@@ -45,8 +45,9 @@
 # counts only when its path, joined to that working directory and
 # normalised, is exactly scripts/npm-audit-signatures.sh at the root (an
 # absolute path, another script of that name deeper in the tree or a path
-# leaving the repository does not) and its argument holds no '$' (what a
-# variable or a command substitution holds is unknown here); any other call
+# leaving the repository does not) and neither its path nor its argument
+# holds a '$' (what a variable or a command substitution holds is unknown
+# here); any other call
 # is not an audit (review of PR I, finding 6). Read
 # from the parsed workflow YAML; the working directory is the
 # step's, the job's or the workflow's defaults.run.working-directory, joined
@@ -1112,10 +1113,10 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
                         what = f"npm {sub}"
                     print(f"::error file={rel},line={n + 1}::{rel}:{n + 1}: {what} without a lockfile (Req 7.5): use npm ci in a directory that commits package.json and package-lock.json (as test/renovate/)")
                 found = [(a.start(), a.end(), ld) for a in audit.finditer(line)]
-                # only the repository's own script with a written-out directory
-                # is an audit (review of PR I, finding 6)
+                # only the repository's own script, written out, with a
+                # written-out directory is an audit (review of PR I, finding 6)
                 found += [(a.start(), a.end(), norm(os.path.join(ld, a.group(2)))) for a in audit_script.finditer(line)
-                          if norm(os.path.join(ld, a.group(1))) == "scripts/npm-audit-signatures.sh" and "$" not in a.group(2)]
+                          if norm(os.path.join(ld, a.group(1))) == "scripts/npm-audit-signatures.sh" and "$" not in a.group(1) + a.group(2)]
                 for a_start, a_end, ad in sorted(found):
                     off = errexit_off.search(line, 0, a_start)
                     if off:
