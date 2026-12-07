@@ -27,9 +27,18 @@
 # "... a missing registry signature but the registry is providing signing
 # keys:", "... an invalid attestation:", each also in its plural form "<n>
 # packages have ..."), and the first line "npm error code <CODE>" of its
-# output, on either stream, has CODE one of FETCH_ERROR, ETIMEDOUT, ECONNRESET,
-# ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429 or E5xx (E5 and two digits), the
-# registry could not be read and npm judged no signature, so waiting can help.
+# output, on either stream, has CODE one of the registry read failure codes,
+# the registry could not be read and npm judged no signature, so waiting can
+# help. The codes, by kind (READ_FAILURES below): the registry's answer could
+# not be read, FETCH_ERROR; the connection timed out, was reset or refused,
+# ETIMEDOUT, ECONNRESET, ECONNREFUSED, ERR_SOCKET_TIMEOUT; npm's own timeouts,
+# ECONNECTIONTIMEOUT, EIDLETIMEOUT, ERESPONSETIMEOUT, ETRANSFERTIMEOUT; the
+# network not reaching the host, EHOSTUNREACH, ENETUNREACH; name resolution,
+# EAI_AGAIN, EAI_FAIL, ENOTFOUND; the registry asking to wait or failing, E408,
+# E429, E5xx (E5 and two digits). The list follows npm and one measurement
+# (review of PR I, finding 4): npm 10's fetch layer treats its timeouts as
+# transient and retries them itself, and EHOSTUNREACH was measured on the
+# Sigstore key server npm reads before the registry.
 # The script rests by the repository's one retry rule (definition-lib.sh
 # retry_total and retry_rest: 10s, 30s and 90s between four attempts,
 # DHC_RETRY_RESTS) and runs the whole check again. Each retry is one line on
@@ -77,14 +86,31 @@ fi
 trap 'rm -rf "$WORK"' EXIT
 cd -- "$1"
 
+# The registry read failure codes (see the header), each an awk ERE matched
+# whole against the code of the first "npm error code" line.
+READ_FAILURES=(
+  # the registry's answer could not be read (2026-12-07: "OK" where JSON belongs)
+  FETCH_ERROR
+  # the connection timed out, was reset or was refused
+  ETIMEDOUT ECONNRESET ECONNREFUSED ERR_SOCKET_TIMEOUT
+  # npm's own timeouts (npm 10's fetch layer)
+  ECONNECTIONTIMEOUT EIDLETIMEOUT ERESPONSETIMEOUT ETRANSFERTIMEOUT
+  # the network not reaching the host
+  EHOSTUNREACH ENETUNREACH
+  # name resolution
+  EAI_AGAIN EAI_FAIL ENOTFOUND
+  # the registry asking to wait (E408, E429) or failing (E5xx)
+  E408 E429 'E5[0-9][0-9]'
+)
+
 # read_failure: "<code>\t<npm's reason line>" when npm's output is a registry
 # read failure and nothing else: no verdict headline on stdout, and the first
-# "npm error code" line names a listed code; exit 1 otherwise.
+# "npm error code" line names a code of READ_FAILURES; exit 1 otherwise.
 read_failure() {
-  awk 'FILENAME == ARGV[1] && /^[0-9]+ packages? (has|have) (an? )?(invalid|missing) (registry signatures?|attestations?)( but the registry is providing signing keys)?:$/ { verdict = 1 }
+  awk -v codes="^($(IFS='|'; echo "${READ_FAILURES[*]}"))\$" 'FILENAME == ARGV[1] && /^[0-9]+ packages? (has|have) (an? )?(invalid|missing) (registry signatures?|attestations?)( but the registry is providing signing keys)?:$/ { verdict = 1 }
        !seen && /^npm error code / { seen = 1; code = substr($0, 16); next }
        seen && !found && /^npm error / && !/^npm error (errno|syscall) / { reason = substr($0, 11); found = 1 }
-       END { if (verdict || code !~ /^(FETCH_ERROR|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|E429|E5[0-9][0-9])$/) exit 1
+       END { if (verdict || code !~ codes) exit 1
              print code "\t" reason }' "$WORK/out" "$WORK/err"
 }
 
