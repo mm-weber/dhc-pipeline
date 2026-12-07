@@ -55,7 +55,9 @@
 # "::error::npm-audit-signatures: the registry could not be read in N attempts
 # (code <CODE>, <npm's reason line of the last attempt>); the signatures and
 # attestations of <dir> were not judged (Req 7.5)", <dir> as given; exit 1
-# whatever npm's exit code was.
+# whatever npm's exit code was. The retry line and the named line always start
+# a line: when the stderr written through before it does not end with a
+# newline, one newline comes first (review of PR I, finding 5).
 #
 # Exit codes: 0 a clean run (every signature and attestation verified); npm's
 # own code for any answer that is not a registry read failure (its verdict or
@@ -123,6 +125,8 @@ while :; do
   [ "$rc" -ne 0 ] || exit 0
   failure=$(read_failure) || exit "$rc"
   code=${failure%%$'\t'*} reason=${failure#*$'\t'}
+  # the script's own line (the named line or a retry line) follows: it starts a line
+  if [ -s "$WORK/err" ] && [ -n "$(tail -c 1 "$WORK/err")" ]; then echo >&2; fi
   if ! rest=$(retry_rest "$attempt"); then
     err "the registry could not be read in ${attempt} attempts (code ${code}${reason:+, ${reason}}); the signatures and attestations of $1 were not judged (Req 7.5)"
     exit 1
