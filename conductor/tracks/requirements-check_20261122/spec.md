@@ -320,8 +320,8 @@ Files: triage/rescan/status.go and its test, docs/user-manual.md.
 
 - Findings 1 and 2, test gaps: pinned, test only. A removed row without a decision and without a record reads "undecided when removed"; two links stay in their order, joined as before; a decided removed row keeps its links and its escaped pipe. Each was shown to fail on its mutant.
 - Findings 3 to 5, wording: the paragraph above (what replaces PR G's note, Req 6.47), "carried no decision when it was removed" in the manual where it said "never decided", and the links named there.
-- Not taken, finding 6: data that disagrees with itself (a decision date beside a record that says under investigation) prints the record's words. The status tool never writes such a row: a decided row takes its record from the digest that decided it, and a held row copies both together.
-- Not changed, finding 7, as on main before this pull request: a link whose URL holds a pipe would split its table cell, in every table of the issue. The links are the ones the statements and their notes carry, written by the maintainer.
+- Not taken (the owner's decision A of 2026-12-07), finding 6: data that disagrees with itself (a decision date beside a record that says under investigation) prints the record's words. The status tool never writes such a row: a decided row takes its record from the digest that decided it, and a held row copies both together.
+- Not changed (the owner's decision A of 2026-12-07), finding 7, as on main before this pull request: a link whose URL holds a pipe would split its table cell, in every table of the issue. The links are the ones the statements and their notes carry, written by the maintainer.
 
 ### PR I: the signature check is retried when the registry cannot be read (review F29, Req 7.5)
 

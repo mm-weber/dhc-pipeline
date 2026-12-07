@@ -5023,3 +5023,56 @@ and #485.
   nightly builds (47275080520, 47527141377 and 47658102342) ran the comparator
   for all seven definitions and skipped the tag step, and no build was
   dispatched on main.
+
+## 2026-12-07: a removed repository's finding leaves the status and the page (#485, #487)
+
+*Images: none (no rebuild: only documents change). Live-evidence row 6.68; the
+owner's answers of 2026-12-06 in the requirements check (Req 6.66 amended,
+Req 6.68 added).*
+
+**Why now.** The first rescan since #481, #483, #484, #485 and #487 merged
+ran: 47811230333, dispatched by the owner on 2026-12-07 at 11:33Z on 79f428b
+(the merge of #487), green, both jobs; no rescan had run since the scheduled
+one of 2026-12-06. The ledger's row 6.68 waited for it. Read the same day
+through GitHub's API and from the published site: the run list, the run's
+metadata and step results, issue #479 and the page with its data file. The
+run's log was not read: the host that serves it is outside the devcontainer's
+allowlist.
+
+**Before, the status of 2026-12-06 (run 47668952402).** 16 findings, 2
+undecided. drill-app, retired on 2026-11-08 (the date of its removed-list
+entry), had CVE-2025-30204 among the open findings: undecided, first seen
+2026-10-18, 49 days old against a ceiling of 90. The page showed that row at
+the top of its table of findings and, further down, drill-app's digest as
+withdrawn in Revocations: the two states the owner called out that day.
+
+**After, the status of 2026-12-07 (issue #479 updated at 11:51:36Z, its data
+generated at 11:51:35Z and naming the run).**
+- 15 findings: 1 undecided, 14 decided, 0 fixed, none over its ceiling; the
+  oldest undecided is 5 days old.
+- drill-app's row carries the status `removed` in the data, with no age. In
+  the body it is out of the table of open findings and in the folded block
+  "removed (1)", whose one row reads: `| drill-app | CVE-2025-30204 | n/a |
+  HIGH | 2026-10-18 | n/a | undecided when removed |`.
+- The line of earlier months still reads "Earlier months: #151", and the data
+  carries `earlier_issues` for the first time, naming #151.
+- The page, drawn from that data (its lead names the same time and run),
+  names drill-app once, in Revocations, and CVE-2025-30204 in no list and on
+  no card. Its data file, metrics.json, keeps the row with the status
+  `removed`, as the issue's JSON block does.
+- The steps "removed repositories serve no tag (F8; Req 2.32)", the three
+  catalogue status steps, the page's deploy and "the served status data is
+  this run's (Req 6.62)" succeeded.
+
+**What this shows.** Req 6.68 ran as specified on its first day: the finding
+of a repository on the removed list that no definition publishes to is listed
+as removed, apart from the open findings, counted in none of the numbers and
+shown in no list and on no card of the page. The words of its last column are
+#487's.
+
+**Still awaited.** The first run of 2027-01 that publishes a status: the new
+month's issue opens without the row (Req 6.66 as amended; row 6.66). Not seen
+live: a removed list that cannot be read, and a repository leaving the list
+again; tests hold both. In the data of 2026-12-07 each of the seven supported
+digests carries `attestation: attested` and `scanned: true`: none failed
+and none was skipped, so rows 6.63 and 6.64 still wait for their day.
