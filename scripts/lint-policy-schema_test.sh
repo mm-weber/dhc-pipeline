@@ -17,8 +17,9 @@
 #
 # Every case builds its sandbox by copying THIS repository's
 # catalogue-policy.yaml and catalogue-policy.schema.yaml, applies one fault
-# (to the copy of the policy file, or to which of the two files the root
-# holds) and runs the script with the sandbox, or a directory in it, as root.
+# (to the copy of the policy file or of the schema, to which of the two files
+# the root holds, or to the PATH the script runs under) and runs the script
+# with the sandbox, or a directory in it, as root.
 # The suite carries no copy of either file, so it cannot fall behind them.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -48,16 +49,17 @@ one_line() { # output, line start, needles...
   return 1
 }
 # cannot_judge: the shape of a run that could not judge: exit 2, exactly ONE
-# line starting with ::error, that line holding every needle and not the name
-# of the file that is there (it says which file is missing), and no all-green
-# line beside it. A check that could not run must not read as a verdict.
-cannot_judge() { # name, actual rc, output, the file that is not missing, needles...
+# line starting with ::error, that line holding every needle and, where a file
+# is missing, not the name of the file that is there (it says which file is
+# missing), and no all-green line beside it. A check that could not run must
+# not read as a verdict.
+cannot_judge() { # name, actual rc, output, the file that is not missing ('' where none is), needles...
   local name="$1" rc="$2" out="$3" other="$4" errors; shift 4
   errors=$(grep -c '^::error' <<<"$out")
   if one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; an all-green line where nothing could be judged" "$out"
   elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1 naming the cause" "$out"
   elif ! one_line "$out" "::error" "$@"; then fail "$name" "exit=$rc; the ::error line does not hold all of: $(printf "'%s' " "$@")" "$out"
-  elif one_line "$out" "::error" "$other"; then fail "$name" "exit=$rc; the ::error line names '$other', a file that is not the missing one" "$out"
+  elif [ -n "$other" ] && one_line "$out" "::error" "$other"; then fail "$name" "exit=$rc; the ::error line names '$other', a file that is not the missing one" "$out"
   else expect "$name" 2 "$rc" "$out"; fi
 }
 
@@ -93,6 +95,29 @@ cannot_judge "no schema in the root is exit 2 naming it, not a verdict by the pa
 fresh; rm "$SB/catalogue-policy.yaml"
 out=$("$LINT" "$SB" 2>&1); rc=$?
 cannot_judge "no policy file in the root is exit 2 naming it" "$rc" "$out" "catalogue-policy.schema.yaml" "lint-policy-schema" "catalogue-policy.yaml" "Req 7.12"
+
+# 3: yamale failing without naming a violation is exit 2 naming yamale, never an exit 1 that names nothing
+# the policy file does not parse; this fault and the next are appends, as in case 1: no pattern that could stop matching
+fresh; printf 'x: [1\n' >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+cannot_judge "a policy file that does not parse is exit 2 naming yamale, not an exit 1 that names nothing" "$rc" "$out" "" "lint-policy-schema" "yamale" "Req 7.12"
+# the schema asks for a validator yamale does not know; yamale's own words must reach the output, or a reader
+# of the log cannot see why. The validator's name is the mark of them: only yamale's refusal prints it
+fresh; printf 'unreadable: no_such_validator()\n' >> "$SB/catalogue-policy.schema.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+name="a schema yamale cannot read is exit 2 naming yamale, with yamale's own words in the output"
+if ! grep -qF -- "no_such_validator" <<<"$out"; then fail "$name" "exit=$rc; yamale's words are not in the output: nothing names 'no_such_validator', the validator the schema copy asks for" "$out"
+else cannot_judge "$name" "$rc" "$out" "" "lint-policy-schema" "yamale" "Req 7.12"; fi
+# yamale is not on PATH, wherever it is installed: the PATH of this run, with each directory that holds a
+# yamale replaced by a directory of links to all else in it, so that no other command goes missing with it
+fresh; rest=""; i=0
+IFS=: read -ra dirs <<<"$PATH"
+for d in "${dirs[@]}"; do
+  if [ -e "$d/yamale" ]; then i=$((i+1)); mkdir "$SB/bin$i"; ln -s "$d"/* "$SB/bin$i/"; rm "$SB/bin$i/yamale"; d="$SB/bin$i"; fi
+  rest="$rest:$d"
+done
+out=$(PATH="${rest#:}" "$LINT" "$SB" 2>&1); rc=$?
+cannot_judge "yamale not on PATH is exit 2 naming yamale" "$rc" "$out" "" "lint-policy-schema" "yamale" "Req 7.12"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
