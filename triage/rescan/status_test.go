@@ -4230,8 +4230,10 @@ func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) 
 // 6.68) and not carried into the next month's issue (Req 6.66 as amended
 // 2026-12-06), then a table with the columns Repository, Finding, Package,
 // Severity, First seen, Decided and Last decision, one line per removed row,
-// its cells rendered as the fixed table renders them. A status without a
-// removed row has no such block and reads as before; a status whose only rows
+// its cells rendered as the fixed table renders them, except the last column
+// of a row never decided, which reads "undecided when removed" (Req 6.68; the
+// owner's decision B of 2026-12-06). A status without a removed row has no
+// such block and reads as before; a status whose only rows
 // not fixed are removed shows the open table's "nothing undecided or
 // decided-and-present today" line.
 // Example: on 2027-01-20 drill-app, on the removed list since 2026-11-08,
