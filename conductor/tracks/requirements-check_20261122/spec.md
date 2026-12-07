@@ -323,6 +323,20 @@ Files: triage/rescan/status.go and its test, docs/user-manual.md.
 - Not taken, finding 6: data that disagrees with itself (a decision date beside a record that says under investigation) prints the record's words. The status tool never writes such a row: a decided row takes its record from the digest that decided it, and a held row copies both together.
 - Not changed, finding 7, as on main before this pull request: a link whose URL holds a pipe would split its table cell, in every table of the issue. The links are the ones the statements and their notes carry, written by the maintainer.
 
+### PR I: the signature check is retried when the registry cannot be read (review F29, Req 7.5)
+
+Found on 2026-12-07 on main and on two pull requests. Today (main) validate's step "renovate validator signatures" runs `npm audit signatures` in test/renovate, which reads the registry's signatures and attestations for about 830 packages. That day the registry answered one of those reads with the text "OK" where JSON belongs (`npm error code FETCH_ERROR`, "invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1"), and the step failed within two seconds with no verdict on any signature: on #487's first run, on main's run for its merge commit and on #490, while runs between them passed. Every other network read of the repository's checks follows one rule, retried and then failed by name (definition-lib.sh, `retry_total` and `retry_rest`); this step had none. No requirement changes: Req 7.5 asks that what a workflow installs is verified, and a check that could not read the registry has verified nothing either way.
+
+48. **The script returns npm's verdict** (scripts/npm-audit-signatures.sh `<dir>`; RED/GREEN-178). It runs `npm audit signatures` in `<dir>` and passes its output through. npm's exit 0 is the script's exit 0. A failure that is not a registry read failure is npm's exit code at once, never retried. Example: "1 package has an invalid registry signature" fails the step on the first attempt.
+49. **A registry read failure is retried** (RED/GREEN-179). When npm's output carries `npm error code` FETCH_ERROR, ETIMEDOUT, ECONNRESET, ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429 or E5xx, the script rests by the repository's one retry rule (`retry_rest`: 10, 30 and 90 seconds, `DHC_RETRY_RESTS`) and runs the whole check again; each retry is one line on stderr naming the code and the attempt. A pass is always one complete clean run of npm, so a retry cannot turn a refused signature into a pass.
+50. **Still unread, it fails by name** (RED/GREEN-180). After the last attempt: `::error::npm-audit-signatures: the registry could not be read in N attempts (...); the signatures and attestations of <dir> were not judged (Req 7.5)`, exit 1.
+51. **The workflow calls the script and the lint counts it** (scripts/lint-pins.sh, .github/workflows/validate.yml; RED/GREEN-181). `scripts/npm-audit-signatures.sh test/renovate` counts as the audit of test/renovate after its `npm ci`, under the conditions the bare command has (no continue-on-error, no `set +e` before it, no `||` after it); the script naming another directory does not count. validate.yml's step calls the script, and its suite runs in validate.
+52. **Documents**: the manual (the scripts table, the validate checks, the local recipe, a troubleshooting row), CONVENTIONS.md, this spec and the plan.
+
+Files: scripts/npm-audit-signatures.sh and its test, scripts/lint-pins.sh and its test, .github/workflows/validate.yml, docs/user-manual.md, docs/CONVENTIONS.md.
+
+**What this cannot guarantee.** A registry that stays unreadable for longer than the rests (130 seconds in all) still fails the run, by name. npm's words for a verdict are not parsed: any failure without one of the listed codes counts as a verdict and fails at once.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.
