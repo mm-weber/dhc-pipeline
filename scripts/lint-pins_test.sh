@@ -1445,6 +1445,21 @@ not_counted '        run: scripts/npm-audit-signatures.sh "${DIR}"' \
 not_counted '        run: scripts/npm-audit-signatures.sh $(pwd)/test/renovate' \
   'npm script: scripts/npm-audit-signatures.sh $(pwd)/test/renovate'
 
+# 239: a script path holding a '$' does not count either (Req 7.5): at run
+#      time the variable decides which file runs, so
+#      $X/../scripts/npm-audit-signatures.sh does not count although it
+#      normalises to scripts/npm-audit-signatures.sh, and
+#      "${GITHUB_WORKSPACE}/scripts/..." (in a block scalar, as a run: value
+#      opening with a quote would not be YAML) and $PWD/scripts/... do not
+#      count although on a runner they name the repository's script
+not_counted '        run: $X/../scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: $X/../scripts/npm-audit-signatures.sh test/renovate'
+not_counted '        run: |
+          "${GITHUB_WORKSPACE}/scripts/npm-audit-signatures.sh" test/renovate' \
+  'npm script: "${GITHUB_WORKSPACE}/scripts/npm-audit-signatures.sh" test/renovate'
+not_counted '        run: $PWD/scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: $PWD/scripts/npm-audit-signatures.sh test/renovate'
+
 # --- BuildKit and binfmt pinned by digest (review F30, Req 7.5) ------------
 # docker/setup-buildx-action and docker/setup-qemu-action pick their images by
 # moving tags when no 'with:' names one (moby/buildkit:buildx-stable-1 and
