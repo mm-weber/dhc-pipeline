@@ -67,6 +67,18 @@ fresh() { # a sandbox holding this repository's policy file and its schema, unch
   SB=$(mktemp -d)
   cp "$REPO/catalogue-policy.yaml" "$REPO/catalogue-policy.schema.yaml" "$SB/"
 }
+# edit: a fault made by changing ONE line of the sandbox's policy copy, with a sed expression anchored to the
+# line meant. The policy file moves on, and an expression that no longer matches would leave a copy with no
+# fault in it and a case that tests nothing. So the copy is compared with what it was: unless exactly one
+# line changed, the case fails under its own name, saying so, and edit returns 1 so the script is not run.
+edit() { # the case's name, sed expression
+  local name="$1" f="$SB/catalogue-policy.yaml" d gone new
+  sed "$2" "$f" > "$f.edited"; d=$(diff "$f" "$f.edited"); mv "$f.edited" "$f"
+  gone=$(grep -c '^<' <<<"$d"); new=$(grep -c '^>' <<<"$d")
+  [ "$gone" -eq 1 ] && [ "$new" -eq 1 ] && return 0
+  fail "$name" "the fault did not go in: the edit '$2' took $gone line(s) out of the policy copy and put $new in, wanted exactly one line changed; fix the edit in this case, the script was not run on it" "$(head -n 12 <<<"$d")"
+  return 1
+}
 
 # 1: this repository's file passes with the all-green line, and a top-level key the schema does not name fails by name
 fresh
@@ -118,6 +130,24 @@ for d in "${dirs[@]}"; do
 done
 out=$(PATH="${rest#:}" "$LINT" "$SB" 2>&1); rc=$?
 cannot_judge "yamale not on PATH is exit 2 naming yamale" "$rc" "$out" "" "lint-policy-schema" "yamale" "Req 7.12"
+
+# 4: a misspelled key inside release fails twice by name: the key that is there as unexpected, the key that is not as missing
+# release.fail_close is the start of release.fail_closed, so the path alone does not tell the two lines apart: each
+# path is asserted with yamale's reason right behind it, and no line may hold both. Their order is not asserted
+name="fail_close for fail_closed in release fails twice by name: release.fail_close unexpected, release.fail_closed missing"
+unexpected="release.fail_close: Unexpected element"; missing="release.fail_closed: Required field missing"
+fresh
+if edit "$name" '/^release:/,/^[a-z]/ s/^  fail_closed:/  fail_close:/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! one_line "$out" "::error file=catalogue-policy.yaml::" "$unexpected" "Req 7.12"; then
+    fail "$name" "exit=$rc; no single line starting with '::error file=catalogue-policy.yaml::' holds both '$unexpected' and 'Req 7.12'" "$out"
+  elif ! one_line "$out" "::error file=catalogue-policy.yaml::" "$missing" "Req 7.12"; then
+    fail "$name" "exit=$rc; no single line starting with '::error file=catalogue-policy.yaml::' holds both '$missing' and 'Req 7.12'" "$out"
+  elif one_line "$out" "::error" "$unexpected" "$missing"; then fail "$name" "exit=$rc; one ::error line holds both violations, wanted one line for each" "$out"
+  elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 2: one misspelled key, its two violations" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
