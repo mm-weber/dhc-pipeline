@@ -79,6 +79,19 @@ edit() { # the case's name, sed expression
   fail "$name" "the fault did not go in: the edit '$2' took $gone line(s) out of the policy copy and put $new in, wanted exactly one line changed; fix the edit in this case, the script was not run on it" "$(head -n 12 <<<"$d")"
   return 1
 }
+# not_admitted: the shape of a value its key does not admit, the fault being one edited line of a fresh sandbox:
+# exit 1 and a line that is the annotation of that key, from its start through the colon behind the key's dotted
+# path (so the line of a longer path, or of a path that only ends alike, does not count), holding Req 7.12.
+# With a number, exactly that many ::error lines; with '', they are not counted.
+not_admitted() { # name, sed expression (the fault), the key's dotted path as yamale prints it, ::error lines wanted or ''
+  local name="$1" start="::error file=catalogue-policy.yaml::lint-policy-schema: $3: " want="$4" out rc errors
+  fresh; edit "$name" "$2" || return 0
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! one_line "$out" "$start" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$start' and holds 'Req 7.12'" "$out"
+  elif [ -n "$want" ] && [ "$errors" -ne "$want" ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted $want: one fault, one violation" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+}
 
 # 1: this repository's file passes with the all-green line, and a top-level key the schema does not name fails by name
 fresh
@@ -147,6 +160,32 @@ if edit "$name" '/^release:/,/^[a-z]/ s/^  fail_closed:/  fail_close:/'; then
   elif one_line "$out" "::error" "$unexpected" "$missing"; then fail "$name" "exit=$rc; one ::error line holds both violations, wanted one line for each" "$out"
   elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 2: one misspelled key, its two violations" "$out"
   else expect "$name" 1 "$rc" "$out"; fi
+fi
+
+# 5: a value its key does not admit fails naming the key: release's two lists of words, its cron, a platform, its three switches
+# each fault replaces the value on its key's line whatever that value is today, so a switch flipped for a drill does not break the case
+not_admitted "a provenance mode outside off, report and required fails naming release.provenance" '/^release:/,/^[a-z]/ s/^  provenance: .*/  provenance: enforced/' release.provenance 1
+not_admitted "a publish policy outside on-change and always fails naming release.publish_policy" '/^release:/,/^[a-z]/ s/^  publish_policy: .*/  publish_policy: on_change/' release.publish_policy 1
+# the anchor stays on the line: the alias at workflows.build.yml.schedule needs it, or the file does not parse. The four fields
+# arrive there too, and that key will name a violation of its own once its section closes, so the ::error lines are not counted
+not_admitted "a cron of four fields fails naming release.schedule" '/^release:/,/^[a-z]/ s/^  schedule: &build_cron .*/  schedule: \&build_cron "47 4 * *"/' release.schedule ''
+# the first entry of the list, whatever it holds; yamale names a list entry by its index, counted from 0
+not_admitted "a platform without a slash fails naming release.platforms.0" '/^release:/,/^[a-z]/ { /^  platforms:$/,/^    - / s|^    - .*|    - linuxamd64| }' release.platforms.0 1
+# maybe is a word to every YAML reader; yes, no, on and off are booleans to yamale's parser before the schema reads them
+for key in public fail_closed page; do
+  not_admitted "a word that is no boolean in release.$key fails naming release.$key" "/^release:/,/^[a-z]/ s/^  $key: .*/  $key: maybe/" "release.$key" 1
+done
+# this assertion is green before the keys are typed. It is here to refuse a schema stricter than the reader: yamale's parser
+# hands a bare off over as the boolean false, so a list of the three words alone refuses the position that
+# scripts/release-policy.sh accepts. It was seen failing against such a list in a fake repository (slice 1.4).
+# When the file says off already, the edit would change no line, and the unchanged copy is the thing to run
+name="release.provenance: off passes, the documented position for a fork: a bare off reaches the schema as a boolean"
+fresh
+if sed -n '/^release:/,/^[a-z]/p' "$SB/catalogue-policy.yaml" | grep -qx '  provenance: off' || edit "$name" '/^release:/,/^[a-z]/ s/^  provenance: .*/  provenance: off/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
 fi
 
 echo
