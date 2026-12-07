@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Tests for scripts/lint-policy-schema.sh, the validate-side check that holds
+# catalogue-policy.yaml to its schema (Req 7.12; task 21.2).
+# Contract: lint-policy-schema.sh [root] is thin glue around
+#   yamale -s <root>/catalogue-policy.schema.yaml <root>/catalogue-policy.yaml
+# where root defaults to the repository the script sits in.
+#   Exit 0: the file holds to its schema. One all-green line that starts with
+#     'lint-policy-schema: ' and names both files. No ::error line.
+#   Exit 1: one line per violation, of the shape
+#     ::error file=catalogue-policy.yaml::lint-policy-schema: <dotted path>: <yamale's reason> (Req 7.12)
+#     The file in the annotation is always the relative name
+#     catalogue-policy.yaml, whatever root was given.
+#   Exit 2: yamale could not judge (the schema absent, the policy file absent,
+#     yamale not installed, or yamale failed without a violation line the
+#     script could read). One ::error line names the cause. Never exit 0 or 1
+#     then: a check that could not run must not read as a verdict.
+#
+# Every case builds its sandbox by copying THIS repository's
+# catalogue-policy.yaml and catalogue-policy.schema.yaml, applies one fault to
+# the copy of the policy file and runs the script with the sandbox as root.
+# The suite carries no copy of either file, so it cannot fall behind them.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+LINT="$HERE/lint-policy-schema.sh"
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+expect() { # name, expected rc, actual rc, output, needles...
+  local name="$1" want="$2" rc="$3" out="$4"; shift 4
+  if [ "$rc" -ne "$want" ]; then fail "$name" "exit=$rc, wanted $want" "$out"; return; fi
+  local n; for n in "$@"; do
+    if ! grep -qF -- "$n" <<<"$out"; then fail "$name" "missing '$n'" "$out"; return; fi
+  done
+  pass "$name"
+}
+# one_line: true when ONE line of the output starts with the given start and
+# holds every needle. A path on one line and its criterion on another is no
+# annotation that names the key, so needles spread over the output do not count.
+one_line() { # output, line start, needles...
+  local out="$1" start="$2" line n; shift 2
+  while IFS= read -r line; do
+    [[ "$line" == "$start"* ]] || continue
+    for n in "$@"; do [[ "$line" == *"$n"* ]] || continue 2; done
+    return 0
+  done <<<"$out"
+  return 1
+}
+
+fresh() { # a sandbox holding this repository's policy file and its schema, unchanged
+  SB=$(mktemp -d)
+  cp "$REPO/catalogue-policy.yaml" "$REPO/catalogue-policy.schema.yaml" "$SB/"
+}
+
+# 1: this repository's file passes with the all-green line, and a top-level key the schema does not name fails by name
+fresh
+out=$("$LINT" "$SB" 2>&1); rc=$?
+name="this repository's policy file passes: the all-green line, no ::error line"
+if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+else expect "$name" 0 "$rc" "$out"; fi
+# the fault is an append to the same sandbox: no pattern that could stop matching
+printf 'extra_section: 1\n' >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+name="a top-level key the schema does not name fails by name, citing Req 7.12"
+errors=$(grep -c '^::error' <<<"$out")
+if ! one_line "$out" "::error file=catalogue-policy.yaml::" "extra_section" "Req 7.12"; then
+  fail "$name" "exit=$rc; no single line starting with '::error file=catalogue-policy.yaml::' holds both 'extra_section' and 'Req 7.12'" "$out"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one line per violation" "$out"
+else expect "$name" 1 "$rc" "$out"; fi
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
+echo "all lint-policy-schema tests passed"

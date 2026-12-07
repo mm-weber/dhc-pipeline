@@ -3,7 +3,7 @@
 **Track ID:** policy-schema_20261207
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-07
-**Status:** [ ] phase 0 open (this pull request)
+**Status:** [~] phase 1 in progress (phase 0 in #492, merged 2026-12-07 as 29557ee)
 
 ## Overview
 
@@ -17,23 +17,23 @@ Worktree `policy-schema` from main ad25be4.
 
 ### Tasks
 
-- [ ] **0.1 The amendment** (Req 7.12): requirements.md gains 7.12 and its amendment sentence; design.md's policy-file paragraph names the schema, what it leaves to the readers and what was rejected, and gains one error-handling row; tasks.md gains group 21 (21.1 and 21.2 for this track, 21.3 to 21.6 unscheduled) and its coverage; the ledger gains row 7.12, unexercised, awaiting the drill commit of task 21.2
-- [ ] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
-- [ ] **0.3 The pull request**: title `conductor: track policy-schema_20261207, a schema for the policy file (Req 7.12; task 21.1)`, a TL;DR; the owner merges (checkpoint)
+- [x] **0.1 The amendment** (Req 7.12): requirements.md gains 7.12 and its amendment sentence; design.md's policy-file paragraph names the schema, what it leaves to the readers and what was rejected, and gains one error-handling row; tasks.md gains group 21 (21.1 and 21.2 for this track, 21.3 to 21.6 unscheduled) and its coverage; the ledger gains row 7.12, unexercised, awaiting the drill commit of task 21.2
+- [x] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
+- [x] **0.3 The pull request**: title `conductor: track policy-schema_20261207, a schema for the policy file (Req 7.12; task 21.1)`, a TL;DR; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The nine FR statements and criterion 7.12 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-live-evidence.sh .` green after the requirements change; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number
+- [x] (2026-12-07, #492 merged as 29557ee) The nine FR statements and criterion 7.12 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-live-evidence.sh .` green after the requirements change; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number
 
 ## Phase 1: the schema, its script, the check, the live exercise (one pull request)
 
-Dependency: phase 0 merged. Worktree `policy-schema-check` from the new main.
+Dependency: phase 0 merged. Worktree `policy-schema-check` from the new main (1786d88).
 
 ### Tasks (slices 1.1 to 1.9: RED agent, GREEN agent, orchestrator commit)
 
 Each slice adds one case to the suite. A case copies this repository's `catalogue-policy.yaml` into a sandbox, applies one fault and asserts the exit code and the key's dotted path in the output. The assertions of one slice are one refusal shape.
 
-- [ ] **1.1 RED and GREEN: this repository's file passes, and a key the schema does not name at the top level fails by name** (FR-1, FR-2, FR-6): RED: the suite's first case runs `scripts/lint-policy-schema.sh` on the sandbox copy and expects exit 0 and the all-green line; a second assertion adds `extra_section: 1` and expects exit 1, `extra_section` and `Req 7.12` in an `::error file=catalogue-policy.yaml::` line. It fails because neither the script nor the schema exists. GREEN: the script (yamale called once, its violation lines turned into annotations) and a schema that names the eleven top-level keys and admits anything beneath them
+- [~] **1.1 RED and GREEN: this repository's file passes, and a key the schema does not name at the top level fails by name** (FR-1, FR-2, FR-6): RED: the suite's first case runs `scripts/lint-policy-schema.sh` on the sandbox copy and expects exit 0 and the all-green line; a second assertion adds `extra_section: 1` and expects exit 1, `extra_section` and `Req 7.12` in an `::error file=catalogue-policy.yaml::` line. It fails because neither the script nor the schema exists. GREEN: the script (yamale called once, its violation lines turned into annotations) and a schema that names the eleven top-level keys and admits anything beneath them
 - [ ] **1.2 RED and GREEN: when yamale cannot judge, the script says so with exit 2** (FR-6): the schema absent from the root, then the policy file absent; each names what is missing. A refusal that reads as "no violations" would be a green check that checked nothing
 - [ ] **1.3 RED and GREEN: `release`, its keys** (FR-2, FR-3): `fail_close` in place of `fail_closed` fails naming `release.fail_close` as unexpected and `release.fail_closed` as missing. GREEN: the section's seven keys, values still open
 - [ ] **1.4 RED and GREEN: `release`, its values** (FR-4): a provenance mode outside the three words, a publish policy outside the two, a cron of four fields and a platform without a slash each fail naming their key
@@ -65,5 +65,8 @@ Each slice adds one case to the suite. A case copies this repository's `catalogu
 
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
+| 2026-12-07 | 0.3 | Main was merged into the phase 0 branch before the owner's merge | #490 and #491 landed while #492 was open, and #490 changed the sentence of the ledger's closing paragraph that this track extends | Main's sentence kept with 7.12 at its end; the ledger lint, the log-anchor lint, the conventions lint and the link check run again on the merged tree, green |
+| 2026-12-07 | 1.1 | Each slice is two commits, the failing case and then the change that passes it, where the plan says "orchestrator commit" | The shape of track kev-drill-input_20261023: the case is on record failing before the script exists | Kept for every slice; a slice's tick carries both hashes |
+| 2026-12-07 | 1.1 | Assertion b also counts the lines that start with `::error` and wants exactly one | The plan asked for the key and the criterion in one annotation line; the script's contract is one line per violation, and this fault is the one place where exactly one violation is certain | Kept: a script that turned yamale's header lines into annotations would have passed the plan's wording |
 
 ---

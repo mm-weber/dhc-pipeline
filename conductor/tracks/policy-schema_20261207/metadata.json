@@ -1,9 +1,9 @@
 {
   "id": "policy-schema_20261207",
   "type": "feature",
-  "status": "pending",
+  "status": "in_progress",
   "created_at": "2026-12-07T15:00:00Z",
-  "updated_at": "2026-12-07T15:00:00Z",
+  "updated_at": "2026-12-07T18:55:00Z",
   "description": "catalogue-policy.yaml held to a committed yamale schema: a key the schema does not name, a missing required key or a value it does not admit fails validation naming the key by its dotted path and the criterion, through one thin script around yamale; the readers' own refusals unchanged; the first of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.12; tasks 21.1 and 21.2)",
   "spec_path": "conductor/tracks/policy-schema_20261207/spec.md",
   "plan_path": "conductor/tracks/policy-schema_20261207/plan.md"

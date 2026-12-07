@@ -24,7 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
-| policy-schema_20261207 | pending | medium | [spec](./tracks/policy-schema_20261207/spec.md) | [plan](./tracks/policy-schema_20261207/plan.md) |
+| policy-schema_20261207 | in progress | medium | [spec](./tracks/policy-schema_20261207/spec.md) | [plan](./tracks/policy-schema_20261207/plan.md) |
 | requirements-check_20261122 | in progress | high | [spec](./tracks/requirements-check_20261122/spec.md) | [plan](./tracks/requirements-check_20261122/plan.md) |
 | docs-consolidation_20261120 | completed | high | [spec](./tracks/docs-consolidation_20261120/spec.md) | [plan](./tracks/docs-consolidation_20261120/plan.md) |
 | slsa-build-l2_20261028 | completed | high | [spec](./tracks/slsa-build-l2_20261028/spec.md) | [plan](./tracks/slsa-build-l2_20261028/plan.md) |
