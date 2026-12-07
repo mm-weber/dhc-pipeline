@@ -305,6 +305,15 @@ Files: triage/rescan/status.go, page.go and their tests, triage/rescan/cmd/resca
 - Not taken (the owner's decision A of 2026-12-06), finding 8's second half: the removed block's last-decision cell is the attested decision, "n/a" where a row has none. Every decision the status shows is read from a statement, the fixed table has the same cell, and no row of the live status is decided without one.
 - The reviewer's note that the copy of the live body did not parse: the copy was made with this devcontainer's gh (2.23.0), which rewrites the escapes of < and > in what it prints. Read without gh the live body parses, 16 findings; the rescan reads it with the runner's tools and has done so daily.
 
+### PR H: a removed row that was never decided says so (the owner's decision B of 2026-12-06)
+
+The owner, reading the live catalogue page on 2026-12-06, before the first rescan on PR G's code: drill-app showed in two states that disagree, an open finding "undecided, awaiting a triage decision" with its clock at 49 / 90, and a revocation row saying its digest was withdrawn. PR G takes the finding off the page and out of the open findings (rehearsed on that day's live data: the page names drill-app once, in Revocations). What is left is one cell: in the month's issue the folded list "removed (N)" shows the row's last decision as published, and for a row that was never decided that text is "undecided, awaiting a triage decision", though nothing is awaited for a repository that left the catalogue. The owner's decision B: reword that cell. No requirement changes: Req 6.68 asks for the row's last published decision, and a row that has none now says so in words that fit.
+
+46. **The cell** (triage/rescan/status.go, RenderStatusIssue's removed block; RED/GREEN-177). In the list "removed (N)" a row that carries no decision reads "undecided when removed" in its last column, followed by the links its attested record carries; a row that was decided keeps its decision as attested. The open findings and the fixed list are untouched, and the row's data in the JSON block is as published. Example: `| drill-app | CVE-2025-30204 | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |`, where it read "undecided, awaiting a triage decision".
+47. **Documents**: the manual's paragraph on a repository that left the catalogue, this spec and the plan.
+
+Files: triage/rescan/status.go and its test, docs/user-manual.md.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.
