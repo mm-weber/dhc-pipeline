@@ -1058,11 +1058,23 @@ grep -q 'path:' "$SB/image/app/image.yaml" && { echo "FAIL case 113 fixture: sed
 run_case "download path: a tarball without path: fails, naming the url" 1 "'$TAR_URL'"
 
 # 114: the real grafana without its path: and its verify step is refused,
-#      naming its url and GRAFANA_SHA256; as shipped it passes (case 95)
+#      naming its url and GRAFANA_SHA256; as shipped it passes (case 95). The
+#      url expected is the one the shipped definition declares, read from the
+#      url: line of its files: entry (its one https download) when the case
+#      copies it: a version bump moves that url to the new release, and must
+#      not break a case about the missing path:. Not exactly one such line is
+#      a fixture failure, never a check against an empty url
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+GRAFANA_URL_RE='^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*https://'
+GRAFANA_URLS=$(grep -cE "$GRAFANA_URL_RE" "$HERE/../image/grafana/image.yaml")
+GRAFANA_URL=$(grep -E "$GRAFANA_URL_RE" "$HERE/../image/grafana/image.yaml" | sed -E 's/^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*//; s/[[:space:]]+$//')
 sed -i -e '/^            path: \${source.dir}\/grafana.tar.gz/d' -e '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
 grep -qE 'path: .*grafana.tar.gz|sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 114 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
-run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'https://dl.grafana.com/grafana/release/13.1.7/grafana_13.1.7_36414001255_linux_\${target.arch}.tar.gz'"
+if [ "$GRAFANA_URLS" = 1 ]; then
+  run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'$GRAFANA_URL'"
+else
+  echo "FAIL case 114 fixture: image/grafana/image.yaml has ${GRAFANA_URLS:-no} https url: lines, expected exactly one (its files: download)"; FAILURES=$((FAILURES+1))
+fi
 run_case "download path: grafana without path: or checksum step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
 
 # --- npm trees are installed from a committed lockfile (review F29; Req 7.5) -
