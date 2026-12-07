@@ -1161,7 +1161,7 @@ for f in package.json package-lock.json; do
   cp "$HERE/../test/renovate/$f" "$SB/test/renovate/" 2>/dev/null \
     || { echo "FAIL case 124 fixture: test/renovate/$f is not committed"; FAILURES=$((FAILURES+1)); }
 done
-# the go.mod files the setup-go steps name (cases 137 to 147)
+# the go.mod files the setup-go jobs build
 cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
 run_case "npm lockfile: the real workflows with test/renovate's lockfile pass" 0
 
@@ -1638,9 +1638,9 @@ run_case "go toolchain: setup-go with no go.mod to read fails, naming the step" 
 #      e2e job builds, read when the case copies it, so a toolchain bump
 #      (Renovate moves that line and the workflows' GOTOOLCHAIN in one pull
 #      request) does not break the case. It is the file's one 'toolchain
-#      goN.N.N' line, matched in e2e.yml with its dots escaped; none or
-#      several such lines is a fixture failure, never a check against an
-#      empty value
+#      goN.N.N' line, matched in e2e.yml with its dots escaped and a quote or
+#      space after it (so go1.26.1 does not match go1.26.11); none or several
+#      such lines is a fixture failure, never a check against an empty value
 fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
 cp "$HERE/../test/renovate/package.json" "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/" 2>/dev/null
 cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
@@ -1648,8 +1648,8 @@ GO_TOOLCHAIN_RE='^toolchain go[0-9]+\.[0-9]+\.[0-9]+$'
 GO_TOOLCHAINS=$(grep -cE "$GO_TOOLCHAIN_RE" "$HERE/../test/go.mod")
 GO_TOOLCHAIN=$(grep -E "$GO_TOOLCHAIN_RE" "$HERE/../test/go.mod" | cut -d' ' -f2)
 if [ "$GO_TOOLCHAINS" = 1 ]; then
-  grep -q "GOTOOLCHAIN=${GO_TOOLCHAIN//./\\.}.*GITHUB_ENV" "$SB/.github/workflows/e2e.yml" || { echo "FAIL case 147 fixture: e2e.yml writes no GOTOOLCHAIN=$GO_TOOLCHAIN to GITHUB_ENV to remove"; FAILURES=$((FAILURES+1)); }
-  sed -i "/GOTOOLCHAIN=${GO_TOOLCHAIN//./\\.}.*GITHUB_ENV/d" "$SB/.github/workflows/e2e.yml"
+  grep -q "GOTOOLCHAIN=${GO_TOOLCHAIN//./\\.}[\"'[:space:]].*GITHUB_ENV" "$SB/.github/workflows/e2e.yml" || { echo "FAIL case 147 fixture: e2e.yml writes no GOTOOLCHAIN=$GO_TOOLCHAIN to GITHUB_ENV to remove"; FAILURES=$((FAILURES+1)); }
+  sed -i "/GOTOOLCHAIN=${GO_TOOLCHAIN//./\\.}[\"'[:space:]].*GITHUB_ENV/d" "$SB/.github/workflows/e2e.yml"
   run_case "go toolchain: the real e2e.yml without its GITHUB_ENV write fails, naming the file" 1 ".github/workflows/e2e.yml:"
   run_case "go toolchain: the real e2e.yml without its GITHUB_ENV write fails, naming the value" 1 "not followed by a step writing GOTOOLCHAIN=$GO_TOOLCHAIN to GITHUB_ENV"
 else
@@ -1664,6 +1664,13 @@ run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming
 run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming why" 1 "setup-go installs the toolchain itself"
 run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming the go.mod and its toolchain" 1 "go-version-file test/go.mod has toolchain go1.26.3"
 run_case "go bootstrap: go-version-file on a go.mod with toolchain fails, naming the go-version to give" 1 "give go-version 1.26.0"
+
+# 240: the go-version to give is the built go.mod's own go line: a go line
+#      other than gomod()'s 1.26.0 and other than the toolchain version is the
+#      one named
+fresh; mkdir -p "$SB/test"; printf 'module example.com/test\n\ngo 1.26.1\n\ntoolchain go1.26.3\n' > "$SB/test/go.mod"
+gowf job go1.26.3 "go-version-file: test/go.mod" | wf
+run_case "go bootstrap: go-version-file on a go.mod with go 1.26.1 fails, naming the go-version to give" 1 "give go-version 1.26.1 so"
 
 # 149: a go-version equal to the GOTOOLCHAIN in force is refused: the bootstrap
 #      would be the toolchain itself (a go.mod whose go line equals its
@@ -1681,6 +1688,13 @@ for gv in "'1.26'" "'1.26.1'" "'1.26.3'" "'1.27.0'"; do
   run_case "go bootstrap: go-version $gv against go 1.26.0 fails, naming file:line" 1 "$WF:$(setup_go_line)"
   run_case "go bootstrap: go-version $gv against go 1.26.0 fails, naming the go line" 1 "go-version 1.26.0"
 done
+
+# 241: the go line named is the built go.mod's own: a go line other than
+#      gomod()'s 1.26.0 and other than the toolchain version, against a
+#      go-version that differs from it
+fresh; mkdir -p "$SB/test"; printf 'module example.com/test\n\ngo 1.26.1\n\ntoolchain go1.26.3\n' > "$SB/test/go.mod"
+gowf job go1.26.3 "go-version: '1.26.2'" | wf
+run_case "go bootstrap: go-version '1.26.2' against go 1.26.1 fails, naming the go line" 1 "not go-version 1.26.1 ("
 
 # 151: control: go-version equal to the go line, unquoted too, passes
 fresh; gomod test go1.26.3; gowf job go1.26.3 "go-version: 1.26.0" go1.26.3 | wf
@@ -1710,7 +1724,7 @@ if [ "$GO_LINES" = 1 ]; then
   grep -q "go-version: '${GO_LINE//./\\.}'" "$SB/.github/workflows/e2e.yml" || { echo "FAIL case 152 fixture: e2e.yml gives no go-version '$GO_LINE' (the go line of test/go.mod) to switch"; FAILURES=$((FAILURES+1)); }
   sed -i "s#go-version: '${GO_LINE//./\\.}'#go-version-file: test/go.mod#" "$SB/.github/workflows/e2e.yml"
   run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the file" 1 ".github/workflows/e2e.yml:"
-  run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the go-version to give" 1 "give go-version $GO_LINE"
+  run_case "go bootstrap: the real e2e.yml back on go-version-file fails, naming the go-version to give" 1 "give go-version $GO_LINE so"
 else
   echo "FAIL case 152 fixture: test/go.mod has ${GO_LINES:-no} 'go N.N.N' lines, expected exactly one"; FAILURES=$((FAILURES+1))
 fi
