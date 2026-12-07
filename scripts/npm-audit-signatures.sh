@@ -23,13 +23,19 @@
 # that attempt's output. Any other answer (a clean run, a refused or missing
 # signature, E404, E401, EINTEGRITY, a usage error) is returned at once, on the
 # first attempt or after a retry. A pass is always one complete clean run of
-# npm, so a retry cannot turn a refused signature into a pass. When no retry is
-# left, npm's exit code is returned.
+# npm, so a retry cannot turn a refused signature into a pass. When the last
+# attempt the rule allows is a registry read failure too, its output is written
+# through and then one line, the last on stderr: "::error::npm-audit-signatures:
+# the registry could not be read in N attempts (code <CODE>, <npm's reason line
+# of the last attempt>); the signatures and attestations of <dir> were not
+# judged (Req 7.5)", <dir> as given; exit 1 whatever npm's exit code was.
 #
-# Exit codes: npm's (0 every signature and attestation verified; any other
-# code is npm's verdict or failure, passed through); 2 usage (not exactly one
-# argument, or one that is not a directory); 1 also when <dir> cannot be
-# entered or no temporary directory could be created.
+# Exit codes: 0 a clean run (every signature and attestation verified); npm's
+# own code for any answer that is not a registry read failure (its verdict or
+# failure, passed through); 1 with the named line when the registry stayed
+# unread; 2 usage (not exactly one argument, or one that is not a directory);
+# 1 also when <dir> cannot be entered or no temporary directory could be
+# created.
 #
 # Seams for the tests: npm and sleep on PATH, DHC_RETRY_RESTS.
 set -euo pipefail
@@ -68,9 +74,12 @@ while :; do
   cat "$WORK/err" >&2
   [ "$rc" -ne 0 ] || exit 0
   failure=$(read_failure) || exit "$rc"
-  rest=$(retry_rest "$attempt") || exit "$rc"
-  attempt=$((attempt + 1))
   code=${failure%%$'\t'*} reason=${failure#*$'\t'}
+  if ! rest=$(retry_rest "$attempt"); then
+    err "the registry could not be read in ${attempt} attempts (code ${code}${reason:+, ${reason}}); the signatures and attestations of $1 were not judged (Req 7.5)"
+    exit 1
+  fi
+  attempt=$((attempt + 1))
   echo "npm-audit-signatures: retrying npm audit signatures in ${rest%%|*}s (attempt ${attempt} of ${total}): code ${code}${reason:+, ${reason}}" >&2
   sleep "${rest%%|*}"
 done
