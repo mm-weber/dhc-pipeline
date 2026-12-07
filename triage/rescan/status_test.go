@@ -4273,7 +4273,7 @@ func TestRenderStatusIssue_RemovedRowsAreListedApartAndFolded(t *testing.T) {
 	status := func(findings ...FindingClock) StatusData {
 		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Month: "2027-01", Findings: findings}
 	}
-	jwtLine := "| drill-app | " + jwtRemoved + " | golang/github.com/golang-jwt/jwt/v5 | HIGH | 2026-10-18 | n/a | undecided, awaiting a triage decision |"
+	jwtLine := "| drill-app | " + jwtRemoved + " | golang/github.com/golang-jwt/jwt/v5 | HIGH | 2026-10-18 | n/a | undecided when removed |"
 	cryptoLine := "| drill-app | " + cryptoRemoved + " | golang/golang.org/x/crypto | HIGH | 2026-10-18 | 2026-10-25 | not_affected, vulnerable code not in execute path |"
 	// parts cuts the body into the open table (everything before the fixed
 	// block), the fixed block, and what follows it up to the JSON fence

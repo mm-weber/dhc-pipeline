@@ -1289,8 +1289,20 @@ func RenderStatusIssue(s StatusData) string {
 		b.WriteString("| Repository | Finding | Package | Severity | First seen | Decided | Last decision |\n")
 		b.WriteString("|---|---|---|---|---|---|---|\n")
 		for _, f := range removed {
+			// A row that carries no decision reads "undecided when removed",
+			// then its record's links: nothing is awaited for a repository
+			// that left the catalogue, so the record's "awaiting a triage
+			// decision" does not fit (Req 6.68; the owner's decision of
+			// 2026-12-06). A decided row keeps its decision as attested.
+			last := decisionCell(f.Attested)
+			if f.Decision == "" {
+				last = "undecided when removed"
+				if f.Attested != nil {
+					last += linksCell(f.Attested.Links)
+				}
+			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n",
-				shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, day(f.FirstSeen), day(f.Decided), decisionCell(f.Attested))
+				shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, day(f.FirstSeen), day(f.Decided), last)
 		}
 		b.WriteString("\n</details>\n\n")
 	}
@@ -1382,13 +1394,18 @@ func decisionCell(d *AttestedDecision) string {
 	if d == nil {
 		return "n/a"
 	}
-	cell := strings.ReplaceAll(d.Summary, "|", "\\|")
-	if len(d.Links) > 0 {
-		parts := make([]string, 0, len(d.Links))
-		for _, l := range d.Links {
-			parts = append(parts, fmt.Sprintf("[%s](%s)", l.Label, l.URL))
-		}
-		cell += " (" + strings.Join(parts, ", ") + ")"
+	return strings.ReplaceAll(d.Summary, "|", "\\|") + linksCell(d.Links)
+}
+
+// linksCell is a decision's links as the issue's tables write them after
+// the cell's words, " ([label](url), ...)"; "" for none.
+func linksCell(links []Link) string {
+	if len(links) == 0 {
+		return ""
 	}
-	return cell
+	parts := make([]string, 0, len(links))
+	for _, l := range links {
+		parts = append(parts, fmt.Sprintf("[%s](%s)", l.Label, l.URL))
+	}
+	return " (" + strings.Join(parts, ", ") + ")"
 }
