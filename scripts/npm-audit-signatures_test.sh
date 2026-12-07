@@ -59,6 +59,19 @@
 # script's own temporary directory (under TMPDIR, so neither the project nor
 # HOME), existing and empty when npm is called, and gone once the script has
 # ended, after a pass, a verdict or the named failure.
+#
+# A verdict is never retried (item 48; review of PR I, finding 3; RED-183): a
+# failed run whose stdout carries one of npm's verdict headlines, in npm 10's
+# words (lib/utils/verify-signatures.js): "1 package has an invalid registry
+# signature:", "<n> packages have invalid registry signatures:", "1 package
+# has a missing registry signature but the registry is providing signing
+# keys:", "<n> packages have missing registry signatures but the registry is
+# providing signing keys:", "1 package has an invalid attestation:", "<n>
+# packages have invalid attestations:", is a verdict whatever else the output
+# holds, a registry read error code too: npm's exit code at once, one call, no
+# retry line, no named line. And only the first "npm error code" line of npm's
+# output decides: a code that is not in item 49's list followed by one that is
+# (EINTEGRITYSIGNATURE, then FETCH_ERROR; E404, then E503) is not retried.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -543,6 +556,60 @@ expect_calls "$L" 1
 expect_asked "$L"
 expect_first_cache "$L"
 expect_no_retry "$L"
+
+# 13: a verdict is never retried, whatever else the output holds (item 48;
+#     review of PR I, finding 3; RED-183). npm's verdict on stdout under one
+#     of its headlines, in npm 10's words (lib/utils/verify-signatures.js),
+#     each in its singular and its plural form, beside the 2026-12-07 read
+#     error on stderr (npm error code FETCH_ERROR), exit 1; a clean run is
+#     scripted as the second answer, so a retry would turn the run green.
+#     Each: npm's exit 1 at once, one call, the verdict on stdout unchanged,
+#     npm's error lines passed through, no retry line, no named line.
+while IFS='|' read -r label verdict; do
+  L="verdict beside FETCH_ERROR, $label"
+  fresh
+  answer 1 "$verdict" "$FETCH_1207"
+  answer 0 "$CLEAN"
+  run
+  expect_rc "$L" 1
+  expect_calls "$L" 1
+  expect_asked "$L"
+  expect_stdout "$L"
+  expect_carried "$L"
+  expect_no_retry "$L"
+  expect_unnamed "$L"
+done <<'ANSWERS'
+an invalid registry signature, 1 package|audited 830 packages in 2s\n\n829 packages have verified registry signatures\n\n212 packages have verified attestations\n\n1 package has an invalid registry signature:\n\n@smithy/core@3.41.1 (https://registry.npmjs.org/)\n\nSomeone might have tampered with this package since it was published on the registry!\n\n
+invalid registry signatures, 2 packages|audited 830 packages in 2s\n\n828 packages have verified registry signatures\n\n212 packages have verified attestations\n\n2 packages have invalid registry signatures:\n\n@smithy/core@3.41.1 (https://registry.npmjs.org/)\nsemver@7.7.2 (https://registry.npmjs.org/)\n\nSomeone might have tampered with these packages since they were published on the registry!\n\n
+a missing registry signature, 1 package|audited 830 packages in 2s\n\n829 packages have verified registry signatures\n\n212 packages have verified attestations\n\n1 package has a missing registry signature but the registry is providing signing keys:\n\nzod@3.25.76 (https://registry.npmjs.org/)\n
+missing registry signatures, 2 packages|audited 830 packages in 2s\n\n828 packages have verified registry signatures\n\n212 packages have verified attestations\n\n2 packages have missing registry signatures but the registry is providing signing keys:\n\nsemver@7.7.2 (https://registry.npmjs.org/)\nzod@3.25.76 (https://registry.npmjs.org/)\n
+an invalid attestation, 1 package|audited 830 packages in 2s\n\n829 packages have verified registry signatures\n\n211 packages have verified attestations\n\n1 package has an invalid attestation:\n\n@smithy/core@3.41.1 (https://registry.npmjs.org/)\n\nSomeone might have tampered with this package since it was published on the registry!\n\n
+invalid attestations, 2 packages|audited 830 packages in 2s\n\n828 packages have verified registry signatures\n\n210 packages have verified attestations\n\n2 packages have invalid attestations:\n\n@smithy/core@3.41.1 (https://registry.npmjs.org/)\nzod@3.25.76 (https://registry.npmjs.org/)\n\nSomeone might have tampered with these packages since they were published on the registry!\n\n
+ANSWERS
+
+# 14: only the first "npm error code" line of npm's output decides (item 48;
+#     review of PR I, finding 3; RED-183): a code that is not in item 49's
+#     list, followed by one that is, is not retried. Rows: EINTEGRITYSIGNATURE
+#     (pacote's refused registry signature, in its own words) then
+#     FETCH_ERROR; E404 then E503. A clean run is scripted second, as in 13.
+#     Each: npm's exit 1 at once, one call, the lines passed through, no retry
+#     line, no named line.
+while IFS='|' read -r label lines; do
+  L="first code line decides, $label"
+  fresh
+  answer 1 "" "$lines\n$LOG_LINE\n"
+  answer 0 "$CLEAN"
+  run
+  expect_rc "$L" 1
+  expect_calls "$L" 1
+  expect_asked "$L"
+  expect_carried "$L"
+  expect_no_retry "$L"
+  expect_unnamed "$L"
+done <<'ANSWERS'
+EINTEGRITYSIGNATURE, then FETCH_ERROR|npm error code EINTEGRITYSIGNATURE\nnpm error @smithy/core@3.41.1 has an invalid registry signature with keyid: SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA and signature: MEUCIQDm2Vj0kq7Ry5fWbZc3Xn1Lt8Hs4Pa6Ge2Ow9Ui5Kd0AIgT3nYb7Rx1Qw5Ej8Zp2Mc6Vf0Lk4Hs9Ga3Do7Iu1Nr8=\nnpm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
+E404, then E503|npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/-/npm/v1/attestations/json5@2.2.3 - Not found\nnpm error code E503\nnpm error 503 Service Unavailable - GET https://registry.npmjs.org/-/npm/v1/keys
+ANSWERS
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all npm-audit-signatures tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
