@@ -637,8 +637,12 @@ after itself.
 
 ## Open questions for the owner
 
-1. **Where**: here or in the successor? Steps 1 to 4 are cheap here and
-   carry over unchanged.
+1. **Where**: answered by the owner on 2026-12-07: the small steps land
+   here. They are steps 1 to 4 of the proposal, the product record and the
+   `smoke` proof. The first, the schema, is specified in pull request #492
+   (conductor track policy-schema_20261207, Req 7.12). Still open: whether
+   the substrate, the kind folders and tiers wait for the successor
+   (recommended).
 2. **Defaults**: which positions does the seed file ship for
    `release.provenance`, `release.fail_closed` and `consumers.gating`?
 3. **One file or five**: keep one file, or one small file per question of
