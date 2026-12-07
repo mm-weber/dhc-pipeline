@@ -14,7 +14,11 @@
 #
 # npm is stubbed on PATH. Every call is logged to $STUB_DIR/calls, one line per
 # call: its physical working directory, a tab, its arguments shell-quoted
-# (printf %q). Call <n> plays answer <n>: $STUB_DIR/answers/<n>.out on stdout,
+# (printf %q). Each call also writes one line to $STUB_DIR/caches, at the time
+# of the call: 'none' when it names no --cache, else what the directory after
+# --cache held then (its number of entries, 'absent' when it did not exist), a
+# tab, that directory (its physical path when it existed). Every run has
+# TMPDIR $SB/tmp. Call <n> plays answer <n>: $STUB_DIR/answers/<n>.out on stdout,
 # <n>.err on stderr (npm writes its verdict to stdout, its "npm error" lines to
 # stderr), exit code <n>.rc; the last answer every later call. Each 'answer'
 # scripts one more call, so a case can script several in a row (a registry
@@ -44,6 +48,17 @@
 # attempt printed, the last one's too, reaches the log. A clean run or a
 # verdict on the last attempt is returned as it is, and no case but a check
 # that ended unread prints a line starting "::error::npm-audit-signatures:".
+#
+# A retry reads the registry afresh (item 49, "runs the whole check again";
+# review of PR I, finding 1; RED-182): npm reads the registry's attestations
+# through its cache (~/.npm/_cacache), so a bad answer the registry marked
+# cacheable would answer every retry from that cache and never reach the
+# registry again. The first attempt runs exactly `npm audit signatures`, on
+# the cache npm ci filled; every later attempt runs `npm audit signatures
+# --cache <dir>`, <dir> a directory of its own (no earlier attempt's) in the
+# script's own temporary directory (under TMPDIR, so neither the project nor
+# HOME), existing and empty when npm is called, and gone once the script has
+# ended, after a pass, a verdict or the named failure.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -60,6 +75,12 @@ fresh() {
 #!/usr/bin/env bash
 line=$(printf '%q ' "$@")
 printf '%s\t%s\n' "$(pwd -P)" "${line% }" >> "${STUB_DIR}/calls"
+c=""; named=""; prev=""
+for a in "$@"; do if [ "$prev" = --cache ]; then c=$a; named=1; fi; prev=$a; done
+if [ -z "$named" ]; then printf 'none\t\n'
+elif [ -d "$c" ]; then printf '%s\t%s\n' "$(ls -A -- "$c" | wc -l | tr -d ' ')" "$(cd -- "$c" && pwd -P)"
+else printf 'absent\t%s\n' "$c"
+fi >> "${STUB_DIR}/caches"
 n=$(wc -l < "${STUB_DIR}/calls" | tr -d ' ')
 if ! [ -f "${STUB_DIR}/answers/last" ]; then echo "npm stub: no answer scripted" >&2; exit 99; fi
 [ -f "${STUB_DIR}/answers/${n}.rc" ] || n=$(cat "${STUB_DIR}/answers/last")
@@ -68,8 +89,8 @@ cat "${STUB_DIR}/answers/${n}.err" >&2
 exit "$(cat "${STUB_DIR}/answers/${n}.rc")"
 STUB
   chmod +x "$SB/bin/npm"
-  : > "$SB/calls"
-  PROJECT=$(cd "$SB/project" && pwd -P)
+  : > "$SB/calls"; : > "$SB/caches"; mkdir -p "$SB/tmp"
+  PROJECT=$(cd "$SB/project" && pwd -P); TMPROOT=$(cd "$SB/tmp" && pwd -P)
 }
 answer() { # <exit code> <stdout> [<stderr>]: one more scripted call; the texts are written
   # with printf %b, so \n stands for a newline and closing newlines are kept
@@ -80,9 +101,9 @@ answer() { # <exit code> <stdout> [<stderr>]: one more scripted call; the texts 
   echo "$n" > "$SB/answers/last"
 }
 run() { # [dir]; default 'project', named from the sandbox as validate names test/renovate from the root.
-  # RESTS, when set for one call (RESTS="7 0 0" run), is that run's DHC_RETRY_RESTS
+  # RESTS, when set for one call (RESTS="7 0 0" run), is that run's DHC_RETRY_RESTS; TMPDIR is $SB/tmp
   [ $# -gt 0 ] || set -- project
-  (cd "$SB" && PATH="$SB/bin:$PATH" STUB_DIR="$SB" DHC_RETRY_RESTS="${RESTS:-0 0 0}" \
+  (cd "$SB" && PATH="$SB/bin:$PATH" STUB_DIR="$SB" DHC_RETRY_RESTS="${RESTS:-0 0 0}" TMPDIR="$SB/tmp" \
     timeout 60 "$AUDIT" "$@" </dev/null >"$SB/stdout" 2>"$SB/stderr"); RC=$?
   OUT=$(cat "$SB/stdout"); ERR=$(cat "$SB/stderr")
 }
@@ -95,11 +116,54 @@ expect_calls() { # label, calls
   [ "$(calls)" -eq "$2" ] && pass "$1: npm called $2 time(s)" \
     || fail "$1: npm was called $(calls) times, expected $2" "npm calls: $(cat "$SB/calls")" "stderr: $ERR"
 }
-expect_asked() { # label: every call is 'npm audit signatures' in the project, nothing else
-  local bad
-  bad=$(awk -F'\t' -v d="$PROJECT" '$1 != d || $2 != "audit signatures"' "$SB/calls")
-  [ -s "$SB/calls" ] && [ -z "$bad" ] && pass "$1: runs 'npm audit signatures' in $PROJECT" \
-    || fail "$1: not every npm call is 'npm audit signatures' in $PROJECT" "npm calls (dir, arguments): $(cat "$SB/calls")"
+expect_asked() { # label: every call is in the project; call 1 is exactly 'npm audit signatures' (the cache
+  # npm ci filled), each later call exactly 'npm audit signatures --cache <dir>' (a cache of its own, RED-182)
+  local bad then=""
+  bad=$(awk -F'\t' -v d="$PROJECT" '$1 != d || (NR == 1 && $2 != "audit signatures") || (NR > 1 && $2 !~ /^audit signatures --cache [^ ]+$/)' "$SB/calls")
+  [ "$(calls)" -gt 1 ] && then=", each retry 'npm audit signatures --cache <dir>'"
+  [ -s "$SB/calls" ] && [ -z "$bad" ] && pass "$1: runs 'npm audit signatures' in $PROJECT$then" \
+    || fail "$1: call 1 is not 'npm audit signatures', or a later call not 'npm audit signatures --cache <dir>', in $PROJECT" "npm calls (dir, arguments): $(cat "$SB/calls")"
+}
+cache_records() { cat "$SB/caches"; } # the cache at each call: "<entries|absent|none>\t<dir>"
+expect_first_cache() { # label: call 1 names no --cache, so it reads the cache npm ci filled
+  [ "$(head -n 1 "$SB/caches" | cut -f1)" = none ] && pass "$1: call 1 names no --cache (npm ci's cache)" \
+    || fail "$1: call 1 names a --cache" "cache at each call (entries|absent|none, dir):" "$(cache_records)"
+}
+expect_caches_fresh() { # label: each call after the first named after --cache a directory that existed and
+  # held no entry when npm was called
+  local n bad; n=$(calls)
+  bad=$(tail -n +2 "$SB/caches" | awk -F'\t' '$1 != "0"')
+  [ "$n" -gt 1 ] && [ -z "$bad" ] \
+    && pass "$1: each call after the first (2 to $n) named a --cache directory that existed and was empty when npm was called" \
+    || fail "$1: not every call after the first named a --cache directory that existed and was empty when npm was called" "cache at each call (entries|absent|none, dir):" "$(cache_records)"
+}
+expect_caches_own() { # label: each call after the first named its own --cache directory, no earlier call's
+  local n dirs; n=$(calls)
+  dirs=$(tail -n +2 "$SB/caches" | awk -F'\t' '$1 != "none" { print $2 }')
+  [ "$n" -gt 1 ] && [ "$(grep -c . <<<"$dirs")" -eq $((n - 1)) ] && [ "$(sort -u <<<"$dirs" | grep -c .)" -eq $((n - 1)) ] \
+    && pass "$1: each call after the first (2 to $n) named a --cache directory of its own" \
+    || fail "$1: not every call after the first (2 to $n) named a --cache directory of its own" "cache at each call (entries|absent|none, dir):" "$(cache_records)"
+}
+expect_caches_in_tmp() { # label: every --cache directory lies in the script's own temporary directory, one
+  # directory the script made in TMPDIR, the same for every retry ($SB/tmp/<it>/...): not TMPDIR itself,
+  # not the project, not HOME
+  local n tops; n=$(calls)
+  tops=$(awk -F'\t' -v t="$TMPROOT/" 'NR > 1 {
+      r = ($1 ~ /^[0-9]+$/ && index($2, t) == 1) ? substr($2, length(t) + 1) : ""; p = index(r, "/")
+      print (p > 1 && p < length(r)) ? substr(r, 1, p - 1) : "(outside)" }' "$SB/caches" | sort -u)
+  [ "$n" -gt 1 ] && [ "$(grep -c . <<<"$tops")" -eq 1 ] && [ "$tops" != "(outside)" ] \
+    && pass "$1: every --cache directory lies in the script's temporary directory $TMPROOT/$tops" \
+    || fail "$1: not every --cache directory lies in one temporary directory of the script's, under $TMPROOT/<it>/" "cache at each call (entries|absent|none, dir):" "$(cache_records)"
+}
+expect_caches_gone() { # label: once the script has ended, no directory a call named after --cache exists
+  local n dirs d left=""; n=$(calls)
+  dirs=$(tail -n +2 "$SB/caches" | awk -F'\t' '$1 != "none" { print $2 }')
+  while IFS= read -r d; do
+    if [ -n "$d" ] && (cd "$PROJECT" && [ -e "$d" ]); then left+="$d "; fi
+  done <<<"$dirs"
+  [ "$n" -gt 1 ] && [ "$(grep -c . <<<"$dirs")" -eq $((n - 1)) ] && [ -z "$left" ] \
+    && pass "$1: the --cache directories of the calls after the first (2 to $n) are gone once the script ended" \
+    || fail "$1: not every call after the first (2 to $n) named a --cache directory, or one is left after the script ended" "left: ${left:-none}" "cache at each call (entries|absent|none, dir):" "$(cache_records)"
 }
 expect_stdout() { # label: the script's stdout is npm's stdout (answer 1), byte for byte
   cmp -s "$SB/stdout" "$SB/answers/1.out" && pass "$1: npm's output on stdout, unchanged" \
@@ -237,8 +301,8 @@ REASON_1207='invalid json response body at https://registry.npmjs.org/-/npm/v1/a
 FETCH_1207="npm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1 reason: Unexpected token 'O', \"OK\nnpm error \" is not valid JSON\n$LOG_LINE\n"
 
 # 4: the 2026-12-07 answer (FETCH_ERROR, exit 1), then a clean run: the whole
-#    check runs again, so npm is called twice, both times 'npm audit signatures'
-#    in <dir>; one retry line names FETCH_ERROR, the rest (0s here), attempt 2
+#    check runs again, so npm is called twice in <dir>, 'npm audit signatures'
+#    and then with a cache of its own (case 12); one retry line names FETCH_ERROR, the rest (0s here), attempt 2
 #    of 4 and npm's reason line, on one line (the registry's "OK" splits that
 #    line in npm's own output; its second half appears once, in npm's output).
 #    Exit 0, stdout ending with the clean run's report, the failed attempt's
@@ -433,6 +497,52 @@ a clean run|0|CLEAN|
 a refused signature|1|INVALID|
 EUSAGE, exit 7|7||EUSAGE_7
 ROWS
+
+# 12: a retry reads the registry afresh (item 49, "runs the whole check again";
+#     review of PR I, finding 1; RED-182). The reviewer measured npm against a
+#     server answering 200 "OK" with cache-control: public, max-age=300: three
+#     fetches, one server hit, FETCH_ERROR three times, so a retry on npm's
+#     cache never reaches the registry again. Call 1 is exactly 'npm audit
+#     signatures' (npm ci's cache); every later call is 'npm audit signatures
+#     --cache <dir>', <dir> existing and empty when npm is called, not an
+#     earlier call's, in the script's own temporary directory, and gone once
+#     the script has ended: after a pass, a verdict or the named failure. Rows:
+#     the read failures (the 2026-12-07 answer) before the last answer ('all':
+#     every attempt the rule allows), the last answer (empty: none, the check
+#     ends unread), the exit code (of that answer, and of the script).
+while IFS='|' read -r label reads last rc; do
+  L="afresh, $label"
+  fresh
+  [ "$reads" = all ] && reads=$TOTAL
+  for _ in $(seq "$reads"); do answer 1 "" "$FETCH_1207"; done
+  n=$reads; [ -z "$last" ] || { answer "$rc" "${!last}"; n=$((reads + 1)); }
+  run
+  expect_rc "$L" "$rc"
+  expect_calls "$L" "$n"
+  expect_asked "$L"
+  expect_first_cache "$L"
+  expect_caches_fresh "$L"
+  expect_caches_own "$L"
+  expect_caches_in_tmp "$L"
+  expect_caches_gone "$L"
+  if [ -z "$last" ]; then expect_named "$L"; else expect_unnamed "$L"; fi
+done <<'ROWS'
+a read failure, then a clean run|1|CLEAN|0
+three read failures, then a clean run|3|CLEAN|0
+a read failure, then a refused signature|1|INVALID|1
+unread in every attempt|all||1
+ROWS
+
+# 12, a clean first run: one call, exactly 'npm audit signatures', no --cache.
+L="afresh, a clean first run"
+fresh
+answer 0 "$CLEAN"
+run
+expect_rc "$L" 0
+expect_calls "$L" 1
+expect_asked "$L"
+expect_first_cache "$L"
+expect_no_retry "$L"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all npm-audit-signatures tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
