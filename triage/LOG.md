@@ -4948,3 +4948,78 @@ SigstoreBundle` with a plan for the digests signed with v2; keyless signing
 with v3 is measured in CI. The row's reason now carries these results, and
 its stale pins are corrected (it named kyverno 1.19.0 and trivy 0.74.0; the
 pins are 1.19.2 and 0.76.1). ADR 0003 has a dated note pointing here.
+
+## 2026-12-06: the monthly status issue, its first rollover and its first ordinary day (#477, #480)
+
+*Images: none (no rebuild: only documents change). Live-evidence rows 6.66 and
+6.67; low findings F72 and F69 of the requirements check, batch 2.*
+
+**Why now.** Batch 2 of the low findings changed what the daily rescan
+publishes (pull requests #476, #477, #480, #481, #483, #484 and #485). Its
+ledger rows were written as awaiting their first live run. Since #476 merged,
+three rescans have run: the dispatched 47532084365 and the scheduled
+47537932892 and 47668952402. None has run since #481, #483, #484 and #485,
+which merged on 2026-12-06 after that day's rescan had started. This entry
+records what the three showed and what is still awaited. Read on 2026-12-06
+through GitHub's API: the rescans' metadata and step results, the build runs
+on main since #471 with their jobs and their comparator, sign and tag steps,
+the two status issues and their comments. The runs' logs were not read: the
+host that serves them is outside the devcontainer's allowlist.
+
+**The rollover: run 47537932892, 2026-12-05, scheduled, on c4b6bef (the merge
+of #477), green.**
+- Before it there was one status issue, #151, created on 2026-09-06 and
+  rewritten in place by the rescans since. Its last body, generated at
+  2026-12-05T15:05:22Z by the dispatched run 47532084365, was 88,362
+  characters and held 52 findings: 2 undecided, 14 decided, 36 fixed. Its
+  data named no month.
+- #479, "Catalogue status 2026-12", was created at 16:04:54Z, with the label
+  `status`.
+- At 16:04:55Z #151 got the comment "Closed at the monthly rollover;
+  continued in #479"; it now carries the title "Catalogue status (legacy, to
+  2026-12-05)" and was closed at 16:05:00Z.
+- The steps "catalogue status, the previously published data (Req 6.46)",
+  "catalogue status, the clocks over the supported set (Req 6.46)" and
+  "catalogue status, published to the status issue (Req 6.47)" succeeded.
+
+**The first ordinary day: run 47668952402, 2026-12-06, scheduled, on 2192365
+(the merge of #480), green.**
+- It rewrote the month's issue in place: #479 was updated at 16:11:38Z, its
+  data generated at 16:11:37Z and naming that run. No second issue was
+  created: two issues carry the label `status`, #479 open and #151 closed.
+- #479 holds 16 findings: 2 undecided, 14 decided, 0 fixed. They are the same
+  16 rows #151 had open, with the same first seen and decisions; #151's 36
+  fixed rows are not in it. Read from the body of 2026-12-06: the body the
+  rollover wrote on 2026-12-05 was overwritten and not read. The body is
+  45,114 characters. Its data names month 2026-12 and `previous_issue` 151,
+  and the body carries the line "Earlier months: #151".
+- Each of the seven supported digests reads `attested`, the word per digest
+  that #480 added. The record gives that word to a digest re-attested and to
+  one found unchanged alike, so it says that none failed and none was
+  skipped, not how many were re-attested.
+
+**What this shows.** The legacy step of Req 6.66 ran as specified: the month's
+issue created, then the earlier issue commented on, retitled as legacy and
+closed, and the month holding the open findings only. The read of Req 6.67 ran
+from the month's own issue (2026-12-06) and, on the month's first run, from
+the legacy issue #151, the lookup's answer when no earlier month has an issue.
+Both runs were on the code of #477 and #480, before the code of #481, #483
+and #485.
+
+**Still awaited.**
+- The first run of 2027-01 that publishes a status: the read from an earlier
+  month's own issue, the line naming two issues, the title of a month's issue
+  kept, the removed rows left behind, and a fixed finding that is back on
+  that run keeping its first seen.
+- The refusals of Req 6.67 (two issues for one month, the month's issue
+  closed) have not happened live; `status-issue_test.sh` holds them.
+- Rows 4.10, 6.63, 6.64 and 6.65 each wait for their own day: a compat
+  decision that cannot be read, a failed re-attestation, a failed scan, and a
+  day the lifecycle withholds its reopens while a finding whose cve issue is
+  closed is reported.
+- Row 6.68 waits for the first rescan after #485.
+- Rows 2.33 to 2.36 wait for the first release after #471. None has run: the
+  eleven pushes to main from #471's own on selected no definition, the three
+  nightly builds (47275080520, 47527141377 and 47658102342) ran the comparator
+  for all seven definitions and skipped the tag step, and no build was
+  dispatched on main.
