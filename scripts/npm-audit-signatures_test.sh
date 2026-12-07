@@ -32,6 +32,18 @@
 # "npm error" line after the code, errno and syscall lines). What a failed
 # attempt printed reaches the log unchanged; the answer after a retry is judged
 # like a first answer, so a refused signature after a read failure is exit 1.
+#
+# Still unread, it fails by name (item 50, RED-180): when every attempt the
+# rule allows (retry_total, 4 with "0 0 0", 2 with "0") answers a registry read
+# failure, the script prints, after the last attempt's output, exactly one line
+# on stderr, the last there: "::error::npm-audit-signatures: the registry could
+# not be read in N attempts (...); the signatures and attestations of <dir>
+# were not judged (Req 7.5)", the parentheses naming the code and npm's reason
+# line of the LAST attempt, <dir> the argument as given. It exits 1 whatever
+# npm's own exit code was, so the named failure has one exit code. What every
+# attempt printed, the last one's too, reaches the log. A clean run or a
+# verdict on the last attempt is returned as it is, and no case but a check
+# that ended unread prints a line starting "::error::npm-audit-signatures:".
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -137,6 +149,28 @@ slept_stub() { # a sleep on PATH that only records its rest in $SB/slept
   # shellcheck disable=SC2016  # the stub's own expansion
   printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$SB/bin/sleep"; chmod +x "$SB/bin/sleep"; : > "$SB/slept"
 }
+NAMED='::error::npm-audit-signatures:'
+named() { grep "^$NAMED" "$SB/stderr"; } # the script's named failure lines on stderr, in order
+expect_unnamed() { # label: no line carries "::error::npm-audit-signatures:", on either stream (item 50)
+  ! grep -qF "$NAMED" "$SB/stdout" "$SB/stderr" && pass "$1: no $NAMED line" \
+    || fail "$1: a $NAMED line, though the check did not end unread" "stdout: $OUT" "stderr: $ERR"
+}
+expect_named() { # label: exactly one line on stderr starts "::error::npm-audit-signatures:", it is
+  # stderr's last line (after the last attempt's output), and none is on stdout
+  local n; n=$(named | grep -c .)
+  [ "$n" -eq 1 ] && ! grep -qF "$NAMED" "$SB/stdout" && [ "$(tail -n 1 "$SB/stderr")" = "$(named)" ] \
+    && pass "$1: one $NAMED line, the last on stderr" \
+    || fail "$1: $n line(s) starting '$NAMED' on stderr, want exactly 1, stderr's last line (and none on stdout)" "stdout: $OUT" "stderr: $ERR"
+}
+expect_named_says() { # label, attempts, code, npm's reason line (a fixed string), dir: what the named line says
+  # the code must be named apart from the reason, as in a retry line
+  local line bare; line=$(named | head -n 1); bare=${line/"$4"/}
+  grep -qF "the registry could not be read in $2 attempts" <<<"$line" \
+    && grep -qE "(^|[^A-Z0-9_])$3([^A-Z0-9_]|\$)" <<<"$bare" && grep -qF -- "$4" <<<"$line" \
+    && grep -qF "the signatures and attestations of $5 were not judged" <<<"$line" && grep -qF "Req 7.5" <<<"$line" \
+    && pass "$1: the named line says the registry could not be read in $2 attempts, names $3 and npm's reason, $5 not judged, Req 7.5" \
+    || fail "$1: the named line does not say 'the registry could not be read in $2 attempts', $3, '$4', 'the signatures and attestations of $5 were not judged' and 'Req 7.5'" "named line: $line" "stderr: $ERR"
+}
 
 # 1: a clean run. npm prints its report (the shape of npm's own, about 830
 #    packages in test/renovate) and exits 0: one call in <dir>, the report on
@@ -163,6 +197,7 @@ while IFS='|' read -r label verdict; do
   expect_asked "$label"
   expect_stdout "$label"
   expect_no_retry "$label"
+  expect_unnamed "$label"
 done <<'ANSWERS'
 an invalid registry signature|audited 830 packages in 2s\n\n829 packages have verified registry signatures\n\n212 packages have verified attestations\n\n1 package has an invalid registry signature:\n\n@smithy/core@3.41.1 (https://registry.npmjs.org/)\n\nSomeone might have tampered with this package since it was published on the registry!\n\n
 two missing registry signatures|audited 830 packages in 2s\n\n828 packages have verified registry signatures\n\n212 packages have verified attestations\n\n2 packages have missing registry signatures but the registry is providing signing keys:\n\nsemver@7.7.2 (https://registry.npmjs.org/)\nzod@3.25.76 (https://registry.npmjs.org/)\n
@@ -185,6 +220,7 @@ while IFS='|' read -r label rc lines; do
   expect_asked "$label"
   expect_carried "$label"
   expect_no_retry "$label"
+  expect_unnamed "$label"
 done <<'ANSWERS'
 EUSAGE, exit 7|7|npm error code EUSAGE\nnpm error\nnpm error Run a security audit\nnpm error\nnpm error Usage:\nnpm error npm audit [fix|signatures]
 E404, exit 1|1|npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/-/npm/v1/attestations/json5@2.2.3 - Not found
@@ -243,6 +279,7 @@ expect_retry "$L" 2 ETIMEDOUT 0 3 "request to https://registry.npmjs.org/-/npm/v
 expect_stdout_ends "$L" 3
 expect_kept "$L" 1
 expect_kept "$L" 2
+expect_unnamed "$L"
 
 # 6: a read failure, then a refused signature: the answer after a retry is
 #    judged like a first answer, so the verdict exits 1 at once with its output
@@ -260,6 +297,7 @@ expect_retries "$L" 1
 expect_retry "$L" 1 FETCH_ERROR 0 2 "$REASON_1207"
 expect_stdout_ends "$L" 2
 expect_kept "$L" 1
+expect_unnamed "$L"
 
 # 7: each code of the list is retried, in the words npm prints for it (E500
 #    and E504 for the E5xx family; ECONNREFUSED, EAI_AGAIN and ENOTFOUND carry
@@ -280,6 +318,7 @@ while IFS='|' read -r label code stream lines reason; do
   expect_retry "$L" 1 "$code" 0 2 "$reason"
   expect_stdout_ends "$L" 2
   expect_kept "$L" 1
+  expect_unnamed "$L"
 done <<'ANSWERS'
 FETCH_ERROR|FETCH_ERROR|err|npm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input|invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
 FETCH_ERROR on stdout|FETCH_ERROR|out|npm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input|invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
@@ -311,9 +350,88 @@ while IFS='|' read -r label rests reads want; do
   SLEPT=$(paste -sd' ' "$SB/slept")
   [ "$SLEPT" = "$want" ] && pass "$L: rested $want, as DHC_RETRY_RESTS sets" \
     || fail "$L: rested '$SLEPT', want '$want'" "stderr: $ERR"
+  expect_unnamed "$L"
 done <<'ROWS'
 DHC_RETRY_RESTS "7 0 0", one read failure|7 0 0|1|7
 DHC_RETRY_RESTS "7 11 0", two read failures|7 11 0|2|7 11
+ROWS
+
+# The read failures of item 50's cases, one apart from the other so that each
+# attempt's output is told apart in the log and the last attempt's code and
+# reason are not an earlier one's: case 5's E503 and ETIMEDOUT, case 7's
+# ECONNRESET, and the 2026-12-07 answer (FETCH_1207).
+E503_KEYS="npm error code E503\nnpm error 503 Service Unavailable - GET https://registry.npmjs.org/-/npm/v1/keys\n$LOG_LINE\n"
+ETIMEDOUT_ZOD="npm error code ETIMEDOUT\nnpm error errno ETIMEDOUT\nnpm error network request to https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 failed, reason: connect ETIMEDOUT 104.16.2.35:443\nnpm error network This is a problem related to network connectivity.\nnpm error network In most cases you are behind a proxy or have bad network settings.\n$LOG_LINE\n"
+ECONNRESET_SEMVER="npm error code ECONNRESET\nnpm error errno ECONNRESET\nnpm error network request to https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2 failed, reason: read ECONNRESET\nnpm error network This is a problem related to network connectivity.\n$LOG_LINE\n"
+REASON_ECONNRESET='request to https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2 failed, reason: read ECONNRESET'
+
+# 9: still unread after the last attempt (item 50): every one of the four
+#    attempts ("0 0 0") answers a registry read failure. npm is called four
+#    times, three retry lines, what every attempt printed kept (the last one's
+#    too), then exactly one line "::error::npm-audit-signatures: ..." as
+#    stderr's last line, naming 4 attempts, the LAST attempt's code and reason
+#    line, <dir> not judged and Req 7.5; exit 1. npm exits 1 in the first row
+#    (the last attempt ECONNRESET, whose reason holds the code too) and 7 in
+#    the second (the 2026-12-07 answer last): exit 1 both times, so the named
+#    failure has one exit code.
+while IFS='|' read -r label rc a1 a2 a3 a4 code reason; do
+  L="unread in every attempt, $label"
+  fresh
+  for a in "$a1" "$a2" "$a3" "$a4"; do answer "$rc" "" "${!a}"; done
+  run
+  expect_rc "$L" 1
+  expect_calls "$L" "$TOTAL"
+  expect_asked "$L"
+  expect_retries "$L" $((TOTAL - 1))
+  for i in $(seq "$TOTAL"); do expect_kept "$L" "$i"; done
+  expect_named "$L"
+  expect_named_says "$L" "$TOTAL" "$code" "${!reason}" project
+done <<'ROWS'
+npm exit 1, ECONNRESET last|1|FETCH_1207|E503_KEYS|ETIMEDOUT_ZOD|ECONNRESET_SEMVER|ECONNRESET|REASON_ECONNRESET
+npm exit 7, the 2026-12-07 answer last|7|E503_KEYS|ETIMEDOUT_ZOD|ECONNRESET_SEMVER|FETCH_1207|FETCH_ERROR|REASON_1207
+ROWS
+
+# 10: the number of attempts is the rule's: with DHC_RETRY_RESTS "0" (one
+#     rest) npm is called twice, one retry line, and the named line says 2
+#     attempts and names the last one's code and reason; exit 1.
+L="unread, DHC_RETRY_RESTS \"0\", two attempts"
+fresh
+answer 1 "" "$ETIMEDOUT_ZOD"
+answer 1 "" "$FETCH_1207"
+RESTS="0" run
+expect_rc "$L" 1
+expect_calls "$L" 2
+expect_asked "$L"
+expect_retries "$L" 1
+expect_kept "$L" 1
+expect_kept "$L" 2
+expect_named "$L"
+expect_named_says "$L" 2 FETCH_ERROR "$REASON_1207" project
+
+# 11: the last attempt answers, after three read failures: a clean run, a
+#     refused signature, or a failure of npm's own code (EUSAGE, exit 7) is
+#     returned as it is, exit 0 or npm's code, with no named line. The named
+#     failure is only for a check that ended unread.
+EUSAGE_7="npm error code EUSAGE\nnpm error\nnpm error Run a security audit\nnpm error\nnpm error Usage:\nnpm error npm audit [fix|signatures]\n$LOG_LINE\n"
+while IFS='|' read -r label rc out err; do
+  L="three read failures, then $label"
+  fresh
+  answer 1 "" "$FETCH_1207"
+  answer 1 "" "$E503_KEYS"
+  answer 1 "" "$ETIMEDOUT_ZOD"
+  answer "$rc" "${out:+${!out}}" "${err:+${!err}}"
+  run
+  expect_rc "$L" "$rc"
+  expect_calls "$L" "$TOTAL"
+  expect_asked "$L"
+  expect_retries "$L" $((TOTAL - 1))
+  expect_stdout_ends "$L" "$TOTAL"
+  expect_kept "$L" "$TOTAL"
+  expect_unnamed "$L"
+done <<'ROWS'
+a clean run|0|CLEAN|
+a refused signature|1|INVALID|
+EUSAGE, exit 7|7||EUSAGE_7
 ROWS
 
 echo
