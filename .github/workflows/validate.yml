@@ -492,6 +492,8 @@ jobs:
         run: scripts/unpack-provenance_test.sh
       - name: provenance self-check unit tests (Req 2.9, 2.28; stub cosign)
         run: scripts/check-provenance_test.sh
+      - name: npm audit signatures retry unit tests (Req 7.5; stub npm)
+        run: scripts/npm-audit-signatures_test.sh
 
       # The two provenance scripts once more, against the tools themselves:
       # the pinned crane and cosign, a throwaway registry on 127.0.0.1 and
@@ -543,9 +545,11 @@ jobs:
         working-directory: test/renovate
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      # The script runs npm audit signatures in test/renovate and runs it again
+      # when the registry cannot be read (the fault of 2026-12-07); a refused
+      # signature is never retried (Req 7.5).
       - name: renovate validator signatures
-        working-directory: test/renovate
-        run: npm audit signatures
+        run: scripts/npm-audit-signatures.sh test/renovate
 
       - name: renovate config + manager fixtures
         run: |

@@ -1327,6 +1327,139 @@ audit_wf '        if: always()
         run: npm audit signatures'
 run_case "npm audit: if: always() on the audit step passes" 0
 
+# --- the signature script counts as the audit of its directory (PR I) -------
+# validate's step "renovate validator signatures" failed on 2026-12-07 when the
+# registry answered an attestation read with "OK" where JSON belongs. The step
+# calls scripts/npm-audit-signatures.sh <dir>, which runs 'npm audit
+# signatures' in <dir> and retries a registry read failure (spec items 48 to
+# 51, Req 7.5). The call counts as the audit of <dir>, the argument resolved
+# against the step's working directory, under the bare command's conditions:
+# later in the same job than the npm ci, and able to fail the job.
+OTHER_CI='      - name: install other
+        working-directory: test/other
+        run: npm ci --ignore-scripts --no-audit --no-fund'
+call_step() { printf '      - name: signatures\n        run: scripts/npm-audit-signatures.sh %s\n' "$1"; }
+call_wf() { # lines after the step name -> CI_STEPS, then the step 'signatures' holding them
+  { wf_head; printf '%s\n      - name: signatures\n%s\n' "$CI_STEPS" "$1"; } | wf
+}
+call_refused() { # name, line -> the lint fails, one line naming $WF:<line> and that the call cannot fail the job
+  local name="$1" ln="$2" out before=$FAILURES
+  run_case "$name, naming file:line" 1 "$WF:$ln: "
+  [ "$FAILURES" -eq "$before" ] || return
+  out=$("$LINT" "$SB" 2>&1)
+  if grep -F "$WF:$ln: " <<<"$out" | grep -qF "cannot fail the job"; then
+    echo "ok   $name, saying it cannot fail the job"
+  else
+    echo "FAIL $name: no line names $WF:$ln and 'cannot fail the job'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  fi
+}
+
+# 232: npm ci in test/renovate, then the script naming test/renovate in a later
+#      step with no working-directory, passes
+fresh; npm_dir test/renovate lock; { wf_head; printf '%s\n' "$CI_STEPS"; call_step test/renovate; } | wf
+run_case "npm script: npm ci, then scripts/npm-audit-signatures.sh test/renovate passes" 0
+
+# 233: the directory is the argument resolved against the step's
+#      working-directory: '.' in test/renovate, 'renovate' in test, and
+#      test/renovate at the root through ./scripts/
+fresh; npm_dir test/renovate lock
+call_wf '        working-directory: test/renovate
+        run: ../../scripts/npm-audit-signatures.sh .'
+run_case "npm script: ../../scripts/npm-audit-signatures.sh . in working-directory test/renovate passes" 0
+fresh; npm_dir test/renovate lock
+call_wf '        working-directory: test
+        run: ../scripts/npm-audit-signatures.sh renovate'
+run_case "npm script: ../scripts/npm-audit-signatures.sh renovate in working-directory test passes" 0
+fresh; npm_dir test/renovate lock
+call_wf '        run: ./scripts/npm-audit-signatures.sh test/renovate'
+run_case "npm script: ./scripts/npm-audit-signatures.sh test/renovate passes" 0
+
+# 234: the script naming test/other is test/other's audit, after its own npm
+#      ci, and not test/renovate's: the npm ci in test/renovate is the one
+#      violation, by file:line
+fresh; npm_dir test/renovate lock; npm_dir test/other lock
+{ wf_head; printf '%s\n%s\n' "$CI_STEPS" "$OTHER_CI"; call_step test/other; } | wf
+run_case "npm script: scripts/npm-audit-signatures.sh test/other leaves npm ci in test/renovate unaudited, naming file:line" 1 "$WF:9: npm ci in test/renovate/ is not followed"
+run_case "npm script: scripts/npm-audit-signatures.sh test/other counts for test/other only, one violation" 1 "lint-pins: 1 violation(s)"
+
+# 235: a call that cannot fail the job is refused by file:line and does not
+#      count: || true after it, set +e before it, continue-on-error on its step
+fresh; npm_dir test/renovate lock
+call_wf '        run: scripts/npm-audit-signatures.sh test/renovate || true'
+call_refused "npm script: scripts/npm-audit-signatures.sh test/renovate || true fails" 11
+run_case "npm script: scripts/npm-audit-signatures.sh test/renovate || true does not count" 1 "$WF:9: npm ci in test/renovate/ is not followed"
+fresh; npm_dir test/renovate lock
+call_wf '        run: |
+          set +e
+          scripts/npm-audit-signatures.sh test/renovate'
+call_refused "npm script: set +e before scripts/npm-audit-signatures.sh fails" 13
+run_case "npm script: set +e before scripts/npm-audit-signatures.sh does not count" 1 "$WF:9: npm ci in test/renovate/ is not followed"
+fresh; npm_dir test/renovate lock
+call_wf '        continue-on-error: true
+        run: scripts/npm-audit-signatures.sh test/renovate'
+call_refused "npm script: continue-on-error: true on the scripts/npm-audit-signatures.sh step fails" 12
+run_case "npm script: continue-on-error: true on the scripts/npm-audit-signatures.sh step does not count" 1 "$WF:9: npm ci in test/renovate/ is not followed"
+
+# 236: a call before the npm ci of its directory does not count: the call
+#      naming test/other comes before test/other's npm ci, the call naming
+#      test/renovate after test/renovate's, so the npm ci in test/other is the
+#      one violation, by file:line
+fresh; npm_dir test/renovate lock; npm_dir test/other lock
+{ wf_head; call_step test/other; printf '%s\n%s\n' "$CI_STEPS" "$OTHER_CI"; call_step test/renovate; } | wf
+run_case "npm script: scripts/npm-audit-signatures.sh test/other before its npm ci leaves it unaudited, naming file:line" 1 "$WF:14: npm ci in test/other/ is not followed"
+run_case "npm script: scripts/npm-audit-signatures.sh test/renovate after its npm ci counts, one violation" 1 "lint-pins: 1 violation(s)"
+
+# 237: only the repository's own script counts (review of PR I, finding 6):
+#      the script path, joined to the step's working directory and
+#      normalised, is scripts/npm-audit-signatures.sh at the root. An absolute
+#      path, another script of that name (a package's under node_modules, a
+#      vendored copy) and a path that leaves the repository do not count, so
+#      the npm ci in test/renovate is the one violation, by file:line; the
+#      call naming test/other beside it counts, so a lint that counts no call
+#      fails as well as one that counts every call. The spellings that count
+#      are cases 232 and 233.
+not_counted() { # lines after the step name, case name -> CI_STEPS, OTHER_CI, the step 'suspect' holding the lines, then the script naming test/other
+  fresh; npm_dir test/renovate lock; npm_dir test/other lock
+  { wf_head; printf '%s\n%s\n      - name: suspect\n%s\n' "$CI_STEPS" "$OTHER_CI" "$1"; call_step test/other; } | wf
+  run_case "$2 leaves npm ci in test/renovate unaudited, naming file:line" 1 "$WF:9: npm ci in test/renovate/ is not followed"
+  run_case "$2 does not count, one violation" 1 "lint-pins: 1 violation(s)"
+}
+not_counted '        run: /tmp/x/scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: /tmp/x/scripts/npm-audit-signatures.sh test/renovate (an absolute path)'
+not_counted '        working-directory: test/renovate
+        run: node_modules/evil/scripts/npm-audit-signatures.sh .' \
+  'npm script: node_modules/evil/scripts/npm-audit-signatures.sh . in working-directory test/renovate (another script of that name)'
+not_counted '        run: vendor/scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: vendor/scripts/npm-audit-signatures.sh test/renovate (another script of that name)'
+not_counted '        run: ../scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: ../scripts/npm-audit-signatures.sh test/renovate at the root (leaves the repository)'
+
+# 238: an argument holding a '$' does not count: the lint cannot know what a
+#      variable or a command substitution holds, so $X/../test/renovate does
+#      not count for test/renovate although it normalises to it
+not_counted '        run: scripts/npm-audit-signatures.sh $X/../test/renovate' \
+  'npm script: scripts/npm-audit-signatures.sh $X/../test/renovate'
+not_counted '        run: scripts/npm-audit-signatures.sh "${DIR}"' \
+  'npm script: scripts/npm-audit-signatures.sh "${DIR}"'
+not_counted '        run: scripts/npm-audit-signatures.sh $(pwd)/test/renovate' \
+  'npm script: scripts/npm-audit-signatures.sh $(pwd)/test/renovate'
+
+# 239: a script path holding a '$' does not count either (Req 7.5): at run
+#      time the variable decides which file runs, so
+#      $X/../scripts/npm-audit-signatures.sh does not count although it
+#      normalises to scripts/npm-audit-signatures.sh, and
+#      "${GITHUB_WORKSPACE}/scripts/..." (in a block scalar, as a run: value
+#      opening with a quote would not be YAML) and $PWD/scripts/... do not
+#      count although on a runner they name the repository's script
+not_counted '        run: $X/../scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: $X/../scripts/npm-audit-signatures.sh test/renovate'
+not_counted '        run: |
+          "${GITHUB_WORKSPACE}/scripts/npm-audit-signatures.sh" test/renovate' \
+  'npm script: "${GITHUB_WORKSPACE}/scripts/npm-audit-signatures.sh" test/renovate'
+not_counted '        run: $PWD/scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: $PWD/scripts/npm-audit-signatures.sh test/renovate'
+
 # --- BuildKit and binfmt pinned by digest (review F30, Req 7.5) ------------
 # docker/setup-buildx-action and docker/setup-qemu-action pick their images by
 # moving tags when no 'with:' names one (moby/buildkit:buildx-stable-1 and

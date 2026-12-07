@@ -154,9 +154,11 @@ with both, with a `Check:` naming no file in the repository, or with a
   the Renovate validator's npm tree (renovate, json5 and about 830
   dependencies) installs with `npm ci` from `test/renovate/package.json`
   and its `package-lock.json`, every package at its locked version and
-  sha512, then `npm audit signatures` checks the registry signatures and the
-  provenance attestations present (an `npm install` or `npx` in a workflow
-  fails); the images the Actions would otherwise take from a moving default
+  sha512 (an `npm install` or `npx` in a workflow fails), then
+  `npm audit signatures` checks the registry signatures and the provenance
+  attestations present; it runs through `scripts/npm-audit-signatures.sh`,
+  which tries again when the registry cannot be read and never when a
+  signature is refused; the images the Actions would otherwise take from a moving default
   are pinned by digest, BuildKit (`driver-opts: image=moby/buildkit:v0.35.1@sha256:…`
   of `setup-buildx-action`, default `buildx-stable-1`), binfmt
   (`image: tonistiigi/binfmt:qemu-v10.2.3@sha256:…` of `setup-qemu-action`,
