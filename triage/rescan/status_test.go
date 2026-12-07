@@ -4716,3 +4716,139 @@ func TestRenderStatusIssue_TheLineOfEarlierMonthsIsWrittenFromTheList(t *testing
 		t.Errorf("data naming no earlier issue has no line of earlier months; got:\n%s", body)
 	}
 }
+
+// A removed row that was never decided says so (Req 6.68; the owner's
+// decision B of 2026-12-06; PR H item 46). In the folded list "removed (N)" a
+// row that carries no decision reads "undecided when removed" in its last
+// column, followed by the links its attested record carries as decisionCell
+// writes them; with no links, the words alone. Nothing is awaited for a
+// repository that left the catalogue, so "awaiting a triage decision" is
+// nowhere in the removed block. A removed row that was decided keeps its
+// decision as attested. The open findings and the fixed list are untouched,
+// and the JSON block carries the row's data as published.
+// Example: drill-app's CVE-2025-30204, removed, HIGH, first seen 2026-10-18,
+// never decided, attested under_investigation ("undecided, awaiting a triage
+// decision"), reads "| drill-app | CVE-2025-30204 | n/a | HIGH | 2026-10-18 |
+// n/a | undecided when removed |", and with its record's link #262 "...
+// | undecided when removed ([#262](https://github.com/mm-weber/dhc-pipeline/issues/262)) |".
+// drill-app's CVE-2025-22869, decided not_affected on 2026-10-25, keeps its
+// decision; drill-app's CVE-2025-22871, fixed on 2026-11-02 and never
+// decided, and grafana's CVE-2026-100360, undecided since 2027-01-10, still
+// read "undecided, awaiting a triage decision".
+func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *testing.T) {
+	const (
+		drill = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list, no definition publishes to it
+
+		jwtRemoved    = "CVE-2025-30204"  // drill-app, HIGH, removed, first seen 2026-10-18, never decided
+		cryptoRemoved = "CVE-2025-22869"  // drill-app, HIGH, removed, decided not_affected on 2026-10-25
+		stdlibFixed   = "CVE-2025-22871"  // drill-app, CRITICAL, fixed on 2026-11-02, never decided
+		grafanaOpen   = "CVE-2026-100360" // grafana, HIGH, undecided since 2027-01-10
+
+		awaiting     = "undecided, awaiting a triage decision"
+		issue262     = "https://github.com/mm-weber/dhc-pipeline/issues/262"
+		fixedStart   = "<details><summary>fixed ("
+		removedStart = "<details><summary>removed (2)</summary>"
+	)
+	undecided := func(links ...Link) *AttestedDecision {
+		return &AttestedDecision{Status: "under_investigation", Summary: awaiting, Links: links}
+	}
+	jwtRow := func(links ...Link) FindingClock {
+		return FindingClock{Repository: drill, ID: jwtRemoved, Severity: "HIGH",
+			Status: "removed", FirstSeen: "2026-10-18T00:00:00Z", Attested: undecided(links...)}
+	}
+	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: "pkg:golang/golang.org/x/crypto", Severity: "HIGH",
+		Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7),
+		Attested: &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+			Statement: "drill-app runs no SSH server", Summary: "not affected: vulnerable code not in execute path"}}
+	fixedRow := FindingClock{Repository: drill, ID: stdlibFixed, Package: "pkg:golang/stdlib", Severity: "CRITICAL",
+		Status: "fixed", FirstSeen: "2026-10-18T00:00:00Z", Fixed: "2026-11-02", DaysToFix: days(15), Attested: undecided()}
+	openRow := FindingClock{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
+		Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(10), CeilingDays: days(90), Attested: undecided()}
+	status := func(findings ...FindingClock) StatusData {
+		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Month: "2027-01", Findings: findings}
+	}
+
+	cryptoLine := "| drill-app | " + cryptoRemoved + " | golang/golang.org/x/crypto | HIGH | 2026-10-18 | 2026-10-25 | not affected: vulnerable code not in execute path |"
+	fixedLine := "| drill-app | " + stdlibFixed + " | golang/stdlib | CRITICAL | 2026-10-18 | n/a | 2026-11-02 | 15 | " + awaiting + " |"
+	openLine := "| grafana | " + grafanaOpen + " | n/a | HIGH | no | undecided | 2027-01-10 | n/a | 10 / 90 | " + awaiting + " |"
+
+	// check renders the status and reads its parts: the open table before the
+	// fixed block, the fixed block, the removed block from its summary to its
+	// </details>, and the data of the JSON block
+	check := func(name, jwtLine string, jwt FindingClock) {
+		t.Helper()
+		body := RenderStatusIssue(status(openRow, jwt, cryptoRow, fixedRow))
+		f := strings.Index(body, fixedStart)
+		if f < 0 {
+			t.Fatalf("%s: the body carries the fixed block:\n%s", name, body)
+		}
+		open := body[:f]
+		fixedEnd := strings.Index(body[f:], "</details>")
+		if fixedEnd < 0 {
+			t.Fatalf("%s: the fixed block is closed by </details>:\n%s", name, body)
+		}
+		fixed := body[f : f+fixedEnd]
+		at := strings.Index(body, removedStart)
+		end := -1
+		if at >= 0 {
+			end = strings.Index(body[at:], "</details>")
+		}
+		if at < 0 || end < 0 {
+			t.Fatalf("%s: the body carries %q, closed by </details>; got:\n%s", name, removedStart, body)
+		}
+		block := body[at : at+end+len("</details>")]
+
+		// the removed block: the never-decided row says so, the decided one keeps its decision
+		if !strings.Contains(block, jwtLine) {
+			t.Errorf("%s: in the removed block drill-app's never-decided %s reads %q; got:\n%s", name, jwtRemoved, jwtLine, block)
+		}
+		if !strings.Contains(block, cryptoLine) {
+			t.Errorf("%s: in the removed block drill-app's decided %s keeps its decision, %q; got:\n%s", name, cryptoRemoved, cryptoLine, block)
+		}
+		if strings.Contains(block, "awaiting a triage decision") {
+			t.Errorf("%s: nothing is awaited for a repository that left the catalogue: the removed block does not carry \"awaiting a triage decision\"; got:\n%s", name, block)
+		}
+
+		// the open table and the fixed list are untouched
+		if !strings.Contains(open, openLine) {
+			t.Errorf("%s: grafana's undecided row in the open table still reads %q; got:\n%s", name, openLine, open)
+		}
+		if strings.Contains(open, "undecided when removed") {
+			t.Errorf("%s: the open table does not carry \"undecided when removed\"; got:\n%s", name, open)
+		}
+		if !strings.Contains(fixed, fixedLine) {
+			t.Errorf("%s: drill-app's fixed row still reads %q; got:\n%s", name, fixedLine, fixed)
+		}
+
+		// the JSON block carries the removed row's record as published
+		raw, ok := ExtractFencedJSON(body)
+		if !ok {
+			t.Fatalf("%s: no fenced json block in:\n%s", name, body)
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("%s: the data does not parse back: %v", name, err)
+		}
+		var got *FindingClock
+		for i := range back.Findings {
+			if back.Findings[i].ID == jwtRemoved {
+				got = &back.Findings[i]
+			}
+		}
+		if got == nil || got.Attested == nil {
+			t.Fatalf("%s: the data carries %s with its attested record; got:\n%s", name, jwtRemoved, raw)
+		}
+		if !reflect.DeepEqual(*got.Attested, *jwt.Attested) || got.Attested.Summary != awaiting {
+			t.Errorf("%s: the data carries %s's attested record as published, summary %q; got %+v", name, jwtRemoved, awaiting, *got.Attested)
+		}
+	}
+
+	// no links: the words alone
+	check("without links",
+		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |",
+		jwtRow())
+	// one link: the words, then the link as decisionCell writes it
+	check("with the link #262",
+		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed ([#262]("+issue262+")) |",
+		jwtRow(Link{Label: "#262", URL: issue262}))
+}
