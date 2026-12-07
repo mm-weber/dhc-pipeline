@@ -18,7 +18,20 @@
 # <n>.err on stderr (npm writes its verdict to stdout, its "npm error" lines to
 # stderr), exit code <n>.rc; the last answer every later call. Each 'answer'
 # scripts one more call, so a case can script several in a row (a registry
-# read failure, then a clean run). DHC_RETRY_RESTS is "0 0 0": nothing sleeps.
+# read failure, then a clean run). DHC_RETRY_RESTS is "0 0 0": nothing sleeps;
+# a case that sets other rests (RESTS) puts a sleep on PATH that only records
+# its rest in $STUB_DIR/slept.
+#
+# A registry read failure is retried (item 49, RED-179): when npm fails and its
+# output, on either stream, carries "npm error code" FETCH_ERROR, ETIMEDOUT,
+# ECONNRESET, ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429 or E5xx, the script rests
+# by the repository's one retry rule (definition-lib.sh retry_rest,
+# DHC_RETRY_RESTS) and runs the whole check again. Each retry is one line on
+# stderr, "npm-audit-signatures: retrying ... in <rest>s (attempt <n> of <total>)",
+# naming the code apart from npm's reason line, which it also carries (the first
+# "npm error" line after the code, errno and syscall lines). What a failed
+# attempt printed reaches the log unchanged; the answer after a retry is judged
+# like a first answer, so a refused signature after a read failure is exit 1.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -54,9 +67,10 @@ answer() { # <exit code> <stdout> [<stderr>]: one more scripted call; the texts 
   echo "$1" > "$SB/answers/$n.rc"
   echo "$n" > "$SB/answers/last"
 }
-run() { # [dir]; default 'project', named from the sandbox as validate names test/renovate from the root
+run() { # [dir]; default 'project', named from the sandbox as validate names test/renovate from the root.
+  # RESTS, when set for one call (RESTS="7 0 0" run), is that run's DHC_RETRY_RESTS
   [ $# -gt 0 ] || set -- project
-  (cd "$SB" && PATH="$SB/bin:$PATH" STUB_DIR="$SB" DHC_RETRY_RESTS="0 0 0" \
+  (cd "$SB" && PATH="$SB/bin:$PATH" STUB_DIR="$SB" DHC_RETRY_RESTS="${RESTS:-0 0 0}" \
     timeout 60 "$AUDIT" "$@" </dev/null >"$SB/stdout" 2>"$SB/stderr"); RC=$?
   OUT=$(cat "$SB/stdout"); ERR=$(cat "$SB/stderr")
 }
@@ -87,6 +101,41 @@ expect_carried() { # label: npm's stderr (answer 1) reaches the script's stdout 
 expect_no_retry() { # label: no line speaks of a retry or an attempt
   ! grep -Eiq 'retr(y|ying|ied|ies)|attempt' "$SB/stdout" "$SB/stderr" && pass "$1: no retry line" \
     || fail "$1: a retry line" "stdout: $OUT" "stderr: $ERR"
+}
+TOTAL=$(DHC_RETRY_RESTS="0 0 0" bash -c 'source "$1"; retry_total' _ "$HERE/definition-lib.sh")
+retries() { grep '^npm-audit-signatures: retrying' "$SB/stderr"; } # the retry lines, in order
+expect_retries() { # label, retries: that many retry lines on stderr, none on stdout
+  local n; n=$(retries | grep -c .)
+  [ "$n" -eq "$2" ] && ! grep -q 'npm-audit-signatures: retrying' "$SB/stdout" \
+    && pass "$1: $2 retry line(s) on stderr" \
+    || fail "$1: $n retry line(s) on stderr, want $2 (and none on stdout)" "stdout: $OUT" "stderr: $ERR"
+}
+expect_retry() { # label, nth retry line, code, rest, attempt, npm's reason line (a fixed string; empty: not checked)
+  # the code must be named apart from the reason: npm's reason often holds it too ("connect ETIMEDOUT")
+  local line bare said="" asked=""; line=$(retries | sed -n "${2}p"); bare=${line/"$6"/}
+  if [ -n "$6" ]; then said=", with npm's reason"; asked=" with '$6'"; fi
+  grep -qE "(^|[^A-Z0-9_])$3([^A-Z0-9_]|\$)" <<<"$bare" && grep -qF " in ${4}s" <<<"$line" \
+    && grep -qF "(attempt $5 of $TOTAL)" <<<"$line" && grep -qF -- "$6" <<<"$line" \
+    && pass "$1: retry line $2 names $3, the rest ${4}s and attempt $5 of $TOTAL$said" \
+    || fail "$1: retry line $2 does not name $3, ' in ${4}s' and '(attempt $5 of $TOTAL)'$asked" "retry line $2: $line" "stderr: $ERR"
+}
+expect_stdout_ends() { # label, call n: the script's stdout ends with npm's stdout of call n, byte for byte
+  local want="$SB/answers/$2.out" size; size=$(wc -c < "$want" | tr -d ' ')
+  tail -c "$size" "$SB/stdout" | cmp -s - "$want" && pass "$1: stdout ends with npm's output of call $2, unchanged" \
+    || fail "$1: stdout does not end with npm's output of call $2" "want:" "$(shown "$want")" "got:" "$(shown "$SB/stdout")" "stderr: $ERR"
+}
+expect_kept() { # label, call n: what npm printed on call n, each stream whole, reaches the script's stdout or stderr
+  local s want
+  for s in out err; do
+    want=$(cat "$SB/answers/$2.$s"); [ -n "$want" ] || continue
+    [[ "$OUT" == *"$want"* || "$ERR" == *"$want"* ]] \
+      || { fail "$1: npm's std$s of call $2 is not in the script's output" "want:" "$want" "stdout: $OUT" "stderr: $ERR"; return; }
+  done
+  pass "$1: what npm printed on call $2 is kept"
+}
+slept_stub() { # a sleep on PATH that only records its rest in $SB/slept
+  # shellcheck disable=SC2016  # the stub's own expansion
+  printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$SB/bin/sleep"; chmod +x "$SB/bin/sleep"; : > "$SB/slept"
 }
 
 # 1: a clean run. npm prints its report (the shape of npm's own, about 830
@@ -125,6 +174,8 @@ ANSWERS
 #    among the codes item 49 retries (FETCH_ERROR, ETIMEDOUT, ECONNRESET,
 #    ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429, E5xx), so it is a verdict too.
 #    Each: npm's exit code, one call, the lines passed through, no retry line.
+#    E401 (the registry refuses the credentials) and EINTEGRITY (a checksum
+#    differs) are verdicts likewise.
 while IFS='|' read -r label rc lines; do
   fresh
   answer "$rc" "" "$lines\n$LOG_LINE\n"
@@ -137,7 +188,133 @@ while IFS='|' read -r label rc lines; do
 done <<'ANSWERS'
 EUSAGE, exit 7|7|npm error code EUSAGE\nnpm error\nnpm error Run a security audit\nnpm error\nnpm error Usage:\nnpm error npm audit [fix|signatures]
 E404, exit 1|1|npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/-/npm/v1/attestations/json5@2.2.3 - Not found
+E401, exit 1|1|npm error code E401\nnpm error Unable to authenticate, your authentication token seems to be invalid.\nnpm error To correct this please try logging in again with:\nnpm error   npm login
+EINTEGRITY, exit 1|1|npm error code EINTEGRITY\nnpm error sha512-9Qy4rJ2kR0Pd3bWm1Ea7Xc5Tn8Lf6Gh0Vs2Kz4Ou7Ij3Mp1Nq9Rb5Yw8Ct6Ax0Ze2Hd4Jk7Gl1Sv3Fu9Bo5Ri== integrity checksum failed when using sha512: wanted sha512-9Qy4rJ2kR0Pd3bWm1Ea7Xc5Tn8Lf6Gh0Vs2Kz4Ou7Ij3Mp1Nq9Rb5Yw8Ct6Ax0Ze2Hd4Jk7Gl1Sv3Fu9Bo5Ri== but got sha512-Lm3Zp8Qa1Wd6Xs0Ek4Rc7Vf2Tb9Yn5Ug1Hi8Oj3Kl6Mz0Nx4Pq7As2Dg5Fh9Jw1Ce6Bv3Rt8Iy0Ou4Sk7Gl2Ea== (24301 bytes)
 ANSWERS
+
+# The answers of item 49's cases: a clean run (the shape of case 1), a refused
+# signature (case 2's first) and the 2026-12-07 answer, as npm printed it
+# (the registry's "OK" body splits its reason line in two).
+CLEAN='audited 830 packages in 2s\n\n830 packages have verified registry signatures\n\n212 packages have verified attestations\n\n'
+INVALID='audited 830 packages in 2s\n\n829 packages have verified registry signatures\n\n212 packages have verified attestations\n\n1 package has an invalid registry signature:\n\n@smithy/core@3.41.1 (https://registry.npmjs.org/)\n\nSomeone might have tampered with this package since it was published on the registry!\n\n'
+REASON_1207='invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1 reason: Unexpected token'
+FETCH_1207="npm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1 reason: Unexpected token 'O', \"OK\nnpm error \" is not valid JSON\n$LOG_LINE\n"
+
+# 4: the 2026-12-07 answer (FETCH_ERROR, exit 1), then a clean run: the whole
+#    check runs again, so npm is called twice, both times 'npm audit signatures'
+#    in <dir>; one retry line names FETCH_ERROR, the rest (0s here), attempt 2
+#    of 4 and npm's reason line, on one line (the registry's "OK" splits that
+#    line in npm's own output; its second half appears once, in npm's output).
+#    Exit 0, stdout ending with the clean run's report, the failed attempt's
+#    lines kept, no ::error line.
+L="2026-12-07 read failure, then clean"
+fresh
+answer 1 "" "$FETCH_1207"
+answer 0 "$CLEAN"
+run
+expect_rc "$L" 0
+expect_calls "$L" 2
+expect_asked "$L"
+expect_retries "$L" 1
+expect_retry "$L" 1 FETCH_ERROR 0 2 "$REASON_1207"
+expect_stdout_ends "$L" 2
+expect_kept "$L" 1
+[ "$(cat "$SB/stdout" "$SB/stderr" | grep -c 'is not valid JSON')" -eq 1 ] \
+  && pass "$L: the retry line is one line, the second half of npm's reason only in npm's own output" \
+  || fail "$L: 'is not valid JSON' is not printed exactly once" "stdout: $OUT" "stderr: $ERR"
+! grep -q '^::error' "$SB/stdout" "$SB/stderr" && pass "$L: no ::error line" || fail "$L: an ::error line" "stdout: $OUT" "stderr: $ERR"
+
+# 5: two read failures of different codes (E503, then ETIMEDOUT), then a clean
+#    run: three calls, two retry lines, each naming its own code, attempt and
+#    reason; exit 0, stdout ending with the clean report, both failed attempts'
+#    lines kept.
+L="E503, ETIMEDOUT, then clean"
+fresh
+answer 1 "" "npm error code E503\nnpm error 503 Service Unavailable - GET https://registry.npmjs.org/-/npm/v1/keys\n$LOG_LINE\n"
+answer 1 "" "npm error code ETIMEDOUT\nnpm error errno ETIMEDOUT\nnpm error network request to https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 failed, reason: connect ETIMEDOUT 104.16.2.35:443\nnpm error network This is a problem related to network connectivity.\nnpm error network In most cases you are behind a proxy or have bad network settings.\n$LOG_LINE\n"
+answer 0 "$CLEAN"
+run
+expect_rc "$L" 0
+expect_calls "$L" 3
+expect_asked "$L"
+expect_retries "$L" 2
+expect_retry "$L" 1 E503 0 2 "503 Service Unavailable - GET https://registry.npmjs.org/-/npm/v1/keys"
+expect_retry "$L" 2 ETIMEDOUT 0 3 "request to https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 failed, reason: connect ETIMEDOUT 104.16.2.35:443"
+expect_stdout_ends "$L" 3
+expect_kept "$L" 1
+expect_kept "$L" 2
+
+# 6: a read failure, then a refused signature: the answer after a retry is
+#    judged like a first answer, so the verdict exits 1 at once with its output
+#    on stdout, after one retry line and no further attempt. A retry never
+#    turns a refused signature into a pass (Req 7.5).
+L="read failure, then a refused signature"
+fresh
+answer 1 "" "$FETCH_1207"
+answer 1 "$INVALID"
+run
+expect_rc "$L" 1
+expect_calls "$L" 2
+expect_asked "$L"
+expect_retries "$L" 1
+expect_retry "$L" 1 FETCH_ERROR 0 2 "$REASON_1207"
+expect_stdout_ends "$L" 2
+expect_kept "$L" 1
+
+# 7: each code of the list is retried, in the words npm prints for it (E500
+#    and E504 for the E5xx family; ECONNREFUSED, EAI_AGAIN and ENOTFOUND carry
+#    a syscall line before their reason), and the code line counts on stdout
+#    too. Each: a read failure, then a clean run; exit 0, two calls, one retry
+#    line naming the code, attempt 2 and npm's reason line. The codes that are
+#    not retried are case 3's.
+while IFS='|' read -r label code stream lines reason; do
+  L="retried, $label"
+  fresh
+  if [ "$stream" = out ]; then answer 1 "$lines\n$LOG_LINE\n"; else answer 1 "" "$lines\n$LOG_LINE\n"; fi
+  answer 0 "$CLEAN"
+  run
+  expect_rc "$L" 0
+  expect_calls "$L" 2
+  expect_asked "$L"
+  expect_retries "$L" 1
+  expect_retry "$L" 1 "$code" 0 2 "$reason"
+  expect_stdout_ends "$L" 2
+  expect_kept "$L" 1
+done <<'ANSWERS'
+FETCH_ERROR|FETCH_ERROR|err|npm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input|invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
+FETCH_ERROR on stdout|FETCH_ERROR|out|npm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input|invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
+ETIMEDOUT|ETIMEDOUT|err|npm error code ETIMEDOUT\nnpm error errno ETIMEDOUT\nnpm error network request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: connect ETIMEDOUT 104.16.1.34:443\nnpm error network This is a problem related to network connectivity.|request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: connect ETIMEDOUT 104.16.1.34:443
+ECONNRESET|ECONNRESET|err|npm error code ECONNRESET\nnpm error errno ECONNRESET\nnpm error network request to https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2 failed, reason: read ECONNRESET\nnpm error network This is a problem related to network connectivity.|request to https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2 failed, reason: read ECONNRESET
+ECONNREFUSED|ECONNREFUSED|err|npm error code ECONNREFUSED\nnpm error syscall connect\nnpm error errno ECONNREFUSED\nnpm error FetchError: request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: connect ECONNREFUSED 104.16.3.35:443|request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: connect ECONNREFUSED 104.16.3.35:443
+EAI_AGAIN|EAI_AGAIN|err|npm error code EAI_AGAIN\nnpm error syscall getaddrinfo\nnpm error errno EAI_AGAIN\nnpm error request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org|request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org
+ENOTFOUND|ENOTFOUND|err|npm error code ENOTFOUND\nnpm error syscall getaddrinfo\nnpm error errno ENOTFOUND\nnpm error network request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org\nnpm error network This is a problem related to network connectivity.|request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org
+E429|E429|err|npm error code E429\nnpm error 429 Too Many Requests - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2|429 Too Many Requests - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2
+E500|E500|err|npm error code E500\nnpm error 500 Internal Server Error - GET https://registry.npmjs.org/-/npm/v1/keys|500 Internal Server Error - GET https://registry.npmjs.org/-/npm/v1/keys
+E504|E504|err|npm error code E504\nnpm error 504 Gateway Time-out - GET https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1|504 Gateway Time-out - GET https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1
+ANSWERS
+
+# 8: the rests are the rule's (definition-lib.sh retry_rest): with
+#    DHC_RETRY_RESTS "7 0 0" the first retry rests 7s, with "7 11 0" the second
+#    rests 11s. Each retry line names its rest and attempt, and the sleep on
+#    PATH records exactly those rests (nothing really waits).
+while IFS='|' read -r label rests reads want; do
+  L="rests, $label"
+  fresh; slept_stub
+  for _ in $(seq "$reads"); do answer 1 "" "$FETCH_1207"; done
+  answer 0 "$CLEAN"
+  RESTS="$rests" run
+  expect_rc "$L" 0
+  expect_calls "$L" $((reads + 1))
+  expect_retries "$L" "$reads"
+  i=0
+  for rest in $want; do i=$((i + 1)); expect_retry "$L" "$i" FETCH_ERROR "$rest" $((i + 1)) ""; done
+  SLEPT=$(paste -sd' ' "$SB/slept")
+  [ "$SLEPT" = "$want" ] && pass "$L: rested $want, as DHC_RETRY_RESTS sets" \
+    || fail "$L: rested '$SLEPT', want '$want'" "stderr: $ERR"
+done <<'ROWS'
+DHC_RETRY_RESTS "7 0 0", one read failure|7 0 0|1|7
+DHC_RETRY_RESTS "7 11 0", two read failures|7 11 0|2|7 11
+ROWS
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all npm-audit-signatures tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
