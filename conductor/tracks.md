@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [ ] policy-schema_20261207: The policy file held to a schema
+
+**Description:** `catalogue-policy.yaml` gets a yamale schema beside it and one thin script that runs it in validate: a key the schema does not name, a missing required key or a value it does not admit fails naming the key by its dotted path and Req 7.12. Each reader refuses only what it reads, so a misspelled key that no reader asks for passes in silence today. The readers stay as they are. The first of the small steps of RFC 0003 (pull request #473) that the owner placed in this repository on 2026-12-07.
+**Priority:** medium (no clock; the later small steps add keys to the same file)
+**Folder:** [./tracks/policy-schema_20261207/](./tracks/policy-schema_20261207/)
+
+---
+
 ### [~] requirements-check_20261122: The requirements checked against the code
 
 **Description:** Every live criterion of requirements.md read against the code at one commit, the mechanism named and a verdict given (held, partial, not held, owner-side), the reader documents' statements of behaviour beside it, every finding re-checked by a second reader; each finding put to the owner as a decision; the fixes one pull request per cluster, code test-first; the evidence in the LOG and the ledger (the owner's call of 2026-11-21; task group 20).
