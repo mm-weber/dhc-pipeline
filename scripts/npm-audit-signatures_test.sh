@@ -28,7 +28,10 @@
 #
 # A registry read failure is retried (item 49, RED-179): when npm fails and its
 # output, on either stream, carries "npm error code" FETCH_ERROR, ETIMEDOUT,
-# ECONNRESET, ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429 or E5xx, the script rests
+# ECONNRESET, ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429 or E5xx (E500 to E599),
+# and since the review of PR I (finding 4, RED-184) ECONNECTIONTIMEOUT,
+# EIDLETIMEOUT, ERESPONSETIMEOUT, ETRANSFERTIMEOUT, ERR_SOCKET_TIMEOUT,
+# EAI_FAIL, EHOSTUNREACH, ENETUNREACH or E408, the script rests
 # by the repository's one retry rule (definition-lib.sh retry_rest,
 # DHC_RETRY_RESTS) and runs the whole check again. Each retry is one line on
 # stderr, "npm-audit-signatures: retrying ... in <rest>s (attempt <n> of <total>)",
@@ -283,11 +286,16 @@ ANSWERS
 # 3: any other failure, without a registry read error: npm's "npm error" lines
 #    on stderr and an exit code of npm's own. EUSAGE exits 7 here, a code other
 #    than 1, so the pass-through is seen; E404 is a registry answer that is not
-#    among the codes item 49 retries (FETCH_ERROR, ETIMEDOUT, ECONNRESET,
-#    ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429, E5xx), so it is a verdict too.
+#    among the codes item 49 retries (case 7's), so it is a verdict too.
 #    Each: npm's exit code, one call, the lines passed through, no retry line.
 #    E401 (the registry refuses the credentials) and EINTEGRITY (a checksum
-#    differs) are verdicts likewise.
+#    differs) are verdicts likewise. Since the review of PR I (finding 4,
+#    RED-184) also: the registry's other answers E400, E403 and E409; E600 and
+#    E50, beside the E5xx family (E500 to E599); and pacote's refusals of a
+#    signature or an attestation (EINTEGRITYSIGNATURE, EATTESTATIONVERIFY,
+#    EMISSINGSIGNATUREKEY, EEXPIREDSIGNATUREKEY, EATTESTATIONSUBJECT), each in
+#    the words npm 10.8.2 prints for it (the HTTP rows measured through its
+#    npm-registry-fetch against a local server, pacote's from lib/registry.js).
 while IFS='|' read -r label rc lines; do
   fresh
   answer "$rc" "" "$lines\n$LOG_LINE\n"
@@ -303,6 +311,16 @@ EUSAGE, exit 7|7|npm error code EUSAGE\nnpm error\nnpm error Run a security audi
 E404, exit 1|1|npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/-/npm/v1/attestations/json5@2.2.3 - Not found
 E401, exit 1|1|npm error code E401\nnpm error Unable to authenticate, your authentication token seems to be invalid.\nnpm error To correct this please try logging in again with:\nnpm error   npm login
 EINTEGRITY, exit 1|1|npm error code EINTEGRITY\nnpm error sha512-9Qy4rJ2kR0Pd3bWm1Ea7Xc5Tn8Lf6Gh0Vs2Kz4Ou7Ij3Mp1Nq9Rb5Yw8Ct6Ax0Ze2Hd4Jk7Gl1Sv3Fu9Bo5Ri== integrity checksum failed when using sha512: wanted sha512-9Qy4rJ2kR0Pd3bWm1Ea7Xc5Tn8Lf6Gh0Vs2Kz4Ou7Ij3Mp1Nq9Rb5Yw8Ct6Ax0Ze2Hd4Jk7Gl1Sv3Fu9Bo5Ri== but got sha512-Lm3Zp8Qa1Wd6Xs0Ek4Rc7Vf2Tb9Yn5Ug1Hi8Oj3Kl6Mz0Nx4Pq7As2Dg5Fh9Jw1Ce6Bv3Rt8Iy0Ou4Sk7Gl2Ea== (24301 bytes)
+E400, exit 1|1|npm error code E400\nnpm error 400 Bad Request - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2
+E403, exit 1|1|npm error code E403\nnpm error 403 403 Forbidden - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2\nnpm error 403 In most cases, you or one of your dependencies are requesting\nnpm error 403 a package version that is forbidden by your security policy, or\nnpm error 403 on a server you do not have access to.
+E409, exit 1|1|npm error code E409\nnpm error 409 Conflict - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2
+E600, beside the E5xx family, exit 1|1|npm error code E600\nnpm error 600 undefined - GET https://registry.npmjs.org/-/npm/v1/keys
+E50, beside the E5xx family, exit 1|1|npm error code E50\nnpm error 50 undefined - GET https://registry.npmjs.org/-/npm/v1/keys
+EINTEGRITYSIGNATURE, exit 1|1|npm error code EINTEGRITYSIGNATURE\nnpm error @smithy/core@3.41.1 has an invalid registry signature with keyid: SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA and signature: MEUCIQDm2Vj0kq7Ry5fWbZc3Xn1Lt8Hs4Pa6Ge2Ow9Ui5Kd0AIgT3nYb7Rx1Qw5Ej8Zp2Mc6Vf0Lk4Hs9Ga3Do7Iu1Nr8=
+EATTESTATIONVERIFY, exit 1|1|npm error code EATTESTATIONVERIFY\nnpm error @smithy/core@3.41.1 failed to verify attestation: signature verification failed
+EMISSINGSIGNATUREKEY, exit 1|1|npm error code EMISSINGSIGNATUREKEY\nnpm error @smithy/core@3.41.1 has a registry signature with keyid: SHA256:q8Fy2bJ0Tw4Zk6Nm1Pd9Rs3Vx5Ce7Hg2Lj4Oa6Ub8Iy but no corresponding public key can be found
+EEXPIREDSIGNATUREKEY, exit 1|1|npm error code EEXPIREDSIGNATUREKEY\nnpm error @smithy/core@3.41.1 has a registry signature with keyid: SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA but the corresponding public key has expired 2025-01-29T00:00:00.000Z
+EATTESTATIONSUBJECT, exit 1|1|npm error code EATTESTATIONSUBJECT\nnpm error @smithy/core@3.41.1 package name and version (PURL): pkg:npm/%40smithy/core@3.41.1 doesn't match what was signed: pkg:npm/%40smithy/core@3.41.0
 ANSWERS
 
 # The answers of item 49's cases: a clean run (the shape of case 1), a refused
@@ -376,12 +394,22 @@ expect_stdout_ends "$L" 2
 expect_kept "$L" 1
 expect_unnamed "$L"
 
-# 7: each code of the list is retried, in the words npm prints for it (E500
-#    and E504 for the E5xx family; ECONNREFUSED, EAI_AGAIN and ENOTFOUND carry
-#    a syscall line before their reason), and the code line counts on stdout
-#    too. Each: a read failure, then a clean run; exit 0, two calls, one retry
-#    line naming the code, attempt 2 and npm's reason line. The codes that are
-#    not retried are case 3's.
+# 7: each code of the list is retried, in the words npm prints for it (E500,
+#    E504, E520 and E599 for the E5xx family, the whole of E500 to E599: a
+#    proxy's 520 to 524 are the 5xx most likely in front of the registry, and a
+#    status without a reason phrase prints "undefined"; ECONNREFUSED,
+#    EAI_AGAIN, ENOTFOUND, EAI_FAIL and ENETUNREACH carry a syscall line before
+#    their reason), and the code line counts on stdout too. Since the review of
+#    PR I (finding 4, RED-184) the list also holds the timeouts npm 10's own
+#    fetch layer retries (make-fetch-happen lib/remote.js RETRY_ERRORS,
+#    @npmcli/agent: ECONNECTIONTIMEOUT, EIDLETIMEOUT, ERESPONSETIMEOUT,
+#    ETRANSFERTIMEOUT), the codes npm's error messages group with ECONNRESET
+#    and ETIMEDOUT (lib/utils/error-message.js: ERR_SOCKET_TIMEOUT, EAI_FAIL),
+#    the network not reaching the host (EHOSTUNREACH, at the Sigstore key
+#    server npm reads before the registry; ENETUNREACH) and the registry's
+#    request timeout (E408). Each: a read failure, then a clean run; exit 0, two
+#    calls, one retry line naming the code, attempt 2 and npm's reason line.
+#    The codes that are not retried are case 3's, and npm 9's wording case 15's.
 while IFS='|' read -r label code stream lines reason; do
   L="retried, $label"
   fresh
@@ -407,6 +435,17 @@ ENOTFOUND|ENOTFOUND|err|npm error code ENOTFOUND\nnpm error syscall getaddrinfo\
 E429|E429|err|npm error code E429\nnpm error 429 Too Many Requests - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2|429 Too Many Requests - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2
 E500|E500|err|npm error code E500\nnpm error 500 Internal Server Error - GET https://registry.npmjs.org/-/npm/v1/keys|500 Internal Server Error - GET https://registry.npmjs.org/-/npm/v1/keys
 E504|E504|err|npm error code E504\nnpm error 504 Gateway Time-out - GET https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1|504 Gateway Time-out - GET https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1
+ECONNECTIONTIMEOUT|ECONNECTIONTIMEOUT|err|npm error code ECONNECTIONTIMEOUT\nnpm error errno ECONNECTIONTIMEOUT\nnpm error request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: Timeout connecting to host `registry.npmjs.org:443`|request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: Timeout connecting to host `registry.npmjs.org:443`
+EIDLETIMEOUT|EIDLETIMEOUT|err|npm error code EIDLETIMEOUT\nnpm error errno EIDLETIMEOUT\nnpm error request to https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2 failed, reason: Idle timeout reached for host `registry.npmjs.org:443`|request to https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2 failed, reason: Idle timeout reached for host `registry.npmjs.org:443`
+ERESPONSETIMEOUT|ERESPONSETIMEOUT|err|npm error code ERESPONSETIMEOUT\nnpm error errno ERESPONSETIMEOUT\nnpm error request to https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 failed, reason: Response timeout connecting to host `registry.npmjs.org`|request to https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 failed, reason: Response timeout connecting to host `registry.npmjs.org`
+ETRANSFERTIMEOUT|ETRANSFERTIMEOUT|err|npm error code ETRANSFERTIMEOUT\nnpm error errno ETRANSFERTIMEOUT\nnpm error Invalid response body while trying to fetch https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1: Transfer timeout for `registry.npmjs.org`|Invalid response body while trying to fetch https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1: Transfer timeout for `registry.npmjs.org`
+ERR_SOCKET_TIMEOUT|ERR_SOCKET_TIMEOUT|err|npm error code ERR_SOCKET_TIMEOUT\nnpm error errno ERR_SOCKET_TIMEOUT\nnpm error network request to https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2 failed, reason: Socket timeout\nnpm error network This is a problem related to network connectivity.|request to https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2 failed, reason: Socket timeout
+EAI_FAIL|EAI_FAIL|err|npm error code EAI_FAIL\nnpm error syscall getaddrinfo\nnpm error errno EAI_FAIL\nnpm error network request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: getaddrinfo EAI_FAIL registry.npmjs.org\nnpm error network This is a problem related to network connectivity.|request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: getaddrinfo EAI_FAIL registry.npmjs.org
+EHOSTUNREACH, the Sigstore key server|EHOSTUNREACH|err|npm error code EHOSTUNREACH\nnpm error errno EHOSTUNREACH\nnpm error request to https://tuf-repo-cdn.sigstore.dev/timestamp.json failed, reason: |request to https://tuf-repo-cdn.sigstore.dev/timestamp.json failed
+ENETUNREACH|ENETUNREACH|err|npm error code ENETUNREACH\nnpm error syscall connect\nnpm error errno ENETUNREACH\nnpm error request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: connect ENETUNREACH 2606:4700::6810:b22:443 - Local (:::0)|request to https://registry.npmjs.org/-/npm/v1/keys failed, reason: connect ENETUNREACH 2606:4700::6810:b22:443 - Local (:::0)
+E408|E408|err|npm error code E408\nnpm error 408 Request Timeout - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2|408 Request Timeout - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2
+E520|E520|err|npm error code E520\nnpm error 520 Origin Error - GET https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76|520 Origin Error - GET https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76
+E599|E599|err|npm error code E599\nnpm error 599 undefined - GET https://registry.npmjs.org/-/npm/v1/keys|599 undefined - GET https://registry.npmjs.org/-/npm/v1/keys
 ANSWERS
 
 # 8: the rests are the rule's (definition-lib.sh retry_rest): with
@@ -610,6 +649,26 @@ done <<'ANSWERS'
 EINTEGRITYSIGNATURE, then FETCH_ERROR|npm error code EINTEGRITYSIGNATURE\nnpm error @smithy/core@3.41.1 has an invalid registry signature with keyid: SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA and signature: MEUCIQDm2Vj0kq7Ry5fWbZc3Xn1Lt8Hs4Pa6Ge2Ow9Ui5Kd0AIgT3nYb7Rx1Qw5Ej8Zp2Mc6Vf0Lk4Hs9Ga3Do7Iu1Nr8=\nnpm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
 E404, then E503|npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/-/npm/v1/attestations/json5@2.2.3 - Not found\nnpm error code E503\nnpm error 503 Service Unavailable - GET https://registry.npmjs.org/-/npm/v1/keys
 ANSWERS
+
+# 15: npm 9's wording is not read as a code (item 49; review of PR I, finding
+#     4; RED-184): npm 10, the runner's npm on 2026-12-07, writes "npm error
+#     code FETCH_ERROR", and npm 9 and earlier wrote "npm ERR! code
+#     FETCH_ERROR"; the script reads npm 10's words only. The 2026-12-07 answer
+#     in npm 9's words (its JSON reason in Node 18's words), then a clean run.
+#     A guard that this is deliberate: npm's exit 1 at once, one call, the
+#     lines passed through, no retry line, no named line.
+FETCH_1207_NPM9='npm ERR! code FETCH_ERROR\nnpm ERR! errno FETCH_ERROR\nnpm ERR! invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1 reason: Unexpected token O in JSON at position 0\n\nnpm ERR! A complete log of this run can be found in: /home/runner/.npm/_logs/2026-12-07T13_21_44_621Z-debug-0.log\n'
+L="npm 9 wording (npm ERR! code FETCH_ERROR), not read as a code"
+fresh
+answer 1 "" "$FETCH_1207_NPM9"
+answer 0 "$CLEAN"
+run
+expect_rc "$L" 1
+expect_calls "$L" 1
+expect_asked "$L"
+expect_carried "$L"
+expect_no_retry "$L"
+expect_unnamed "$L"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all npm-audit-signatures tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
