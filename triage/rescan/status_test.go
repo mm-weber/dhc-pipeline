@@ -2357,6 +2357,84 @@ func TestBuildStatus_FixtureAttestations(t *testing.T) {
 	}
 }
 
+// The attestation of each digest (F69, Req 6.64; task 17): the status carries,
+// per digest, what the re-attestation record says of it, in one of five words,
+// beside the document field the reader of older data reads. Example: grafana
+// 13.1.2 (sha256:9f8e...) whose arm64 scan failed today was skipped by the
+// re-attestation; the registry shows its OpenVEX attestation, so it reads
+// "attested earlier, not re-checked today", not "not attested".
+func TestBuildStatus_EachDigestCarriesItsAttestation(t *testing.T) {
+	const (
+		skipped    = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		reattested = "sha256:4c1d2acf6fbf654a3289b370f2891c1869d9b0f82bb4c9a2e18e859e578a86cd"
+		unchanged  = "sha256:7e3f95ad3e780dc7ebf53bc7fb7d46de1272aea37caf2f10b53eb90c8fe9aac1"
+		none       = "sha256:d2a97040718fedbc08efceaa8893eee7bc0ceb1aa4ae9edb07b78dc6a10276a3"
+		unknown    = "sha256:38f6e8c212327b140ebcb68cd8e2310ec0f984bc1b11d5d28aef5acad85c3572"
+		failed     = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
+	)
+	report := TrivyReport{CreatedAt: "2026-12-05T06:00:00Z", ArtifactName: grafanaRepo + "@" + reattested}
+	in := policyInputs("2026-12-05")
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: reattested, Tags: []string{"13.1.5-alpine3.23"}, Document: doc(), Reports: []TrivyReport{report}, Attestation: "attested"},
+		{Repository: grafanaRepo, Digest: skipped, Tags: []string{"13.1.2-alpine3.23"}, Attestation: "attested earlier, not re-checked today"},
+		{Repository: valkeyRepo, Digest: unchanged, Tags: []string{"9-alpine3.23"}, Document: doc(), Attestation: "attested"},
+		{Repository: valkeyRepo, Digest: none, Tags: []string{"9.1-alpine3.23"}, Attestation: "not attested"},
+		{Repository: valkeyRepo, Digest: unknown, Tags: []string{"9.0-alpine3.23"}, Attestation: "not re-checked, attestation unknown"},
+		{Repository: valkeyRepo, Digest: failed, Tags: []string{"9-alpine3.23-compat"}, Attestation: "not re-attested today", AttestationFailed: "compile"},
+	}
+	data, err := json.Marshal(BuildStatus(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Repositories []struct {
+			Repository string
+			Digests    []map[string]any
+		}
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	byDigest := map[string]map[string]any{}
+	for _, r := range got.Repositories {
+		for _, d := range r.Digests {
+			byDigest[d["digest"].(string)] = d
+		}
+	}
+	for _, c := range []struct {
+		name, digest, attestation, failed string
+		document                          bool
+	}{
+		{"re-attested today", reattested, "attested", "", true},
+		{"skipped, attested earlier", skipped, "attested earlier, not re-checked today", "", false},
+		{"unchanged today", unchanged, "attested", "", true},
+		{"skipped, none shown", none, "not attested", "", false},
+		{"skipped, the registry could not say", unknown, "not re-checked, attestation unknown", "", false},
+		{"failed, with its reason", failed, "not re-attested today", "compile", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, ok := byDigest[c.digest]
+			if !ok {
+				t.Fatalf("%s is in the status", c.digest)
+			}
+			if d["attestation"] != c.attestation {
+				t.Errorf("attestation of %s: want %q, got %v", c.digest, c.attestation, d["attestation"])
+			}
+			if c.failed != "" && d["attestation_failed"] != c.failed {
+				t.Errorf("a failed re-attestation carries its reason: want %q, got %v", c.failed, d["attestation_failed"])
+			}
+			if c.failed == "" {
+				if _, has := d["attestation_failed"]; has {
+					t.Errorf("only a failed re-attestation carries a reason: got %v", d["attestation_failed"])
+				}
+			}
+			if doc, has := d["document"]; !has || doc != c.document {
+				t.Errorf("the document field stays in the JSON for the reader of older data: want %v, got %v (present %v)", c.document, doc, has)
+			}
+		})
+	}
+}
+
 func TestBuildStatus_PartialScanInventsNoAbsence(t *testing.T) {
 	in := policyInputs("2026-09-05")
 	arm := "sha256:5cd9002a2e453d1134f8f028bb173cab19a3870171dbba5ce85baf6da2791690"
@@ -2652,4 +2730,2143 @@ func TestBuildStatus_GeneratedAtIsTheWallClockWhenNowIsUnset(t *testing.T) {
 		t.Errorf("generated_at is the time of the build: want between %s and %s, got %q",
 			before.Format(time.RFC3339), after.Format(time.RFC3339), s.GeneratedAt)
 	}
+}
+
+// -----------------------------------------------------------------------------
+// Req 6.66, 6.47 (F72): one status issue per UTC month, the rollover in the builder
+// -----------------------------------------------------------------------------
+
+// The month in the status and the rollover (spec.md, Plan 2.4, batch 2, PR B
+// item 12). rescan-status takes --month, --rollover and --previous-issue;
+// they reach the builder as StatusInputs.Month, .Rollover and .PreviousIssue.
+// With the rollover, the previous rows with status fixed are dropped before
+// the clocks are computed, so the new month starts from the previous status's
+// open findings only. The spec's example: December's issue holds 40 rows, 12
+// of them fixed; January's first issue starts from the 28 open ones; a
+// finding fixed on 2027-01-01 itself is computed against December's open rows
+// and is January's first fixed row. The body carries both markers (the one
+// scripts/status-issue.sh finds the issue by, and the month it reads) and
+// "Earlier months: #M"; the JSON carries the month.
+func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testing.T) {
+	const decemberIssue = 500
+	cve := func(n int) string { return "CVE-2026-2" + strconv.Itoa(1000+n) }
+	// December's rows: 0..23 undecided, 24..27 decided (affected), 28..39 fixed
+	var december []FindingClock
+	for n := 0; n < 40; n++ {
+		f := FindingClock{Repository: grafanaRepo, ID: cve(n), Severity: "HIGH", FirstSeen: "2026-11-15T00:00:00Z"}
+		switch {
+		case n < 24:
+			f.Status = "undecided"
+		case n < 28:
+			f.Status, f.Decision, f.Decided = "decided", "affected", "2026-11-20T00:00:00Z"
+		default:
+			f.Status, f.Fixed, f.DaysToFix = "fixed", "2026-12-0"+strconv.Itoa(1+n%9), days(17)
+		}
+		december = append(december, f)
+	}
+	// the open row 23 is first seen on 2026-12-10 and absent on 2027-01-01
+	december[23].FirstSeen = "2026-12-10T00:00:00Z"
+
+	// December's data links November's issue #400
+	january := func(rollover bool, previousIssue int) StatusData {
+		in := policyInputs("2027-01-01")
+		in.Month = "2027-01"
+		in.Rollover = rollover
+		in.PreviousIssue = previousIssue
+		in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", PreviousIssue: 400, Findings: december}
+		var reported []TrivyVuln
+		var sts []VEXStatement
+		for n := 0; n < 28; n++ {
+			if n == 23 {
+				continue // fixed today
+			}
+			reported = append(reported, high(cve(n)))
+			if n >= 24 {
+				sts = append(sts, affected(cve(n), "2026-11-20T00:00:00Z", "2026-11-20T00:00:00Z"))
+			}
+		}
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx,
+			Document: doc(sts...), Reports: []TrivyReport{present("2027-01-01T06:00:00Z", reported, nil)}}}
+		return BuildStatus(in)
+	}
+
+	s := january(true, decemberIssue)
+	for n := 28; n < 40; n++ {
+		if _, ok := packageClock(s, grafanaRepo, cve(n), ""); ok {
+			t.Errorf("a row fixed in December stays in December's issue; %s is in January's", cve(n))
+		}
+	}
+	if ag := s.Aggregates; ag.Findings != 28 || ag.Undecided != 23 || ag.Decided != 4 || ag.Fixed != 1 {
+		t.Errorf("January starts from December's 28 open rows, one of them fixed today; got %+v", ag)
+	}
+	if f := clock(t, s, grafanaRepo, cve(23)); f.Status != "fixed" || f.Fixed != "2027-01-01" || f.DaysToFix == nil || *f.DaysToFix != 22 {
+		t.Errorf("a finding absent on 2027-01-01 is computed against December's open rows and is January's first fixed row, 22 days after first seen; got %+v", f)
+	}
+	// a decided row is open: it crosses the rollover with its first-seen date
+	for n := 24; n < 28; n++ {
+		if f := clock(t, s, grafanaRepo, cve(n)); f.Status != "decided" || f.FirstSeen != "2026-11-15T00:00:00Z" {
+			t.Errorf("a decided row keeps its first-seen date 2026-11-15 across the rollover; got %+v", f)
+		}
+	}
+	if s.Month != "2027-01" {
+		t.Errorf("the status carries its month; got %q", s.Month)
+	}
+
+	body := RenderStatusIssue(s)
+	for _, want := range []string{StatusMarker, "<!-- catalogue-status-month: 2027-01 -->", "Earlier months: #500", "fixed (1)"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the January body carries %q; got:\n%s", want, body)
+		}
+	}
+	raw, ok := ExtractFencedJSON(body)
+	if !ok {
+		t.Fatalf("no fenced json block in:\n%s", body)
+	}
+	var data map[string]any
+	if err := json.Unmarshal(raw, &data); err != nil {
+		t.Fatalf("fenced block does not parse: %v", err)
+	}
+	if data["month"] != "2027-01" {
+		t.Errorf("month joins the JSON; got %v in:\n%s", data["month"], raw)
+	}
+	if back, err := ParseStatus(raw); err != nil || back.Month != "2027-01" {
+		t.Errorf("the month round-trips through the data; got %q, %v", back.Month, err)
+	}
+
+	// a status naming no earlier issue, by previous_issue or by the list, has no "Earlier months" line
+	s.PreviousIssue = 0
+	s.EarlierIssues = nil
+	if body := RenderStatusIssue(s); strings.Contains(body, "Earlier months") {
+		t.Errorf("no earlier issue given, none named; got:\n%s", body)
+	}
+
+	// without --rollover the previous fixed rows are carried forward, as before
+	kept := january(false, decemberIssue)
+	if ag := kept.Aggregates; ag.Findings != 40 || ag.Fixed != 13 {
+		t.Errorf("only the rollover drops the fixed rows; without it all 40 stay, 13 fixed; got %+v", ag)
+	}
+
+	// a rollover without --previous-issue links nothing, not December's #400
+	if unlinked := january(true, 0); unlinked.PreviousIssue != 0 || strings.Contains(RenderStatusIssue(unlinked), "Earlier months") {
+		t.Errorf("a rollover without --previous-issue does not carry the previous status's #400; got %d", unlinked.PreviousIssue)
+	}
+}
+
+// The earlier month's issue is part of the published data (F72 follow-up,
+// found by GREEN-121). The workflow passes --previous-issue only on the
+// rollover day, so the number has to ride in the status data (JSON
+// "previous_issue", absent when 0) and be carried forward from the previous
+// status when no --previous-issue is given and no rollover happens; a
+// rollover with --previous-issue sets the new value. December rolls over from
+// #151 on 2026-12-06; on 2026-12-07 rescan-status runs without
+// --previous-issue and the body still says "Earlier months: #151"; on
+// 2027-01-01 it rolls over with --previous-issue 170 and names both, newest
+// first, #170 with the previous status's month (Req 6.66 as amended
+// 2026-12-06).
+func TestBuildStatus_PreviousIssueIsCarriedForwardInTheData(t *testing.T) {
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) (string, map[string]any, StatusData) {
+		t.Helper()
+		body := RenderStatusIssue(s)
+		raw, ok := ExtractFencedJSON(body)
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", body)
+		}
+		var data map[string]any
+		if err := json.Unmarshal(raw, &data); err != nil {
+			t.Fatalf("fenced block does not parse: %v", err)
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return body, data, back
+	}
+
+	// before any rollover: no earlier issue, no key in the data; built
+	// without a month, as the legacy issue #151 it stands for named none (it
+	// was published before months existed)
+	in := policyInputs("2026-12-05")
+	_, data, november := publish(BuildStatus(in))
+	if _, ok := data["previous_issue"]; ok {
+		t.Errorf("no earlier issue, no previous_issue in the data; got %v", data["previous_issue"])
+	}
+
+	// 2026-12-06: the rollover from #151
+	in = policyInputs("2026-12-06")
+	in.Month = "2026-12"
+	in.Rollover = true
+	in.PreviousIssue = 151
+	in.Previous = &november
+	body, data, dec6 := publish(BuildStatus(in))
+	if !strings.Contains(body, "Earlier months: #151") {
+		t.Errorf("the rollover day links #151; got:\n%s", body)
+	}
+	if data["previous_issue"] != float64(151) {
+		t.Errorf("the data carries previous_issue 151; got %v", data["previous_issue"])
+	}
+
+	// 2026-12-07: no --previous-issue, no rollover; the number is carried forward
+	in = policyInputs("2026-12-07")
+	in.Month = "2026-12"
+	in.Previous = &dec6
+	body, data, dec7 := publish(BuildStatus(in))
+	if !strings.Contains(body, "Earlier months: #151") {
+		t.Errorf("the day after the rollover still links #151; got:\n%s", body)
+	}
+	if data["previous_issue"] != float64(151) {
+		t.Errorf("previous_issue 151 is carried forward; got %v", data["previous_issue"])
+	}
+
+	// 2027-01-01: the rollover with --previous-issue 170 sets the new value
+	// and puts it in front of #151
+	in = policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 170
+	in.Previous = &dec7
+	body, data, _ = publish(BuildStatus(in))
+	if line := "\nEarlier months: #170 (2026-12), #151\n"; !strings.Contains(body, line) {
+		t.Errorf("January links #170 with the previous status's month, then #151; got:\n%s", body)
+	}
+	if data["previous_issue"] != float64(170) {
+		t.Errorf("the rollover sets previous_issue 170; got %v", data["previous_issue"])
+	}
+}
+
+// -----------------------------------------------------------------------------
+// F71, Req 6.63: last known clocks for a digest whose re-attestation failed
+// -----------------------------------------------------------------------------
+
+// The digest of the spec's example (PR C item 18): valkey@sha256:1a2b...,
+// whose re-attestation failed today with "previous document unreadable".
+const failedValkeyIdx = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
+
+// failedValkey is that digest as the status is given it: scanned today, its
+// re-attestation failed with the reason, and whatever document the work
+// directory holds (nil for none).
+func failedValkey(document *VEXDocument, reports ...TrivyReport) SupportedDigest {
+	return SupportedDigest{Repository: valkeyRepo, Digest: failedValkeyIdx, Tags: []string{"9-alpine3.23-compat"},
+		Document: document, Reports: reports,
+		Attestation: "not re-attested today", AttestationFailed: "previous document unreadable"}
+}
+
+// rowJSON is one status row as the published JSON carries it.
+func rowJSON(t *testing.T, f FindingClock) map[string]any {
+	t.Helper()
+	data, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// A finding carried only by a digest whose re-attestation failed keeps its
+// previous row: status, first seen, decided and the attested decision, as
+// the last published status had them, whatever the failed digest's document
+// says today. A repository with a failed digest writes no fix date that day:
+// a previous valkey row absent today stays as it was, while a grafana row
+// absent from its healthy repository turns fixed as before. The spec's
+// example: the HIGH first seen 2026-11-02, decided 2026-11-05, keeps both
+// dates; nothing in valkey turns "fixed" on 2026-12-05.
+func TestBuildStatus_FailedReattestationKeepsTheLastKnownClocks(t *testing.T) {
+	const (
+		kept     = "CVE-2026-31001" // on the failed digest only, with a previous row
+		absentV  = "CVE-2026-31002" // valkey, previous row, absent today
+		absentG  = "CVE-2026-31003" // grafana, previous row, absent today
+		decidedV = "CVE-2026-31004" // valkey, previous fixed row stays fixed
+	)
+	attested := &AttestedDecision{Status: "affected", Treatment: "mitigated",
+		Statement: "mitigated: the listener is bound to localhost", Summary: "affected, mitigated"}
+	in := policyInputs("2026-12-05")
+	in.Previous = previousWith(
+		FindingClock{Repository: valkeyRepo, ID: kept, Severity: "HIGH", Digests: []string{failedValkeyIdx},
+			Status: "decided", Decision: "affected", FirstSeen: "2026-11-02T00:00:00Z", Decided: "2026-11-05T00:00:00Z",
+			Attested: attested, DaysToDecision: days(3)},
+		FindingClock{Repository: valkeyRepo, ID: absentV, Severity: "HIGH",
+			Status: "undecided", FirstSeen: "2026-11-10T00:00:00Z"},
+		FindingClock{Repository: grafanaRepo, ID: absentG, Severity: "HIGH",
+			Status: "undecided", FirstSeen: "2026-11-10T00:00:00Z"},
+		FindingClock{Repository: valkeyRepo, ID: decidedV, Severity: "HIGH",
+			Status: "fixed", FirstSeen: "2026-11-01T00:00:00Z", Fixed: "2026-11-20", DaysToFix: days(19)},
+	)
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Document: doc(), Attestation: "attested",
+			Reports: []TrivyReport{present("2026-12-05T06:00:00Z", nil, nil)}},
+		{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(), Attestation: "attested",
+			Reports: []TrivyReport{present("2026-12-05T06:00:00Z", nil, nil)}},
+		// the failed digest's work directory holds a document that would
+		// reopen the finding today; it is not the attested one and is not read
+		failedValkey(doc(stmt(kept, "under_investigation", "2026-12-05T05:00:00Z")),
+			present("2026-12-05T06:00:00Z", []TrivyVuln{high(kept)}, nil)),
+	}
+	s := BuildStatus(in)
+
+	f := clock(t, s, valkeyRepo, kept)
+	if f.Status != "decided" || f.Decision != "affected" || f.FirstSeen != "2026-11-02T00:00:00Z" || f.Decided != "2026-11-05T00:00:00Z" {
+		t.Errorf("a finding only on a failed digest keeps its previous row: decided (affected), first seen 2026-11-02, decided 2026-11-05; got %+v", f)
+	}
+	if !reflect.DeepEqual(f.Attested, attested) {
+		t.Errorf("a finding only on a failed digest keeps its previous attested decision %+v; got %+v", attested, f.Attested)
+	}
+	if f.Fixed != "" || f.AgeDays != nil {
+		t.Errorf("the kept row is neither fixed nor aged as undecided; got %+v", f)
+	}
+
+	if g := clock(t, s, valkeyRepo, absentV); g.Status != "undecided" || g.Fixed != "" || g.FirstSeen != "2026-11-10T00:00:00Z" {
+		t.Errorf("a repository with a failed digest writes no fix date that day: the valkey row absent today stays undecided, first seen 2026-11-10; got %+v", g)
+	}
+	if g := clock(t, s, valkeyRepo, decidedV); g.Status != "fixed" || g.Fixed != "2026-11-20" {
+		t.Errorf("a row fixed before keeps its fix date; got %+v", g)
+	}
+	for _, r := range s.Findings {
+		if r.Repository == valkeyRepo && r.Fixed == "2026-12-05" {
+			t.Errorf("nothing in valkey turns fixed on the day a valkey digest failed; got %+v", r)
+		}
+	}
+	if g := clock(t, s, grafanaRepo, absentG); g.Status != "fixed" || g.Fixed != "2026-12-05" {
+		t.Errorf("a repository without a failed digest still writes its fix date: the grafana row absent today is fixed today; got %+v", g)
+	}
+}
+
+// A finding also on a healthy digest of the same repository is computed from
+// the healthy digests alone: the failed digest's document neither reopens it
+// nor moves its first seen. Example: valkey's healthy digest decides the HIGH
+// not_affected, first seen 2026-11-20; the failed digest's work directory
+// holds an under_investigation from 2026-10-01 for it. The row reads decided
+// (not_affected), first seen 2026-11-20.
+func TestBuildStatus_FindingAlsoOnAHealthyDigestIsComputedFromTheHealthyOnes(t *testing.T) {
+	const cve = "CVE-2026-31011"
+	in := policyInputs("2026-12-05")
+	in.Digests = []SupportedDigest{
+		{Repository: valkeyRepo, Digest: valkeyIdx, Attestation: "attested",
+			Document: doc(stmt(cve, "not_affected", "2026-11-20T00:00:00Z")),
+			Reports:  []TrivyReport{present("2026-12-05T06:00:00Z", nil, []TrivyVuln{high(cve)})}},
+		failedValkey(doc(stmt(cve, "under_investigation", "2026-10-01T00:00:00Z")),
+			present("2026-12-05T06:00:00Z", []TrivyVuln{high(cve)}, nil)),
+	}
+	f := clock(t, BuildStatus(in), valkeyRepo, cve)
+	if f.Status != "decided" || f.Decision != "not_affected" || f.Decided != "2026-11-20T00:00:00Z" {
+		t.Errorf("a finding also on a healthy digest is decided as the healthy digest says (not_affected, 2026-11-20); got %+v", f)
+	}
+	if f.FirstSeen != "2026-11-20T00:00:00Z" {
+		t.Errorf("first seen is read from the healthy digest, 2026-11-20, not the failed digest's 2026-10-01; got %q", f.FirstSeen)
+	}
+	if f.Attested == nil || f.Attested.Status != "not_affected" {
+		t.Errorf("the attested decision is the healthy digest's not_affected; got %+v", f.Attested)
+	}
+}
+
+// A finding on a failed digest with no previous row has no attested statement:
+// it is shown undecided from today's report, first seen the report's time,
+// its severity the report's and its ceiling the policy's for that severity,
+// and the row says so in the JSON, "attestation": "not re-attested today".
+// The failed digest's document, which here decides it, is not read. A row
+// computed from a healthy digest carries no such mark.
+func TestBuildStatus_NewFindingOnAFailedDigestIsUndecidedAndMarked(t *testing.T) {
+	const (
+		fresh   = "CVE-2026-31021" // on the failed digest only, no previous row
+		healthy = "CVE-2026-31022" // on the healthy digest
+	)
+	in := policyInputs("2026-12-05")
+	in.Digests = []SupportedDigest{
+		{Repository: valkeyRepo, Digest: valkeyIdx, Attestation: "attested",
+			Document: doc(stmt(healthy, "under_investigation", "2026-12-01T00:00:00Z")),
+			Reports:  []TrivyReport{present("2026-12-05T06:00:00Z", []TrivyVuln{high(healthy)}, nil)}},
+		failedValkey(doc(stmt(fresh, "not_affected", "2026-12-04T00:00:00Z")),
+			present("2026-12-05T06:20:00Z", nil, []TrivyVuln{high(fresh)})),
+	}
+	s := BuildStatus(in)
+
+	f := clock(t, s, valkeyRepo, fresh)
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" || f.Attested != nil {
+		t.Errorf("a finding on a failed digest with no previous row is undecided, with no attested decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if f.FirstSeen != "2026-12-05T06:20:00Z" || f.AgeDays == nil || *f.AgeDays != 0 {
+		t.Errorf("its first seen is today's report, 2026-12-05T06:20:00Z, age 0; got %+v", f)
+	}
+	if f.Severity != "HIGH" || f.CeilingDays == nil || *f.CeilingDays != 90 {
+		t.Errorf("its severity is the report's HIGH and its ceiling the policy's 90 days for HIGH; got severity %q, ceiling %s", f.Severity, intOrNA(f.CeilingDays))
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+
+	h := clock(t, s, valkeyRepo, healthy)
+	if _, has := rowJSON(t, h)["attestation"]; has {
+		t.Errorf("a row computed from a healthy digest carries no attestation mark; got %v", rowJSON(t, h)["attestation"])
+	}
+}
+
+// A row drawn from a failed digest's report keeps its mark while the digest
+// still fails (F71, Req 6.63, PR C item 18: the previous row is kept
+// unchanged). Day 1's row is new on the failed digest and is marked "not
+// re-attested today"; on day 2 the same digest fails again and the row is
+// carried from day 1's published status, read back from the issue body's
+// JSON as the next run reads it. It keeps the mark, its status and its
+// first seen. Example: valkey@sha256:1a2b... fails with "compile" on
+// 2026-12-06 and again on 2026-12-07; CVE-2026-31004 is new on it on day 1.
+func TestBuildStatus_NewFindingOnAFailedDigestKeepsItsMarkWhileTheDigestStillFails(t *testing.T) {
+	const cve = "CVE-2026-31004"
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) StatusData {
+		t.Helper()
+		raw, ok := ExtractFencedJSON(RenderStatusIssue(s))
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", RenderStatusIssue(s))
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return back
+	}
+	// the failed digest of one day: its re-attestation failed at the compile
+	// step, its report of that day lists the finding, no document is read
+	failedOn := func(reportAt string) SupportedDigest {
+		d := failedValkey(nil, present(reportAt, []TrivyVuln{high(cve)}, nil))
+		d.AttestationFailed = "compile"
+		return d
+	}
+
+	// 2026-12-06: new on the failed digest, no previous row
+	in := policyInputs("2026-12-06")
+	in.Digests = []SupportedDigest{failedOn("2026-12-06T06:20:00Z")}
+	dec6 := publish(BuildStatus(in))
+	first := clock(t, dec6, valkeyRepo, cve)
+	if first.Status != "undecided" || first.FirstSeen != "2026-12-06T06:20:00Z" || first.Attestation != "not re-attested today" {
+		t.Fatalf("day 1: the new finding is undecided, first seen 2026-12-06T06:20:00Z, marked \"not re-attested today\" in the published data; got %+v", first)
+	}
+
+	// 2026-12-07: the same digest fails again; the row is the previous one
+	in = policyInputs("2026-12-07")
+	in.Previous = &dec6
+	in.Digests = []SupportedDigest{failedOn("2026-12-07T06:20:00Z")}
+	f := clock(t, BuildStatus(in), valkeyRepo, cve)
+	if f.Status != "undecided" || f.FirstSeen != "2026-12-06T06:20:00Z" {
+		t.Errorf("day 2: the row keeps its status undecided and first seen 2026-12-06T06:20:00Z; got %+v", f)
+	}
+	if f.Decision != "" || f.Decided != "" || f.Attested != nil {
+		t.Errorf("day 2: the row stays without a decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("day 2: the row keeps \"attestation\": \"not re-attested today\" while its only digest still fails; got %v", got)
+	}
+}
+
+// A row carried only by failed digests takes its severity and KEV from the
+// previous row (F71, Req 6.63; review of PR C): the severity is the previous
+// row's whatever today's report rates it, and the row is a KEV finding when
+// the previous row or today's KEV catalogue says so. Example: valkey's failed
+// digest valkey@sha256:1a2b... reports CVE-2026-31031 CRITICAL today, rated
+// HIGH in the previous row, and the row stays HIGH; CVE-2026-31032 was KEV in
+// the previous row and is not in today's catalogue, CVE-2026-31033 is in
+// today's catalogue only: both rows are KEV.
+func TestBuildStatus_RowOnlyOnFailedDigestsKeepsThePreviousSeverityAndKEV(t *testing.T) {
+	const (
+		rerated   = "CVE-2026-31031" // HIGH in the previous row, CRITICAL in today's report
+		kevBefore = "CVE-2026-31032" // KEV in the previous row only
+		kevToday  = "CVE-2026-31033" // KEV in today's catalogue only
+	)
+	row := func(cve string, kev bool) FindingClock {
+		return FindingClock{Repository: valkeyRepo, ID: cve, Severity: "HIGH", KEV: kev, Digests: []string{failedValkeyIdx},
+			Status: "undecided", FirstSeen: "2026-11-02T00:00:00Z"}
+	}
+	in := policyInputs("2026-12-05")
+	in.KEV = map[string]bool{kevToday: true}
+	in.Previous = previousWith(row(rerated, false), row(kevBefore, true), row(kevToday, false))
+	in.Digests = []SupportedDigest{failedValkey(nil,
+		present("2026-12-05T06:00:00Z", []TrivyVuln{critical(rerated), high(kevBefore), high(kevToday)}, nil))}
+	s := BuildStatus(in)
+
+	if f := clock(t, s, valkeyRepo, rerated); f.Severity != "HIGH" {
+		t.Errorf("%s keeps the previous row's severity HIGH, not today's CRITICAL; got %q", rerated, f.Severity)
+	}
+	if f := clock(t, s, valkeyRepo, kevBefore); !f.KEV {
+		t.Errorf("%s was KEV in the previous row: the carried row is KEV; got %+v", kevBefore, f)
+	}
+	if f := clock(t, s, valkeyRepo, kevToday); !f.KEV {
+		t.Errorf("%s is in today's KEV catalogue: the carried row is KEV; got %+v", kevToday, f)
+	}
+}
+
+// A new finding carried by two failed digests of one repository is first seen
+// at the earlier of their two reports, whichever digest comes first (F71, Req
+// 6.63; review of PR C). Example: valkey@sha256:1a2b... and
+// valkey@sha256:505b... both failed at the compile step; CVE-2026-31041 is new
+// on both, reported at 06:20 on the one and 06:05 on the other: first seen
+// 2026-12-05T06:05:00Z.
+func TestBuildStatus_NewFindingOnTwoFailedDigestsIsFirstSeenAtTheEarlierReport(t *testing.T) {
+	const cve = "CVE-2026-31041"
+	later := failedValkey(nil, present("2026-12-05T06:20:00Z", []TrivyVuln{high(cve)}, nil))
+	earlierOne := failedValkey(nil, present("2026-12-05T06:05:00Z", []TrivyVuln{high(cve)}, nil))
+	earlierOne.Digest, earlierOne.Tags = valkeyIdx, []string{"9-alpine3.23"}
+	for _, c := range []struct {
+		name    string
+		digests []SupportedDigest
+	}{
+		{"the later report first", []SupportedDigest{later, earlierOne}},
+		{"the earlier report first", []SupportedDigest{earlierOne, later}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := policyInputs("2026-12-05")
+			in.Digests = c.digests
+			if f := clock(t, BuildStatus(in), valkeyRepo, cve); f.FirstSeen != "2026-12-05T06:05:00Z" {
+				t.Errorf("first seen is the earlier of the two reports, 2026-12-05T06:05:00Z; got %q", f.FirstSeen)
+			}
+		})
+	}
+}
+
+// The digest of the amended example (PR C item 18, Req 6.63 as amended on
+// 2026-12-06): valkey@sha256:64cbb1870ae4..., whose re-attestation failed
+// today at the compile step.
+const returnedValkeyIdx = "sha256:64cbb1870ae4c97f9ab18cf5a5165b026a0a186a7acfcb374678297071c33d31"
+
+// A finding last published fixed that a failed digest's report carries again
+// is not kept fixed (F71, Req 6.63 as amended 2026-12-06; review of PR C,
+// finding 1, the owner's option A): kept, the row would say "fixed" on a day
+// the scan sees the finding, which no healthy day says. It is shown
+// undecided, marked "not re-attested today", first seen the earlier of the
+// published one and today's report, with no decided date, no fix date and
+// no attested decision; the status and valkey's card count it among the
+// undecided findings, not the fixed ones. A finding on the same failed digest
+// whose previous row is not fixed is still kept unchanged. Example:
+// valkey@sha256:64cbb1870ae4... fails with "compile" on 2026-12-06; its report
+// carries CVE-2026-31005 (zlib, HIGH), first seen 2026-11-20, decided
+// 2026-11-22 and fixed 2026-12-02 in the published status, and CVE-2026-31006,
+// decided not_affected.
+func TestBuildStatus_FixedFindingBackOnAFailedDigestIsUndecidedAndMarked(t *testing.T) {
+	const (
+		returned = "CVE-2026-31005" // zlib: fixed in the previous row, in today's report again
+		kept     = "CVE-2026-31006" // decided not_affected in the previous row, in today's report
+		zlib     = "pkg:apk/alpine/zlib"
+	)
+	keptAttested := &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+		Statement: "the vulnerable function is not called", Summary: "not_affected, vulnerable code not in execute path"}
+	in := policyInputs("2026-12-06")
+	in.Previous = previousWith(
+		FindingClock{Repository: valkeyRepo, ID: returned, Package: zlib, Severity: "HIGH",
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-11-20T00:00:00Z", Decided: "2026-11-22T00:00:00Z", Fixed: "2026-12-02",
+			Attested: &AttestedDecision{Status: "affected", Treatment: "update",
+				Statement: "update: zlib 1.3.1-r2 removes it", Summary: "affected, update"},
+			DaysToDecision: days(2), DaysToFix: days(12)},
+		FindingClock{Repository: valkeyRepo, ID: kept, Severity: "HIGH", Digests: []string{returnedValkeyIdx},
+			Status: "decided", Decision: "not_affected", FirstSeen: "2026-11-15T00:00:00Z", Decided: "2026-11-18T00:00:00Z",
+			Attested: keptAttested, DaysToDecision: days(3)},
+	)
+	failed := failedValkey(nil, present("2026-12-06T06:20:00Z",
+		[]TrivyVuln{highOn(returned, zlib+"@1.3.1-r2?arch=x86_64&distro=3.23")}, []TrivyVuln{high(kept)}))
+	failed.Digest, failed.AttestationFailed = returnedValkeyIdx, "compile"
+	in.Digests = []SupportedDigest{failed}
+	s := BuildStatus(in)
+
+	f, ok := packageClock(s, valkeyRepo, returned, zlib)
+	if !ok {
+		t.Fatalf("no row for %s on %s in %+v", returned, zlib, s.Findings)
+	}
+	if f.Status != "undecided" {
+		t.Errorf("a finding published fixed that the failed digest's report carries again reads undecided, not %q; got %+v", f.Status, f)
+	}
+	if f.FirstSeen != "2026-11-20T00:00:00Z" || f.AgeDays == nil || *f.AgeDays != 16 {
+		t.Errorf("its first seen is the earlier of the published 2026-11-20 and today's report, age 16 days; got %+v", f)
+	}
+	if f.Decision != "" || f.Decided != "" || f.Fixed != "" || f.Attested != nil || f.DaysToDecision != nil || f.DaysToFix != nil {
+		t.Errorf("it has no decided date, no fix date and no attested decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+
+	k := clock(t, s, valkeyRepo, kept)
+	if k.Status != "decided" || k.Decision != "not_affected" || k.FirstSeen != "2026-11-15T00:00:00Z" ||
+		k.Decided != "2026-11-18T00:00:00Z" || k.Fixed != "" || k.Attestation != "" || !reflect.DeepEqual(k.Attested, keptAttested) {
+		t.Errorf("a finding on the same failed digest whose previous row is not fixed keeps that row unchanged: decided (not_affected), first seen 2026-11-15, decided 2026-11-18, attested %+v, no mark; got %+v (attested %+v)", keptAttested, k, k.Attested)
+	}
+
+	if ag := s.Aggregates; ag.Undecided != 1 || ag.Decided != 1 || ag.Fixed != 0 || ag.MedianDaysToFix != nil {
+		t.Errorf("the aggregates count the returned finding undecided and none fixed: undecided 1, decided 1, fixed 0, no median days to fix; got %+v", ag)
+	}
+	p := BuildPage(s, []Definition{{Name: "valkey", Active: true, Repository: valkeyRepo, Tags: []string{"9-alpine3.23-compat"}}}, nil)
+	if c := p.Cards[0]; c.Undecided != 1 || c.Fixed != 0 {
+		t.Errorf("valkey's card counts the returned finding among the undecided, not the fixed: undecided 1, fixed 0; got undecided %d, fixed %d", c.Undecided, c.Fixed)
+	}
+}
+
+// -----------------------------------------------------------------------------
+// PR D, Req 6.64: last known clocks for a digest not scanned completely
+// -----------------------------------------------------------------------------
+
+// The digest of the spec's example (PR D item 22): grafana@sha256:9f8e...,
+// built for linux/amd64 and linux/arm64, whose arm64 scan failed today, so
+// the re-attestation skipped it.
+const (
+	skippedGrafanaIdx   = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+	skippedGrafanaAmd64 = "sha256:e5bab32e4d4bdfed5fb310e9f5944c5199c093a33163cc67d1d4b13cc0134d76"
+	skippedGrafanaArm64 = "sha256:b38448ee2ee515828df30ef26f1401a6ce78bd7cb01cef74b862fb5074c1b715"
+)
+
+// skippedGrafana is that digest as the status is given it: the record's word
+// for a skipped digest, no document, and the amd64 report alone, its arm64
+// report missing.
+func skippedGrafana(word string, amd64 TrivyReport) SupportedDigest {
+	amd64.ArtifactName = grafanaRepo + "@" + skippedGrafanaAmd64
+	return SupportedDigest{Repository: grafanaRepo, Digest: skippedGrafanaIdx, Tags: []string{"13.1.2-alpine3.23"},
+		Manifests: []string{skippedGrafanaAmd64, skippedGrafanaArm64}, Platforms: []string{"linux/amd64", "linux/arm64"},
+		Reports: []TrivyReport{amd64}, Attestation: word}
+}
+
+// A finding carried only by a digest the re-attestation skipped keeps its
+// previous row unchanged (PR D item 22, Req 6.64 as amended 2026-12-06):
+// status, decision, first seen, decided date and the attested decision, as
+// the last published status had them, with no mark added, whichever of the
+// record's three words for a skipped digest it carries. The skipped digest
+// has no document that day; its remaining report is no reason to read the
+// finding undecided. The status counts it decided, not undecided and not
+// over its ceiling. Example: grafana@sha256:9f8e... misses its arm64 report
+// on 2026-12-06; its amd64 report carries CVE-2026-32001, a HIGH first seen
+// 2026-11-02 and decided not_affected 2026-11-05 in the published status.
+func TestBuildStatus_SkippedDigestKeepsTheLastKnownClocks(t *testing.T) {
+	const cve = "CVE-2026-32001"
+	attested := &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+		Statement: "the vulnerable function is not called", Summary: "not_affected, vulnerable code not in execute path"}
+	for _, word := range []string{
+		"attested earlier, not re-checked today",
+		"not attested",
+		"not re-checked, attestation unknown",
+	} {
+		t.Run(word, func(t *testing.T) {
+			in := policyInputs("2026-12-06")
+			in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH", Digests: []string{skippedGrafanaIdx},
+				Status: "decided", Decision: "not_affected", FirstSeen: "2026-11-02T00:00:00Z", Decided: "2026-11-05T00:00:00Z",
+				Attested: attested, DaysToDecision: days(3)})
+			in.Digests = []SupportedDigest{skippedGrafana(word, present("2026-12-06T06:00:00Z", nil, []TrivyVuln{high(cve)}))}
+			s := BuildStatus(in)
+
+			f := clock(t, s, grafanaRepo, cve)
+			if f.Status != "decided" || f.Decision != "not_affected" || f.FirstSeen != "2026-11-02T00:00:00Z" || f.Decided != "2026-11-05T00:00:00Z" {
+				t.Errorf("a finding only on a skipped digest keeps its previous row: decided (not_affected), first seen 2026-11-02, decided 2026-11-05; got %+v", f)
+			}
+			if !reflect.DeepEqual(f.Attested, attested) {
+				t.Errorf("a finding only on a skipped digest keeps its previous attested decision %+v; got %+v", attested, f.Attested)
+			}
+			if f.Fixed != "" || f.AgeDays != nil {
+				t.Errorf("the kept row is neither fixed nor aged as undecided; got %+v", f)
+			}
+			if got, has := rowJSON(t, f)["attestation"]; has {
+				t.Errorf("the kept row carries no attestation mark; got %v", got)
+			}
+			if ag := s.Aggregates; ag.Decided != 1 || ag.Undecided != 0 || ag.OverCeiling != 0 {
+				t.Errorf("the status counts the kept row decided, none undecided and none over ceiling; got %+v", ag)
+			}
+		})
+	}
+}
+
+// A held row names the digest carrying the finding today, not the digest
+// its published row named (PR D item 22, Req 6.64; review of PR D, finding
+// 1): the page places a row on a card by its digests, so a held row naming
+// no digest would be drawn on every card of its repository, and one naming
+// yesterday's digest on none. Example: the published status names
+// grafana@sha256:8377... for CVE-2026-32071, decided not_affected; on
+// 2026-12-06 the finding is carried by grafana@sha256:9f8e... alone, skipped
+// for its missing arm64 report. The row keeps its decision and names
+// grafana@sha256:9f8e....
+func TestBuildStatus_HeldRowNamesTheSkippedDigestCarryingItToday(t *testing.T) {
+	const cve = "CVE-2026-32071"
+	in := policyInputs("2026-12-06")
+	in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH", Digests: []string{grafanaIdx},
+		Status: "decided", Decision: "not_affected", FirstSeen: "2026-11-02T00:00:00Z", Decided: "2026-11-05T00:00:00Z", DaysToDecision: days(3)})
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today", present("2026-12-06T06:00:00Z", nil, []TrivyVuln{high(cve)}))}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.Status != "decided" || f.Decision != "not_affected" || f.FirstSeen != "2026-11-02T00:00:00Z" {
+		t.Errorf("the row is held as published: decided (not_affected), first seen 2026-11-02; got %+v", f)
+	}
+	if want := []string{skippedGrafanaIdx}; !reflect.DeepEqual(f.Digests, want) {
+		t.Errorf("the held row names the skipped digest carrying it today, %v, neither the published %s nor none; got %v", want, grafanaIdx, f.Digests)
+	}
+}
+
+// A finding new on a skipped digest, with no previous row, has no attested
+// statement read today (PR D item 23, Req 6.64): it is shown undecided from
+// the digest's remaining report, first seen at that report's time, its
+// severity that report's and its ceiling the policy's for that severity, and
+// the row says so in the published JSON, "attestation": "not re-attested today".
+// Example: grafana@sha256:9f8e... misses its arm64 report on 2026-12-06; its
+// amd64 report of 06:20 carries CVE-2026-32011, which no published row has.
+func TestBuildStatus_NewFindingOnASkippedDigestIsUndecidedAndMarked(t *testing.T) {
+	const cve = "CVE-2026-32011"
+	in := policyInputs("2026-12-06")
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today", present("2026-12-06T06:20:00Z", []TrivyVuln{high(cve)}, nil))}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" || f.Attested != nil {
+		t.Errorf("a finding new on a skipped digest is undecided, with no attested decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if f.FirstSeen != "2026-12-06T06:20:00Z" || f.AgeDays == nil || *f.AgeDays != 0 {
+		t.Errorf("its first seen is the amd64 report's time, 2026-12-06T06:20:00Z, age 0; got %+v", f)
+	}
+	if f.Severity != "HIGH" || f.CeilingDays == nil || *f.CeilingDays != 90 {
+		t.Errorf("its severity is the amd64 report's HIGH and its ceiling the policy's 90 days for HIGH; got severity %q, ceiling %s", f.Severity, intOrNA(f.CeilingDays))
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+}
+
+// A finding last published fixed that a skipped digest's report carries
+// again is not kept fixed (PR D item 23, Req 6.64 as amended 2026-12-06,
+// with 6.63's exception for a returned fix): it is shown undecided, marked
+// "not re-attested today", first seen the published one, with no decided
+// date, no fix date and no attested decision; the status and grafana's card
+// count it undecided, not fixed. Example: grafana@sha256:9f8e... misses its
+// arm64 report on 2026-12-06; its amd64 report carries CVE-2026-32021 (zlib,
+// HIGH) again, first seen 2026-11-20, decided 2026-11-22 and fixed
+// 2026-12-02 in the published status.
+func TestBuildStatus_FixedFindingBackOnASkippedDigestIsUndecidedAndMarked(t *testing.T) {
+	const (
+		cve  = "CVE-2026-32021"
+		zlib = "pkg:apk/alpine/zlib"
+	)
+	in := policyInputs("2026-12-06")
+	in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: cve, Package: zlib, Severity: "HIGH",
+		Status: "fixed", Decision: "affected", FirstSeen: "2026-11-20T00:00:00Z", Decided: "2026-11-22T00:00:00Z", Fixed: "2026-12-02",
+		Attested: &AttestedDecision{Status: "affected", Treatment: "update",
+			Statement: "update: zlib 1.3.1-r2 removes it", Summary: "affected, update"},
+		DaysToDecision: days(2), DaysToFix: days(12)})
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today", present("2026-12-06T06:20:00Z",
+		[]TrivyVuln{highOn(cve, zlib+"@1.3.1-r2?arch=x86_64&distro=3.23")}, nil))}
+	s := BuildStatus(in)
+
+	f, ok := packageClock(s, grafanaRepo, cve, zlib)
+	if !ok {
+		t.Fatalf("no row for %s on %s in %+v", cve, zlib, s.Findings)
+	}
+	if f.Status != "undecided" {
+		t.Errorf("a finding published fixed that the skipped digest's report carries again reads undecided, not %q; got %+v", f.Status, f)
+	}
+	if f.FirstSeen != "2026-11-20T00:00:00Z" || f.AgeDays == nil || *f.AgeDays != 16 {
+		t.Errorf("its first seen is the published 2026-11-20, age 16 days; got %+v", f)
+	}
+	if f.Decision != "" || f.Decided != "" || f.Fixed != "" || f.Attested != nil || f.DaysToDecision != nil || f.DaysToFix != nil {
+		t.Errorf("it has no decided date, no fix date and no attested decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+	if ag := s.Aggregates; ag.Undecided != 1 || ag.Fixed != 0 || ag.MedianDaysToFix != nil {
+		t.Errorf("the aggregates count the returned finding undecided and none fixed: undecided 1, fixed 0, no median days to fix; got %+v", ag)
+	}
+	p := BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.2-alpine3.23"}}}, nil)
+	if c := p.Cards[0]; c.Undecided != 1 || c.Fixed != 0 {
+		t.Errorf("grafana's card counts the returned finding among the undecided, not the fixed: undecided 1, fixed 0; got undecided %d, fixed %d", c.Undecided, c.Fixed)
+	}
+}
+
+// A finding a skipped digest and a re-attested digest of the same repository
+// both carry is computed from the re-attested digest's document (PR D item
+// 23, Req 6.64): decided as that document says, with no mark. The skipped
+// digest, which has no document that day, does not make it undecided.
+// Example: grafana@sha256:8377... was re-attested on 2026-12-06 and its
+// document decides CVE-2026-32031 not_affected on 2026-11-20;
+// grafana@sha256:9f8e..., skipped for its missing arm64 report, carries the
+// finding in its amd64 report.
+func TestBuildStatus_FindingAlsoOnAReattestedDigestIsComputedFromTheReattestedOne(t *testing.T) {
+	const cve = "CVE-2026-32031"
+	in := policyInputs("2026-12-06")
+	in.Digests = []SupportedDigest{
+		skippedGrafana("attested earlier, not re-checked today", present("2026-12-06T06:20:00Z", []TrivyVuln{high(cve)}, nil)),
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(stmt(cve, "not_affected", "2026-11-20T00:00:00Z")),
+			Reports:  []TrivyReport{present("2026-12-06T06:00:00Z", nil, []TrivyVuln{high(cve)})}},
+	}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.Status != "decided" || f.Decision != "not_affected" || f.Decided != "2026-11-20T00:00:00Z" || f.FirstSeen != "2026-11-20T00:00:00Z" {
+		t.Errorf("a finding also on a re-attested digest is decided as its document says (not_affected, first seen and decided 2026-11-20); got %+v", f)
+	}
+	if f.Attested == nil || f.Attested.Status != "not_affected" {
+		t.Errorf("the attested decision is the re-attested digest's not_affected; got %+v", f.Attested)
+	}
+	if got, has := rowJSON(t, f)["attestation"]; has {
+		t.Errorf("a row computed from a re-attested digest carries no attestation mark; got %v", got)
+	}
+}
+
+// A repository with a skipped digest writes no fix date that day (PR D item
+// 23, Req 6.64; Req 6.46): a previous grafana row whose finding is in no
+// report today stays as it was, not fixed, while a valkey row absent from
+// its completely scanned, re-attested repository turns fixed as before.
+// Example: grafana@sha256:9f8e... misses its arm64 report on 2026-12-06;
+// CVE-2026-32041, decided not_affected since 2026-11-12, is not in its amd64
+// report; nothing in grafana turns fixed on 2026-12-06.
+func TestBuildStatus_SkippedDigestWritesNoFixDateInItsRepository(t *testing.T) {
+	const (
+		absentG = "CVE-2026-32041" // grafana, previous row, in no report today
+		absentV = "CVE-2026-32042" // valkey, previous row, in no report today
+	)
+	in := policyInputs("2026-12-06")
+	in.Previous = previousWith(
+		FindingClock{Repository: grafanaRepo, ID: absentG, Severity: "HIGH", Digests: []string{skippedGrafanaIdx},
+			Status: "decided", Decision: "not_affected", FirstSeen: "2026-11-10T00:00:00Z", Decided: "2026-11-12T00:00:00Z", DaysToDecision: days(2)},
+		FindingClock{Repository: valkeyRepo, ID: absentV, Severity: "HIGH", Digests: []string{valkeyIdx},
+			Status: "undecided", FirstSeen: "2026-11-10T00:00:00Z"},
+	)
+	in.Digests = []SupportedDigest{
+		skippedGrafana("attested earlier, not re-checked today", present("2026-12-06T06:20:00Z", nil, nil)),
+		{Repository: valkeyRepo, Digest: valkeyIdx, Document: doc(), Attestation: "attested",
+			Reports: []TrivyReport{present("2026-12-06T06:00:00Z", nil, nil)}},
+	}
+	s := BuildStatus(in)
+
+	if g := clock(t, s, grafanaRepo, absentG); g.Status != "decided" || g.Decision != "not_affected" || g.Fixed != "" ||
+		g.FirstSeen != "2026-11-10T00:00:00Z" || g.Decided != "2026-11-12T00:00:00Z" {
+		t.Errorf("a repository with a skipped digest writes no fix date that day: the grafana row absent today stays decided (not_affected), first seen 2026-11-10, decided 2026-11-12; got %+v", g)
+	}
+	for _, r := range s.Findings {
+		if r.Repository == grafanaRepo && r.Fixed == "2026-12-06" {
+			t.Errorf("nothing in grafana turns fixed on the day a grafana digest is skipped; got %+v", r)
+		}
+	}
+	if v := clock(t, s, valkeyRepo, absentV); v.Status != "fixed" || v.Fixed != "2026-12-06" {
+		t.Errorf("a repository without a skipped digest still writes its fix date: the valkey row absent today is fixed today; got %+v", v)
+	}
+}
+
+// A row carried only by a skipped digest keeps the published severity and
+// KEV (PR D item 23, Req 6.64): the severity is the published row's whatever
+// today's report rates it, and the row is a KEV finding when the published
+// row or today's KEV catalogue says so. Example: grafana@sha256:9f8e...
+// misses its arm64 report on 2026-12-06; its amd64 report rates
+// CVE-2026-32051 CRITICAL, published HIGH, and the row stays HIGH;
+// CVE-2026-32052 was KEV in the published row and is not in today's
+// catalogue, CVE-2026-32053 is in today's catalogue only: both rows are KEV.
+func TestBuildStatus_RowOnlyOnASkippedDigestKeepsThePublishedSeverityAndKEV(t *testing.T) {
+	const (
+		rerated   = "CVE-2026-32051" // HIGH in the published row, CRITICAL in today's report
+		kevBefore = "CVE-2026-32052" // KEV in the published row only
+		kevToday  = "CVE-2026-32053" // KEV in today's catalogue only
+	)
+	row := func(cve string, kev bool) FindingClock {
+		return FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH", KEV: kev, Digests: []string{skippedGrafanaIdx},
+			Status: "undecided", FirstSeen: "2026-11-02T00:00:00Z"}
+	}
+	in := policyInputs("2026-12-06")
+	in.KEV = map[string]bool{kevToday: true}
+	in.Previous = previousWith(row(rerated, false), row(kevBefore, true), row(kevToday, false))
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
+		present("2026-12-06T06:20:00Z", []TrivyVuln{critical(rerated), high(kevBefore), high(kevToday)}, nil))}
+	s := BuildStatus(in)
+
+	if f := clock(t, s, grafanaRepo, rerated); f.Severity != "HIGH" {
+		t.Errorf("%s keeps the published row's severity HIGH, not today's CRITICAL; got %q", rerated, f.Severity)
+	}
+	if f := clock(t, s, grafanaRepo, kevBefore); !f.KEV {
+		t.Errorf("%s was KEV in the published row: the held row is KEV; got %+v", kevBefore, f)
+	}
+	if f := clock(t, s, grafanaRepo, kevToday); !f.KEV {
+		t.Errorf("%s is in today's KEV catalogue: the held row is KEV; got %+v", kevToday, f)
+	}
+}
+
+// A published row that carries the mark keeps it on a skipped day (PR D item
+// 23, Req 6.64): the row is held as it was published, mark included, while
+// its only digest is still not re-checked. Example: grafana@sha256:9f8e...
+// missed its arm64 report on 2026-12-05 too, and CVE-2026-32061, new on it
+// that day, was published undecided, first seen 2026-12-05T06:20:00Z,
+// marked "not re-attested today"; on 2026-12-06 the digest is skipped again
+// and its amd64 report still carries the finding.
+func TestBuildStatus_MarkedRowKeepsItsMarkOnASkippedDay(t *testing.T) {
+	const cve = "CVE-2026-32061"
+	in := policyInputs("2026-12-06")
+	in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: cve, Severity: "HIGH", Digests: []string{skippedGrafanaIdx},
+		Status: "undecided", FirstSeen: "2026-12-05T06:20:00Z", Attestation: "not re-attested today", AgeDays: days(0), CeilingDays: days(90)})
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today", present("2026-12-06T06:20:00Z", []TrivyVuln{high(cve)}, nil))}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.Status != "undecided" || f.FirstSeen != "2026-12-05T06:20:00Z" || f.Decision != "" || f.Decided != "" || f.Attested != nil {
+		t.Errorf("the row is held as published: undecided, first seen 2026-12-05T06:20:00Z, no decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row keeps \"attestation\": \"not re-attested today\" on a day its only digest is skipped again; got %v", got)
+	}
+}
+
+// A published row marked "not re-attested today" whose finding is in no
+// report today is carried forward as it was published, the mark included,
+// while its repository is not looked at completely (Req 6.64, with 6.63's
+// "last published clocks"; review of PR D, finding 2): the row stays
+// undecided, keeps its first seen, is not fixed and keeps the mark, as a
+// marked row a report of that day still carries does. Day 1's row is new on
+// the skipped digest and marked; on day 2 the digest is skipped again, its
+// remaining report no longer lists the finding, and the row is carried from
+// day 1's published status, read back from the issue body's JSON as the next
+// run reads it. Example: grafana@sha256:9f8e... misses its arm64 report on
+// 2026-12-08 and again on 2026-12-09; CVE-2026-99001 is new in its amd64
+// report on day 1 and no longer in it on day 2.
+func TestBuildStatus_MarkedRowInNoReportKeepsItsMarkWhileItsDigestIsStillSkipped(t *testing.T) {
+	const cve = "CVE-2026-99001"
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) StatusData {
+		t.Helper()
+		raw, ok := ExtractFencedJSON(RenderStatusIssue(s))
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", RenderStatusIssue(s))
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return back
+	}
+
+	// 2026-12-08: new on the skipped digest, no previous row
+	in := policyInputs("2026-12-08")
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
+		present("2026-12-08T06:20:00Z", []TrivyVuln{high(cve)}, nil))}
+	dec8 := publish(BuildStatus(in))
+	first := clock(t, dec8, grafanaRepo, cve)
+	if first.Status != "undecided" || first.FirstSeen != "2026-12-08T06:20:00Z" || first.Attestation != "not re-attested today" {
+		t.Fatalf("day 1: the new finding is undecided, first seen 2026-12-08T06:20:00Z, marked \"not re-attested today\" in the published data; got %+v", first)
+	}
+
+	// 2026-12-09: the same digest is skipped again; its amd64 report no
+	// longer carries the finding, so no report of the day does
+	in = policyInputs("2026-12-09")
+	in.Previous = &dec8
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
+		present("2026-12-09T06:20:00Z", nil, nil))}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.Status != "undecided" || f.FirstSeen != "2026-12-08T06:20:00Z" || f.Fixed != "" || f.DaysToFix != nil {
+		t.Errorf("day 2: the row is carried forward as published: undecided, first seen 2026-12-08T06:20:00Z, not fixed; got %+v", f)
+	}
+	if f.Decision != "" || f.Decided != "" || f.Attested != nil {
+		t.Errorf("day 2: the row stays without a decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("day 2: the row keeps \"attestation\": \"not re-attested today\" while its repository is not looked at completely and no report carries the finding; got %v", got)
+	}
+}
+
+// A finding last published fixed that a skipped digest's report carries
+// again on a month's first run reads the published first seen too (Req 6.63
+// and 6.64 as amended 2026-12-06, "its first seen the earlier of the
+// published one and that report's"; review of PR D, finding 3): the rollover
+// leaves December's fixed rows in December's issue, but a finding that comes
+// back that very day on a digest not trusted today is shown undecided,
+// marked "not re-attested today", first seen as December published it, its
+// age and over-ceiling flag counted from that date, as on any other day. A
+// fixed finding that does not come back still has no row in the new month.
+// Example: grafana@sha256:9f8e... misses its arm64 report on 2027-01-01, the
+// first run of January; CVE-2026-100354 (CRITICAL), first seen 2026-10-16
+// and fixed 2026-12-09 in December's status, is in its amd64 report again:
+// first seen 2026-10-16, age 77 days, over its 30-day ceiling.
+// CVE-2026-100355, fixed 2026-12-12 in December, is in no report and has no
+// row in January.
+func TestBuildStatus_FixedFindingBackOnASkippedDigestOnTheRolloverKeepsThePublishedFirstSeen(t *testing.T) {
+	const (
+		returned = "CVE-2026-100354" // fixed in December, in the amd64 report again on 2027-01-01
+		gone     = "CVE-2026-100355" // fixed in December, in no report on 2027-01-01
+	)
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 500
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", Findings: []FindingClock{
+		{Repository: grafanaRepo, ID: returned, Severity: "CRITICAL", Digests: []string{skippedGrafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-10-16T00:00:00Z", Decided: "2026-10-20T00:00:00Z", Fixed: "2026-12-09",
+			Attested:       &AttestedDecision{Status: "affected", Treatment: "update", Statement: "update: grafana 13.1.2 removes it", Summary: "affected, update"},
+			DaysToDecision: days(4), DaysToFix: days(54)},
+		{Repository: grafanaRepo, ID: gone, Severity: "HIGH", Digests: []string{skippedGrafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-11-01T00:00:00Z", Decided: "2026-11-03T00:00:00Z", Fixed: "2026-12-12",
+			DaysToDecision: days(2), DaysToFix: days(41)},
+	}}
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
+		present("2027-01-01T06:20:00Z", []TrivyVuln{critical(returned)}, nil))}
+	s := BuildStatus(in)
+
+	f, ok := packageClock(s, grafanaRepo, returned, "")
+	if !ok {
+		t.Fatalf("no row for %s in %+v", returned, s.Findings)
+	}
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" || f.Fixed != "" || f.Attested != nil || f.DaysToFix != nil {
+		t.Errorf("a finding published fixed that the skipped digest's report carries again on the rollover day reads undecided, with no decided date, no fix date and no attested decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+	if f.FirstSeen != "2026-10-16T00:00:00Z" {
+		t.Errorf("its first seen is December's published 2026-10-16, not the 2027-01-01T06:20:00Z of today's report; got %q", f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 77 {
+		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
+	}
+	if f.CeilingDays == nil || *f.CeilingDays != 30 || !f.OverCeiling {
+		t.Errorf("a CRITICAL 77 days old is over its 30-day ceiling; got ceiling %s, over ceiling %v", intOrNA(f.CeilingDays), f.OverCeiling)
+	}
+	if ag := s.Aggregates; ag.OverCeiling != 1 {
+		t.Errorf("the status counts the returned finding over its ceiling: over ceiling 1; got %+v", ag)
+	}
+
+	// the rollover still drops a fixed row whose finding does not come back
+	if g, has := packageClock(s, grafanaRepo, gone, ""); has {
+		t.Errorf("a row fixed in December whose finding is in no report on 2027-01-01 stays in December's issue; got %+v in January's", g)
+	}
+	if ag := s.Aggregates; ag.Findings != 1 || ag.Undecided != 1 || ag.Fixed != 0 {
+		t.Errorf("January holds the returned finding alone, undecided, and no fixed row: findings 1, undecided 1, fixed 0; got %+v", ag)
+	}
+}
+
+// A finding last published fixed that a re-attested digest carries again on
+// a month's first run reads the published first seen too (Req 6.66 as
+// amended 2026-12-06, the third review amendment; PR E item 27): the
+// rollover leaves the fixed row in December's issue, so the finding has no
+// previous row in January, and its digest's document, compiled fresh that
+// day, gives a first seen of that day. The row reads the earlier of the two,
+// as a first seen never moves later on any other day; it is undecided as the
+// document's under_investigation statement says, with no fix date. Example:
+// CVE-2026-100354 (HIGH) in grafana, first seen 2026-10-16 and fixed
+// 2026-12-09 in December's status, is in the report of the re-attested
+// grafana@sha256:8377... again on 2027-01-01, the run that opens "Catalogue
+// status 2027-01"; the document's statement for it is of 2027-01-01. The row
+// reads first seen 2026-10-16 and 77 days old, not 2027-01-01 and 0 days.
+func TestBuildStatus_FixedFindingBackOnAReattestedDigestOnTheRolloverKeepsThePublishedFirstSeen(t *testing.T) {
+	const returned = "CVE-2026-100354" // fixed in December, in the re-attested digest's report again on 2027-01-01
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 500
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", Findings: []FindingClock{
+		{Repository: grafanaRepo, ID: returned, Severity: "HIGH", Digests: []string{grafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-10-16T00:00:00Z", Decided: "2026-10-20T00:00:00Z", Fixed: "2026-12-09",
+			Attested:       &AttestedDecision{Status: "affected", Treatment: "update", Statement: "update: grafana 13.1.5 removes it", Summary: "affected, update"},
+			DaysToDecision: days(4), DaysToFix: days(54)},
+	}}
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(stmt(returned, "under_investigation", "2027-01-01T06:30:00Z")),
+			Reports:  []TrivyReport{present("2027-01-01T06:20:00Z", []TrivyVuln{high(returned)}, nil)}},
+	}
+	s := BuildStatus(in)
+
+	rows := 0
+	for _, r := range s.Findings {
+		if r.Repository == grafanaRepo && r.ID == returned {
+			rows++
+		}
+	}
+	if rows != 1 {
+		t.Fatalf("the status holds exactly one row for %s; got %d in %+v", returned, rows, s.Findings)
+	}
+	f := clock(t, s, grafanaRepo, returned)
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" {
+		t.Errorf("the returned finding is undecided, as the document's under_investigation statement says, not fixed; got %+v", f)
+	}
+	if f.Fixed != "" || f.DaysToFix != nil {
+		t.Errorf("the returned finding carries no fix date in January; got fixed %q, days to fix %s", f.Fixed, intOrNA(f.DaysToFix))
+	}
+	if f.FirstSeen != "2026-10-16T00:00:00Z" {
+		t.Errorf("its first seen is December's published 2026-10-16, not the 2027-01-01T06:30:00Z of today's document; got %q", f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 77 {
+		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
+	}
+}
+
+// A finding the previous status shows as fixed in a row without a package,
+// a row published before the rows were split per package, that a
+// re-attested digest carries again with a purl on a month's first run reads
+// the published first seen too (Req 6.66 as amended 2026-12-06, a first
+// seen no later than the previous status's; review of PR E, finding 5). On
+// any other day the migration from rows per CVE id keeps the clock: the
+// published row without a package serves as the previous row of the package
+// found today under its id. The rollover leaves the fixed row in December's
+// issue and remembers only its first seen, under its key without a package,
+// so the row of the package found today must read it from there and not
+// start at the day's document. Example: CVE-2026-100356 (HIGH) in grafana,
+// published without a package, first seen 2026-10-16 and fixed 2026-12-09
+// in December's status, is in the report of the re-attested
+// grafana@sha256:8377... again on 2027-01-01, the run that opens "Catalogue
+// status 2027-01", with the purl pkg:golang/stdlib@v1.26.4 and in no report
+// without a purl; the document's statement for it is of 2027-01-01. The row
+// of pkg:golang/stdlib reads first seen 2026-10-16 and 77 days old, not
+// 2027-01-01 and 0 days.
+func TestBuildStatus_FixedRowWithoutAPackageBackWithOneOnTheRolloverKeepsThePublishedFirstSeen(t *testing.T) {
+	const returned = "CVE-2026-100356" // fixed in December in a row without a package, in the re-attested digest's report with a purl on 2027-01-01
+	const stdlib = "pkg:golang/stdlib"
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 500
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", Findings: []FindingClock{
+		{Repository: grafanaRepo, ID: returned, Severity: "HIGH", Digests: []string{grafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-10-16T00:00:00Z", Decided: "2026-10-20T00:00:00Z", Fixed: "2026-12-09",
+			Attested:       &AttestedDecision{Status: "affected", Treatment: "update", Statement: "update: grafana 13.1.5 removes it", Summary: "affected, update"},
+			DaysToDecision: days(4), DaysToFix: days(54)},
+	}}
+	open := stmt(returned, "under_investigation", "2027-01-01T06:30:00Z")
+	open.Products[0].Subcomponents = []VEXSubcomponent{{ID: stdlib + "@v1.26.4"}}
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(open),
+			Reports:  []TrivyReport{present("2027-01-01T06:20:00Z", []TrivyVuln{highOn(returned, stdlib+"@v1.26.4")}, nil)}},
+	}
+	s := BuildStatus(in)
+
+	rows := 0
+	for _, r := range s.Findings {
+		if r.Repository == grafanaRepo && r.ID == returned {
+			rows++
+		}
+	}
+	if rows != 1 {
+		t.Fatalf("the status holds exactly one row for %s; got %d in %+v", returned, rows, s.Findings)
+	}
+	f, ok := packageClock(s, grafanaRepo, returned, stdlib)
+	if !ok {
+		t.Fatalf("the one row for %s is the row of package %q; got %+v", returned, stdlib, s.Findings)
+	}
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" {
+		t.Errorf("the returned finding is undecided, as the document's under_investigation statement says, not fixed; got %+v", f)
+	}
+	if f.Fixed != "" || f.DaysToFix != nil {
+		t.Errorf("the returned finding carries no fix date in January; got fixed %q, days to fix %s", f.Fixed, intOrNA(f.DaysToFix))
+	}
+	if f.FirstSeen != "2026-10-16T00:00:00Z" {
+		t.Errorf("its first seen is December's published 2026-10-16 of the row without a package, not the 2027-01-01T06:30:00Z of today's document; got %q", f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 77 {
+		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
+	}
+}
+
+// On a day that is not a month's first run, a finding with no previous row
+// that a re-attested digest carries publishes the first seen today's
+// evidence gives it, exactly as before PR E, also when that value does not
+// parse as a time. PR E added a line that reads the published first seen of
+// a fixed row a rollover leaves behind; outside a rollover there is no such
+// row and that first seen is empty, so the line must change nothing (review
+// of PR E, finding 10). An empty first seen must not take the place of
+// today's one only because today's does not parse. No statement names the
+// finding here, so its first seen is the report's time, and that time does
+// not parse. Example: CVE-2026-100357 (HIGH) in grafana, in no previous
+// status, is in the report of the re-attested grafana@sha256:8377... on
+// 2026-12-06, a report whose CreatedAt reads "not-a-time", and the
+// document names no statement for it. The row reads first seen
+// "not-a-time", not "".
+func TestBuildStatus_OutsideARolloverAFirstSeenThatDoesNotParseIsLeftAsItWas(t *testing.T) {
+	const cve = "CVE-2026-100357" // in no previous status, in the re-attested digest's report on 2026-12-06
+	in := policyInputs("2026-12-06")
+	in.Rollover = false
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(),
+			Reports:  []TrivyReport{present("not-a-time", []TrivyVuln{high(cve)}, nil)}},
+	}
+	f := clock(t, BuildStatus(in), grafanaRepo, cve)
+	if f.FirstSeen != "not-a-time" {
+		t.Errorf("outside a rollover the first seen of a finding with no previous row is the report's time as it stands, \"not-a-time\", as before PR E; got %q", f.FirstSeen)
+	}
+}
+
+// On a month's first run, a finding last published fixed that a re-attested
+// digest carries again reads the earlier of the published first seen and
+// the first seen today's document gives it, not the published one whenever
+// there is one (Req 6.66 as amended 2026-12-06, a first seen no later than
+// the previous status's; review of PR E, the mutant run). "No later than"
+// is a bound, not a replacement: when the day's document names the finding
+// at a time earlier than December's published first seen, that earlier
+// time stands, as a first seen never moves later on any other day. Reading
+// the published one alone would make the finding look younger than its
+// evidence says. Example: CVE-2026-100358 (HIGH) in grafana, first seen
+// 2026-10-16 and fixed 2026-12-09 in December's status, is in the report of
+// the re-attested grafana@sha256:8377... again on 2027-01-01, the run that
+// opens "Catalogue status 2027-01"; the document's statement for it is of
+// 2026-10-01. The row reads first seen 2026-10-01, 92 days old and over its
+// 90-day ceiling, not 2026-10-16, 77 days old and within it.
+func TestBuildStatus_FixedFindingBackOnTheRolloverReadsTodaysFirstSeenWhenItIsEarlier(t *testing.T) {
+	const returned = "CVE-2026-100358" // fixed in December, in the re-attested digest's report again on 2027-01-01, its statement of 2026-10-01
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 500
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", Findings: []FindingClock{
+		{Repository: grafanaRepo, ID: returned, Severity: "HIGH", Digests: []string{grafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-10-16T00:00:00Z", Decided: "2026-10-20T00:00:00Z", Fixed: "2026-12-09",
+			Attested:       &AttestedDecision{Status: "affected", Treatment: "update", Statement: "update: grafana 13.1.5 removes it", Summary: "affected, update"},
+			DaysToDecision: days(4), DaysToFix: days(54)},
+	}}
+	in.Digests = []SupportedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(stmt(returned, "under_investigation", "2026-10-01T00:00:00Z")),
+			Reports:  []TrivyReport{present("2027-01-01T06:20:00Z", []TrivyVuln{high(returned)}, nil)}},
+	}
+	f := clock(t, BuildStatus(in), grafanaRepo, returned)
+	if f.Status != "undecided" || f.Fixed != "" {
+		t.Errorf("the returned finding is undecided, as the document's under_investigation statement says, with no fix date; got %+v", f)
+	}
+	if f.FirstSeen != "2026-10-01T00:00:00Z" {
+		t.Errorf("its first seen is the earlier of the two, today's document's 2026-10-01, not December's published 2026-10-16; got %q", f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 92 {
+		t.Errorf("its age counts from the earlier first seen: 92 days from 2026-10-01 to 2027-01-01; got %s", intOrNA(f.AgeDays))
+	}
+	if f.CeilingDays == nil || *f.CeilingDays != 90 || !f.OverCeiling {
+		t.Errorf("a HIGH 92 days old is over its 90-day ceiling; got ceiling %s, over ceiling %v", intOrNA(f.CeilingDays), f.OverCeiling)
+	}
+}
+
+// A finding the previous status shows as fixed in a row without a package,
+// a row published before the rows were split per package, that a skipped
+// digest's report carries again with a purl on a month's first run reads
+// the published first seen too (Req 6.64 and 6.66 as amended 2026-12-06;
+// review of PR E, finding 5 and the mutant run). The row of a finding only
+// digests not trusted today carry reads the published first seen from the
+// same place as the row of a re-attested digest: the fixed row under its
+// own key or, under the migration from rows per CVE id, the fixed row
+// without a package. Read under the package's own key alone it finds
+// nothing here, and the clock would start at today's report. Example:
+// CVE-2026-100359 (HIGH) in grafana, published without a package, first
+// seen 2026-10-16 and fixed 2026-12-09 in December's status, is in the
+// amd64 report of grafana@sha256:9f8e... on 2027-01-01, the first run of
+// January, with the purl pkg:golang/stdlib@v1.26.4 and in no report without
+// a purl; the digest misses its arm64 report, so the re-attestation skipped
+// it. The row of pkg:golang/stdlib is undecided, marked "not re-attested
+// today", and reads first seen 2026-10-16 and 77 days old, not
+// 2027-01-01T06:20:00Z and 0 days.
+func TestBuildStatus_FixedRowWithoutAPackageBackWithOneOnASkippedDigestOnTheRolloverKeepsThePublishedFirstSeen(t *testing.T) {
+	const returned = "CVE-2026-100359" // fixed in December in a row without a package, in the skipped digest's report with a purl on 2027-01-01
+	const stdlib = "pkg:golang/stdlib"
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 500
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", Findings: []FindingClock{
+		{Repository: grafanaRepo, ID: returned, Severity: "HIGH", Digests: []string{skippedGrafanaIdx},
+			Status: "fixed", Decision: "affected", FirstSeen: "2026-10-16T00:00:00Z", Decided: "2026-10-20T00:00:00Z", Fixed: "2026-12-09",
+			Attested:       &AttestedDecision{Status: "affected", Treatment: "update", Statement: "update: grafana 13.1.2 removes it", Summary: "affected, update"},
+			DaysToDecision: days(4), DaysToFix: days(54)},
+	}}
+	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
+		present("2027-01-01T06:20:00Z", []TrivyVuln{highOn(returned, stdlib+"@v1.26.4")}, nil))}
+	s := BuildStatus(in)
+
+	rows := 0
+	for _, r := range s.Findings {
+		if r.Repository == grafanaRepo && r.ID == returned {
+			rows++
+		}
+	}
+	if rows != 1 {
+		t.Fatalf("the status holds exactly one row for %s; got %d in %+v", returned, rows, s.Findings)
+	}
+	f, ok := packageClock(s, grafanaRepo, returned, stdlib)
+	if !ok {
+		t.Fatalf("the one row for %s is the row of package %q; got %+v", returned, stdlib, s.Findings)
+	}
+	if f.Status != "undecided" || f.Decision != "" || f.Decided != "" || f.Fixed != "" || f.Attested != nil {
+		t.Errorf("the returned finding on the skipped digest reads undecided, with no decided date, no fix date and no attested decision; got %+v (attested %+v)", f, f.Attested)
+	}
+	if got := rowJSON(t, f)["attestation"]; got != "not re-attested today" {
+		t.Errorf("the row is marked \"attestation\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+	if f.FirstSeen != "2026-10-16T00:00:00Z" {
+		t.Errorf("its first seen is December's published 2026-10-16 of the row without a package, not the 2027-01-01T06:20:00Z of today's report; got %q", f.FirstSeen)
+	}
+	if f.AgeDays == nil || *f.AgeDays != 77 {
+		t.Errorf("its age counts from the published first seen: 77 days from 2026-10-16 to 2027-01-01; got %s", intOrNA(f.AgeDays))
+	}
+}
+
+// -----------------------------------------------------------------------------
+// Req 6.68: a removed repository's rows read removed and leave the numbers
+// -----------------------------------------------------------------------------
+
+// A finding of a repository the policy file's removed list names and no
+// current definition publishes to reads removed and is counted nowhere (Req
+// 6.68, added 2026-12-06; PR G item 36). Nothing scans such a repository, so
+// its open rows can never read fixed, and no definition is left to decide
+// them; carried forward as open, they one day count as over their ceiling. A
+// previous row of a repository in StatusInputs.Removed that no digest carries
+// today and that is not fixed reads status "removed", keeps its first seen,
+// decision, decision time and attested decision as published, has no age and
+// no ceiling, and is counted in none of the aggregates: not in the findings,
+// the undecided, the over ceiling, the decided, the oldest or the medians. A
+// fixed row of that repository stays fixed and is counted as fixed. Example:
+// drill-app, on the removed list since 2026-11-08, has CVE-2025-30204 (HIGH,
+// golang-jwt) undecided since 2026-10-18 under a ceiling of 90 days. On
+// 2027-01-20, an ordinary day of January, its row reads removed and the status
+// counts none over ceiling, where without the removed list the row reads
+// undecided, 94 days old, and the status counts 1. drill-app's CVE-2025-22869,
+// decided not_affected on 2026-10-25, reads removed with that decision; its
+// CVE-2025-22871, fixed on 2026-11-02, stays fixed. grafana's two findings of
+// the day are counted as before.
+func TestBuildStatus_ARemovedRepositorysOpenRowsReadRemovedAndLeaveTheNumbers(t *testing.T) {
+	const (
+		drill    = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
+		drillIdx = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+
+		jwtOpen       = "CVE-2025-30204" // HIGH, undecided since 2026-10-18
+		cryptoDecided = "CVE-2025-22869" // HIGH, decided not_affected on 2026-10-25
+		stdlibFixed   = "CVE-2025-22871" // CRITICAL, fixed on 2026-11-02
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+		xcrypto       = "pkg:golang/golang.org/x/crypto"
+		stdlib        = "pkg:golang/stdlib"
+
+		grafanaOpen    = "CVE-2026-100360" // in grafana's report today, under investigation since 2027-01-10
+		grafanaDecided = "CVE-2026-100361" // in grafana's report today, affected, decided 2027-01-08
+	)
+	underInvestigation := func() *AttestedDecision {
+		return &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision"}
+	}
+	notAffected := func() *AttestedDecision {
+		return &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+			Statement: "drill-app runs no SSH server", Summary: "not_affected, vulnerable code not in execute path"}
+	}
+	// the status published on 2027-01-19
+	previous := func() *StatusData {
+		return &StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-19T06:00:00Z", Month: "2027-01", PreviousIssue: 500, Findings: []FindingClock{
+			{Repository: drill, ID: jwtOpen, Package: jwt, Severity: "HIGH", Digests: []string{drillIdx},
+				Status: "undecided", FirstSeen: "2026-10-18T00:00:00Z", Attested: underInvestigation(),
+				AgeDays: days(93), CeilingDays: days(90), OverCeiling: true},
+			{Repository: drill, ID: cryptoDecided, Package: xcrypto, Severity: "HIGH", Digests: []string{drillIdx},
+				Status: "decided", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z",
+				Attested: notAffected(), DaysToDecision: days(7)},
+			{Repository: drill, ID: stdlibFixed, Package: stdlib, Severity: "CRITICAL",
+				Status: "fixed", FirstSeen: "2026-10-18T00:00:00Z", Fixed: "2026-11-02", DaysToFix: days(15)},
+			{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
+				Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(9), CeilingDays: days(90)},
+			{Repository: grafanaRepo, ID: grafanaDecided, Severity: "HIGH", Digests: []string{grafanaIdx},
+				Status: "decided", Decision: "affected", FirstSeen: "2027-01-05T00:00:00Z", Decided: "2027-01-08T00:00:00Z", DaysToDecision: days(3)},
+		}}
+	}
+	build := func(removed map[string]bool) StatusData {
+		in := policyInputs("2027-01-20")
+		in.Month = "2027-01"
+		in.Previous = previous()
+		in.Removed = removed
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(
+				stmt(grafanaOpen, "under_investigation", "2027-01-10T00:00:00Z"),
+				affected(grafanaDecided, "2027-01-05T00:00:00Z", "2027-01-08T00:00:00Z")),
+			Reports: []TrivyReport{present("2027-01-20T06:20:00Z", []TrivyVuln{high(grafanaOpen)}, []TrivyVuln{high(grafanaDecided)})}}}
+		return BuildStatus(in)
+	}
+	row := func(s StatusData, cve, pkg string) FindingClock {
+		t.Helper()
+		f, ok := packageClock(s, drill, cve, pkg)
+		if !ok {
+			t.Fatalf("drill-app's row of %s on %s is in the status; got %+v", cve, pkg, s.Findings)
+		}
+		return f
+	}
+
+	s := build(map[string]bool{drill: true})
+	open := row(s, jwtOpen, jwt)
+	if open.Status != "removed" || open.Severity != "HIGH" || open.FirstSeen != "2026-10-18T00:00:00Z" || open.Decision != "" || open.Decided != "" || open.Fixed != "" {
+		t.Errorf("drill-app's undecided %s reads removed, HIGH, first seen 2026-10-18 as published, with no decision and no fix date; got %+v", jwtOpen, open)
+	}
+	if !reflect.DeepEqual(open.Attested, underInvestigation()) {
+		t.Errorf("the removed %s keeps its attested decision as published; got %+v", jwtOpen, open.Attested)
+	}
+	if open.AgeDays != nil || open.CeilingDays != nil || open.OverCeiling {
+		t.Errorf("the removed %s has no age and no ceiling and is not over it; got age %s, ceiling %s, over ceiling %v", jwtOpen, intOrNA(open.AgeDays), intOrNA(open.CeilingDays), open.OverCeiling)
+	}
+	decided := row(s, cryptoDecided, xcrypto)
+	if decided.Status != "removed" || decided.Decision != "not_affected" || decided.FirstSeen != "2026-10-18T00:00:00Z" || decided.Decided != "2026-10-25T00:00:00Z" || decided.Fixed != "" {
+		t.Errorf("drill-app's decided %s reads removed with its published decision not_affected, first seen 2026-10-18 and decided 2026-10-25; got %+v", cryptoDecided, decided)
+	}
+	if !reflect.DeepEqual(decided.Attested, notAffected()) {
+		t.Errorf("the removed %s keeps its attested decision as published; got %+v", cryptoDecided, decided.Attested)
+	}
+	if decided.AgeDays != nil || decided.CeilingDays != nil || decided.OverCeiling {
+		t.Errorf("the removed %s has no age and no ceiling and is not over it; got age %s, ceiling %s, over ceiling %v", cryptoDecided, intOrNA(decided.AgeDays), intOrNA(decided.CeilingDays), decided.OverCeiling)
+	}
+	if fixed := row(s, stdlibFixed, stdlib); fixed.Status != "fixed" || fixed.Fixed != "2026-11-02" || fixed.DaysToFix == nil || *fixed.DaysToFix != 15 {
+		t.Errorf("drill-app's fixed %s stays fixed on 2026-11-02, 15 days after first seen; got %+v", stdlibFixed, fixed)
+	}
+	ag := s.Aggregates
+	if ag.Findings != 3 || ag.Undecided != 1 || ag.OverCeiling != 0 || ag.Decided != 1 || ag.Fixed != 1 {
+		t.Errorf("counts: grafana's two rows and drill-app's fixed one, 3 findings, 1 undecided, 0 over ceiling, 1 decided, 1 fixed; the two removed rows count nowhere; got %+v", ag)
+	}
+	if ag.OldestUndecidedDays == nil || *ag.OldestUndecidedDays != 10 {
+		t.Errorf("oldest undecided: grafana's 10 days, not drill-app's 94; got %s", intOrNA(ag.OldestUndecidedDays))
+	}
+	if ag.MedianDaysToDecision == nil || *ag.MedianDaysToDecision != 3 {
+		t.Errorf("median days to decision: grafana's 3 alone, not the median 5 of 3 and drill-app's 7; got %s", num(ag.MedianDaysToDecision))
+	}
+	if ag.MedianDaysToFix == nil || *ag.MedianDaysToFix != 15 {
+		t.Errorf("median days to fix: drill-app's fixed row counts, 15; got %s", num(ag.MedianDaysToFix))
+	}
+
+	// without the removed list, as before: the row is open and over its ceiling
+	c := build(nil)
+	if u := row(c, jwtOpen, jwt); u.Status != "undecided" || u.AgeDays == nil || *u.AgeDays != 94 || u.CeilingDays == nil || *u.CeilingDays != 90 || !u.OverCeiling {
+		t.Errorf("without Removed drill-app's %s reads undecided, 94 days old, over its 90-day ceiling; got %+v", jwtOpen, u)
+	}
+	if d := row(c, cryptoDecided, xcrypto); d.Status != "decided" || d.Decision != "not_affected" {
+		t.Errorf("without Removed drill-app's %s reads decided not_affected; got %+v", cryptoDecided, d)
+	}
+	if ag := c.Aggregates; ag.Findings != 5 || ag.Undecided != 2 || ag.OverCeiling != 1 || ag.Decided != 2 || ag.Fixed != 1 {
+		t.Errorf("without Removed: 5 findings, 2 undecided, 1 over ceiling, 2 decided, 1 fixed; got %+v", ag)
+	}
+	if ag := c.Aggregates; ag.OldestUndecidedDays == nil || *ag.OldestUndecidedDays != 94 || ag.MedianDaysToDecision == nil || *ag.MedianDaysToDecision != 5 {
+		t.Errorf("without Removed: oldest undecided 94 days, median days to decision 5; got %s, %s", intOrNA(ag.OldestUndecidedDays), num(ag.MedianDaysToDecision))
+	}
+}
+
+// A new month leaves a removed repository's rows behind (Req 6.66 as amended
+// 2026-12-06, Req 6.68; PR G item 37). A month's first status carries forward
+// only the previous status's findings neither fixed nor shown as removed. On a
+// rollover a row the previous status shows as removed is not carried, whether
+// or not its repository is in StatusInputs.Removed today, and neither is a row
+// of a repository in Removed that the previous status still shows undecided or
+// decided, because the removed entry was merged after that status was
+// published. Such a row stays in its month's issue, as a fixed row does, and
+// the new status has no row of it; the rows of the other repositories are
+// carried as before. Example: "Catalogue status 2027-01" opens on 2027-01-01
+// from December's status (month 2026-12), which shows drill-app's
+// CVE-2025-30204 as removed, first seen 2026-10-18, and its CVE-2025-22869 as
+// removed with the decision not_affected; January's status has no row of
+// drill-app. smoke-app, put on the removed list on 2026-12-31 after December's
+// last status was published, has a HIGH undecided since 2026-11-20 and one
+// decided affected on 2026-11-25 in that status; January's status has no row
+// of smoke-app either. grafana's HIGH, undecided since 2026-12-10 and in
+// today's report, is January's one finding, 22 days old. Without the
+// rollover the same inputs keep the four rows, each reading removed.
+func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) {
+	const (
+		drill    = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
+		smoke    = "ghcr.io/mm-weber/dhc/smoke-app" // on the removed list since 2026-12-31, after December's last status
+		smokeIdx = "sha256:3f1b8d0c6a7e52f94b0d18c7e3a65f2d9c4b7a01e8f36d25c9a40b7e1d58f2c6"
+
+		jwtOpen       = "CVE-2025-30204" // drill-app, HIGH, removed in December, first seen 2026-10-18
+		cryptoDecided = "CVE-2025-22869" // drill-app, HIGH, removed in December, decided not_affected on 2026-10-25
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+		xcrypto       = "pkg:golang/golang.org/x/crypto"
+		stdlib        = "pkg:golang/stdlib"
+
+		grafanaOpen  = "CVE-2026-100371" // grafana, HIGH, undecided since 2026-12-10, in today's report
+		smokeOpen    = "CVE-2026-100372" // smoke-app, HIGH, undecided in December since 2026-11-20
+		smokeDecided = "CVE-2026-100373" // smoke-app, HIGH, decided affected in December on 2026-11-25
+	)
+	// December's last status, published on 2026-12-31 before smoke-app's removed entry was merged
+	december := func() *StatusData {
+		return &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", PreviousIssue: 400, Findings: []FindingClock{
+			{Repository: drill, ID: cryptoDecided, Package: xcrypto, Severity: "HIGH",
+				Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7)},
+			{Repository: drill, ID: jwtOpen, Package: jwt, Severity: "HIGH",
+				Status: "removed", FirstSeen: "2026-10-18T00:00:00Z"},
+			{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
+				Status: "undecided", FirstSeen: "2026-12-10T00:00:00Z", AgeDays: days(21), CeilingDays: days(90)},
+			{Repository: smoke, ID: smokeOpen, Package: stdlib, Severity: "HIGH", Digests: []string{smokeIdx},
+				Status: "undecided", FirstSeen: "2026-11-20T00:00:00Z", AgeDays: days(41), CeilingDays: days(90)},
+			{Repository: smoke, ID: smokeDecided, Package: stdlib, Severity: "HIGH", Digests: []string{smokeIdx},
+				Status: "decided", Decision: "affected", FirstSeen: "2026-11-20T00:00:00Z", Decided: "2026-11-25T00:00:00Z", DaysToDecision: days(5)},
+		}}
+	}
+	january := func(rollover bool, removed map[string]bool) StatusData {
+		in := policyInputs("2027-01-01")
+		in.Month = "2027-01"
+		in.Rollover = rollover
+		in.Previous = december()
+		in.Removed = removed
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: "attested",
+			Document: doc(stmt(grafanaOpen, "under_investigation", "2026-12-10T00:00:00Z")),
+			Reports:  []TrivyReport{present("2027-01-01T06:20:00Z", []TrivyVuln{high(grafanaOpen)}, nil)}}}
+		return BuildStatus(in)
+	}
+	// each row as "repository id [package] status", in the status's order
+	rows := func(s StatusData) []string {
+		out := []string{}
+		for _, f := range s.Findings {
+			out = append(out, f.Repository+" "+f.ID+" ["+f.Package+"] "+f.Status)
+		}
+		return out
+	}
+	both := map[string]bool{drill: true, smoke: true}
+	grafanaOnly := []string{grafanaRepo + " " + grafanaOpen + " [] undecided"}
+
+	s := january(true, both)
+	if got := rows(s); !reflect.DeepEqual(got, grafanaOnly) {
+		t.Errorf("January's first status carries grafana's open row alone: drill-app's rows December shows as removed and smoke-app's rows of a repository now in Removed stay in December's issue;\n got  %q\n want %q", got, grafanaOnly)
+	}
+	if f, ok := packageClock(s, grafanaRepo, grafanaOpen, ""); !ok || f.Status != "undecided" || f.FirstSeen != "2026-12-10T00:00:00Z" || f.AgeDays == nil || *f.AgeDays != 22 {
+		t.Errorf("grafana's row is carried as before: undecided, first seen 2026-12-10, 22 days old; got %+v", f)
+	}
+	if ag := s.Aggregates; ag.Findings != 1 || ag.Undecided != 1 || ag.OverCeiling != 0 || ag.Decided != 0 || ag.Fixed != 0 {
+		t.Errorf("counts: grafana's one undecided row, 1 finding, 1 undecided, 0 over ceiling, 0 decided, 0 fixed; got %+v", ag)
+	}
+
+	// a row December shows as removed stays behind with drill-app not in Removed today too
+	if got := rows(january(true, map[string]bool{smoke: true})); !reflect.DeepEqual(got, grafanaOnly) {
+		t.Errorf("a row the previous status shows as removed is not carried whether or not its repository is in Removed today;\n got  %q\n want %q", got, grafanaOnly)
+	}
+
+	// control: the same inputs without the rollover keep the four rows, each reading removed
+	c := january(false, both)
+	kept := []string{
+		drill + " " + cryptoDecided + " [" + xcrypto + "] removed",
+		drill + " " + jwtOpen + " [" + jwt + "] removed",
+		grafanaRepo + " " + grafanaOpen + " [] undecided",
+		smoke + " " + smokeOpen + " [" + stdlib + "] removed",
+		smoke + " " + smokeDecided + " [" + stdlib + "] removed",
+	}
+	if got := rows(c); !reflect.DeepEqual(got, kept) {
+		t.Errorf("without the rollover the removed rows stay, reading removed;\n got  %q\n want %q", got, kept)
+	}
+	if ag := c.Aggregates; ag.Findings != 1 || ag.Undecided != 1 || ag.OverCeiling != 0 || ag.Decided != 0 || ag.Fixed != 0 {
+		t.Errorf("without the rollover the removed rows count nowhere: 1 finding, 1 undecided, 0 over ceiling, 0 decided, 0 fixed; got %+v", ag)
+	}
+}
+
+// The status issue lists a removed repository's rows apart (Req 6.68, added
+// 2026-12-06; PR G item 38). A row with status "removed" is not in the table
+// of open findings. After the folded block of fixed rows and before the
+// fenced JSON, the body carries a second folded block "removed (N)": one
+// sentence saying these are findings of repositories on the policy file's
+// removed list, as last published, counted in none of the numbers above (Req
+// 6.68) and not carried into the next month's issue (Req 6.66 as amended
+// 2026-12-06), then a table with the columns Repository, Finding, Package,
+// Severity, First seen, Decided and Last decision, one line per removed row,
+// its cells rendered as the fixed table renders them, except the last column
+// of a row never decided, which reads "undecided when removed" (Req 6.68; the
+// owner's decision B of 2026-12-06). A status without a removed row has no
+// such block and reads as before; a status whose only rows
+// not fixed are removed shows the open table's "nothing undecided or
+// decided-and-present today" line.
+// Example: on 2027-01-20 drill-app, on the removed list since 2026-11-08,
+// has CVE-2025-30204 (golang-jwt) removed, first seen 2026-10-18 and never
+// decided, and CVE-2025-22869 (x/crypto) removed, first seen 2026-10-18 and
+// decided not_affected on 2026-10-25; its CVE-2025-22871 (stdlib) is fixed
+// on 2026-11-02. grafana's CVE-2026-100360, undecided since 2027-01-10, is
+// the one open finding.
+func TestRenderStatusIssue_RemovedRowsAreListedApartAndFolded(t *testing.T) {
+	const (
+		drill = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
+
+		jwtRemoved    = "CVE-2025-30204"  // drill-app, HIGH, removed, first seen 2026-10-18, never decided
+		cryptoRemoved = "CVE-2025-22869"  // drill-app, HIGH, removed, decided not_affected on 2026-10-25
+		stdlibFixed   = "CVE-2025-22871"  // drill-app, CRITICAL, fixed on 2026-11-02
+		grafanaOpen   = "CVE-2026-100360" // grafana, HIGH, undecided since 2027-01-10
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+		xcrypto       = "pkg:golang/golang.org/x/crypto"
+		stdlib        = "pkg:golang/stdlib"
+
+		openHeader    = "| Repository | Finding | Package | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n"
+		removedHeader = "| Repository | Finding | Package | Severity | First seen | Decided | Last decision |\n|---|---|---|---|---|---|---|\n"
+		nothingOpen   = "| n/a | nothing undecided or decided-and-present today | | | | | | | | |"
+		fixedStart    = "<details><summary>fixed ("
+		removedStart  = "<details><summary>removed (2)</summary>"
+		jsonFence     = "```json\n"
+	)
+	jwtRow := FindingClock{Repository: drill, ID: jwtRemoved, Package: jwt, Severity: "HIGH",
+		Status: "removed", FirstSeen: "2026-10-18T00:00:00Z",
+		Attested: &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision"}}
+	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: xcrypto, Severity: "HIGH",
+		Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7),
+		Attested: &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+			Statement: "drill-app runs no SSH server", Summary: "not_affected, vulnerable code not in execute path"}}
+	fixedRow := FindingClock{Repository: drill, ID: stdlibFixed, Package: stdlib, Severity: "CRITICAL",
+		Status: "fixed", FirstSeen: "2026-10-18T00:00:00Z", Fixed: "2026-11-02", DaysToFix: days(15)}
+	openRow := FindingClock{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
+		Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(10), CeilingDays: days(90)}
+	status := func(findings ...FindingClock) StatusData {
+		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Month: "2027-01", Findings: findings}
+	}
+	jwtLine := "| drill-app | " + jwtRemoved + " | golang/github.com/golang-jwt/jwt/v5 | HIGH | 2026-10-18 | n/a | undecided when removed |"
+	cryptoLine := "| drill-app | " + cryptoRemoved + " | golang/golang.org/x/crypto | HIGH | 2026-10-18 | 2026-10-25 | not_affected, vulnerable code not in execute path |"
+	// parts cuts the body into the open table (everything before the fixed
+	// block), the fixed block, and what follows it up to the JSON fence
+	parts := func(body string) (open, fixed, between string) {
+		t.Helper()
+		f := strings.Index(body, fixedStart)
+		j := strings.Index(body, jsonFence)
+		if f < 0 || j < f {
+			t.Fatalf("the body carries the fixed block before the json fence:\n%s", body)
+		}
+		end := strings.Index(body[f:], "</details>")
+		if end < 0 || f+end > j {
+			t.Fatalf("the fixed block ends before the json fence:\n%s", body)
+		}
+		end += f + len("</details>")
+		return body[:f], body[f:end], body[end:j]
+	}
+
+	body := RenderStatusIssue(status(openRow, jwtRow, cryptoRow, fixedRow))
+	open, fixed, between := parts(body)
+	for _, id := range []string{jwtRemoved, cryptoRemoved} {
+		if strings.Contains(open, id) {
+			t.Errorf("the removed %s is not in the table of open findings; got:\n%s", id, open)
+		}
+	}
+	if !strings.Contains(open, openHeader) || !strings.Contains(open, "| grafana | "+grafanaOpen+" | n/a | HIGH | no | undecided |") {
+		t.Errorf("grafana's open row is in the table of open findings, as before; got:\n%s", open)
+	}
+	if !strings.Contains(fixed, "| drill-app | "+stdlibFixed+" | golang/stdlib | CRITICAL | 2026-10-18 | n/a | 2026-11-02 | 15 | n/a |") {
+		t.Errorf("drill-app's fixed row stays in the fixed block; got:\n%s", fixed)
+	}
+	// the removed block: from its summary to its </details>, after the fixed
+	// block and before the json fence
+	at := strings.Index(between, removedStart)
+	end := -1
+	if at >= 0 {
+		end = strings.Index(between[at:], "</details>")
+	}
+	if at < 0 || end < 0 {
+		t.Errorf("after the fixed block and before the json fence the body carries %q, closed by </details>; got between them:\n%s", removedStart, between)
+	} else {
+		block := between[at : at+end+len("</details>")]
+		for _, want := range []string{"Req 6.68", "removed list", removedHeader, jwtLine, cryptoLine} {
+			if !strings.Contains(block, want) {
+				t.Errorf("the removed block carries %q; got:\n%s", want, block)
+			}
+		}
+		for _, id := range []string{grafanaOpen, stdlibFixed} {
+			if strings.Contains(block, id) {
+				t.Errorf("the removed block lists the removed rows alone, not %s; got:\n%s", id, block)
+			}
+		}
+	}
+
+	// without a removed row there is no such block: the body reads as before
+	if body := RenderStatusIssue(status(openRow, fixedRow)); strings.Contains(body, "removed (") {
+		t.Errorf("a status without a removed row has no removed block; got:\n%s", body)
+	}
+
+	// with removed rows the only ones not fixed, the open table says nothing is open
+	body = RenderStatusIssue(status(jwtRow, cryptoRow, fixedRow))
+	open, _, between = parts(body)
+	if !strings.Contains(open, nothingOpen) {
+		t.Errorf("with every row not fixed removed, the open table shows %q; got:\n%s", nothingOpen, open)
+	}
+	for _, id := range []string{jwtRemoved, cryptoRemoved} {
+		if strings.Contains(open, id) {
+			t.Errorf("the removed %s is not in the table of open findings; got:\n%s", id, open)
+		}
+	}
+	if !strings.Contains(between, removedStart) || !strings.Contains(between, jwtLine) || !strings.Contains(between, cryptoLine) {
+		t.Errorf("the two removed rows are in the removed block after the fixed one; got between the fixed block and the json fence:\n%s", between)
+	}
+}
+
+// -----------------------------------------------------------------------------
+// Req 6.66 as amended 2026-12-06: every earlier month on one line
+// -----------------------------------------------------------------------------
+
+// A rollover grows the line of earlier months instead of replacing it (Req
+// 6.66 as amended 2026-12-06; PR G item 43). The month's issue links, on one
+// line, the status issue that month continues, with the month that issue's
+// status data names where it names one, followed by every status issue that
+// issue linked. The status data carries them as earlier_issues, newest first,
+// each with its number and, where it has one, its month. On a rollover with
+// --previous-issue N the list is N with the previous status's month, then the
+// previous status's list; a previous status that carries only previous_issue
+// (published before this change) counts as the list of that one number,
+// without a month. previous_issue stays N. Example: on 2027-01-01 "Catalogue
+// status 2027-01" rolls over from #479, whose data says month 2026-12 and
+// previous_issue 151 and has no earlier_issues; the line reads "Earlier
+// months: #479 (2026-12), #151". On 2027-02-01 "Catalogue status 2027-02"
+// rolls over from #520, the status of 2027-01; the line reads "Earlier months:
+// #520 (2027-01), #479 (2026-12), #151", and the data's earlier_issues names
+// the three numbers, the months of the first two and no month for #151.
+func TestBuildStatus_ARolloverLinksEveryEarlierMonth(t *testing.T) {
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) (string, map[string]any, StatusData) {
+		t.Helper()
+		body := RenderStatusIssue(s)
+		raw, ok := ExtractFencedJSON(body)
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", body)
+		}
+		var data map[string]any
+		if err := json.Unmarshal(raw, &data); err != nil {
+			t.Fatalf("fenced block does not parse: %v", err)
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return body, data, back
+	}
+
+	// #479, December's status as published before this change: month 2026-12,
+	// previous_issue 151, no earlier_issues
+	december := StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", PreviousIssue: 151}
+
+	// 2027-01-01: January rolls over from #479
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 479
+	in.Previous = &december
+	s := BuildStatus(in)
+	if want := []EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}; !reflect.DeepEqual(s.EarlierIssues, want) {
+		t.Errorf("January links #479 with December's month, then the #151 December linked, without a month;\n got  %+v\n want %+v", s.EarlierIssues, want)
+	}
+	if s.PreviousIssue != 479 {
+		t.Errorf("previous_issue stays the issue the month continues, 479; got %d", s.PreviousIssue)
+	}
+	body, _, january := publish(s)
+	if line := "\nEarlier months: #479 (2026-12), #151\n"; !strings.Contains(body, line) {
+		t.Errorf("January's body carries the line %q; got:\n%s", line, body)
+	}
+
+	// 2027-02-01: February rolls over from #520, January's issue
+	in = policyInputs("2027-02-01")
+	in.Month = "2027-02"
+	in.Rollover = true
+	in.PreviousIssue = 520
+	in.Previous = &january
+	s = BuildStatus(in)
+	if want := []EarlierIssue{{Number: 520, Month: "2027-01"}, {Number: 479, Month: "2026-12"}, {Number: 151}}; !reflect.DeepEqual(s.EarlierIssues, want) {
+		t.Errorf("February links #520 with January's month, then January's list;\n got  %+v\n want %+v", s.EarlierIssues, want)
+	}
+	if s.PreviousIssue != 520 {
+		t.Errorf("previous_issue stays the issue the month continues, 520; got %d", s.PreviousIssue)
+	}
+	body, data, _ := publish(s)
+	if line := "\nEarlier months: #520 (2027-01), #479 (2026-12), #151\n"; !strings.Contains(body, line) {
+		t.Errorf("February's body carries the line %q; got:\n%s", line, body)
+	}
+	want := []any{
+		map[string]any{"number": float64(520), "month": "2027-01"},
+		map[string]any{"number": float64(479), "month": "2026-12"},
+		map[string]any{"number": float64(151)},
+	}
+	if got := data["earlier_issues"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("the data's earlier_issues names #520 (2027-01), #479 (2026-12) and #151 with no month key;\n got  %v\n want %v", got, want)
+	}
+}
+
+// The line of earlier months is kept through the month (Req 6.66 as amended
+// 2026-12-06: carried "in that issue and in every later status of that
+// month"; PR G item 44). Outside a rollover the list is the previous status's,
+// unchanged; a rollover without --previous-issue links nothing, as before.
+// Example: on 2027-01-01 "Catalogue status 2027-01" rolls over from #479,
+// whose data says month 2026-12 and previous_issue 151 and has no
+// earlier_issues; the line reads "Earlier months: #479 (2026-12), #151", and
+// on 2027-01-02 and 2027-01-03 it reads the same. December's issue as
+// published before this change (previous_issue 151, no earlier_issues) reads
+// "Earlier months: #151" on 2026-12-07, its earlier_issues the one number
+// without a month.
+func TestBuildStatus_TheEarlierMonthsAreKeptThroughTheMonth(t *testing.T) {
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) (string, StatusData) {
+		t.Helper()
+		body := RenderStatusIssue(s)
+		raw, ok := ExtractFencedJSON(body)
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", body)
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return body, back
+	}
+	januaryList := []EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}
+	const januaryLine = "\nEarlier months: #479 (2026-12), #151\n"
+
+	// #479, December's status as published before this change: month 2026-12,
+	// previous_issue 151, no earlier_issues
+	december := StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-31T06:00:00Z", Month: "2026-12", PreviousIssue: 151}
+
+	// 2027-01-01: January rolls over from #479
+	in := policyInputs("2027-01-01")
+	in.Month = "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 479
+	in.Previous = &december
+	s := BuildStatus(in)
+	if !reflect.DeepEqual(s.EarlierIssues, januaryList) {
+		t.Errorf("January 1 links #479 with December's month, then #151;\n got  %+v\n want %+v", s.EarlierIssues, januaryList)
+	}
+	body, jan1 := publish(s)
+	if !strings.Contains(body, januaryLine) {
+		t.Errorf("January 1's body carries the line %q; got:\n%s", januaryLine, body)
+	}
+
+	// 2027-01-02 and 2027-01-03: no rollover, no --previous-issue; each day
+	// reads the day before's published data and keeps its list unchanged
+	previous := jan1
+	for _, today := range []string{"2027-01-02", "2027-01-03"} {
+		in = policyInputs(today)
+		in.Month = "2027-01"
+		prev := previous
+		in.Previous = &prev
+		s = BuildStatus(in)
+		if !reflect.DeepEqual(s.EarlierIssues, januaryList) {
+			t.Errorf("%s keeps the list of January 1, unchanged;\n got  %+v\n want %+v", today, s.EarlierIssues, januaryList)
+		}
+		if s.PreviousIssue != 479 {
+			t.Errorf("%s keeps previous_issue 479; got %d", today, s.PreviousIssue)
+		}
+		body, previous = publish(s)
+		if !strings.Contains(body, januaryLine) {
+			t.Errorf("%s's body carries the line %q, as on January 1; got:\n%s", today, januaryLine, body)
+		}
+	}
+	jan3 := previous
+
+	// 2026-12-07: December's status of 2026-12-06 as published before this
+	// change, previous_issue 151 and no earlier_issues; no rollover
+	dec6 := StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-06T06:00:00Z", Month: "2026-12", PreviousIssue: 151}
+	in = policyInputs("2026-12-07")
+	in.Month = "2026-12"
+	in.Previous = &dec6
+	s = BuildStatus(in)
+	if want := []EarlierIssue{{Number: 151}}; !reflect.DeepEqual(s.EarlierIssues, want) {
+		t.Errorf("data with only previous_issue 151 counts as the list of #151 without a month;\n got  %+v\n want %+v", s.EarlierIssues, want)
+	}
+	body, _ = publish(s)
+	if line := "\nEarlier months: #151\n"; !strings.Contains(body, line) {
+		t.Errorf("December 7's body carries the line %q; got:\n%s", line, body)
+	}
+
+	// 2027-02-01: a rollover without --previous-issue links nothing, as before
+	in = policyInputs("2027-02-01")
+	in.Month = "2027-02"
+	in.Rollover = true
+	in.Previous = &jan3
+	s = BuildStatus(in)
+	if len(s.EarlierIssues) != 0 {
+		t.Errorf("a rollover without --previous-issue has no earlier_issues; got %+v", s.EarlierIssues)
+	}
+	body, _ = publish(s)
+	if strings.Contains(body, "Earlier months") {
+		t.Errorf("a rollover without --previous-issue has no line of earlier months; got:\n%s", body)
+	}
+}
+
+// A row shown as removed is a finding again once its repository has left the
+// removed list (Req 6.68: the rule holds only WHILE the policy file's removed
+// list names the repository; review of PR G, finding 1). A pair published
+// again in the month its rows were shown as removed takes its entry off the
+// list, as the manual says, and from then on its rows are findings like any
+// other. Outside a rollover a previous row with status "removed" whose
+// repository is not in StatusInputs.Removed is read as it stood before it was
+// removed: decided where it carries a decision, else undecided, everything else
+// as published; from there the usual rules apply. With no digest of the
+// repository today (P1) the row is carried as undecided, aged against its
+// ceiling, or as decided, and counts again. Carried today only by a digest of
+// the repository whose re-attestation failed (P2, Req 6.63) the row is held as
+// undecided or decided, first seen as published, and counts. A removed row of
+// a repository still in Removed stays removed (the control). Example: the
+// status of 2027-01-19 shows drill-app's CVE-2025-30204 (HIGH, golang-jwt) as
+// removed, first seen 2026-10-18 and never decided, and its CVE-2025-22869 as
+// removed with the decision not_affected of 2026-10-25. On 2027-01-20, with
+// drill-app published again and its entry gone from the list, CVE-2025-30204
+// reads undecided, 94 days old, over its 90-day ceiling, CVE-2025-22869 reads
+// decided not_affected, and with grafana's open finding of the day the status
+// counts 3 findings, 2 undecided, 1 over ceiling and 1 decided, where with
+// drill-app still on the list it counts 1, 1, 0 and 0.
+func TestBuildStatus_ARowShownAsRemovedIsAFindingAgainOnceItsRepositoryLeftTheList(t *testing.T) {
+	const (
+		drill    = "ghcr.io/mm-weber/dhc/drill-app" // published again, its entry gone from the removed list
+		drillIdx = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+
+		jwtOpen       = "CVE-2025-30204" // HIGH, shown as removed, undecided since 2026-10-18
+		cryptoDecided = "CVE-2025-22869" // HIGH, shown as removed, decided not_affected on 2026-10-25
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+		xcrypto       = "pkg:golang/golang.org/x/crypto"
+
+		grafanaOpen = "CVE-2026-100381" // in grafana's report today, under investigation since 2027-01-10
+	)
+	underInvestigation := func() *AttestedDecision {
+		return &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision"}
+	}
+	notAffected := func() *AttestedDecision {
+		return &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
+			Statement: "drill-app runs no SSH server", Summary: "not_affected, vulnerable code not in execute path"}
+	}
+	// the status published on 2027-01-19, drill-app then on the removed list
+	previous := func() *StatusData {
+		return &StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-19T06:00:00Z", Month: "2027-01", PreviousIssue: 500, Findings: []FindingClock{
+			{Repository: drill, ID: jwtOpen, Package: jwt, Severity: "HIGH", Digests: []string{drillIdx},
+				Status: "removed", FirstSeen: "2026-10-18T00:00:00Z", Attested: underInvestigation()},
+			{Repository: drill, ID: cryptoDecided, Package: xcrypto, Severity: "HIGH", Digests: []string{drillIdx},
+				Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z",
+				Attested: notAffected(), DaysToDecision: days(7)},
+			{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
+				Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(9), CeilingDays: days(90)},
+		}}
+	}
+	grafana := func() SupportedDigest {
+		return SupportedDigest{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: DigestAttested,
+			Document: doc(stmt(grafanaOpen, "under_investigation", "2027-01-10T00:00:00Z")),
+			Reports:  []TrivyReport{present("2027-01-20T06:20:00Z", []TrivyVuln{high(grafanaOpen)}, nil)}}
+	}
+	// drill-app's digest of today whose re-attestation failed: its report
+	// carries both findings again, reported and suppressed; no document of it
+	// is read that day
+	failedDrill := func() SupportedDigest {
+		return SupportedDigest{Repository: drill, Digest: drillIdx,
+			Attestation: DigestNotReattestedToday, AttestationFailed: "previous document unreadable",
+			Reports: []TrivyReport{present("2027-01-20T06:20:00Z",
+				[]TrivyVuln{highOn(jwtOpen, jwt+"@v5.2.1")}, []TrivyVuln{highOn(cryptoDecided, xcrypto+"@v0.35.0")})}}
+	}
+	build := func(removed map[string]bool, digests ...SupportedDigest) StatusData {
+		in := policyInputs("2027-01-20")
+		in.Month = "2027-01"
+		in.Previous = previous()
+		in.Removed = removed
+		in.Digests = digests
+		return BuildStatus(in)
+	}
+	row := func(t *testing.T, s StatusData, cve, pkg string) FindingClock {
+		t.Helper()
+		f, ok := packageClock(s, drill, cve, pkg)
+		if !ok {
+			t.Fatalf("drill-app's row of %s on %s is in the status; got %+v", cve, pkg, s.Findings)
+		}
+		return f
+	}
+	// a finding again: the undecided row aged over its ceiling, the decided one
+	// with its published decision, both counted
+	findingAgain := func(t *testing.T, s StatusData) {
+		t.Helper()
+		open := row(t, s, jwtOpen, jwt)
+		if open.Status != "undecided" || open.FirstSeen != "2026-10-18T00:00:00Z" || open.Decision != "" || open.Decided != "" || open.Fixed != "" {
+			t.Errorf("drill-app's %s, shown as removed without a decision, reads undecided again, first seen 2026-10-18 as published, with no decision and no fix date; got %+v", jwtOpen, open)
+		}
+		if open.AgeDays == nil || *open.AgeDays != 94 || open.CeilingDays == nil || *open.CeilingDays != 90 || !open.OverCeiling {
+			t.Errorf("drill-app's %s is 94 days old against its 90-day ceiling, over it; got age %s, ceiling %s, over ceiling %v", jwtOpen, intOrNA(open.AgeDays), intOrNA(open.CeilingDays), open.OverCeiling)
+		}
+		if !reflect.DeepEqual(open.Attested, underInvestigation()) {
+			t.Errorf("drill-app's %s keeps its attested decision as published; got %+v", jwtOpen, open.Attested)
+		}
+		decided := row(t, s, cryptoDecided, xcrypto)
+		if decided.Status != "decided" || decided.Decision != "not_affected" || decided.FirstSeen != "2026-10-18T00:00:00Z" || decided.Decided != "2026-10-25T00:00:00Z" || decided.Fixed != "" {
+			t.Errorf("drill-app's %s, shown as removed with the decision not_affected, reads decided not_affected again, first seen 2026-10-18, decided 2026-10-25; got %+v", cryptoDecided, decided)
+		}
+		if decided.AgeDays != nil || decided.CeilingDays != nil || decided.OverCeiling {
+			t.Errorf("the decided %s has no age and no ceiling and is not over it; got age %s, ceiling %s, over ceiling %v", cryptoDecided, intOrNA(decided.AgeDays), intOrNA(decided.CeilingDays), decided.OverCeiling)
+		}
+		if !reflect.DeepEqual(decided.Attested, notAffected()) {
+			t.Errorf("drill-app's %s keeps its attested decision as published; got %+v", cryptoDecided, decided.Attested)
+		}
+		ag := s.Aggregates
+		if ag.Findings != 3 || ag.Undecided != 2 || ag.OverCeiling != 1 || ag.Decided != 1 || ag.Fixed != 0 {
+			t.Errorf("counts: grafana's row and drill-app's two, 3 findings, 2 undecided, 1 over ceiling, 1 decided, 0 fixed; got %+v", ag)
+		}
+		if ag.OldestUndecidedDays == nil || *ag.OldestUndecidedDays != 94 {
+			t.Errorf("oldest undecided: drill-app's 94 days; got %s", intOrNA(ag.OldestUndecidedDays))
+		}
+		if ag.MedianDaysToDecision == nil || *ag.MedianDaysToDecision != 7 {
+			t.Errorf("median days to decision: drill-app's 7; got %s", num(ag.MedianDaysToDecision))
+		}
+	}
+
+	t.Run("P1: drill-app off the list, no digest of it today: carried undecided over its ceiling and decided, counted again", func(t *testing.T) {
+		findingAgain(t, build(nil, grafana()))
+	})
+
+	t.Run("P2: drill-app off the list, its digest's re-attestation failed today: held undecided and decided as published, counted again", func(t *testing.T) {
+		findingAgain(t, build(map[string]bool{}, grafana(), failedDrill()))
+	})
+
+	t.Run("control: drill-app still on the list, no digest of it today: both rows stay removed and count nowhere", func(t *testing.T) {
+		s := build(map[string]bool{drill: true}, grafana())
+		if f := row(t, s, jwtOpen, jwt); f.Status != "removed" || f.FirstSeen != "2026-10-18T00:00:00Z" || f.Decision != "" || f.AgeDays != nil || f.CeilingDays != nil || f.OverCeiling {
+			t.Errorf("drill-app's %s stays removed, first seen 2026-10-18, with no decision, no age and no ceiling; got %+v", jwtOpen, f)
+		}
+		if f := row(t, s, cryptoDecided, xcrypto); f.Status != "removed" || f.Decision != "not_affected" || f.Decided != "2026-10-25T00:00:00Z" || f.AgeDays != nil || f.OverCeiling {
+			t.Errorf("drill-app's %s stays removed with its decision not_affected of 2026-10-25; got %+v", cryptoDecided, f)
+		}
+		ag := s.Aggregates
+		if ag.Findings != 1 || ag.Undecided != 1 || ag.OverCeiling != 0 || ag.Decided != 0 || ag.Fixed != 0 {
+			t.Errorf("counts: grafana's row alone, 1 finding, 1 undecided, 0 over ceiling, 0 decided, 0 fixed; got %+v", ag)
+		}
+		if ag.OldestUndecidedDays == nil || *ag.OldestUndecidedDays != 10 || ag.MedianDaysToDecision != nil {
+			t.Errorf("oldest undecided: grafana's 10 days; no median days to decision; got %s, %s", intOrNA(ag.OldestUndecidedDays), num(ag.MedianDaysToDecision))
+		}
+	})
+}
+
+// The line of earlier months is written from the list (Req 6.66 as amended
+// 2026-12-06: the month's issue links "on one line" every earlier status
+// issue; review of PR G, finding 7, and the owner's decision of 2026-12-06:
+// the line is written whenever the list is there). RenderStatusIssue writes
+// the line whenever the status names at least one earlier issue, by its
+// EarlierIssues or by its PreviousIssue. Data that carries EarlierIssues
+// [{479, "2026-12"}, {151, ""}] and no PreviousIssue reads "Earlier months:
+// #479 (2026-12), #151"; data with only PreviousIssue 151 reads "Earlier
+// months: #151", as before; data with neither has no line of earlier months.
+func TestRenderStatusIssue_TheLineOfEarlierMonthsIsWrittenFromTheList(t *testing.T) {
+	status := func(earlier []EarlierIssue, previousIssue int) StatusData {
+		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-02T06:00:00Z", Month: "2027-01",
+			EarlierIssues: earlier, PreviousIssue: previousIssue}
+	}
+
+	// the list alone, no previous_issue: the line names the list
+	body := RenderStatusIssue(status([]EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}, 0))
+	if line := "\nEarlier months: #479 (2026-12), #151\n"; !strings.Contains(body, line) {
+		t.Errorf("data with earlier_issues and no previous_issue carries the line %q; got:\n%s", line, body)
+	}
+
+	// previous_issue alone, no list: the line names that one number, as before
+	body = RenderStatusIssue(status(nil, 151))
+	if line := "\nEarlier months: #151\n"; !strings.Contains(body, line) {
+		t.Errorf("data with only previous_issue 151 carries the line %q; got:\n%s", line, body)
+	}
+
+	// neither: no line of earlier months
+	body = RenderStatusIssue(status(nil, 0))
+	if strings.Contains(body, "Earlier months") {
+		t.Errorf("data naming no earlier issue has no line of earlier months; got:\n%s", body)
+	}
+}
+
+// A removed row that was never decided says so (Req 6.68; the owner's
+// decision B of 2026-12-06; PR H item 46). In the folded list "removed (N)" a
+// row that carries no decision reads "undecided when removed" in its last
+// column, followed by the links its attested record carries as decisionCell
+// writes them; with no links, the words alone. Nothing is awaited for a
+// repository that left the catalogue, so "awaiting a triage decision" is
+// nowhere in the removed block. A removed row that was decided keeps its
+// decision as attested. The open findings and the fixed list are untouched,
+// and the JSON block carries the row's data as published.
+// Example: drill-app's CVE-2025-30204, removed, HIGH, first seen 2026-10-18,
+// never decided, attested under_investigation ("undecided, awaiting a triage
+// decision"), reads "| drill-app | CVE-2025-30204 | n/a | HIGH | 2026-10-18 |
+// n/a | undecided when removed |", and with its record's link #262 "...
+// | undecided when removed ([#262](https://github.com/mm-weber/dhc-pipeline/issues/262)) |".
+// drill-app's CVE-2025-22869, decided not_affected on 2026-10-25, keeps its
+// decision; drill-app's CVE-2025-22871, fixed on 2026-11-02 and never
+// decided, and grafana's CVE-2026-100360, undecided since 2027-01-10, still
+// read "undecided, awaiting a triage decision".
+func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *testing.T) {
+	const (
+		drill = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list, no definition publishes to it
+
+		jwtRemoved    = "CVE-2025-30204"  // drill-app, HIGH, removed, first seen 2026-10-18, never decided
+		cryptoRemoved = "CVE-2025-22869"  // drill-app, HIGH, removed, decided not_affected on 2026-10-25
+		stdlibFixed   = "CVE-2025-22871"  // drill-app, CRITICAL, fixed on 2026-11-02, never decided
+		grafanaOpen   = "CVE-2026-100360" // grafana, HIGH, undecided since 2027-01-10
+
+		awaiting     = "undecided, awaiting a triage decision"
+		issue262     = "https://github.com/mm-weber/dhc-pipeline/issues/262"
+		logBlob      = "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
+		cryptoVEX    = "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/" + cryptoRemoved + ".openvex.json"
+		fixedStart   = "<details><summary>fixed ("
+		removedStart = "<details><summary>removed (2)</summary>"
+	)
+	undecided := func(links ...Link) *AttestedDecision {
+		return &AttestedDecision{Status: "under_investigation", Summary: awaiting, Links: links}
+	}
+	jwtRow := func(links ...Link) FindingClock {
+		return FindingClock{Repository: drill, ID: jwtRemoved, Severity: "HIGH",
+			Status: "removed", FirstSeen: "2026-10-18T00:00:00Z", Attested: undecided(links...)}
+	}
+	// the decided row's summary is summarise's for a statement without a
+	// justification, and it carries a "|"; its record carries one link
+	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: "pkg:golang/golang.org/x/crypto", Severity: "HIGH",
+		Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7),
+		Attested: &AttestedDecision{Status: "not_affected", Statement: "drill-app runs no SSH server | x/crypto/ssh is not linked.",
+			Summary: "not affected: drill-app runs no SSH server | x/crypto/ssh is not linked",
+			Links:   []Link{{Label: "statement", URL: cryptoVEX}}}}
+	fixedRow := FindingClock{Repository: drill, ID: stdlibFixed, Package: "pkg:golang/stdlib", Severity: "CRITICAL",
+		Status: "fixed", FirstSeen: "2026-10-18T00:00:00Z", Fixed: "2026-11-02", DaysToFix: days(15), Attested: undecided()}
+	openRow := FindingClock{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
+		Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(10), CeilingDays: days(90), Attested: undecided()}
+	status := func(findings ...FindingClock) StatusData {
+		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Month: "2027-01", Findings: findings}
+	}
+
+	// the decided row's cell as decisionCell writes it: the summary with its
+	// "|" escaped, then the link
+	cryptoLine := "| drill-app | " + cryptoRemoved + " | golang/golang.org/x/crypto | HIGH | 2026-10-18 | 2026-10-25 | not affected: drill-app runs no SSH server \\| x/crypto/ssh is not linked ([statement](" + cryptoVEX + ")) |"
+	fixedLine := "| drill-app | " + stdlibFixed + " | golang/stdlib | CRITICAL | 2026-10-18 | n/a | 2026-11-02 | 15 | " + awaiting + " |"
+	openLine := "| grafana | " + grafanaOpen + " | n/a | HIGH | no | undecided | 2027-01-10 | n/a | 10 / 90 | " + awaiting + " |"
+
+	// check renders the status and reads its parts: the open table before the
+	// fixed block, the fixed block, the removed block from its summary to its
+	// </details>, and the data of the JSON block
+	check := func(name, jwtLine string, jwt FindingClock) {
+		t.Helper()
+		body := RenderStatusIssue(status(openRow, jwt, cryptoRow, fixedRow))
+		f := strings.Index(body, fixedStart)
+		if f < 0 {
+			t.Fatalf("%s: the body carries the fixed block:\n%s", name, body)
+		}
+		open := body[:f]
+		fixedEnd := strings.Index(body[f:], "</details>")
+		if fixedEnd < 0 {
+			t.Fatalf("%s: the fixed block is closed by </details>:\n%s", name, body)
+		}
+		fixed := body[f : f+fixedEnd]
+		at := strings.Index(body, removedStart)
+		end := -1
+		if at >= 0 {
+			end = strings.Index(body[at:], "</details>")
+		}
+		if at < 0 || end < 0 {
+			t.Fatalf("%s: the body carries %q, closed by </details>; got:\n%s", name, removedStart, body)
+		}
+		block := body[at : at+end+len("</details>")]
+
+		// the removed block: the never-decided row says so, the decided one keeps its decision
+		if !strings.Contains(block, jwtLine) {
+			t.Errorf("%s: in the removed block drill-app's never-decided %s reads %q; got:\n%s", name, jwtRemoved, jwtLine, block)
+		}
+		if !strings.Contains(block, cryptoLine) {
+			t.Errorf("%s: in the removed block drill-app's decided %s keeps its decision, %q; got:\n%s", name, cryptoRemoved, cryptoLine, block)
+		}
+		if strings.Contains(block, "awaiting a triage decision") {
+			t.Errorf("%s: nothing is awaited for a repository that left the catalogue: the removed block does not carry \"awaiting a triage decision\"; got:\n%s", name, block)
+		}
+
+		// the open table and the fixed list are untouched
+		if !strings.Contains(open, openLine) {
+			t.Errorf("%s: grafana's undecided row in the open table still reads %q; got:\n%s", name, openLine, open)
+		}
+		if strings.Contains(open, "undecided when removed") {
+			t.Errorf("%s: the open table does not carry \"undecided when removed\"; got:\n%s", name, open)
+		}
+		if !strings.Contains(fixed, fixedLine) {
+			t.Errorf("%s: drill-app's fixed row still reads %q; got:\n%s", name, fixedLine, fixed)
+		}
+
+		// the JSON block carries the removed row's record as published
+		raw, ok := ExtractFencedJSON(body)
+		if !ok {
+			t.Fatalf("%s: no fenced json block in:\n%s", name, body)
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("%s: the data does not parse back: %v", name, err)
+		}
+		var got *FindingClock
+		for i := range back.Findings {
+			if back.Findings[i].ID == jwtRemoved {
+				got = &back.Findings[i]
+			}
+		}
+		if got == nil {
+			t.Fatalf("%s: the data carries %s; got:\n%s", name, jwtRemoved, raw)
+		}
+		// as published: its record with the summary as attested, or none
+		// where the row has none
+		if !reflect.DeepEqual(got.Attested, jwt.Attested) || (jwt.Attested != nil && got.Attested.Summary != awaiting) {
+			t.Errorf("%s: the data carries %s's attested record as published (%+v), summary %q where it has one; got %+v", name, jwtRemoved, jwt.Attested, awaiting, got.Attested)
+		}
+	}
+
+	// no links: the words alone
+	check("without links",
+		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |",
+		jwtRow())
+	// two links: the words, then the links as decisionCell writes them, in
+	// the record's order, each "[label](url)", joined by ", "
+	check("with the links #262 and LOG",
+		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed ([#262]("+issue262+"), [LOG]("+logBlob+")) |",
+		jwtRow(Link{Label: "#262", URL: issue262}, Link{Label: "LOG", URL: logBlob}))
+	// no attested record at all: the words, never "n/a"
+	noRecord := jwtRow()
+	noRecord.Attested = nil
+	check("without an attested record",
+		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |",
+		noRecord)
 }

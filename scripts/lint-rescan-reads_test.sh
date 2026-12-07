@@ -4,7 +4,8 @@
 # open cve issues fail closed. The lint reads the workflow as YAML and fails
 # naming each step that breaks one of three rules:
 #   R1 the step with id issues_map runs scripts/open-cve-issues.sh map and
-#      the step with id dedup runs scripts/open-cve-issues.sh ids;
+#      the step with id dedup runs scripts/open-cve-issues.sh filed (the ids
+#      of every cve issue, open or closed; F76, Req 6.65);
 #   R2 no line calling scripts/open-cve-issues.sh in either step carries a
 #      fallback (a "||" anywhere on that line);
 #   R3 the step with id reattest has an if: naming
@@ -40,7 +41,7 @@ wf() { # writes $SB/rescan.yml from the step lines given
 fresh() { SB=$(mktemp -d); }
 # The good workflow's variable parts; a bad variant overrides exactly one.
 MAP_READ='scripts/open-cve-issues.sh map > "$OUT/issues.json"'
-IDS_READ='scripts/open-cve-issues.sh ids > "$OUT/existing.json"'
+IDS_READ='scripts/open-cve-issues.sh filed > "$OUT/existing.json"'  # the dedup read: every cve issue, open or closed (F76)
 REATTEST_IF="always() && steps.issues_map.outcome == 'success'"
 REPORT_IF="always() && steps.dedup.outcome == 'success'"
 # The unscanned record's parts (R4, R5). reads_wf writes them by default, so
@@ -69,7 +70,7 @@ REFRESH_EPSS="$ASKED_GOOD"       # the refresh step's line setting the reporter'
 # The status issue's parts (R6). reads_wf writes them by default, so every
 # good workflow of this file carries them; a case overrides one of the two
 # variables for one variant and restores it.
-STATUS_READ_GOOD='number=$(scripts/status-issue.sh "$OUT/status/previous.md")'
+STATUS_READ_GOOD='answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")'  # the month lookup (F72, Req 6.66)
 STATUS_IF_GOOD="always() && steps.status_previous.outcome == 'success' && steps.enrich.outcome == 'success'"
 STATUS_READ="$STATUS_READ_GOOD"  # the status_previous step's line(s) reading the status issue
 STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
@@ -77,6 +78,28 @@ STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
 # overrides it for one variant and restores it.
 STATUS_SET_GOOD='set -euo pipefail'
 STATUS_SET="$STATUS_SET_GOOD"    # the status_previous step's line before the read
+# The status_previous step's lines after the read (F72): the answer's mode,
+# number and close list handed to the publish step. Inert, no case overrides
+# it; it replaces the former 'echo "number=${number}"' of the one-number read.
+STATUS_HANDOFF='read -r mode number <<<"$(head -n 1 <<<"$answer")"; { echo "mode=${mode}"; echo "number=${number}"; echo "close=$(sed -n "s/^close //p" <<<"$answer" | paste -sd " ")"; } >> "$GITHUB_OUTPUT"'
+NL=$'\n'                         # a new line inside a variable's value
+PUB_IND='            '  # a line inside one if/for level of the run block
+# The status_previous step's hand-off of the lookup's whole answer to the
+# publish step (F72; review of PR B, finding 3; R6). reads_wf writes it by
+# default; case 16 overrides it for one variant and restores it.
+STATUS_ANSWER_GOOD="printf '%s\\n' \"\$answer\" > \"\$OUT/status/answer.txt\""
+STATUS_ANSWER="$STATUS_ANSWER_GOOD"  # the status_previous step's line writing the answer file
+# The status_publish step's run block after its set line (F72, Req 6.47,
+# 6.66, 6.67; R6). Since the review of PR B (finding 3) it is exactly the
+# call of the tested scripts/status-publish.sh. It replaces the inline shape
+# this file pinned before (create with the month's title, then comment,
+# retitle the legacy issue, close), which case 16 now proves refused.
+# reads_wf writes it by default; case 16 overrides it for one variant and
+# restores it.
+STATUS_PUBLISH_GOOD='scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"'
+# The inline publish the step held before finding 3 (the former good shape).
+STATUS_PUBLISH_INLINE='if [ "$MODE" = current ]; then'"${NL}${PUB_IND}"'gh issue edit "$NUMBER" --body-file "$OUT/status/issue.md" > /dev/null'"${NL}          "'else'"${NL}${PUB_IND}"'url=$(gh issue create --title "Catalogue status ${MONTH}" --label status --body-file "$OUT/status/issue.md")'"${NL}${PUB_IND}"'new=${url##*/}'"${NL}${PUB_IND}"'for k in ${NUMBER:+"$NUMBER"} $CLOSE; do'"${NL}${PUB_IND}"'  gh issue comment "$k" --body "Closed at the monthly rollover; continued in #${new}"'"${NL}${PUB_IND}"'  if [ "$k" = "$LEGACY" ]; then gh issue edit "$k" --title "Catalogue status (legacy, to $(date -u +%F))"; fi'"${NL}${PUB_IND}"'  gh issue close "$k"'"${NL}${PUB_IND}"'done'"${NL}          "'fi'
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"  # the status_publish step's run block after its set line
 # The scan step's VEX compile (R8). reads_wf writes it by default, so every
 # good workflow of this file carries it; a case overrides the variable for
 # one variant and restores it.
@@ -92,6 +115,76 @@ DEFINITION_READ_GOOD='if ! definition=$(scripts/definition-of.sh "$repo" "$diges
 DEFINITION_READ="$DEFINITION_READ_GOOD"  # the scan step's line reading the definition
 IMAGE_SCAN_GOOD='if scripts/scan-image.sh "$ref" "$definition" "$vexdir" "$out" --remote; then'
 IMAGE_SCAN="$IMAGE_SCAN_GOOD"    # the scan step's line calling scripts/scan-image.sh
+# The compat report of step authenticity and the summary line it feeds (F58,
+# Req 4.10; R10). reads_wf writes them by default, so every good workflow of
+# this file carries them; a case overrides one variable for one variant and
+# restores it. The step keeps the script's output with tee, writes lapsed
+# only when the script's closing line was printed, and counts the compat
+# records not evaluated; the summary prints "not evaluated" for either,
+# never a 0 for a check not made.
+AUTH_CALL_GOOD='scripts/check-authenticity.sh . "$OUT/authenticity.jsonl" | tee "$OUT/authenticity.txt"; rc=$?'
+AUTH_LAPSED_GOOD="if grep -qE '^check-authenticity: .* lapsed compat review-by date\\(s\\)' \"\$OUT/authenticity.txt\"; then echo \"lapsed=\$(jq -s '[.[] | select(.class == \"compat\" and .ok == false)] | length' \"\$OUT/authenticity.jsonl\")\" >> \"\$GITHUB_OUTPUT\"; fi"
+AUTH_UNEVAL_GOOD="echo \"compat_unevaluated=\$(jq -s '[.[] | select(.class == \"compat\" and .ok == null)] | length' \"\$OUT/authenticity.jsonl\")\" >> \"\$GITHUB_OUTPUT\""
+AUTH_CALL="$AUTH_CALL_GOOD"      # the authenticity step's call of the script
+AUTH_LAPSED="$AUTH_LAPSED_GOOD"  # the authenticity step's line writing lapsed
+AUTH_UNEVAL="$AUTH_UNEVAL_GOOD"  # the authenticity step's line counting the compat records not evaluated
+SUMMARY_COMPAT_GOOD='if [ "${{ steps.authenticity.outputs.compat_unevaluated || 0 }}" != 0 ]; then'"${NL}          "'  echo "- compat review-by dates: not evaluated for ${{ steps.authenticity.outputs.compat_unevaluated }} chart(s) whose chart.yaml does not parse (Req 4.10)"'"${NL}          "'elif [ -z "${{ steps.authenticity.outputs.lapsed }}" ]; then'"${NL}          "'  echo "- compat review-by dates: not evaluated, check-authenticity.sh did not finish (the authenticity step names why; Req 4.10)"'"${NL}          "'else'"${NL}          "'  echo "- compat review-by dates: ${{ steps.authenticity.outputs.lapsed }} lapsed (Req 4.9)"'"${NL}          "'fi'
+SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"  # the summary step's lines reporting the compat review-by dates
+# The status after a failed re-attestation (F71, Req 6.63; R6). The status
+# step reads the re-attestation record: it refuses by name when
+# "$OUT/reattest.jsonl" is missing or empty (scripts/reattest.sh's exit 2,
+# unusable inputs, writes no line), before it calls rescan-status, and hands
+# the record on with --reattest-record. The summary's status line names the
+# digests not re-attested today, and its read of the record outlives a last
+# line cut off (the re-attestation killed while writing): the names jq
+# printed before that line stay, and the status line says the record could
+# not be read whole (case 23). As in the real rescan.yml's summary step,
+# the status line carries the 'not re-attested today' part (notre_line) only
+# when a digest failed, and the cut note (record_cut) only from the '||' of
+# the read, so on an ordinary day it claims neither (case 25). reads_wf
+# writes them by default, so every good workflow of this file carries them;
+# a case overrides one variable for one variant and restores it.
+RECORD_GUARD_GOOD='[ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
+STATUS_BUILD_GOOD='go -C triage/rescan run ./cmd/rescan-status \'"${NL}            "'--enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" --removed "$OUT/status/removed.txt" \'"${NL}            "'--out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"'
+SUMMARY_STATUS_GOOD='record_cut=""'"${NL}          "'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole (jq failed on a line of it, as a re-attestation killed while writing leaves one cut off; the step'"'"'s log names the line), so digests may be missing here"'"${NL}          "'notre_line=""'"${NL}          "'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}          "'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}${record_cut}"'
+RECORD_GUARD="$RECORD_GUARD_GOOD"    # the status step's refusal on a missing or empty record
+STATUS_BUILD="$STATUS_BUILD_GOOD"    # the status step's call of rescan-status
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"  # the summary step's lines naming the digests not re-attested today
+# The removed list handed to the status build (Req 6.68; R6; PR G, item
+# 42). Step status writes the repositories of catalogue-policy.yaml's
+# removed list that no current definition publishes to, with exactly the
+# line REMOVED_WRITE_GOOD (removed_unpublished of scripts/definition-lib.sh),
+# after its guard and before its call of cmd/rescan-status, and the call
+# hands that file on with --removed "$OUT/status/removed.txt" (in
+# STATUS_BUILD_GOOD above). reads_wf writes both by default, so every good
+# workflow of this file carries them; case 80 overrides REMOVED_WRITE or
+# STATUS_BUILD for one variant each and restores it.
+REMOVED_WRITE_GOOD='removed_unpublished . > "$OUT/status/removed.txt"'
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"  # the status step's line writing the removed list, between its guard and its call of rescan-status
+# The summary step's group around its lines (F71, Req 6.63; R6; PR E, review
+# finding 3). As in the real rescan.yml, the summary step writes its whole
+# block into the file GITHUB_STEP_SUMMARY ('{ ... } >> "$GITHUB_STEP_SUMMARY"'):
+# on a runner only that file becomes the run's summary page, while stdout
+# goes to the step log. reads_wf writes the group by default, so every good
+# workflow of this file carries it; case 28 overrides both variables for one
+# variant and restores them.
+SUMMARY_OPEN_GOOD='{'
+SUMMARY_CLOSE_GOOD='} >> "$GITHUB_STEP_SUMMARY"'
+SUMMARY_OPEN="$SUMMARY_OPEN_GOOD"    # the summary step's line opening the group, after its set line
+SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"  # the summary step's line closing the group and sending it into GITHUB_STEP_SUMMARY
+# The issue lifecycle's read of the re-attestation record (Req 6.52 to
+# 6.54; R6; PR F, item 34). As in the real rescan.yml, step lifecycle_apply
+# refuses a missing or empty record by name and then reads the record's
+# failed lines with jq under 'set -euo pipefail', before it closes or
+# reopens any cve issue. The read as it should be answers a line jq cannot
+# parse (a re-attestation killed while writing leaves the record's last
+# line cut off) with an '::error::issue lifecycle:' line saying the record
+# could not be read whole, and stops the step, so nothing is applied on a
+# record not read whole and the run says why. reads_wf writes it by
+# default, so every good workflow of this file carries it; case 65 and
+# the cases after it override it for one variant each and restore it.
+LIFECYCLE_READ_GOOD='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why; a re-attestation killed while writing leaves its last line cut off); closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"  # the lifecycle_apply step's line(s) reading the record's failed lines
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -107,6 +200,10 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
+     '      - name: issue lifecycle, applied' '        id: lifecycle_apply' "        if: always() && steps.reattest.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' \
+     '          [ -s "$OUT/reattest.jsonl" ] || { echo "::error::issue lifecycle: no re-attestation record on disk; closes and reopens are withheld today (Req 6.54)"; exit 1; }' \
+     "          $LIFECYCLE_READ" '          echo "applying"' \
      '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' '          rc=0' "          $ENRICH_LOOKUP" \
      '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
@@ -114,9 +211,16 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: fill in the EPSS and KEV cells of open cve issues' '        id: refresh' "        if: always() && steps.dedup.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $REFRESH_READ" '          mv "$RUNNER_TEMP/open-bodies.json" "$OUT/open-bodies.json"' "          $REFRESH_EPSS" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
-     '      - name: previous status issue' '        id: status_previous' "        if: always() && steps.reattest.outcome == 'success'" \
-     '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" '          echo "number=${number}" >> "$GITHUB_OUTPUT"' \
-     '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" '        run: true' \
+     '      - name: previous status issue' '        id: status_previous' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
+     '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" "          $STATUS_ANSWER" "          $STATUS_HANDOFF" \
+     '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" \
+     '        run: |' '          set -euo pipefail' "          $RECORD_GUARD" "          $REMOVED_WRITE" "          $STATUS_BUILD" \
+     '      - name: catalogue status, published' '        id: status_publish' "        if: always() && steps.status.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' "          $STATUS_PUBLISH" \
+     '      - name: authenticity signals' '        id: authenticity' '        if: always()' \
+     '        run: |' '          set -uo pipefail' "          $AUTH_CALL" "          $AUTH_LAPSED" "          $AUTH_UNEVAL" '          exit "$rc"' \
+     '      - name: summary' '        id: summary' '        if: always()' \
+     '        run: |' '          set -euo pipefail' "          $SUMMARY_OPEN" "          $SUMMARY_COMPAT" "          $SUMMARY_STATUS" "          $SUMMARY_CLOSE" \
      "${tail[@]}"
 }
 
@@ -182,7 +286,7 @@ CONT='            '  # a continuation line's indent inside the run block
 fresh; reads_wf "scripts/open-cve-issues.sh map \\${NL}${CONT}"'> "$OUT/issues.json" || echo "{}" > "$OUT/issues.json"' "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R2: a fallback on the continuation line of the map read fails naming issues_map" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "issues_map" "||"
-fresh; reads_wf "$MAP_READ" "scripts/open-cve-issues.sh ids \\${NL}${CONT}"'> "$OUT/existing.json" || echo "[]" > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
+fresh; reads_wf "$MAP_READ" "scripts/open-cve-issues.sh filed \\${NL}${CONT}"'> "$OUT/existing.json" || echo "[]" > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R2: a fallback on the continuation line of the ids read fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "dedup" "||"
 UNSCANNED_CHECK="$CHECK_GOOD \\${NL}${CONT}|| true"
@@ -200,7 +304,7 @@ out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R2: the fallback put back on the ids read fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "||" "R2"
 fresh; reads_wf "$MAP_READ" 'gh issue list --state open --label cve --json body > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
-expect "R1: the ids read done inline with gh fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh ids" "R1"
+expect "R1: the ids read done inline with gh fails naming dedup" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh filed" "R1"
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 grep -vxF '        id: dedup' "$SB/rescan.yml" > "$SB/no-dedup.yml"
 out=$("$LINT" "$SB/no-dedup.yml" 2>&1); rc=$?
@@ -485,6 +589,1892 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 awk '{print} $0 == "        id: reattest" {print "        # REATTEST_DEFINITION_OF: scripts/other-helper.sh"}' "$SB/rescan.yml" > "$SB/comment.yml"
 out=$("$LINT" "$SB/comment.yml" 2>&1); rc=$?
 expect "R9 (pin N54): REATTEST_DEFINITION_OF in a YAML comment only fails naming the variable" 1 "$rc" "$out" "::error file=$SB/comment.yml::" "the workflow names REATTEST_DEFINITION_OF" "R9" "lint-rescan-reads: 1 violation(s)"
+
+# 14: the summary never prints 0 for a compat check not made (F58, Req 4.10;
+#     R10). Step authenticity keeps the script's output with tee, writes
+#     lapsed only on a command that greps the script's closing line
+#     ('check-authenticity: ... lapsed compat review-by date(s)'), and writes
+#     compat_unevaluated, the count of compat records with ok == null; step
+#     summary carries no fallback on steps.authenticity.outputs.lapsed, prints
+#     'compat review-by dates: not evaluated' and names
+#     steps.authenticity.outputs.compat_unevaluated. Example: a run whose
+#     active-set read refuses (check-authenticity.sh exits before the compat
+#     loop) printed "0 lapsed"; it reads "not evaluated". The good shape
+#     passes; today's summary line, a summary without the "not evaluated"
+#     text, a summary that ignores the not-evaluated count, today's unguarded
+#     lapsed write, a call without tee, no not-evaluated count and a missing
+#     step id summary each fail naming the step and the rule
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: lapsed written on the closing line, not-evaluated counted, the summary says not evaluated: exit 0" 0 "$rc" "$out"
+SUMMARY_COMPAT='echo "- authenticity signals: ${{ steps.authenticity.outputs.verified || 0 }} verified, ${{ steps.authenticity.outputs.lapsed || 0 }} lapsed compat review-by date(s)"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: today's summary line ('lapsed || 0') fails naming summary and the fallback" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "steps.authenticity.outputs.lapsed" "||" "R10"
+SUMMARY_COMPAT='echo "- compat review-by dates: ${{ steps.authenticity.outputs.lapsed }} lapsed, ${{ steps.authenticity.outputs.compat_unevaluated }} chart(s) not parsed"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: a summary that never prints 'not evaluated' fails naming summary" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "compat review-by dates: not evaluated" "R10"
+SUMMARY_COMPAT='if [ -z "${{ steps.authenticity.outputs.lapsed }}" ]; then echo "- compat review-by dates: not evaluated"; else echo "- compat review-by dates: ${{ steps.authenticity.outputs.lapsed }} lapsed"; fi'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: a summary that ignores the count of charts not evaluated fails naming summary" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "steps.authenticity.outputs.compat_unevaluated" "R10"
+AUTH_LAPSED="echo \"lapsed=\$(jq -s '[.[] | select(.class == \"compat\" and .ok == false)] | length' \"\$OUT/authenticity.jsonl\")\" >> \"\$GITHUB_OUTPUT\""
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+AUTH_LAPSED="$AUTH_LAPSED_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: lapsed written whether or not the closing line was printed (today's shape) fails naming authenticity" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'authenticity'" "lapsed compat review-by date" "R10"
+AUTH_CALL='scripts/check-authenticity.sh . "$OUT/authenticity.jsonl"; rc=$?'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+AUTH_CALL="$AUTH_CALL_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: the script's output not kept with tee fails naming authenticity" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'authenticity'" "tee" "R10"
+AUTH_UNEVAL='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+AUTH_UNEVAL="$AUTH_UNEVAL_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R10: no count of the compat records not evaluated fails naming authenticity" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'authenticity'" "compat_unevaluated" "R10"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: summary' "$SB/rescan.yml" > "$SB/no-summary.yml"
+out=$("$LINT" "$SB/no-summary.yml" 2>&1); rc=$?
+expect "R10: a workflow without the step id summary is refused by name" 1 "$rc" "$out" "::error file=$SB/no-summary.yml::" "id: summary"
+
+# 15: the duplicate check reads every filed cve issue, open or closed (F76,
+#     Req 6.65; R1). Example: CVE-2026-100349 on kin-openapi in grafana, its
+#     issue closed, is reported again on a day the lifecycle withholds
+#     reopens. Read with mode ids (open issues only, today's shape) the id is
+#     not in existing.json and a second issue is filed; read with mode filed
+#     it is, nothing is filed, and the next attested day the lifecycle
+#     reopens the closed issue (Req 6.57)
+fresh; reads_wf "$MAP_READ" 'scripts/open-cve-issues.sh ids > "$OUT/existing.json"' "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R1: step dedup reading the open issues only (mode ids) fails naming dedup and mode filed" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'dedup'" "scripts/open-cve-issues.sh filed" "R1"
+
+# 16: the status issue rolls over monthly (F72, Req 6.47, 6.66, 6.67; R6).
+#     Step status_previous asks the month lookup as its one call, exactly
+#     answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH");
+#     the one-argument call of before F72 makes status-issue.sh exit 2 (a
+#     usage error), so the real run would fail every day. Since the review of
+#     PR B (finding 3) the publish is the tested scripts/status-publish.sh:
+#     step status_previous writes the whole answer to answer.txt and step
+#     status_publish runs exactly the script's call, after a 'set -e...'
+#     line, with no gh call of its own. Example: the first run in December
+#     answers 'rollover 151'; the script creates "Catalogue status 2026-12",
+#     then #151 gets the note, the legacy title and is closed (its order is
+#     held by scripts/status-publish_test.sh). Changed in that review: the
+#     three variants that pinned the inline publish (a close before the
+#     create, a create with '|| true', the publish of before F72 with no
+#     close) are replaced by the ones below. The good shape passes; the
+#     one-argument read, the inline publish of before finding 3, the call
+#     with a fallback, the call without '>> "$GITHUB_OUTPUT"', a gh close
+#     beside the call, the 'set -e' only after the call, no answer file
+#     written and a missing step id status_publish each fail by name
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6: the month lookup asked as the one call, the publish through scripts/status-publish.sh: exit 0" 0 "$rc" "$out"
+STATUS_READ='number=$(scripts/status-issue.sh "$OUT/status/previous.md")'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_READ="$STATUS_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F72): today's one-argument lookup fails naming status_previous and the month call" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" "$STATUS_READ_GOOD" "R6"
+STATUS_PUBLISH="$STATUS_PUBLISH_INLINE"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): the inline publish of before fails naming status_publish, the script call and its own gh calls" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "$STATUS_PUBLISH_GOOD" "gh issue create" "R6"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD || true"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): the script call with a fallback fails naming status_publish and the '||'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "||" "R6"
+STATUS_PUBLISH='scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): the script call without its stdout appended to GITHUB_OUTPUT (the summary's url lost) fails naming status_publish and the exact call" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "$STATUS_PUBLISH_GOOD" "R6"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD${NL}          "'for k in $CLOSE; do gh issue close "$k"; done'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): a gh close of the step's own beside the script call fails naming status_publish" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "gh issue close" "R6"
+# the run block's 'set -euo pipefail' line moved from before the call to after it
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+python3 - "$SB/rescan.yml" "$STATUS_PUBLISH_GOOD" <<'PY'
+import sys
+path, call = sys.argv[1], "          " + sys.argv[2] + "\n"
+set_line = "          set -euo pipefail\n"
+s = open(path).read()
+s = s.replace(set_line + call, call + set_line, 1)
+open(path, "w").write(s)
+PY
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): a 'set -e' only after the script call fails naming status_publish" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_publish'" "set -e" "R6"
+STATUS_ANSWER='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_ANSWER="$STATUS_ANSWER_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (finding 3): no answer file written by status_previous fails naming status_previous and answer.txt" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_previous'" '"$OUT/status/answer.txt"' "R6"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: status_publish' "$SB/rescan.yml" > "$SB/no-status-publish.yml"
+out=$("$LINT" "$SB/no-status-publish.yml" 2>&1); rc=$?
+expect "R6 (F72): a workflow without the step id status_publish is refused by name" 1 "$rc" "$out" "::error file=$SB/no-status-publish.yml::" 'no step with `id: status_publish`'
+
+# 17: the status is built after a failed re-attestation (F71, Req 6.63;
+#     R6). The status step reads the re-attestation record: a line refusing
+#     by name when "$OUT/reattest.jsonl" is missing or empty ('[ -s ... ]'
+#     with an '::error::'), before the call of cmd/rescan-status, and every
+#     such call carries --reattest-record "$OUT/reattest.jsonl". The summary
+#     names the digests not re-attested today. Example: valkey@sha256:1a2b...
+#     failed with "compile"; the status is still built, its rows keep their
+#     last known clocks, and the summary reads "1 digest(s) not re-attested
+#     today: valkey@sha256:1a2b...". On a day reattest.sh exits 2 (unusable
+#     inputs) no line is written, and the status step refuses by name rather
+#     than read every digest as missing. The good shape passes; the call
+#     without the record, the record under another path, no call at all, the
+#     guard removed, a guard that tests only that the file exists, a guard
+#     after the call, a guard that names nothing and a summary that never
+#     says "not re-attested today" each fail naming the step and the rule
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): the status refuses an empty record, hands it on, the summary names the digests: exit 0" 0 "$rc" "$out"
+STATUS_BUILD="${STATUS_BUILD_GOOD/ --reattest-record \"\$OUT\/reattest.jsonl\"/}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): rescan-status called without --reattest-record fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '--reattest-record "$OUT/reattest.jsonl"' "R6"
+STATUS_BUILD="${STATUS_BUILD_GOOD/--reattest-record \"\$OUT\/reattest.jsonl\"/--reattest-record \"\$OUT\/status\/reattest.jsonl\"}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): --reattest-record pointing at another file fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '--reattest-record "$OUT/reattest.jsonl"' "R6"
+STATUS_BUILD='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a status step that never calls cmd/rescan-status fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "cmd/rescan-status" "R6"
+RECORD_GUARD='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): no refusal on a missing or empty record fails naming status and the test" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "R6"
+RECORD_GUARD="${RECORD_GUARD_GOOD/\[ -s /[ -e }"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard testing only that the record exists ('[ -e', an empty record passes) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "R6"
+RECORD_GUARD='true'; STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"; STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): the guard only after the call of rescan-status fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "R6"
+RECORD_GUARD='[ -s "$OUT/reattest.jsonl" ] || exit 1'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard that exits without an '::error::' line fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "::error::" "R6"
+SUMMARY_STATUS='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that never says 'not re-attested today' fails naming summary" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "not re-attested today" "R6"
+
+# 18: the guard's '::error::' branch exits (F71, Req 6.63; R6; a follow-up
+#     of case 17, which holds the test and the '::error::' but not the
+#     exit). Written as '[ -s "$OUT/reattest.jsonl" ] || echo "::error::..."'
+#     the step prints the refusal and goes on, and rescan-status then fails
+#     on a missing record without the guard's name. The good shape
+#     ('|| { echo "::error::..."; exit 1; }') passes, and so does 'exit 2'
+#     (non-zero is the rule, not 1 only); the echo alone, the braces without
+#     an exit, an 'exit 0' and a bare 'exit' (it exits with the echo's
+#     status, 0, so the step goes on) each fail naming step 'status' and the
+#     rule, "(F71, Req 6.63, R6)" like the other R6 errors
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' branch exits 1 passes" 0 "$rc" "$out"
+RECORD_GUARD="${RECORD_GUARD_GOOD/exit 1/exit 2}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' branch exits 2 passes (non-zero is the rule, not 1 only)" 0 "$rc" "$out"
+RECORD_GUARD="${RECORD_GUARD_GOOD/\{ /}"; RECORD_GUARD="${RECORD_GUARD%; exit 1; \}}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard that prints its '::error::' and goes on ('|| echo', no exit) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD/ exit 1;/}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose braces hold the '::error::' and no exit fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD/exit 1/exit 0}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' branch exits 0 fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD/exit 1/exit}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' branch ends in a bare 'exit' (the echo's status, 0) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+
+# 19: the guard's '::error::' and its exit sit inside the '|| { ...; }' group
+#     (F71, Req 6.63; R6; a follow-up of case 18, which holds that the
+#     refusal exits non-zero but not that the exit is taken only on the
+#     refusal). Written as
+#     '[ -s "$OUT/reattest.jsonl" ] || echo "::error::..."; exit 1' the exit
+#     is a command of its own after the guard, so it runs on every run: the
+#     step exits 1 and the status is never built, also on a day the record
+#     is there. '|| { echo "::error::..."; }; exit 1' is the same, its braces
+#     closing before the exit, and so is '|| echo "::error::..." && exit 1'
+#     (bash reads it as '(test || echo) && exit 1', so on a present record
+#     the test succeeds and the exit runs, on a missing one the echo does).
+#     Example: valkey@sha256:1a2b... failed with "compile", the record holds
+#     its failed line beside the healthy digests' lines, and the step still
+#     exits 1 before rescan-status. The real shape
+#     ('|| { echo "::error::..."; exit 1; }') passes; the three shapes each
+#     fail naming step 'status', the guard and the exit,
+#     "(F71, Req 6.63, R6)" like case 18's refusals
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' and exit sit inside its '|| { ...; }' group passes" 0 "$rc" "$out"
+RECORD_GUARD="${RECORD_GUARD_GOOD/\{ /}"; RECORD_GUARD="${RECORD_GUARD%; \}}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): an unbraced guard ('|| echo \"::error::...\"; exit 1', the exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD%; exit 1; \}}; }; exit 1"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose braces close before its exit ('|| { echo \"::error::...\"; }; exit 1') fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="${RECORD_GUARD_GOOD/\{ /}"; RECORD_GUARD="${RECORD_GUARD%; exit 1; \}} && exit 1"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard chained with '&&' ('|| echo \"::error::...\" && exit 1', the exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '[ -s "$OUT/reattest.jsonl" ]' "exit" "(F71, Req 6.63, R6)"
+#     What comes before the test and after the group's closing '}' counts
+#     too, since the whole guard line is run. Written as
+#     '! [ -s "$OUT/reattest.jsonl" ] || { echo "::error::..."; exit 1; }'
+#     the '!' flips the test, so the group runs when the record is there;
+#     written as '[ -s ... ] || { echo "::error::..."; exit 1; }; exit 1'
+#     a second exit follows the group and runs on every run. Either way the
+#     step exits 1 on a day the record is there (valkey@sha256:1a2b...'s
+#     failed line beside the healthy digests' lines), so the status is never
+#     built. Each fails naming step 'status', the guard as written and the
+#     rule, "(F71, Req 6.63, R6)"; the good shapes above, case 18's 'exit 2'
+#     and the real rescan.yml (its guard, line 1121; case 1) still pass
+RECORD_GUARD="! $RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose test is negated ('! [ -s ... ] || { echo \"::error::...\"; exit 1; }', the group runs when the record is there) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" '! [ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status' "exit" "(F71, Req 6.63, R6)"
+RECORD_GUARD="$RECORD_GUARD_GOOD; exit 1"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard with an exit after its group ('|| { echo \"::error::...\"; exit 1; }; exit 1', the second exit runs on every run) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" 'no status published today (Req 6.63)"; exit 1; }; exit 1' "exit" "(F71, Req 6.63, R6)"
+
+# 20: the guard is run, not read (F71, Req 6.63; R6; PR E, item 28; a
+#     follow-up of cases 17 to 19, whose guard lines these runs now hold).
+#     The lint runs the status step's lines, from the first through the
+#     guard line, under bash in a temporary folder: with no record, with an
+#     empty record and with a record of one line. Without a record or with
+#     an empty one the lines exit non-zero and print a line starting
+#     '::error::' that names reattest.jsonl; with a record they run to
+#     their end. The first shape this refuses is a guard that names
+#     nothing: written as
+#     '[ -s "$OUT/reattest.jsonl" ] || { : "::error::..."; exit 1; }'
+#     (the ':' no-op where the 'echo' stood) the step exits 1 on a missing
+#     record but prints no '::error::' line, so the run fails without
+#     saying why. Its text still holds '::error::' followed by 'exit 1'
+#     inside the group, so a lint that reads the line passes it. Example:
+#     on a day scripts/reattest.sh exits 2 (unusable inputs) and writes no
+#     line, the status step goes red and nothing in the log names the
+#     missing record. It fails naming step 'status', reattest.jsonl,
+#     '::error::' and the rule, "(F71, Req 6.63, R6)" like the other R6
+#     refusals
+RECORD_GUARD="${RECORD_GUARD_GOOD/echo /: }"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard that names nothing ('|| { : \"::error::...\"; exit 1; }', exit 1 with no '::error::' line) fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "reattest.jsonl" "::error::" "(F71, Req 6.63, R6)"
+
+# 21: the lines run up to the guard read no variable the lint cannot answer
+#     for (F71, Req 6.63; R6; PR E; a follow-up of case 20). The runs of
+#     case 20 set OUT and hand over no env: name (each is unset), so their
+#     verdict holds for those values only. The lines from the step's first
+#     through the guard may read OUT and the names the real workflow's lines
+#     above the guard use as their own (its loop variable 'f'), and nothing
+#     else. A guard written as '[ "${STATUS_MODE:-}" = rollover ] ||'
+#     followed by the good guard passes all three runs, since STATUS_MODE is
+#     unset there and the record test decides (the ':-' keeps the runs'
+#     'set -u' quiet), but it skips that test whenever STATUS_MODE is
+#     rollover. Example: on the month's first run step status_previous
+#     answers 'rollover 151', so STATUS_MODE is rollover on the runner; if
+#     scripts/reattest.sh exits 2 that day (unusable inputs) and writes no
+#     line, the step goes on to rescan-status and no '::error::' line names
+#     the missing record. It fails naming step 'status', the variable
+#     STATUS_MODE and the rule, "(F71, Req 6.63, R6)" like the other R6
+#     refusals
+RECORD_GUARD='[ "${STATUS_MODE:-}" = rollover ] || '"$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard skipped when STATUS_MODE is rollover (the month's first run never tests the record) fails naming status and STATUS_MODE" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "STATUS_MODE" "(F71, Req 6.63, R6)"
+
+# 22: the lines run up to the guard name no env: name, with or without a
+#     '$' (F71, Req 6.63; R6; PR E; a follow-up of case 21). Case 21 finds a
+#     variable by its '$', but bash also reads a name bare: '[[ -v NAME ]]'
+#     tests whether NAME is set, and '(( ))' reads a name without one. The
+#     lines from the step's first through the guard name no name declared
+#     under env: of the workflow, of the job that holds the step or of the
+#     step itself, other than OUT. Written as '[[ -v STATUS_MODE ]] ||' in
+#     front of the guard, the line passes the three runs (STATUS_MODE is not
+#     set there, so the record test decides) and holds no '$STATUS_MODE',
+#     yet step status declares STATUS_MODE under env:, so on the runner it
+#     is set on every run and the record is never tested. Example: on the
+#     month's first run step status_previous answers 'rollover 151' and
+#     STATUS_MODE is rollover (on the other days current, set all the same);
+#     if scripts/reattest.sh exits 2 that day (unusable inputs) and writes
+#     no line, the step goes on to rescan-status and no '::error::' line
+#     names the missing record. The workflow reads_wf writes declares no
+#     env: on step status, so the variant is a copy of the real rescan.yml
+#     with that text put in front of its one guard line (the issue
+#     lifecycle's own test of the same file stays as it is). An edit that
+#     does not change exactly one line fails this case with its own
+#     message, so a reworded workflow never lets it pass on an unchanged
+#     copy. It fails naming step 'status', STATUS_MODE and the rule,
+#     "(F71, Req 6.63, R6)" like the other R6 refusals
+fresh; cp "$REAL" "$SB/rescan.yml"
+python3 - "$SB/rescan.yml" <<'PY'
+import sys
+path = sys.argv[1]
+lines = open(path).read().split("\n")
+for i, l in enumerate(lines):
+    body = l.lstrip()
+    if body.startswith('[ -s "$OUT/reattest.jsonl" ] || {') and "catalogue status" in body:
+        lines[i] = l[:len(l) - len(body)] + "[[ -v STATUS_MODE ]] || " + body
+open(path, "w").write("\n".join(lines))
+PY
+changed=$(diff "$REAL" "$SB/rescan.yml" | grep -c '^>')
+if [ "$changed" -ne 1 ]; then
+  fail "R6 (F71): the variant of case 22 is the real rescan.yml with '[[ -v STATUS_MODE ]] || ' in front of step status's guard line" \
+    "the edit changed $changed line(s) of the copy, wanted exactly 1: the guard line of step status ('[ -s \"\$OUT/reattest.jsonl\" ] || {' naming 'catalogue status') was not found as written, or found more than once; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): a guard skipped whenever STATUS_MODE is set ('[[ -v STATUS_MODE ]] ||', no '\$'; step status declares it under env:, so the record is never tested) fails naming status and STATUS_MODE" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "STATUS_MODE" "(F71, Req 6.63, R6)"
+fi
+
+# 23: the summary outlives a cut-off record line (F71, Req 6.63; R6; PR E,
+#     item 31; a follow-up of case 17, which holds that the summary says
+#     'not re-attested today' but not that it gets that far). The lint runs
+#     step summary's run block under bash in a temporary folder, each
+#     '${{ ... }}' expression replaced by a fixed word, with a record whose
+#     last line is cut off, and requires that the block runs to its end and
+#     that its output says the record could not be read whole. The
+#     shape this refuses is the summary's read of the record as the real
+#     rescan.yml has it today, written out here (not SUMMARY_STATUS_GOOD,
+#     which a later change rewrites): 'notre=$(jq -r ... "$OUT/reattest.jsonl"
+#     | sort -u)' under 'set -euo pipefail', with nothing that answers a
+#     line jq cannot parse. jq fails on that line and the step stops there,
+#     yet the words 'not re-attested today' are in its text, so a lint that
+#     reads the text passes it. Example: scripts/reattest.sh is killed while
+#     writing, and the record holds valkey@sha256:64cbb1870ae4's failed line
+#     and then half of grafana's line; that day's summary ends before the
+#     status line and loses the provenance and inactive-definitions lines,
+#     the VEX compilation table, the smoke and portability blocks and the
+#     re-attestation table. It fails naming step 'summary', reattest.jsonl
+#     and the rule, "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_STATUS='notre=""'"${NL}${IND}"'if [ -f "$OUT/reattest.jsonl" ]; then'"${NL}${PUB_IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u)'"${NL}${IND}"'fi'"${NL}${IND}"'[ -z "$notre" ] || echo "- catalogue status: $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary whose read of the record stops the step on a cut-off line (jq under 'set -euo pipefail', nothing answers a line it cannot parse) fails naming summary and reattest.jsonl" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "reattest.jsonl" "(F71, Req 6.63, R6)"
+
+# 24: the summary names the digests it read from the record (F71, Req 6.63;
+#     R6; PR E, item 32; a follow-up of cases 17 and 23). Case 17 holds that
+#     the summary's text says 'not re-attested today' and case 23 that, run
+#     with a record whose last line is cut off, it reaches its end and says
+#     so; neither holds that the digests it names come from the record. Run
+#     with that record (valkey@sha256:64cbb1870ae4's failed line, then half
+#     of grafana's), the summary prints a line holding both
+#     'not re-attested today' and 'valkey@sha256:64cbb1870ae4' (the
+#     repository's last path part, '@' and the first 19 characters of the
+#     digest, as the real rescan.yml prints it). The shape this refuses is
+#     one echo that reads no record: '- catalogue status: digest(s) not
+#     re-attested today: see the re-attestation step (Req 6.63); the
+#     re-attestation record could not be read whole'. Its text holds
+#     the words, and run it reaches its end and says the cut-off words, so a
+#     lint that reads the text and runs the block for the cut-off words only
+#     passes it. Example: valkey@sha256:64cbb1870ae4 failed with "compile";
+#     a summary that only says "see the re-attestation step" names no digest
+#     and leaves the reader to search the log for the one that failed. It
+#     fails naming step 'summary', valkey@sha256:64cbb1870ae4,
+#     'not re-attested today' and the rule, "(F71, Req 6.63, R6)" like the
+#     other R6 refusals
+SUMMARY_STATUS='echo "- catalogue status: digest(s) not re-attested today: see the re-attestation step (Req 6.63); the re-attestation record could not be read whole"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that prints 'not re-attested today' without reading the record (one echo, 'see the re-attestation step') fails naming summary and valkey@sha256:64cbb1870ae4" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "valkey@sha256:64cbb1870ae4" "not re-attested today" "(F71, Req 6.63, R6)"
+
+# 25: on an ordinary day the summary claims neither a cut record nor a
+#     failed digest (F71, Req 6.63; R6; PR E; a follow-up of cases 23 and
+#     24). Cases 23 and 24 run step summary with one record only, a failed
+#     line and then a cut-off one, and hold what it says on that day;
+#     nothing holds what it says when the record is whole and no digest
+#     failed. Run with a whole record that holds no failed line (one line of
+#     a re-attested digest), the summary reaches its end, no line of its
+#     output holds 'not re-attested today' and its output does not say the
+#     record could not be read whole. The shape this refuses is the
+#     good summary with the '||' of its read made harmless ('|| true'), the
+#     cut note set after the read on every run, and a line saying
+#     'published' when no digest failed. Run with the record of cases 23
+#     and 24 it reaches its end, says the cut-off words and names valkey, so
+#     a lint that runs the block with that record only passes it. Example:
+#     every digest re-attested, the record whole; that day's summary reads
+#     "- catalogue status: published; the re-attestation record could not
+#     be read whole", the reader is told every day that the record is
+#     cut, and the note means nothing on the day it really is. It fails
+#     naming step 'summary', the cut-off words and the rule,
+#     "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || true'"${NL}${IND}"'record_cut="; the re-attestation record could not be read whole"'"${NL}${IND}"'[ -z "$notre" ] || echo "- catalogue status: $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)${record_cut}"'"${NL}${IND}"'[ -n "$notre" ] || echo "- catalogue status: published${record_cut}"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that says the record could not be read whole on every run (the read's '||' made harmless, the cut note set after it) fails, run with a whole record holding no failed line, naming summary and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "could not be read whole" "(F71, Req 6.63, R6)"
+
+# 26: the status line itself says the record was cut (F71, Req 6.63; R6;
+#     PR E, review finding 1; a follow-up of cases 23 and 24). Case 23
+#     holds that, run with a record whose last line is cut off, the
+#     summary's output says the record could not be read whole, and
+#     case 24 that a line names the failed digest beside 'not re-attested
+#     today'; the words of case 23 are accepted on any line, so the note of
+#     the re-attestation table at the end of the summary satisfies them
+#     alone. Run with that record (valkey@sha256:64cbb1870ae4's failed
+#     line, then half of grafana's), the line that names the failed digest
+#     beside 'not re-attested today' is itself the line that says the
+#     record could not be read whole. The shape this refuses is the
+#     good summary with the '||' of its read only setting a flag
+#     (record_cut=yes), the status line printed without the cut note, and
+#     the note printed on a later line of its own when the flag is set. Run
+#     with that record it reaches its end, names valkey on the status line
+#     and says the cut-off words on the next line, and run with a whole
+#     record it claims neither, so a lint that looks for the cut-off words
+#     anywhere in the output passes it. Example: a re-attestation killed
+#     while writing after valkey's failed line; the status line reads
+#     "- catalogue status: ...; 1 digest(s) not re-attested today:
+#     valkey@sha256:64cbb1870ae4 (Req 6.63)", nothing on that line says
+#     more may be missing, and its reader takes valkey for the one digest
+#     not re-attested today, although grafana's line and any after it were
+#     never read. It fails naming step 'summary',
+#     valkey@sha256:64cbb1870ae4, the words 'could not be read' and the
+#     rule, "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut=yes'"${NL}${IND}"'notre_line=""'"${NL}${IND}"'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}${IND}"'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}"'"${NL}${IND}"'[ -z "$record_cut" ] || echo "_the re-attestation record could not be read whole_"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary whose status line names the digests read before the cut but says nothing of the cut (the note printed on a later line of its own) fails, run with a record whose last line is cut off, naming summary, valkey@sha256:64cbb1870ae4 and the cut-off words" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "valkey@sha256:64cbb1870ae4" "could not be read" "(F71, Req 6.63, R6)"
+
+# 27: on an ordinary day an unchanged digest is not named as not
+#     re-attested today (F71, Req 6.63; R6; PR E, review finding 2; a
+#     follow-up of case 25). Case 25 runs step summary with a whole record
+#     of one line, a digest re-attested, but scripts/reattest.sh writes two
+#     more kinds of line on an ordinary day: a digest whose document did
+#     not change ("reattested": false, no "failed", no "skipped") and a
+#     digest skipped whole for a missing scan report ("skipped": "missing
+#     report: ...", with "openvex_before" and no "reattested"). Neither is
+#     a failure, and in this workflow 'not re-attested today' names the
+#     failed digests only. Run with a whole record that holds a re-attested
+#     line, an unchanged line and a skipped line, the summary reaches its
+#     end and no line of its output holds 'not re-attested today'. The
+#     shape this refuses is the good summary with its read widened from the
+#     failed lines to every line not re-attested and not skipped
+#     ('select(.reattested != true and .skipped == null)'). A failed line
+#     has no "reattested": true either, so run with the record of cases 23
+#     and 24 it still names valkey beside the cut-off words, and run with
+#     the whole record of case 25 (its one line re-attested) it claims
+#     nothing, so a lint that runs the block with those two records only
+#     passes it. Example: an ordinary day, grafana re-attested, valkey
+#     unchanged and cert-manager-controller skipped for a missing report;
+#     that day's summary reads "- catalogue status: ...; 1 digest(s) not
+#     re-attested today: valkey@sha256:...", its reader takes valkey for a
+#     failed re-attestation, and on most days the line lists every
+#     unchanged digest, so a real failure no longer stands out. It fails
+#     naming step 'summary', 'not re-attested today' and the rule,
+#     "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.reattested != true and .skipped == null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole"'"${NL}${IND}"'notre_line=""'"${NL}${IND}"'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}${IND}"'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}${record_cut}"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that names every digest not re-attested and not skipped (its read widened from the failed lines, so an unchanged digest is listed too) fails, run with a whole record holding an unchanged and a skipped line, naming summary and 'not re-attested today'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "not re-attested today" "(F71, Req 6.63, R6)"
+
+# 28: what the summary says is what it writes into GITHUB_STEP_SUMMARY
+#     (F71, Req 6.63; R6; PR E, review finding 3; a follow-up of cases 23 to
+#     27). Cases 23 to 27 run step summary's run block and judge what it
+#     says, but they take its stdout and the text of the file
+#     GITHUB_STEP_SUMMARY together. On a runner only that file becomes the
+#     run's summary page; stdout goes to the step log, which the reader of
+#     the summary does not open. The words the lint judges are the ones the
+#     block writes into the file. The shape this refuses is the good
+#     summary with its group's redirect dropped: the same lines, the
+#     opening '{' and the closing '} >> "$GITHUB_STEP_SUMMARY"' each
+#     replaced by ':' (the shell's command that does nothing), so every
+#     line goes to stdout only and the file stays empty. Its output holds
+#     every word cases 23 to 27 look for, so a lint that reads stdout and
+#     the file together passes it. Example: an edit drops the redirect at
+#     the end of the block; the step log shows every line, the run's
+#     summary page is empty, and nobody is told which digest failed. It
+#     fails naming step 'summary', GITHUB_STEP_SUMMARY and the rule,
+#     "(F71, Req 6.63, R6)" like the other R6 refusals
+SUMMARY_OPEN=':'; SUMMARY_CLOSE=':'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_OPEN="$SUMMARY_OPEN_GOOD"; SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary whose lines go to stdout only (its group's '{' and '} >> \"\$GITHUB_STEP_SUMMARY\"' each replaced by ':', the file left empty) fails naming summary and GITHUB_STEP_SUMMARY" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "GITHUB_STEP_SUMMARY" "(F71, Req 6.63, R6)"
+
+# 29: every line before the call of cmd/rescan-status that tests the record
+#     is run (F71, Req 6.63; R6; PR E, review finding 15; a follow-up of
+#     cases 18 to 20). The runs of case 20 take the status step's lines
+#     from its first through the first line before that call that holds
+#     '[ -s "$OUT/reattest.jsonl" ]', so a later line holding the same test
+#     is never run. Taken through the last such line, the runs hold every
+#     line before the call that tests the record. The shape this refuses is
+#     the good guard followed, on the next line of the step, by
+#     '[ -s "$OUT/reattest.jsonl" ] && exit 0': without a record and with
+#     an empty one the good guard refuses by name, but with a record the
+#     second line ends the step with success before rescan-status, so that
+#     run does not reach its end. The first line alone passes the three
+#     runs, so a lint that stops at the first such line passes it. Example:
+#     on a day the record is there (valkey@sha256:1a2b...'s failed line
+#     beside the healthy digests' lines), the status step is green without
+#     building the status, so no status is published; the publish step
+#     after it only finds the status body missing, and nothing says the
+#     status step left early. It fails naming step 'status', 'exit 0' and
+#     the rule, "(F71, Req 6.63, R6)" like the other R6 refusals
+RECORD_GUARD="$RECORD_GUARD_GOOD${NL}${IND}"'[ -s "$OUT/reattest.jsonl" ] && exit 0'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a second test of the record after the guard that ends the step with success ('[ -s \"\$OUT/reattest.jsonl\" ] && exit 0' on the next line, the run with a record does not reach its end) fails naming status and 'exit 0'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "exit 0" "(F71, Req 6.63, R6)"
+
+# 30: cmd/rescan-status is called by step status alone (F71, Req 6.63; R6;
+#     PR E, review variant A10; a follow-up of cases 17 to 20). Cases 17 to
+#     20 hold that step status refuses a missing or empty re-attestation
+#     record by name before it calls cmd/rescan-status, and that every such
+#     call carries --reattest-record "$OUT/reattest.jsonl"; the lint looks
+#     at step status only. A run block of any other step of the workflow
+#     that calls the tool is refused, naming that step. The shape this
+#     refuses is the good workflow with one more step right after step
+#     status: id status_preview, 'if: always()', and a run block of two
+#     lines, 'set -euo pipefail' and 'go -C triage/rescan run
+#     ./cmd/rescan-status --enumeration "$OUT/enumeration.tsv" --out-body
+#     "$OUT/status/preview.md"', with no guard and no record. Step status is
+#     as good as before, so a lint that looks at step status only passes
+#     it. Example: a preview step added later, to show the status before it
+#     is published; on a day valkey@sha256:1a2b... failed with "compile" the
+#     preview, without the record, does not know that valkey's
+#     re-attestation failed, reads every document as attested today and
+#     builds its status from guesses, and on a day scripts/reattest.sh exits
+#     2 (unusable inputs) and writes no line it runs all the same, and no
+#     '::error::' line names the missing record. reads_wf writes a fixed
+#     list of steps, so the variant is the file it writes with the step put
+#     in after step status (the job's last step stays the check of the
+#     failed scans, R5). An edit that does not add exactly one step, with
+#     id status_preview, fails this case with its own message, so a changed
+#     reads_wf never lets it pass on an unchanged copy. It fails naming step
+#     'status_preview', cmd/rescan-status and the rule, "(F71, Req 6.63,
+#     R6)" like the other R6 refusals
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+cp "$SB/rescan.yml" "$SB/good.yml"
+python3 - "$SB/rescan.yml" <<'PY'
+import sys
+path = sys.argv[1]
+lines = open(path).read().split("\n")
+preview = ['      - name: catalogue status, preview',
+           '        id: status_preview',
+           '        if: always()',
+           '        run: |',
+           '          set -euo pipefail',
+           '          go -C triage/rescan run ./cmd/rescan-status --enumeration "$OUT/enumeration.tsv" --out-body "$OUT/status/preview.md"']
+at = next((i for i, l in enumerate(lines) if l == '        id: status'), None)
+if at is not None:
+    end = next((j for j in range(at + 1, len(lines)) if lines[j].startswith('      - ')), len(lines))
+    lines[end:end] = preview
+open(path, "w").write("\n".join(lines))
+PY
+steps=$(( $(grep -c '^      - ' "$SB/rescan.yml") - $(grep -c '^      - ' "$SB/good.yml") ))
+ids=$(grep -c '^        id: status_preview$' "$SB/rescan.yml")
+if [ "$steps" -ne 1 ] || [ "$ids" -ne 1 ]; then
+  fail "R6 (F71): the variant of case 30 is the good workflow with step status_preview put in right after step status" \
+    "the edit added $steps step(s) and the file holds $ids line(s) 'id: status_preview', wanted exactly 1 of each: the line '        id: status' was not found as reads_wf writes it; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): a second step calling cmd/rescan-status (status_preview, right after step status, 'if: always()', no guard and no --reattest-record) fails naming status_preview and cmd/rescan-status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "status_preview" "cmd/rescan-status" "(F71, Req 6.63, R6)"
+fi
+
+# 31: without jq on PATH the lint says so by name, before it judges the
+#     workflow (F71, Req 6.63; R6; PR E, review finding 12). Since R6 the
+#     lint runs the run block of step summary under bash, and that block
+#     calls jq to read the re-attestation record. On a machine without jq
+#     the block fails for a reason that is not the workflow's: every read
+#     of the record fails, so no line names the failed digest and the note
+#     that the record could not be read whole is written on an ordinary day
+#     too, and the lint blames step 'summary' for both. The lint names the
+#     missing tool instead: it exits 1 with an '::error::lint-rescan-reads:'
+#     line that holds 'jq' and 'PATH', and judges no step, so no line of its
+#     output names step 'summary'. The run is the real workflow with PATH
+#     set to a folder of links to bash, python3, grep, sort and paste
+#     alone: the lint itself needs bash and python3 (the shebang reaches
+#     env by its full path, and dirname runs only when no workflow is
+#     given), and the runs of step summary call grep, sort and paste beside
+#     jq, so jq is the one tool missing there (with jq linked too, the lint
+#     passes the real workflow in that folder). Example: a developer's
+#     machine without jq; the lint tells them to fix a summary step that is
+#     fine, and they go looking in a block that needs no change. When a
+#     tool to link is not found on this test's PATH, when jq is still found
+#     on the folder's PATH or when python3 cannot import yaml there, the
+#     case fails with its own message and the lint is not run, so it never
+#     passes or fails for another reason
+JQLESS_TOOLS="bash python3 grep sort paste"
+JQLESS=$(mktemp -d)
+for t in $JQLESS_TOOLS; do
+  src=$(type -P "$t") && ln -s "$src" "$JQLESS/$t"
+done
+name="R6 (F71): run without jq on PATH (a folder of links to $JQLESS_TOOLS alone), the lint exits 1 with an '::error::lint-rescan-reads:' line naming jq and PATH, and judges no step (no step 'summary' blamed)"
+missing=""; for t in $JQLESS_TOOLS; do [ -x "$JQLESS/$t" ] || missing="$missing $t"; done
+if [ -n "$missing" ]; then
+  fail "$name" "the tool(s)$missing were not found on this test's PATH, so the folder lacks more than jq; install them, the lint was not run"
+elif found=$(PATH="$JQLESS" "$JQLESS/bash" -c 'command -v jq'); then
+  fail "$name" "jq is still found on the folder's PATH ($found), so the run would not be without jq; fix the folder in this case, the lint was not run"
+elif ! yaml=$(PATH="$JQLESS" "$JQLESS/python3" -c 'import yaml' 2>&1); then
+  fail "$name" "python3 cannot import yaml on the folder's PATH, so the lint would fail for that and not for jq; the lint was not run" "$yaml"
+else
+  out=$(PATH="$JQLESS" "$LINT" "$REAL" 2>&1); rc=$?
+  if grep -qF -- "step 'summary'" <<<"$out"; then
+    fail "$name" "the output names step 'summary': run without jq, the lint judged the workflow and blames step 'summary' for a tool that is missing, where it should name jq and stop" "$out"
+  else
+    expect "$name" 1 "$rc" "$out" "::error::lint-rescan-reads:" "jq" "PATH"
+  fi
+fi
+rm -rf "$JQLESS"
+
+# 32: a run that does not end is refused by name within the timeout, and
+#     the timeout can be shortened for the tests (F71, Req 6.63; R6; PR E,
+#     review finding 13 and the mutant run; a follow-up of cases 20 to 22
+#     and 29, whose runs these are). The lint runs the status step's lines
+#     through the guard, and step summary's run block, under bash with a
+#     timeout of 20 seconds, and refuses a run that does not end within it,
+#     naming the step. The job that runs the lint (conventions in
+#     validate.yml) has no timeout of its own, so without the lint's a
+#     hanging line above the guard would hold that job for hours, until
+#     GitHub stops it after six. The timeout is read from
+#     LINT_RESCAN_READS_TIMEOUT in whole seconds (unset means 20), so a test
+#     can see the refusal without waiting three times 20 seconds. No case
+#     held this before: a lint without the timeout, or one that took a
+#     timeout for a success, passed this file. On a timeout the lint stops
+#     every process the lines started, not bash alone. The shape this
+#     refuses is the line 'sleep 30' above the good guard, so none of the
+#     three runs ends. Example: a wait put above the guard for a file the
+#     runs never make ('until [ -e "$OUT/reattest.done" ]; do sleep 5;
+#     done'); the lint names step 'status' as the one that hangs, and the
+#     'sleep 5' inside it does not live on after the lint. Run with
+#     LINT_RESCAN_READS_TIMEOUT=1, the lint exits 1 naming step 'status',
+#     'within 1 second' and the rule, "(F71, Req 6.63, R6)", in less than
+#     15 seconds (the sleep alone takes 30), and no process whose whole
+#     command line is 'sleep 30' and that was not running before the lint
+#     is running after it. The time and the processes left are each checked
+#     with a message of their own. When pgrep is not found the case fails
+#     with its own message and the lint is not run
+name="R6 (F71): a run that does not end ('sleep 30' above step status's guard), with LINT_RESCAN_READS_TIMEOUT=1, is refused naming status and 'within 1 second', in less than 15 seconds, and leaves no 'sleep 30' running"
+if ! command -v pgrep >/dev/null; then
+  fail "$name" "pgrep was not found on this test's PATH, so a 'sleep 30' left behind could not be seen; install it (procps), the lint was not run"
+else
+  RECORD_GUARD="sleep 30${NL}${IND}$RECORD_GUARD_GOOD"
+  fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+  RECORD_GUARD="$RECORD_GUARD_GOOD"
+  sleeps_before=$(pgrep -xf 'sleep 30')
+  start=$SECONDS
+  out=$(LINT_RESCAN_READS_TIMEOUT=1 "$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  took=$((SECONDS - start))
+  sleeps_left=""
+  for p in $(pgrep -xf 'sleep 30'); do
+    grep -qx -- "$p" <<<"$sleeps_before" || sleeps_left="$sleeps_left $p"
+  done
+  expect "$name" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "within 1 second" "(F71, Req 6.63, R6)"
+  if [ "$took" -ge 15 ]; then
+    fail "$name" "the lint took $took seconds with LINT_RESCAN_READS_TIMEOUT=1, wanted less than 15: it did not take its timeout from the variable, or it waited for the runs to end"
+  fi
+  if [ -n "$sleeps_left" ]; then
+    fail "$name" "after the lint, 'sleep 30' process(es) that were not running before it are still running (pid(s)$sleeps_left): on a timeout the lint stopped bash alone, and what the lines started lives on"
+  fi
+fi
+
+# 33: a comment line is not the call of cmd/rescan-status (F71, Req 6.63;
+#     R6; PR E, slice 29, the mutant run; a follow-up of cases 20 and 29).
+#     The runs of case 20 take the status step's lines through the last
+#     line that tests the record before the call of cmd/rescan-status, and
+#     a comment line is neither that test nor that call. The shape this
+#     passes is the good guard with a comment line above it that names the
+#     tool ('# the record is tested here, before go run ./cmd/rescan-status
+#     reads it'). A lint that took the comment for the call would look for
+#     the test above the comment only, find none and refuse a good step.
+#     Example: a comment that explains the guard, as the real rescan.yml has
+#     above its guard, names the tool the guard protects. It passes
+RECORD_GUARD="# the record is tested here, before go run ./cmd/rescan-status reads it${NL}${IND}$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a comment line above the guard that names cmd/rescan-status is not the call: exit 0" 0 "$rc" "$out"
+
+# 34: a guard continued onto the next line with a backslash is run whole
+#     (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a follow-up of
+#     case 29). The runs take the guard line together with the lines its
+#     trailing backslash continues onto. The shape this passes is the good
+#     guard split after its '||': '[ -s "$OUT/reattest.jsonl" ] || \' on
+#     one line and the group '{ echo "::error::..."; exit 1; }' on the
+#     next. Cut after the first line, the backslash would join the runs'
+#     closing echo to the test ('[ -s ... ] || echo <marker>'), so the run
+#     without a record would exit 0 and a good step would be refused.
+#     Example: a long guard wrapped to keep the line short, as the build
+#     call below it is. It passes
+RECORD_GUARD='[ -s "$OUT/reattest.jsonl" ] || \'"${NL}${CONT}"'{ echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose group is continued onto the next line with a backslash passes" 0 "$rc" "$out"
+
+# 35: only a line that tests the record is the guard (F71, Req 6.63; R6;
+#     PR E, slice 29, the mutant run; a follow-up of case 29). The runs end
+#     at the last line before the call that holds the test
+#     '[ -s "$OUT/reattest.jsonl" ]' as a command; a comment line that
+#     quotes the test, or a line that names reattest.jsonl without testing
+#     it, is not such a line, and what follows the guard is not run. The
+#     shape this passes is the good guard followed by the page's input
+#     check of the real rescan.yml ('[ -s "$OUT/verify-catalogue.json" ] ||
+#     { ...; exit 1; }', an input the runs do not make up), then a comment
+#     line quoting the test and then a line printing the record's line
+#     count ('echo "re-attestation record: $(grep -c . "$OUT/reattest.jsonl")
+#     line(s)"'). A lint that took either of the last two lines for the
+#     guard would run the page's check too, which fails in the runs, and
+#     refuse a good step. Example: the real step, with a note and a count
+#     of the record put in after its page checks. It passes
+RECORD_GUARD="$RECORD_GUARD_GOOD${NL}${IND}"'[ -s "$OUT/verify-catalogue.json" ] || { echo "::error::catalogue page: ${OUT}/verify-catalogue.json is missing (the invariants step reports why); no page rendered today (Req 6.61)"; exit 1; }'"${NL}${IND}"'# the record was tested above ([ -s "$OUT/reattest.jsonl" ]); the build reads it'"${NL}${IND}"'echo "re-attestation record: $(grep -c . "$OUT/reattest.jsonl") line(s)"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a comment quoting the record's test and a line naming reattest.jsonl after the guard are not the guard (the page's check between them is not run): exit 0" 0 "$rc" "$out"
+
+# 36: a test of the record after the call of cmd/rescan-status is not part
+#     of the guard (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a
+#     follow-up of case 29). The guard is looked for above the call only:
+#     what comes after the build does not decide whether the build runs.
+#     The shape this passes is the good step with a line after the build,
+#     '[ -s "$OUT/reattest.jsonl" ] && echo "status built from ..."'. A lint
+#     that looked for the test below the call too would run the build in
+#     its temporary folder, where it fails, and refuse a good step.
+#     Example: a line after the build that reports how many record lines
+#     the status was built from. It passes
+STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}"'[ -s "$OUT/reattest.jsonl" ] && echo "status built from $(grep -c . "$OUT/reattest.jsonl") record line(s)"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a test of the record after the call of cmd/rescan-status is not run with the guard: exit 0" 0 "$rc" "$out"
+
+# real_guard_edit writes $SB/rescan.yml, a copy of the real rescan.yml with
+# step status's one guard line ('[ -s "$OUT/reattest.jsonl" ] || {' naming
+# 'catalogue status') edited: 'prefix TEXT' puts the text in front of it,
+# 'above LINE...' puts the lines above it at its indent. It prints how many
+# lines of the copy differ from the real file, so a case can check that its
+# edit was made, as case 22 does (cases 37 to 39)
+real_guard_edit() {
+  cp "$REAL" "$SB/rescan.yml"
+  python3 - "$SB/rescan.yml" "$@" <<'PY'
+import sys
+path, how, texts = sys.argv[1], sys.argv[2], sys.argv[3:]
+out = []
+for l in open(path).read().split("\n"):
+    body = l.lstrip()
+    if body.startswith('[ -s "$OUT/reattest.jsonl" ] || {') and "catalogue status" in body:
+        if how == "prefix":
+            l = l[:len(l) - len(body)] + texts[0] + body
+        else:
+            out.extend(l[:len(l) - len(body)] + t for t in texts)
+    out.append(l)
+open(path, "w").write("\n".join(out))
+PY
+  diff "$REAL" "$SB/rescan.yml" | grep -c '^>'
+}
+
+# 37: the guard names no name declared under the workflow's env: (F71, Req
+#     6.63; R6; PR E, slice 29, the mutant run; a follow-up of case 22).
+#     Case 22 holds a name of the step's own env:; the lint looks at the
+#     workflow's env: and the job's too. Written as
+#     '[[ -v TRIVY_DB_REPOSITORY ]] ||' in front of the guard, the line
+#     passes the three runs (the runs hand over no env: name, so the record
+#     test decides), yet the workflow declares TRIVY_DB_REPOSITORY under its
+#     top-level env:, so on the runner it is set for every step and the
+#     record is never tested. Example: if scripts/reattest.sh exits 2
+#     (unusable inputs) and writes no line, the step goes on to
+#     rescan-status and no '::error::' line names the missing record. The
+#     variant is the real rescan.yml with that text put in front of its one
+#     guard line; an edit that does not change exactly one line fails this
+#     case with its own message. It fails naming step 'status',
+#     TRIVY_DB_REPOSITORY and the rule, "(F71, Req 6.63, R6)"
+fresh; changed=$(real_guard_edit prefix '[[ -v TRIVY_DB_REPOSITORY ]] || ')
+if [ "$changed" -ne 1 ]; then
+  fail "R6 (F71): the variant of case 37 is the real rescan.yml with '[[ -v TRIVY_DB_REPOSITORY ]] || ' in front of step status's guard line" \
+    "the edit changed $changed line(s) of the copy, wanted exactly 1: the guard line of step status was not found as written, or found more than once; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): a guard skipped whenever a name of the workflow's env: is set ('[[ -v TRIVY_DB_REPOSITORY ]] ||') fails naming status and TRIVY_DB_REPOSITORY" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "TRIVY_DB_REPOSITORY" "(F71, Req 6.63, R6)"
+fi
+
+# 38: the guard names no name declared under the job's env: (F71, Req
+#     6.63; R6; PR E, slice 29, the mutant run; a follow-up of cases 22 and
+#     37). Written as '[[ -v DRILL ]] ||' in front of the guard, the line
+#     passes the three runs, yet the rescan job declares DRILL under its
+#     env: ('none' on a scheduled run), so on the runner it is set on every
+#     run and the record is never tested. Example: as in case 37, a day
+#     scripts/reattest.sh exits 2 goes on to rescan-status unnamed. The
+#     variant is the real rescan.yml edited as in case 37. It fails naming
+#     step 'status', DRILL and the rule, "(F71, Req 6.63, R6)"
+fresh; changed=$(real_guard_edit prefix '[[ -v DRILL ]] || ')
+if [ "$changed" -ne 1 ]; then
+  fail "R6 (F71): the variant of case 38 is the real rescan.yml with '[[ -v DRILL ]] || ' in front of step status's guard line" \
+    "the edit changed $changed line(s) of the copy, wanted exactly 1: the guard line of step status was not found as written, or found more than once; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): a guard skipped whenever a name of the job's env: is set ('[[ -v DRILL ]] ||') fails naming status and DRILL" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "DRILL" "(F71, Req 6.63, R6)"
+fi
+
+# 39: an env: name in a comment line or inside a longer word is not a name
+#     the guard reads (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a
+#     follow-up of case 22). The lint looks for each env: name as a whole
+#     word, on the lines that are not comments. The shape this passes is
+#     the real rescan.yml with two lines put above its guard: the comment
+#     '# STATUS_MODE (rollover or current) does not change this test' and
+#     'echo "checking the NUMBERS of the re-attestation record"', while
+#     step status declares STATUS_MODE and NUMBER under its env:. Bash
+#     reads neither name there. A lint that counted comment lines, or found
+#     NUMBER inside NUMBERS, would refuse a good step. Example: a comment
+#     that says why the guard does not ask the month's mode. The variant is
+#     edited as in case 37; an edit that does not add exactly two lines
+#     fails this case with its own message. It passes
+fresh; changed=$(real_guard_edit above '# STATUS_MODE (rollover or current) does not change this test' 'echo "checking the NUMBERS of the re-attestation record"')
+if [ "$changed" -ne 2 ]; then
+  fail "R6 (F71): the variant of case 39 is the real rescan.yml with two lines put above step status's guard line" \
+    "the edit changed $changed line(s) of the copy, wanted exactly 2: the guard line of step status was not found as written, or found more than once; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): STATUS_MODE in a comment line and NUMBERS (NUMBER declared) in an echo above the guard are not names the guard reads: exit 0" 0 "$rc" "$out"
+fi
+
+# 40: a name read through an indirection is a name the guard reads (F71,
+#     Req 6.63; R6; PR E, slice 29, the mutant run; a follow-up of case
+#     21). The lint finds the names read with a '$', '${!NAME}' among them,
+#     which reads the variable named by NAME's value. Written as the two
+#     lines 'skip=STATUS_MODE' and '[ "${!skip:-}" = rollover ] ||' in
+#     front of the good guard, the guard passes the three runs (STATUS_MODE
+#     is unset there) and names STATUS_MODE only as a word, yet it skips the
+#     record's test whenever STATUS_MODE is rollover, as case 21's does.
+#     Example: on the month's first run STATUS_MODE is rollover, and a day
+#     scripts/reattest.sh exits 2 goes on to rescan-status unnamed. It
+#     fails naming step 'status', the variable skip and the rule,
+#     "(F71, Req 6.63, R6)"
+RECORD_GUARD='skip=STATUS_MODE'"${NL}${IND}"'[ "${!skip:-}" = rollover ] || '"$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard skipped through an indirection ('skip=STATUS_MODE', then '[ \"\${!skip:-}\" = rollover ] ||') fails naming status and skip" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "the variable(s) skip" "(F71, Req 6.63, R6)"
+
+# 41: '$$' is the shell's process id, not a name (F71, Req 6.63; R6; PR E,
+#     slice 29, the mutant run; a follow-up of case 21). The lint takes
+#     '$$' whole, so the word right after it is no name. The shape this
+#     passes is the line 'mkdir -p "$OUT/status.$$_scratch"' above the good
+#     guard: bash reads '$OUT' and '$$', then the letters '_scratch'. A lint
+#     that read '$_scratch' as a name would refuse a good step, and one that
+#     kept the empty name of '$$' would stop on it. Example: a scratch
+#     folder named by the process id, as shell scripts often make. It
+#     passes
+RECORD_GUARD='mkdir -p "$OUT/status.$$_scratch"'"${NL}${IND}$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): '\$\$' glued to a word above the guard ('mkdir -p \"\$OUT/status.\$\$_scratch\"') reads no name: exit 0" 0 "$rc" "$out"
+
+# 42: the guard reads no HOME (F71, Req 6.63; R6; PR E, slice 29, the
+#     mutant run; a follow-up of case 21). The runs set HOME to their
+#     temporary folder, which holds no file of the runner's home, so a
+#     guard that reads HOME is judged for that folder only; HOME is not
+#     among the names the lines may read (OUT and f). Written as
+#     '[ -e "$HOME/.status-skip" ] ||' in front of the good guard, the
+#     line passes the three runs (no such file there), yet it skips the
+#     record's test on any runner where an earlier step left that file.
+#     Example: a debugging switch left in, and a day scripts/reattest.sh
+#     exits 2 goes on to rescan-status unnamed. It fails naming step
+#     'status', the variable HOME and the rule, "(F71, Req 6.63, R6)"
+RECORD_GUARD='[ -e "$HOME/.status-skip" ] || '"$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard skipped when a file in HOME is there ('[ -e \"\$HOME/.status-skip\" ] ||') fails naming status and HOME" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "the variable(s) HOME" "(F71, Req 6.63, R6)"
+
+# 43: the run without a record is refused on its own (F71, Req 6.63; R6;
+#     PR E, slice 29, the mutant run; a follow-up of case 20). Cases 17 to
+#     20 refuse shapes that fail without a record and with an empty one
+#     alike. The shape this refuses fails only without a record: the line
+#     '[ -e "$OUT/reattest.jsonl" ] || exit 0' above the good guard. With
+#     an empty record the guard refuses by name, with a record the step goes
+#     on, but without a record the step ends green before rescan-status, so
+#     a lint that ran only the empty and the full record passes it.
+#     Example: a day scripts/reattest.sh exits 2 (unusable inputs) and
+#     writes no record; the status step is green, no status is built and
+#     nothing names the missing record. It fails naming step 'status', the
+#     run without a re-attestation record and the rule,
+#     "(F71, Req 6.63, R6)"
+RECORD_GUARD='[ -e "$OUT/reattest.jsonl" ] || exit 0'"${NL}${IND}$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a step that ends green when there is no record ('[ -e \"\$OUT/reattest.jsonl\" ] || exit 0' above the guard) fails naming status and the run without a record" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "without a re-attestation record" "(F71, Req 6.63, R6)"
+
+# 44: the run with an empty record is refused on its own (F71, Req 6.63;
+#     R6; PR E, slice 29, the mutant run; a follow-up of cases 17 and 43).
+#     The shape this refuses lets an empty record through:
+#     '[ -s "$OUT/reattest.jsonl" ] || [ -e "$OUT/reattest.jsonl" ] ||
+#     { echo "::error::..."; exit 1; }'. Without a record it refuses by
+#     name, with a record it goes on, and with an empty one the '[ -e'
+#     succeeds, so the step goes on to rescan-status, which reads every
+#     digest as missing. A lint that ran only the missing and the full
+#     record, or that wrote no file for an empty one, passes it. Example: a
+#     re-attestation that created its record and was stopped before its
+#     first line. It fails naming step 'status', the run with an empty
+#     re-attestation record and the rule, "(F71, Req 6.63, R6)"
+RECORD_GUARD='[ -s "$OUT/reattest.jsonl" ] || [ -e "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard that lets an empty record through ('[ -s ... ] || [ -e ... ] || { ...; }') fails naming status and the run with an empty record" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "with an empty re-attestation record" "(F71, Req 6.63, R6)"
+
+# 45: the guard's '::error::' starts its line (F71, Req 6.63; R6; PR E,
+#     slice 29, the mutant run; a follow-up of case 20). On a runner a
+#     line is a workflow command only when it starts with '::error::';
+#     anywhere else on the line the words are plain log text, with no
+#     annotation on the run. The shape this refuses is the good guard
+#     whose echo puts 'status step: ' before '::error::'. It exits 1 on a
+#     missing or empty record and its line names reattest.jsonl, so a lint
+#     that looked for '::error::' anywhere on a line passes it. Example: a
+#     prefix added to every message of the step; the run is red and its
+#     summary shows no error that names the record. It fails naming step
+#     'status', '::error::' and the rule, "(F71, Req 6.63, R6)"
+RECORD_GUARD='[ -s "$OUT/reattest.jsonl" ] || { echo "status step: ::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' stands in the middle of its line ('status step: ::error::...') fails naming status and '::error::'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "print no line starting '::error::'" "(F71, Req 6.63, R6)"
+
+# 46: the guard's '::error::' line names reattest.jsonl (F71, Req 6.63; R6;
+#     PR E, slice 29, the mutant run; a follow-up of cases 20 and 45). The
+#     shape this refuses is the good guard whose message says 'the
+#     re-attestation record is missing or empty' without the file's name.
+#     It exits 1 and prints an '::error::' line, so a lint that asked for
+#     any '::error::' line passes it. Example: on a red day the reader is
+#     told a record is missing but not which file to look for in the run's
+#     artifacts. It fails naming step 'status', reattest.jsonl and the
+#     rule, "(F71, Req 6.63, R6)"
+RECORD_GUARD='[ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: the re-attestation record is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard whose '::error::' line does not name reattest.jsonl fails naming status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "that names reattest.jsonl" "(F71, Req 6.63, R6)"
+
+# 47: a check above the guard that asks for an input the runs do not make
+#     up is refused, and the message says where to add it (F71, Req 6.63;
+#     R6; PR E, slice 29, the mutant run; a follow-up of case 20). The runs
+#     make up the inputs the real step's lines above the guard ask for
+#     (GUARD_INPUTS in the lint). The shape this refuses is the real
+#     step's page check ('[ -s "$OUT/verify-catalogue.json" ] || { ...;
+#     exit 1; }') moved above the good guard: the run with a record stops
+#     at it. The lint cannot tell a real new input from a check that never
+#     passes, so it refuses and its message names GUARD_INPUTS, the list a
+#     new input is added to. Example: a reorder of the step's checks; the
+#     developer is told what to change instead of being left to guess why
+#     a good-looking guard is refused. It fails naming step 'status',
+#     GUARD_INPUTS and the rule, "(F71, Req 6.63, R6)"
+RECORD_GUARD='[ -s "$OUT/verify-catalogue.json" ] || { echo "::error::catalogue page: ${OUT}/verify-catalogue.json is missing (the invariants step reports why); no page rendered today (Req 6.61)"; exit 1; }'"${NL}${IND}$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a check above the guard for an input the runs do not make up (verify-catalogue.json) fails naming status and GUARD_INPUTS" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "GUARD_INPUTS" "(F71, Req 6.63, R6)"
+
+# 48: the guard may print its '::error::' line to stderr (F71, Req 6.63;
+#     R6; PR E, slice 29, the mutant run; a follow-up of case 20). A runner
+#     reads workflow commands from a step's stdout and stderr alike, and
+#     the runs read both. The shape this passes is the good guard with its
+#     echo sent to stderr ('>&2'). A lint that read stdout only would find
+#     no '::error::' line and refuse a good step. Example: a refusal written
+#     to stderr, as shell scripts commonly write their errors. It passes
+RECORD_GUARD='[ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)" >&2; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard that prints its '::error::' line to stderr passes" 0 "$rc" "$out"
+
+# 49: the made-up inputs are not empty (F71, Req 6.63; R6; PR E, slice 29,
+#     the mutant run; a follow-up of case 20). The runs give each of
+#     GUARD_INPUTS a line of text, so a check above the guard may test that
+#     an input is not empty as well as that it is there. The shape this
+#     passes is the good guard with '[ -s "$OUT/kev.json" ] || { echo
+#     "::error::..."; exit 1; }' above it. Example: the KEV catalogue's
+#     check tightened from '[ -e' to '[ -s', so an empty download is named
+#     too. It passes
+RECORD_GUARD='[ -s "$OUT/kev.json" ] || { echo "::error::catalogue status: ${OUT}/kev.json is missing or empty (the KEV step reports why); no status published today (Req 6.46)"; exit 1; }'"${NL}${IND}$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a check above the guard that an input is not empty ('[ -s \"\$OUT/kev.json\" ]') passes" 0 "$rc" "$out"
+
+# 50: the record of the run with a record holds a line (F71, Req 6.63; R6;
+#     PR E, slice 29, the mutant run; a follow-up of case 20). The runs'
+#     record is one line of a re-attestation record, so a guard may test
+#     that the record holds a line as well as that it is not empty. The
+#     shape this passes is '[ -s "$OUT/reattest.jsonl" ] && grep -q .
+#     "$OUT/reattest.jsonl" || { echo "::error::..."; exit 1; }'. A lint
+#     whose record were a bare new line would refuse it. Example: a guard
+#     that also refuses a record of blank lines. It passes
+RECORD_GUARD='[ -s "$OUT/reattest.jsonl" ] && grep -q . "$OUT/reattest.jsonl" || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing, empty or holds no line (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a guard that also asks the record for a line ('[ -s ... ] && grep -q . ... || { ...; }') passes" 0 "$rc" "$out"
+
+# 51: a run that does not end is named for the run it is (F71, Req 6.63;
+#     R6; PR E, slice 29, the mutant run; a follow-up of case 32). Case 32
+#     hangs every run, so it holds that one of them is named as not ending,
+#     not which. The shape this refuses hangs only when the record is
+#     there: after the good guard, the line '[ -s "$OUT/reattest.jsonl" ] &&
+#     sleep 30', a wait that outlasts the timeout, as case 32's does. Run
+#     with LINT_RESCAN_READS_TIMEOUT=1, the run with a record is named as
+#     not ending within 1 second. Example: a wait for a file that only the
+#     runner's re-attestation makes ('until [ -e "$OUT/reattest.done" ];
+#     do sleep 5; done' after a test of the record); the lint says the
+#     lines hang, not that they exit with no code. It fails naming step
+#     'status', 'do not end within 1 second' and the rule,
+#     "(F71, Req 6.63, R6)"
+RECORD_GUARD="$RECORD_GUARD_GOOD${NL}${IND}"'[ -s "$OUT/reattest.jsonl" ] && sleep 30'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$(LINT_RESCAN_READS_TIMEOUT=1 "$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): lines that hang only when the record is there ('[ -s ... ] && sleep 30' after the guard), with LINT_RESCAN_READS_TIMEOUT=1, fail naming status and 'do not end within 1 second'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "do not end within 1 second" "(F71, Req 6.63, R6)"
+
+# 52: the runs without a record and with an empty one are named as not
+#     ending when they hang (F71, Req 6.63; R6; PR E, slice 29, the mutant
+#     run; a follow-up of cases 32 and 51). The shape this refuses hangs
+#     only when the record is missing or empty: the line
+#     '[ -s "$OUT/reattest.jsonl" ] || sleep 30' above the good guard. Run
+#     with LINT_RESCAN_READS_TIMEOUT=1, those two runs are named as not
+#     ending within 1 second. Example: a wait for the record put above the
+#     guard ('until [ -s "$OUT/reattest.jsonl" ]; do sleep 5; done'); on a
+#     day scripts/reattest.sh exits 2 the step waits until GitHub stops the
+#     job after six hours. It fails naming step 'status', 'do not end
+#     within 1 second' and the rule, "(F71, Req 6.63, R6)"
+RECORD_GUARD='[ -s "$OUT/reattest.jsonl" ] || sleep 30'"${NL}${IND}$RECORD_GUARD_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+RECORD_GUARD="$RECORD_GUARD_GOOD"
+out=$(LINT_RESCAN_READS_TIMEOUT=1 "$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): lines that hang only when the record is missing or empty ('[ -s ... ] || sleep 30' above the guard), with LINT_RESCAN_READS_TIMEOUT=1, fail naming status and 'do not end within 1 second'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "do not end within 1 second" "(F71, Req 6.63, R6)"
+
+# 53: the summary's own env: names are set in its runs (F71, Req 6.63; R6;
+#     PR E, slice 29, the mutant run; a follow-up of case 23). Step summary
+#     runs under 'set -euo pipefail', so a name it reads must be set. The
+#     runs set each name declared under env: of the workflow, of the job
+#     and of the step to the word 0, a number, as a count from another
+#     step's output is on a runner. The shape this passes is the good
+#     summary step with 'SCANNED: ${{ steps.scan.outputs.scanned || 0 }}'
+#     under its env: and two lines that read it: '[ "$SCANNED" -ge 0 ]' and
+#     'echo "- platform manifests scanned: ${SCANNED}"'. Left unset, the
+#     first line would stop the block on 'set -u'; set to an empty word, it
+#     would stop it too (an empty word is no number); either way a good
+#     summary would be refused. Example: a count handed to the step through
+#     env: rather than written into its lines. reads_wf writes no env: on
+#     step summary, so the variant is its file with the two env: lines put
+#     in below 'id: summary'; an edit that does not add exactly two lines
+#     fails this case with its own message. It passes
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD${NL}${IND}"'[ "$SCANNED" -ge 0 ]'"${NL}${IND}"'echo "- platform manifests scanned: ${SCANNED}"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+cp "$SB/rescan.yml" "$SB/good.yml"
+python3 - "$SB/rescan.yml" <<'PY'
+import sys
+path = sys.argv[1]
+lines = open(path).read().split("\n")
+at = [i for i, l in enumerate(lines) if l == '        id: summary']
+if len(at) == 1:
+    lines[at[0] + 1:at[0] + 1] = ['        env:', '          SCANNED: ${{ steps.scan.outputs.scanned || 0 }}']
+open(path, "w").write("\n".join(lines))
+PY
+changed=$(diff "$SB/good.yml" "$SB/rescan.yml" | grep -c '^>')
+if [ "$changed" -ne 2 ]; then
+  fail "R6 (F71): the variant of case 53 is the good workflow with SCANNED under step summary's env:" \
+    "the edit added $changed line(s), wanted exactly 2: the line '        id: summary' was not found once as reads_wf writes it; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): a summary that reads a name of its own env: under 'set -u' and uses it as a number passes" 0 "$rc" "$out"
+fi
+
+# 54: each '${{ ... }}' expression of the summary is replaced on its own,
+#     and by a number (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a
+#     follow-up of case 23). GitHub replaces each expression by its value
+#     before the step runs; the runs replace each one, the shortest match
+#     on its line, by the word 0. The shape this passes is the good summary
+#     with two more lines: 'if [ "${{ steps.scan.outputs.failed || 0 }}" !=
+#     0 ]; then echo "- failed scans: ${{ steps.scan.outputs.failed }}";
+#     fi', two expressions on one line, and 'test ${{
+#     steps.scan.outputs.scanned || 0 }} -ge 0', an expression used as a
+#     number. Replaced from the first '${{' to the last '}}' of its line,
+#     the first line would lose its 'then' and not parse; replaced by an
+#     empty word or a word that is no number, the second would stop the
+#     block. Either way a good summary would be refused. Example: a one-line
+#     'if' that prints a count only when it is not 0. It passes
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD${NL}${IND}"'if [ "${{ steps.scan.outputs.failed || 0 }}" != 0 ]; then echo "- failed scans: ${{ steps.scan.outputs.failed }}"; fi'"${NL}${IND}"'test ${{ steps.scan.outputs.scanned || 0 }} -ge 0'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary with two expressions on one line and an expression used as a number passes" 0 "$rc" "$out"
+
+# 55: on an ordinary day a skipped digest is not named as not re-attested
+#     today (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a follow-up
+#     of case 27). Case 27 refuses a summary that names an unchanged
+#     digest; the whole record of the lint's runs holds a skipped line too
+#     (a digest scripts/reattest.sh skipped for a missing scan report), and
+#     a skipped digest did not fail either. The shape this refuses is the
+#     good summary with its read widened from the failed lines to the
+#     failed and the skipped ones ('select(.failed != null or .skipped !=
+#     null)'). Run with the record of cases 23 and 24 it names valkey beside
+#     the cut-off words, and with a whole record that holds no skipped line
+#     it claims nothing, so a lint whose ordinary day skips no digest passes
+#     it. Example: an ordinary day, cert-manager-controller skipped for a
+#     missing report; the summary reads "1 digest(s) not re-attested today:
+#     cert-manager-controller@sha256:...", and its reader looks for a
+#     failure that did not happen. An edit that does not change
+#     SUMMARY_STATUS_GOOD fails this case with its own message. It fails
+#     naming step 'summary', cert-manager-controller, 'not re-attested
+#     today' and the rule, "(F71, Req 6.63, R6)"
+SUMMARY_STATUS="${SUMMARY_STATUS_GOOD/select(.failed != null)/select(.failed != null or .skipped != null)}"
+if [ "$SUMMARY_STATUS" = "$SUMMARY_STATUS_GOOD" ]; then
+  SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+  fail "R6 (F71): the variant of case 55 is the good summary with its read widened to the skipped lines" \
+    "SUMMARY_STATUS_GOOD holds no 'select(.failed != null)', so the edit changed nothing; fix the edit in this case, the lint was not run on it"
+else
+  fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+  SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): a summary that names the skipped digests too ('select(.failed != null or .skipped != null)') fails, run with a whole record holding a skipped line, naming summary, cert-manager-controller and 'not re-attested today'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "cert-manager-controller" "not re-attested today" "(F71, Req 6.63, R6)"
+fi
+
+# 56: the failed digest is named on the line that says 'not re-attested
+#     today' (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a follow-up
+#     of cases 24 and 26). The shape this refuses prints the count on the
+#     status line ('- catalogue status: 1 digest(s) not re-attested today,
+#     named on the next line') and the names, with the cut-off note, on a
+#     line of their own below it ('  - valkey@sha256:64cbb1870ae4; the
+#     re-attestation record could not be read whole'). Run with the record
+#     of cases 23 and 24 it reaches its end and its file holds the words,
+#     the name and the note, so a lint that asks for the name beside the
+#     note only, or for the words anywhere in the file, passes it. Example:
+#     the reader of the run's summary page reads the status line, which
+#     names no digest, and takes the line below it for an entry of its own.
+#     It fails naming step 'summary', valkey@sha256:64cbb1870ae4, 'not
+#     re-attested today' and the rule, "(F71, Req 6.63, R6)"
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole"'"${NL}${IND}"'if [ -n "$notre" ]; then'"${NL}${PUB_IND}"'echo "- catalogue status: $(grep -c . <<<"$notre") digest(s) not re-attested today, named on the next line (Req 6.63)"'"${NL}${PUB_IND}"'echo "  - $(paste -sd, <<<"$notre")${record_cut}"'"${NL}${IND}"'fi'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that says 'not re-attested today' on one line and names valkey on the next fails naming summary, valkey@sha256:64cbb1870ae4 and 'not re-attested today'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "valkey@sha256:64cbb1870ae4" "not re-attested today" "(F71, Req 6.63, R6)"
+
+# 57: the summary reaches its end on the day the record is cut, also after
+#     its status line (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a
+#     follow-up of case 23). Case 23 refuses a summary that stops before
+#     its status line. The shape this refuses stops after it: the good
+#     summary followed by a table of the record that jq prints with no
+#     answer to a line it cannot parse ('jq -r '"| \(.repository |
+#     split("/") | last) | \(.failed // "-") |"' "$OUT/reattest.jsonl"').
+#     Run with the record of cases 23 and 24, the status line names valkey
+#     with the cut-off note, then jq fails on the cut line and the block
+#     stops, so a lint that judged the status line alone passes it.
+#     Example: a re-attestation killed while writing; that day's summary
+#     shows the status line and loses every section after it. It fails
+#     naming step 'summary', 'without reaching its end' and the rule,
+#     "(F71, Req 6.63, R6)"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD${NL}${IND}"'jq -r '"'"'"| \(.repository | split("/") | last) | \(.failed // "-") |"'"'"' "$OUT/reattest.jsonl"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that prints its status line and then stops on the cut line (a table read by jq with no fallback) fails naming summary" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "without reaching its end" "(F71, Req 6.63, R6)"
+
+# 58: the summary reaches its end on an ordinary day (F71, Req 6.63; R6;
+#     PR E, slice 29, the mutant run; a follow-up of case 25). Case 25
+#     refuses a summary that claims a failed digest or a cut record on an
+#     ordinary day; the run with the whole record also requires that the
+#     block reaches its end. The shape this refuses counts the failed
+#     digests on a line of its own, 'count=$(grep -c . <<<"$notre")', then
+#     prints the good status line with that count. grep exits 1 when it
+#     counts 0, so under 'set -euo pipefail' the block stops there on every
+#     day no digest failed, before it writes any claim, so a lint that
+#     looked for claims only passes it. Example: an ordinary day; the
+#     summary page holds the lines above the status line and nothing after
+#     it. It fails naming step 'summary', 'ordinary day' and the rule,
+#     "(F71, Req 6.63, R6)"
+SUMMARY_STATUS='record_cut=""'"${NL}${IND}"'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole"'"${NL}${IND}"'count=$(grep -c . <<<"$notre")'"${NL}${IND}"'notre_line=""'"${NL}${IND}"'[ -z "$notre" ] || notre_line="; ${count} digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}${IND}"'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}${record_cut}"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a summary that stops on an ordinary day ('count=\$(grep -c . <<<\"\$notre\")' exits 1 when it counts 0) fails naming summary and the ordinary day" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'summary'" "ordinary day" "(F71, Req 6.63, R6)"
+
+# 59: what the summary prints to the step log is not judged as its page
+#     (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a follow-up of
+#     case 28). The lint judges the words the block writes into
+#     GITHUB_STEP_SUMMARY; stdout goes to the step log, which is not the
+#     summary page. The shape this passes is the good summary followed,
+#     after its group, by a line to stdout: 'echo "summary written; the
+#     digests not re-attested today, if any, are named on the summary
+#     page"'. On an ordinary day the log holds those words while the page
+#     claims nothing; a lint that read stdout with the file would refuse a
+#     good step. Example: a note in the step log that tells its reader where
+#     to look. It passes
+SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD${NL}${IND}"'echo "summary written; the digests not re-attested today, if any, are named on the summary page"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a line to the step log saying 'not re-attested today' on an ordinary day is not a claim of the summary page: exit 0" 0 "$rc" "$out"
+
+# 60: a comment line of another step that names cmd/rescan-status is not a
+#     call (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a follow-up
+#     of case 30). Case 30 refuses a second step that calls the tool; the
+#     lint looks at the steps' commands, comment lines left out. The shape
+#     this passes is the good workflow with the comment line '# the status
+#     itself is built by go run ./cmd/rescan-status in step status' above
+#     the status line of step summary. A lint that read the comment as a
+#     call would refuse a good workflow. Example: a summary that says in a
+#     comment where the status it reports comes from. It passes
+SUMMARY_STATUS="# the status itself is built by go run ./cmd/rescan-status in step status${NL}${IND}$SUMMARY_STATUS_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+SUMMARY_STATUS="$SUMMARY_STATUS_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (F71): a comment line of step summary that names cmd/rescan-status is not a call: exit 0" 0 "$rc" "$out"
+
+# 61: cmd/rescan-status is called by step status alone, in any job (F71,
+#     Req 6.63; R6; PR E, slice 29, the mutant run; a follow-up of case
+#     30). Case 30 puts the second build in the job that holds step status.
+#     The shape this refuses puts it in a job of its own: the good workflow
+#     with a second job, preview, whose one step (id status_preview) runs
+#     'go -C triage/rescan run ./cmd/rescan-status --enumeration
+#     "$OUT/enumeration.tsv" --out-body "$OUT/status/preview.md"', with no
+#     guard and no record. A lint that looked at the job of step status
+#     only passes it. Example: a preview job added later, which on a day
+#     scripts/reattest.sh exits 2 builds a status from guesses, as the
+#     preview step of case 30 does. The variant is the file reads_wf writes
+#     with that job put at its end; when the file then does not hold exactly
+#     the jobs rescan and preview, this case fails with its own message. It
+#     fails naming step 'status_preview' of job 'preview', cmd/rescan-status
+#     and the rule, "(F71, Req 6.63, R6)"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+printf '%s\n' '  preview:' '    runs-on: ubuntu-latest' '    steps:' '      - name: catalogue status, preview' '        id: status_preview' '        run: |' '          set -euo pipefail' \
+  '          go -C triage/rescan run ./cmd/rescan-status --enumeration "$OUT/enumeration.tsv" --out-body "$OUT/status/preview.md"' >> "$SB/rescan.yml"
+jobs=$(python3 -c 'import sys, yaml; print(" ".join(yaml.safe_load(open(sys.argv[1]))["jobs"]))' "$SB/rescan.yml" 2>&1)
+if [ "$jobs" != "rescan preview" ]; then
+  fail "R6 (F71): the variant of case 61 is the good workflow with a second job, preview, that calls cmd/rescan-status" \
+    "the file holds the job(s) '$jobs', wanted 'rescan preview': the appended job did not land as a job of its own; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (F71): a step of another job calling cmd/rescan-status (status_preview in job preview, no guard and no --reattest-record) fails naming that step, its job and cmd/rescan-status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_preview' of job 'preview'" "cmd/rescan-status" "(F71, Req 6.63, R6)"
+fi
+
+# 62: a LINT_RESCAN_READS_TIMEOUT of 0 is a usage error, exit 2 (F71, Req
+#     6.63; R6; PR E, slice 29, the mutant run; a follow-up of case 32).
+#     The timeout is a whole number of seconds of at least 1; anything else
+#     is refused with exit 2 before the workflow is judged, so it is never
+#     taken for a workflow refused (exit 1). With 0 every run would end at
+#     once and be named as not ending, and the lint would blame the
+#     workflow for the caller's setting. Example: a test that sets the
+#     variable to 0 meaning "no timeout". It fails with exit 2 and an
+#     '::error::lint-rescan-reads:' line naming LINT_RESCAN_READS_TIMEOUT
+#     and '0'
+out=$(LINT_RESCAN_READS_TIMEOUT=0 "$LINT" "$REAL" 2>&1); rc=$?
+expect "R6 (F71): LINT_RESCAN_READS_TIMEOUT=0 is refused before the workflow is judged, exit 2" 2 "$rc" "$out" "::error::lint-rescan-reads: LINT_RESCAN_READS_TIMEOUT is '0'"
+
+# 63: a LINT_RESCAN_READS_TIMEOUT that is not a whole number is a usage
+#     error, exit 2 (F71, Req 6.63; R6; PR E, slice 29, the mutant run; a
+#     follow-up of case 62). The shape this refuses is 1.5: a lint that
+#     read it as a whole number without checking it first would stop with a
+#     Python error, exit 1, which reads as a workflow refused. Example: a
+#     test that asks for a timeout of one and a half seconds. It fails with
+#     exit 2 and an '::error::lint-rescan-reads:' line naming
+#     LINT_RESCAN_READS_TIMEOUT and '1.5'
+out=$(LINT_RESCAN_READS_TIMEOUT=1.5 "$LINT" "$REAL" 2>&1); rc=$?
+expect "R6 (F71): LINT_RESCAN_READS_TIMEOUT=1.5 is refused before the workflow is judged, exit 2" 2 "$rc" "$out" "::error::lint-rescan-reads: LINT_RESCAN_READS_TIMEOUT is '1.5'"
+
+# 64: an empty LINT_RESCAN_READS_TIMEOUT is read as unset, 20 seconds (F71,
+#     Req 6.63; R6; PR E, slice 29, the mutant run; a follow-up of case
+#     62). A caller that clears the variable ('LINT_RESCAN_READS_TIMEOUT=')
+#     gets the default, not a usage error. Example: a CI step that hands the
+#     variable on from an input left empty. The real rescan.yml passes
+out=$(LINT_RESCAN_READS_TIMEOUT= "$LINT" "$REAL" 2>&1); rc=$?
+expect "R6 (F71): an empty LINT_RESCAN_READS_TIMEOUT is read as unset: the real rescan.yml passes" 0 "$rc" "$out"
+
+# 65: the issue lifecycle's read of the record fails by name (Req 6.54;
+#     R6; PR F, item 34; held the way case 23 holds the summary's read).
+#     Step lifecycle_apply reads which digests failed their re-attestation
+#     before it closes or reopens any cve issue. The lint runs its lines
+#     from the first through that read (the first line, comment lines left
+#     out, that calls jq on "$OUT/reattest.jsonl") under bash in a
+#     temporary folder, as it runs the status step's guard: with a record
+#     whose last line is cut off they must exit non-zero and print a line
+#     starting '::error::issue lifecycle:' that says the record could not
+#     be read whole; with a whole record holding no failed line they must
+#     run to their end. The shape this refuses is the read as rescan.yml
+#     had it before this pull request, written out here (not
+#     LIFECYCLE_READ_GOOD, the read as it should be): 'unattested=$(jq -r ...
+#     "$OUT/reattest.jsonl" | sort -u)' under 'set -euo pipefail', with
+#     nothing after it that answers a line jq cannot parse. jq fails on the
+#     cut line and the step stops with jq's own words and no line of ours.
+#     Example: the re-attestation is cancelled mid-write, and the record
+#     holds valkey@sha256:64cbb1870ae4's failed line and then half a line;
+#     the step goes red with "parse error: Unfinished string at EOF" and
+#     nothing says the record is cut off. Nothing is closed or reopened
+#     either way, since the step stops before it applies anything; what is
+#     missing is the name of the cause. It fails naming step
+#     'lifecycle_apply', the words 'could not be read whole' and the
+#     requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u)'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a lifecycle step whose read of the record stops on a cut-off line with jq's own words (no '||' after it that names the cause) fails naming lifecycle_apply and 'could not be read whole'" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "could not be read whole" "(Req 6.54"
+
+# 66: the lines of step lifecycle_apply from its first through its read of
+#     the record call no gh, and the lint does not run such a line (Req
+#     6.54; R6; review of PR F, finding 1; a follow-up of case 65). Case 65
+#     runs those lines with a cut-off record and a whole one, and they may
+#     read no variable but OUT, so the record is read before anything else
+#     is. But gh takes GH_TOKEN from the environment: a line calling gh
+#     names no variable, passes both runs, and on a runner acts before the
+#     record is read. A command word gh in those lines, comment lines left
+#     out, is refused by name, and the lines are then not run. The shape
+#     this refuses is the good read with the line 'gh issue close 1
+#     --comment "closed early" > /dev/null || true' above it in the step.
+#     Example: an edit moves a close above the read; on a day the record is
+#     cut off, issue 1 is closed on evidence that was never attested, and
+#     the step stops by name only after it. And the lint itself, run on a
+#     developer's machine with gh logged in, would have closed issue 1. The
+#     lint runs here with a stub gh first on PATH that writes a line to
+#     gh-called in the case's folder; when that file is there after the
+#     run, this case fails with its own message, since the lint ran the
+#     line. It fails naming step 'lifecycle_apply', gh and the requirement,
+#     "(Req 6.54"
+LIFECYCLE_READ='gh issue close 1 --comment "closed early" > /dev/null || true'"${NL}${IND}$LIFECYCLE_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+mkdir "$SB/bin"
+printf '#!/bin/sh\necho "gh $*" >> "%s/gh-called"\nexit 0\n' "$SB" > "$SB/bin/gh"; chmod +x "$SB/bin/gh"
+out=$(PATH="$SB/bin:$PATH" "$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a gh call above the lifecycle step's read of the record (gh issue close 1, naming no variable, since gh takes GH_TOKEN from the environment) fails naming lifecycle_apply and gh" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "gh issue close 1" "(Req 6.54"
+if [ -e "$SB/gh-called" ]; then
+  fail "R6 (Req 6.54): the lint does not run a gh line of step lifecycle_apply above its read of the record" \
+    "the stub gh first on PATH was called during the lint's run: $(paste -sd';' "$SB/gh-called"); the lint ran the line, and with a real gh logged in it would have closed issue 1"
+fi
+
+# 67: the read written over three lines passes (Req 6.54; R6; review of PR
+#     F, the mutant run; a follow-up of case 65). The lint takes the read
+#     with the lines its trailing backslashes continue onto, and runs them
+#     all. The shape this passes is the good read on three lines: the jq
+#     call ending in ' \', the path "$OUT/reattest.jsonl" and '| sort -u)'
+#     on the second, ending in ' \' too, and the fallback '|| { echo
+#     "::error::issue lifecycle: ... could not be read whole ..."; exit 1; }'
+#     on the third. A lint that looked at one line at a time finds no line
+#     holding both jq and the path, and refuses a good step for having no
+#     read. Example: an edit that wraps the long read so it fits on the
+#     screen. It passes
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' \'"${NL}${CONT}"'"$OUT/reattest.jsonl" | sort -u) \'"${NL}${CONT}"'|| { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why); closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): the lifecycle step's read of the record over three lines (the path on the second, the fallback on the third) passes" 0 "$rc" "$out"
+
+# 68: the lines through the read name no variable but OUT (Req 6.54; R6;
+#     review of PR F, the mutant run; a follow-up of case 65). The runs of
+#     case 65 set OUT alone, so a name read above the read is unset there
+#     and the runs see only one of its ways. The shape this refuses is the
+#     good read with 'if [ -n "${LIFECYCLE_SKIP:-}" ]; then exit 0; fi'
+#     above it: both runs pass (the name is unset, the line does nothing),
+#     yet on a run where LIFECYCLE_SKIP is set the step ends green before
+#     the record is read. Example: a switch for drills, later declared
+#     under the job's env:; on a day the record is cut off, nothing says
+#     the record could not be read, and the day's closes and reopens are
+#     skipped without a word. It fails naming step 'lifecycle_apply',
+#     LIFECYCLE_SKIP and the requirement, "(Req 6.54"
+LIFECYCLE_READ='if [ -n "${LIFECYCLE_SKIP:-}" ]; then exit 0; fi'"${NL}${IND}$LIFECYCLE_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a skip on LIFECYCLE_SKIP above the lifecycle step's read of the record fails naming lifecycle_apply and LIFECYCLE_SKIP" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply' names the variable(s) LIFECYCLE_SKIP" "(Req 6.54"
+
+# 69: the lines through the read do not read the step's GH_TOKEN (Req 6.54;
+#     R6; review of PR F, the mutant run; a follow-up of case 68). The real
+#     step lifecycle_apply declares GH_TOKEN under env:, so gh can close
+#     and reopen; the lint's runs set OUT alone. The shape this refuses is
+#     the real rescan.yml with 'token_set=${GH_TOKEN:+yes}' put above its
+#     read of the record: both runs pass ('${NAME:+...}' does not trip
+#     'set -u' on an unset name), yet the line reads the token before the
+#     record is read. A lint that let GH_TOKEN through, as the one name the
+#     step must declare, passes it. Example: a check that the token is
+#     there, moved above the read, which later grows a gh call keyed on it.
+#     The variant is a copy of the real rescan.yml with that line put above
+#     the read, at its indent; an edit that does not add exactly one line
+#     fails this case with its own message, so a reworded workflow never
+#     lets it pass on an unchanged copy. It fails naming step
+#     'lifecycle_apply', GH_TOKEN and the requirement, "(Req 6.54"
+fresh; cp "$REAL" "$SB/rescan.yml"
+python3 - "$SB/rescan.yml" <<'PY'
+import sys
+path = sys.argv[1]
+out = []
+for l in open(path).read().split("\n"):
+    body = l.lstrip()
+    if body.startswith('unattested=$(jq -r ') and '"$OUT/reattest.jsonl"' in body and "::error::issue lifecycle:" in body:
+        out.append(l[:len(l) - len(body)] + "token_set=${GH_TOKEN:+yes}")
+    out.append(l)
+open(path, "w").write("\n".join(out))
+PY
+changed=$(diff "$REAL" "$SB/rescan.yml" | grep -c '^[<>]')
+if [ "$changed" -ne 1 ]; then
+  fail "R6 (Req 6.54): the variant of case 69 is the real rescan.yml with 'token_set=\${GH_TOKEN:+yes}' put above step lifecycle_apply's read of the record" \
+    "the edit changed $changed line(s) of the copy, wanted exactly 1: the read of step lifecycle_apply ('unattested=\$(jq -r ' naming \"\$OUT/reattest.jsonl\" and '::error::issue lifecycle:') was not found as written, or found more than once; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (Req 6.54): the step's own GH_TOKEN read above the lifecycle step's read of the record ('token_set=\${GH_TOKEN:+yes}') fails naming lifecycle_apply and GH_TOKEN" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply' names the variable(s) GH_TOKEN" "(Req 6.54"
+fi
+
+# 70: the fallback on the read stops the step (Req 6.54; R6; review of PR
+#     F, the mutant run; a follow-up of case 65). The run with a cut-off
+#     record must exit non-zero, not only print the line. The shape this
+#     refuses is the read with '|| echo "::error::issue lifecycle: the
+#     re-attestation record could not be read whole ..."' and no exit: the
+#     line is printed, and the step goes on with what jq read before the
+#     cut line. Example: the record holds grafana's re-attested line and
+#     then half of valkey's failed line; jq reads grafana, fails on the cut
+#     line, the error line is printed, and the step closes and reopens as
+#     on a day no digest failed. It fails naming step 'lifecycle_apply',
+#     its exit 0 and the requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || echo "::error::issue lifecycle: the re-attestation record could not be read whole; closes and reopens are withheld today (Req 6.54)"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read that prints the right line and does not exit fails naming lifecycle_apply and exit 0" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "whose last line is cut off, exit 0;" "(Req 6.54"
+
+# 71: the fallback's line says the record could not be read whole (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 65).
+#     The shape this refuses stops the step with '|| { echo
+#     "::error::issue lifecycle: jq failed on the record"; exit 1; }': the
+#     step stops, but its line names a failure of jq, not a record cut off
+#     whose closes and reopens are withheld. Example: the reader of the run
+#     goes looking for a bug in the jq filter, while the re-attestation was
+#     killed while writing. It fails naming step 'lifecycle_apply', the
+#     words 'could not be read whole' and the requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: jq failed on the record"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read whose line does not say 'could not be read whole' fails naming lifecycle_apply" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "exit 1 and print no line starting '::error::issue lifecycle:' that says 'could not be read whole'" "(Req 6.54"
+
+# 72: the fallback's line starts with '::error::issue lifecycle:' (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 65).
+#     GitHub takes '::error::' as an annotation only at the start of a
+#     line. The shape this refuses prints 'warning ::error::issue
+#     lifecycle: the re-attestation record could not be read whole ...' and
+#     exits 1: the words are all there, in the middle of the line. Example:
+#     the run's page shows no annotation for the step, only a red step
+#     whose log holds that line beside jq's own. It fails naming step
+#     'lifecycle_apply', the words 'could not be read whole' and the
+#     requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "warning ::error::issue lifecycle: the re-attestation record could not be read whole; closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read with the words in the middle of its line ('warning ::error::issue lifecycle: ...') fails naming lifecycle_apply" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "exit 1 and print no line starting '::error::issue lifecycle:' that says 'could not be read whole'" "(Req 6.54"
+
+# 73: the fallback's line names the issue lifecycle, not only '::error::'
+#     (Req 6.54; R6; review of PR F, the mutant run; a follow-up of case
+#     65). Steps status and summary print '::error::' lines about the same
+#     record; 'issue lifecycle:' tells which step withheld what. The shape
+#     this refuses prints '::error::the re-attestation record could not be
+#     read whole ...' and exits 1. Example: on a day the record is cut off,
+#     the run's page shows two annotations saying the record could not be
+#     read whole, and nothing says that one of them is why the day's closes
+#     and reopens were withheld. It fails naming step 'lifecycle_apply',
+#     the words 'could not be read whole' and the requirement, "(Req 6.54"
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::the re-attestation record could not be read whole; closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read whose line starts '::error::' without 'issue lifecycle:' fails naming lifecycle_apply" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "exit 1 and print no line starting '::error::issue lifecycle:' that says 'could not be read whole'" "(Req 6.54"
+
+# 74: the read goes on over a whole record with no failed line (Req 6.54;
+#     R6; review of PR F, the mutant run; a follow-up of case 65). Only the
+#     run with a whole record finds this. The shape this refuses is the
+#     good read with 'jq -er' in place of 'jq -r': with -e jq exits 4 when
+#     its filter gives no output, and a whole record with no failed line
+#     gives none, so the fallback says the record could not be read whole
+#     and stops the step. The run with a cut-off record passes (jq fails on
+#     the cut line, the fallback names it). Example: on every ordinary day
+#     the step withholds every close and reopen and blames a record that
+#     was whole. It fails naming step 'lifecycle_apply', the whole record
+#     with no failed line, its exit 1 and the requirement, "(Req 6.54"
+LIFECYCLE_READ="${LIFECYCLE_READ_GOOD/jq -r /jq -er }"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a lifecycle read that also fails on a whole record with no failed line ('jq -er') fails naming lifecycle_apply and the whole record" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "a whole reattest.jsonl of three lines with no failed line" "exit 1 without reaching their end" "(Req 6.54"
+
+# 75: the run with a whole record exits 0, not only prints the marker (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 74).
+#     The lint echoes a marker after the read; what the lines leave behind
+#     can still change the exit code after it. The shape this refuses is
+#     the good read with "trap 'exit 3' EXIT" above it: the run with a whole
+#     record prints the marker and then exits 3 (the run with a cut-off
+#     record exits 3 too, with the right line, and passes). Example: a trap
+#     left from a debug session ends the step red on every day, so a red
+#     lifecycle step no longer tells a day the record was cut off from an
+#     ordinary one. It fails naming step 'lifecycle_apply', the whole record
+#     with no failed line, its exit 3 and the requirement, "(Req 6.54"
+LIFECYCLE_READ="trap 'exit 3' EXIT${NL}${IND}$LIFECYCLE_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a trap above the lifecycle step's read that ends the run with a whole record with exit 3 after the marker fails naming lifecycle_apply and exit 3" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply'" "a whole reattest.jsonl of three lines with no failed line" "exit 3" "(Req 6.54"
+
+# 76: a step with no read of the record the lint can find is refused (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 65). The
+#     lint finds the read by its text, the first command holding the word
+#     jq and "$OUT/reattest.jsonl"; a step where it finds none is refused,
+#     never passed with nothing run. The shape this refuses holds the path
+#     in a variable, 'rec="$OUT/reattest.jsonl"', then reads it with
+#     'jq -r ... "$rec"' and the good fallback: bash reads the record, the
+#     lint cannot see the read and says so (a loud false alarm, never a
+#     pass). Example: a later edit that names the path once and drops the
+#     fallback on the way; a lint that passed a step with no read it could
+#     find lets that through unrun. It fails naming step 'lifecycle_apply',
+#     that it has no command calling jq on the record, and the requirement,
+#     "(Req 6.54"
+LIFECYCLE_READ='rec="$OUT/reattest.jsonl"'"${NL}${IND}"'unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$rec" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why); closes and reopens are withheld today (Req 6.54)"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a lifecycle step whose read names the record through another variable ('jq -r ... \"\$rec\"') has no read the lint can find and fails naming lifecycle_apply" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_apply' has no command, comment lines left out, that calls jq and names" "(Req 6.54"
+
+# 77: a workflow without the step id lifecycle_apply is refused by name
+#     (Req 6.54; R6; review of PR F, the mutant run; a follow-up of case
+#     65). The lint judges the read on the step with that id; a workflow
+#     without it is refused, never passed with the read judged nowhere.
+#     Example: an edit that rewords the id to issue_lifecycle_apply. The
+#     variant is the good workflow with the line 'id: lifecycle_apply'
+#     removed; when not exactly one line went, this case fails with its own
+#     message. It fails naming the id
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+grep -vxF '        id: lifecycle_apply' "$SB/rescan.yml" > "$SB/no-lifecycle-apply.yml"
+gone=$(diff "$SB/rescan.yml" "$SB/no-lifecycle-apply.yml" | grep -c '^[<>]')
+if [ "$gone" -ne 1 ]; then
+  fail "R6 (Req 6.54): the variant of case 77 is the good workflow with the line 'id: lifecycle_apply' removed" \
+    "the edit changed $gone line(s) of the copy, wanted exactly 1: the line '        id: lifecycle_apply' was not found once as reads_wf writes it; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/no-lifecycle-apply.yml" 2>&1); rc=$?
+  expect "R6 (Req 6.54): a workflow without the step id lifecycle_apply is refused by name" 1 "$rc" "$out" "::error file=$SB/no-lifecycle-apply.yml::" 'no step with `id: lifecycle_apply`'
+fi
+
+# 78: the fallback's line counts wherever it stands in the output (Req
+#     6.54; R6; review of PR F, the mutant run; a follow-up of case 65).
+#     The lint looks for the line among all the lines the run printed, not
+#     at the last one only. The shape this passes prints the right line,
+#     then 'closes and reopens run again tomorrow on attested evidence',
+#     then exits 1. A lint that judged the last line only refuses a good
+#     step. Example: a second line that tells the reader when the lifecycle
+#     runs again. It passes
+LIFECYCLE_READ='unattested=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole; closes and reopens are withheld today (Req 6.54)"; echo "closes and reopens run again tomorrow on attested evidence"; exit 1; }'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a fallback on the lifecycle step's read that prints the right line and then a second one before it exits passes" 0 "$rc" "$out"
+
+# 79: a comment line that quotes the read is not the read (Req 6.54; R6;
+#     review of PR F, the mutant run; a follow-up of case 65). The lint
+#     looks for the read among the lines that are not comments. The shape
+#     this passes is the good read with the comment '# the read: jq on
+#     "$OUT/reattest.jsonl"' above it. A lint that took the comment for the
+#     read runs the lines through the comment only, which never read the
+#     record, and refuses a good step. Example: a comment that says what
+#     the next line reads, as the real step's comments do. It passes
+LIFECYCLE_READ='# the read: jq on "$OUT/reattest.jsonl"'"${NL}${IND}$LIFECYCLE_READ_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_READ="$LIFECYCLE_READ_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a comment line quoting the lifecycle step's read of the record above the read is not taken for it: exit 0" 0 "$rc" "$out"
+
+# 80: the status build is handed the removed list (Req 6.68; R6; PR G, item
+#     42). Step status writes the repositories of catalogue-policy.yaml's
+#     removed list that no current definition publishes to, with exactly the
+#     line 'removed_unpublished . > "$OUT/status/removed.txt"' (the reader of
+#     scripts/definition-lib.sh, which the real step sources before it builds
+#     definitions.tsv), before its call of cmd/rescan-status, and every such
+#     call carries --removed "$OUT/status/removed.txt", as it carries
+#     --reattest-record "$OUT/reattest.jsonl". Without the list a removed
+#     repository's open row is carried forward for ever: nothing scans that
+#     repository, so the row cannot read fixed, and no definition is left,
+#     so it cannot be decided. Example: drill-app's CVE-2025-30204,
+#     undecided since 2026-10-18 under a ceiling of 90 days, counts as over
+#     ceiling from 2027-01-17 on, where with the list its row reads removed
+#     and leaves the numbers. The good fixture, which carries both lines,
+#     passes (a fixture that lost either line, or wrote the list after the
+#     call, fails this case with its own message and the lint is not run).
+#     Each variant below breaks one of the two and is refused with exactly
+#     one line starting '::error' that names step 'status', what is missing
+#     (the argument, or the line writing the list) and "(Req 6.68, R6)":
+#     the call without --removed; --removed naming another file
+#     ("$OUT/removed.txt", which nothing writes); a second call in the step
+#     without it, beside a first that has it; no write of the list (the line
+#     replaced by 'true'); the write only after the call; an empty list
+#     written in its place (': > "$OUT/status/removed.txt"', which keeps
+#     every removed row open without a word); and the write with '|| true'
+#     behind it (a removed list that removed_unpublished refuses, exit 2 with
+#     its '::error' line and nothing printed, would be handed on empty and
+#     the step would go on)
+# expect_one_error is expect for a refusal of case 80: the exit code, then
+# exactly one line of the output starting '::error', which holds every
+# needle, so the step, what is missing and the rule stand on that one line
+expect_one_error() { # name, expected rc, actual rc, output, needles...
+  local name="$1" want="$2" rc="$3" out="$4"; shift 4
+  if [ "$rc" -ne "$want" ]; then fail "$name" "exit=$rc, wanted $want" "$out"; return; fi
+  local errors count n
+  errors=$(grep -- '^::error' <<<"$out")
+  count=$(grep -c . <<<"$errors")
+  if [ "$count" -ne 1 ]; then fail "$name" "$count line(s) starting '::error', wanted exactly 1" "$out"; return; fi
+  for n in "$@"; do
+    if ! grep -qF -- "$n" <<<"$errors"; then fail "$name" "the '::error' line does not hold '$n'" "$out"; return; fi
+  done
+  pass "$name"
+}
+REMOVED_ARG='--removed "$OUT/status/removed.txt"'  # the argument every call of cmd/rescan-status in step status carries
+REMOVED_RULE='(Req 6.68, R6)'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+name="R6 (Req 6.68): the status step writing the removed list ('$REMOVED_WRITE_GOOD') before its call of cmd/rescan-status and handing it on with $REMOVED_ARG passes"
+at_write=$(grep -nxF -- "          $REMOVED_WRITE_GOOD" "$SB/rescan.yml" | head -n 1 | cut -d: -f1)
+at_call=$(grep -nF -- 'cmd/rescan-status' "$SB/rescan.yml" | head -n 1 | cut -d: -f1)
+if [ -z "$at_write" ] || [ -z "$at_call" ] || [ "$at_write" -ge "$at_call" ] || ! grep -qF -- "$REMOVED_ARG" "$SB/rescan.yml"; then
+  fail "$name" "the good workflow reads_wf wrote does not carry the line '$REMOVED_WRITE_GOOD' at the run block's indent before the first line naming cmd/rescan-status (found at line(s) '$at_write' and '$at_call'), or carries no $REMOVED_ARG; fix the fixture, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "$name" 0 "$rc" "$out"
+fi
+STATUS_BUILD="${STATUS_BUILD_GOOD/" $REMOVED_ARG"/}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): rescan-status called without --removed fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_ARG" "$REMOVED_RULE"
+other='--removed "$OUT/removed.txt"'
+STATUS_BUILD="${STATUS_BUILD_GOOD/"$REMOVED_ARG"/"$other"}"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): --removed naming another file ('$other') fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_ARG" "$REMOVED_RULE"
+STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}"'go -C triage/rescan run ./cmd/rescan-status --reattest-record "$OUT/reattest.jsonl" --out-body "$OUT/status/preview.md"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a second call of rescan-status in step status without --removed (beside a first that has it) fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_ARG" "$REMOVED_RULE"
+REMOVED_WRITE='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step that never writes the removed list (the line replaced by 'true') fails naming status and the line" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_WRITE_GOOD" "$REMOVED_RULE"
+REMOVED_WRITE='true'; STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}$REMOVED_WRITE_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"; STATUS_BUILD="$STATUS_BUILD_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step that writes the removed list only after its call of rescan-status fails naming status and the line" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_WRITE_GOOD" "$REMOVED_RULE"
+REMOVED_WRITE=': > "$OUT/status/removed.txt"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step that writes an empty removed list (': > \"\$OUT/status/removed.txt\"', every removed row kept open) fails naming status and the line" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_WRITE_GOOD" "$REMOVED_RULE"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD || true"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step that writes the removed list with '|| true' behind it (a refused list handed on empty) fails naming status and the line" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_WRITE_GOOD" "$REMOVED_RULE"
+
+# 81: the write of the removed list stands under errexit (Req 6.68; R6; PR G,
+#     item 42, the gap the GREEN of case 80 wrote into the lint's "does not
+#     hold"). The exact line of case 80 fails the step on a refused list only
+#     when the run block runs under errexit: the job's shell is 'bash {0}',
+#     which does not set -e by itself, so only the step's own 'set -e...' line
+#     (set -e or set -euo pipefail, the reading of step status_previous in
+#     case 8) before the write makes removed_unpublished's exit 2 fail the
+#     step. Without it, or with a 'set +e' between that line and the write, a
+#     refused list leaves an empty removed.txt and the step goes on to the
+#     build. Example: catalogue-policy.yaml declares drill-app's removed pair
+#     twice; removed_pairs refuses it (exit 2, its '::error' line, nothing
+#     printed), the status is built with an empty list, and drill-app's
+#     CVE-2025-30204 stays among the open findings, over ceiling from
+#     2027-01-17 on, without a word in the step's outcome. The good fixture,
+#     whose status step starts with 'set -euo pipefail' and has no 'set +e'
+#     before the write, passes (a fixture that lost the line, or holds a
+#     'set +e' there, fails this case with its own message and the lint is
+#     not run). Each variant below is refused with exactly one line starting
+#     '::error' that names step 'status', the missing 'set -e' (or the
+#     'set +e'), why (an empty file, the step going on) and "(Req 6.68, R6)":
+#     the status step's set line without -e ('set -uo pipefail'); and a
+#     'set +e' line between its 'set -euo pipefail' and the write
+status_head() { # step status's lines of $SB/rescan.yml, from its id through its first line naming removed_unpublished
+  sed -n '/^        id: status$/,/removed_unpublished/p' "$SB/rescan.yml"
+}
+SET_E='^ *set -[A-Za-z]*e'  # a 'set -e...' line, as the lint reads it for step status_previous
+SET_PLUS_E='^ *set \+e'      # a 'set +e' line
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+name="R6 (Req 6.68): a status step whose 'set -euo pipefail' line comes before its write of the removed list, with no 'set +e' between, passes"
+head_lines=$(status_head)
+if ! grep -qE -- "$SET_E" <<<"$head_lines" || grep -qE -- "$SET_PLUS_E" <<<"$head_lines" || [ "$(tail -n 1 <<<"$head_lines")" != "          $REMOVED_WRITE_GOOD" ]; then
+  fail "$name" "the good workflow reads_wf wrote has no 'set -e...' line in step status before the line '$REMOVED_WRITE_GOOD', or a 'set +e' between them; fix the fixture, the lint was not run on it" "$head_lines"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "$name" 0 "$rc" "$out"
+fi
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+sed -i '/^        id: status$/,/removed_unpublished/ s/^          set -euo pipefail$/          set -uo pipefail/' "$SB/rescan.yml"
+name="R6 (Req 6.68): a status step with no 'set -e...' line before its write of the removed list (its set line 'set -uo pipefail', so a list removed_unpublished refuses leaves an empty file and the step goes on) fails naming status, the missing 'set -e' and why"
+head_lines=$(status_head)
+if grep -qE -- "$SET_E" <<<"$head_lines" || ! grep -qxF -- '          set -uo pipefail' <<<"$head_lines"; then
+  fail "$name" "the variant did not turn step status's 'set -euo pipefail' into 'set -uo pipefail' before the line '$REMOVED_WRITE_GOOD'; fix the fixture, the lint was not run on it" "$head_lines"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect_one_error "$name" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "set -e" "empty" "$REMOVED_RULE"
+fi
+REMOVED_WRITE="set +e${NL}${IND}$REMOVED_WRITE_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect_one_error "R6 (Req 6.68): a status step with a 'set +e' line between its 'set -euo pipefail' and its write of the removed list (a refused list leaves an empty file and the step goes on) fails naming status, the 'set +e' and why" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "set +e" "empty" "$REMOVED_RULE"
+
+# 82: the removed list handed to the status build is the one
+#     removed_unpublished wrote (Req 6.68; R6; review of PR G, finding 4; a
+#     follow-up of case 80). Case 80 refuses a status step without the
+#     exact write line, but with that line in place another line of the
+#     step can still empty, replace or add to the file before the build
+#     reads it, and the status is then built on an empty, missing or changed
+#     list: every removed repository's rows stay among the open findings
+#     without a word. So in step status no line names the list's file (the
+#     text status/removed.txt) but the write line itself and the command(s)
+#     calling cmd/rescan-status, with their continuation lines. Example: the
+#     real step truncates definitions.tsv with
+#     ': > "$OUT/status/definitions.tsv"' 16 lines above its write of the
+#     removed list; the same idiom copied below the write,
+#     ': > "$OUT/status/removed.txt"', hands the build an empty list, and
+#     drill-app's CVE-2025-30204 counts as over ceiling from 2027-01-17 on.
+#     The good fixture, which names the file on the write and on the call
+#     only, passes (case 80). Each variant below puts one more line naming
+#     the file into step status and is refused with exactly one line
+#     starting '::error' that names step 'status', quotes that line, says
+#     why (the list handed on is the one removed_unpublished wrote) and
+#     "(Req 6.68, R6)": ': >' after the write (an empty list); 'rm -f'
+#     after it (no list); 'touch' after it (the second half of the
+#     reviewer's 'rm -f' then 'touch', which hands on an empty list; the
+#     halves are a case each, so each case has one line to refuse); an
+#     append after it ('echo ghcr.io/x/y >>', a repository the policy file
+#     does not remove read as removed, its rows leaving the numbers); and
+#     'cp /dev/null' above the write. The last changes nothing on its own,
+#     as the write replaces what it left, and is refused all the same: the
+#     rule is by text and holds wherever the line stands, as step
+#     status_previous's refusal of a gh call of its own does (cases 7 and
+#     8), since the lint does not run these lines and a line above the write
+#     can decide what the write leaves ('ln -sf /dev/null
+#     "$OUT/status/removed.txt"' above it sends the list into /dev/null and
+#     the build reads it empty). A comment line naming the file (first
+#     non-blank character '#') is not a command and passes
+removed_touched() { # name, REMOVED_WRITE of the variant, the one line naming the file it adds
+  REMOVED_WRITE="$2"
+  fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+  REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+  if ! grep -qxF -- "$IND$REMOVED_WRITE_GOOD" "$SB/rescan.yml" || ! grep -qxF -- "$IND$3" "$SB/rescan.yml"; then
+    fail "$1" "the variant reads_wf wrote does not carry both the line '$REMOVED_WRITE_GOOD' and the line '$3' at the run block's indent; fix the fixture, the lint was not run on it"
+    return
+  fi
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect_one_error "$1" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$3" "removed_unpublished" "$REMOVED_RULE"
+}
+touching=': > "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' after the write of the removed list (the idiom of definitions.tsv; the build handed an empty list) fails naming status and the line" "$REMOVED_WRITE_GOOD${NL}${IND}$touching" "$touching"
+touching='rm -f "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' after the write of the removed list (the build handed no list) fails naming status and the line" "$REMOVED_WRITE_GOOD${NL}${IND}$touching" "$touching"
+touching='touch "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' after the write of the removed list (the second half of 'rm -f' then 'touch', an empty list) fails naming status and the line" "$REMOVED_WRITE_GOOD${NL}${IND}$touching" "$touching"
+touching='echo ghcr.io/x/y >> "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' after the write of the removed list (a repository not removed read as removed) fails naming status and the line" "$REMOVED_WRITE_GOOD${NL}${IND}$touching" "$touching"
+touching='cp /dev/null "$OUT/status/removed.txt"'
+removed_touched "R6 (Req 6.68): a line '$touching' above the write of the removed list (the rule holds wherever the line stands) fails naming status and the line" "$touching${NL}${IND}$REMOVED_WRITE_GOOD" "$touching"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD${NL}${IND}"'# "$OUT/status/removed.txt" is handed on below as --removed, as removed_unpublished wrote it'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.68): a comment line naming the removed list's file after its write is not a command: exit 0" 0 "$rc" "$out"
+
+# 83: the 'set -e...' line that puts the write of the removed list under
+#     errexit is looked for before the write alone, and errexit switched
+#     back on before the write counts as on (Req 6.68; R6; review of PR G,
+#     finding 2; a follow-up of case 81). Case 81 refuses a status step with
+#     no 'set -e...' line at all and one with a 'set +e' between that line
+#     and the write; it holds neither of the two readings here. A
+#     'set -euo pipefail' that stands only after the write leaves the write
+#     itself without errexit: a list removed_unpublished refuses (exit 2, its
+#     '::error' line, nothing printed) leaves an empty removed.txt, the step
+#     goes on, and every removed repository's rows stay among the open
+#     findings. Example: the status step's set line turned into
+#     'set -uo pipefail' and a 'set -euo pipefail' added right after the
+#     write, before the call of cmd/rescan-status; catalogue-policy.yaml
+#     declares drill-app's removed pair twice, the write prints nothing, and
+#     drill-app's CVE-2025-30204 stays open, over ceiling from 2027-01-17
+#     on. That variant is refused with exactly one line starting '::error'
+#     that names step 'status', the missing 'set -e', why (an empty file)
+#     and "(Req 6.68, R6)". A status step with a 'set +e' line and then a
+#     'set -euo pipefail' again, both before the write, has errexit on at
+#     the write and passes (a fixture that does not hold the lines as
+#     described fails this case with its own message and the lint is not
+#     run)
+REMOVED_WRITE="$REMOVED_WRITE_GOOD${NL}${IND}set -euo pipefail"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+sed -i '/^        id: status$/,/removed_unpublished/ s/^          set -euo pipefail$/          set -uo pipefail/' "$SB/rescan.yml"
+name="R6 (Req 6.68): a status step whose only 'set -e...' line stands after its write of the removed list (its set line 'set -uo pipefail', a 'set -euo pipefail' right after the write, so a list removed_unpublished refuses still leaves an empty file and the step goes on) fails naming status, the missing 'set -e' and why"
+head_lines=$(status_head)
+after_write=$(grep -A 1 -xF -- "$IND$REMOVED_WRITE_GOOD" "$SB/rescan.yml" | tail -n 1)
+if grep -qE -- "$SET_E" <<<"$head_lines" || ! grep -qxF -- "${IND}set -uo pipefail" <<<"$head_lines" || [ "$after_write" != "${IND}set -euo pipefail" ]; then
+  fail "$name" "the variant does not hold step status's set line as 'set -uo pipefail', no 'set -e...' line before the line '$REMOVED_WRITE_GOOD' and the line 'set -euo pipefail' right after it; fix the fixture, the lint was not run on it" "$(sed -n '/^        id: status$/,/rescan-status/p' "$SB/rescan.yml")"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect_one_error "$name" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "set -e" "empty" "$REMOVED_RULE"
+fi
+REMOVED_WRITE="set +e${NL}${IND}set -euo pipefail${NL}${IND}$REMOVED_WRITE_GOOD"
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+REMOVED_WRITE="$REMOVED_WRITE_GOOD"
+name="R6 (Req 6.68): a status step with a 'set +e' line and then a 'set -euo pipefail' again, both before its write of the removed list (errexit on again at the write), passes"
+head_lines=$(status_head)
+if [ "$(tail -n 3 <<<"$head_lines")" != "${IND}set +e${NL}${IND}set -euo pipefail${NL}${IND}$REMOVED_WRITE_GOOD" ]; then
+  fail "$name" "the variant's step status does not end, through its line '$REMOVED_WRITE_GOOD', with the lines 'set +e' and 'set -euo pipefail' right before it; fix the fixture, the lint was not run on it" "$head_lines"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "$name" 0 "$rc" "$out"
+fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

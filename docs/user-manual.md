@@ -31,7 +31,8 @@ dhc-pipeline publishes hardened, non-root, digest-pinned container images to
 `ghcr.io/mm-weber/dhc`, plus Helm chart adaptations that deploy them under a
 restricted Pod Security profile. Every image is built from a reviewable YAML
 definition, signed with cosign (keyless, GitHub OIDC), and shipped with an
-SPDX SBOM, BuildKit provenance, and OpenVEX vulnerability statements attached
+SPDX SBOM, BuildKit provenance, a signed SLSA provenance statement (unless
+the provenance mode is `off`), and OpenVEX vulnerability statements attached
 as attestations.
 
 The repository is also the *operation* of that catalogue. Two unattended loops
@@ -208,10 +209,19 @@ What each artifact gives you:
   exactly this platform manifest, suppressed findings included, the input the
   VEX document's `under_investigation` and `affected` statements derive from
   (Req 2.12, 6.38).
-- **Provenance** (BuildKit, `mode=max`) — the builder, the invocation, and
-  every input with its *resolved* digest. This is what connects the SBOM's
-  claims to verifiable materials (see [The trust chain](#the-trust-chain-checksum--purl--sbom--provenance--signature)
+- **BuildKit provenance** (`mode=max`, attached by every build on main): the
+  builder, the invocation, and every input with its *resolved* digest. It is
+  not signed and no policy verifies it; it is what the Build L1 claim in
+  SECURITY.md rests on (see [The trust chain](#the-trust-chain-checksum--purl--sbom--provenance--signature)
   in Part VI).
+- **SLSA provenance statement** (from GitHub's provenance service,
+  `actions/attest-build-provenance`, on every digest released while
+  `release.provenance` is not `off`): the builder, the build type, the
+  repository, the workflow file and the ref, signed keyless under the release
+  workflow's identity. The recipe's last step checks the signer and holds
+  the statement to the five expectations `catalogue-policy.yaml` declares. A
+  digest released under `off`, or before the provenance steps (2026-11-18),
+  carries none.
 - **OpenVEX** — the maintainer's applicability decisions for known CVEs,
   *compiled for exactly this digest* (Req 6.34), so your own scanner can
   consume it directly (e.g. `trivy image --vex <predicate>.json "$REF"`).
@@ -329,7 +339,7 @@ tells you how portable the statements have proven to be so far, and
 | `chart.yml`    | every PR + main            | Render *every* chart, evaluate with the Kyverno policies; `ct lint` on owned charts |
 | `e2e.yml`      | PR + dispatch              | Per affected component: kind cluster, install the hardened chart, run the Ginkgo suite |
 | `renovate.yml` | cron every 4h (Req 3.1: at most 6h) + dispatch | Self-hosted Renovate over the custom managers; postUpgradeTasks recompute derived fields |
-| `rescan.yml`   | daily 06:17 UTC + dispatch (`drill` input: `none`, `kev-outage`, `kev-synthetic`; task 16.8) | Enumerate every catalogue tag; visibility invariant, the tags left in removed repositories and admission proof; scan every platform manifest by digest; attest today's reports and re-attest the OpenVEX document on change, replacing (exactly one per digest, proven daily); file new-CVE issues for the supported set, close them on evidence with graded labels and reopen them on recurrence; the clocks over the supported set to the catalogue status issue and the catalogue page to GitHub Pages; expiry warnings; the VEX portability block over the supported set and the consumer smoke test (the README recipe run verbatim against one digest) |
+| `rescan.yml`   | daily 06:17 UTC + dispatch (`drill` input: `none`, `kev-outage`, `kev-synthetic`; task 16.8) | Enumerate every catalogue tag; visibility invariant, the tags left in removed repositories and admission proof; scan every platform manifest by digest; attest today's reports and re-attest the OpenVEX document on change, replacing (exactly one per digest, proven daily); file new-CVE issues for the supported set, close them on evidence with graded labels and reopen them on recurrence; the clocks over the supported set to the catalogue status issue and the catalogue page to GitHub Pages; expiry warnings; the VEX portability block over the supported set and the consumer smoke test (the README recipe's published commands run unchanged, one step per shell, against one supported digest with `REF` set to it, each step reported ok or failed, a failed step with its exit code) |
 
 Every GitHub Action is pinned to a full commit SHA, and every third-party
 executable a workflow installs is pinned to an exact version and checked
@@ -338,7 +348,9 @@ against a checksum (Req 7.5): the CI tools against a sha256 recorded in
 [`install-tool.sh`](../scripts/install-tool.sh); the Python packages against
 the hashes in `.github/requirements-ci.txt`; the Renovate validator's npm
 tree with `npm ci` from `test/renovate/package-lock.json` and then
-`npm audit signatures` (review F29); the images the Actions run, BuildKit,
+`npm audit signatures` (review F29; run through
+`scripts/npm-audit-signatures.sh`, which tries again when the registry cannot
+be read); the images the Actions run, BuildKit,
 binfmt and the Renovate bot, by digest (review F30); and the Go toolchain,
 named by each go.mod's `toolchain` line and the job's `GOTOOLCHAIN`, against
 the Go checksum database (`actions/setup-go` installs only the bootstrap Go
@@ -374,7 +386,8 @@ https download carrying the `path:` that step checks (Req 1.3),
 matched in any case and with a port (Req 1.12; review F5, F6, F7), plus
 version-coherence across a definition's derived fields, and in the workflows
 the pins of review F29 and F30 (an npm tree only through `npm ci` from a
-lockfile followed by `npm audit signatures`, BuildKit and binfmt by digest,
+lockfile followed by `npm audit signatures`, directly or through
+`scripts/npm-audit-signatures.sh`, BuildKit and binfmt by digest,
 `GOTOOLCHAIN` equal to the go.mod `toolchain` line and written back to
 `GITHUB_ENV` in the step right after setup-go, the Renovate bot image by
 digest at the validator lockfile's version); `lint-trust-table.sh`: every
@@ -396,10 +409,14 @@ with the commit before the push (a push that rewrote `main` fails the step
 instead, Req 2.31), `lint-vex-append.sh`, which compares the published VEX
 claims with the same base (Req 6.22), and `lint-compat.sh`, which refuses a
 compat `review_by` moved against that base without a later `decided_at`
-(Req 4.8, finding F17; all three run and report, whichever fails); `lint-time.sh`, the time rule (clocks in UTC, one
+(Req 4.8, finding F17; all three run and report, whichever fails);
+`lint-register-dates.sh`, which fails on a manual-controls register row whose
+"Review by" date has passed (Req 9.14, finding F92); `lint-time.sh`, the time rule (clocks in UTC, one
 reader for calendar days; see [Scripts](#scripts)); and the unit tests of every script in `scripts/`. Then
 the validator's npm tree installed with `npm ci` from
-`test/renovate/package-lock.json`, `npm audit signatures` over it, and
+`test/renovate/package-lock.json`, `npm audit signatures` over it (through
+`npm-audit-signatures.sh`: tried again when the registry cannot be read,
+never when a signature is refused), and
 `renovate-config-validator --strict` plus the manager fixtures
 (`test/renovate/managers.test.mjs`), which prove each regex manager still
 extracts its dependencies — and does not capture anyone else's.
@@ -838,8 +855,10 @@ bottom:
   `module → not measured`.
 
 The daily rescan's summary adds the **consumer smoke test** (Req 9.13: the
-README's verify recipe run verbatim against one supported digest, each
-step's result (ok or failed), a missing opening line named, each
+README's verify recipe, its published commands run unchanged, one step per
+shell, against one supported digest (`REF` set to it), each step's result
+(ok or failed, a failed step with its exit code), a missing opening line
+named, each
 suppressing statement counted as suppressed a
 reported finding, nothing to suppress (the finding is not reported at
 all) or missing (Trivy still reports the finding, which fails the run), and
@@ -865,10 +884,11 @@ portability block uses, version included: no statement ever matched a
 finding, every one counted as nothing to suppress, and missing could not
 happen. Then the **VEX
 compilation report** (Req 6.33):
-per image, the scanned digest, statements applied, statements dropped — with
-"digest unresolved, no VEX applied" called out. This is what distinguishes
-"compiled nothing" from "never compiled"; both otherwise produce an identical
-green run.
+per image, the scanned digest, statements applied, statements dropped. A
+digest whose compile failed has no row: it is not scanned, and the job's last
+step names each of its platform manifests as not scanned (troubleshooting
+below). This is what distinguishes "compiled nothing" from "never compiled";
+both otherwise produce an identical green run.
 
 A red rescan names every promise it did not keep that day, not only the
 first: since review disposition D1 (2026-09-09) every step after the scan
@@ -919,7 +939,25 @@ closes, reopens and relabels held back on a day a digest's re-attestation
 failed. On a day the re-attestation did not run at all (the read of the open
 cve issues failed first), the number reads 0 although every close and reopen
 was withheld; the lifecycle step's error line "no re-attestation record on
-disk" says so.
+disk" says so. The same holds on a day that step cannot read the record
+whole (a last line cut off by a re-attestation killed while writing): it
+stops with "issue lifecycle: the re-attestation record could not be read
+whole", applies nothing, and the number reads 0. On a day a digest's re-attestation failed, the summary's
+line "catalogue status" ends with
+`; N digest(s) not re-attested today: <names> (Req 6.63)`, each name the
+repository's short name and the digest's first 12 hex digits, read from the
+record's `failed` lines, for example
+`; 1 digest(s) not re-attested today: valkey@sha256:1a2b3c4d5e6f (Req 6.63)`.
+The status is still published that day, that digest held back with its last
+published clocks ([the catalogue status issue](#the-catalogue-status-issue)).
+When `jq` fails on a line of the record, the summary does not stop there.
+The usual cause is a last line cut off because the re-attestation was
+killed while writing, by a cancelled or timed-out run: the line then names
+the digests whose `failed` lines came before the cut and adds
+`; the re-attestation record could not be read whole (...)`, the
+re-attestation table keeps its rows and says the same under them, and every
+section in between is printed. No status is published on such a day: the
+status step refuses a record it cannot read, naming the line.
 
 A digest whose definition cannot be read lands in the same record (cluster
 3.7): the scan step prints one error line naming the digest, compiles and
@@ -929,15 +967,16 @@ definition is read, and why the repository's name is not enough:
 [which definition a digest belongs to](#which-definition-a-digest-belongs-to).
 
 The lookup of the status issue fails by name the same way (cluster 3.4). The
-step "catalogue status, the previously published data (Req 6.46)" reads the
-one open status issue through `scripts/status-issue.sh`. A lookup that still
-fails after its retries, more than one open issue carrying the status
-marker, or a body file that cannot be written fails that step, and the steps
-keyed on it do not run: no check of the inactive definitions, no status
-issue, no status upload and no catalogue page that day. The scan, the
-re-attestation, the closes and reopens and the filing of new issues do not
-depend on it. A failed lookup is never read as "no status issue yet", so no
-second status issue is opened.
+step "catalogue status, the previously published data (Req 6.46)" finds the
+month's status issue through `scripts/status-issue.sh` (one issue per UTC
+month since F72; [the catalogue status issue](#the-catalogue-status-issue)).
+A lookup that still fails after its retries, a refusal (for example two
+issues that both name 2026-12), or a body file that cannot be written fails
+that step, and the steps keyed on it do not run: no check of the inactive
+definitions, no status issue, no status upload and no catalogue page that
+day. The scan, the re-attestation, the closes and reopens and the filing of
+new issues do not depend on it. A failed lookup is never read as "no status
+issue yet", so no second status issue is opened.
 
 A failed EPSS lookup is a warning, not a red run (cluster 3.6). The enrich
 step asks FIRST.org once for the day's CVE ids (the file `cves.txt`)
@@ -958,6 +997,39 @@ step did not run or failed, the line reads "open cve issues with an EPSS
 or KEV cell filled in: the fill-in step did not run or did not finish
 (F18, F19)". What the cells say and what the step edits:
 [rescan CVE issues](#rescan-cve-issues).
+
+The compat review-by dates have a line of their own in the daily
+rescan's summary, right under the line "authenticity signals" (Req 4.9,
+4.10, finding F58). The authenticity step runs `check-authenticity.sh`,
+which ends by printing one closing line, `check-authenticity: N signal(s)
+verified, N mismatch(es), N not measured, N lapsed compat review-by date(s),
+N inactive definition(s) not re-verified`; the step keeps that output in
+`rescan-out/authenticity.txt` and reads the lapsed count only when the
+closing line is there. The summary line reads one of three ways:
+
+- `- compat review-by dates: 1 lapsed (Req 4.9)`: every chart was read and
+  one compat decision's `review_by` has passed; the step log names it on a
+  `::warning::` line. `0 lapsed` means every date was read and none has
+  passed.
+- `- compat review-by dates: not evaluated for 1 chart(s) whose chart.yaml
+  does not parse (Req 4.10)`: a `chart/<name>/chart.yaml` could not be read
+  as YAML. The step log names the chart, the chart counts in the "not
+  measured" of the line above, and the step fails. That day the line gives
+  no lapsed count for the other charts; their `::warning::` lines in the step
+  log still name each one that has lapsed.
+- `- compat review-by dates: not evaluated, check-authenticity.sh did not
+  finish (the authenticity step names why; Req 4.10)`: the script stopped
+  before its closing line, so no compat date was read. The known cause is a
+  refused read of the active set (`catalogue-policy.yaml` missing, or its
+  `active_set` malformed); the script then checks no signal either, and the
+  line above reads 0 verified, 0 mismatched, 0 not measured.
+
+A chart without a `compat:` block holds no decision and is not counted.
+Before batch 2's pull request A the last two cases printed "0 lapsed compat
+review-by date(s)", and a chart.yaml that did not parse was skipped without
+a word. `lint-rescan-reads.sh` (rule R10) keeps the summary from falling
+back to 0. What each line means and what to do:
+[troubleshooting](#troubleshooting).
 
 ### Branch protection
 
@@ -1007,7 +1079,7 @@ it needs criterion 9.9 amended, and the script's header says what else.
 |---------------------------|--------------------------|---------------------------------------------------|-------------|
 | Renovate (`renovate.yml`) | every 4h (`catalogue-policy.yaml`; Req 3.1: at most 6h) | Bump PRs; the Dependency Dashboard issue          | Actions tab · issue #5 |
 | Rebuild (`build.yml`)     | daily 04:47 UTC (Req 2.14)| Fresh digests for every definition whose package set changed; a discard line for the rest | Actions tab · the run summary per image |
-| Rescan (`rescan.yml`)     | daily 06:17 UTC (Req 2.22, which absorbed the retired Req 6.2)| Enumeration of every catalogue tag; the visibility invariant, the tags left in removed repositories and the admission proof (Req 2.21, 2.32, 2.24); every platform manifest scanned by digest, a failed scan or a failed VEX compile of its digest failing the run by the manifest's name in the job's last step; today's reports attested and the OpenVEX document re-attested on change, replacing (Req 6.42, 6.43); the cve issue lifecycle over the supported set, closing on evidence with graded labels and reopening on recurrence (Req 6.52 to 6.57); the clocks to the catalogue status issue (Req 6.46, 6.47) and the catalogue page to GitHub Pages (Req 6.61, 6.62); expiry warnings; VEX compile report | Actions tab · `cve`-labeled issues · the "Catalogue status" issue · the catalogue page |
+| Rescan (`rescan.yml`)     | daily 06:17 UTC (Req 2.22, which absorbed the retired Req 6.2)| Enumeration of every catalogue tag; the visibility invariant, the tags left in removed repositories and the admission proof (Req 2.21, 2.32, 2.24); every platform manifest scanned by digest, a failed scan or a failed VEX compile of its digest failing the run by the manifest's name in the job's last step; today's reports attested and the OpenVEX document re-attested on change, replacing (Req 6.42, 6.43); the cve issue lifecycle over the supported set, closing on evidence with graded labels and reopening on recurrence (Req 6.52 to 6.57); the clocks to the month's catalogue status issue, a new one on a month's first status (Req 6.46, 6.47, 6.66, 6.67), and the catalogue page to GitHub Pages (Req 6.61, 6.62); expiry warnings; VEX compile report | Actions tab · `cve`-labeled issues · the month's "Catalogue status YYYY-MM" issue · the catalogue page |
 
 Both are dispatchable on demand (Renovate with dry-run and debug knobs). The
 rescan's dispatch carries one more knob, `drill`, `none` by default:
@@ -1240,9 +1312,14 @@ labeled `cve` / `security` / `severity:*`, carrying: a table with the
 severity, the **EPSS** cell, the **CISA KEV** cell and the affected images;
 the package(s) with installed → fixed versions; and an embedded triage
 checklist. A hidden marker (`<!-- rescan-cve: <ID> -->`) makes the dedup
-exact: the next run skips any ID with an open issue. When the dedup's read
-of the open issues still fails after its retries, no issue is filed that day
-and the run is red by name. CRITICALs get a Grype corroboration in the run
+exact: the next run skips any ID with an issue, open or closed (F76, Req
+6.65). Example: CVE-2026-100349 on kin-openapi in grafana, its issue
+closed, reported again on a day the lifecycle withholds its reopens, is not
+filed a second time; the next attested day the lifecycle reopens the closed
+issue (Req 6.57). The dedup reads every page of GitHub's plain list of the
+cve issues (`open-cve-issues.sh filed`), so no limit cuts it. When that
+read still fails after its retries, no issue is filed that day and the run
+is red by name. CRITICALs get a Grype corroboration in the run
 log before filing.
 
 **What the two cells say** (cluster 3.6). The EPSS cell reads one of four
@@ -1424,8 +1501,10 @@ name.
 - In `reattest.sh`, which asks only for a digest that has all its reports:
   the digest fails by name, nothing is attested for it, not even today's
   scan reports, and the record says `definition unreadable`. `reattest.sh`
-  then exits 1, so the steps keyed on its success do not run, and the
-  lifecycle withholds the day's closes and reopens.
+  then exits 1, so the run is red and the lifecycle withholds the day's
+  closes and reopens; the status is still published, the digest drawn
+  `not re-attested today (definition unreadable)` with its last published
+  clocks ([the catalogue status issue](#the-catalogue-status-issue)).
 
 A digest without a build record is refused every day, not once: a published
 digest is never rebuilt. Measured on 2026-11-26 for the owner's decision,
@@ -1466,9 +1545,12 @@ the transparency log recorded.
 
 **While it lasts**, every day:
 
-- `reattest.sh` exits 1, so the steps keyed on its success do not run: no
-  status issue, no check of the inactive definitions, no status upload and no
-  catalogue page;
+- `reattest.sh` exits 1, so the run is red; the status issue, the check of
+  the inactive definitions, the status upload and the catalogue page are
+  still produced, the digest drawn
+  `not re-attested today (previous document unreadable)` with its findings'
+  last published clocks (F71, Req 6.63; until batch 2's pull request C none
+  of the four was produced);
 - the lifecycle step withholds every close, reopen and relabel, for all
   images, and names the digest;
 - that digest's scan reports are still attested (they are written before the
@@ -1507,10 +1589,11 @@ Which of the two, if either, is the owner's decision.
 
 ### The catalogue status issue
 
-One issue titled "Catalogue status", found by a hidden marker in its body,
-and rewritten
-in place by every rescan, the way Renovate maintains its Dependency Dashboard
-(task 10.4; Req 6.46, 6.47). It is the catalogue's stopwatch. A finding is
+One issue per UTC month, titled "Catalogue status YYYY-MM" (for instance
+"Catalogue status 2026-12"), found by hidden markers in its body and
+rewritten in place by every rescan of that month, the way Renovate maintains
+its Dependency Dashboard (task 10.4; Req 6.46, 6.47, 6.66, 6.67). It is the
+catalogue's stopwatch. A finding is
 one CVE id on one package, whatever the package's version: the same id on
 two packages is two rows with two clocks, because a VEX statement answers
 for the packages it names. For every
@@ -1528,15 +1611,21 @@ Grafana 13.1.5 pins tempo at ...", "undecided, awaiting a triage decision")
 with the links it carries, the upstream issue and the tracking issue, and
 links into the repository for the records its notes name (the LOG, the
 exception file, a hand-written statement). Only the attested document is
-read, so the column says what the signed statement says. The table is
+read, so the column says what the signed statement says; a digest whose
+re-attestation failed today has its document not read at all, a digest
+skipped for a failed scan has none that day, and the rows of both keep what
+the last published status said (below). The table is
 for reading; the fenced JSON block under it is the same data as the run's
 `catalogue-status` artifact (each finding's `attested` record included),
 and the next rescan reads it back, so a fix date survives the reports being
 replaced. Superseded digests hold no clocks:
 the support statement in `catalogue-policy.yaml` says so, and the issue's
 opening paragraph quotes it verbatim from there, so the statement and the
-status cannot disagree. A Pages dashboard, if one is ever wanted, is
-presentation over that JSON and nothing else.
+status cannot disagree. The [catalogue page](#the-catalogue-page) exists
+today: one page, rendered daily from that JSON and deployed to GitHub Pages.
+A fuller website, for example a page per image or the history of the clocks
+over the months, is not built; it would be presentation over the same JSON
+and nothing else.
 
 The line "generated" in the issue's summary list, the page's lead and the
 field `generated_at` of the JSON carry one value: the time the status was
@@ -1546,44 +1635,359 @@ The day the clocks count from is a separate date and has not changed: it is
 the day of the newest scan report, so an age or a fix date never depends on
 the hour the status was built.
 
+**A day one digest's re-attestation fails** (F71; Req 6.63). Until batch
+2's pull request C one failed digest withheld the whole day's status, status
+issue and page, for every definition. Now only that digest is held back. The
+status tool reads the re-attestation's record, `rescan-out/reattest.jsonl`
+(its flag `--reattest-record`), before any document, and a digest whose line
+says `failed` has its document not read: the step that failed may have left
+it cut off. Example: valkey@sha256:1a2b... fails with `compile`, and its
+line in the record is
+`{"repository":"ghcr.io/mm-weber/dhc/valkey","digest":"sha256:1a2b...","failed":"compile","retries":0}`.
+That day:
+
+- the status issue, the page and the `catalogue-status` artifact are still
+  published, for every definition;
+- a finding that only the failed digest carries keeps its row from the last
+  published status as it was: status, first seen, decided and the attested
+  decision. A HIGH first seen 2026-11-02 and decided 2026-11-05 still shows
+  both dates;
+- one row is not kept: a finding last published `fixed` that the failed
+  digest's scan report carries again. Kept, it would say `fixed` on a day
+  the scan sees it. It is drawn `undecided`, with
+  `"attestation": "not re-attested today"`, no decided date and no fix
+  date, its first seen the earlier of the published one and the report's
+  (Req 6.63 as amended 2026-12-06). CVE-2026-31005 (zlib), first seen
+  2026-11-20 and fixed 2026-12-02, back in the failed digest's report on
+  2026-12-06, reads `undecided`, first seen 2026-11-20, and valkey's card
+  counts it among the undecided findings, not the fixed ones;
+- a finding that a healthy digest of valkey carries too is computed from the
+  healthy digests, as on any day;
+- no finding in valkey turns `fixed` that day: an absence read beside a
+  digest that was not re-attested would be a fix date invented;
+- a finding new on the failed digest today, with no row to keep, is drawn
+  from today's scan report: `undecided`, first seen at the report's time,
+  the decision `n/a`, and its row in the JSON carries
+  `"attestation": "not re-attested today"`;
+- on each further day the digest still fails, that row is the one kept from
+  the day before, its mark with it, until a day its re-attestation
+  succeeds. CVE-2026-31004, new on the failed digest on 2026-12-06, still
+  reads `undecided`, first seen 2026-12-06T06:20:00Z, with
+  `"attestation": "not re-attested today"` when the digest fails again on
+  2026-12-07;
+- the digest's card on the page reads `not re-attested today (compile)`
+  ([the catalogue page](#the-catalogue-page));
+- the re-attestation step is red with the line
+  `::error::reattest: compile-vex failed for ghcr.io/mm-weber/dhc/valkey@sha256:1a2b...`,
+  so the run is red naming the digest, and the summary's line "catalogue
+  status" ends with
+  `; 1 digest(s) not re-attested today: valkey@sha256:1a2b3c4d5e6f (Req 6.63)`;
+- the lifecycle still withholds that day's closes and reopens, as before
+  ([rescan CVE issues](#rescan-cve-issues)).
+
+What this cannot guarantee (the track's spec names the same limits): on such
+a day the failed digest's clocks are those of the last published status, not
+today's, and a finding that first appeared on it today has no attested
+statement behind it; it is drawn from the scan report until a day its
+re-attestation succeeds. The status is not built at all when the
+re-attestation did not run (the read of the open cve issues failed first) or
+was cancelled, nor when its record is missing or empty: then no digest has a
+line to read ([troubleshooting](#troubleshooting)).
+
+**A day one digest's scan fails** (F69; Req 6.64). When the scan of one
+platform manifest fails, the re-attestation skips the whole digest: a
+document compiled from half a scan would call uncovered what was not looked
+at. Its line in the record says `skipped`, not `failed`, and carries what
+the registry shows on the digest. Until batch 2's pull request D the status
+read a skipped digest as one with no document, so every finding its other
+reports carried was drawn `undecided`, the decided ones included. Now its
+findings are held the way a failed digest's are (the paragraph above): no
+document of it is read that day, and its rows keep what the last published
+status said. Example: the arm64 scan of grafana@sha256:9f8e... fails; its
+line in the record carries `"skipped":"missing report: sha256:... (linux/arm64)"`
+and, in `openvex_before.index`, `"openvex":1`. That day:
+
+- its card reads "today: not scanned, attested earlier, not re-checked
+  today" ([the attestation words](#the-catalogue-page));
+- a HIGH in its amd64 report, first seen 2026-11-02 and decided not
+  affected on 2026-11-05, keeps its status, both dates and its attested
+  decision. Before pull request D it read `undecided` that day, its age
+  counted from 2026-11-02 against the ceiling (90 days for a HIGH, 30 for a
+  CRITICAL), so a finding older than its ceiling showed over it: 2 of
+  grafana's 14 decided rows did in the review's run on the data of the
+  live status issue #479;
+- a finding new in the amd64 report reads `undecided`, first seen at the
+  report's time, with `"attestation": "not re-attested today"`;
+- a row last published `fixed` that the amd64 report carries again reads
+  `undecided`, marked the same way, its first seen kept, as for a failed
+  digest; this holds on a month's first run too, where the fixed row itself
+  stays in its month's issue and only its first seen is read;
+- a marked row whose finding is in no report on a later day the digest is
+  still skipped is carried forward as it was, its mark with it;
+- a finding that another grafana digest carries too, one the record calls
+  `attested`, is computed from that digest, as on any day;
+- nothing in grafana turns `fixed` that day: as before, a repository with
+  an incomplete scan writes no fix date;
+- unlike a failed digest, a skip does not turn the re-attestation step
+  red, and the summary's "not re-attested today" count leaves it out; the
+  run is red in its last step, which names the arm64 manifest as not
+  scanned today, and a supported digest blocks every close, as before
+  ([rescan CVE issues](#rescan-cve-issues)).
+
+What this cannot guarantee (the track's spec names the same limits): on such
+a day the skipped digest's clocks are those of the last published status, so
+a decision made that day (a new statement in the VEX source) shows on the
+first day the digest is scanned completely again. A finding that only the
+platform whose scan failed carries, arm64 here, is not seen that day at all;
+its row is carried forward as it was, as before. A fixed finding that comes
+back in a later month than the one it was fixed in, after that month's
+first run, starts a new row: its first seen is the day's report's on a
+skipped or failed digest and its document's on a re-attested one, because
+its fixed row stayed in the earlier month's issue
+([one issue per month](#the-catalogue-status-issue)), which the line of
+earlier months links. On the month's first
+run itself the first seen does not move later than the published one, on
+any digest.
+
+**One issue per month** (F72; Req 6.47, 6.66, 6.67). Until F72 there was
+one issue, #151, and every fixed finding stayed in it for ever, as a table
+row and in its JSON block: 88,362 characters on 2026-12-05 by the owner's
+count, still growing daily. Now each month has its own issue. Its body
+carries two markers: `<!-- catalogue-status -->`, as before, and
+`<!-- catalogue-status-month: 2026-12 -->`. The month is the run's UTC month
+(`date -u +%Y-%m`), read once per run by the step "catalogue status, the
+previously published data (Req 6.46)" and handed to the status and publish
+steps, so a run across midnight at a month's end uses one month.
+
+On a month's first run that publishes a status, the rescan rolls over:
+
+1. The lookup names the issue of the latest earlier month, open or closed,
+   or the legacy issue (marked, no month marker) when no month has one. Its
+   body is the previous status.
+2. The status starts from that previous status without its fixed rows: a
+   fixed finding stays in the month it was fixed in. Example: December's
+   issue holds 40 rows, 12 of them fixed; January's first issue starts from
+   the 28 open ones, and a finding fixed on 2027-01-01 itself is computed
+   against December's open rows and is January's first fixed row. One of
+   the 12 that a digest carries again on that run starts a new row in
+   January whose first seen is the earlier of December's and that day's,
+   whether that digest was re-attested that day or not: a first seen never
+   moves later (Req 6.66 as amended 2026-12-06). A fixed row published
+   without a package serves a package that comes back under its id the
+   same way. The rows of a repository that left the catalogue stay behind
+   too (Req 6.68, below).
+3. The publish step (`scripts/status-publish.sh`) creates the month's issue
+   first, "Catalogue status 2027-01" with the label `status`. Its body
+   carries one line naming every earlier status issue, newest first: the
+   issue it continues, with that issue's month, then the issues that one
+   linked. Example: "Earlier months: #479 (2026-12), #151" (#151, the
+   legacy issue, named no month). The JSON carries `month`,
+   `previous_issue` and the list as `earlier_issues`, so every later run of
+   the month keeps the line (Req 6.66 as amended 2026-12-06).
+4. Only then the issue rolled over from, and every other marked issue still
+   open, gets the comment "Closed at the monthly rollover; continued in
+   #NEW" and is closed. A month's issue keeps its title; the legacy issue is
+   retitled "Catalogue status (legacy, to YYYY-MM-DD)", the run's UTC date.
+
+The rest of the month edits the month's issue in place. The order is the
+safety: a failed create changes nothing, and the next run rolls over again;
+a failed comment, retitle or close fails the step by name after the month's
+issue exists, and the next run's lookup lists the issue left open again to
+close (and, for the legacy issue, to retitle).
+
+**The closed issues are the log** (the owner's decision of 2026-12-06). A
+month's issue keeps nothing of an earlier month: each closed issue holds its
+month's rows for good, the fixed and the removed ones included, and the line
+of earlier months is the way to them. A finding that comes back after a fix,
+in a later month than the one it was fixed in and after that month's first
+run, starts a new row with a new first seen (on the month's first run it
+keeps the published one, step 2 above); its earlier row, with its dates and
+its decision, is in the issue of the month it was fixed in.
+
+**A repository that left the catalogue** (Req 6.68). A finding of a
+repository on the policy file's removed list that no current definition
+publishes to ([a published pair that leaves the
+tree](#a-published-pair-that-leaves-the-tree)) can never read fixed, because
+nothing scans that repository, and cannot be decided, because no definition
+is left to decide for. Until this rule such a row stayed among the open
+findings and one day counted as over its ceiling. Now:
+
+- its row reads `removed` and moves out of the table of open findings into
+  a folded list "removed (N)" under the fixed one, with its first seen, its
+  decision time and its last decision as last published; a row that
+  carried no decision when it was removed reads "undecided when removed"
+  there, followed by its record's links, because nothing is awaited for a
+  repository that left the catalogue;
+- it counts in none of the status's numbers (findings, undecided, over
+  ceiling, decided, the oldest, the medians) and is in no list and on no
+  card of the [catalogue page](#the-catalogue-page);
+- a row that was already fixed stays fixed;
+- the next month's issue opens without it: like a fixed row, it stays in
+  the month it was last shown in.
+
+Example: drill-app, on the list since 2026-11-08, has CVE-2025-30204
+undecided since 2026-10-18 under a ceiling of 90 days; it would have read
+over ceiling on every status from 2027-01-17 on. It reads removed in
+"Catalogue status 2026-12" and is not in "Catalogue status 2027-01". The
+status step writes the list with `removed_unpublished .`
+(`scripts/definition-lib.sh`) to `rescan-out/status/removed.txt` and hands
+it to the status tool as `--removed`; a list that cannot be read fails the
+step by name, and `lint-rescan-reads.sh` (rule R6) holds both lines. A row
+reads removed from the first status after its entry is on `main`, so a
+month's closed issue keeps whichever state its last run published. The rule
+holds while the list names the repository: when the pair is published again
+and its entry leaves the list, a row that read removed that month is a
+finding again, undecided or decided as it stood, and counts.
+
+**The publish script.** The step "catalogue status, published to the status
+issue (Req 6.47)" runs one command and no `gh` call of its own:
+
+```sh
+scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"
+```
+
+The four arguments are the lookup's whole answer (its first line, then its
+`close K` and `legacy K` lines, written to `answer.txt` by the lookup
+step), the new status body, the run's month (`YYYY-MM`) and the body the
+lookup wrote for N or M. On `rollover M` with no month marker in that body,
+M is the legacy issue. The script prints one line on stdout,
+`url=<issue url>`, which the step appends to its outputs for the summary;
+everything else goes to the log. Its order is tested with a stub `gh`
+(`scripts/status-publish_test.sh`), and `scripts/lint-rescan-reads.sh`
+(rule R6) holds that the step runs exactly that command. Until the review
+of PR B the publish was inline shell in the workflow, held only by the lint,
+and every one of nine mutants of its order passed (for example `new=${url}`,
+which wrote "continued in #https://..." on the old issue).
+
+Examples, from the script's tests:
+
+- Day 1 of December, the answer `rollover 151` (#151 has no month marker):
+  create "Catalogue status 2026-12", comment on #151, retitle #151, close
+  #151.
+- Day 2 after a retitle that failed on day 1, the answer `current 477`,
+  `close 151`, `legacy 151`: edit #477, comment on #151, retitle #151,
+  close #151.
+
+What it checks before it asks `gh` anything, and what it says when a call
+fails (each `::error::` line ends the script with exit 1):
+
+- Not four arguments: `usage: status-publish.sh <answer-file> <body-file>
+  <month> <previous-body-file>`, exit 2. A month that is not `YYYY-MM`
+  (01 to 12): the same line followed by `: the month '2026-13' is not
+  YYYY-MM (month 01 to 12)`, exit 2.
+- *"status-publish: the lookup's first line '…' is none of 'current N',
+  'rollover M', 'none'; nothing published"*, *"status-publish: the lookup's
+  line '…' is neither 'close K' nor 'legacy K'; nothing published"* and
+  *"status-publish: the lookup names #… legacy but not to close; nothing
+  published"*: the answer is read whole first, and nothing is published on
+  a guess.
+- *"status-publish: the lookup's answer … cannot be read; nothing
+  published"*, *"status-publish: the status body … is missing or empty;
+  nothing published"*, *"status-publish: the previous body … cannot be read;
+  it says whether #… is the legacy issue; nothing published"*,
+  *"status-publish: GITHUB_SERVER_URL and GITHUB_REPOSITORY must both be set
+  (they name the issue's URL); nothing published"* and *"status-publish:
+  DHC_TODAY '…' is not a plain ISO date (YYYY-MM-DD); nothing published"*
+  (`DHC_TODAY` is the tests' day; on the runner the legacy title's date is
+  the UTC day).
+- *"status-publish: editing the month's issue #… failed; no issue was closed
+  (F72, Req 6.47)"*.
+- *"status-publish: creating the issue 'Catalogue status …' failed; no issue
+  was closed, the next run rolls over again (F72, Req 6.67)"* and
+  *"status-publish: the created issue's URL '…' ends in no issue number; no
+  issue was noted, retitled or closed (F72)"*.
+- *"status-publish: the rollover note on #… failed; #… is the month's issue,
+  #… stays open and the next run closes it (F72, Req 6.67)"*,
+  *"status-publish: retitling the legacy issue #… failed; it stays open and
+  the next run retitles and closes it (F72, Req 6.67)"* and
+  *"status-publish: closing #… failed; the next run's lookup lists it again
+  to close (F72, Req 6.67)"*.
+
+A closed issue is logged as `closed #151, continued in #477`.
+
+**One rescan at a time.** `rescan.yml` carries a workflow-level
+`concurrency:` block, group `rescan`, `cancel-in-progress: false`
+(review of PR B, finding 1). Without it, the 06:17 schedule and a dispatch
+at 06:20 on a month's first day would both see no December issue and both
+create "Catalogue status 2026-12", and from the next day the lookup would
+refuse the pair. With it the dispatch waits until the scheduled run ends. A
+running rescan is never cancelled; GitHub keeps one waiting run per group,
+and a third arrival replaces the waiting one, which a daily cron can afford.
+`scripts/lint-rescan-steps.sh` refuses the workflow without that block.
+
+**The first run after F72 merged.** In December 2026 the lookup finds #151:
+it carries the status marker and no month marker, so it is the legacy
+issue, and the answer is `rollover 151`. The status drops #151's fixed
+rows; "Catalogue status 2026-12" opens from the open findings with "Earlier
+months: #151"; #151 gets the comment "Closed at the monthly rollover;
+continued in #NEW", is retitled "Catalogue status (legacy, to 2026-12-NN)"
+and closed. The rest of December edits the December issue. On 2027-01-01
+"Catalogue status 2027-01" opens and the December issue is closed with the
+same comment, its title kept. Read in the code and its tests; not yet seen
+in a run.
+
+A month whose day 1 publishes no status (the run failed before the status
+step, or did not run) rolls over on its first run that does, whatever its
+day. A month with no such run has no issue: March's first status after a
+silent February rolls over from January's issue. The page and the
+`catalogue-status` artifact are drawn from the same JSON, so their fixed
+counts restart with each month too.
+
 **How the rescan finds the issue.** `scripts/status-issue.sh` asks GitHub for
-the plain list of the repository's open issues, every page of it (`gh api
---paginate
-"repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc"`),
-and keeps the issues whose body carries the marker `<!-- catalogue-status -->`.
-Pull requests, which GitHub returns in the same list, never count, and an
-issue with an empty body carries no marker. Neither the title nor a label
-plays a part. The list is not read with `gh issue list`: with a label, gh
-sends that call as a search query, and a search answer can be stale or
-incomplete and still look like "no status issue yet". The plain list is not
-the search. Every page is read, so no limit cuts the list. The list is read
-oldest first, so the long-lived status issue sits near the start and an
-issue closed while the pages are being read cannot push it out of view; an
-issue seen on two pages counts once.
+the plain list of the repository's issues, open and closed, every page of it
+(`gh api --paginate
+"repos/{owner}/{repo}/issues?state=all&per_page=100&sort=created&direction=asc"`),
+and keeps the issues whose body carries the marker `<!-- catalogue-status -->`;
+the month of each is read from its month marker. Pull requests, which GitHub
+returns in the same list, never count, and an issue with an empty body
+carries no marker. Neither the title nor a label plays a part: an issue
+titled "Catalogue status 2026-12" whose body carries no marker is not read.
+The list is not read with `gh issue list`: with a label, gh sends that call
+as a search query, and a search answer can be stale or incomplete and still
+look like "no status issue yet". The plain list is not the search. Every
+page is read, so no limit cuts the list. The list is read oldest first, so
+the status issues sit near the start and an issue opened while the pages
+are being read cannot push one out of view; an issue seen on two pages
+counts once.
 
 The `status` label is a convenience for people, not part of the lookup. The
-rescan puts it on the status issue it opens; an issue whose label was
+rescan puts it on each status issue it opens; an issue whose label was
 removed is still found, and an issue that only carries the label is not a
 status issue.
 
-What the lookup finds decides the day:
+**What the lookup answers.** One line, then one `close` line for every
+other marked issue still open, then one `legacy` line for each legacy issue
+among those. The step's log repeats the first two, for instance
+`status issue for 2026-12: rollover #151`.
 
-- **One marked issue**: its body is the previously published data, and the
-  issue is rewritten in place.
-- **None**: there is no status issue yet. The clocks start from today's
-  evidence and the publish step opens the issue. This is the answer only
-  when GitHub answered with a whole list that holds no marked issue.
+- **`current N`**: issue N is this month's. Its body is the previously
+  published data, and the issue is rewritten in place.
+- **`rollover M`**: this month has no issue yet. M is the issue of the
+  latest earlier month (for 2026-12, November's before October's, whatever
+  their numbers), else the legacy issue. The rollover above follows.
+- **`none`**: no issue, open or closed, carries the marker. The clocks
+  start from today's evidence and the publish step opens the month's issue.
+  This is the answer only when GitHub answered with a whole list that holds
+  no marked issue.
+- **`close K`**: an earlier issue still open, for instance after a close
+  that failed yesterday. `current 170` with the legacy #151 and November's
+  #160 still open is followed by `close 151` and `close 160`; the step's
+  log reads `status issue for 2026-12: current #170, to close: 151 160`.
+  The publish step comments on each and closes it, and logs `closed #151,
+  continued in #170`. The owner does nothing.
+- **`legacy K`**: K, listed to close, is the legacy issue (marked, no month
+  marker), so the publish step retitles it before it closes it, whatever
+  the first line says (review of PR B, finding 2). Example: day 1 created
+  #477 but the comment or the retitle on #151 failed; day 2 answers
+  `current 477`, `close 151`, `legacy 151`, and #151 gets the comment,
+  the title "Catalogue status (legacy, to 2026-12-NN)" and is closed. A
+  closed legacy issue gets no line, nor does `rollover 151` itself (the
+  publish step tells it from the body).
 - **The lookup fails** (the call fails, or the answer is not a JSON list
   per page): it is tried again, up to four attempts with rests of 10, 30 and 90
   seconds, and then the step fails by name. Before cluster 3.4 a failed
   call read as "none": the fix dates in the old issue were not carried
   forward and a second status issue was opened.
-- **More than one marked issue**: the step fails and names them all, for
-  instance `#151, #460`. The first is never picked silently, because the
-  lookup cannot say which one holds the clock history. The owner closes all
-  but the one holding the clock history by hand. That is the issue the
-  rescan has been editing daily, usually the older one. Then re-dispatch the
-  rescan.
 - **The body file cannot be written**: the issue's body is handed to the
   next step as a file, written through a temporary file that is moved into
   place; with no status issue yet the file is created empty the same way.
@@ -1591,13 +1995,60 @@ What the lookup finds decides the day:
   name is an existing directory, the content cannot be produced or moved
   into place) the step fails by name, no temporary file and no new body file is
   left behind (a body file that was there before keeps its old content) and
-  no issue number is passed on, because a cut or missing body would read as "no
+  no answer is passed on, because a cut or missing body would read as "no
   history".
+
+**What the lookup refuses.** Five cases it cannot answer without losing or
+splitting a month's history. Each is one sentence on the line
+`::error::status-issue: …` (several joined by `; `); the step fails, nothing
+is closed, and every day fails the same way until the owner acts. The
+lookup reads closed issues too, so closing an issue never clears a refusal:
+the marker has to go.
+
+- *"2 issues carry the status marker without a month marker (legacy), the
+  lookup needs at most one: #151, #460; remove the catalogue-status marker
+  line from the body of every issue except the one holding the clock
+  history (closing them is not enough, closed issues are read too)"*. Keep the one the rescan has been editing (usually the
+  older one) and delete the line `<!-- catalogue-status -->` from the
+  others' bodies; closing them alone is not enough.
+- *"#180 carries the month marker "2026-13", which is not a month YYYY-MM
+  (01 to 12); correct the marker"*. Edit the month marker in #180's body to
+  the month it holds.
+- *"#170, #172 both name 2026-12; remove both markers (the catalogue-status
+  marker line and the catalogue-status-month marker line) from every issue
+  for that month except the one holding its history"*. The lines name the
+  markers without their comment delimiters, so a line pasted into an issue
+  plants no marker (review of PR B, finding 5). Keep the one
+  the rescan has been editing and delete both markers from the others'
+  bodies: an issue left with only `<!-- catalogue-status -->` reads as a
+  second legacy issue beside #151, which the first refusal names.
+- *"#180 names 2027-01, a month later than 2026-12, the month of the run;
+  correct the marker or the clock"*. Never closed by the rescan; correct the
+  marker by hand, or the runner's clock if that is what is wrong.
+- *"#170, the issue of 2026-12, the month of the run, is closed; reopen it, or
+  a second 2026-12 issue would start without its history"*. Reopen #170.
+
+Then re-dispatch the rescan.
 
 On a day the step fails, nothing is published: no status issue, no status
 upload, no page, and the check of the inactive definitions does not run.
 The issue of the day before stays as it was. The troubleshooting table
-carries the three error lines.
+carries every error line, the publish step's included.
+
+**What the monthly issue does not guarantee.**
+
+- A partial failure is repaired by the next run, not by hand. If the
+  comment or the retitle on #151 fails after the month's issue was created,
+  #151 stays open; the next run answers `current 477` with `close 151` and
+  `legacy 151`, comments again, retitles and closes #151. The legacy title
+  then carries the date of that later run, not of the rollover; #151 may
+  also carry the comment twice.
+- A status issue that grows within one month is bounded only by that
+  month's findings: the fixed rows restart each month, the open ones are
+  carried forward. A month with many open findings is as long as they are.
+  GitHub's limit on an issue body (65,536 characters, as F72 named it) was
+  not checked against #151, which still updated at 88,362.
+
 
 ### What a provenance statement has to say
 
@@ -1617,7 +2068,8 @@ each compared for equality with one field of the statement.
 
 Four readers take the five from there and derive none: the release's
 self-check and the rescan's coverage (`check-provenance.sh`), the consumer
-recipe in the README and here, which the daily smoke test runs verbatim,
+recipe in the README and here, whose published commands the daily smoke
+test runs unchanged, one step per shell,
 and the Kyverno rule. That rule is rendered into
 `policies/verify-catalogue-images.yaml` only where `release.provenance` is
 `required`: one more attestation of the image entry, admitted from the
@@ -1674,7 +2126,28 @@ Beneath the cards: the support statement with the day's superseded count,
 the clocks table with the decision beside each clock (the full attested
 statement opens under the row, no script needed), the revocation record,
 and `metrics.json`, the data the page was drawn from. Every number is that JSON's or a count over it; the
-page loads nothing from anywhere and runs no code.
+page loads nothing from anywhere and runs no code. It is this one page, today's
+picture: there is no page per image and no history across days, a fuller
+website that is not built.
+
+What each digest's attestation word means (F69; Req 6.63, 6.64). The status
+reads it from the day's re-attestation record, one word per digest, and the
+card draws it after "scanned" or "not scanned", in green for `attested` and
+in red for the four others:
+
+| The card reads | When | Example |
+|---|---|---|
+| `attested` | re-attested today, or its statement set was unchanged and exactly one OpenVEX attestation stands on the digest and on each platform manifest | a valkey digest with no new decision: "today: scanned, attested, admitted by the verification policy" |
+| `attested earlier, not re-checked today` | a scan report was missing, so the re-attestation skipped the digest, and the registry shows one or more OpenVEX attestations on it (`openvex` 1 or more in the skip line's `openvex_before.index`) | grafana@sha256:9f8e... whose arm64 scan failed: "today: not scanned, attested earlier, not re-checked today"; its findings keep their last published clocks that day ([a day one digest's scan fails](#the-catalogue-status-issue)) |
+| `not attested` | skipped, and the registry shows no OpenVEX attestation on it (`openvex` 0): its `.att` tag is not there (`MANIFEST_UNKNOWN`), or it is a manifest whose `layers` array holds no OpenVEX layer; nothing else reads 0 | a digest pushed by hand without the release's attestations, whose scan failed; its findings keep their last published clocks that day ([a day one digest's scan fails](#the-catalogue-status-issue)) |
+| `not re-checked, attestation unknown` | skipped, and the registry could not say (`openvex` -1): the read of its `.att` tag failed with another error, or it exited 0 with a body that is not a manifest (an empty body, `null`, `{}`, JSON with no `layers` array, or text that is not JSON), which the re-attestation step's log names with `::warning::reattest: the .att manifest of <repo>@<digest> is not a manifest (not readable JSON, or no layers array), its attestations are counted as unknown` | a `503 Service Unavailable` from ghcr.io on that read; or `crane manifest` exiting 0 with nothing printed; either way its findings keep their last published clocks that day ([a day one digest's scan fails](#the-catalogue-status-issue)) |
+| `not re-attested today (<step>)` | its re-attestation failed; `<step>` is the record's `failed` value: `definition unreadable`, `scan report attestation`, `previous document unreadable`, `previous documents merge`, `compile` or `openvex attestation` | valkey@sha256:1a2b... whose compile failed: "not re-attested today (compile)"; its findings keep their last published clocks ([the catalogue status issue](#the-catalogue-status-issue)) |
+
+Status data written before F69 has no `attestation` field; for it the page
+draws `attested` or `not attested` from the field `document` (a document
+compiled that day), as it did before. `document` stays in the JSON for the
+reader of older data; for a digest whose re-attestation failed it is false,
+because its document is not read.
 
 Publication is a Pages deployment from a workflow artifact, never a commit:
 the rescan job uploads `rescan-out/site/` (index.html and metrics.json) and
@@ -2362,6 +2835,10 @@ removed:
   HEAD, the extraction that will later read that commit as a base. So it fails
   its own pull request and not only the next ones. The line names the first
   one found; nothing is compared.
+- **In the catalogue status** the open rows of a repository on the list
+  that no current definition publishes to read `removed`, leave the numbers
+  and stay behind in their month ([the catalogue status
+  issue](#the-catalogue-status-issue), Req 6.68).
 - **An entry is never dropped**, with one exception: when the same pair is
   published again, the entry leaves in that pull request, and validate
   refuses one that stays. So an extra entry stays once merged: validate
@@ -2540,7 +3017,7 @@ kyverno test policies/tests/
 ( cd triage/rescan && go test ./... )
 
 # Renovate config + manager fixtures (pins: test/renovate/package-lock.json)
-( cd test/renovate && npm ci --ignore-scripts --no-audit --no-fund && npm audit signatures )
+( cd test/renovate && npm ci --ignore-scripts --no-audit --no-fund ) && scripts/npm-audit-signatures.sh test/renovate
 test/renovate/node_modules/.bin/renovate-config-validator --strict renovate.json5
 NODE_PATH="$PWD/test/renovate/node_modules" node test/renovate/managers.test.mjs
 
@@ -2804,13 +3281,13 @@ documentation — each states what it enforces and why it exists.
 
 | Script | Invocation | Role |
 |--------|------------|------|
-| `lint-pins.sh` | `[root]` | Digest pins everywhere (64-hex, anchored): `image:`, `base:`, and a definition's every `uses:` (the action form `go/build@v1` exempt) and image reference or `*_REFERENCE`/`*_IMAGE` var in `vars:`, read as YAML, flow style included; `git+` sources at a version ref with a 40-hex commit `checksum:` in the same entry; a tarball url naming `${target.arch}` with both 64-hex pins in `vars:`, amd64 first, each checked by a `sha256sum -c` step on the download, whose `path:` is required; `dhi.io` repositories on `/main` in either style, the host in any case or with a port; no floating tags, definition version-coherence, variant source parity (Req 1.2, 1.3, 1.6, 1.12; review F5, F6, F7); in the workflows (`*.yml` and `*.yaml`), each file exactly one YAML document (one that is not, as two documents or a YAML error, fails by name and line), an npm tree only through `npm ci` beside a `package-lock.json` and followed by `npm audit signatures` in that directory (the step's, the job's or the workflow's `defaults.run.working-directory`, or a leading `cd <dir> &&` of the same line), any other npm subcommand (`npm install`, `npm --prefix dir i x`, one continued over a backslash line break) and any yarn, pnpm, npx, bunx or corepack refused, text after a `#` not read as a command, and the audit refused when it cannot fail the job (an or-list such as `npm audit signatures` followed by `true`, `continue-on-error` on its step, or `set +e` before it), `setup-buildx-action` and `setup-qemu-action` only with a BuildKit and a binfmt image by digest, a `toolchain` line in every go.mod, the step right after each setup-go writing `GOTOOLCHAIN=go1.x.y` to `GITHUB_ENV` equal to that line (setup-go writes `GOTOOLCHAIN=local` there), any `GOTOOLCHAIN` env key or later write equal to it too, and setup-go's `go-version` equal to the `go` line, and `renovatebot/github-action` only with `renovate-version: <version>@sha256:<64 hex>` at the renovate version of `test/renovate/package-lock.json` (Req 7.5; review F29, F30); and since review F28 (Req 7.4): alpine-only definitions (an allowlist: every `repositories:` entry holds `/alpine/v<M>.<m>/`, all of one definition the same release, so `https://dhi.io/deb/bookworm/main` fails; an `os-release:` id other than alpine in any case, or a `base:` naming a debian, ubuntu, wolfi or distroless image, fails by line, ADR 0001), the full release tag shape (every `tags:` entry is `<VERSION without v>-alpine<M>.<m>[-dev\|-compat]` or its major or major.minor alias, the release the one `repositories:` names, the suffix the `variant:`; with no `vars: VERSION` every tag fails, and a `variant:` other than runtime, dev or compat fails by its line), the ldflags version stamp (`-X <path>.<var>=<value>` in a list or one string, items joined so a split `-X` is read, `-Xpkg.var=` and quotes accepted, read only when the var is `version`, `Version` or `AppVersion`) and every top-level annotation key whose last dotted part is `version` stating `vars: VERSION`, and an adapted chart directory (a lowercase `chart.yaml` and no Helm `Chart.yaml`) holding only `chart.yaml`, `README.md` and `config/values-hardened.yaml`, no symlink and no dotfile, with a non-empty `upstream:` pin |
+| `lint-pins.sh` | `[root]` | Digest pins everywhere (64-hex, anchored): `image:`, `base:`, and a definition's every `uses:` (the action form `go/build@v1` exempt) and image reference or `*_REFERENCE`/`*_IMAGE` var in `vars:`, read as YAML, flow style included; `git+` sources at a version ref with a 40-hex commit `checksum:` in the same entry; a tarball url naming `${target.arch}` with both 64-hex pins in `vars:`, amd64 first, each checked by a `sha256sum -c` step on the download, whose `path:` is required; `dhi.io` repositories on `/main` in either style, the host in any case or with a port; no floating tags, definition version-coherence, variant source parity (Req 1.2, 1.3, 1.6, 1.12; review F5, F6, F7); in the workflows (`*.yml` and `*.yaml`), each file exactly one YAML document (one that is not, as two documents or a YAML error, fails by name and line), an npm tree only through `npm ci` beside a `package-lock.json` and followed by `npm audit signatures` in that directory (the step's, the job's or the workflow's `defaults.run.working-directory`, or a leading `cd <dir> &&` of the same line), as the bare command or as a call of the repository's own `scripts/npm-audit-signatures.sh <dir>`, which counts for the directory it names when its path and its directory are written out with no variable in either, any other npm subcommand (`npm install`, `npm --prefix dir i x`, one continued over a backslash line break) and any yarn, pnpm, npx, bunx or corepack refused, text after a `#` not read as a command, and the audit refused when it cannot fail the job (an or-list such as `npm audit signatures` followed by `true`, `continue-on-error` on its step, or `set +e` before it), `setup-buildx-action` and `setup-qemu-action` only with a BuildKit and a binfmt image by digest, a `toolchain` line in every go.mod, the step right after each setup-go writing `GOTOOLCHAIN=go1.x.y` to `GITHUB_ENV` equal to that line (setup-go writes `GOTOOLCHAIN=local` there), any `GOTOOLCHAIN` env key or later write equal to it too, and setup-go's `go-version` equal to the `go` line, and `renovatebot/github-action` only with `renovate-version: <version>@sha256:<64 hex>` at the renovate version of `test/renovate/package-lock.json` (Req 7.5; review F29, F30); and since review F28 (Req 7.4): alpine-only definitions (an allowlist: every `repositories:` entry holds `/alpine/v<M>.<m>/`, all of one definition the same release, so `https://dhi.io/deb/bookworm/main` fails; an `os-release:` id other than alpine in any case, or a `base:` naming a debian, ubuntu, wolfi or distroless image, fails by line, ADR 0001), the full release tag shape (every `tags:` entry is `<VERSION without v>-alpine<M>.<m>[-dev\|-compat]` or its major or major.minor alias, the release the one `repositories:` names, the suffix the `variant:`; with no `vars: VERSION` every tag fails, and a `variant:` other than runtime, dev or compat fails by its line), the ldflags version stamp (`-X <path>.<var>=<value>` in a list or one string, items joined so a split `-X` is read, `-Xpkg.var=` and quotes accepted, read only when the var is `version`, `Version` or `AppVersion`) and every top-level annotation key whose last dotted part is `version` stating `vars: VERSION`, and an adapted chart directory (a lowercase `chart.yaml` and no Helm `Chart.yaml`) holding only `chart.yaml`, `README.md` and `config/values-hardened.yaml`, no symlink and no dotfile, with a non-empty `upstream:` pin |
 | `lint-vex-product.sh` | `[root]` | VEX product identity + status/version rules (Req 6.17, 6.19, 6.20, 6.39). `under_investigation` only as a correction: the identical product @id and subcomponents as a claim in a top-level `triage/vex/*.json`, strictly later by both statements' own timestamps, with `status_notes` and without justification, impact or action statement. A file with a control character in an identifier is refused whole. A version must have the form of a tag; whether it is published is asked of a new claim only, by `lint-vex-append.sh` |
 | `lint-accepted-risk.sh` | `[root]` | Exception fields incl. `decided_at`, the policy's largest ceiling from the decision date, per-binary paths, no stray ignore files; doubles as the expiry reporter (Req 6.7, 6.10–6.12). `decided_at` and `expired_at` are plain `YYYY-MM-DD` dates: a value with a time of day is refused by name. `expired_at` is the first day without coverage: the lint warns on the 14 days before it and fails from that day on. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2. Three outcomes (finding F20): exit 0, no violation; exit 1, at least one; both close with the line `lint-accepted-risk: N exception(s) checked`. Exit 2, the lint could not evaluate the lane (a policy value missing or malformed, PyYAML not importable, an exceptions file it cannot read): the cause is named and no closing line is printed. Example: with `expiry_warning` removed from `catalogue-policy.yaml` it prints `::error::triage-policy: expiry_warning is missing (catalogue-policy.yaml triage section, Req 6.49)` and exits 2 |
 | `triage-policy.sh` | `<root> <query>` | The one reader of the policy's `triage` section: aperture, ceilings, KEV ceiling, warning window, feed URL, the support statement; refuses a section with holes (Req 6.49) |
 | `check-exceptions.sh` | `gate <root> <image> <trivy.json> <kev.json>` / `rescan <root> <reports-dir> <kev.json> <compile-reports-dir>` | Exception ceilings tiered by the finding's severity and KEV status; no KEV set is a refusal, never a pass: a missing or unparseable file, and a file that parses but is not the catalogue (its `vulnerabilities` must be a non-empty list and the feed's `count` must equal the list's length; the Go reader `ParseKEV` holds the same rule), exit 2 (Req 6.50, 6.51, 6.59, 6.60). An `expired_at` that is present but not a plain `YYYY-MM-DD` date is a breach by name in both modes, never a skipped entry. "Unexpired" in rescan mode means today is before `expired_at`, judged against `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused with exit 2. In rescan mode the reports read for an exception file `<definition>.yaml` are those of the digests compiled under that definition (finding F25): the report file name carries the repository's short name, which two definitions can share, so the script reads the field `image` of each compile report `<name>__<12 hex>.report.json` in the fourth argument's directory and takes that digest's `<name>__<12 hex>__<platform>.json` reports. The pairing fails closed: a compile report it cannot read or that names no definition in `image`, and a `*.json` in the reports directory that no compile report claims by its `<name>__<12 hex>` stem, are each an error by name and end the run with exit 1 after the tiers are printed, because those findings would be tiered against nothing. A scan report of an exception file's definition that cannot be read, or is JSON but not an object, ends the run the same way, by name and with a count line of its own, because its findings would be missing from the tiers (rescan mode only: the gate skips a report that is not readable JSON, and stops with an uncaught error on one that is not an object). An exception file whose definition no compile report names gets one warning line and its exceptions are held to the largest applicable ceiling |
 | `compile-vex.sh` | `<src> <out> <definition> <digest> [tag…]` | Render VEX source per build: stamp digest, drop out-of-scope, record every drop via `COMPILE_VEX_REPORT` (Req 6.28 to 6.30, 6.32). With scan reports it measures exceptions against the UTC day of the newest report, found by time and not by text (an exception is expired when that day is its `expired_at` or later), and refuses a report without a `CreatedAt` that reads as a time instead of taking the wall clock; an exception whose `decided_at` or `expired_at` is not a plain `YYYY-MM-DD` date is refused before a document is written; the document's timestamp is the newest statement's, found by time and written in UTC to the second |
-| `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`) and the removed list (`removed_pairs`, and `removed_upstream` for the entries marked `served_by: upstream`); every consumer goes through it. `push_selection` is the one statement of what a push to main picks: it reads changed paths on stdin and prints `<name>\t<path>` for each path that picks definition `<name>`, today `image/<name>/image.yaml` alone (`image/valkey/image.yaml` gives `valkey`; `image/valkey/Dockerfile`, `docs/user-manual.md` and `.github/workflows/build.yml` give nothing). build.yml's job "affected definitions" takes the names from it on a push, and `apply-tags.sh` asks it whether a newer commit on main changes the definition it tags (Req 2.34), so the two cannot disagree; the active set filters the job's picks afterwards and is not read there |
+| `definition-lib.sh` | *sourced* | The one directory-↔-published-name mapping, the active set, each chart's `deploys:` and `probe:`, and the proofs declaration (`proof_entries`, `proof_of`) and the removed list (`removed_pairs`, `removed_upstream` for the entries marked `served_by: upstream`, and `removed_unpublished` for the repositories of the list that no definition in the tree publishes to, which the rescan's status step hands to the status tool, Req 6.68); every consumer goes through it. `push_selection` is the one statement of what a push to main picks: it reads changed paths on stdin and prints `<name>\t<path>` for each path that picks definition `<name>`, today `image/<name>/image.yaml` alone (`image/valkey/image.yaml` gives `valkey`; `image/valkey/Dockerfile`, `docs/user-manual.md` and `.github/workflows/build.yml` give nothing). build.yml's job "affected definitions" takes the names from it on a push, and `apply-tags.sh` asks it whether a newer commit on main changes the definition it tags (Req 2.34), so the two cannot disagree; the active set filters the job's picks afterwards and is not read there |
 | `refresh-definition.sh` | `<dir>` | postUpgradeTask, from-source archetype: recompute checksum/vars/tags/ldflags from the bumped ref |
 | `refresh-grafana.sh` | `<dir>` | postUpgradeTask, repackage archetype: three-source build-id resolution, per-arch sha re-pin, existence-gated (ADR 0002) |
 | `verify-arch-pins.sh` | `<dir>` | Fetch + verify every per-arch pin against upstream's actual bytes (Req 1.3); a `cross-origin-checksum` definition with no per-arch url and pin fails by name instead of "nothing to verify" (review F6) |
@@ -2832,17 +3309,18 @@ documentation — each states what it enforces and why it exists.
 | `lint-vex-append.sh` | `<base-root> [root]` | No published VEX claim of the base is changed or gone, and a new claim carries a timestamp of its own, later than every published one about the same vulnerability and product (version and qualifiers ignored) and of a UTC day no later than tomorrow (Req 6.22, finding F23), and names a published tag that is no floating tag, or the version of a published claim about the same vulnerability and product, if it names a version (Req 6.20). `DHC_TODAY` sets the day. The whole claim is frozen, the version, `status_notes` and `impact_statement` included: a version bump appends. A claim about a repository in the removed list that no current definition publishes to may go. Exit 1 on a violation, a control character in an identifier of a head file, or a head file, directory, definition or removed list that cannot be read, exit 2 when the base cannot be read, a root is no directory or `DHC_TODAY` is no plain date |
 | `lint-probes.sh` | `[root]` | Every active definition is deployed by a chart declaring a functional probe, or declares a none proof with a reason in the policy file: printed by name on every run, a violation when a chart deploys it too, a refusal when malformed (Req 5.8 to 5.10) |
 | `lint-compat.sh` | `[root] [base-root]` | A chart deploying a compat variant records the decision for it (Req 4.5); every decision's `review_by` is today or later, at most `compat_ceiling` days (`catalogue-policy.yaml`, 92 today) after its `decided_at`, and its `decided_at` is not after today (Req 4.8, finding F17). Example: decided 2026-11-23, `review_by` 2026-12-24 passes; `review_by` 2027-03-01 with the same `decided_at` fails, 98 days after it. `decided_at` and `review_by` are plain `YYYY-MM-DD` dates: a value with a time of day is refused as not a date. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date, a missing `catalogue-policy.yaml` or a `compat_ceiling` that is missing or not written as `<n>d` is refused with exit 2. With `base-root` (the base the F8 step extracts), a decision in both whose `review_by` differs needs a `decided_at` later than the base's (the owner's option B of 2026-12-02); a base without `chart/` (a fork, or the first change adding `chart/`) holds no decision and compares nothing; a `base-root` that is not a directory, or a base `chart.yaml` that is there and cannot be read, is refused with exit 2 |
-| `days.py` | *imported* | The shared reader of calendar days, the one place the time rule is implemented: `as_day` reads a written day (a plain `YYYY-MM-DD` date, anything else is no day) and `today` reads `DHC_TODAY` or the UTC wall clock. Imported by `lint-accepted-risk.sh`, `check-exceptions.sh`, `compile-vex.sh` and `lint-compat.sh`; its cases run in those four suites, it has no suite of its own |
+| `days.py` | *imported* | The shared reader of calendar days, the one place the time rule is implemented: `as_day` reads a written day (a plain `YYYY-MM-DD` date, anything else is no day) and `today` reads `DHC_TODAY` or the UTC wall clock. Imported by `lint-accepted-risk.sh`, `check-exceptions.sh`, `compile-vex.sh`, `lint-compat.sh` and `lint-register-dates.sh`; its cases run in those five suites and in `days_test.sh` |
 | `lint-time.sh` | `[root]` | The checkable part of the time rule, read as text in `scripts/*.sh`, `scripts/*.py` and the workflows: every call of the `date` command carries `-u` (T1), Python reads no naive clock (T2), only `days.py` defines a day reader (T3), no newest timestamp is taken as text in the shape `max(...stamps)` (T4). It does not check the format of written values, the seam of a clock, or a clock or a comparison written another way; its header lists what it misses |
 | `lint-trust-table.sh` | `[root]` | Every dependency the repository declares has a row in the trust-boundary table (Req 9.15, review F36): each `uses:` of a workflow (`*.yml` and `*.yaml`) as `owner/repo`, each image a workflow names (`image:`, a job `container:` or a service given as a string, an `env:` value whose key ends in `_IMAGE` such as `PROBE_IMAGE`, a `uses: docker://` action, an image by digest in a `docker run` line such as `registry:2@sha256:…`, a `driver-opts` `image=` line, the Renovate bot image), each tool of `install-tool.sh` (each name of an arm that lists several, as `crane` and `cosign`), each package of `.github/requirements-ci.txt` and each name under `feeds:` in `catalogue-policy.yaml`, matched as a whole name in a row's first or second cell; a value holding a GitHub expression is skipped, that value alone. A missing one fails with `<file>:<line>: <name> has no row in the trust-boundary table (docs/user-manual.md)`; a workflow or the policy file that is not exactly one YAML document fails with `<file>:<line>: not one YAML document (lint-trust-table cannot check it)`; a missing manual, heading or table fails by name; exit 2 on usage |
 | `lint-conventions.sh` | `[root]` | Every rule of `docs/CONVENTIONS.md` is marked (Req 7.4, review F28): a rule is a `- ` bullet at column 0 after the first `##` heading, outside fenced code, running to the next non-blank line at column 0; it carries `Check: <path>` (one or more, each an existing file inside the repository that is a check: under `scripts/`, `policies/`, `test/` or `.github/workflows/`, or `chart/chart.schema.yaml` or `catalogue-policy.yaml`) or `Held at review.`, never both. Each unmarked rule, rule with both markers, `Check:` naming no file, or `Check:` naming a file that is not a check fails by line, and so does a file with no rules; exit 2 on usage. It does not read whether the named check really enforces the rule |
+| `lint-register-dates.sh` | `[root]` | The "Review by" dates of the manual controls register (`docs/CONVENTIONS.md`, "Manual controls"; Req 9.14, the owner's option 3 on finding F92, 2026-12-05). Each cell starts with a plain `YYYY-MM-DD` date (then `:` and text, or nothing), with `none`, or with `per `; any other start fails by row id. A date before today fails by row id; today and later pass; a date at most `expiry_warning` days ahead (`catalogue-policy.yaml`, 14 today, read through `triage-policy.sh`) prints a `::warning::` with the days left. Example: on 2026-12-05 `2026-10-22: re-measure` fails, 44 days passed; `2026-12-12` warns, 7 days left; `2027-03-04` passes. Every row is read in one run, exit 1 on any failure, and a `CONVENTIONS.md` without the section, its table or the `Review by` column fails by name. Today is `DHC_TODAY` (the test seam) or the UTC day of the wall clock; a `DHC_TODAY` that is not a plain date is refused by name. Exit 2 on usage (more than one argument, a root without `docs/CONVENTIONS.md`) and when the window cannot be read. It does not read whether a review was done, nor the text after a date. validate runs it and fails the job; the daily rescan runs it in the step "register review dates (F92; Req 9.14)", which lists its lines in the summary and never fails the run |
 | `check-pr-body.sh` | none; `PR_BODY`, `PR_AUTHOR` from the environment | Run by `.github/workflows/pr-body.yml` (job and required check `PR body`, on opened, edited, synchronize and reopened). Once HTML comments, fenced code blocks and inline code spans are removed, the body's first non-empty line is exactly `## TL;DR` (blanks and a CR trimmed) and the body names a requirement id, `Req N.N` (`Req 7.4`) or a review finding `F<n>` with n at least 1 (`F28`); each missing item is one `::error::check-pr-body:` line, exit 1; an empty body fails. No author is exempt: Renovate's bodies pass through the `prHeader` of `renovate.json5`, and `PR_AUTHOR` is read only for the messages. The body is read from the environment as data, never from argv or evaluated; exit 2 on usage (Req 7.4, review F28) |
 | `lint-log-anchors.sh` | `[refs\|statements\|all] [root]`, or `resolve <root> <citation>...` | Every exception ref and statement citation resolves to a `triage/LOG.md` heading (Req 9.18); a `vulnerable_code_not_in_execute_path` statement's entry names its evidence kind (Req 6.14, finding F22). The `resolve` mode lints nothing: it prints `ok` or `no`, a tab and the citation, one line per citation, and exits 0; `lint-live-evidence.sh` resolves the ledger's citations through it (finding F31) |
 | `lint-live-evidence.sh` | `[--cut] [root]` | Every criterion in `requirements.md` has exactly one row in `docs/live-evidence.md`, no row names a retired number, every row carries a status, a mechanism and evidence or a reason (Req 7.11, task 16.1). Since finding F31 (owner 2026-11-28): an `unexercised` row's reason starts with its kind, `harms consumers: <why>` (the one reason Req 7.11 admits) or `awaiting: <event>` (allowed until the cut), with text after it; every `exercised` or `defect` row cites at least one `triage/LOG.md` heading in its evidence (`LOG <date>`, or `LOG.md <date>` and `LOG.md#<slug>`, with or without `triage/`), and every such citation resolves through `lint-log-anchors.sh resolve`. Drill rows need no citation. `--cut`, run by task 12.1, also fails every `awaiting` row naming its event. Exit 1 on a finding, 2 on usage or a missing `requirements.md`, ledger or `triage/LOG.md` |
 | `lint-governance-policy.sh` | `[root]` | The committed ruleset export `.github/rulesets/<ruleset>.json` keeps requiring what `catalogue-policy.yaml` declares under `governance:` (Req 9.8, finding F32): every name of `required_checks` among its required status checks, every type of `required_rules` among its rules, `strict_required_status_checks_policy` true, its `name` equal to `ruleset`; `enforcement` `active`, `target` `branch`, `~DEFAULT_BRANCH` in `conditions.ref_name.include` and not in its `exclude`; every declared check is a job `name:` in some `.github/workflows/*.yml` or `*.yaml` (a workflow name or a step name does not count). Extra checks and rules are allowed; bypass actors and the values inside rules other than the strict setting are not read (the rescan's `check-governance.sh` holds the rule values equal to the live ruleset; nothing compares bypass actors). A missing or unparsable policy file, export or workflow fails by name; exit 2 on usage |
 | `lint-workflow-policy.sh` | `[root]` | Every workflow's cron and permissions equal the policy file's declarations, both directions (Req 7.10) |
-| `lint-rescan-steps.sh` | `[workflow]` | Every rescan step after the scan runs regardless of earlier failures (review D1) |
-| `lint-rescan-reads.sh` | `[workflow]` | The rescan's reads stay closed, rules R1 to R9: the three reads of the open cve issues (the map, the ids, and the bodies for the fill-in step) go through `open-cve-issues.sh` with no fallback, and the re-attestation and the reporter run only when their read succeeded; the scan step keeps the record of unscanned platform manifests and the job's last step checks it with `check-unscanned.sh`; the read of the one open status issue goes through `status-issue.sh` as the exact command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")`, with no fallback, after a `set -e...` line (without it a failed lookup would not fail the step) and with no `gh issue list` or `gh issue view` of the step's own, and the status step runs only when that read succeeded (rule R6); the fill-in step's `--asked "$OUT/cves.txt"` stays beside its `--epss`, and the enrich step's lookup reads the same list, so the ids the cells are filled in for are the ids that were asked (rule R7); the scan step calls `compile-vex.sh` with no fallback (no `||` anywhere in the command) and inside `if ! `, so a failed VEX compile is a branch the step takes by name and never an empty VEX directory the scan reads as "nothing to say" (rule R8, time rule review of 2026-12-01, finding 5; what the branch then does is not read by the lint); the scan step reads the definition of a digest through `definition-of.sh`, and each such command is exactly `if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then` (the two arguments and no third, nothing appended inside the command substitution, no fallback anywhere in it); every command calling `compile-vex.sh` carries `"$definition" "$digest"` and not `"$name" "$digest"`; a command calling `scan-image.sh` exists, and every one carries `"$ref" "$definition"` and not `"$ref" "$name"`, so neither script is handed the repository's name; and the workflow file never holds the text `REATTEST_DEFINITION_OF`, in a comment either, because a replaced helper in the re-attestation would make it disagree with the scan step (rule R9, finding F25; not read by the lint: what the `if ! ` branch does, that the read comes before the compile and the scan, and that nothing overwrites the variable between them) (findings F4, F9, F18, F19, F24, F25) |
+| `lint-rescan-steps.sh` | `[workflow]` | Every rescan step after the scan runs regardless of earlier failures (review D1); and one rescan at a time: the workflow carries a workflow-level `concurrency:` with `group: rescan` and `cancel-in-progress: false`, refused by name without it or with `cancel-in-progress` not false (review of PR B, finding 1); and the step `status_previous` runs with exactly `if: always() && (steps.reattest.outcome == 'success' \|\| steps.reattest.outcome == 'failure')`, compared as text, so the old `steps.reattest.outcome == 'success'` alone, `always()` alone and a condition that lets a cancelled re-attestation through are each refused by name: the status is built after a failed re-attestation and never after one that did not run or was cancelled, which wrote no record (finding F71, Req 6.63) |
+| `lint-rescan-reads.sh` | `[workflow]` | The rescan's reads stay closed, rules R1 to R10: the three reads of the cve issues (the map and the bodies of the open ones, for the compile and the fill-in step, and every filed one, open or closed, for the dedup: mode `filed`, finding F76) go through `open-cve-issues.sh` with no fallback, and the re-attestation and the reporter run only when their read succeeded; the scan step keeps the record of unscanned platform manifests and the job's last step checks it with `check-unscanned.sh`; the lookup of the month's status issue goes through `status-issue.sh` as the exact command `answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")`, with no fallback, after a `set -e...` line (without it a failed lookup would not fail the step) and with no `gh issue list` or `gh issue view` of the step's own, the status step runs only when that read succeeded, the lookup step hands the whole answer on with the line `printf '%s\n' "$answer" > "$OUT/status/answer.txt"`, and the publish step runs exactly `scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"` with no fallback, after a `set -e...` line and with no `gh ` call of its own, so the order is the tested script's (rule R6, findings F4, F72, review of PR B finding 3); the status step calls `cmd/rescan-status`, every such command with `--reattest-record "$OUT/reattest.jsonl"`, and no other step of the workflow calls it; every such command also carries `--removed "$OUT/status/removed.txt"`, and a line before the first one is exactly `removed_unpublished . > "$OUT/status/removed.txt"`, after a `set -e...` line with no `set +e` between them, and no other command of the step names that file (a `: > "$OUT/status/removed.txt"` after the write, the idiom the step uses for `definitions.tsv`, would hand the status an empty list), so a removed list that cannot be read fails the step and never reaches the status as an empty list, which would keep every removed repository's rows among the open findings (Req 6.68; not held, each a deliberate rewrite of the step: that line inside a branch not taken or left of a `\|\|`, a second `--removed` on the call, errexit switched off as `set +o errexit`, the file spelled another way, and a truncation joined to the call itself); a line before the first such command, the guard, tests `[ -s "$OUT/reattest.jsonl" ]`. The guard is run, not read: the lint runs the step's lines from the first through the last line that tests the record under bash in a temporary folder, without a record and with an empty one (they must exit non-zero and print a line starting `::error::` that names `reattest.jsonl`) and with a record of one line (they must run to their end), so a missing or empty record is refused by name and a day with a record never is; those lines may read no variable but `OUT` and the loop's own `f`, and name no name declared under `env:`, with or without a `$`, because a guard that depends on one is judged for the lint's value only (`[ "${STATUS_MODE:-}" = rollover ] \|\| ...` in front of the test would skip it on a month's first run). The summary step's run block is run the same way, each `${{ }}` expression replaced by 0, and judged by what it writes into `GITHUB_STEP_SUMMARY` alone: with a record whose last line is cut off it must reach its end and name the failed digest it read on a line that holds `not re-attested today` and "the re-attestation record could not be read whole"; with a whole record of a re-attested, an unchanged and a skipped digest it must reach its end and write neither; the lines of step `lifecycle_apply` from its first through its read of the record are run the same way, and must stop with a line starting `::error::issue lifecycle:` that says the record could not be read whole when its last line is cut off, and run on when the record is whole; those lines may read no variable but `OUT` and call no `gh`, so nothing is applied before the record is read (Req 6.54; not held: what that step does after the read, and a tool other than `gh` above it) (rule R6, finding F71, Req 6.63; a new check or a new variable above the guard fails the lint until it is added to the lint's lists `GUARD_INPUTS` or `GUARD_NAMES`; a run that does not end within 20 seconds is stopped with everything it started and refused, and `LINT_RESCAN_READS_TIMEOUT` shortens that for the tests; `bash`, `jq`, `grep`, `sort` and `paste` must be on `PATH`, a missing one is named before any verdict; the lint runs lines of the workflow file it is given, so run it only on a workflow you would run yourself; not held: what the status step does after its last test of the record, a guard that depends on a command's output such as `date`, what a `${{ }}` expression evaluates to on a run, and that the summary names every failed line of a longer record); the fill-in step's `--asked "$OUT/cves.txt"` stays beside its `--epss`, and the enrich step's lookup reads the same list, so the ids the cells are filled in for are the ids that were asked (rule R7); the scan step calls `compile-vex.sh` with no fallback (no `\|\|` anywhere in the command) and inside `if ! `, so a failed VEX compile is a branch the step takes by name and never an empty VEX directory the scan reads as "nothing to say" (rule R8, time rule review of 2026-12-01, finding 5; what the branch then does is not read by the lint); the scan step reads the definition of a digest through `definition-of.sh`, and each such command is exactly `if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then` (the two arguments and no third, nothing appended inside the command substitution, no fallback anywhere in it); every command calling `compile-vex.sh` carries `"$definition" "$digest"` and not `"$name" "$digest"`; a command calling `scan-image.sh` exists, and every one carries `"$ref" "$definition"` and not `"$ref" "$name"`, so neither script is handed the repository's name; and the workflow file never holds the text `REATTEST_DEFINITION_OF`, in a comment either, because a replaced helper in the re-attestation would make it disagree with the scan step (rule R9, finding F25; not read by the lint: what the `if ! ` branch does, that the read comes before the compile and the scan, and that nothing overwrites the variable between them); the authenticity step keeps `check-authenticity.sh`'s output with `\| tee "$OUT/authenticity.txt"`, writes `lapsed=` only in a command that greps the script's closing line in that file, and writes `compat_unevaluated=`, the count of compat records with `ok == null`; the summary step names `steps.authenticity.outputs.lapsed` with no `\|\|` fallback, prints `compat review-by dates: not evaluated` and names `steps.authenticity.outputs.compat_unevaluated`, so a compat check not made never reads as 0 lapsed (rule R10, finding F58, Req 4.10; not read by the lint: that the grep is the condition of the write, the order of the summary's branches, and the closing line's wording, which `check-authenticity_test.sh` holds) (findings F4, F9, F18, F19, F24, F25, F58, F71, F72, F76) |
 | `lint-release-steps.sh` | `[workflow]` | Run by validate, step "release steps stay stopped by a failed scan (Req 2.26)". In build.yml's release job (the job holding the step `id: relscan`): every step after the scan keeps GitHub's default `success()` condition, none declaring `always()`, `failure()`, `!cancelled()` or `success() \|\|` (Req 2.26). Since cluster 3.17b (Req 2.33), refused by name: a workflow-level `concurrency:`; a job `concurrency:` written as a plain string; no group; a group without `matrix.name`; a group not split by `github.ref == 'refs/heads/main'`, which a pull request's leg shares with the release (plain `release-${{ matrix.name }}`); a main side without `matrix.name` or holding `github.run_id`; an other side without `github.run_id` or without `matrix.name`; `cancel-in-progress` true; no `queue: max`. Req 2.34 to 2.36, refused by name: no step "apply definition-derived tags"; a `run:` other than exactly `scripts/apply-tags.sh`; any of `IMAGE`, `DIGEST`, `TAGS`, `NAME`, `RUN_SHA` missing from `env`; `IMAGE`, `DIGEST`, `TAGS` or `NAME` other than `${{ steps.meta.outputs.image }}`, `${{ steps.build.outputs.digest }}`, `${{ steps.meta.outputs.tags }}` and `${{ matrix.name }}` (an empty value included); `RUN_SHA` other than `${{ github.sha }}`; an `if:` that does not require `github.ref == 'refs/heads/main'` as one of its top-level and-ed terms (any top-level `\|\|` is refused, so `github.ref == 'refs/heads/main' \|\| github.event_name == 'pull_request'` fails while `github.ref == 'refs/heads/main' && (...)` passes); no step before it running `install-tool.sh crane`. A missing `relscan` step or an unreadable file is a refusal. Exit 1 on any violation, each named; on success three lines, one per rule |
 | `apply-tags.sh` | none; `IMAGE`, `DIGEST`, `TAGS`, `NAME`, `RUN_SHA`, `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY`, `GITHUB_API_URL`, `GITHUB_RUN_ID` (digits, set by the runner) and, optional, `GITHUB_TOKEN` from the environment | Run by build.yml's step "apply definition-derived tags". Reads main's tip with `git ls-remote <server>/<repository> refs/heads/main` before any crane call, with definition-lib.sh's retries (`DHC_RETRY_RESTS`, 10 30 90 by default). A tip other than `RUN_SHA`: reads the files changed between the two from GitHub's compare API (`GET <GITHUB_API_URL>/repos/<repository>/compare/<RUN_SHA>...<tip>`, the token in a header file passed to curl as `-H @file`, never in its arguments; the same retries) and hands them to definition-lib.sh's `push_selection`; when one picks `NAME`, no tag moves, the `::notice::` skip naming the first such path goes to the log and the summary, exit 0; when none does, the tags move and `<NAME>: built from <run>, main moved to <tip> without changing <NAME> (Req 2.34)` goes to the log and the summary (Req 2.34). An unreadable tip or compare, or a compare answer that may be incomplete (not JSON, a status other than `ahead`, no files list, a file entry without a filename, 300 files or more), exits 1 with an `::error::` line and no tag moved. Then, still before any write, reads each tag with `crane manifest`: a tag not there yet (`MANIFEST_UNKNOWN`) is a first publish, any other failed read exits 1; a tag on another digest has its build commit read from BuildKit's provenance record in the index (the attestation manifest's SLSA v1 layer, read with `crane manifest` and `crane blob`; `buildkit_metadata.vcs.revision`, else `github_workflow_sha`); a `crane manifest` or `crane blob` failing on that record exits 1, no tag moved; a record naming no commit is treated as older, with a `::warning::` line. When that commit is `RUN_SHA`, the record's `github_run_id` is compared with `GITHUB_RUN_ID` as numbers: a later run moves no tag, the `::notice::` naming the tag and both run ids goes to the log and the summary, exit 0; the same or an earlier run lets the tags move; a record with no run id is treated as older, with a `::warning::` line. Otherwise that commit is ordered by `GET <GITHUB_API_URL>/repos/<repository>/compare/<RUN_SHA>...<that commit>`: `ahead` (the tag's build is newer) moves no tag, the `::notice::` naming the tag and that commit goes to the log and the summary, exit 0; `behind` or `identical` lets the tags move; `diverged`, any other status, an answer whose status cannot be read or an unreadable compare exits 1 with an `::error::` line (Req 2.34). Otherwise writes each tag with `crane tag <IMAGE>@<DIGEST> <tag>` in the order full version, major.minor, major (by the dots of the version before the first `-`, input order among equals), each read back with `crane digest` before the next; the first mismatch, failed write or failed read stops it with exit 1, an `::error::` line and the moved and not moved tags in the summary, no tag on both lines (Req 2.35, 2.36). Nothing is rolled back. A missing variable, a `DIGEST`, `RUN_SHA` or `GITHUB_RUN_ID` of the wrong shape, or a `TAGS` line that is not `<IMAGE>:<tag>` (blank lines skipped) exits 2 before anything is read or written |
 | `release-policy.sh` | `<root> <query>` | The one reader of the policy's `release` section, the page switch included; a misspelt switch is a refusal (Req 2.13, 2.14, 2.17, 6.61, 7.7) |
@@ -2850,7 +3328,7 @@ documentation — each states what it enforces and why it exists.
 | `check-provenance.sh` | `verify <root> <image@sha256:digest>`; `report <root> <image@sha256:digest>...`; `require <root> <image@sha256:digest>...` | `verify` is the release's self-check: cosign under the declared issuer and build identity, then the statement's builder identity, build type, source repository, workflow path and ref; exit 1 for a statement that fails, exit 2 when the check could not be made (Req 2.9, 2.28). `report` and `require` ask the same of several references for the rescan and print one line each, `covered` or `uncovered` with the reason: `report` ends with 0 whatever the answers, `require` with 1 after the last reference when one is not covered; both end with 2, before any reference is asked, when the check cannot be made (Req 2.29) |
 | `render-verification.sh` | `[--check] [root]` | Renders the two Kyverno policies and the consumer recipe from the policy file, the provenance rule where `release.provenance` is `required` and the provenance step unless it is `off`; `--check` fails on drift (Req 7.8, 7.9, 2.25, 2.28) |
 | `render-tracking.sh` | `[--check] [root]` | Renders the active set into Renovate's ignore block; `--check` fails on drift (Req 1.14) |
-| `check-authenticity.sh` | `<root> <out.jsonl>` | Daily re-verification of every active definition's authenticity signal and the compat clocks (Req 3.10, 4.9) |
+| `check-authenticity.sh` | `<root> <out.jsonl>` | Daily re-verification of every active definition's authenticity signal and the compat clocks (Req 3.10, 4.9). A `chart.yaml` that does not parse is named on an `::error` line, recorded `ok: null` (not evaluated) and counted with the not measured, so the script exits 2 (Req 4.10, finding F58) |
 | `check-alert-read.sh` | `<owner/repo>` | After each Renovate run: RENOVATE_TOKEN can read the repository's Dependabot alerts; a 401, 404 or plain 403 fails naming "Dependabot alerts: read", a rate limit is retried and named as one; the token goes to curl on stdin, never in its arguments (Req 3.14, review F14) |
 | `actions-alerts.sh` | `<owner/repo> <out.md>` | The rescan's report of the open Dependabot alerts in the actions ecosystem, read with ALERTS_TOKEN (the rescan's workflow token), every page: one issue `actions alert: <package> <GHSA id>` per alert, filed or updated (labels `security`, `actions-alert`), one line each in the report; a failed read fails by name and is never "no alerts" (Req 3.14, review F14) |
 | `check-attestation-count.sh` | `<enumeration.tsv> <out.json>` | Exactly one OpenVEX attestation on every tag-referenced digest and platform manifest (Req 6.44, 6.45) |
@@ -2858,15 +3336,17 @@ documentation — each states what it enforces and why it exists.
 | `check-revocations.sh` | `<revocations.yaml> <enumeration.tsv> <out.json>` | No catalogue tag references a revoked digest (Req 9.7) |
 | `check-inactive-digests.sh` | `<root> <enumeration.tsv> <previous-status.md> <out.json>` | No inactive definition gained a digest or a tag since the last published status (Req 1.15, the detective half) |
 | `fetch-sboms.sh` | `<root> <enumeration.tsv> <out-dir>` | The attested CycloneDX SBOMs of the supported set, read through verification against the declared identities (Req 6.58) |
-| `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests today's scan reports and re-attests each digest's OpenVEX document on change, replacing; a previous document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested. The definition a digest is compiled under is asked of `definition-of.sh`, never cut from the repository's name, so the exception file is the one the scan step used; a digest whose definition cannot be read fails by name before anything is attested for it, recorded as `failed:"definition unreadable"`. The reports and the work directory `reattest/<name>__<12 hex>` stay keyed by the repository's short name. `REATTEST_DEFINITION_OF` names another helper (the test seam; the workflow never names it, `lint-rescan-reads.sh` rule R9), and a run with it set says so once, in one `::notice::reattest: REATTEST_DEFINITION_OF is set: …` line on stderr (Req 6.40, 6.42, 6.43, 6.58; finding F25) |
-| `open-cve-issues.sh` | `<map\|ids\|bodies>` | The rescan's read of the open issues labelled cve: `map` prints finding id to issue URL for the compile, `ids` the ids for the dedup, `bodies` each marked issue's number, id and body for the step that fills in the EPSS and KEV cells; a failed read is retried, then fails by name and prints nothing, never an empty answer; a read that comes back with as many issues as its limit of 500 fails by name too, because the list may be cut (Req 6.3, 6.37) |
-| `status-issue.sh` | `<body-file>` | The rescan's lookup of the one open "Catalogue status" issue, found in GitHub's plain list of the open issues (every page, pull requests left out) by the marker in its body; no label and no search is involved: prints the issue's number and writes its body to the file; with no status issue yet it prints nothing and leaves the file empty; a failed lookup is retried, then fails by name and writes nothing, never "no status issue yet"; more than one open issue carrying the marker fails naming each, the first is never picked; a body file that cannot be written fails by name, no number is printed and no temporary file and no new body file is left behind, a body file that existed before keeps its old content (finding F4; Req 6.46, 6.47) |
+| `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests today's scan reports and re-attests each digest's OpenVEX document on change, replacing; a previous document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested. The definition a digest is compiled under is asked of `definition-of.sh`, never cut from the repository's name, so the exception file is the one the scan step used; a digest whose definition cannot be read fails by name before anything is attested for it, recorded as `failed:"definition unreadable"`. The reports and the work directory `reattest/<name>__<12 hex>` stay keyed by the repository's short name. `REATTEST_DEFINITION_OF` names another helper (the test seam; the workflow never names it, `lint-rescan-reads.sh` rule R9), and a run with it set says so once, in one `::notice::reattest: REATTEST_DEFINITION_OF is set: …` line on stderr. Every failure writes one line in `reattest.jsonl` whose `failed` names the step: `definition unreadable`, `scan report attestation`, `previous document unreadable`, `previous documents merge`, `compile` or `openvex attestation` (the last three since finding F71, Req 6.63: before, they wrote no `failed` line, so the lifecycle did not withhold that day's closes). A digest skipped for a missing report has its `.att` tag read once first, and its skip line carries what the registry shows as `openvex_before.index`: `openvex` 1 or more; 0 only when the tag is not there (`MANIFEST_UNKNOWN`) or its manifest's `layers` array holds no OpenVEX layer; -1 when the read failed otherwise, or exited 0 with a body that is not a manifest (an empty body, `null`, `{}`, no `layers` array, or not JSON), with the line `::warning::reattest: the .att manifest of <repo>@<digest> is not a manifest (not readable JSON, or no layers array), its attestations are counted as unknown` on stderr (finding F69, Req 6.64; review of PR C finding 4). Step 2 counts a digest's layers with the same read, so such a body is one the registry cannot rule out, never "no previous document" (Req 6.40). An example skip line: `{"repository":"ghcr.io/mm-weber/dhc/grafana","digest":"sha256:9f8e…","skipped":"missing report: sha256:… (linux/arm64)","openvex_before":{"index":{"openvex":1,"rekor":[4242]}}}` (Req 6.40, 6.42, 6.43, 6.58, 6.63, 6.64; findings F25, F69, F71) |
+| `npm-audit-signatures.sh` | `<dir>` | validate's signature check of an npm tree (review F29, Req 7.5): runs `npm audit signatures` in `<dir>` (`test/renovate`) and returns its verdict, output and exit code unchanged. When npm fails with a registry read error and nothing else (its first `npm error code` line names `FETCH_ERROR`, a timeout, a reset or refused connection, an unreachable host, a failed name lookup, `E408`, `E429` or `E5xx`; the list is `READ_FAILURES` in the script) no signature was judged, so the whole check is run again by the one retry rule (rests of 10, 30 and 90 seconds, `DHC_RETRY_RESTS`), one line per retry on stderr, each retry with an empty npm cache of its own so that it reads the registry and not npm's cache of the failed attempt. A refused or missing signature (npm's verdict headline in the output, whatever stands beside it) and any other failure are returned at once and never retried; a pass is always one complete clean run. Still unread after the last attempt: `::error::npm-audit-signatures: the registry could not be read in N attempts (...); the signatures and attestations of <dir> were not judged (Req 7.5)`, exit 1. Found on 2026-12-07, when the registry answered one attestation read with the text "OK" where JSON belongs |
+| `open-cve-issues.sh` | `<map\|ids\|bodies\|filed>` | The rescan's read of the issues labelled cve: `map` prints finding id to issue URL of the open issues for the compile, `ids` the ids of the open issues (the dedup's read until F76), `bodies` each open marked issue's number, id and body for the step that fills in the EPSS and KEV cells, and `filed` the ids of every cve issue, open or closed, for the dedup (F76, Req 6.65), read from every page of GitHub's plain list with pull requests left out, so no limit applies; a failed read is retried, then fails by name and prints nothing, never an empty answer; a read of `map`, `ids` or `bodies` that comes back with as many issues as its limit of 500 fails by name too, because the list may be cut (Req 6.3, 6.37) |
+| `status-issue.sh` | `<body-file> <month>` | The rescan's lookup of the month's "Catalogue status" issue (`<month>` is `YYYY-MM`, the run's UTC month; anything else is a usage error, exit 2), found in GitHub's plain list of the issues, open and closed (every page, pull requests left out), by the marker in its body, its month by a second marker; no title, label or search is involved: prints `current N` (the month's issue), `rollover M` (the latest earlier month's issue, else the legacy issue with no month marker) or `none`, then `close K` for every other marked issue still open and `legacy K` for each legacy issue among them (so the caller retitles it whatever the first line, review of PR B finding 2), and writes the body of N or M to the file (empty with `none`); a failed lookup is retried, then fails by name and writes nothing, never `none`; it refuses by name more than one legacy issue, a month marker that is not `YYYY-MM`, two issues naming one month, a month later than the run's, and the month's issue closed, each refusal naming the markers to remove without their comment delimiters; a body file that cannot be written fails by name, nothing is printed and no temporary file and no new body file is left behind, a body file that existed before keeps its old content (findings F4, F72; Req 6.46, 6.47, 6.66, 6.67) |
+| `status-publish.sh` | `<answer-file> <body-file> <month> <previous-body-file>` | The rescan's publish of the month's "Catalogue status" issue, run by the step "catalogue status, published to the status issue (Req 6.47)" as its one command: reads the lookup's whole answer first (`current N`, `rollover M` or `none`, then `close K` and `legacy K` lines) and refuses by name an answer it cannot read; `current` edits N's body; `rollover` and `none` create "Catalogue status YYYY-MM" (label `status`) first, and only then M and every `close K` get the comment "Closed at the monthly rollover; continued in #NEW", the legacy title "Catalogue status (legacy, to YYYY-MM-DD)" when they are the legacy issue (a `legacy K` line, or M whose previous body has no month marker), and are closed; each failure exits 1 naming the issue, a failed create touching nothing; one stdout line `url=<issue url>` for the step's outputs; four arguments (else exit 2) and a month `YYYY-MM` (else exit 2) (finding F72, review of PR B finding 3; Req 6.47, 6.66, 6.67) |
 | `epss-lookup.sh` | `<cves-file> <out.json>` | The rescan's EPSS lookup: one request to FIRST.org for the lines of the file that start with `CVE-` (a GHSA id is never sent); curl follows redirects and retries every kind of failure (`--retry 3 --retry-all-errors`). The answer is kept only when it is a JSON object with a `data` list and its `total`, when it is a number, is not larger than the length of that list (a larger `total` means the API's page size cut the answer: incomplete). No CVE id: `{"data":[]}` without a request. A failed lookup leaves no output file, removes an earlier one, warns and exits 3, so the caller files the issues with the EPSS cell "unavailable". An ids file it cannot read: one error line naming it, exit 2, no request and no output file (finding F18; Req 6.3) |
 | `definition-of.sh` | `<repository> <index-digest> [root]` | Which definition (the directory under `image/`) built the index a repository holds under a digest, read with crane from the BuildKit provenance statement every platform of the index carries (the field `vcs:localdir:dockerfile`); prints the directory's name. Two definitions can publish to one repository, so the repository's name does not say it. The platform manifests are walked, not the records found, so a platform without a record never passes on its neighbour's. Refuses by name, exit 1, nothing on stdout and one `::error::definition-of:` line on stderr, in twenty cases. Fourteen are a build record that cannot be read as one: the index is not of the expected shape; it lists no attestation manifest; it lists an attestation manifest or a platform manifest under a digest that is not `sha256:<64 hex>`; an attestation manifest refers to a digest of another form, or to one the index does not list as a platform manifest; a platform manifest has no build record; an attestation manifest is not of the expected shape, has no provenance layer, has more than one, or names its layer by a digest of another form; the statement is not of the expected shape, has no `vcs:localdir:dockerfile` field, or has it empty. Four are about the answer: the platforms disagree, the value is not `image/<one name>`, `image/<name>/image.yaml` does not exist, or it publishes to another repository. Two are about the read itself: a registry read that fails, or answers with anything but one JSON document, is retried (rests of 10, 30 and 90 seconds, `DHC_RETRY_RESTS`) and then fails by name, and a reference the registry says it does not hold (`MANIFEST_UNKNOWN`, or `BLOB_UNKNOWN` for a statement) is refused after the one call, without a retry. An unchecked value from the registry is shown as JSON, cut at 200 characters; a verified digest is shown bare; crane's own error line has carriage returns removed and is cut at 500 characters. A digest that is not `sha256:<64 hex>` is never handed to crane. Fewer than two or more than three arguments: exit 2 and `usage: definition-of.sh <repository> <index-digest> [root]`. Called by the rescan's scan step and by `reattest.sh` (finding F25; Req 6.38, 6.41, 6.51) |
 | `check-unscanned.sh` | `<record file>` | The rescan's last step: fails the run naming each platform manifest whose scan failed today, whose digest's VEX compile failed or whose digest's definition could not be read; a missing record fails by name too (Req 2.22, 6.3, 6.42) |
 | `vex-consumer.sh` | `<consumer> <out.jsonl> --root <dir> (--report <trivy.json> \| --scan <ref> …)` | One adapter per declared consumer, emitting the normalised suppression shape (Req 9.11) |
 | `vex-portability.sh` | `--root <dir> --label <l> --out <md> --json <auth.jsonl> [<other.jsonl>…]` | The portability block: agree, DIVERGENCE, absent per statement and consumer (Req 9.12) |
-| `consumer-smoke.sh` | `--root <dir> --readme <file> --ref <digest> --out <md> --json <f>` | The README's verify recipe run verbatim against one supported digest, the provenance step among its steps; the report names each step with its result (Req 9.13) |
+| `consumer-smoke.sh` | `--root <dir> --readme <file> --ref <digest> --out <md> --json <f>` | The README's verify recipe, its published commands run unchanged, one step per shell, against one supported digest (`REF` set to it), the provenance step among its steps; the report names each step with its result (ok or failed), a failed step with its exit code (Req 9.13) |
 
 ### Renovate managers
 
@@ -3021,7 +3501,10 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | Above that line: `::error::definition-of: <repository>@<index-digest>: the platforms disagree on the definition: <value>, <value>` (each distinct value once, as JSON in double quotes, in the order the index lists the platforms) | The build records of one index name different directories. No index the release path builds does: every platform of a release comes from one definition | Treat it as a supply-chain signal, not as noise: read the index and each statement with crane (the three steps in [which definition a digest belongs to](#which-definition-a-digest-belongs-to)) and find out who pushed the index, before anything else |
 | Above that line: `::error::definition-of: <repository>@<index-digest>: vcs:localdir:dockerfile is <value>, not image/<one path segment of letters, digits, dot, underscore, hyphen>` (`<value>` as JSON: a string in double quotes, or a number or an object as it stands) | The record names something that is not a directory directly under `image/` (a deeper path, `.` or `..`, a value that is no string). The helper refuses it before it looks at any file | As the row on disagreeing platforms: `build.yml` builds every definition from `image/<name>`, so an index with another value was not built by it |
 | Above that line: `::error::definition-of: <repository>@<index-digest>: the definition image/<dir>/image.yaml does not exist`, or `::error::definition-of: <repository>@<index-digest>: the definition image/<dir>/image.yaml publishes to <other>, not to <repository>` | The record names a definition this checkout does not have, or one that publishes elsewhere. The line comes every day, but only while another definition directory still publishes to that repository: with none left the repository is no longer enumerated, and its digests drop out of the rescan with no error line. Either the directory was renamed or deleted, or its `image:` was changed, after the digest was published, or the index was built from one definition and pushed to another's repository | A published digest keeps naming the directory it was built from. Restore the directory or its `image:` by pull request while tags still reference the digest; the directory may be deleted only after those tags are gone (a deactivated definition keeps its directory: [Deactivate a definition](#deactivate-a-definition)). If nothing was renamed, treat it as the row on disagreeing platforms |
-| `rescan` fails with `::error::reattest: <repo>@<digest>: its definition could not be read (scripts/definition-of.sh refused); nothing was attested for it` | The scan step could read the digest's definition and scanned it, and the re-attestation's own read, some minutes later, failed; the helper's line above says why (usually the registry, after four attempts, or at once when the registry says the reference does not exist). Nothing was attested for that digest, not even today's scan reports, and `rescan-out/reattest.jsonl` records it as `failed:"definition unreadable"`. `reattest.sh` exits 1, so closes, reopens and the status are withheld that day | Re-dispatch rescan. A digest the scan step already refused never reaches this line: it has no reports and is skipped |
+| `rescan` fails with `::error::reattest: <repo>@<digest>: its definition could not be read (scripts/definition-of.sh refused); nothing was attested for it` | The scan step could read the digest's definition and scanned it, and the re-attestation's own read, some minutes later, failed; the helper's line above says why (usually the registry, after four attempts, or at once when the registry says the reference does not exist). Nothing was attested for that digest, not even today's scan reports, and `rescan-out/reattest.jsonl` records it as `failed:"definition unreadable"`. `reattest.sh` exits 1, so the run is red and the closes and reopens are withheld that day; the status, the status issue and the page are still published, the digest drawn `not re-attested today (definition unreadable)` with its last published clocks | Re-dispatch rescan. A digest the scan step already refused never reaches this line: it has no reports and is skipped |
+| `rescan` fails with `::error::reattest: vexctl merge of <n> previously attested documents failed for <repo>@<digest>` | More than one OpenVEX document verified on the digest (there should be one, ADR 0004), and `vexctl merge` could not merge them into the one carry-forward input; its own error is just above. Today's scan reports were attested before it, the OpenVEX document is not compiled or attested. `rescan-out/reattest.jsonl` records `failed:"previous documents merge"` (since batch 2's pull request C: before, this path wrote no line and the lifecycle let the day's closes through). `reattest.sh` exits 1, so the run is red and the closes and reopens are withheld; the status, the status issue and the page are still published, the digest drawn `not re-attested today (previous documents merge)` with its last published clocks | Read vexctl's error above. If it recurs, list the documents with `cosign verify-attestation --type openvex` against the digest and bring them to the owner with the digest |
+| `rescan` fails with `::error::reattest: compile-vex failed for <repo>@<digest>` | The re-attestation's compile of the digest's OpenVEX document failed; `compile-vex.sh` printed its own error just above. Today's scan reports were attested, the document is not. `rescan-out/reattest.jsonl` records `failed:"compile"` (since batch 2's pull request C: before, this path wrote no line and the lifecycle let the day's closes through). `reattest.sh` exits 1, so the run is red and the closes and reopens are withheld; the status, the status issue and the page are still published, the digest drawn `not re-attested today (compile)` with its last published clocks. Example: valkey@sha256:1a2b... ([the catalogue status issue](#the-catalogue-status-issue)) | Read the compile's own error above and follow its row; a malformed statement or exception file is fixed by pull request. Then dispatch the rescan |
+| `rescan` fails with `::error::reattest: cosign attest --type openvex --replace failed for <repo>@<digest>`, after two lines `::warning::reattest: cosign attest --type openvex --replace failed for <repo>@<digest> (attempt <k> of 3); trying again in 15s` | The OpenVEX attest failed on all three attempts, on the digest or on one of its platform manifests (the line then names that manifest's digest): Sigstore, Rekor or ghcr.io did not take the write. `rescan-out/reattest.jsonl` records `failed:"openvex attestation"` (since batch 2's pull request C: before, the line said `reattested:false` with no `failed` key and the lifecycle let the day's closes through). `reattest.sh` exits 1, so the run is red and the closes and reopens are withheld; the status, the status issue and the page are still published, the digest drawn `not re-attested today (openvex attestation)` with its last published clocks; the document compiled today is not read | Re-dispatch rescan once Sigstore and ghcr.io answer; cosign's own errors are above each warning |
 | The re-attestation step prints `::notice::reattest: REATTEST_DEFINITION_OF is set: the definition of each digest is not read by scripts/definition-of.sh, the helper is replaced by <helper>` | The environment variable `REATTEST_DEFINITION_OF` reached `reattest.sh`, so the re-attestation asked `<helper>` and not `definition-of.sh` which definition built each digest. It is the tests' seam. `rescan.yml` never names it (`lint-rescan-reads.sh`, rule R9), so in a workflow run the line means the variable came from outside the workflow file. The scan step still asked the real helper: if the two disagreed, a document was compiled under another definition and its accepted-risk statements were dropped | In a local test run, nothing. In a workflow run: find where the variable is set and remove it, then re-dispatch rescan so every document is compiled again under the definition the scan step used |
 | The invariants step warns `::warning::check-exceptions: <exception file>: no compile report in <dir> names the definition <name>, so no report is read for it and its exceptions get the largest applicable ceiling` | No digest was compiled under that definition today, so the tier check has no finding to rate the file's exceptions by and holds each to the largest applicable ceiling. That is expected for a definition with no published digest. It is not expected on a day the scan step refused or failed to compile every digest of that definition. The warning does not fail the run | Look for the scan step's error lines for that definition's digests and clear those; the next run tiers the file against real reports. Without such lines, nothing |
 | The invariants step fails with `::error::check-exceptions: compile report <file> cannot be read or names no definition in 'image', so its digest's reports cannot be tiered against any exception file`, followed by `::error::check-exceptions: <n> report(s) could not be paired with a definition, so the tiers are not fully evaluated (Req 6.51)` | A file `rescan-out/vex/<name>__<12 hex>.report.json` is not readable JSON or lacks the field `image`, so the tier check cannot say which definition that digest belongs to. `compile-vex.sh` writes the file in the scan step. Until the review of 2026-12-01 this was a warning and the digest's reports were left out, which rated an exception whose finding is reported on that digest alone as if it had no finding. Now it is an error: `check-exceptions.sh` exits 1 and the invariants step fails. The lines are printed after the tier results, and a tier breach does not hide them: on a day with a breach the breach lines and the pairing errors are printed in the same run | Read the scan step's group for that digest and the file in the run's artifact; re-dispatch rescan. If it recurs for the same digest, the compile is writing a broken report: bring the file to the owner |
@@ -3064,11 +3547,31 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | The rescan's step "removed repositories serve no tag": `::error::check-removed: <repository> (<definitions>) is no longer published but still serves <n> tag(s) to an anonymous consumer, unscanned; the first: <tags>` | A repository on the removed list can still be pulled from by tag, and nothing scans it | Delete the versions behind the tags, or the package (the owner's, register row M27). The run is red every day until the tags are gone or the repository refuses anonymous pulls. In a fork the repository may be upstream's: mark its entries `served_by: upstream` ([a published pair that leaves the tree](#a-published-pair-that-leaves-the-tree)) |
 | The rescan's step "removed repositories serve no tag": `::error::check-removed: <repository> (<definitions>): the anonymous pull-token request got no usable answer, so its tags are not known: <reason>`, or the same with `tag list request`. `<reason>` ends in `, after <n> attempts`. Before it, one line per retry: `retrying <url> in <n>s (attempt <m> of <total>): <reason>`, with `, as Retry-After asks` or `, Retry-After asked <n>s` after the seconds where the registry named a wait | The registry did not answer or answered another status (`HTTP <status>`); refused a later page (`HTTP <status> on a later page`); answered 401, 403 or 404 with something that is not its own refusal (`HTTP <status>, a rate limit`, `HTTP <status>, not JSON`, `HTTP <status>, JSON that is not an object`, `HTTP <status>, an answer without headers`, `HTTP <status>, an answer that is no refusal of the registry's own`); or answered 200 with something that is no token or no tag list (for example `HTTP 200 that is not JSON`) | Re-dispatch rescan when the registry answers again; the list is never read as "no tags" |
 | `rescan` fails with *"::error::rescan: the record of unscanned platform manifests … is missing"* | `rescan-out/unscanned.tsv`, which the scan step writes on every run, is not on disk, so nobody can say that every platform manifest was scanned | Read the scan step's log for why the record was not written; re-dispatch rescan |
-| `rescan` fails with *"::error::reattest: … could not be read through verification after 3 attempts"* | The registry shows an OpenVEX attestation on that digest, or could not say whether there is one, and no document verified against the declared identities (a registry or Sigstore outage, or an attestation by a signer the policy does not admit). The digest's document was not re-attested; closes, reopens and the status are withheld that day | Re-dispatch rescan. If it recurs, run `cosign verify-attestation --type openvex` against the digest with the README's identities and read the error. When the cause is no outage, the line comes back every day until the owner acts: [a previous OpenVEX document that no longer verifies](#a-previous-openvex-document-that-no-longer-verifies) |
-| `rescan` fails with *"::error::open-cve-issues: the open cve issues could not be read after … attempts"* | `gh issue list` failed on every attempt; the line ends with the last error. In the step "open cve issues (finding -> issue)" nothing is attested or re-attested, the closes and reopens are withheld, and no status or page is published that day; new issues are still filed when the dedup step's own read succeeds. In the dedup step no issue is filed, and the status and the page still run. In the step "fill in the EPSS and KEV cells of open cve issues" no open issue is edited that day, and new issues are still filed | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
+| `rescan` fails with *"::error::reattest: … could not be read through verification after 3 attempts"* | The registry shows an OpenVEX attestation on that digest, or could not say whether there is one, and no document verified against the declared identities (a registry or Sigstore outage, or an attestation by a signer the policy does not admit). The digest's document was not re-attested, and `rescan-out/reattest.jsonl` records `failed:"previous document unreadable"`; the closes and reopens are withheld that day, and the status, the status issue and the page are still published, the digest drawn `not re-attested today (previous document unreadable)` with its last published clocks | Re-dispatch rescan. If it recurs, run `cosign verify-attestation --type openvex` against the digest with the README's identities and read the error. When the cause is no outage, the line comes back every day until the owner acts: [a previous OpenVEX document that no longer verifies](#a-previous-openvex-document-that-no-longer-verifies) |
+| `rescan` fails with *"::error::open-cve-issues: the open cve issues could not be read after … attempts"* | `gh issue list` failed on every attempt; the line ends with the last error. In the step "open cve issues (finding -> issue)" nothing is attested or re-attested, the closes and reopens are withheld, and no status or page is published that day; new issues are still filed when the dedup step's own read succeeds. In the step "fill in the EPSS and KEV cells of open cve issues" no open issue is edited that day, and new issues are still filed. The dedup step has its own line, the next row | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
+| `rescan` fails with *"::error::open-cve-issues: the cve issues (open and closed) could not be read after … attempts: …"*, after lines *"retrying gh api (all cve issues) in …s (attempt … of …): …"* | The dedup step's read of every cve issue, open or closed (`open-cve-issues.sh filed`, `gh api --paginate "repos/{owner}/{repo}/issues?state=all&labels=cve&per_page=100&sort=created&direction=asc"`; F76, Req 6.65) failed on every attempt, or answered with something that is not a JSON list of objects per page; the line ends with the last error. The step "dedup, already-filed CVE issues (open or closed)" leaves no list, so no issue is filed that day; the status and the page still run. On a green day the step's log reads *"already filed (open or closed): N"* | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
 | `rescan` fails with *"::error::open-cve-issues: 500 open cve issues came back, the limit of the read; …"* | The read asks GitHub for at most 500 open issues labelled cve, and that many came back. The list may be cut, so the script gives no answer and does not retry; the step it ran in fails as in the row above | Raise `LIMIT` in `scripts/open-cve-issues.sh` by pull request, then re-dispatch rescan |
-| `rescan` fails with *"::error::status-issue: the status issue could not be read after … attempts: …"* | The read of the open issues (`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc"`) failed on every attempt, or answered with something that is not a JSON list per page; the line ends with the last error. The step "catalogue status, the previously published data (Req 6.46)" fails, so no status issue, no status upload and no catalogue page are published that day and the check of the inactive definitions does not run. No second status issue is opened; the existing one and its clock history are untouched | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
-| `rescan` fails with *"::error::status-issue: … open issues carry the status marker, the lookup needs exactly one: #…, #…; close all but the one holding the clock history"* | More than one open issue carries the marker `<!-- catalogue-status -->`. The lookup cannot say which one holds the clock history and does not pick the first; the step fails as in the row above, every day until one is left | Close all but the one holding the clock history by hand: that is the issue the rescan has been editing daily, usually the older one. Then re-dispatch rescan. See [the catalogue status issue](#the-catalogue-status-issue) |
+| `rescan` fails with *"::error::status-issue: the status issue could not be read after … attempts: …"* | The read of the issues, open and closed (`gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100&sort=created&direction=asc"`) failed on every attempt, or answered with something that is not a JSON list per page; the line ends with the last error. The step "catalogue status, the previously published data (Req 6.46)" fails, so no status issue, no status upload and no catalogue page are published that day and the check of the inactive definitions does not run. No second status issue is opened, none is closed; the month's issue and its clock history are untouched | Re-dispatch rescan once GitHub's API answers; the line's last error names what it said |
+| `rescan` fails with *"::error::status-issue: … issues carry the status marker without a month marker (legacy), the lookup needs at most one: #…, #…; remove the catalogue-status marker line from the body of every issue except the one holding the clock history (closing them is not enough, closed issues are read too)"* | More than one issue, open or closed, carries the marker `<!-- catalogue-status -->` and no month marker. The lookup cannot say which one holds the clock history and does not pick the first; the step fails as in the row above, every day until one is left. Several refusals of one day share one line, joined by `; ` | Keep the one holding the clock history (the one the rescan has been editing, usually the older one) and delete the line `<!-- catalogue-status -->` from the others' bodies: the lookup reads closed issues too, so closing them is not enough. Then re-dispatch rescan. See [the catalogue status issue](#the-catalogue-status-issue) |
+| `rescan` fails with *"::error::status-issue: #… carries the month marker "…", which is not a month YYYY-MM (01 to 12); correct the marker"* | An issue's `<!-- catalogue-status-month: … -->` names no month (`2026-1`, `2026-13`). It is refused by name, never read as the legacy issue; the step fails as above | Edit the marker in that issue's body to the month the issue holds, then re-dispatch rescan |
+| `rescan` fails with *"::error::status-issue: #…, #… both name …; remove both markers (the catalogue-status marker line and the catalogue-status-month marker line) from every issue for that month except the one holding its history"* | Two issues, open or closed, carry the same month marker; the lookup cannot say which one holds that month's history. The step fails as above. When they name the run's month and one is closed, the line "is closed; reopen it" is not added: the advice here clears both | Keep the one the rescan has been editing and delete both markers from the others' bodies: an issue left with only `<!-- catalogue-status -->` reads as a second legacy issue beside #151 and is refused by the row two above. Then re-dispatch rescan |
+| `rescan` fails with *"::error::status-issue: #… names …, a month later than …, the month of the run; correct the marker or the clock"* | An issue's month marker names a month after the run's UTC month: a marker typed wrong, or a runner clock that is wrong. The rescan never closes such an issue; the step fails as above | Correct the marker by hand (or, if the clock is wrong, re-dispatch once it is right) |
+| `rescan` fails with *"::error::status-issue: #…, the issue of …, the month of the run, is closed; reopen it, or a second … issue would start without its history"* | The month's issue was closed by hand. Edited, it would stay closed; rolled over, a second issue for the month would start without the month's history. The step fails as above | Reopen the issue the line names, then re-dispatch rescan |
+| `rescan` fails with *"::error::catalogue status: the lookup answered '…' without an issue number; nothing is published on a guess (F72)"* or *"::error::catalogue status: the lookup's answer '…' is none of current, rollover, none (F72)"* | Two guards in the step "catalogue status, the previously published data (Req 6.46)" that should not be seen: `status-issue.sh` answers `current N`, `rollover M` or `none` and is tested on it. If one appears, the script or the step's reading of its answer changed. The step fails, so nothing is published that day | Compare `scripts/status-issue.sh` and that step with the last green run; correct the change by pull request, then re-dispatch rescan |
+| `rescan` fails with *"::error::catalogue status: …/rescan-out/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"* | The step "catalogue status, the clocks over the supported set (Req 6.46)" found the re-attestation's work directory but no record, or an empty one: the re-attestation failed before it wrote a line for any digest. For example `reattest.sh`'s exit 2 when `catalogue-policy.yaml` names no issuer or no role that attests openvex (its line `::error::reattest: catalogue-policy.yaml names no issuer or no role that attests openvex …` is above): it empties the record and writes no line. A missing record is refused by name, never read as every digest missing: no status issue, no status upload and no catalogue page that day. On a day the record has lines, a digest whose re-attestation failed is held back alone and the status is published | Read the re-attestation step's error line and fix what it names; then dispatch the rescan |
+| `rescan` fails in the step "catalogue status, the clocks over the supported set (Req 6.46)" with `rescan-status: reattest-record: …/rescan-out/reattest.jsonl: no line for <repository>@<digest>, …`, or with `rescan-status: reattest-record: …/rescan-out/reattest.jsonl:<n>: <JSON error>` | The re-attestation record has no line for a digest the enumeration lists (each is named in full, `ghcr.io/mm-weber/dhc/valkey@sha256:…`), or its line `<n>` is not JSON. `reattest.sh` writes one line per digest on every path, re-attested, unchanged, skipped or failed, so a missing line means it stopped before that digest. The status reads each digest's attestation from its own line and does not guess one: no status issue, no status upload and no catalogue page that day | Read the re-attestation step's log for where it stopped; re-dispatch rescan |
+| `rescan` fails in the step "catalogue status, the clocks over the supported set (Req 6.46)" with `::error file=catalogue-policy.yaml::removed_pairs: …`, with `::error::removed_unpublished: … cannot be read`, or with `rescan-status: removed: open …/rescan-out/status/removed.txt: no such file or directory` | The removed list of `catalogue-policy.yaml` is malformed (validate's `lint-removed.sh` refuses the same list on a pull request), an `image.yaml` cannot be read, or the file the step writes for the status tool is gone. The status reads which repositories left the catalogue from that list and does not guess it empty, which would count their rows among the open findings: no status issue, no status upload and no catalogue page that day (Req 6.68) | Fix the entry or the file the line names; re-dispatch rescan |
+| `validate` fails in the step "renovate validator signatures" with `::error::npm-audit-signatures: the registry could not be read in 4 attempts (code FETCH_ERROR, …); the signatures and attestations of test/renovate were not judged (Req 7.5)` | The npm registry could not be read four times over about two minutes, as on 2026-12-07 when it answered an attestation read with "OK" where JSON belongs. No signature was judged, good or bad; the lines `npm-audit-signatures: retrying …` above it show each retry | Re-run the job later. If the step fails with npm's own verdict instead (for example "1 package has an invalid registry signature"), that is a finding about the package, not a fault of the registry: do not re-run it away, look at the package named |
+| The summary's line "catalogue status" ends with *"; N digest(s) not re-attested today: <name>@sha256:<12 hex>,… (Req 6.63)"*, and the run is red | The re-attestation of those digests failed today: each has a `failed` line in `rescan-out/reattest.jsonl`, and the re-attestation step printed an `::error::reattest:` line for each. The status, the status issue and the page were still published for every definition: those digests read `not re-attested today (<step>)` on their cards, their findings keep their last published clocks, their repositories write no fix date today, and a finding new on such a digest today is `undecided`, drawn from the report, its row marked `"attestation": "not re-attested today"` in the JSON. The lifecycle withheld the day's closes and reopens | Follow the row of each `::error::reattest:` line in the re-attestation step; once its cause is cleared, re-dispatch rescan or let the next scheduled run re-attest the digest |
+| The summary's line "catalogue status" ends with *"; the re-attestation record could not be read whole (jq failed on a line of it, …), so digests may be missing here"*, and the re-attestation table ends with a line saying the same | `jq` failed on a line of `rescan-out/reattest.jsonl`; the summary step's log names the line. A re-attestation killed while writing (a cancelled or timed-out run) leaves its last line cut off: `jq` stops there, the digests named are the ones whose `failed` lines came before it, and the digests after it have no line at all. A whole line `jq` cannot process is reported and passed over, so only its row is missing. The rest of the summary is printed as on any day. The status step refuses a record it cannot read (`.../reattest.jsonl:<line>: unexpected end of JSON input`), so no status is published on a day the last line is cut off | Read the re-attestation step's log for where it stopped, then re-dispatch rescan or let the next scheduled run write a whole record. If the step ended normally and the note still shows, a whole line has a shape the summary's `jq` cannot read: compare the line the log names with what `scripts/reattest.sh` writes |
+| `rescan`, step "issue lifecycle, applied", fails with *"::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why; …); closes and reopens are withheld today (Req 6.54)"* | The step could not read `rescan-out/reattest.jsonl` whole; the log line just above it is the tool's own and says why. Usually it is `jq` on a last line cut off because the re-attestation was killed while writing. The step applied nothing: no issue was closed, reopened or relabelled today. The summary's line "catalogue status" carries the matching note (the row above) | As for the summary's note: read the re-attestation step's log for where it stopped, then re-dispatch rescan or let the next scheduled run decide again on a whole record |
+| `rescan`, step "catalogue status, published to the status issue (Req 6.47)", fails with `usage: status-publish.sh <answer-file> <body-file> <month> <previous-body-file>` (exit 2), alone or followed by *": the month '…' is not YYYY-MM (month 01 to 12)"*; or with *"::error::status-publish: the lookup's first line '…' is none of 'current N', 'rollover M', 'none'; nothing published"*, *"::error::status-publish: the lookup's line '…' is neither 'close K' nor 'legacy K'; nothing published"*, *"::error::status-publish: the lookup names #… legacy but not to close; nothing published"*, *"::error::status-publish: the lookup's answer … cannot be read; nothing published"*, *"::error::status-publish: the status body … is missing or empty; nothing published"*, *"::error::status-publish: the previous body … cannot be read; it says whether #… is the legacy issue; nothing published"*, *"::error::status-publish: GITHUB_SERVER_URL and GITHUB_REPOSITORY must both be set (they name the issue's URL); nothing published"* or *"::error::status-publish: DHC_TODAY '…' is not a plain ISO date (YYYY-MM-DD); nothing published"* | Guards of `scripts/status-publish.sh` that should not be seen: the lookup step hands over the month (`date -u +%Y-%m`) and the lookup's whole answer in `answer.txt`, the status step writes the body, and the runner sets both variables. The script checked its inputs before asking `gh` anything, so nothing is created, edited or closed | Compare the step, `scripts/status-issue.sh` and `scripts/status-publish.sh` with the last green run; correct the change by pull request, then re-dispatch rescan |
+| `rescan` fails with *"::error::status-publish: editing the month's issue #… failed; no issue was closed (F72, Req 6.47)"* | On a `current` day, `gh issue edit` of the month's issue failed; the issue keeps the body of the day before and nothing else is touched | None, or re-dispatch rescan once GitHub's API answers |
+| `rescan` fails with *"::error::status-publish: creating the issue 'Catalogue status …' failed; no issue was closed, the next run rolls over again (F72, Req 6.67)"* | On a rollover (or the first status ever), `gh issue create` failed. The create comes first, so nothing else changed: the earlier issue is still open with its title. The status artifact and the page of the day are not affected by this step | None, or re-dispatch rescan once GitHub's API answers; the next run rolls over again |
+| `rescan` fails with *"::error::status-publish: the created issue's URL '…' ends in no issue number; no issue was noted, retitled or closed (F72)"* | The month's issue was created, but the last line of gh's answer could not be read as its URL, so the script comments on, retitles and closes nothing. The next run's lookup finds the new issue by its month marker, answers `current` and lists the earlier issue as `close` (and `legacy` when it is #151) | None; the next run closes the earlier issue. If the line repeats, read gh's answer in the step's log |
+| `rescan` fails with *"::error::status-publish: the rollover note on #… failed; #… is the month's issue, #… stays open and the next run closes it (F72, Req 6.67)"* | The month's issue exists; the comment "Closed at the monthly rollover; continued in #…" on the earlier issue failed, so that issue was neither retitled nor closed | None; the next run's lookup lists it as `close` (and as `legacy` when it is the legacy issue), and the publish step comments, retitles the legacy issue and closes it |
+| `rescan` fails with *"::error::status-publish: retitling the legacy issue #… failed; it stays open and the next run retitles and closes it (F72, Req 6.67)"* | On the rollover from the legacy issue (#151), its comment was written but the title "Catalogue status (legacy, to YYYY-MM-DD)" was not set | None; the next run answers `current` with `close 151` and `legacy 151`, comments again, retitles #151 with that run's date and closes it (review of PR B, finding 2). Before that review the next run closed #151 without the title and the owner set it by hand |
+| `rescan` fails with *"::error::status-publish: closing #… failed; the next run's lookup lists it again to close (F72, Req 6.67)"* | The comment (and, for the legacy issue, the title) was written; `gh issue close` failed | None; the next run comments again (and retitles the legacy issue again) and closes it |
 | `rescan` fails with *"::error::status-issue: the body file … could not be written"* | The lookup read the open issues but could not write the file the line names. That file holds the status issue's body, or is created empty when there is no status issue yet; the line is the same in both cases. The cause is on the runner: the file's directory is missing or not writable, the name is an existing directory, or the content could not be produced or moved into place. The content goes through a temporary file that is moved into place, so no half-written file and no temporary file is left; no issue number is passed on and the step fails as in the rows above. The status issue and its clock history are untouched | Re-dispatch rescan. If it recurs, read the step "catalogue status, the previously published data (Req 6.46)": it creates the directory (`mkdir -p "$OUT/status"`) before the lookup |
 | The page job fails with *"::error::catalogue page: … still serves generated_at '…' after the deployment, expected …"* | The served `metrics.json` never showed this run's `generated_at` (a UTC timestamp to the second) in twelve reads ten seconds apart: the deployment did not go live, or the CDN still serves an earlier run's data. An earlier run of the same day does not satisfy the check | Read the deploy step of the page job; re-dispatch rescan |
 | `validate` or the rescan's expiries step: *"::error file=triage/accepted-risk/…,line=…::risk treatment (Req 6.11): … has expired_at '…'"*, ending *"not a YYYY-MM-DD date, so Trivy will never expire it"*; or the same with *"(Req 6.7)"*, *"has decided_at '…'"* and the ending *"not a YYYY-MM-DD date, so its ceiling cannot be measured"* | The field carries something other than a plain date, most often a time of day (`2027-02-20 00:00:00`), which YAML reads as a datetime. `lint-accepted-risk.sh` refuses it and does not cut it to its day | Write the day alone, `YYYY-MM-DD`, in `triage/accepted-risk/<image>.yaml` |
@@ -3079,8 +3582,15 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | `validate`, step "published pairs leave recorded, published VEX claims stay, compat review dates move with a decision (F8, F17, F23)": *"::error file=chart/…/chart.yaml::compat decision (Req 4.8): review_by moved from … to … but decided_at stayed …; record a new decision (a later decided_at)"*, or *"… but decided_at … is not later than the base's …; record a new decision (a later decided_at)"* | The pull request, or the push to `main`, changed the decision's `review_by` against the base without a `decided_at` later than the base's (finding F17, the owner's option B of 2026-12-02). Example: decided 2026-11-23, `review_by` 2026-12-24 moved alone to 2027-02-23 gives `review_by moved from 2026-12-24 to 2027-02-23 but decided_at stayed 2026-11-23; record a new decision (a later decided_at)` | Re-decide: today as `decided_at`, a `review_by` at most 92 days later, and the reasoning in the chart README (`decided_at` 2026-12-20 with `review_by` 2027-03-20 passes); or put the base's `review_by` back |
 | `validate` fails with *"::error file=chart/…/chart.yaml::compat decision (Req 4.5): decided_at … is after today …; a decision is dated the day it is made"* | `decided_at` lies in the future, which would start the 92 days late (finding F17) | Write the day the decision was made |
 | `validate` fails with *"::error file=chart/…/chart.yaml::compat decision (Req 4.8): review_by … has passed (today …); record a dated re-decision (a new decided_at and review_by) or retire the variant"* | The review date of the compat decision (register row M13) has passed; it fails from the day after `review_by` | Re-decide with a new `decided_at` and `review_by`, or retire the variant |
+| The rescan's step "authenticity signals (Req 3.10, 3.13, 4.9)" fails with `::error::check-authenticity: chart <name>: chart.yaml does not parse; its compat review-by date was not evaluated (Req 4.10)`; the summary reads *"compat review-by dates: not evaluated for N chart(s) whose chart.yaml does not parse (Req 4.10)"* | `chart/<name>/chart.yaml` is not valid YAML, so the review-by date of its compat decision could not be read (finding F58). Example: in the valkey chart's `compat:` block, `review_by:` indented one space less than `reason:`. The chart is recorded as not evaluated (`ok: null` in `authenticity.jsonl`), counted in the "not measured" of the line "authenticity signals", and the script exits 2, so the run is red. No `supply-chain` issue is filed for it. On such a day the summary does not give the lapsed count of the other charts; the step log still names each lapsed one on its `::warning::` line. `validate` refuses such a file on a pull request (finding F58), so it reaches `main` by a direct push. Before batch 2's pull request A the chart was skipped without a word | Repair the file by pull request, then re-dispatch rescan |
+| Rescan summary: *"compat review-by dates: not evaluated, check-authenticity.sh did not finish (the authenticity step names why; Req 4.10)"* | `check-authenticity.sh` stopped before its closing line (`check-authenticity: … lapsed compat review-by date(s) …`), so no compat date was read (finding F58). The known cause is the read of the active set refusing: the step log carries `::error::active_definitions: no catalogue-policy.yaml under … (Req 1.13)` or a line `::error file=catalogue-policy.yaml::active_definitions: … (Req 1.13)` naming what is wrong with `active_set`. The script stops before any signal too, so the line "authenticity signals" reads 0 verified, 0 mismatched, 0 not measured, and the step is red. Before batch 2's pull request A this case printed *"0 lapsed compat review-by date(s)"* | Repair what the error line names by pull request, then re-dispatch rescan |
 | `validate` fails with *"::error::lint-compat: catalogue-policy.yaml compat_ceiling is None; it is required, whole days written as `<n>d`"*, exit 2 (or the same naming the value found) | `compat_ceiling` is missing from `catalogue-policy.yaml` or not whole days like `92d`; no decision is judged without it | Restore `compat_ceiling: 92d` |
 | *"::error::lint-accepted-risk: DHC_TODAY '…' is not a plain ISO date (YYYY-MM-DD), refusing rather than reading the wall clock instead"*, exit 2; the same line from `check-exceptions` and `lint-compat` | `DHC_TODAY`, the variable that sets the day for a test or a replay, is set to something that is not exactly `YYYY-MM-DD` (`2026-12-1`, a timestamp). The script does not fall back to the wall clock, so a mistyped day cannot pass as today. No workflow sets the variable | Unset `DHC_TODAY`, or set it to a plain date |
+| `validate`, step "register review dates have not passed (F92; Req 9.14)": `::error::lint-register-dates: <id>: review-by <date> passed <n> days ago (Req 9.14)` | The row's review date in the manual controls register (`docs/CONVENTIONS.md`) is before today. Example: `::error::lint-register-dates: M5: review-by 2026-10-22 passed 44 days ago (Req 9.14)` on 2026-12-05. The step fails every pull request until the row changes, whatever the pull request touches | Do the review the row names (M5: re-measure cosign v3), record it (a LOG entry), then write the next date in the row's "Review by" cell in the same pull request |
+| The same step: `::error::lint-register-dates: <id>: review-by cell does not start with a date, none or per` | The cell starts with something else: a name before the date (`valkey: 2026-12-24`, M13's old cell), a word (`soon`), a date with a time of day, or nothing | Start the cell with a plain `YYYY-MM-DD` date, `none`, or `per ` (`per entry`); a date kept elsewhere is written `none: the date lives in ...`, as M13 does |
+| The same step: `::warning::lint-register-dates: <id>: review-by <date> has <n> days left (window 14 days, Req 9.14)` | The date is at most `expiry_warning` days ahead; a warning, the step stays green | Plan the review before the date; the rescan's summary lists the same line daily |
+| The same step: `::error::lint-register-dates: docs/CONVENTIONS.md: no '## Manual controls (Req 9.14)' section, so the register cannot be read`, or `... no table under '## Manual controls (Req 9.14)'`, or `... the register under '## Manual controls (Req 9.14)' has no 'Review by' column` | The heading was renamed, the table moved or split from its heading, or the column renamed | Restore the heading, the table right under it, and the `Review by` column header |
+| The rescan's summary, section "Register review dates": `_not evaluated: lint-register-dates.sh exited 2; the step log names the cause_` | The lint could not read the warning window: `expiry_warning` missing from `catalogue-policy.yaml` (the log shows `::error::triage-policy: expiry_warning is missing (catalogue-policy.yaml triage section, Req 6.49)`), or PyYAML not importable. The step does not fail the run | Repair the cause named in the log; the next rescan lists the dates again. `validate` fails on the same cause |
 | A compile step fails with *"compile-vex: scan report '…' has no CreatedAt that reads as a time, so the day of the evidence is unknown; refusing to measure exceptions against the wall clock"* | The scan report handed to the compiler has no `CreatedAt`, or one that is not a timestamp: a cut or hand-made report. Dated by the wall clock instead, the compile would not be reproducible from its inputs | Read the scan step that wrote the report and scan again; Trivy writes `CreatedAt` into every report |
 | `validate`, step "time rule, clocks in UTC and one day reader (T1 to T4)": *"::error file=<path>,line=<n>::lint-time: T1 the clock command is called without -u; …"* (or `T2`, `T3`, `T4`), then *"lint-time: <n> violation(s)"* | A script, a suite or a workflow reads the clock in local time (T1: `date` without `-u`; T2: `datetime.now()`, `utcnow`, `today`), defines its own `as_date` or `as_day` (T3), or takes `max(` over a name ending in `stamps` (T4) | Fix the named line: add `-u`; read the clock with `datetime.timezone.utc`; import `as_day` from `scripts/days.py`; parse the timestamps before comparing them. The lint reads text: a comment after code on the line and a `date` at a command position inside a quoted string count too |
 | The gate or `rescan` fails with *"::error::check-exceptions: no usable KEV set at …: …; the tiers cannot be evaluated, refusing rather than evaluating without it (Req 6.59, 6.60)"* | The KEV file downloaded and parsed but is not the catalogue. The middle of the line says which: *"it has no 'vulnerabilities' list"*, *"its 'vulnerabilities' list is empty"*, *"it has no usable 'count' to check its … entries against"* or *"its 'count' says … but the list holds …"* (an empty object, an API message such as a rate limit, a cut download). The same line with an exception name in brackets, such as *(JSONDecodeError)*, is a file that does not parse or is missing. No tier is evaluated: the pull request fails closed, and in the rescan the reporter and the status refuse the same file (next row) | Re-run the pull request's checks or re-dispatch rescan; if it recurs, fetch the address `triage-policy.sh . kev-feed` prints and read what it serves |
@@ -3092,7 +3602,6 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | `rescan` fails with *"::error::fill in the cells: …/cves.txt is missing, the ids the EPSS lookup asked for; no open issue is edited today (F18)"*, or the fill-in step's log ends with *"rescan-report: asked: …"* | A guard that should not be seen, as in the row above. The enrich step's lookup reads the same list and ends with exit code 2 when it cannot (two rows up), after which this step is skipped; so the line means a step's `if:` condition or the handling of the file changed, or the file went away between the two steps. What the guard protects: without the list the step cannot tell an id that has no score from an id nobody asked about, so it edits no open issue, the KEV cells included. Checked only on a day the lookup answered; the day's new issues are still filed | Compare the `if:` conditions and the scan step, which writes `cves.txt`, with the last run that was green; correct the change by pull request, then re-dispatch rescan |
 | An open issue's EPSS cell still says `unavailable (lookup failed on <date>)` although later lookups answered | By design: the cell is filled in only for an id the day's lookup asked for, and the finding has not been in the supported reports since (its platform manifest was not scanned, or the finding is gone and the issue waits for its close). Nobody asked FIRST.org about the id, so the cell does not claim an answer | None. The first run that reports the finding again asks for the id and fills the cell in; an issue whose finding is gone is closed by the rescan on evidence |
 | `rescan`: the fill-in step's log shows *"rescan-report: epss: … (leaving the EPSS cells alone)"* | The EPSS file on disk is no score list: it cannot be read, does not parse, or parses but holds no `data` list (the middle of the line says which). A warning: the KEV cells are still refreshed and no EPSS cell is rewritten, so an `unavailable` cell is not turned into `n/a` by a file that holds no answer | None; the next run whose file holds a data list fills the cells in |
-| Rescan summary: *"unresolved — no VEX applied"* for an image | The registry digest lookup failed; the scan ran unsuppressed (safe direction — may refile issues) | Check the image/tag exists on ghcr; re-dispatch rescan |
 | Kyverno gate fails `require-image-digest` on a new chart | Tag-only or placeholder image reference | Pin the real digest; if the image hasn't published yet, leave it unpinned and land the image first (never placeholder) |
 | `validate` fails at "chart pins and compat decisions (Req 4.5, 4.8)" with *"upstream.version: '>=0.0.0' is not a regex match."* | The chart pin is not one exact version: a range, a wildcard or build metadata (finding F15). Helm would read it as a constraint and could render a newer chart | Pin one exact version (`X.Y.Z`, one leading `v` only where the repository writes it) and its sha256: [bumping a chart pin by hand](#bumping-a-chart-pin-by-hand) |
 | `validate` fails at the same step with *"upstream.sha256: Required field missing"*, or *"upstream.sha256: '…' is not a regex match."* | The pin has no archive checksum, or one in another shape (upper case, too short, a `sha256:` prefix) | Record the 64 lower-case hex of the archive: [bumping a chart pin by hand](#bumping-a-chart-pin-by-hand) |
@@ -3161,9 +3670,12 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
   source of the build and e2e matrices and the tracking scope. A definition
   outside it is inactive: frozen, never deleted, its published tags still
   scanned and attested daily.
-- **Catalogue status issue**: the one issue the rescan rewrites daily with
-  every finding's clocks (first seen, decided, fixed) and a fenced JSON block,
-  the same data as the `catalogue-status` artifact.
+- **Catalogue status issue**: the month's issue, "Catalogue status YYYY-MM",
+  which the rescan rewrites daily with every finding's clocks (first seen,
+  decided, fixed) and a fenced JSON block, the same data as the
+  `catalogue-status` artifact; a month's first status opens a new one from
+  the open findings and closes the previous one (#151, from before F72, is
+  the legacy issue).
 - **Resolved labels**: `resolved:fixed`, `removed`, `not_affected`,
   `accepted`, `absent`: the evidence grade the rescan closed a cve issue on,
   declared in `catalogue-policy.yaml`.

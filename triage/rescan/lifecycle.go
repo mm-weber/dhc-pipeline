@@ -248,19 +248,13 @@ func without(labels []string, keep string) []string {
 // (Req 6.56); a closed issue reopens when its finding is reported again on
 // a supported digest (Req 6.57). A supported digest without a complete set
 // of reports today blocks every close, because absence cannot be read from
-// a scan that did not happen; a reopen needs only the positive evidence. A
-// digest scanned without its VEX (the compile failed) is evidence of
-// nothing: its reports list covered findings as reported.
+// a scan that did not happen; a reopen needs only the positive evidence.
 func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sightings := map[string][]sighting{}
 	examined := []digestRef{}
 	unscanned := []string{}
 	for _, d := range in.Digests {
 		complete, missing := d.scanState()
-		if d.VEXUnresolved {
-			unscanned = append(unscanned, fmt.Sprintf("%s (%s)", refOf(d.Repository, d.Digest), missing[0]))
-			continue
-		}
 		if !complete {
 			what := "no report today"
 			if len(missing) > 0 {

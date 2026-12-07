@@ -57,6 +57,15 @@ jobs:
       - name: every convention names its check or review (F28; Req 7.4)
         run: scripts/lint-conventions.sh
 
+      # The owner's option 3 on finding F92 (2026-12-05; Req 9.14): every
+      # 'Review by' cell of the manual controls register in
+      # docs/CONVENTIONS.md starts with a date, none or 'per ', and a date
+      # before today fails the job by row id (M5 passed 2026-10-22 unseen).
+      # A date within triage.expiry_warning only warns; the daily rescan
+      # reports both. PyYAML (the policy window) from the yamllint step above.
+      - name: register review dates have not passed (F92; Req 9.14)
+        run: scripts/lint-register-dates.sh
+
       # Req 9.20 (task 19.3): every relative link and heading anchor in every
       # tracked Markdown file resolves. lychee runs offline: no remote address
       # is fetched, so the answer never depends on another site being up, and
@@ -387,6 +396,8 @@ jobs:
         run: scripts/epss-lookup_test.sh
       - name: status issue read unit tests (F4; Req 6.46, 6.47)
         run: scripts/status-issue_test.sh
+      - name: status issue publish unit tests (review of PR B, finding 3; F72; Req 6.47, 6.66, 6.67; stub gh)
+        run: scripts/status-publish_test.sh
       - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
         run: scripts/check-unscanned_test.sh
       - name: definition of a digest, read from its build record, unit tests (F25; stub crane)
@@ -448,6 +459,9 @@ jobs:
       - name: conventions marking lint unit tests (F28; Req 7.4)
         run: scripts/lint-conventions_test.sh
 
+      - name: register review-date lint unit tests (F92; Req 9.14)
+        run: scripts/lint-register-dates_test.sh
+
       - name: Dependabot alert read check unit tests (F14; Req 3.14)
         run: scripts/check-alert-read_test.sh
 
@@ -478,6 +492,8 @@ jobs:
         run: scripts/unpack-provenance_test.sh
       - name: provenance self-check unit tests (Req 2.9, 2.28; stub cosign)
         run: scripts/check-provenance_test.sh
+      - name: npm audit signatures retry unit tests (Req 7.5; stub npm)
+        run: scripts/npm-audit-signatures_test.sh
 
       # The two provenance scripts once more, against the tools themselves:
       # the pinned crane and cosign, a throwaway registry on 127.0.0.1 and
@@ -529,9 +545,11 @@ jobs:
         working-directory: test/renovate
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      # The script runs npm audit signatures in test/renovate and runs it again
+      # when the registry cannot be read (the fault of 2026-12-07); a refused
+      # signature is never retried (Req 7.5).
       - name: renovate validator signatures
-        working-directory: test/renovate
-        run: npm audit signatures
+        run: scripts/npm-audit-signatures.sh test/renovate
 
       - name: renovate config + manager fixtures
         run: |

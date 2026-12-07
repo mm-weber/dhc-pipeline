@@ -220,7 +220,9 @@ too.
 
 Catalogue-level advisories (a revoked digest, a wrong published status, a
 compromised input) are published as GitHub repository security advisories on
-this repository. None has been published as of 2026-09-07.
+this repository. One has been published, in a drill:
+[GHSA-mxcv-w9jx-vj6j](https://github.com/mm-weber/dhc-pipeline/security/advisories/GHSA-mxcv-w9jx-vj6j),
+on 2026-11-07, for the drill revocation under "Revocation" below.
 
 ## Revocation
 
@@ -232,7 +234,10 @@ is the user manual's section
 [Revoke a digest](docs/user-manual.md#revoke-a-digest); it names the
 moves GHCR actually has. The daily rescan fails by name while any catalogue
 tag still references a recorded digest, and the status issue lists every
-entry. No digest has been revoked.
+entry. One digest has been revoked, in a drill: drill-app's
+`sha256:cf147012fad2...`, withdrawn on 2026-11-05 with no replacement and its
+version deleted, nothing compromised (drill 16.12, the only entry in
+[`triage/revocations.yaml`](triage/revocations.yaml)).
 
 ## Upstream authenticity, per definition
 
@@ -275,14 +280,21 @@ and contains DHI-origin content, licensed under the Apache License 2.0
 third-party packages carry their own upstream licences, enumerated in the
 SBOMs attested to each platform manifest. The evidence is
 [`data/dhi-terms-2026-08-21.md`](data/dhi-terms-2026-08-21.md), a
-documentation and licensing analysis dated 2026-08-21, not legal advice. Its
-residual ambiguity, stated as it states it: the Docker Subscription Service
-Agreement's section 2.1 "not on a standalone basis" restriction and the
-Apache-2.0 standalone-redistribution grant are not reconciled in any single
-Docker document; the memo takes the position that Apache-2.0 governs the
-Community images and flags the point as unresolved. Its sources are
-re-verified by 2026-11-21. "Docker" and "Docker Hardened Images" are Docker,
-Inc.'s names, used here descriptively; this catalogue is not affiliated with,
+documentation and licensing analysis dated 2026-08-21, re-verified on
+2026-12-04 in [`data/dhi-terms-2026-12-04.md`](data/dhi-terms-2026-12-04.md);
+neither is legal advice. The residual ambiguity: the Docker Subscription
+Service Agreement's section 2.1 and, since 2026-08-26, section 5 of the
+Docker Terms of Use allow Docker Images to be redistributed only "bundled
+with or incorporated into" one's own software products, "not on a standalone
+basis", while the Apache-2.0 grant allows standalone redistribution and the
+Terms of Use say they "do not limit or expand any rights granted under those
+open source licenses". No Docker document says in words which governs DHI
+content; the memos take the position that Apache-2.0 and the packages'
+upstream licences govern this catalogue, which ships dhi.io packages in its
+own builds and republishes no Docker image, and flag the point as
+unresolved. Its sources are re-verified by the date in register row M6 of
+`docs/CONVENTIONS.md`, which `scripts/lint-register-dates.sh` holds. "Docker" and
+"Docker Hardened Images" are Docker, Inc.'s names, used here descriptively; this catalogue is not affiliated with,
 sponsored by or endorsed by Docker, Inc.
 
 ## Status

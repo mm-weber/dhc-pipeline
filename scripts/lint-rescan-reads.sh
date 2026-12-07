@@ -17,9 +17,13 @@
 # two, so a failed read is never "no open issue to bring up to date". The
 # rules this lint holds:
 #   R1 step issues_map runs scripts/open-cve-issues.sh map, step dedup
-#      runs scripts/open-cve-issues.sh ids and step refresh runs
+#      runs scripts/open-cve-issues.sh filed (the ids of every cve issue,
+#      open or closed; F76, Req 6.65) and step refresh runs
 #      scripts/open-cve-issues.sh bodies (the script is the tested read
-#      that refuses on a failed read);
+#      that refuses on a failed read). Example for filed: CVE-2026-100349
+#      on kin-openapi in grafana, its issue closed, reported again on a day
+#      the lifecycle withholds reopens; read with mode ids (open issues
+#      only) a second issue is filed, read with mode filed none is;
 #   R2 no line of those run blocks that calls scripts/open-cve-issues.sh
 #      carries a fallback (a "||" anywhere on that line);
 #   R3 the consumer of each read runs only when its read succeeded: step
@@ -34,16 +38,207 @@
 #      scripts/lint-rescan-steps.sh, not here;
 #   R6 step status_previous runs
 #      scripts/status-issue.sh "$OUT/status/previous.md" (the tested lookup
-#      of the one open status issue, which retries, fails by name and
-#      refuses more than one marked issue; F4), that command carries no
+#      of the month's status issue, which retries, fails by name and
+#      refuses what it cannot judge; F4, F72), that command carries no
 #      fallback (no "||" anywhere in it) and, stripped, is exactly
-#      number=$(scripts/status-issue.sh "$OUT/status/previous.md") (inside a
+#      answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")
+#      (the one-argument call of before F72 is a usage error, exit 2; inside a
 #      list such as '... && echo x', or as an argument, a failed call does
 #      not fail the step), the run block has a line 'set -e...' (set -e or
 #      set -euo pipefail) before the call (the job's shell is 'bash {0}',
 #      so only that line makes a failed lookup fail the step), it holds no
 #      'gh issue list' and no 'gh issue view' of its own, and step status's
-#      if: names steps.status_previous.outcome == 'success';
+#      if: names steps.status_previous.outcome == 'success'. And (F72, Req
+#      6.47, 6.66, 6.67; review of PR B, finding 3) the publish is the tested
+#      scripts/status-publish.sh, never inline shell: step status_previous
+#      hands the lookup's whole answer on in a file, a line that is exactly
+#      printf '%s\n' "$answer" > "$OUT/status/answer.txt", and step
+#      status_publish has a command that, stripped, is exactly
+#      scripts/status-publish.sh "$OUT/status/answer.txt"
+#      "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md"
+#      >> "$GITHUB_OUTPUT" (no fallback, nothing around it), a 'set -e...'
+#      line before it, and no 'gh ' call of its own. Example: the first
+#      December run answers 'rollover 151'; the script creates "Catalogue
+#      status 2026-12" first, then #151 gets the note, the legacy title and
+#      is closed, so a failed create changes nothing and the next run rolls
+#      over again. Inline, all nine workflow mutants of that order survived
+#      (dropping --rollover, not closing #151, new=${url}). And (F71, Req
+#      6.63) the status is built after a failed re-attestation, from its
+#      record: in the run block of step status a command calls
+#      cmd/rescan-status and every such command carries
+#      --reattest-record "$OUT/reattest.jsonl", and a line before the first
+#      such command tests [ -s "$OUT/reattest.jsonl" ] (the guard: every
+#      line before that command that holds the test)
+#      (scripts/reattest.sh's exit 2, unusable inputs, writes no line, and a
+#      missing or empty record is refused by name, never read as every
+#      digest missing; '[ -e' would let an empty record through). No other
+#      step of any job of the workflow calls cmd/rescan-status in its run
+#      block (comment lines left out): the status is built by step status
+#      alone, behind its guard and with --reattest-record, and a second
+#      build (a preview step, say) would publish or preview a status the
+#      record never reached. The guard
+#      is run, not read: the step's lines from its first through the LAST
+#      guard line (and the lines its trailing backslashes continue onto, so
+#      a second test of the record after the first, as
+#      '[ -s "$OUT/reattest.jsonl" ] && exit 0', is run too), then an
+#      echo of a marker word, are run under bash in a temporary folder whose
+#      OUT holds made-up copies of the inputs the lines above the guard ask
+#      for (GUARD_INPUTS), three times: without reattest.jsonl and with an
+#      empty one they must exit non-zero and print a line starting
+#      '::error::' that names reattest.jsonl, and with a record of one line
+#      they must exit 0 and print the marker (not ending within the
+#      timeout, 20 seconds, is a refusal too; LINT_RESCAN_READS_TIMEOUT, a
+#      whole number of seconds of at least 1, shortens it for the tests, and
+#      on a timeout the run's whole process group is killed, so nothing the
+#      lines started lives on). Those lines may read no variable but OUT, which
+#      the runs set, and the names the lines above the guard use as their
+#      own (GUARD_NAMES, today the loop variable f), and name no other name
+#      declared under env: of the workflow, of the job that holds the step
+#      or of the step itself, with or without a '$' (bash reads a name bare
+#      in '[[ -v NAME ]]' and in '(( ))'); any other is unset in the runs
+#      (the env: names of the workflow are not handed to them), so a guard
+#      that depends on it is judged for one value only and the lint refuses
+#      it by name. Example: '[ "${STATUS_MODE:-}" = rollover ] ||
+#      [ -s "$OUT/reattest.jsonl" ] || { echo "::error::..."; exit 1; }'
+#      passes the three runs, but on the month's first run STATUS_MODE is
+#      rollover and the record is never tested; '[[ -v STATUS_MODE ]] || '
+#      in front of the guard holds no '$', yet step status declares
+#      STATUS_MODE under env:, so it is set on every run and the record is
+#      never tested. Examples, each written
+#      after the test: with
+#      '|| echo "::error::..."' and no exit, or a group ending in 'exit 0'
+#      or a bare 'exit' (it exits with the echo's status, 0), the step
+#      prints the refusal and goes on to the build, so the run without a
+#      record exits 0 and is refused; with an exit outside the group, as in
+#      '|| echo "::error::..."; exit 1', '|| echo "::error::..." && exit 1',
+#      '|| { echo "::error::..."; }; exit 1' or
+#      '|| { echo "::error::..."; exit 1; }; exit 1', the exit runs on every
+#      run, and a '!' before the test runs the group when the record is
+#      there, so either way the run with a record does not reach its end
+#      (on such a day the status would never be built) and is refused;
+#      '|| { : "::error::..."; exit 1; }', a ':' where the echo stood, exits
+#      1 but prints nothing, so the step goes red without saying why; its
+#      run without a record is refused. Step summary names the digests
+#      whose re-attestation failed, read from the record's failed lines, on
+#      its line saying 'not re-attested today'.
+#      Example: valkey@sha256:1a2b...
+#      failed with "compile"; the status is still built, its rows keep their
+#      last known clocks, and the summary reads "1 digest(s) not re-attested
+#      today: valkey@sha256:1a2b...". That is run, not read, with a record
+#      whose last line is cut off (a re-attestation killed while writing
+#      leaves one), which the summary outlives: its run block as written,
+#      each '${{ ... }}' expression replaced by the fixed word 0, then an
+#      echo of the marker word, is run under bash in a temporary folder
+#      whose OUT holds only such a record (SUMMARY_RECORD:
+#      valkey@sha256:64cbb1870ae4's failed line, then half of grafana's),
+#      each name declared under env: of the workflow, of the job or of the
+#      step, OUT aside, set to 0, and GITHUB_STEP_SUMMARY an empty file; it
+#      must exit 0, print the marker and write into GITHUB_STEP_SUMMARY one
+#      line holding 'not re-attested today', the name of the record's
+#      failed digest (SUMMARY_FAILED, taken from the record's complete line:
+#      the repository's last path part, '@' and the first 19 characters of
+#      the digest) and 'the re-attestation record could not be read whole'
+#      together (not ending within the timeout is a refusal too). Only what
+#      the block writes into that file is judged: on a runner the file is
+#      the run's summary page, while what the step prints to stdout goes to
+#      the step log only, so stdout is read for the marker alone (and for
+#      its last line, quoted when the block stops). Examples: read by jq under
+#      'set -euo pipefail' with nothing answering the cut line, the step
+#      stopped there and that day's summary lost its status line and every
+#      section after it; written to outlive it, the summary's status line
+#      names valkey and says the record could not be read whole, and the
+#      rest is printed; a status line naming valkey with that note on a
+#      later line of its own is taken by its reader for the whole list of
+#      digests not re-attested today, and is refused; one echo saying
+#      'not re-attested today: see the re-attestation step' names no digest
+#      and leaves the reader to search the log, and is refused; a block
+#      whose group lost its redirect ('} >> "$GITHUB_STEP_SUMMARY"') prints
+#      every line to the step log, leaves the summary page empty and tells
+#      nobody which digest failed, and is refused. The block
+#      is run a second time the same way with a whole record that holds no
+#      failed line (SUMMARY_WHOLE_RECORD: three lines as scripts/reattest.sh
+#      writes them on a day nothing failed, a digest it re-attested, a
+#      digest it left unchanged and a digest it skipped for a missing scan
+#      report); it must exit 0, print the marker and claim neither: no line
+#      it writes into GITHUB_STEP_SUMMARY holds 'not re-attested today' or
+#      says 'the re-attestation record could not be read whole'. Example:
+#      an ordinary day, grafana re-attested, valkey
+#      unchanged, cert-manager-controller skipped and the record whole; a
+#      summary that sets that note on every run, or prints
+#      '0 digest(s) not re-attested today', tells the reader of a record not
+#      read whole or a failed digest that is not there, and on the day there
+#      is one it no longer stands out; a name typed into the step is printed
+#      on that day too, and is refused; a summary whose read names every
+#      digest neither re-attested nor skipped lists the unchanged valkey as
+#      not re-attested today, and on most days every unchanged digest, and
+#      is refused. And (Req 6.54) step lifecycle_apply, which closes and
+#      reopens cve issues on the record's evidence, reads which digests
+#      failed their re-attestation from the record before it applies
+#      anything, and a record jq cannot read whole fails the step by name.
+#      That is run, not read: the step's lines from its first through the
+#      read (the first command, comment lines left out, that calls jq and
+#      names "$OUT/reattest.jsonl", with the lines its trailing backslashes
+#      continue onto), then an echo of the marker word, are run under bash
+#      in a temporary folder whose OUT holds only the record, twice: with
+#      SUMMARY_RECORD (its last line cut off) they must exit non-zero and
+#      print a line starting '::error::issue lifecycle:' that says 'could
+#      not be read whole', and with SUMMARY_WHOLE_RECORD (whole, no failed
+#      line) they must exit 0 and print the marker (not ending within the
+#      timeout is a refusal too). As for the status guard, those lines may
+#      read no variable but OUT and name no name declared under env:; and
+#      no line of them, comment lines left out and continuation lines
+#      joined, may call gh (the word gh followed by a blank, at the start
+#      of the line or after a blank, ';', '|', '&' or '(', so 'xargs gh'
+#      and '&& gh' count, 'through' and "$OUT/gh.txt" do not): gh takes
+#      GH_TOKEN from the environment, so such a line names no variable.
+#      Each such line is refused, quoted, and the lines are then not run.
+#      With both, the step's GH_TOKEN is not read before the record is, and
+#      everything the step applies (closes, reopens, labels) comes after
+#      the read and its withhold. Example: the
+#      re-attestation is cancelled mid-write, and the record holds
+#      valkey@sha256:64cbb1870ae4's failed line, then half of grafana's;
+#      read bare, 'unattested=$(jq -r ... "$OUT/reattest.jsonl" | sort -u)'
+#      under 'set -euo pipefail', jq fails on the cut line, the step goes red
+#      with jq's own "parse error: Unfinished string at EOF" and nothing says
+#      why the day's closes and reopens were withheld, and is refused; with
+#      '|| { echo "::error::issue lifecycle: the re-attestation record could
+#      not be read whole ..."; exit 1; }' after the read the step says why.
+#      And (Req 6.68; PR G, item 42) the status is handed the removed list:
+#      every command of step status that calls cmd/rescan-status carries
+#      --removed "$OUT/status/removed.txt", as it carries --reattest-record,
+#      and a line before the first such command is exactly
+#      removed_unpublished . > "$OUT/status/removed.txt"
+#      (scripts/definition-lib.sh's reader of the repositories on
+#      catalogue-policy.yaml's removed list that no current definition
+#      publishes to, one a line; a list removed_pairs refuses is its exit 2
+#      with its '::error' line, which fails the step there by name). An empty
+#      or missing list would silently keep every removed repository's rows
+#      among the open findings, so a call without the argument or naming
+#      another file, no such line, the line only after the call, the list
+#      written another way (': > "$OUT/status/removed.txt"') and anything
+#      behind the line ('|| true', which hands a refused list on empty and
+#      lets the step go on) are each refused. And the line stands under
+#      errexit: a line 'set -e...' (set -e or set -euo pipefail) comes
+#      before it with no 'set +e' line between the two (the job's shell is
+#      'bash {0}', so only that line makes a list removed_unpublished
+#      refuses fail the step; without it the file is left empty and the step
+#      goes on), and a run block without that line, or with a 'set +e'
+#      there, is refused. And the list handed on is the one
+#      removed_unpublished wrote (review of PR G, finding 4): no command of
+#      step status but that line and the commands calling cmd/rescan-status
+#      names the list's file (the text status/removed.txt), so a line that
+#      empties, removes, replaces or appends to it (': >', 'rm -f', 'touch',
+#      'echo ... >>', 'cp /dev/null'), below the write or above it, is
+#      refused; a comment line naming the file is no command. Example: the
+#      real step truncates definitions.tsv with
+#      ': > "$OUT/status/definitions.tsv"'; the same idiom copied below the
+#      write hands the build an empty list. Example: drill-app's
+#      CVE-2025-30204, undecided since 2026-10-18 under a ceiling of 90
+#      days, would count as over ceiling from 2027-01-17 on; with the list
+#      its row reads removed and leaves the numbers.
+#      The if:
+#      of step status_previous (it runs after a successful or failed
+#      re-attestation) is held by scripts/lint-rescan-steps.sh;
 #   R7 the fill-in is handed the ids the EPSS lookup asked for (cluster
 #      3.6, second review): step enrich runs scripts/epss-lookup.sh
 #      "$OUT/cves.txt" "$OUT/epss.json", and in the run block of step
@@ -72,12 +267,30 @@
 #      workflow file never holds the text REATTEST_DEFINITION_OF, in a
 #      comment either: scripts/reattest.sh asks the same helper as step
 #      scan, and a replaced helper there would make the two disagree.
+#   R10 (finding F58, Req 4.10) the rescan summary never prints 0 for a
+#      compat check not made: in the run block of step authenticity a
+#      command calls scripts/check-authenticity.sh and every such command
+#      keeps its output with | tee "$OUT/authenticity.txt"; a command writes
+#      lapsed= and every such command greps the script's closing line
+#      ('^check-authenticity: ... lapsed compat review-by date') in
+#      "$OUT/authenticity.txt", so lapsed stays empty when the script exited
+#      before it (the active-set read refused, say); a command writes
+#      compat_unevaluated= as the count of the compat records with
+#      ok == null. In the run block of step summary no line naming
+#      steps.authenticity.outputs.lapsed carries a fallback ("||"), the text
+#      'compat review-by dates: not evaluated' is there and
+#      steps.authenticity.outputs.compat_unevaluated is named. Example: a
+#      run whose active-set read refused printed "0 lapsed"; it reads "not
+#      evaluated".
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2, R5, R6, R7, R8 and R9 is the whole command and a "||" counts wherever it sits
+# R2, R5, R6, R7, R8, R9 and R10 is the whole command and a "||" counts wherever it sits
 # in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
-# What this lint does not hold: it reads text, not shell.
+# What this lint does not hold: it reads text, not shell, except the lines
+# of step status through the last line of its guard, the run block of step
+# summary (R6, F71) and the lines of step lifecycle_apply through its read
+# of the record (R6, Req 6.54), which it runs.
 #   For R1 to R5: a fallback written as 'if ! ...; then', or a ';' followed
 #   by a second command, is not found. (R6's exact-command check does refuse
 #   both for the status read.)
@@ -89,7 +302,81 @@
 #   overwritten after the call, a gh call of the step's own other than
 #   'gh issue list' and 'gh issue view' (gh api, for example), and the
 #   conditions of steps other than 'status' (inactive, status_publish) are
-#   not found.
+#   not found. For the F71 part: the guard is found by its text (each line
+#   before the call that holds the test). The lines from the step's first
+#   through the last of them are run in a temporary folder with inputs the
+#   lint makes up, not on a runner with the day's files. The variables they read
+#   are found in their text ('$NAME', '${NAME...}'), not as bash expands
+#   them, and a name declared under env: is found with or without a '$'
+#   (as a word), so a name inside single quotes or after a backslash, or an
+#   env: name as a word of a message, is refused although bash would not
+#   read it (a loud false alarm, never a pass); a name the runner sets on
+#   its own (GITHUB_*, RUNNER_*) read without a '$', and a guard that
+#   depends on a command's output (date, printenv), are still judged for
+#   the lint's run only. A process the lines start that leaves the run's
+#   process group on its own (setsid, or nohup in a session of its own) is
+#   not stopped on a timeout, and a process they put in the background with
+#   its output sent elsewhere ('sleep 300 > /dev/null 2>&1 &') lives on when
+#   the run ends normally: the group is killed only on a timeout. A function
+#   or an alias named like the test command ('[') above the guard is not
+#   found: the guard is still found by its text, and the runs judge it as
+#   the function makes it behave there. A guard that depends on a file in
+#   the working directory or in HOME (a relative path, '~/...') is judged
+#   for the lint's temporary folder only, which the runs take for both. A
+#   guard inside a block its line does not
+#   close (an 'if' whose 'fi' comes after the last guard line) is refused,
+#   because the cut lines do not parse. What the step does after the LAST
+#   line that tests the record before the call is not run (that the build
+#   reads the record is read from its --reattest-record). The summary's names are held for the two runs'
+#   records only (one failed line, then a cut one; one re-attested line):
+#   that a summary names every failed line of a longer record is not found,
+#   nor is a name written into the step that is printed only when the record
+#   holds a failed line (a name not read from that line); neither is that
+#   the record handed on is the one step reattest wrote. The
+#   summary's run block is run with each '${{ ... }}'
+#   expression replaced by 0, so what an expression evaluates to on a run
+#   (another step's output or outcome) is not held, and a branch that hangs
+#   on one is taken for 0 only; and with an OUT holding only the record, so
+#   its other sections print their "not there" branches (no enumeration, no
+#   VEX reports, no smoke or portability block) and what they print from
+#   those files is not run. What the summary writes is judged as the raw
+#   text of GITHUB_STEP_SUMMARY, not as the page GitHub draws from it, so a
+#   line inside an HTML comment ('<!-- ... -->'), which the page does not
+#   show, still counts. For the lifecycle part: the read is found by its
+#   text (the first command holding the word jq and "$OUT/reattest.jsonl"),
+#   and its lines are run for the two records only; what the step does
+#   after the read (the withhold on a failed line, every close and reopen)
+#   is not run. A tool other than gh that changes something outside the
+#   folder (curl, git) above the read is run by the lint and not refused,
+#   and so is a gh call the text above does not match ('"gh" issue close',
+#   '\gh issue close'). A fallback keyed on one exit code of jq
+#   ('[ $? -ne 4 ] || ...') is judged with the jq on the machine that runs
+#   the lint; a fallback that keeps a variable of its own (rc=$?) is
+#   refused as an unknown name, a loud false alarm.
+#   For the removed list (Req 6.68): the line writing it is found by its
+#   text, a whole line before the first call, and is not run, and so are
+#   the 'set -e...' and 'set +e' lines before it and the other commands
+#   naming its file (found by the text status/removed.txt). Not found are:
+#   the write line inside a branch not taken (an 'if' around it), or inside
+#   a function, group or subshell left of '||' (errexit is off there, so a
+#   refused list is left empty and the step goes on); a second --removed
+#   after the first on the call; errexit switched off in its long spelling
+#   ('set +o errexit') or on the set -e line itself
+#   ('set -euo pipefail; set +e'); a function named removed_unpublished
+#   defined in the step, which the write line then calls instead of the
+#   reader of scripts/definition-lib.sh; a truncation of the file joined to
+#   the call of cmd/rescan-status itself with ';' or '&&'
+#   (': > "$OUT/status/removed.txt" && go ... ./cmd/rescan-status ...'), for
+#   a command that calls cmd/rescan-status is exempt as a whole, so the
+#   build is handed an empty list; and the same file spelled another way
+#   ('"$d/removed.txt"' with d="$OUT/status", or 'status/./removed.txt'),
+#   for the file is found by the text status/removed.txt alone.
+#   In step status_publish the order is the order of the lines, not of
+#   execution (a close inside a function defined above the create
+#   and called after it would be refused; one defined below and called
+#   before it is not found); that each closed issue first gets its comment,
+#   that only the legacy issue is retitled, and what the branches taken
+#   on a failed comment, retitle or close do are not read.
 #   For R7 also: it holds that the two file names sit on the lines named,
 #   not that the reporter is then called with that argument.
 #   For R8 also: what the 'if ! ' branch does (the ::error:: line, the
@@ -100,6 +387,11 @@
 #   For R9 also: what the 'if ! ' branch of the definition read does is not
 #   read, as for R8; that the read comes before the compile and the scan,
 #   and that nothing overwrites the variable between them are not found.
+#   For R10 also: that the grep sits in the condition of the lapsed write
+#   (and not beside it), that the summary's branches are in the right order
+#   and print the right outputs, and that rc is taken from the pipeline are
+#   not found; the closing line's wording is held by
+#   scripts/check-authenticity_test.sh, not here.
 # The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
@@ -107,17 +399,25 @@
 #
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); an
 # unreadable file or a missing step id the rules need is a refusal by name,
-# not a vacuous pass. Exit 1 on any violation.
+# not a vacuous pass. R6 runs lines of the workflow under bash, the summary
+# step's with jq, grep, sort and paste, so each of those must be on PATH: a
+# missing one is refused by name before the workflow is judged, never blamed
+# on a step. Exit 1 on any violation; exit 2, before the workflow is
+# judged, when LINT_RESCAN_READS_TIMEOUT is set to anything but a whole
+# number of seconds of at least 1.
 set -euo pipefail
 
 WF="${1:-$(cd "$(dirname "$0")/.." && pwd)/.github/workflows/rescan.yml}"
 [ -f "$WF" ] || { echo "::error::lint-rescan-reads: ${WF} does not exist"; exit 1; }
+for tool in bash jq grep sort paste; do
+  command -v "$tool" >/dev/null || { echo "::error::lint-rescan-reads: ${tool} is not on PATH; rule R6 runs lines of the workflow under bash, the summary step's with jq, grep, sort and paste, and without ${tool} the lint would blame the workflow for a tool missing here"; exit 1; }
+done
 
 python3 - "$WF" <<'PY'
-import re, sys, yaml
+import json, os, re, signal, subprocess, sys, tempfile, yaml
 path = sys.argv[1]
 SCRIPT = "scripts/open-cve-issues.sh"
-READS = {"issues_map": "map", "dedup": "ids", "refresh": "bodies"}  # step id -> mode (R1, R2)
+READS = {"issues_map": "map", "dedup": "filed", "refresh": "bodies"}  # step id -> mode (R1, R2)
 CONSUMERS = {"reattest": "issues_map", "report": "dedup"}  # step id -> its read (R3)
 SCAN = "scan"                                          # step id writing the record (R4)
 RECORD = '"$OUT/unscanned.tsv"'
@@ -128,7 +428,97 @@ EPSS_ARG, ASKED_ARG = '--epss "$OUT/epss.json"', '--asked "$OUT/cves.txt"'
 STATUS_READ = "status_previous"                        # step id reading the status issue (R6)
 STATUS = "status"                                      # step id consuming that read (R6)
 STATUS_SCRIPT = "scripts/status-issue.sh"
-STATUS_CALL = 'number=$(scripts/status-issue.sh "$OUT/status/previous.md")'  # the whole command (R6)
+STATUS_CALL = 'answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")'  # the whole command (R6, F72)
+PUBLISH = "status_publish"                             # step id creating, editing and closing the status issues (R6, F72)
+PUBLISH_SCRIPT = "scripts/status-publish.sh"
+PUBLISH_CALL = 'scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"'  # the whole command (R6, F72)
+ANSWER_WRITE = 'printf \'%s\\n\' "$answer" > "$OUT/status/answer.txt"'  # status_previous hands the answer on (R6, F72)
+STATUS_TOOL = "cmd/rescan-status"                      # the status build of step status (R6, F71)
+RECORD_ARG = '--reattest-record "$OUT/reattest.jsonl"'  # the re-attestation record handed to it (R6, F71)
+RECORD_TEST = '[ -s "$OUT/reattest.jsonl" ]'           # the refusal of a missing or empty record before it (R6, F71)
+REMOVED_ARG = '--removed "$OUT/status/removed.txt"'    # the removed list handed to it (R6, Req 6.68)
+REMOVED_WRITE = 'removed_unpublished . > "$OUT/status/removed.txt"'  # the whole line writing that list before it (R6, Req 6.68)
+REMOVED_FILE = "status/removed.txt"                    # the text naming that list's file, on no other command of step status (R6, Req 6.68)
+# The inputs under OUT that the lines of step status above its guard ask
+# for in the real workflow (.github/workflows/rescan.yml, step id status:
+# the files its loop tests with '[ -e' and the folder it tests with '[ -d');
+# the run of those lines gets a made-up copy of each, a name ending in '/'
+# being a folder. A new check above the guard that asks for another input
+# fails this rule until the input is added here (R6, F71).
+GUARD_INPUTS = ("enumeration.tsv", "kev.json", "revocations.json", "status/previous.md", "reattest/")
+# The variables those lines may read: OUT, which the runs set, and the names
+# the lines use as their own in the real workflow (f, the loop variable of
+# its input check above the guard). Any other is unset in the runs, so a
+# guard that depends on it would be judged for one value only. A new
+# variable above the guard fails this rule until it is added here, and
+# adding one is a statement that the guard's outcome does not hang on a
+# value the lint cannot know (R6, F71).
+GUARD_NAMES = ("OUT", "f")
+GUARD_RECORD = '{"repository": "ghcr.io/example/valkey", "digest": "sha256:1a2b"}\n'  # a re-attestation record of one line (R6, F71)
+GUARD_MARKER = "lint-rescan-reads-reached-the-end"     # echoed after the guard: the lines ran through it (R6, F71)
+# Seconds; a run of the lines that does not end within them is refused and
+# its whole process group killed. LINT_RESCAN_READS_TIMEOUT, a whole number
+# of seconds of at least 1, sets them (the tests' seam); unset or empty, 20.
+# Anything else is a usage error, exit 2 (R6, F71)
+timeout_text = os.environ.get("LINT_RESCAN_READS_TIMEOUT") or "20"
+if not re.fullmatch(r"[0-9]+", timeout_text) or int(timeout_text) < 1:
+    print(f"::error::lint-rescan-reads: LINT_RESCAN_READS_TIMEOUT is '{timeout_text}', not a whole number of seconds of at least 1")
+    sys.exit(2)
+GUARD_TIMEOUT = int(timeout_text)
+WITHIN = f"within {GUARD_TIMEOUT} second" + ("" if GUARD_TIMEOUT == 1 else "s")  # for the messages
+NOT_REATTESTED = "not re-attested today"               # the summary's words for the digests whose re-attestation failed (R6, F71)
+# A re-attestation record whose last line is cut off, with no final new line
+# (the re-attestation killed while writing): one complete failed line, then
+# half of the next. Step summary is run with it (R6, F71).
+SUMMARY_RECORD = ('{"repository":"ghcr.io/mm-weber/dhc/valkey","digest":"sha256:64cbb1870ae42729c1ed2db42256edba17c6a1147271d8eae5df7281adc98078","failed":"compile"}\n'
+                  '{"repository":"ghcr.io/mm-weber/dhc/grafana","dig')
+RECORD_CUT = "the re-attestation record could not be read whole"  # what step summary says, on its line naming the failed digest, when jq fails on a line of the record (R6, F71)
+# The name step summary prints, on a line with NOT_REATTESTED, for the failed
+# digest of SUMMARY_RECORD's complete line: the repository's last path part,
+# '@' and the first 19 characters of the digest (R6, F71)
+FAILED_LINE = json.loads(SUMMARY_RECORD.splitlines()[0])
+SUMMARY_FAILED = FAILED_LINE["repository"].rsplit("/", 1)[-1] + "@" + FAILED_LINE["digest"][:19]
+# A whole re-attestation record that holds no failed line, as on an ordinary
+# day: three lines, each with its final new line, one of every kind
+# scripts/reattest.sh writes on a day nothing failed, each for a different
+# made-up digest and in its shape, every key in its order: a digest it
+# re-attested (grafana) and a digest it left unchanged (valkey: "reattested"
+# false, "differs" false, "wrong_count" false, "rekor_retained" empty, as
+# for a digest it did not attest), both from its 'jq -cn' after "5. the
+# record", and a digest it skipped whole for a missing scan report
+# (cert-manager-controller: "skipped" and "openvex_before" only), from its
+# 'jq -cn' under "0. every platform manifest needs today's report". Neither
+# the unchanged nor the skipped digest failed, so neither is named as not
+# re-attested today. The summary's re-attestation table reads
+# reports_attested, previous_documents, openvex_before.index.openvex,
+# differs, reattested, wrong_count and rekor_retained from every line that
+# is neither skipped nor failed; such a line without rekor_retained makes
+# that jq fail ("Cannot iterate over null") and print RECORD_CUT, which
+# would be this lint's fault. Step summary is run with it too (R6, F71).
+SUMMARY_WHOLE_RECORD = ('{"repository":"ghcr.io/mm-weber/dhc/grafana","digest":"sha256:03d315ad717961a6ecfea757d72d1a8ef33a9d15a23f3564e655628e8feba17b",'
+                        '"status":"supported","tags":["12.3.1"],"manifests":["sha256:18cf284f9205657a111b17febf3d7c974ef8dffae8ef128a9ea5d7385784e06b"],'
+                        '"reports_attested":1,"previous_documents":1,"retries":0,'
+                        '"openvex_before":{"index":{"openvex":1,"rekor":[512345678]},"manifests":{"sha256:18cf284f9205657a111b17febf3d7c974ef8dffae8ef128a9ea5d7385784e06b":{"openvex":1,"rekor":[512345679]}}},'
+                        '"differs":true,"wrong_count":false,"reattested":true,"dry_run":false,'
+                        '"openvex_after":{"index":{"openvex":1,"rekor":[512399999]}},"rekor_retained":[{"logIndex":512345678,"retained":true}],'
+                        '"compiled":{"statements":14,"affected":1,"under_investigation":0,"lapsed":0}}\n'
+                        '{"repository":"ghcr.io/mm-weber/dhc/valkey","digest":"sha256:2c386242c61e807b1edd0408a6813d0070b7507faae4910e379194c1c4d1b402",'
+                        '"status":"supported","tags":["9.1.2"],"manifests":["sha256:a24463ae961675dc01f507086c43088c87dffaab9b2de2ea941f97c601ff5b46"],'
+                        '"reports_attested":1,"previous_documents":1,"retries":0,'
+                        '"openvex_before":{"index":{"openvex":1,"rekor":[512345680]},"manifests":{"sha256:a24463ae961675dc01f507086c43088c87dffaab9b2de2ea941f97c601ff5b46":{"openvex":1,"rekor":[512345681]}}},'
+                        '"differs":false,"wrong_count":false,"reattested":false,"dry_run":false,'
+                        '"openvex_after":{"index":{"openvex":1,"rekor":[512345680]}},"rekor_retained":[],'
+                        '"compiled":{"statements":9,"affected":0,"under_investigation":0,"lapsed":0}}\n'
+                        '{"repository":"ghcr.io/mm-weber/dhc/cert-manager-controller","digest":"sha256:b7d78028f684b773d34e9199a52da8c6d2c4f20686f4f13f6350b595e9c82f90",'
+                        '"skipped":"missing report: sha256:98c73f3aaea2ec7fce9cd38b0382819856774904e00c71973314631a489adf60 (linux/amd64)",'
+                        '"openvex_before":{"index":{"openvex":1,"rekor":[512345682]}}}\n')
+LIFECYCLE = "lifecycle_apply"                          # step id closing and reopening cve issues on the record's evidence (R6, Req 6.54)
+REATTEST_JSONL = '"$OUT/reattest.jsonl"'               # the re-attestation record as its read names it (R6, Req 6.54)
+LIFECYCLE_ERROR = "::error::issue lifecycle:"          # how the step's refusal of a record not read whole starts (R6, Req 6.54)
+READ_WHOLE = "could not be read whole"                 # what that refusal says (R6, Req 6.54)
+# a gh call: the word gh followed by a blank, at a line's start or after a
+# blank, ';', '|', '&' or '(' (R6, F72, Req 6.54)
+GH_CALL = re.compile(r'(^|[\s;|&(])gh\s')
 COMPILE = "scripts/compile-vex.sh"                     # the VEX compile of step scan (R8)
 DEFINITION = "scripts/definition-of.sh"                # the definition of a digest in step scan (R9)
 IMAGE_SCAN = "scripts/scan-image.sh"
@@ -136,6 +526,15 @@ COMPILE_ARGS, COMPILE_GUESS = '"$definition" "$digest"', '"$name" "$digest"'
 SCAN_ARGS, SCAN_GUESS = '"$ref" "$definition"', '"$ref" "$name"'
 DEFINITION_CALL = 'if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then'  # the whole command (R9)
 OVERRIDE = "REATTEST_DEFINITION_OF"                    # the re-attestation's helper seam, the tests' only (R9)
+AUTH, SUMMARY = "authenticity", "summary"              # the compat check and the summary line it feeds (R10)
+AUTH_SCRIPT = "scripts/check-authenticity.sh"
+AUTH_TEE = '| tee "$OUT/authenticity.txt"'
+AUTH_TXT = '"$OUT/authenticity.txt"'
+CLOSING = "lapsed compat review-by date"               # the script's closing line, which the lapsed write greps (R10)
+UNEVAL_COUNT = 'select(.class == "compat" and .ok == null)'
+LAPSED_OUT = "steps.authenticity.outputs.lapsed"
+UNEVAL_OUT = "steps.authenticity.outputs.compat_unevaluated"
+NOT_EVALUATED = "compat review-by dates: not evaluated"
 # 'if ! ', then any env assignments, then the script path (R8)
 COMPILE_IF = re.compile(r'''\s*if ! (?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*''' + re.escape(COMPILE) + r'(?:\s|;|$)')
 try:
@@ -145,11 +544,13 @@ except Exception as e:  # noqa: BLE001
     sys.exit(1)
 by_id = {}
 steps_of = {}  # step id -> the steps of the job that holds it
+job_of = {}    # step id -> the job that holds it
 for job in ((wf or {}).get("jobs") or {}).values():
     for s in ((job or {}).get("steps") or []):
         if s.get("id"):
             by_id[s["id"]] = s
             steps_of[s["id"]] = job["steps"]
+            job_of[s["id"]] = job
 def run_lines(step):
     # comment lines dropped first, then a line ending in a backslash is joined
     # with the next: a call and its continuation lines are one command
@@ -166,12 +567,138 @@ def run_lines(step):
     if cur:
         out.append(cur)
     return out
+def guard_prefix(step):
+    # the step's run block as written, from its first line through the LAST
+    # line holding RECORD_TEST before the first line calling STATUS_TOOL, with
+    # the lines its trailing backslashes continue onto, so every line that
+    # tests the record before the build is run (a second test after the
+    # first, as '... && exit 0', is never left out); comment lines are
+    # neither the test nor the call. Returns (those lines, the guard for the
+    # messages: each line holding RECORD_TEST, from the first to the last,
+    # joined with its continuation lines into one line, the lines quoted
+    # one after the other), or None when there is no such line (R6, F71)
+    raw = str(step.get("run") or "").splitlines()
+    def code(l):
+        return not l.lstrip().startswith("#")
+    def through(i):
+        # line i and the lines its trailing backslashes continue onto
+        while i + 1 < len(raw) and raw[i].rstrip().endswith("\\"):
+            i += 1
+        return i
+    call = next((i for i, l in enumerate(raw) if code(l) and STATUS_TOOL in l), len(raw))
+    tests = [i for i, l in enumerate(raw[:call]) if code(l) and RECORD_TEST in l]
+    if not tests:
+        return None
+    quoted, end = [], -1
+    for i in tests:
+        if i > end:  # a test on a line another test continues onto is quoted with it
+            end = through(i)
+            quoted.append(" ".join(l.strip() for l in raw[i:end + 1]))
+    return raw[:end + 1], "', then '".join(quoted)
+def read_prefix(step):
+    # the step's run block as written, from its first line through the first
+    # command, comment lines left out, that holds the word jq and names
+    # REATTEST_JSONL (a line and the lines its trailing backslashes continue
+    # onto). Returns (those lines, that command joined into one line for the
+    # messages), or None when there is no such command (R6, Req 6.54)
+    raw = str(step.get("run") or "").splitlines()
+    i = 0
+    while i < len(raw):
+        end = i
+        while not raw[i].lstrip().startswith("#") and end + 1 < len(raw) and raw[end].rstrip().endswith("\\"):
+            end += 1
+        command = " ".join(l.strip() for l in raw[i:end + 1])
+        if not raw[i].lstrip().startswith("#") and re.search(r'\bjq\b', command) and REATTEST_JSONL in command:
+            return raw[:end + 1], command
+        i = end + 1
+    return None
+def env_names(sid):
+    # the names declared under env: of the workflow, of the job that holds
+    # step sid and of the step itself (R6, F71)
+    return {str(k) for h in (wf, job_of[sid], by_id[sid]) if isinstance(h.get("env"), dict) for k in h["env"]}
+def names_in(sid, lines):
+    # the variables lines of step sid name, comment lines left out: what they
+    # read with a '$' ('$NAME', '${NAME...}', '${#NAME}' and '${!NAME}';
+    # '$$' is taken whole, the word after it is no name, and '$1', '$?',
+    # '$#', '$@' are no names), and each name declared under env: of the
+    # workflow, of the job that holds the step or of the step itself that
+    # stands in them as a word, with or without a '$' (bash reads a name
+    # bare in '[[ -v NAME ]]' and in '(( ))') (R6, F71, Req 6.54)
+    code = [l for l in lines if not l.lstrip().startswith("#")]
+    read = {m.group(1) for l in code
+            for m in re.finditer(r'\$\$|\$(?:\{[#!]?)?([A-Za-z_][A-Za-z0-9_]*)', l) if m.group(1)}
+    named = {n for n in env_names(sid) if any(re.search(r'\b' + re.escape(n) + r'\b', l) for l in code)}
+    return read | named
+def run_in_folder(lines, inputs, names=(), step_summary=False):
+    # runs the lines, then an echo of GUARD_MARKER, as 'bash <file>' in a
+    # fresh temporary folder (the cwd and HOME) whose OUT holds inputs (a
+    # name under OUT and its text; a name ending in '/' is a folder). The
+    # environment is each of names set to the fixed word 0, then PATH, HOME
+    # and OUT, and with step_summary GITHUB_STEP_SUMMARY, an empty file in
+    # the folder; stdin is closed. Returns (exit code, stdout and stderr
+    # together, the text of GITHUB_STEP_SUMMARY or ""), the exit code None
+    # when the run did not end within GUARD_TIMEOUT. bash starts a process
+    # group of its own; on the timeout the whole group is killed, so nothing
+    # the lines started lives on, and a process they put in the background
+    # that keeps the output open counts as not ended (R6, F71)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "OUT")
+        os.makedirs(out)
+        for name, text in inputs.items():
+            p = os.path.join(out, name)
+            if name.endswith("/"):
+                os.makedirs(p, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w") as f:
+                f.write(text)
+        script = os.path.join(tmp, "run.sh")
+        with open(script, "w") as f:
+            f.write("\n".join(lines + [f"echo {GUARD_MARKER}"]) + "\n")
+        env = {n: "0" for n in names}
+        env.update({"PATH": os.environ.get("PATH", os.defpath), "HOME": tmp, "OUT": out})
+        summary = os.path.join(tmp, "step-summary.md")
+        if step_summary:
+            open(summary, "w").close()
+            env["GITHUB_STEP_SUMMARY"] = summary
+        with subprocess.Popen(["bash", script], cwd=tmp, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True) as p:
+            try:
+                stdout, _ = p.communicate(timeout=GUARD_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+                return None, "", ""
+        written = ""
+        if step_summary and os.path.isfile(summary):
+            with open(summary, errors="replace") as f:
+                written = f.read()
+        return p.returncode, stdout, written
+def run_guard(lines, record):
+    # runs the lines through run_in_folder with OUT holding a made-up copy of
+    # each of GUARD_INPUTS and, unless record is None, reattest.jsonl holding
+    # record; no env: name is set (the lines may read none, GUARD_NAMES).
+    # Returns (exit code, stdout and stderr together) (R6, F71)
+    inputs = {name: "made up by lint-rescan-reads\n" for name in GUARD_INPUTS}
+    if record is not None:
+        inputs["reattest.jsonl"] = record
+    rc, out, _ = run_in_folder(lines, inputs)
+    return rc, out
+def run_summary(step, names, record):
+    # runs the step's run block as written, each '${{ ... }}' expression
+    # (the shortest match, within one line) replaced by the fixed word 0,
+    # through run_in_folder with OUT holding only record as reattest.jsonl,
+    # each of names set to 0 and GITHUB_STEP_SUMMARY a file. Returns (exit
+    # code, stdout and stderr together, the text of GITHUB_STEP_SUMMARY)
+    # (R6, F71)
+    lines = [re.sub(r'\$\{\{.*?\}\}', "0", l) for l in str(step.get("run") or "").splitlines()]
+    return run_in_folder(lines, {"reattest.jsonl": record}, names, step_summary=True)
 violations = 0
 def err(msg):
     global violations
     print(f"::error file={path}::lint-rescan-reads: {msg}")
     violations += 1
-for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS]:
+for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS, PUBLISH, AUTH, SUMMARY, LIFECYCLE]:
     if sid not in by_id:
         err(f"no step with `id: {sid}` in any job; the rules are measured on it")
 if violations:
@@ -181,7 +708,7 @@ for sid, mode in READS.items():
     calls = [l for l in run_lines(by_id[sid]) if SCRIPT in l]
     want = f"{SCRIPT} {mode}"
     if not any(want in l for l in calls):
-        err(f"step '{sid}' does not run '{want}'; the read of the open cve issues goes through the tested script, which refuses on a failed read (F24, R1)")
+        err(f"step '{sid}' does not run '{want}'; the read of the cve issues goes through the tested script, which refuses on a failed read (F24, R1), and step 'dedup' reads every filed issue, open or closed, so a finding whose issue was closed is not filed again (F76, Req 6.65)")
     for l in calls:
         if "||" in l:
             err(f"step '{sid}' calls {SCRIPT} with a fallback ('||') on the line '{l.strip()}'; a failed read fails the step, it is never an empty answer (F24, R2)")
@@ -252,6 +779,98 @@ cond = str(by_id[STATUS].get("if") or "")
 if want not in cond:
     what = "declares no if:" if not cond else f"has if: '{cond}'"
     err(f"step '{STATUS}' {what}, which does not name {want}; it consumes the status issue read and runs only when the read succeeded (F4, R6)")
+build_lines = run_lines(by_id[STATUS])
+builds = [i for i, l in enumerate(build_lines) if STATUS_TOOL in l]
+if not builds:
+    err(f"step '{STATUS}' does not call {STATUS_TOOL}; the status is built by the tested tool, handed the re-attestation record as {RECORD_ARG} (F71, Req 6.63, R6)")
+for i in builds:
+    if RECORD_ARG not in build_lines[i]:
+        err(f"step '{STATUS}' calls {STATUS_TOOL} in the command '{build_lines[i].strip()}' without {RECORD_ARG}; each digest's attestation, and the last known clocks of a digest not re-attested today, are read from that record (F71, Req 6.63, R6)")
+    if REMOVED_ARG not in build_lines[i]:
+        err(f"step '{STATUS}' calls {STATUS_TOOL} in the command '{build_lines[i].strip()}' without {REMOVED_ARG}; the rows of a repository on the policy file's removed list that no current definition publishes to read removed from that list, and without it they stay among the open findings for ever, silently (Req 6.68, R6)")
+write_at = next((i for i, l in enumerate(build_lines[:builds[0]]) if l.strip() == REMOVED_WRITE), None) if builds else None
+if builds and write_at is None:
+    err(f"step '{STATUS}' has no line that is exactly '{REMOVED_WRITE}' before its call of {STATUS_TOOL}; the list handed on as {REMOVED_ARG} is written by that line alone, so a list removed_pairs refuses fails the step there by name, while an empty or missing list (': >', a write after the call, '|| true' behind the line) would silently keep every removed repository's rows among the open findings (Req 6.68, R6)")
+elif write_at is not None:
+    # the write stands under errexit: the last 'set -e...' line before it,
+    # with no 'set +e' between the two (R6, Req 6.68)
+    sets = [i for i, l in enumerate(build_lines[:write_at]) if re.match(r'\s*set\s+-[A-Za-z]*e', l)]
+    unset = [l for l in build_lines[sets[-1] + 1:write_at] if re.match(r'\s*set\s+\+[A-Za-z]*e', l)] if sets else []
+    why = f"the job's shell is 'bash {{0}}', so only a 'set -e...' line in force at the write makes a list removed_unpublished refuses (exit 2, its '::error' line, nothing printed) fail the step; otherwise the file is left empty, the step goes on and every removed repository's rows stay among the open findings (Req 6.68, R6)"
+    if not sets:
+        err(f"step '{STATUS}' has no line 'set -e...' (set -e or set -euo pipefail) before its line '{REMOVED_WRITE}'; {why}")
+    elif unset:
+        err(f"step '{STATUS}' has the line '{unset[0].strip()}' (a 'set +e') between its 'set -e...' line and its line '{REMOVED_WRITE}'; {why}")
+    # no command of the step names the list's file but the write line and the
+    # calls of STATUS_TOOL, wherever it stands; a step without the write line
+    # is refused for that alone, above (R6, Req 6.68)
+    for l in build_lines:
+        if REMOVED_FILE in l and l.strip() != REMOVED_WRITE and STATUS_TOOL not in l:
+            err(f"step '{STATUS}' names the removed list's file ({REMOVED_FILE}) in the command '{l.strip()}', which is neither its line '{REMOVED_WRITE}' nor a call of {STATUS_TOOL}; the list handed to {STATUS_TOOL} as {REMOVED_ARG} is the one removed_unpublished wrote: nothing may empty, replace or add to it, wherever the line stands, since an empty or missing list keeps every removed repository's rows among the open findings without a word, and a line added to it takes a repository the policy file does not remove out of the numbers (Req 6.68, R6)")
+# the status is built by step status alone: any other step of any job whose
+# run lines call STATUS_TOOL is refused, named by its id, else its name (R6,
+# F71)
+for jid, job in ((wf or {}).get("jobs") or {}).items():
+    for n, s in enumerate((job or {}).get("steps") or [], 1):
+        if s is by_id[STATUS] or not any(STATUS_TOOL in l for l in run_lines(s)):
+            continue
+        who = s.get("id") or s.get("name")
+        who = f"step '{who}'" if who else f"step {n}"
+        err(f"{who} of job '{jid}' calls {STATUS_TOOL}; the status is built by step '{STATUS}' alone, behind its refusal of a missing or empty re-attestation record and with {RECORD_ARG}, and a second build would publish or preview a status the record never reached (F71, Req 6.63, R6)")
+found = guard_prefix(by_id[STATUS])
+if found is None:
+    err(f"step '{STATUS}' has no line testing {RECORD_TEST} before its call of {STATUS_TOOL}; scripts/reattest.sh's exit 2 (unusable inputs) writes no line, so a missing or empty record is refused by name, never read as every digest missing ('[ -e' lets an empty record through) (F71, Req 6.63, R6)")
+else:
+    # the guard, found by its text, is run: the lines from the step's first
+    # through its last line, without a record, with an empty one and with
+    # one of one line (R6, F71)
+    lines, guard = found
+    unknown = sorted(names_in(STATUS, lines) - set(GUARD_NAMES))
+    if unknown:
+        err(f"step '{STATUS}' names the variable(s) {', '.join(unknown)} in its lines from its first through the guard '{guard}' (read with a '$', or declared under env: and standing there as a word, which bash reads without a '$' in '[[ -v NAME ]]' and '(( ))'); the lint's runs of those lines give each one the lint's value only (unset, or the runs' own PATH and HOME), so on a run where it is set or holds another value the record may never be tested; make the refusal independent of it, or, when the name is the lines' own (as the loop variable f above the guard), add it to GUARD_NAMES in this lint (F71, Req 6.63, R6)")
+    inputs = ", ".join(GUARD_INPUTS)
+    def ran(what):
+        return f"the step's lines from its first through the last line holding this test, run under bash {what} in a temporary folder whose OUT holds made-up copies of {inputs},"
+    for what, record in (("without a re-attestation record", None), ("with an empty re-attestation record", "")):
+        rc, out = run_guard(lines, record)
+        named = any(l.startswith("::error::") and "reattest.jsonl" in l for l in out.splitlines())
+        if rc is None:
+            happened = f"do not end {WITHIN}"
+        elif rc == 0:
+            happened = "exit 0" + ("" if named else " and print no line starting '::error::' that names reattest.jsonl")
+        elif not named:
+            happened = f"exit {rc} and print no line starting '::error::' that names reattest.jsonl"
+        else:
+            continue
+        err(f"step '{STATUS}' tests {RECORD_TEST} before its call of {STATUS_TOOL} in '{guard}'; {ran(what)} {happened}; a missing or empty record fails the step and is named in an '::error::' line that names reattest.jsonl, since scripts/reattest.sh's exit 2 (unusable inputs) writes no line and a red step that does not say why is not a refusal by name (F71, Req 6.63, R6)")
+    rc, out = run_guard(lines, GUARD_RECORD)
+    if rc != 0 or GUARD_MARKER not in out.splitlines():
+        last_out = (out.strip().splitlines() or [""])[-1]
+        if rc is None:
+            happened = f"do not end {WITHIN}"
+        else:
+            happened = f"exit {rc} without reaching their end" + (f", their last line of output '{last_out}'" if last_out else "")
+        err(f"step '{STATUS}' tests {RECORD_TEST} before its call of {STATUS_TOOL} in '{guard}'; {ran('with a re-attestation record of one line')} {happened}; on a day the record is there the guard lets the step go on to the build, else the status is never built (a check above the guard that asks for an input the lint does not make up is added to GUARD_INPUTS in this lint) (F71, Req 6.63, R6)")
+prev_lines = run_lines(by_id[STATUS_READ])
+if not any(l.strip() == ANSWER_WRITE for l in prev_lines):
+    err(f"step '{STATUS_READ}' has no line '{ANSWER_WRITE}'; the publish step reads the lookup's whole answer (its close and legacy lines) from that file (F72, R6)")
+pub_lines = run_lines(by_id[PUBLISH])
+pub_calls = [i for i, l in enumerate(pub_lines) if PUBLISH_SCRIPT in l]
+if not pub_calls:
+    err(f"step '{PUBLISH}' does not run '{PUBLISH_CALL}'; the publish (create first, then note, legacy title and close) is the tested script, never inline shell (F72, review of PR B finding 3, R6)")
+for i in pub_calls:
+    l = pub_lines[i]
+    if "||" in l:
+        err(f"step '{PUBLISH}' calls {PUBLISH_SCRIPT} with a fallback ('||') in the command '{l.strip()}'; a failed publish fails the step by name (F72, R6)")
+    elif l.strip() != PUBLISH_CALL:
+        err(f"step '{PUBLISH}' calls {PUBLISH_SCRIPT} in the command '{l.strip()}', which is not exactly '{PUBLISH_CALL}'; the script is handed the answer file, the new body, the month and the previous body, and its url= line goes to GITHUB_OUTPUT (F72, R6)")
+if pub_calls:
+    first = pub_calls[0]
+    if not any(re.match(r'\s*set\s+-[A-Za-z]*e', l) for l in pub_lines[:first]):
+        err(f"step '{PUBLISH}' has no line 'set -e...' before its call of {PUBLISH_SCRIPT}; the job's shell is 'bash {{0}}', so only that line makes a failed publish fail the step (F72, R6)")
+for l in pub_lines:
+    if GH_CALL.search(l):
+        err(f"step '{PUBLISH}' runs '{l.strip()}', a gh call of its own; every create, edit, note and close of the status issues is made by {PUBLISH_SCRIPT}, where its order is tested (F72, review of PR B finding 3, R6)")
 if not any(LOOKUP in l for l in run_lines(by_id[ENRICH])):
     err(f"step '{ENRICH}' does not run '{LOOKUP}'; the list the EPSS lookup asks is the one step '{FILL}' hands the reporter as {ASKED_ARG} (F18, R7)")
 epss_lines = [l for l in run_lines(by_id[FILL]) if EPSS_ARG in l]
@@ -260,8 +879,107 @@ if not epss_lines:
 for l in epss_lines:
     if ASKED_ARG not in l:
         err(f"step '{FILL}' sets {EPSS_ARG} without {ASKED_ARG} on the line '{l.strip()}'; the reporter fills in an EPSS cell only for an id the lookup asked, and that list is cves.txt (F18, R7)")
+auth_lines = run_lines(by_id[AUTH])
+auth_calls = [l for l in auth_lines if AUTH_SCRIPT in l]
+if not auth_calls:
+    err(f"step '{AUTH}' does not call {AUTH_SCRIPT}; the compat review-by dates are read from its records and its closing line (F58, Req 4.10, R10)")
+for l in auth_calls:
+    if AUTH_TEE not in l:
+        err(f"step '{AUTH}' calls {AUTH_SCRIPT} in the command '{l.strip()}' without '{AUTH_TEE}'; the script's output is kept so the lapsed write can grep its closing line (F58, Req 4.10, R10)")
+lapsed_writes = [l for l in auth_lines if re.search(r'(?<![A-Za-z_])lapsed=', l)]
+if not lapsed_writes:
+    err(f"step '{AUTH}' writes no lapsed= output; the summary reads it (F58, Req 4.10, R10)")
+for l in lapsed_writes:
+    if not ("grep" in l and "^check-authenticity: " in l and CLOSING in l and AUTH_TXT in l):
+        err(f"step '{AUTH}' writes lapsed= in the command '{l.strip()}', which does not grep the script's closing line ('^check-authenticity: ... {CLOSING}(s)') in {AUTH_TXT}; written unguarded, a script that exited before its compat loop reads as 0 lapsed (F58, Req 4.10, R10)")
+if not any("compat_unevaluated=" in l and UNEVAL_COUNT in l for l in auth_lines):
+    err(f"step '{AUTH}' writes no compat_unevaluated= output counting the compat records not evaluated ({UNEVAL_COUNT}); a chart.yaml that does not parse would read as 0 lapsed (F58, Req 4.10, R10)")
+summary_lines = run_lines(by_id[SUMMARY])
+for l in summary_lines:
+    if LAPSED_OUT in l and "||" in l:
+        err(f"step '{SUMMARY}' names {LAPSED_OUT} with a fallback ('||') on the line '{l.strip()}'; an empty lapsed is a compat check not made, never 0 lapsed (F58, Req 4.10, R10)")
+if not any(NOT_EVALUATED in l for l in summary_lines):
+    err(f"step '{SUMMARY}' never prints '{NOT_EVALUATED}'; a compat check not made is said by name (F58, Req 4.10, R10)")
+if not any(UNEVAL_OUT in l for l in summary_lines):
+    err(f"step '{SUMMARY}' does not name {UNEVAL_OUT}; the charts whose compat review-by date was not evaluated are counted, never 0 lapsed (F58, Req 4.10, R10)")
+# the summary is run, not read, twice, and judged on what it writes into
+# GITHUB_STEP_SUMMARY, the file a runner shows as the run's summary (its
+# stdout goes to the step log only, and is read for the marker and for the
+# last line quoted when a run stops). With a record whose first line says a
+# digest failed and whose last line is cut off: it reaches its end and one
+# line of the file names that digest with NOT_REATTESTED and RECORD_CUT
+# together. With a whole record of a re-attested, an unchanged and a skipped
+# digest, as on an ordinary day: it reaches its end and the file claims
+# neither. A run that does not reach its end is refused for that alone (R6,
+# F71)
+def ran_summary(holding):
+    # what was run, for the messages; holding is what OUT held (R6, F71)
+    return "its run block, run under bash in a temporary folder with each ${{ }} expression replaced by 0 and an OUT holding " + holding
+def stopped(rc, out):
+    # how a run of the summary did not reach its end (R6, F71)
+    if rc is None:
+        return f"it does not end {WITHIN}"
+    last_out = (out.strip().splitlines() or [""])[-1]
+    return f"it exits {rc} without reaching its end" + (f", its last line of output '{last_out}'" if last_out else "")
+summary_names = sorted(env_names(SUMMARY) - {"OUT"})
+rc, out, written = run_summary(by_id[SUMMARY], summary_names, SUMMARY_RECORD)
+ended = rc == 0 and GUARD_MARKER in out.splitlines()
+ran = ran_summary("a reattest.jsonl whose last line is cut off")
+naming = [l for l in written.splitlines() if NOT_REATTESTED in l and SUMMARY_FAILED in l]
+if not ended:
+    err(f"step '{SUMMARY}' does not outlive a re-attestation record whose last line is cut off: {ran}, {stopped(rc, out)}; the re-attestation killed while writing leaves such a line, and a summary that stops there loses the status line and every section after it (F71, Req 6.63, R6)")
+elif not naming:
+    err(f"step '{SUMMARY}' does not name the digest whose failed line it read: {ran}, reaches its end, but no line in GITHUB_STEP_SUMMARY (the file a runner shows as the run's summary; what the step prints to stdout goes to the step log only, which the reader of the summary does not open) names '{SUMMARY_FAILED}' with '{NOT_REATTESTED}', although the record's first line says it failed; the summary names the digests from the record's failed lines, so the reader does not have to search the log of the re-attestation step for the one that failed (F71, Req 6.63, R6)")
+elif not any(RECORD_CUT in l for l in naming):
+    err(f"step '{SUMMARY}' names the digest whose failed line it read on a line that does not say the record could not be read whole: {ran}, reaches its end and writes '{naming[0].strip()}' into GITHUB_STEP_SUMMARY, which names '{SUMMARY_FAILED}' with '{NOT_REATTESTED}' but does not say '{RECORD_CUT}', although the read stopped before the record's end; the reader of the status line takes its list of digests for complete, while the line jq could not read may name another digest that failed (F71, Req 6.63, R6)")
+rc, out, written = run_summary(by_id[SUMMARY], summary_names, SUMMARY_WHOLE_RECORD)
+ran = ran_summary("a whole reattest.jsonl of three lines, a digest re-attested, a digest unchanged and a digest skipped for a missing scan report")
+claimed = [l for l in written.splitlines() if NOT_REATTESTED in l or RECORD_CUT in l]
+if rc != 0 or GUARD_MARKER not in out.splitlines():
+    err(f"step '{SUMMARY}' does not reach its end on an ordinary day: {ran}, {stopped(rc, out)}; on a day no digest fails and the record is whole, a summary that stops loses the status line and every section after it (F71, Req 6.63, R6)")
+elif claimed:
+    err(f"step '{SUMMARY}' claims a failed digest or a record not read whole on an ordinary day: {ran}, reaches its end and writes '{claimed[0].strip()}' into GITHUB_STEP_SUMMARY, although no line of the record failed and the record is whole; the summary says '{NOT_REATTESTED}' only for a failed line, never for a digest unchanged or skipped, and '{RECORD_CUT}' only when jq fails on a line of the record, else on an ordinary day it tells the reader of a failed digest or a record not read whole that is not there, and the real ones no longer stand out (F71, Req 6.63, R6)")
+# the issue lifecycle's read of the record is run, not read, twice: the
+# lines of step lifecycle_apply from its first through its read of the
+# record's failed lines, with a record whose last line is cut off, stop the
+# step with an '::error::issue lifecycle:' line saying the record could not
+# be read whole, and with a whole record of no failed line reach their end.
+# Before that, a line of them calling gh is refused, and the lines are then
+# not run. What the step does after the read is not run (R6, Req 6.54)
+found = read_prefix(by_id[LIFECYCLE])
+if found is None:
+    err(f"step '{LIFECYCLE}' has no command, comment lines left out, that calls jq and names {REATTEST_JSONL}; the step reads which digests failed their re-attestation from the record's failed lines before it closes or reopens any cve issue, so nothing is applied on a digest whose reports were not attested (Req 6.54, R6)")
+else:
+    lines, read = found
+    unknown = sorted(names_in(LIFECYCLE, lines) - {"OUT"})
+    if unknown:
+        err(f"step '{LIFECYCLE}' names the variable(s) {', '.join(unknown)} in its lines from its first through its read of the record '{read}' (read with a '$', or declared under env: and standing there as a word); the lint's runs of those lines set OUT alone, so on a run where another one is set the read may go otherwise than here; the record is read before anything else is, the step's GH_TOKEN included (Req 6.54, R6)")
+    gh_calls = [l for l in run_lines({"run": "\n".join(lines)}) if GH_CALL.search(l)]
+    for l in gh_calls:
+        err(f"step '{LIFECYCLE}' runs '{l.strip()}', a gh call, in its lines from its first through its read of the record; gh takes GH_TOKEN from the environment, so the line names no variable and the rule on the names these lines read cannot see it, while on a runner it acts before the record is read; everything this step applies (closes, reopens, labels) comes after the read of the record and its withhold, so nothing is applied on a record not read whole or on a day a re-attestation failed; the lint does not run these lines while a gh call is among them (Req 6.54, R6)")
+    if not gh_calls:
+        lifecycle_ran = "the step's lines from its first through this read, run under bash in a temporary folder whose OUT holds only"
+        rc, out, _ = run_in_folder(lines, {"reattest.jsonl": SUMMARY_RECORD})
+        named = any(l.startswith(LIFECYCLE_ERROR) and READ_WHOLE in l for l in out.splitlines())
+        last_out = (out.strip().splitlines() or [""])[-1]
+        if rc is None or rc == 0 or not named:
+            if rc is None:
+                happened = f"do not end {WITHIN}"
+            elif rc == 0:
+                happened = "exit 0" + ("" if named else f" and print no line starting '{LIFECYCLE_ERROR}' that says '{READ_WHOLE}'")
+            else:
+                happened = f"exit {rc} and print no line starting '{LIFECYCLE_ERROR}' that says '{READ_WHOLE}'" + (f", their last line of output '{last_out}'" if last_out else "")
+            err(f"step '{LIFECYCLE}' reads the record's failed lines in '{read}'; {lifecycle_ran} a reattest.jsonl whose last line is cut off, {happened}; a re-attestation killed while writing leaves such a line, and on it the step applies nothing and says why by name: gone on, it closes and reopens on a record it could not read whole, and stopped with jq's own words, nothing says why the day's closes and reopens were withheld (Req 6.54, R6)")
+        rc, out, _ = run_in_folder(lines, {"reattest.jsonl": SUMMARY_WHOLE_RECORD})
+        if rc != 0 or GUARD_MARKER not in out.splitlines():
+            last_out = (out.strip().splitlines() or [""])[-1]
+            if rc is None:
+                happened = f"do not end {WITHIN}"
+            else:
+                happened = f"exit {rc} without reaching their end" + (f", their last line of output '{last_out}'" if last_out else "")
+            err(f"step '{LIFECYCLE}' reads the record's failed lines in '{read}'; {lifecycle_ran} a whole reattest.jsonl of three lines with no failed line (a digest re-attested, a digest unchanged and a digest skipped for a missing scan report), {happened}; on an ordinary day the read lets the step go on to apply the day's closes and reopens, else none is ever applied (Req 6.54, R6)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the open cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), and the workflow never names {OVERRIDE}")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', calling no gh through its read of the record and run through it, stops by name ('{LIFECYCLE_ERROR} ... {READ_WHOLE}') on a record whose last line is cut off and reaches its end on a whole one")
 PY

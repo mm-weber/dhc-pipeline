@@ -273,17 +273,18 @@ proof_of() { # root, definition
 # lines. removed_entries is its one reader, with one validation behind two
 # functions: removed_pairs prints every entry, removed_upstream the ones marked
 # served_by: upstream. Both print definition and repository, tab-separated, one
-# line per entry, in declared order. No section, or an empty list, prints
-# nothing. Anything else it cannot read is a refusal (exit
-# 2, one ::error line naming the entry's number, counted from 1, and the
-# problem), never an empty answer: an empty answer drops the repository out of
-# the daily checks. Refused: no policy file, or one that is not a YAML map; a
-# section that is not a list (a bare `removed:` included); an entry that is not
-# a map, or has a missing, extra or malformed key (a served_by that is not
-# upstream included); a pair declared twice; a
-# second top-level `removed:`, or a key repeated in an entry (PyYAML would keep
-# the last one silently).
-# Every entry is checked before any is printed.
+# line per entry, in declared order; removed_unpublished, further down, reads
+# removed_pairs for the repositories no definition in the tree publishes to.
+# The reader removed_entries answers for all three: no section, or an empty
+# list, prints nothing; anything else it cannot read is a refusal (exit 2, one
+# ::error line naming the entry's number, counted from 1, and the problem),
+# never an empty answer: an empty answer drops the repository out of the daily
+# checks. Refused: no policy file, or one that is not a YAML map; a section
+# that is not a list (a bare `removed:` included); an entry that is not a map,
+# or has a missing, extra or malformed key (a served_by that is not upstream
+# included); a pair declared twice; a second top-level `removed:`, or a key
+# repeated in an entry (PyYAML would keep the last one silently). Every entry
+# is checked before any is printed.
 DEFINITION_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" # where days.py is
 removed_pairs() { # root -> "<definition>\t<repository>" per removed entry, declared order
   removed_entries "$1" all
@@ -358,6 +359,35 @@ for i, e in enumerate(entries, 1):
 for d, r in marked if sys.argv[3] == "upstream" else pairs:
     print(f"{d}\t{r}")
 PY
+}
+
+# removed_unpublished <root> -> each repository of the removed list that no
+# image/*/image.yaml under <root> publishes to, once, sorted (LC_ALL=C), one
+# per line; nothing for no section or an empty list. The rescan's status step
+# reads these repositories' open rows as removed (Req 6.68; spec item 40), so
+# the answer is keyed on the repository an image.yaml publishes to, whichever
+# directory publishes it, active or not, never on the entry's directory. The
+# list is read through removed_pairs, so a refused list is that refusal (its
+# ::error line, nothing printed, exit 2); an image.yaml that cannot be read is
+# an ::error line naming it, nothing printed, exit 2. scripts/check-removed.sh
+# reads the same two sources, removed_pairs and published_repository, for its
+# "still published by a current definition" skip.
+removed_unpublished() { # root -> the removed repositories no definition publishes to
+  local root="${1%/}" pairs published="" f repo
+  pairs=$(removed_pairs "$root") || return $?
+  [ -n "$pairs" ] || return 0
+  for f in "$root"/image/*/image.yaml; do
+    [ -f "$f" ] || continue
+    if ! repo=$(published_repository "$f"); then
+      printf '::error::removed_unpublished: %s cannot be read\n' "$f" >&2
+      return 2
+    fi
+    published+="$repo"$'\n'
+  done
+  while IFS= read -r repo; do
+    grep -qxF -- "$repo" <<<"$published" || printf '%s\n' "$repo"
+  done < <(cut -f2 <<<"$pairs" | LC_ALL=C sort -u)
+  return 0
 }
 
 # --- authenticity (Req 1.10, 1.11, 3.8; task 11.2) ---------------------------

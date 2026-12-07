@@ -21,7 +21,7 @@ expect() { # name, expected rc, actual rc, output, needles...
   pass "$name"
 }
 wf() { # writes $SB/rescan.yml from the step lines given
-  { printf 'name: rescan\non:\n  schedule:\n    - cron: "17 6 * * *"\njobs:\n  rescan:\n    runs-on: ubuntu-latest\n    steps:\n'; printf '%s\n' "$@"; } > "$SB/rescan.yml"
+  { printf 'name: rescan\non:\n  schedule:\n    - cron: "17 6 * * *"\nconcurrency:\n  group: rescan\n  cancel-in-progress: false\njobs:\n  rescan:\n    runs-on: ubuntu-latest\n    steps:\n'; printf '%s\n' "$@"; } > "$SB/rescan.yml"
 }
 fresh() { SB=$(mktemp -d); }
 
@@ -83,6 +83,61 @@ expect "a second job whose if: lacks always() fails naming it" 1 "$rc" "$out" "j
 fresh; printf 'jobs:\n  a:\n    steps: []\n  b:\n    steps: []\n' > "$SB/rescan.yml"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "no job has a scan step: refused by name" 1 "$rc" "$out" "no step with"
+
+# 8: two overlapping rescans (the 06:17 schedule and a dispatch at 06:20) at
+#    a month start both opened 'Catalogue status 2026-12', and the next day's
+#    lookup refused the pair (review of PR B, finding 1). The workflow carries
+#    a workflow-level concurrency group 'rescan' with cancel-in-progress false,
+#    so the dispatch waits for the schedule; wf() writes that block, and each
+#    case below takes it away or bends it
+fresh; wf '      - name: scan' '        id: scan' '        run: true'
+sed -i '/^concurrency:/,/^  cancel-in-progress:/d' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a rescan.yml without a workflow-level concurrency group is refused" 1 "$rc" "$out" "concurrency" "group: rescan"
+fresh; wf '      - name: scan' '        id: scan' '        run: true'
+sed -i 's/^  cancel-in-progress: false$/  cancel-in-progress: true/' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "cancel-in-progress true is refused by name" 1 "$rc" "$out" "cancel-in-progress"
+fresh; wf '      - name: scan' '        id: scan' '        run: true'
+sed -i 's/^  group: rescan$/  group: daily/' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a concurrency group other than rescan is refused naming it" 1 "$rc" "$out" "daily" "group: rescan"
+# 9: the status is built after a failed re-attestation, never after a
+#    skipped or cancelled one (F71, Req 6.63). Step status_previous, the
+#    first step of the status build (step status is keyed on its success,
+#    held by scripts/lint-rescan-reads.sh R6), runs with exactly
+#    if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')
+#    Example: valkey@sha256:1a2b... fails its re-attestation with "compile";
+#    the reattest step is red, and the status is still built from the
+#    record, the failed digest keeping its last known clocks. A re-attestation
+#    that did not run (its read of the cve issues failed) or was cancelled
+#    wrote no record to build from. The rule is measured when the job holds
+#    a step with id status_previous; a workflow without that id is refused by
+#    scripts/lint-rescan-reads.sh. The good shape passes; today's shape
+#    (success only), always() alone and an if: that lets a cancelled
+#    re-attestation through each fail naming the step and the condition
+STATUS_PREV_IF_GOOD="always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')"
+status_wf() { # the status_previous step's if:
+  wf '      - name: scan' '        id: scan' '        run: true' \
+     '      - name: re-attest' '        id: reattest' "        if: always() && steps.scan.outcome == 'success'" '        run: true' \
+     '      - name: previous status issue' '        id: status_previous' "        if: $1" '        run: true' \
+     '      - name: catalogue status' '        id: status' "        if: always() && steps.status_previous.outcome == 'success'" '        run: true'
+}
+fresh; status_wf "$STATUS_PREV_IF_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "status_previous runs after a successful or failed re-attestation: exit 0" 0 "$rc" "$out" "3 step(s) after the scan"
+fresh; status_wf "always() && steps.reattest.outcome == 'success'"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "status_previous keyed on a successful re-attestation only (today's shape) fails naming it and the condition" 1 "$rc" "$out" "step 'previous status issue'" "$STATUS_PREV_IF_GOOD"
+fresh; status_wf "always()"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "status_previous on always() alone (runs after a skipped re-attestation) fails naming it and the condition" 1 "$rc" "$out" "step 'previous status issue'" "$STATUS_PREV_IF_GOOD"
+fresh; status_wf "always() && steps.reattest.outcome != 'skipped'"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "status_previous letting a cancelled re-attestation through fails naming it and the condition" 1 "$rc" "$out" "step 'previous status issue'" "$STATUS_PREV_IF_GOOD"
+
+out=$("$LINT" "$HERE/../.github/workflows/rescan.yml" 2>&1); rc=$?
+expect "the repo's rescan.yml passes the lint" 0 "$rc" "$out"
 
 # 6: a missing or unparseable file is a refusal by name
 out=$("$LINT" "$SB/nope.yml" 2>&1); rc=$?

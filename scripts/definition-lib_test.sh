@@ -489,5 +489,126 @@ check "push_selection: several definitions, one line each, input order" \
   "$(printf '%s\n' image/valkey/image.yaml image/valkey/README.md image/app/image.yaml docs/x.md image/valkey-compat/image.yaml | push_selection; echo "rc=$?")"
 check "push_selection: empty input prints nothing, exit 0" "rc=0" "$(push_selection </dev/null; echo "rc=$?")"
 
+# --- the removed repositories no definition publishes (Req 6.68) ---------------
+# removed_unpublished is the one reader of which repositories of the removed
+# list no current definition publishes to (spec item 40, RED/GREEN-167): the
+# status tool reads their open rows as removed (Req 6.68), so a repository
+# printed here by mistake drops live findings out of the numbers, and one
+# missed is carried open for ever. Keyed on the repository an image.yaml
+# publishes to, never on the entry's directory.
+
+# 37: removed_unpublished: each repository of the removed list that no
+#     image/*/image.yaml publishes to, once, sorted (LC_ALL=C), one per line,
+#     exit 0, nothing on stderr. A served_by: upstream entry counts like any
+#     other. A repository a definition in the tree publishes to is not printed,
+#     whichever directory publishes it, active or not. No section, or an empty
+#     list, prints nothing. A list removed_pairs refuses is that refusal: its
+#     ::error line, nothing on stdout, exit 2. An image.yaml that cannot be
+#     read is an ::error line naming it, nothing on stdout, a non-zero exit
+DRILL=('  - definition: drill-app' '    repository: ghcr.io/mm-weber/dhc/drill-app' '    date: 2026-11-08' '    reason: the live-drill fixture, retired with pull request 378 (task 16.16)')
+fresh
+def valkey 'image: ghcr.io/mm-weber/dhc/valkey'
+def valkey-compat 'image: ghcr.io/mm-weber/dhc/valkey'
+policy 'active_set: [valkey, valkey-compat]' 'removed:' "${DRILL[@]}"
+check "removed_unpublished: drill-app's entry, no image/drill-app: its repository, exit 0" \
+  "$(printf 'ghcr.io/mm-weber/dhc/drill-app\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [valkey, valkey-compat]' 'removed:' "${DRILL[@]}" \
+  '  - definition: valkey-alpine' '    repository: ghcr.io/mm-weber/dhc/valkey' '    date: 2026-10-02' '    reason: folded into valkey'
+check "removed_unpublished: an old pair of the repository valkey and valkey-compat publish to is not printed" \
+  "$(printf 'ghcr.io/mm-weber/dhc/drill-app\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+fresh
+def valkey-compat 'name: Valkey, compat' 'image: "ghcr.io/mm-weber/dhc/valkey"  # a -compat tag of the runtime repository'
+policy 'active_set: [valkey-compat]' 'removed:' "${DRILL[@]}" \
+  '  - definition: valkey' '    repository: ghcr.io/mm-weber/dhc/valkey' '    date: 2026-12-01' '    reason: the runtime retired, the compat variant kept'
+check "removed_unpublished: valkey's entry while image/valkey-compat still publishes to its repository: not printed" \
+  "$(printf 'ghcr.io/mm-weber/dhc/drill-app\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+def drill-app-v2 'image: ghcr.io/mm-weber/dhc/drill-app'
+policy 'active_set: [valkey-compat, drill-app-v2]' 'removed:' "${DRILL[@]}"
+check "removed_unpublished: a second definition still publishing to drill-app's repository: nothing, exit 0" \
+  "rc=0" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+fresh
+def valkey 'image: ghcr.io/mm-weber/dhc/valkey'
+def grafana 'image: ghcr.io/mm-weber/dhc/grafana'
+policy 'active_set: [valkey]' 'removed:' "${DRILL[@]}" \
+  '  - definition: grafana-oss' '    repository: ghcr.io/mm-weber/dhc/grafana' '    date: 2026-09-30' '    reason: renamed to grafana'
+check "removed_unpublished: a definition outside the active set still publishes, its repository is not printed" \
+  "$(printf 'ghcr.io/mm-weber/dhc/drill-app\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [valkey]' 'removed:' \
+  '  - definition: valkey' '    repository: ghcr.io/mm-weber/dhc/valkey-server' '    date: 2026-10-15' '    reason: the repository renamed to valkey'
+check "removed_unpublished: an entry whose directory is still there, publishing elsewhere: its repository" \
+  "$(printf 'ghcr.io/mm-weber/dhc/valkey-server\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [valkey]' 'removed:' "${DRILL[@]}" \
+  '  - definition: drill-app-compat' '    repository: ghcr.io/mm-weber/dhc/drill-app' '    date: 2026-11-08' '    reason: retired with drill-app'
+check "removed_unpublished: two entries naming one repository print it once" \
+  "$(printf 'ghcr.io/mm-weber/dhc/drill-app\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [valkey]' 'removed:' "${DRILL[@]}" \
+  '  - definition: hardened-app-legacy' '    repository: ghcr.io/mm-weber/dhc/hardened-app-legacy' '    date: 2026-10-20' '    reason: replaced by hardened-app' \
+  '  - definition: cert-manager-acmesolver' '    repository: ghcr.io/mm-weber/dhc/cert-manager-acmesolver' '    date: 2026-11-02' '    reason: no chart deploys it'
+check "removed_unpublished: sorted, not in declared order" \
+  "$(printf 'ghcr.io/mm-weber/dhc/cert-manager-acmesolver\nghcr.io/mm-weber/dhc/drill-app\nghcr.io/mm-weber/dhc/hardened-app-legacy\nrc=0')" \
+  "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+fresh
+def grafana 'image: ghcr.io/example/dhc/grafana'
+def valkey 'image: ghcr.io/example/dhc/valkey'
+policy 'active_set: [grafana, valkey]' 'removed:' \
+  '  - definition: grafana' '    repository: ghcr.io/mm-weber/dhc/grafana' '    date: 2026-12-01' '    reason: the repository of upstream, this fork publishes its own' '    served_by: upstream' \
+  '  - definition: valkey' '    repository: ghcr.io/mm-weber/dhc/valkey' '    date: 2026-12-01' '    reason: the repository of upstream, this fork publishes its own' '    served_by: upstream' \
+  "${DRILL[@]}"
+check "removed_unpublished: served_by: upstream entries print like any other (a fork that moved its image: lines)" \
+  "$(printf 'ghcr.io/mm-weber/dhc/drill-app\nghcr.io/mm-weber/dhc/grafana\nghcr.io/mm-weber/dhc/valkey\nrc=0')" \
+  "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [grafana, valkey]'
+check "removed_unpublished: no removed section prints nothing, exit 0" "rc=0" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+policy 'active_set: [grafana, valkey]' 'removed: []'
+check "removed_unpublished: an empty list prints nothing, exit 0" "rc=0" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+fresh
+policy 'removed:' "${DRILL[@]}"
+check "removed_unpublished: no image tree: every repository of the list, exit 0" \
+  "$(printf 'ghcr.io/mm-weber/dhc/drill-app\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+unpublished_refused() { # label, policy lines: removed_unpublished's refusal is removed_pairs' own
+  local label="$1" out rc; shift
+  policy 'active_set: [valkey]' "$@"
+  removed_pairs "$SB" >/dev/null 2>"$SB/want"
+  out=$(removed_unpublished "$SB" 2>"$SB/stderr"); rc=$?
+  check "removed_unpublished: $label: exit 2, nothing on stdout, removed_pairs' line" "rc=2 stdout= $(cat "$SB/want")" "rc=$rc stdout=$out $(cat "$SB/stderr")"
+}
+fresh
+def valkey 'image: ghcr.io/mm-weber/dhc/valkey'
+unpublished_refused "an entry without a reason after drill-app's" 'removed:' "${DRILL[@]}" \
+  '  - definition: hardened-app-legacy' '    repository: ghcr.io/mm-weber/dhc/hardened-app-legacy' '    date: 2026-10-20'
+unpublished_refused "served_by: mirror" 'removed:' "${DRILL[@]}" '    served_by: mirror'
+unpublished_refused "a section that is not a list" 'removed:' '  drill-app: ghcr.io/mm-weber/dhc/drill-app'
+rm "$SB/catalogue-policy.yaml"
+removed_pairs "$SB" >/dev/null 2>"$SB/want"
+out=$(removed_unpublished "$SB" 2>"$SB/stderr"); rc=$?
+check "removed_unpublished: no policy file: exit 2, nothing on stdout, removed_pairs' line" "rc=2 stdout= $(cat "$SB/want")" "rc=$rc stdout=$out $(cat "$SB/stderr")"
+fresh
+def valkey 'image: ghcr.io/mm-weber/dhc/valkey'
+mkdir -p "$SB/image/valkey-compat"
+ln -sf /proc/self/mem "$SB/image/valkey-compat/image.yaml" # every reader, root too, gets an I/O error (check-removed_test.sh)
+policy 'active_set: [valkey, valkey-compat]' 'removed:' "${DRILL[@]}"
+out=$(removed_unpublished "$SB" 2>"$SB/stderr"); rc=$?
+check "removed_unpublished: an image.yaml that cannot be read: a non-zero exit, nothing on stdout, an ::error line naming it" \
+  "failed=1 stdout= named=1" \
+  "failed=$((rc != 0)) stdout=$out named=$(grep -q '^::error.*image/valkey-compat/image\.yaml' "$SB/stderr" && echo 1 || echo 0)"
+
+# 38: removed_unpublished: a repository counts as published only when a
+#     definition publishes to exactly that name, the whole line, never to a
+#     name it is the beginning of (review of PR G, finding 3). A repository
+#     hidden by a longer published name keeps its rows open without a word.
+#     Example: image/cert-manager-controller publishes to
+#     ghcr.io/mm-weber/dhc/cert-manager-controller; a removed
+#     ghcr.io/mm-weber/dhc/cert-manager is still printed. The other way
+#     round too: image/valkey publishes to ghcr.io/mm-weber/dhc/valkey, a
+#     removed ghcr.io/mm-weber/dhc/valkey-bundle is printed
+fresh
+def cert-manager-controller 'image: ghcr.io/mm-weber/dhc/cert-manager-controller'
+def valkey 'image: ghcr.io/mm-weber/dhc/valkey'
+policy 'active_set: [cert-manager-controller, valkey]' 'removed:' \
+  '  - definition: cert-manager' '    repository: ghcr.io/mm-weber/dhc/cert-manager' '    date: 2026-11-02' '    reason: split into the controller, cainjector and webhook images' \
+  '  - definition: valkey-bundle' '    repository: ghcr.io/mm-weber/dhc/valkey-bundle' '    date: 2026-11-02' '    reason: folded into valkey'
+check "removed_unpublished: a removed name that begins a published one, and a published name that begins a removed one: both printed" \
+  "$(printf 'ghcr.io/mm-weber/dhc/cert-manager\nghcr.io/mm-weber/dhc/valkey-bundle\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

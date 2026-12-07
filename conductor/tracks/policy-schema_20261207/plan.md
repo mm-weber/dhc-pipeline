@@ -1,0 +1,69 @@
+# Implementation plan: The policy file held to a schema
+
+**Track ID:** policy-schema_20261207
+**Spec:** [spec.md](./spec.md)
+**Created:** 2026-12-07
+**Status:** [ ] phase 0 open (this pull request)
+
+## Overview
+
+Two phases, two pull requests. Phase 0 is this pull request: the spec amendment (7.12 added, its ledger row awaiting, task group 21) and the track; the owner confirms by merging. Phase 1 is one pull request built by TDD: the script and the schema grow together, one slice per section of the policy file, then the validate steps, the documents, the live exercise on the pull request itself and its record. The track's closing ticks ride with the next small step's phase 0 pull request, so no pull request exists for ticks alone.
+
+The orchestrator never implements (conductor/workflow.md, principle 3). For each slice it dispatches a RED agent, which writes exactly one failing case in `scripts/lint-policy-schema_test.sh`, runs it and reports the failure reason, and then a GREEN agent, which makes that case pass with the smallest change to `scripts/lint-policy-schema.sh` or `catalogue-policy.schema.yaml` and runs the whole suite. The orchestrator reviews the diff, runs the suite and the script against this repository itself, and commits, signed.
+
+## Phase 0: the spec amendment and the track (this pull request)
+
+Worktree `policy-schema` from main ad25be4.
+
+### Tasks
+
+- [ ] **0.1 The amendment** (Req 7.12): requirements.md gains 7.12 and its amendment sentence; design.md's policy-file paragraph names the schema, what it leaves to the readers and what was rejected, and gains one error-handling row; tasks.md gains group 21 (21.1 and 21.2 for this track, 21.3 to 21.6 unscheduled) and its coverage; the ledger gains row 7.12, unexercised, awaiting the drill commit of task 21.2
+- [ ] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
+- [ ] **0.3 The pull request**: title `conductor: track policy-schema_20261207, a schema for the policy file (Req 7.12; task 21.1)`, a TL;DR; the owner merges (checkpoint)
+
+### Verification (orchestrator)
+
+- [ ] The nine FR statements and criterion 7.12 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-live-evidence.sh .` green after the requirements change; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number
+
+## Phase 1: the schema, its script, the check, the live exercise (one pull request)
+
+Dependency: phase 0 merged. Worktree `policy-schema-check` from the new main.
+
+### Tasks (slices 1.1 to 1.9: RED agent, GREEN agent, orchestrator commit)
+
+Each slice adds one case to the suite. A case copies this repository's `catalogue-policy.yaml` into a sandbox, applies one fault and asserts the exit code and the key's dotted path in the output. The assertions of one slice are one refusal shape.
+
+- [ ] **1.1 RED and GREEN: this repository's file passes, and a key the schema does not name at the top level fails by name** (FR-1, FR-2, FR-6): RED: the suite's first case runs `scripts/lint-policy-schema.sh` on the sandbox copy and expects exit 0 and the all-green line; a second assertion adds `extra_section: 1` and expects exit 1, `extra_section` and `Req 7.12` in an `::error file=catalogue-policy.yaml::` line. It fails because neither the script nor the schema exists. GREEN: the script (yamale called once, its violation lines turned into annotations) and a schema that names the eleven top-level keys and admits anything beneath them
+- [ ] **1.2 RED and GREEN: when yamale cannot judge, the script says so with exit 2** (FR-6): the schema absent from the root, then the policy file absent; each names what is missing. A refusal that reads as "no violations" would be a green check that checked nothing
+- [ ] **1.3 RED and GREEN: `release`, its keys** (FR-2, FR-3): `fail_close` in place of `fail_closed` fails naming `release.fail_close` as unexpected and `release.fail_closed` as missing. GREEN: the section's seven keys, values still open
+- [ ] **1.4 RED and GREEN: `release`, its values** (FR-4): a provenance mode outside the three words, a publish policy outside the two, a cron of four fields and a platform without a slash each fail naming their key
+- [ ] **1.5 RED and GREEN: `triage`, its keys and its durations** (FR-2 to FR-4): `kev_cieling` fails by both paths; `kev_ceiling: 14` and `expiry_warning: two weeks` fail naming their key
+- [ ] **1.6 RED and GREEN: `triage`, its maps** (FR-5): a ceiling keyed `HIHG` fails naming `triage.ceilings`; a resolved label with `colour` in place of `color` fails by its path; an added drill with an `https://` address passes
+- [ ] **1.7 RED and GREEN: `verification`** (FR-2 to FR-5): a misspelled key under `provenance.expectations`, a control reference without a digest, an identity that is no `https://` address and a role with an unknown field each fail naming their key
+- [ ] **1.8 RED and GREEN: `workflows`** (FR-5): a workflow's declaration with `permisions`, a permission worded `admin` and a dispatch input with an unknown field each fail by their path; a workflow whose `schedule` is null passes, as four of the seven are today
+- [ ] **1.9 RED and GREEN: the small sections** (FR-2 to FR-5): `active_set` holding a number, a `removed` entry without its repository, a proof of kind `smoke`, `compat_ceiling: 92`, a feed that is no address, a misspelled key under `consumers` and under `governance` each fail naming their key
+- [ ] **1.10 The validate steps** (FR-6; orchestrator, the lints are the test): `validate.yml` gains the step `policy file schema (Req 7.12)` after the revocation record's step and the suite's step among the suites; `yamllint`, `scripts/lint-workflow-policy.sh .` and the step lints rehearsed
+- [ ] **1.11 The documents** (FR-9): the conventions rule with its check, the manual's policy-file passage, the validation lane in `docs/lanes.md` (its graph's step and its table row, naming Req 7.12), `conductor/tech-stack.md`, the policy file's header sentence
+- [ ] **1.12 The live exercise** (FR-8): the pull request opened as a draft; one commit misspells `kev_ceiling` in `catalogue-policy.yaml`; its validate run is read through the check run's annotations (red at the schema step, the annotation naming `triage.kev_cieling` and Req 7.12); the next commit restores the key and its run is green. Other steps of that run may be red too, because `triage-policy.sh` misses the key it reads: the entry says which
+- [ ] **1.13 The record** (FR-8): ledger row 7.12 to `exercised`, induced by `pull request`, with both run ids; the LOG entry `## <date>: the policy file's schema refuses a misspelled key by name (task 21.2)`; `tasks.md` 21.1 and 21.2 ticked in the house shape
+- [ ] **1.14 The pull request**: title `feat: a schema for the policy file, a misspelled key fails by name (Req 7.12; task 21.2)`, a TL;DR, the open pull requests that touch the policy file listed in the body; ready for review once 1.12's green run is in; the owner merges (checkpoint)
+
+### Verification (orchestrator)
+
+- [ ] `scripts/lint-policy-schema_test.sh` green; every suite green; `scripts/lint-policy-schema.sh .` prints its all-green line on this repository
+- [ ] The diff touches no reader (FR-7): `release-policy.sh`, `triage-policy.sh`, `definition-lib.sh`, `lint-workflow-policy.sh` unchanged
+- [ ] `yamllint catalogue-policy.schema.yaml catalogue-policy.yaml .github/workflows/validate.yml`; `scripts/lint-conventions.sh`; `scripts/lint-live-evidence.sh .`; `scripts/lint-log-anchors.sh all .`; the link check; the repository's lints as validate runs them, green
+- [ ] The pull request's validate run green on its last commit; its build and e2e matrices skipped (no definition and no chart changed)
+
+## Final verification
+
+- [ ] FR-1 to FR-9 each have their evidence in the suite, the ledger, the LOG entry or this plan
+- [ ] Two pull requests merged by squash; no drill branch left open
+- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.3's by the order of RFC 0003 unless the owner picks another
+
+## Deviations log
+
+| Date | Task | Deviation | Reason | Resolution |
+| --- | --- | --- | --- | --- |
+
+---

@@ -571,6 +571,22 @@
   - [ ] 20.4 Evidence: the LOG entry, the ledger rows whose mechanism changed
     - _Requirements: Req 7.11_
 
+- [ ] 21. The declared home finished, in small steps (RFC 0003, proposed in pull request #473; the owner's go of 2026-12-07: the small steps land in this repository). One conductor track per step, its spec amendment first, then one pull request built test-first
+  - [ ] 21.1 Spec amendment: a schema for the policy file [conductor track policy-schema_20261207]
+    - requirements.md: 7.12 added; design.md: the policy-file paragraph and one error-handling row; this group; the ledger row for 7.12, awaiting the drill commit of 21.2
+    - _Requirements: Req 7.12_
+  - [ ] 21.2 The schema [conductor track policy-schema_20261207]
+    - `catalogue-policy.schema.yaml` beside the file, a yamale schema naming every key: the fixed sections by their keys, the maps whose keys are data (`workflows`, `proofs`, `triage.ceilings`, `triage.drills`, `feeds` and the like) by a pattern for the key and one shape for the entry; durations, crons, platforms, digests and the words a switch admits by pattern or by list; `scripts/lint-policy-schema.sh`, thin glue that runs yamale and prints one error annotation per violation naming the file, the key and Req 7.12, with its suite: this repository's file passes, a copy with one fault each fails naming the key; validate.yml runs the lint beside the two schema steps that exist and runs the suite; the readers' refusals unchanged; the documents that name the file. TDD, one test per slice. The live exercise before the merge (9.20's precedent): one commit on the pull request misspells a key, its validate run is red naming the key, the next commit restores it; the ledger row and the LOG entry in the same pull request
+    - _Requirements: Req 7.12, Req 7.11_
+  - [ ] 21.3 The transparency log's address and the feed addresses read from the policy file [unscheduled: its own track and criterion first]
+    - _Requirements: none yet; a new criterion when scheduled_
+  - [ ] 21.4 The registry host taken from the declared value, each definition's registry held to it [unscheduled: its own track and criterion first]
+    - _Requirements: none yet; a new criterion when scheduled_
+  - [ ] 21.5 `runs-on` declared per job and held by the workflow policy lint [unscheduled: its own track and criterion first]
+    - _Requirements: none yet; a new criterion when scheduled_
+  - [ ] 21.6 A record per product: its kind, its proof of origin, its update track; an unknown kind refused by name [unscheduled: its own track and criterion first; after 21.2, whose schema it extends]
+    - _Requirements: none yet; a new criterion when scheduled_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
@@ -581,7 +597,7 @@
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -596,6 +612,8 @@ Task group 18 (SLSA Build L2) amends 2.9, 2.10, 2.23, 2.25 and 7.7 and adds 2.27
 Task group 19 (the documentation) adds 9.20 and 9.21 and changes no behaviour of a script or workflow beyond the one validate step of 19.3.
 
 Task group 20 (the requirements checked against the code) reads every criterion; its fixes add 2.31 and 2.32 (20.3, cluster 3.8, finding F8) and reword 6.20 and 6.22 (the same cluster, finding F23) and 6.39 and 6.20 again (the pull request after it, the same finding), and the criteria they touch are named in each cluster's pull request.
+
+Task group 21 (the declared home finished) adds 7.12 with its first step; 21.3 to 21.6 name the steps still to be specified, each with its own criterion when its track opens, and 17.5 (the `smoke` kind) is the sixth small step of the owner's go of 2026-12-07.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than

@@ -19,7 +19,7 @@ Hardening is baked into the defaults (no overlay needed — we own it):
 
 ```bash
 helm template hardened-app chart/hardened-app        # render
-helm install  hardened-app chart/hardened-app        # deploy (needs the private image)
+helm install  hardened-app chart/hardened-app        # deploy
 ```
 
 > Authored fresh rather than carried from the lab: the lab's chart wasn't

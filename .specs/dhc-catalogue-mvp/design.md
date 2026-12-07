@@ -267,7 +267,17 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      scattered across files, snippets hand-transcribed). A fork's switches are then one
      file's values. Sections that joined since are `active_set`, `proofs`, `consumers` and
      `workflows`, and on 2026-12-01 `removed`, the published pairs that left the tree (Rescan
-     flow, the removed list; 2.31, 2.32).
+     flow, the removed list; 2.31, 2.32). The file as a whole gets a shape with task 21.2
+     (Req 7.12, specified 2026-12-07): `catalogue-policy.schema.yaml` beside it, checked by
+     yamale in `validate` beside the chart pin manifests' and the revocation record's
+     schemas, through `scripts/lint-policy-schema.sh`, which turns each of yamale's lines
+     into an annotation naming the key and the criterion. Each reader refuses what it reads, so a key no reader asks for, a misspelled
+     one among them, passed in silence; yamale is strict, so the schema fails any key it
+     does not name, by its dotted path. The schema adds a wall and replaces none: what it
+     cannot see (a boolean written as `yes`, which the YAML parser has already turned into
+     true; an aperture severity without a ceiling; a name outside the active set) stays
+     with the readers. Rejected: a hand-written shape check (the two existing schemas show
+     the tool does this) and JSON Schema (a second schema dialect beside yamale's).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -309,9 +319,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      when that input is missing, and the four assertions inside `invariants` run
      independently and fail the step together. A validate lint holds the rule
      (`scripts/lint-rescan-steps.sh`). Order still matters for data, never for whether a
-     promise is kept: a failed re-attestation still withholds the status (its documents are
-     the clocks' input), a KEV outage still withholds the tiers, the issue set and the
-     status (a non-evaluation, Req 6.60), and both say so by name.
+     promise is kept: a failed re-attestation withholds only its digest's document, so the
+     status is still built for every definition and that digest keeps its last published
+     clocks (F71, Req 6.63; until batch 2's pull request C it withheld the whole status,
+     because the documents are the clocks' input), a KEV outage still withholds the tiers,
+     the issue set and the status (a non-evaluation, Req 6.60), and both say so by name.
    - **As built, corrected 2026-09-09 (review disposition D2)**: the publish-on-change
      comparator (Req 2.15) read the published CycloneDX SBOM through `cosign download
      attestation`, an unverified read that any attestation under the repository could
@@ -371,8 +383,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      ceiling from `decided_at` (Req 6.11), the gate enforces the tier per finding with the
      KEV feed it now fetches (Req 6.50), and the rescan re-evaluates daily because KEV
      status changes after the fact (Req 6.51). The clocks are computed from attestations and
-     the enumeration (Req 6.46) and published to one status issue plus a workflow artifact
-     (Req 6.47); badges were retired before they were built (task 10.5, Req 6.48 removed:
+     the enumeration (Req 6.46) and published to one status issue per UTC month plus a
+     workflow artifact (Req 6.47, 6.66, 6.67; finding F72, the owner's design of 2026-12-05:
+     one issue kept every fixed row for ever, #151 was 88,362 characters; a month's first
+     status opens "Catalogue status YYYY-MM" from the previous status's open findings and
+     closes the previous issue with a link, #151 closed as the legacy issue); badges were retired before they were built (task 10.5, Req 6.48 removed:
      the status issue is the publication), Pages later. Issues and clocks run
      over the **supported set**, the digests each definition's current `tags:` reference:
      the industry scopes its promises to version streams because a frozen digest's report
@@ -424,7 +439,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      SBOM version at or above the fix on the installed version's release line, and no
      bump is claimed without every examined manifest's SBOM. The first status run
      inherits the current statements' first-seen times (a rebuilt digest compiles
-     fresh); from then on first seen is carried forward and never moves later. There is
+     fresh); from then on first seen is carried forward and never moves later, on a month's
+     first run too, where a fixed row stays in its month's issue and only its first seen is
+     read for a finding a digest carries again (Req 6.66 as amended 2026-12-06). There is
      no "keep closed" switch: a hand-closed issue whose finding is still reported
      reopens, because only a triage artifact retires a reported finding. Measured on
      2026-09-05 against the real supported set: 25 issues, 7 digests, 14 verified SBOMs,
@@ -436,14 +453,28 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      own scan reports, before the re-attestation step attested them (Req 6.52 to 6.54,
      6.57); the application now runs after re-attestation and applies nothing on a day the
      re-attestation of any digest failed (its reports were not attested or, since cluster
-     3.3, its previous document could not be read), naming the digests and failing by name (a
-     digest whose scan failed needs no rule: the tool already treats it as unscanned and
-     keeps its issues open). The cost is one day's lag in the compiler's open-issue map,
+     3.3, its previous document could not be read; since batch 2's pull request C also when
+     the merge of several previous documents, the compile or the OpenVEX attest failed,
+     three paths that wrote no `failed` line before and so let the day's closes through),
+     naming the digests and failing by name (a digest whose scan failed needs no rule: the
+     tool already treats it as unscanned and keeps its issues open). The cost is one day's lag in the compiler's open-issue map,
      read before the closes: a statement may name an issue that closes minutes later and
      learns of a reopened one tomorrow; the link is a pointer, not a status. And the
      status tool was not handed `--vex-reports`, the fence the lifecycle tool gets, so a
      digest scanned without its VEX (over-reporting) fed the clocks while the same digest
-     blocked every close; both tools now read the compile reports.
+     blocked every close; both tools now read the compile reports. (Since finding F70 of
+     2026-12-05 neither does: a failed compile writes no report and its digest is counted
+     unscanned in the scan step, so the flag and the fence were removed.) Since finding F71
+     of 2026-12-05 the status tool reads the re-attestation record (`--reattest-record`)
+     before the documents: a digest whose re-attestation failed has its document not read,
+     its findings keep their last published clocks, its repository writes no fix date that
+     day, and the status is still built for every definition (Req 6.63).
+     Since the review of that pull request (its out-of-scope finding, the owner's option A
+     of 2026-12-06) a digest the re-attestation skipped, not scanned completely, is held the
+     same way: no document of it is read, its findings keep their last published clocks,
+     and a row last published fixed that a report of that day carries again reads
+     undecided, as for a failed digest (Req 6.64; before, every finding of its other
+     reports read undecided, the decided ones included).
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open
@@ -677,8 +708,10 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      flips. VEX consumers are a declared list of adapters in the policy file
      (9.11, Trivy authoritative, Grype measured second, Scout a fork adds); a
      portability block in every scan summary names divergences (9.12); the
-     manual's consumer recipe runs verbatim daily against one published digest
-     (9.13), turning the README's verification section into a tested contract
+     README's consumer recipe (rendered with the manual's from one source,
+     held equal by render-verification.sh --check) runs daily against one
+     published digest, its published commands unchanged (9.13), turning the
+     README's verification section into a tested contract
      and carrying the trivy-vex-oci regression check from task 10.3. The
      manual-controls register labels every human step deliberate or pending
      automation (9.14); the trust-boundary table lists owner class and seam
@@ -686,8 +719,19 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      notice file and the non-affiliation sentence close F12's obligations
      (9.16, 9.17), unblocking the "production-ready" wording.
    - **Trade-offs**: the daily invariants gain four assertions (reporting
-     enabled, ruleset drift, revoked tags, consumer smoke), all anonymous
-     reads or pulls, no new permissions; the register is one more file humans
+     enabled, ruleset drift, revoked tags, consumer smoke) and no new
+     permissions. Not all of them read anonymously: the rescan job logs in to
+     ghcr.io with the workflow token at its start and never logs out, so a
+     tool that reads docker's config reads under that login. Anonymous: the
+     governance check (check-governance.sh: reporting enabled and ruleset
+     drift, plain HTTPS reads with no token), the visibility check
+     (check-visibility.sh) and the removed-repositories check
+     (check-removed.sh), both curl with no credentials. Under the login: the
+     consumer smoke test, the portability scans, and the revoked-tags check,
+     which reads the tag list enumerate-catalogue.sh takes with `crane ls`.
+     That every catalogue image can be pulled anonymously is asserted by Req
+     2.21 (the visibility check), not by the smoke test. The register is one
+     more file humans
      must keep honest, accepted because unlabelled toil is how F13 happened.
      Costs owned plainly: the portability block runs every declared consumer
      over each supported digest's suppressed statements, roughly multiplying
@@ -1312,30 +1356,83 @@ previous OpenVEX document of a digest the registry shows an OpenVEX attestation 
 cannot say whether it carries one, is read up to three times; when no attempt verifies a
 document, that digest fails by name and its document is not re-attested, because compiling
 without it would stamp today as first seen for every statement (6.40). The two reads of the
-open cve issues, the map for the compile and the ids for the dedup, go through
+cve issues, the map of the open ones for the compile and the ids of every filed one, open or
+closed, for the dedup (mode `filed`, finding F76, Req 6.65: a finding whose issue was closed
+is never filed again, the lifecycle reopens that issue on an attested day), go through
 `scripts/open-cve-issues.sh`: retried, then the step fails by name and leaves no file. On
 a day the map read fails nothing is attested or re-attested, so the lifecycle withholds and
-no status and no page are published, while new issues are still filed when the ids read
-succeeds; on a day the ids read fails no issue is filed, and the status and the page still run.
+no status and no page are published, while new issues are still filed when the dedup's read
+succeeds; on a day the dedup's read fails no issue is filed, and the status and the page still run.
 
-The lookup of the one open status issue fails closed the same way (cluster 3.4). It goes
-through `scripts/status-issue.sh`, which reads GitHub's plain list of the open issues, every page
+The lookup of the month's status issue fails closed the same way (cluster 3.4; one issue per
+UTC month since finding F72). It goes through `scripts/status-issue.sh <body-file> <month>`,
+the month read once per run with `date -u +%Y-%m`, which reads GitHub's plain list of the
+issues, open and closed, every page
 (`gh api --paginate
-"repos/{owner}/{repo}/issues?state=open&per_page=100&sort=created&direction=asc"`, oldest
+"repos/{owner}/{repo}/issues?state=all&per_page=100&sort=created&direction=asc"`, oldest
 first), and does not use `gh issue list`: with a label that call is sent as a search query, and a search
 answer can be stale or incomplete and still look like "no status issue yet". The plain
 list is not the search and does not depend on the `status` label, which the workflow
-still puts on the issue it opens as a convenience for people; pagination reads every
+still puts on each issue it opens as a convenience for people; pagination reads every
 page, so no limit cuts the list. An issue counts only when its body carries the status
-marker (a pull request in the list never counts, an empty body carries no marker), a
+marker (a pull request in the list never counts, an empty body carries no marker), and its
+month is read from a second marker, `<!-- catalogue-status-month: YYYY-MM -->`; a marked
+issue without it is the legacy issue, #151. The answer is `current N` (the month's issue),
+`rollover M` (the latest earlier month's issue, open or closed, else the legacy issue) or
+`none`, then `close K` for every other marked issue still open. A
 failed lookup is retried and then fails its step by name, and a body file that cannot
 be written is a failure too, leaving no temporary file and no new body file behind (a body
 file that existed before keeps its old content). A failed call is never "no status issue yet", which once
-lost the fix dates carried in the issue's JSON and opened a second status issue. More than
-one open issue carrying the marker is refused, naming each; the first is never picked. On
+lost the fix dates carried in the issue's JSON and opened a second status issue. The
+lookup refuses by name what it cannot answer without losing or splitting a month's
+history: more than one legacy issue, a month marker that is not `YYYY-MM`, two issues
+naming one month (`#170, #172 both name 2026-12`), a month later than the run's, and the
+month's issue closed; the first is never picked. On
 such a day no status, no status artifact and no page are published and the check of the
 inactive definitions does not run; the scan, the re-attestation, the lifecycle and the
 filing of new issues do not depend on it.
+
+On a rollover the status is built with `--rollover`, which drops the previous status's fixed
+rows, so a month starts from its open findings and a fixed finding stays in the month it was
+fixed in; one of them that a digest carries again on that run starts a new row whose first
+seen is the earlier of the published one and that day's, on a re-attested digest as on one
+not trusted that day, and a fixed row published without a package serves a package back
+under its id the same way (Req 6.66 as amended 2026-12-06). The rows shown as removed stay
+behind like the fixed ones (Req 6.68, below). The closed issues are the log (the owner's
+decision of 2026-12-06): a month's issue carries nothing of an earlier month but one line
+naming every earlier status issue, newest first, "Earlier months: #479 (2026-12), #151": the
+issue it continues, with the month its data named, then the issues that one linked. The list
+rides in the data as `earlier_issues`, built on the rollover and carried unchanged through
+the month; data published before it, which holds only `previous_issue`, counts as that one
+number. A finding that returns in a later month than the one it was fixed in, after that
+month's first run, starts a new row, and the line leads to the old one. The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
+whole answer, the new body, the month and the previous body; it is tested with a stub `gh`
+(review of PR B, finding 3: as inline shell held only by a lint, all nine mutants of its order
+passed). It creates "Catalogue status YYYY-MM" first; only after it succeeded each earlier
+issue still open gets the comment "Closed at the monthly rollover; continued in #NEW", the
+legacy issue the title "Catalogue status (legacy, to YYYY-MM-DD)", and is closed. A failed
+create changes nothing and the next run rolls over again; a failed comment, retitle or close
+fails the step by name and the next run's `close` line repeats it. The lookup adds a line
+`legacy K` for each legacy issue it lists to close, so a legacy retitle that failed is
+repeated too (finding 2: `current 477`, `close 151`, `legacy 151` retitles and closes
+#151; before, the owner set the title by hand). One rescan runs at a time: the workflow's
+concurrency group `rescan` with `cancel-in-progress: false` (finding 1), so a dispatch on a
+month's first day waits for the scheduled run instead of creating the month's issue twice.
+One limit stays: the monthly issue bounds the fixed rows, not the open ones. One kind of
+open row is bounded since Req 6.68 (the owner's decision of 2026-12-06): a finding of a
+repository on the removed list that no current definition publishes to. Nothing scans such a
+repository, so its row could never read fixed, and no definition is left to decide for, so
+it could not be decided either; it stayed open and one day counted as over its ceiling. It
+now reads `removed`, in a folded list of its own in the month's issue, counts in none of the
+numbers, is on no part of the page, and stays behind at the rollover. The status step
+computes the repositories with `removed_unpublished` (definition-lib.sh, over the two
+readers check-removed.sh uses) and hands them to the status tool as `--removed`; rule R6 of
+lint-rescan-reads.sh holds the hand-over, because an empty or missing list would keep those
+rows open without a word. The rule holds while the list names the repository: a row that
+read removed is a finding again, undecided or decided as it stood, once its pair is
+published again and the entry has left the list. Example: drill-app's CVE-2025-30204,
+undecided since 2026-10-18, would have counted as over its 90-day ceiling from 2027-01-17
+on.
 
 The two feeds an issue quotes are held the same way (cluster 3.6; findings F18, F19, F26).
 A KEV file is the catalogue only when its `vulnerabilities` is a non-empty list and the
@@ -1515,11 +1612,22 @@ pull without credentials and the first rescan of the check is expected clean.
   the limit with a manual step.
 
 `scripts/lint-rescan-reads.sh` holds the shape of all these reads in the workflow (rules R1
-to R9). The three reads of the open cve issues, the map, the ids and the bodies, each go
+to R9). The three reads of the cve issues, the map and the bodies of the open ones and the
+dedup's read of every filed one, open or closed (mode `filed`, F76), each go
 through `scripts/open-cve-issues.sh` with no fallback, and the re-attestation and the
 reporter run only when their read succeeded. For the status issue the shape is the exact
-command `number=$(scripts/status-issue.sh "$OUT/status/previous.md")` after a `set -e...`
-line, without which a failed lookup would not fail the step (rule R6). For the fill-in step
+command `answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")` after a `set -e...`
+line, without which a failed lookup would not fail the step; the lookup step writes the
+whole answer to `answer.txt`, and the publish step runs exactly
+`scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"`
+after a `set -e...` line, with no fallback and no `gh` call of its own (rule R6, findings
+F4, F72, review of PR B finding 3). For the status step's refusal of a missing or empty
+re-attestation record and for the summary's line naming the digests not re-attested today
+(rule R6, finding F71) the lint does not stop at the shape: it runs the status step's lines
+through the guard, and the summary step's run block, under bash in a temporary folder with
+records it makes up, and judges what they do (the owner's decision of 2026-12-06 on the
+review of batch 2's pull request C, finding 5: a line that reads right can still do nothing,
+`: "::error::..."` exits without a word). For the fill-in step
 it is `--asked "$OUT/cves.txt"` beside every `--epss "$OUT/epss.json"`, with the enrich
 step's lookup reading the same list (rule R7). The same lint holds the scan step's
 call of `scripts/compile-vex.sh` (rule R8): no fallback anywhere in the command, and
@@ -1871,11 +1979,15 @@ source to scan input instead of a `jq` expression in YAML.
 
 **Compilation reports itself (Req 6.32, 6.33).** The rescan resolves the digest
 from the registry, and that lookup can fail — a credential problem, a tag that
-moved. It fails soft, scanning with no VEX applied, because over-reporting is
-the safe direction. But the two outcomes are observationally identical from
-outside: an unresolved digest suppresses nothing, and the findings it should
-have excused are deduped away by their own already-open issues, so the run is
-green with an empty issue set either way. That is the inert-versus-correct
+moved. A compile that fails writes no report: none of the digest's platform
+manifests is scanned, each is recorded as unscanned, and the run fails by
+their names (time rule review of 2026-12-01, finding 5; until then the scan
+ran with no VEX applied, which shows every decided finding as open again).
+A compile that succeeds can still apply nothing, and from outside that looks
+like one that applied everything: a digest whose statements were all dropped
+suppresses nothing, and the findings it should have excused are deduped away
+by their own already-open issues, so the run is green with an empty issue set
+either way. That is the inert-versus-correct
 problem again, one level up from the statements themselves.
 
 So `COMPILE_VEX_REPORT` makes the compiler emit JSON beside its prose — image,
@@ -2219,9 +2331,11 @@ ports:
 | The VEX compile of a digest fails in the daily rescan | one error line names the digest; none of its platform manifests is scanned without its VEX, each is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan | 2.22, 6.3, 6.42 |
 | The definition of a digest cannot be read from its build record in the daily rescan: the index lists no attestation manifest, a platform manifest has no build record or an attestation manifest refers to a digest the index does not list, the index, an attestation manifest or the statement is not of the expected shape, an attestation manifest has no provenance layer or more than one, a digest is not `sha256:<64 hex>`, the field is missing or empty, the platforms disagree, the value is not `image/<one name>`, the named definition does not exist or publishes to another repository, a registry read still fails after its retries, or the registry says it does not hold the reference (refused at once, no retry) | `scripts/definition-of.sh` names the reason in one error line and the scan step names the digest in another; nothing is compiled or scanned under a guessed name, each of its platform manifests is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan. When the scan step could read it and the re-attestation's own read fails, `scripts/reattest.sh` fails that digest by name before it attests anything for it; red run, the lifecycle and the status withheld that day | 2.22, 6.3, 6.42; 6.38, 6.41, 6.51 |
 | A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run, the lifecycle and the status withheld that day | 6.40, 6.58 |
-| The open cve issues cannot be read (the map for the compile, or the ids for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the ids read succeeds; without the ids no issue is filed that day | 6.3, 6.37 |
-| The open status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47 |
-| More than one open issue carries the status marker | the lookup step fails naming each and picks none; no status or page that day, every day until the owner has closed all but the one holding the clock history | 6.46, 6.47 |
+| The cve issues cannot be read (the map of the open ones for the compile, or the ids of every filed one, open or closed, for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the dedup's read succeeds; without the dedup's read no issue is filed that day | 6.3, 6.37, 6.65 |
+| The month's status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47, 6.67 |
+| The lookup cannot answer without losing or splitting a month's history: more than one issue carries the status marker without a month marker, a month marker is not `YYYY-MM`, two issues name one month, an issue names a month later than the run's, or the month's issue is closed | the lookup step fails naming each issue and picks none; no status or page that day, every day until the owner has removed the extra markers, corrected the marker or reopened the month's issue | 6.46, 6.47, 6.67 |
+| On a month's first status, the month's issue cannot be created, or an earlier issue cannot be commented on, retitled or closed | the create comes first: a failed create changes nothing and the next run rolls over again; a failed comment, retitle or close fails the publish step (`scripts/status-publish.sh`) by name after the month's issue exists, and the next run's lookup lists the issue left open to close, the legacy one also as `legacy K`, so its title is set then | 6.66, 6.67 |
+| Two rescans run at once on a month's first day (the 06:17 schedule and a dispatch) | the workflow's concurrency group `rescan` (`cancel-in-progress: false`) queues the second until the first ends, so the month's issue is created once; without it both would create one and the lookup would refuse the pair from the next day | 6.66, 6.67 |
 | The served status data is not this run's after the page deployment | the read-back compares `generated_at`, a UTC timestamp to the second, twelve times ten seconds apart; then the page job fails by name. An earlier run of the same day does not pass | 6.62 |
 | The EPSS lookup still fails after its retries (every kind of failure is retried), or its answer is cut by the API's page size (`total` larger than the rows it holds) | the day's new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)` and the run warns, not red; the first later run whose lookup answers and asks for the id fills the cell in on the open issue | 6.3 |
 | The ids the EPSS lookup asked for (`cves.txt`) are missing or unreadable | the lookup script ends with exit 2 naming the file and the enrich step fails, so no issue set is built; on a day the lookup answered, the step that fills in the cells refuses by name without the list and edits no open issue | 6.3 |
@@ -2239,6 +2353,7 @@ ports:
 | The tags of a removed repository cannot be read (a 401, 403 or 404 that is not the registry's own refusal included) | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
 | Tag-referenced digest rejected by the verification policy, or the control digest admitted | daily invariants step fails the rescan run | 2.24 |
 | Rendered verification artifact, workflow cron, job permissions or dispatch inputs drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
+| `catalogue-policy.yaml` carries a key its schema does not name, lacks a required key or carries a value the schema does not admit (from task 21.2) | validate.yml fails naming the key by its dotted path | 7.12 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A tag-referenced digest carries more than one OpenVEX attestation | daily invariants step fails the rescan run naming it; the next re-attestation replaces | 6.44, 6.45 |
@@ -2281,7 +2396,7 @@ ports:
 
 ### Live drills (Req 7.11, Decision 13)
 - `docs/live-evidence.md`: one row per mechanism the criteria name, its first live exercise and the evidence (run, issue, pull request, registry state). Task group 16 fills the empty rows through the drill definition and one-run switch flips; a row no drill reaches without harming consumers names its reason instead.
-- Drill inputs (task 16.8, track kev-drill-input_20261023): a `drill` choice on `rescan.yml`'s `workflow_dispatch` substitutes a declared value for one run, the KEV feed address first (`kev-outage`, an address under the reserved `.invalid` domain; `kev-synthetic`, a feed of this repository naming the drill definition's HIGH for task 16.3). The input's allowed values are declared in `catalogue-policy.yaml` (`workflows.<wf>.inputs`, held by `lint-workflow-policy.sh`, Req 7.10) and the substitutes in its `triage.drills` map (read by `triage-policy.sh drill-feed`); the run prints the drill in its summary. A drill run is red by name and publishes attestations only: the issue set, the status and the page wait for the next scheduled run. The gate's half is a drill branch, never merged, whose policy file names the outage address.
+- Drill inputs (task 16.8, track kev-drill-input_20261023): a `drill` choice on `rescan.yml`'s `workflow_dispatch` substitutes a declared value for one run, the KEV feed address first (`kev-outage`, an address under the reserved `.invalid` domain; `kev-synthetic`, a feed of this repository naming the drill definition's HIGH for task 16.3). The input's allowed values are declared in `catalogue-policy.yaml` (`workflows.<wf>.inputs`, held by `lint-workflow-policy.sh`, Req 7.10) and the substitutes in its `triage.drills` map (read by `triage-policy.sh drill-feed`); the run prints the drill in its summary. A drill run attests today's reports as any dispatch does; what else it publishes depends on the drill. With `kev-outage` the fetch fails, the run is red by name and publishes no issue set, status or page. With `kev-synthetic` the feed is read, and the issue set, the status and the page publish with the KEV column from that feed; the run is red only when an exception breaches the 14-day KEV tier, by name. The next scheduled run reads the declared feed and publishes (docs/user-manual.md, "Crons and cadence"). The gate's half is a drill branch, never merged, whose policy file names the outage address.
 
 ## Security Considerations
 

@@ -122,7 +122,8 @@ for doc in "$SB/README.md" "$SB/docs/user-manual.md"; do
   # 3a (task 13.4, Req 9.11, 9.13): one scan step per declared consumer, the
   # authoritative one first and marked, the aperture from the policy, the
   # extracted document written to a file both steps read; no vexctl merge
-  # (ADR 0003 retired it). This is the recipe the daily smoke test runs verbatim.
+  # (ADR 0003 retired it). This is the recipe the daily smoke test runs:
+  # the commands unchanged, one step per shell, REF set to one supported digest.
   for want in \
     "> openvex.json" \
     'trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH "$REF"   # authoritative consumer' \

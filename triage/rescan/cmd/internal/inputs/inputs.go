@@ -20,13 +20,12 @@ import (
 )
 
 // LoadSupported reads the enumeration and, for every supported digest, its
-// platform manifests, the document (when reattestDir is given), the reports,
-// and, when vexReportsDir is given, whether today's VEX compile for it
-// resolved (<vexReportsDir>/<name>__<12 hex>.report.json with an empty
-// digest means the scan ran without --vex). A document or report that does
-// not parse is an error, not an empty input: a computation over half the
-// evidence would be wrong by construction.
-func LoadSupported(enumeration, reattestDir, reportsDir, vexReportsDir string) ([]rescan.SupportedDigest, error) {
+// platform manifests and the reports. A report that does not parse is an
+// error, not an empty input: a computation over half the evidence would be
+// wrong by construction. It reads no documents: LoadDocuments does, and
+// rescan-status calls it after LoadReattestRecord, so that the document of a
+// digest the record does not call attested is not read (F71, F69).
+func LoadSupported(enumeration, reportsDir string) ([]rescan.SupportedDigest, error) {
 	f, err := os.Open(enumeration)
 	if err != nil {
 		return nil, err
@@ -66,21 +65,6 @@ func LoadSupported(enumeration, reattestDir, reportsDir, vexReportsDir string) (
 	for _, k := range order {
 		d := byKey[k]
 		work := rescan.StatusWorkDirName(d.Repository, d.Digest)
-		if reattestDir != "" {
-			docs, _ := filepath.Glob(filepath.Join(reattestDir, work, "out", "*.openvex.json"))
-			if len(docs) > 0 {
-				sort.Strings(docs)
-				data, err := os.ReadFile(docs[0])
-				if err != nil {
-					return nil, err
-				}
-				doc, err := rescan.ParseVEX(data)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", docs[0], err)
-				}
-				d.Document = &doc
-			}
-		}
 		reports, _ := filepath.Glob(filepath.Join(reportsDir, work+"__*.json"))
 		sort.Strings(reports)
 		for _, r := range reports {
@@ -94,20 +78,109 @@ func LoadSupported(enumeration, reattestDir, reportsDir, vexReportsDir string) (
 			}
 			d.Reports = append(d.Reports, rep)
 		}
-		if vexReportsDir != "" {
-			if data, err := os.ReadFile(filepath.Join(vexReportsDir, work+".report.json")); err == nil {
-				var rep struct {
-					Digest string `json:"digest"`
-				}
-				if err := json.Unmarshal(data, &rep); err != nil {
-					return nil, fmt.Errorf("%s: %w", filepath.Join(vexReportsDir, work+".report.json"), err)
-				}
-				d.VEXUnresolved = rep.Digest == ""
-			}
-		}
 		out = append(out, *d)
 	}
 	return out, nil
+}
+
+// LoadDocuments sets each digest's document, the one attested today, from
+// <reattestDir>/<name>__<12 hex>/out/*.openvex.json; a digest without one
+// keeps none. A digest the record does not call attested (an Attestation set
+// by LoadReattestRecord that is not rescan.DigestAttested, the rule
+// BuildStatus uses) has its document not read: its re-attestation failed
+// (F71, Req 6.63) and the step that failed may have left it cut off, or it
+// was skipped, not scanned completely (F69, Req 6.64), and whatever its
+// folder holds was not attested today. Its findings keep their last known
+// clocks instead. A digest with no word (no record read) has its document
+// read. Any other document that does not parse is an error naming the file.
+func LoadDocuments(reattestDir string, digests []rescan.SupportedDigest) error {
+	for i := range digests {
+		d := &digests[i]
+		if d.Attestation != "" && d.Attestation != rescan.DigestAttested {
+			continue
+		}
+		docs, _ := filepath.Glob(filepath.Join(reattestDir, rescan.StatusWorkDirName(d.Repository, d.Digest), "out", "*.openvex.json"))
+		if len(docs) == 0 {
+			continue
+		}
+		sort.Strings(docs)
+		data, err := os.ReadFile(docs[0])
+		if err != nil {
+			return err
+		}
+		doc, err := rescan.ParseVEX(data)
+		if err != nil {
+			return fmt.Errorf("%s: %w", docs[0], err)
+		}
+		d.Document = &doc
+	}
+	return nil
+}
+
+// LoadReattestRecord sets each digest's attestation from its own line of the
+// re-attestation record, scripts/reattest.sh's reattest.jsonl (F69, Req 6.64;
+// task 17): a failed line is [rescan.DigestNotReattestedToday] with the
+// failed step; a skip line reads what the registry showed on the digest's
+// .att tag (openvex_before.index.openvex 1 or more:
+// [rescan.DigestAttestedEarlier], 0: [rescan.DigestNotAttested], -1 or
+// absent: [rescan.DigestAttestationUnknown]); any other line (re-attested or
+// unchanged) is [rescan.DigestAttested]. A digest of the enumeration with no
+// line is an error naming it: a missing line is not a guess.
+func LoadReattestRecord(path string, digests []rescan.SupportedDigest) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	type line struct {
+		Repository    string `json:"repository"`
+		Digest        string `json:"digest"`
+		Skipped       string `json:"skipped"`
+		Failed        string `json:"failed"`
+		OpenVEXBefore struct {
+			Index struct {
+				OpenVEX *int `json:"openvex"`
+			} `json:"index"`
+		} `json:"openvex_before"`
+	}
+	byRef := map[string]line{}
+	for i, raw := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		var l line
+		if err := json.Unmarshal([]byte(raw), &l); err != nil {
+			return fmt.Errorf("%s:%d: %w", path, i+1, err)
+		}
+		byRef[l.Repository+"@"+l.Digest] = l
+	}
+	var missing []string
+	for i := range digests {
+		d := &digests[i]
+		ref := d.Repository + "@" + d.Digest
+		l, ok := byRef[ref]
+		switch {
+		case !ok:
+			missing = append(missing, ref)
+		case l.Failed != "":
+			d.Attestation, d.AttestationFailed = rescan.DigestNotReattestedToday, l.Failed
+		case l.Skipped != "":
+			n := l.OpenVEXBefore.Index.OpenVEX
+			switch {
+			case n != nil && *n >= 1:
+				d.Attestation = rescan.DigestAttestedEarlier
+			case n != nil && *n == 0:
+				d.Attestation = rescan.DigestNotAttested
+			default:
+				d.Attestation = rescan.DigestAttestationUnknown
+			}
+		default:
+			d.Attestation = rescan.DigestAttested
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%s: no line for %s", path, strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 // The catalogue page's inputs (Req 6.61; task 15.8).

@@ -33,7 +33,6 @@ func main() {
 	issuesFile := flag.String("issues", "", "gh issue list --json number,state,body,labels (required)")
 	scannerFile := flag.String("scanner", "", "trivy version --format json (required) (Req 6.52 names the versions)")
 	vexDir := flag.String("vex-dir", "", "the OpenVEX source directory, to name covering statements by file (required), absolute (the binary runs under go -C)")
-	vexReports := flag.String("vex-reports", "", "the scan step's compile reports (rescan-out/vex); a digest whose VEX did not resolve is evidence of nothing (optional)")
 	labelsFile := flag.String("labels", "", "the policy's resolved labels, grade -> {name,...} JSON (triage-policy.sh resolved-labels) (optional)")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (required)")
 	outFile := flag.String("out", "", "where to write actions.json (required)")
@@ -45,7 +44,7 @@ func main() {
 		}
 	}
 
-	digests, err := inputs.LoadSupported(*enumeration, "", *reportsDir, *vexReports)
+	digests, err := inputs.LoadSupported(*enumeration, *reportsDir)
 	if err != nil {
 		fatal(err.Error())
 	}

@@ -4891,3 +4891,188 @@ which one is in the log. 2.4's count of 37 runs of the private-package step,
 2.20's three digests, 5.7's kept artifact, 6.26's twelve entries, the quoted
 lines of 9.3 and 9.9, and 7.3's template being followed are log, artifact or
 body content and stand as the seed recorded them (LOG 2026-10-08).
+
+## 2026-12-05: cosign v3 re-measured for register row M5
+
+*Images: none (no rebuild: only documents change). Register row M5, ADR 0003
+decision 4, ADR 0004. The notes, with every command and its output:
+`data/spike-cosign-v3-2026-12-05.md`.*
+
+**Why now.** M5's review date, 2026-10-22, had passed 44 days earlier without
+anyone noticing. The register-date lint (the owner's option 3 on finding F92,
+2026-12-05) failed on it the day it was written, so the row was re-measured
+before its date was moved.
+
+**The method.** ADR 0003's, repeated: a local registry (distribution 3.0.0,
+which has no referrers API), key-based signing with a throwaway key pair and
+no transparency log, and the published hardened-app 0.1.0 image pushed there
+twice. One copy was signed and attested (SPDX SBOM, OpenVEX) with cosign
+v3.1.6, the newest v3; the other with v2.6.5, the repository's pin. Then each
+consumer read both: Kyverno with `kyverno apply`, one pod per apply as
+`scripts/verify-catalogue.sh` does, on the repository's verify policy with a
+key attestor in place of keyless; Trivy with `trivy image --vex oci`, the
+reading of `scripts/vex-consumer.sh --vex-oci`. Controls: kyverno 1.18.2 and
+trivy 0.72.0, the versions of 2026-08-22. Nothing was written to ghcr.io.
+
+**Results per consumer.**
+- Trivy 0.76.1 (the pin) reads v3. `--vex oci` finds the v3 OpenVEX
+  attestation and applies it: with one not_affected statement,
+  CVE-2026-78667 is suppressed and 3 of 4 findings are left, the same as on
+  the v2 copy. Trivy 0.72.0 on the same v3 copy still says "No VEX
+  attestations found", so the change is Trivy's. Trivy is no longer a
+  blocker.
+- Kyverno 1.19.2 (the pin) reads v3 only with `type: SigstoreBundle`. The
+  repository's policy shape (the default type, Cosign) refuses the v3 copy
+  with "no signatures found", as 1.18.2 did, and admits the v2 copy. With
+  `type: SigstoreBundle` the v3 copy is admitted (signature, SBOM, OpenVEX),
+  a wrong key and a missing provenance attestation are still refused, and the
+  v2 copy is refused. A policy holding both entries refuses both copies (the
+  entries must all pass), so no single policy admits the v2 digests already
+  published and new v3 ones.
+- cosign itself: v3.1.6 verifies the v2 copy, and v2.6.5 verifies the v3 copy
+  once it has a trusted root. v3.1.6 has no `attest --replace` (absent from
+  `attest --help`), which `scripts/reattest.sh` uses to replace the one
+  OpenVEX document per digest (ADR 0004).
+
+**Not measured.** Keyless signing with the workflows' real identity and Rekor
+(needs OIDC, and the SigstoreBundle keyless path needs TUF, blocked here);
+ghcr.io itself (referrers API or fallback tag); multi-arch indexes; Kyverno's
+ImageValidatingPolicy; signing one digest with both versions; several OpenVEX
+attestations on one v3 digest; grype; cosign v2.6.6, released 2026-12-03.
+
+**The decision.** The owner's, 2026-12-05: stay on cosign v2. Register row
+M5's review date becomes 2027-03-01, to re-measure; a move to v3 needs all
+three of: cosign v3 has an `attest --replace` equivalent, or re-attestation
+is redesigned without it; the admission policy moves to `type:
+SigstoreBundle` with a plan for the digests signed with v2; keyless signing
+with v3 is measured in CI. The row's reason now carries these results, and
+its stale pins are corrected (it named kyverno 1.19.0 and trivy 0.74.0; the
+pins are 1.19.2 and 0.76.1). ADR 0003 has a dated note pointing here.
+
+## 2026-12-06: the monthly status issue, its first rollover and its first ordinary day (#477, #480)
+
+*Images: none (no rebuild: only documents change). Live-evidence rows 6.66 and
+6.67; low findings F72 and F69 of the requirements check, batch 2.*
+
+**Why now.** Batch 2 of the low findings changed what the daily rescan
+publishes (pull requests #476, #477, #480, #481, #483, #484 and #485). Its
+ledger rows were written as awaiting their first live run. Since #476 merged,
+three rescans have run: the dispatched 47532084365 and the scheduled
+47537932892 and 47668952402. None has run since #481, #483, #484 and #485,
+which merged on 2026-12-06 after that day's rescan had started. This entry
+records what the three showed and what is still awaited. Read on 2026-12-06
+through GitHub's API: the rescans' metadata and step results, the build runs
+on main since #471 with their jobs and their comparator, sign and tag steps,
+the two status issues and their comments. The runs' logs were not read: the
+host that serves them is outside the devcontainer's allowlist.
+
+**The rollover: run 47537932892, 2026-12-05, scheduled, on c4b6bef (the merge
+of #477), green.**
+- Before it there was one status issue, #151, created on 2026-09-06 and
+  rewritten in place by the rescans since. Its last body, generated at
+  2026-12-05T15:05:22Z by the dispatched run 47532084365, was 88,362
+  characters and held 52 findings: 2 undecided, 14 decided, 36 fixed. Its
+  data named no month.
+- #479, "Catalogue status 2026-12", was created at 16:04:54Z, with the label
+  `status`.
+- At 16:04:55Z #151 got the comment "Closed at the monthly rollover;
+  continued in #479"; it now carries the title "Catalogue status (legacy, to
+  2026-12-05)" and was closed at 16:05:00Z.
+- The steps "catalogue status, the previously published data (Req 6.46)",
+  "catalogue status, the clocks over the supported set (Req 6.46)" and
+  "catalogue status, published to the status issue (Req 6.47)" succeeded.
+
+**The first ordinary day: run 47668952402, 2026-12-06, scheduled, on 2192365
+(the merge of #480), green.**
+- It rewrote the month's issue in place: #479 was updated at 16:11:38Z, its
+  data generated at 16:11:37Z and naming that run. No second issue was
+  created: two issues carry the label `status`, #479 open and #151 closed.
+- #479 holds 16 findings: 2 undecided, 14 decided, 0 fixed. They are the same
+  16 rows #151 had open, with the same first seen and decisions; #151's 36
+  fixed rows are not in it. Read from the body of 2026-12-06: the body the
+  rollover wrote on 2026-12-05 was overwritten and not read. The body is
+  45,114 characters. Its data names month 2026-12 and `previous_issue` 151,
+  and the body carries the line "Earlier months: #151".
+- Each of the seven supported digests reads `attested`, the word per digest
+  that #480 added. The record gives that word to a digest re-attested and to
+  one found unchanged alike, so it says that none failed and none was
+  skipped, not how many were re-attested.
+
+**What this shows.** The legacy step of Req 6.66 ran as specified: the month's
+issue created, then the earlier issue commented on, retitled as legacy and
+closed, and the month holding the open findings only. The read of Req 6.67 ran
+from the month's own issue (2026-12-06) and, on the month's first run, from
+the legacy issue #151, the lookup's answer when no earlier month has an issue.
+Both runs were on the code of #477 and #480, before the code of #481, #483
+and #485.
+
+**Still awaited.**
+- The first run of 2027-01 that publishes a status: the read from an earlier
+  month's own issue, the line naming two issues, the title of a month's issue
+  kept, the removed rows left behind, and a fixed finding that is back on
+  that run keeping its first seen.
+- The refusals of Req 6.67 (two issues for one month, the month's issue
+  closed) have not happened live; `status-issue_test.sh` holds them.
+- Rows 4.10, 6.63, 6.64 and 6.65 each wait for their own day: a compat
+  decision that cannot be read, a failed re-attestation, a failed scan, and a
+  day the lifecycle withholds its reopens while a finding whose cve issue is
+  closed is reported.
+- Row 6.68 waits for the first rescan after #485.
+- Rows 2.33 to 2.36 wait for the first release after #471. None has run: the
+  eleven pushes to main from #471's own on selected no definition, the three
+  nightly builds (47275080520, 47527141377 and 47658102342) ran the comparator
+  for all seven definitions and skipped the tag step, and no build was
+  dispatched on main.
+
+## 2026-12-07: a removed repository's finding leaves the status and the page (#485, #487)
+
+*Images: none (no rebuild: only documents change). Live-evidence row 6.68; the
+owner's answers of 2026-12-06 in the requirements check (Req 6.66 amended,
+Req 6.68 added).*
+
+**Why now.** The first rescan since #481, #483, #484, #485 and #487 merged
+ran: 47811230333, dispatched by the owner on 2026-12-07 at 11:33Z on 79f428b
+(the merge of #487), green, both jobs; no rescan had run since the scheduled
+one of 2026-12-06. The ledger's row 6.68 waited for it. Read the same day
+through GitHub's API and from the published site: the run list, the run's
+metadata and step results, issue #479 and the page with its data file. The
+run's log was not read: the host that serves it is outside the devcontainer's
+allowlist.
+
+**Before, the status of 2026-12-06 (run 47668952402).** 16 findings, 2
+undecided. drill-app, retired on 2026-11-08 (the date of its removed-list
+entry), had CVE-2025-30204 among the open findings: undecided, first seen
+2026-10-18, 49 days old against a ceiling of 90. The page showed that row at
+the top of its table of findings and, further down, drill-app's digest as
+withdrawn in Revocations: the two states the owner called out that day.
+
+**After, the status of 2026-12-07 (issue #479 updated at 11:51:36Z, its data
+generated at 11:51:35Z and naming the run).**
+- 15 findings: 1 undecided, 14 decided, 0 fixed, none over its ceiling; the
+  oldest undecided is 5 days old.
+- drill-app's row carries the status `removed` in the data, with no age. In
+  the body it is out of the table of open findings and in the folded block
+  "removed (1)", whose one row reads: `| drill-app | CVE-2025-30204 | n/a |
+  HIGH | 2026-10-18 | n/a | undecided when removed |`.
+- The line of earlier months still reads "Earlier months: #151", and the data
+  carries `earlier_issues` for the first time, naming #151.
+- The page, drawn from that data (its lead names the same time and run),
+  names drill-app once, in Revocations, and CVE-2025-30204 in no list and on
+  no card. Its data file, metrics.json, keeps the row with the status
+  `removed`, as the issue's JSON block does.
+- The steps "removed repositories serve no tag (F8; Req 2.32)", the three
+  catalogue status steps, the page's deploy and "the served status data is
+  this run's (Req 6.62)" succeeded.
+
+**What this shows.** Req 6.68 ran as specified on its first day: the finding
+of a repository on the removed list that no definition publishes to is listed
+as removed, apart from the open findings, counted in none of the numbers and
+shown in no list and on no card of the page. The words of its last column are
+#487's.
+
+**Still awaited.** The first run of 2027-01 that publishes a status: the new
+month's issue opens without the row (Req 6.66 as amended; row 6.66). Not seen
+live: a removed list that cannot be read, and a repository leaving the list
+again; tests hold both. In the data of 2026-12-07 each of the seven supported
+digests carries `attestation: attested` and `scanned: true`: none failed
+and none was skipped, so rows 6.63 and 6.64 still wait for their day.

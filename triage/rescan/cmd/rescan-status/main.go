@@ -6,15 +6,28 @@
 //
 // Usage:
 //
-//	rescan-status --enumeration <tsv> --reattest <dir> --reports <dir> \
+//	rescan-status --enumeration <tsv> --reattest <dir> [--reattest-record reattest.jsonl] --reports <dir> \
 //	  --aperture CRITICAL,HIGH --ceilings CRITICAL=30,HIGH=90 --kev-ceiling 14 \
 //	  --support '{"supported_set": "...", "superseded": "..."}' \
 //	  [--kev f] [--previous metrics.json | --previous-body issue.md] [--today YYYY-MM-DD] [--run url] \
 //	  [--definitions definitions.tsv --admission verify-catalogue.json --expiries accepted-risk.txt --out-html index.html] \
 //	  [--source-url <server>/<owner>/<repo>/blob/<ref> --statements triage/vex] \
 //	  [--provenance-mode off|report|required --provenance provenance.tsv] \
+//	  [--month YYYY-MM [--rollover] [--previous-issue N]] [--removed removed.txt] \
 //	  --out-json metrics.json --out-body issue.md
 //
+// --month names the UTC month the status issue covers (Req 6.66): the body
+// carries its marker and the data its month. --rollover starts that month
+// from the previous status's open findings: its fixed rows and the rows it
+// shows as removed, and the rows of a repository in --removed, stay in the
+// earlier issue (Req 6.66 as amended 2026-12-06, 6.68). --previous-issue N,
+// on a rollover, puts #N with the previous status's month in front of the
+// issues the previous status linked: "Earlier months: #479 (2026-12), #151".
+// The list rides in the data as earlier_issues and is kept through the month.
+// --removed names the repositories the policy file's removed list names and
+// no definition publishes to, one a line, as scripts/definition-lib.sh's
+// removed_unpublished prints them (Req 6.68): a row of one that is not fixed
+// reads removed and counts in none of the numbers. A blank line names none.
 // --support is the support statement as scripts/triage-policy.sh prints it
 // (Req 6.49); the issue publishes it beside the clocks it scopes (review D7).
 // --out-html renders the catalogue page from the same data (Req 6.61; task
@@ -38,8 +51,15 @@
 // --reattest is the re-attest work directory: <name>__<12 hex>/out/*.openvex.json
 // is the document attested today. --reports holds the supported set's scan
 // reports, <name>__<12 hex>__<platform>.json, scanned with --show-suppressed.
-// A document or report that does not parse is an error, not an empty input:
-// a clock read from half the evidence would be wrong by construction.
+// --reattest-record is scripts/reattest.sh's reattest.jsonl: each digest's
+// attestation (F69, Req 6.64) is read from its own line; a digest of the
+// enumeration with no line is an error naming it. The record is read before
+// the documents: a digest whose line is failed has its document not read
+// (F71, Req 6.63), so a document its failed step left cut off does not stop
+// the status; its "document" is false and its findings keep their last known
+// clocks. Without the record every document is read.
+// A document read or a report that does not parse is an error, not an empty
+// input: a clock read from half the evidence would be wrong by construction.
 package main
 
 import (
@@ -59,8 +79,8 @@ import (
 func main() {
 	enumeration := flag.String("enumeration", "", "the rescan's enumeration.tsv (required)")
 	reattestDir := flag.String("reattest", "", "re-attest work directory (rescan-out/reattest) (required)")
+	reattestRecord := flag.String("reattest-record", "", "scripts/reattest.sh's reattest.jsonl; each digest's attestation is read from its line, a digest without one is an error, a failed digest's document is not read (optional; F69, F71, Req 6.64, 6.63)")
 	reportsDir := flag.String("reports", "", "supported-set scan reports (rescan-out/trivy) (required)")
-	vexReports := flag.String("vex-reports", "", "the scan step's compile reports (rescan-out/vex); a digest whose VEX did not resolve counts as unscanned (optional)")
 	kevFile := flag.String("kev", "", "CISA KEV catalog JSON (optional)")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (required)")
 	ceilingsFlag := flag.String("ceilings", "", "exception ceilings in days per severity, SEV=days comma-separated (required)")
@@ -79,6 +99,10 @@ func main() {
 	outHTML := flag.String("out-html", "", "where to write the catalogue page, index.html (optional; Req 6.61)")
 	sourceURL := flag.String("source-url", "", "the base the repository's files are served under (<server>/<owner>/<repo>/blob/<ref>); with it, the files a statement's notes name become links (optional; task 15.9)")
 	statementsDir := flag.String("statements", "", "the hand-written statements directory (triage/vex): a <CVE>.openvex.json there is linked as the decision's source (optional; task 15.9)")
+	monthFlag := flag.String("month", "", "YYYY-MM, the UTC month the status issue covers; its marker joins the body and month the data (optional; Req 6.66)")
+	rollover := flag.Bool("rollover", false, "start the month from the previous status's open findings: its fixed rows and the rows it shows as removed, and the rows of a repository in --removed, stay in the earlier issue (optional; Req 6.66, 6.68)")
+	previousIssue := flag.Int("previous-issue", 0, "the earlier month's status issue number; on a rollover #N, with the previous status's month, heads the line of earlier months, followed by the issues the previous status linked: \"Earlier months: #N (YYYY-MM), ...\"; the list is kept through the month (optional; Req 6.66)")
+	removedFile := flag.String("removed", "", "the repositories the policy file's removed list names that no definition publishes to, one a line, as scripts/definition-lib.sh's removed_unpublished prints them; a row of one that is not fixed reads removed and counts in none of the numbers (optional; Req 6.68)")
 	outJSON := flag.String("out-json", "", "where to write metrics.json (required)")
 	outBody := flag.String("out-body", "", "where to write the issue body (required)")
 	flag.Parse()
@@ -115,8 +139,22 @@ func main() {
 		ceilings[strings.ToUpper(strings.TrimSpace(parts[0]))] = n
 	}
 
-	digests, err := inputs.LoadSupported(*enumeration, *reattestDir, *reportsDir, *vexReports)
+	if *monthFlag != "" {
+		if t, err := time.Parse("2006-01", *monthFlag); err != nil || t.Format("2006-01") != *monthFlag {
+			fatal("--month: expected YYYY-MM, got " + *monthFlag)
+		}
+	}
+
+	digests, err := inputs.LoadSupported(*enumeration, *reportsDir)
 	if err != nil {
+		fatal(err.Error())
+	}
+	if *reattestRecord != "" {
+		if err := inputs.LoadReattestRecord(*reattestRecord, digests); err != nil {
+			fatal("reattest-record: " + err.Error())
+		}
+	}
+	if err := inputs.LoadDocuments(*reattestDir, digests); err != nil {
 		fatal(err.Error())
 	}
 
@@ -128,6 +166,10 @@ func main() {
 		KEVCeiling: *kevCeiling,
 		KEV:        map[string]bool{},
 		Digests:    digests,
+
+		Month:         *monthFlag,
+		Rollover:      *rollover,
+		PreviousIssue: *previousIssue,
 	}
 	if *statementsDir != "" {
 		files, err := filepath.Glob(filepath.Join(*statementsDir, "*.openvex.json"))
@@ -137,6 +179,18 @@ func main() {
 		in.HandStatements = map[string]bool{}
 		for _, f := range files {
 			in.HandStatements[strings.TrimSuffix(filepath.Base(f), ".openvex.json")] = true
+		}
+	}
+	if *removedFile != "" {
+		data, err := os.ReadFile(*removedFile)
+		if err != nil {
+			fatal("removed: " + err.Error())
+		}
+		in.Removed = map[string]bool{}
+		for _, line := range strings.Split(string(data), "\n") {
+			if repo := strings.TrimSpace(line); repo != "" {
+				in.Removed[repo] = true
+			}
 		}
 	}
 	if *kevFile != "" {
