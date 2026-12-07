@@ -4748,6 +4748,8 @@ func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *t
 
 		awaiting     = "undecided, awaiting a triage decision"
 		issue262     = "https://github.com/mm-weber/dhc-pipeline/issues/262"
+		logBlob      = "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
+		cryptoVEX    = "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/" + cryptoRemoved + ".openvex.json"
 		fixedStart   = "<details><summary>fixed ("
 		removedStart = "<details><summary>removed (2)</summary>"
 	)
@@ -4758,10 +4760,13 @@ func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *t
 		return FindingClock{Repository: drill, ID: jwtRemoved, Severity: "HIGH",
 			Status: "removed", FirstSeen: "2026-10-18T00:00:00Z", Attested: undecided(links...)}
 	}
+	// the decided row's summary is summarise's for a statement without a
+	// justification, and it carries a "|"; its record carries one link
 	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: "pkg:golang/golang.org/x/crypto", Severity: "HIGH",
 		Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7),
-		Attested: &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
-			Statement: "drill-app runs no SSH server", Summary: "not affected: vulnerable code not in execute path"}}
+		Attested: &AttestedDecision{Status: "not_affected", Statement: "drill-app runs no SSH server | x/crypto/ssh is not linked.",
+			Summary: "not affected: drill-app runs no SSH server | x/crypto/ssh is not linked",
+			Links:   []Link{{Label: "statement", URL: cryptoVEX}}}}
 	fixedRow := FindingClock{Repository: drill, ID: stdlibFixed, Package: "pkg:golang/stdlib", Severity: "CRITICAL",
 		Status: "fixed", FirstSeen: "2026-10-18T00:00:00Z", Fixed: "2026-11-02", DaysToFix: days(15), Attested: undecided()}
 	openRow := FindingClock{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
@@ -4770,7 +4775,9 @@ func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *t
 		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Month: "2027-01", Findings: findings}
 	}
 
-	cryptoLine := "| drill-app | " + cryptoRemoved + " | golang/golang.org/x/crypto | HIGH | 2026-10-18 | 2026-10-25 | not affected: vulnerable code not in execute path |"
+	// the decided row's cell as decisionCell writes it: the summary with its
+	// "|" escaped, then the link
+	cryptoLine := "| drill-app | " + cryptoRemoved + " | golang/golang.org/x/crypto | HIGH | 2026-10-18 | 2026-10-25 | not affected: drill-app runs no SSH server \\| x/crypto/ssh is not linked ([statement](" + cryptoVEX + ")) |"
 	fixedLine := "| drill-app | " + stdlibFixed + " | golang/stdlib | CRITICAL | 2026-10-18 | n/a | 2026-11-02 | 15 | " + awaiting + " |"
 	openLine := "| grafana | " + grafanaOpen + " | n/a | HIGH | no | undecided | 2027-01-10 | n/a | 10 / 90 | " + awaiting + " |"
 
@@ -4837,11 +4844,13 @@ func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *t
 				got = &back.Findings[i]
 			}
 		}
-		if got == nil || got.Attested == nil {
-			t.Fatalf("%s: the data carries %s with its attested record; got:\n%s", name, jwtRemoved, raw)
+		if got == nil {
+			t.Fatalf("%s: the data carries %s; got:\n%s", name, jwtRemoved, raw)
 		}
-		if !reflect.DeepEqual(*got.Attested, *jwt.Attested) || got.Attested.Summary != awaiting {
-			t.Errorf("%s: the data carries %s's attested record as published, summary %q; got %+v", name, jwtRemoved, awaiting, *got.Attested)
+		// as published: its record with the summary as attested, or none
+		// where the row has none
+		if !reflect.DeepEqual(got.Attested, jwt.Attested) || (jwt.Attested != nil && got.Attested.Summary != awaiting) {
+			t.Errorf("%s: the data carries %s's attested record as published (%+v), summary %q where it has one; got %+v", name, jwtRemoved, jwt.Attested, awaiting, got.Attested)
 		}
 	}
 
@@ -4849,8 +4858,15 @@ func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *t
 	check("without links",
 		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |",
 		jwtRow())
-	// one link: the words, then the link as decisionCell writes it
-	check("with the link #262",
-		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed ([#262]("+issue262+")) |",
-		jwtRow(Link{Label: "#262", URL: issue262}))
+	// two links: the words, then the links as decisionCell writes them, in
+	// the record's order, each "[label](url)", joined by ", "
+	check("with the links #262 and LOG",
+		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed ([#262]("+issue262+"), [LOG]("+logBlob+")) |",
+		jwtRow(Link{Label: "#262", URL: issue262}, Link{Label: "LOG", URL: logBlob}))
+	// no attested record at all: the words, never "n/a"
+	noRecord := jwtRow()
+	noRecord.Attested = nil
+	check("without an attested record",
+		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |",
+		noRecord)
 }
