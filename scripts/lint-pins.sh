@@ -37,11 +37,17 @@
 # directory (a later step of the same job, or later in the same step). An
 # audit that cannot fail the job (its step has continue-on-error, 'set +e'
 # precedes it in the run, or '||' follows it) is refused by file:line and does
-# not count. A call of a path ending in scripts/npm-audit-signatures.sh with
+# not count. A call of the repository's scripts/npm-audit-signatures.sh with
 # one argument (the script runs 'npm audit signatures' there and retries a
 # registry read failure; spec PR I) counts as that audit in the argument's
 # directory, resolved against the working directory below, under the same
-# conditions; the script itself is not looked for in the tree linted. Read
+# conditions; the script itself is not looked for in the tree linted. It
+# counts only when its path, joined to that working directory and
+# normalised, is exactly scripts/npm-audit-signatures.sh at the root (an
+# absolute path, another script of that name deeper in the tree or a path
+# leaving the repository does not) and its argument holds no '$' (what a
+# variable or a command substitution holds is unknown here); any other call
+# is not an audit (review of PR I, finding 6). Read
 # from the parsed workflow YAML; the working directory is the
 # step's, the job's or the workflow's defaults.run.working-directory, joined
 # with a leading 'cd <dir> &&' of the same run line; any other 'cd' is not
@@ -1015,8 +1021,8 @@ runners = ("yarn", "pnpm", "npx", "bunx", "corepack")
 # npm options that take the next word as their value
 valued = ("--prefix", "-C", "-w", "--workspace", "--userconfig", "--cache", "--registry", "--loglevel")
 audit = re.compile(r'(?:^|(?<=[\s;&|(`"\']))npm\s+audit\s+signatures(?=$|[\s;&|)`"\'])')
-# the signature script with one argument, its directory (spec PR I)
-audit_script = re.compile(r'(?:^|(?<=[\s;&|(`"\']))(?:[^\s;&|()`"\']*/)?scripts/npm-audit-signatures\.sh\s+([^\s;&|()`"\'<>]+)(?=\s*(?:$|[;&|)`]))')
+# the signature script's path and its one argument, the directory (spec PR I)
+audit_script = re.compile(r'(?:^|(?<=[\s;&|(`"\']))((?:[^\s;&|()`"\']*/)?scripts/npm-audit-signatures\.sh)\s+([^\s;&|()`"\'<>]+)(?=\s*(?:$|[;&|)`]))')
 swallow = re.compile(r'\s*\|\|')
 errexit_off = re.compile(r'(?:^|[\s;&|(])set\s+(?:\+[a-zA-Z]*e|\+o\s+errexit)')
 lead_cd = re.compile(r'\s*cd\s+([^\s;&|]+)\s*&&')
@@ -1106,7 +1112,10 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
                         what = f"npm {sub}"
                     print(f"::error file={rel},line={n + 1}::{rel}:{n + 1}: {what} without a lockfile (Req 7.5): use npm ci in a directory that commits package.json and package-lock.json (as test/renovate/)")
                 found = [(a.start(), a.end(), ld) for a in audit.finditer(line)]
-                found += [(a.start(), a.end(), norm(os.path.join(ld, a.group(1)))) for a in audit_script.finditer(line)]
+                # only the repository's own script with a written-out directory
+                # is an audit (review of PR I, finding 6)
+                found += [(a.start(), a.end(), norm(os.path.join(ld, a.group(2)))) for a in audit_script.finditer(line)
+                          if norm(os.path.join(ld, a.group(1))) == "scripts/npm-audit-signatures.sh" and "$" not in a.group(2)]
                 for a_start, a_end, ad in sorted(found):
                     off = errexit_off.search(line, 0, a_start)
                     if off:
