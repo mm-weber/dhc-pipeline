@@ -305,6 +305,24 @@ Files: triage/rescan/status.go, page.go and their tests, triage/rescan/cmd/resca
 - Not taken (the owner's decision A of 2026-12-06), finding 8's second half: the removed block's last-decision cell is the attested decision, "n/a" where a row has none. Every decision the status shows is read from a statement, the fixed table has the same cell, and no row of the live status is decided without one.
 - The reviewer's note that the copy of the live body did not parse: the copy was made with this devcontainer's gh (2.23.0), which rewrites the escapes of < and > in what it prints. Read without gh the live body parses, 16 findings; the rescan reads it with the runner's tools and has done so daily.
 
+### PR H: a removed row that was never decided says so (the owner's decision B of 2026-12-06)
+
+The owner, reading the live catalogue page on 2026-12-06, before the first rescan on PR G's code: drill-app showed in two states that disagree, an open finding "undecided, awaiting a triage decision" with its clock at 49 / 90, and a revocation row saying its digest was withdrawn. PR G takes the finding off the page and out of the open findings (rehearsed on that day's live data: the page names drill-app once, in Revocations). What is left is one cell: in the month's issue the folded list "removed (N)" shows the row's last decision as published, and for a row that was never decided that text is "undecided, awaiting a triage decision", though nothing is awaited for a repository that left the catalogue. The owner's decision B: reword that cell. No requirement changes: Req 6.68 asks for the row's last published decision, and a row that has none now says so in words that fit.
+
+46. **The cell** (triage/rescan/status.go, RenderStatusIssue's removed block; RED/GREEN-177). In the list "removed (N)" a row that carries no decision reads "undecided when removed" in its last column, followed by the links its attested record carries; a row that was decided keeps its decision as attested. The open findings and the fixed list are untouched, and the row's data in the JSON block is as published. Example: `| drill-app | CVE-2025-30204 | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |`, where it read "undecided, awaiting a triage decision".
+47. **Documents**: the manual's paragraph on a repository that left the catalogue, this spec and the plan.
+
+Files: triage/rescan/status.go and its test, docs/user-manual.md.
+
+**What "no decision" covers.** A row never decided, and a row that was decided once and is open again: an accepted-risk exception that expired, a claim taken back by a later statement. Both read "undecided when removed". This replaces, for a row without a decision, what PR G's review round left alone: such a row with no attested record read "n/a" and now reads "undecided when removed" too. A decided row without a record still reads "n/a" (the owner's decision A of 2026-12-06). Req 6.47 holds as before: the table's cell is a short form and keeps the record's links, and the row's decision as attested (status, statement, notes, links) is unchanged in the JSON block, where its summary still reads "undecided, awaiting a triage decision".
+
+**Review round of PR H (2026-12-07).** A read-only review tried the cell with inputs of its own (no record, no links, two links, each attested status, a decided row with and without a record), compared every other part of the body byte for byte with main's on statuses without a removed row, compared decisionCell before and after the move of its link loop on nine inputs, rendered the saved live data (one line differs, the example above), and made 35 mutants of the changed lines (25 killed). Nothing blocking:
+
+- Findings 1 and 2, test gaps: pinned, test only. A removed row without a decision and without a record reads "undecided when removed"; two links stay in their order, joined as before; a decided removed row keeps its links and its escaped pipe. Each was shown to fail on its mutant.
+- Findings 3 to 5, wording: the paragraph above (what replaces PR G's note, Req 6.47), "carried no decision when it was removed" in the manual where it said "never decided", and the links named there.
+- Not taken, finding 6: data that disagrees with itself (a decision date beside a record that says under investigation) prints the record's words. The status tool never writes such a row: a decided row takes its record from the digest that decided it, and a held row copies both together.
+- Not changed, finding 7, as on main before this pull request: a link whose URL holds a pipe would split its table cell, in every table of the issue. The links are the ones the statements and their notes carry, written by the maintainer.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.
