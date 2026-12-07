@@ -89,10 +89,10 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR G, review round ([spec](./spec.md#pr-g-every-earlier-month-linked-and-a-removed-repositorys-rows-stay-behind-the-owners-answers-of-2026-12-06)): nothing blocking; RED/GREEN-174 a row that read removed is a finding again once its repository left the list, RED/GREEN-175 no other command of the step names the removed list's file, pins for the lint's set -e rule and the whole-name match, help texts and the manual's wording; RED/GREEN-176 the line of earlier months written from the list (the owner's decision B of 2026-12-06); one finding not taken (the owner's decision A), named in the spec
     - [x] PR H ([spec](./spec.md#pr-h-a-removed-row-that-was-never-decided-says-so-the-owners-decision-b-of-2026-12-06); the owner's decision B of 2026-12-06 on the live page), slice 46: in the list of removed rows a row never decided reads "undecided when removed" (RED/GREEN-177)
     - [x] PR H, slice 47: the manual; review round ([spec](./spec.md#pr-h-a-removed-row-that-was-never-decided-says-so-the-owners-decision-b-of-2026-12-06)): nothing blocking; pins for a row without a record and for the links' order and escaping (test only); the spec says what replaces PR G's note and why Req 6.47 holds; one finding not taken, one as on main
-    - [ ] PR I ([spec](./spec.md#pr-i-the-signature-check-is-retried-when-the-registry-cannot-be-read-review-f29-req-75); found 2026-12-07, the npm registry answering "OK" where JSON belongs), slice 48: scripts/npm-audit-signatures.sh returns npm's verdict, a refused signature never retried (RED/GREEN-178)
-    - [ ] PR I, slice 49: a registry read failure is retried by the one retry rule (RED/GREEN-179)
-    - [ ] PR I, slice 50: still unread, it fails by name (RED/GREEN-180)
-    - [ ] PR I, slice 51: validate.yml calls the script, lint-pins counts it as the audit (RED/GREEN-181)
+    - [x] PR I ([spec](./spec.md#pr-i-the-signature-check-is-retried-when-the-registry-cannot-be-read-review-f29-req-75); found 2026-12-07, the npm registry answering "OK" where JSON belongs), slice 48: scripts/npm-audit-signatures.sh returns npm's verdict, a refused signature never retried (RED/GREEN-178)
+    - [x] PR I, slice 49: a registry read failure is retried by the one retry rule (RED/GREEN-179)
+    - [x] PR I, slice 50: still unread, it fails by name (RED/GREEN-180)
+    - [x] PR I, slice 51: validate.yml calls the script, lint-pins counts it as the audit (RED/GREEN-181)
     - [ ] PR I, slice 52: the manual and CONVENTIONS.md; review round
 
 ## Phase 3: the fixes (task 20.3)
