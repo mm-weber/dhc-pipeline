@@ -92,6 +92,23 @@ not_admitted() { # name, sed expression (the fault), the key's dotted path as ya
   elif [ -n "$want" ] && [ "$errors" -ne "$want" ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted $want: one fault, one violation" "$out"
   else expect "$name" 1 "$rc" "$out"; fi
 }
+# misspelled: the shape of a misspelled key, the fault being one edited line of a fresh sandbox: exit 1 and exactly two ::error
+# lines, the key that is there as unexpected and the key that is not as missing, each on a line of its own citing Req 7.12.
+# One path can be the start of the other (release.fail_close, release.fail_closed), so the path alone does not tell the two
+# lines apart: each path is asserted with yamale's reason right behind it, and no line may hold both. Their order is not asserted
+misspelled() { # name, sed expression (the fault), the dotted path of the key as written, the dotted path of the key the schema names
+  local name="$1" unexpected="$3: Unexpected element" missing="$4: Required field missing" out rc errors
+  fresh; edit "$name" "$2" || return 0
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! one_line "$out" "::error file=catalogue-policy.yaml::" "$unexpected" "Req 7.12"; then
+    fail "$name" "exit=$rc; no single line starting with '::error file=catalogue-policy.yaml::' holds both '$unexpected' and 'Req 7.12'" "$out"
+  elif ! one_line "$out" "::error file=catalogue-policy.yaml::" "$missing" "Req 7.12"; then
+    fail "$name" "exit=$rc; no single line starting with '::error file=catalogue-policy.yaml::' holds both '$missing' and 'Req 7.12'" "$out"
+  elif one_line "$out" "::error" "$unexpected" "$missing"; then fail "$name" "exit=$rc; one ::error line holds both violations, wanted one line for each" "$out"
+  elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 2: one misspelled key, its two violations" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+}
 
 # 1: this repository's file passes with the all-green line, and a top-level key the schema does not name fails by name
 fresh
@@ -145,22 +162,7 @@ out=$(PATH="${rest#:}" "$LINT" "$SB" 2>&1); rc=$?
 cannot_judge "yamale not on PATH is exit 2 naming yamale" "$rc" "$out" "" "lint-policy-schema" "yamale" "Req 7.12"
 
 # 4: a misspelled key inside release fails twice by name: the key that is there as unexpected, the key that is not as missing
-# release.fail_close is the start of release.fail_closed, so the path alone does not tell the two lines apart: each
-# path is asserted with yamale's reason right behind it, and no line may hold both. Their order is not asserted
-name="fail_close for fail_closed in release fails twice by name: release.fail_close unexpected, release.fail_closed missing"
-unexpected="release.fail_close: Unexpected element"; missing="release.fail_closed: Required field missing"
-fresh
-if edit "$name" '/^release:/,/^[a-z]/ s/^  fail_closed:/  fail_close:/'; then
-  out=$("$LINT" "$SB" 2>&1); rc=$?
-  errors=$(grep -c '^::error' <<<"$out")
-  if ! one_line "$out" "::error file=catalogue-policy.yaml::" "$unexpected" "Req 7.12"; then
-    fail "$name" "exit=$rc; no single line starting with '::error file=catalogue-policy.yaml::' holds both '$unexpected' and 'Req 7.12'" "$out"
-  elif ! one_line "$out" "::error file=catalogue-policy.yaml::" "$missing" "Req 7.12"; then
-    fail "$name" "exit=$rc; no single line starting with '::error file=catalogue-policy.yaml::' holds both '$missing' and 'Req 7.12'" "$out"
-  elif one_line "$out" "::error" "$unexpected" "$missing"; then fail "$name" "exit=$rc; one ::error line holds both violations, wanted one line for each" "$out"
-  elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 2: one misspelled key, its two violations" "$out"
-  else expect "$name" 1 "$rc" "$out"; fi
-fi
+misspelled "fail_close for fail_closed in release fails twice by name: release.fail_close unexpected, release.fail_closed missing" '/^release:/,/^[a-z]/ s/^  fail_closed:/  fail_close:/' release.fail_close release.fail_closed
 
 # 5: a value its key does not admit fails naming the key: release's two lists of words, its cron, a platform, its three switches
 # each fault replaces the value on its key's line whatever that value is today, so a switch flipped for a drill does not break the case
@@ -187,6 +189,19 @@ if sed -n '/^release:/,/^[a-z]/p' "$SB/catalogue-policy.yaml" | grep -qx '  prov
   elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
   else expect "$name" 0 "$rc" "$out"; fi
 fi
+
+# 6: triage: a misspelled key fails twice by name, in the section and under its support statement, and a plain value its key does not admit fails naming the key
+# the three maps keyed by data (ceilings, drills, resolved_labels) are not judged here. Each fault is one line inside triage and replaces whatever value is there
+misspelled "kev_cieling for kev_ceiling in triage fails twice by name: triage.kev_cieling unexpected, triage.kev_ceiling missing" '/^triage:/,/^[a-z]/ s/^  kev_ceiling:/  kev_cieling:/' triage.kev_cieling triage.kev_ceiling
+# a duration is whole days written as <n>d: the number without its unit is a number to the parser, the words are a string that is no duration
+not_admitted "a KEV ceiling without its unit fails naming triage.kev_ceiling" '/^triage:/,/^[a-z]/ s/^  kev_ceiling: .*/  kev_ceiling: 14/' triage.kev_ceiling 1
+not_admitted "an expiry warning in words fails naming triage.expiry_warning" '/^triage:/,/^[a-z]/ s/^  expiry_warning: .*/  expiry_warning: two weeks/' triage.expiry_warning 1
+# the scheme is the one thing wrong with this address. The anchor stays on the line: the alias at feeds.cisa-kev needs it, or the file does not
+# parse. The address arrives there too, and that key will name a violation of its own once its section closes, so the ::error lines are not counted
+not_admitted "a KEV feed whose address is not https:// fails naming triage.kev_feed" '/^triage:/,/^[a-z]/ s|^  kev_feed: &kev_feed .*|  kev_feed: \&kev_feed http://example.org/kev.json|' triage.kev_feed ''
+# the list is written on one line, [A, B]; yamale names its entries by index all the same, counted from 0, and HIHG is the second
+not_admitted "an aperture entry that is no severity fails naming triage.aperture.1" '/^triage:/,/^[a-z]/ s/^  aperture: .*/  aperture: [CRITICAL, HIHG]/' triage.aperture.1 1
+misspelled "superceded for superseded under triage.support fails twice by name: triage.support.superceded unexpected, triage.support.superseded missing" '/^triage:/,/^[a-z]/ { /^  support:$/,/^  [a-z]/ s/^    superseded:/    superceded:/ }' triage.support.superceded triage.support.superseded
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
