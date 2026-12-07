@@ -203,6 +203,41 @@ not_admitted "a KEV feed whose address is not https:// fails naming triage.kev_f
 not_admitted "an aperture entry that is no severity fails naming triage.aperture.1" '/^triage:/,/^[a-z]/ s/^  aperture: .*/  aperture: [CRITICAL, HIHG]/' triage.aperture.1 1
 misspelled "superceded for superseded under triage.support fails twice by name: triage.support.superceded unexpected, triage.support.superseded missing" '/^triage:/,/^[a-z]/ { /^  support:$/,/^  [a-z]/ s/^    superseded:/    superceded:/ }' triage.support.superceded triage.support.superseded
 
+# 7: the three maps of triage: ceilings is keyed by severity and drills by name, so their keys are data; the labels are five named grades of one shape
+# a key outside its map's pattern fails at the map, a misspelled grade fails twice by name, a fault inside an entry fails by the entry's path, a new drill passes.
+# Each fault is one line inside triage and inside its map. yamale names a key outside the pattern at the map and not at the key, so the annotation wanted is
+# triage.ceilings's own, through its colon: the line of triage.ceilings.CRITICAL does not count. The aperture still lists HIGH, which is then without a ceiling:
+# that refusal is the reader's, the schema names one violation
+not_admitted "a ceiling keyed by a word that is no severity fails naming triage.ceilings, the map" '/^triage:/,/^[a-z]/ { /^  ceilings:$/,/^  [a-z]/ s/^    HIGH:/    HIHG:/ }' triage.ceilings 1
+not_admitted "a ceiling without its unit fails naming triage.ceilings.CRITICAL" '/^triage:/,/^[a-z]/ { /^  ceilings:$/,/^  [a-z]/ s/^    CRITICAL: .*/    CRITICAL: 30/ }' triage.ceilings.CRITICAL 1
+# the reader asks for the five grades by name, so a grade's name is no data: a misspelled one fails as any misspelled key does. The grade is the start of its line
+misspelled "fixd for fixed among the resolved labels fails twice by name: triage.resolved_labels.fixd unexpected, triage.resolved_labels.fixed missing" '/^triage:/,/^[a-z]/ { /^  resolved_labels:$/,/^  [a-z]/ s/^    fixed:/    fixd:/ }' triage.resolved_labels.fixd triage.resolved_labels.fixed
+# the labels are written as flow maps, one line each, so a fault in the label fixed changes one word on its line, found behind the name whatever the name is
+misspelled "colour for color in the label fixed fails twice by name: triage.resolved_labels.fixed.colour unexpected, triage.resolved_labels.fixed.color missing" '/^triage:/,/^[a-z]/ { /^  resolved_labels:$/,/^  [a-z]/ s/^\(    fixed: {name: "[^"]*", \)color:/\1colour:/ }' triage.resolved_labels.fixed.colour triage.resolved_labels.fixed.color
+# the reader hands any colour on, so this refusal is not the reader's: gh label create asks for a 6 character hex value (its own help), and the rescan step
+# that creates the labels does not show a failure of it
+not_admitted "a label colour that is a word and no six-digit hex code fails naming triage.resolved_labels.fixed.color" '/^triage:/,/^[a-z]/ { /^  resolved_labels:$/,/^  [a-z]/ s/^\(    fixed: {name: "[^"]*", color: \)"[^"]*"/\1"green"/ }' triage.resolved_labels.fixed.color 1
+# the first drill's line, whatever it holds, becomes a drill the schema has never seen, with an http:// address: the shape of an entry holds under any name,
+# so the one violation is that entry's address. A schema that names today's drills as its keys does not judge this address: it names the entry as
+# unexpected or, where it lets a key it does not name pass, only the drill that is gone as missing
+not_admitted "a drill whose address is not https:// fails naming triage.drills.kev-http, under a name new to the schema" '/^triage:/,/^[a-z]/ { /^  drills:$/,/^    [a-z]/ s|^    [a-z].*|    kev-http: http://example.org/kev.json| }' triage.drills.kev-http 1
+# this assertion is green before the map is typed. It is here to refuse a schema that names today's two drills as its keys: a new drill would then need a
+# schema line, and a map keyed by data needs none (FR-5). It was seen failing against such a schema in a fake repository (slice 1.6).
+# The fault is a line added, where edit wants a line changed: the drill goes in right behind the drills: line of triage, and unless the copy then differs
+# from what it was by that one added line and by nothing else, the assertion fails saying so and the script is not run
+name="an added drill with an https:// address passes: a new entry of the map needs no schema line"
+drill="    kev-added: https://example.org/kev.json"
+fresh; copy="$SB/catalogue-policy.yaml"
+sed "/^triage:/,/^[a-z]/ s|^  drills:\$|&\\n$drill|" "$copy" > "$copy.added"; delta=$(diff "$copy" "$copy.added"); mv "$copy.added" "$copy"
+if [ "$(grep -c '^[<>]' <<<"$delta")" -ne 1 ] || ! grep -qxF -- "> $drill" <<<"$delta"; then
+  fail "$name" "the drill did not go in: the copy must differ from the policy file by the one added line '$drill' and by no other; fix the insertion in this case, the script was not run on it" "$(head -n 12 <<<"$delta")"
+else
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-policy-schema tests passed"

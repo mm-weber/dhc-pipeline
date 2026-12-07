@@ -82,7 +82,7 @@ Notes: lists of words for `release.provenance` (off, report, required), `release
 
 THE Repository SHALL describe each map of `catalogue-policy.yaml` whose keys are data by one pattern for its keys and one shape for its entries.
 
-Notes: `workflows` (a workflow file name), a workflow's `inputs`, `permissions` and `jobs`, `proofs` (a definition name), `triage.ceilings` (a severity), `triage.drills`, `triage.resolved_labels`, `feeds`, `verification.roles` and `verification.required.attestations`. A new workflow, drill or proof entry then needs no schema change, and a misspelled field inside one fails by its path.
+Notes: `workflows` (a workflow file name), a workflow's `inputs`, `permissions` and `jobs`, `proofs` (a definition name), `triage.ceilings` (a severity), `triage.drills`, `triage.resolved_labels`, `feeds`, `verification.roles` and `verification.required.attestations`. A new workflow, drill or proof entry then needs no schema change, and a misspelled field inside one fails by its path. Corrected in slice 1.6 (2026-12-07): `triage.resolved_labels` is not such a map. Its reader asks for the five grades by name, so the schema names them as fixed keys of one shape, and a misspelled grade fails by name (the plan's deviations log).
 
 **Acceptance criteria:**
 
