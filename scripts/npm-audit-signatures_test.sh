@@ -75,6 +75,15 @@
 # retry line, no named line. And only the first "npm error code" line of npm's
 # output decides: a code that is not in item 49's list followed by one that is
 # (EINTEGRITYSIGNATURE, then FETCH_ERROR; E404, then E503) is not retried.
+#
+# The script's own lines start a line (items 49 and 50; review of PR I,
+# finding 5; RED-185): GitHub shows a line as an error annotation only when it
+# starts with "::error::", and npm's stderr need not end with a newline. When
+# what an attempt wrote through to stderr does not end with one, exactly one
+# newline comes before the retry line or the named line; when it does, nothing
+# is added (no empty line before the script's line). Otherwise npm's output is
+# passed through unchanged: stderr is, call by call, npm's stderr, that one
+# newline where it had none, and the script's line for that call.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -250,6 +259,29 @@ expect_named_says() { # label, attempts, code, npm's reason line (a fixed string
     && grep -qF "the signatures and attestations of $5 were not judged" <<<"$line" && grep -qF "Req 7.5" <<<"$line" \
     && pass "$1: the named line says the registry could not be read in $2 attempts, names $3 and npm's reason, $5 not judged, Req 7.5" \
     || fail "$1: the named line does not say 'the registry could not be read in $2 attempts', $3, '$4', 'the signatures and attestations of $5 were not judged' and 'Req 7.5'" "named line: $line" "stderr: $ERR"
+}
+expect_err_through() { # label, calls: stderr is, call by call, npm's stderr of that call unchanged, one
+  # newline when it does not end with one (none when it does), then the script's line for that call: the
+  # nth retry line after call n before the last, the named line, if any, after the last (RED-185)
+  local i e want="$SB/want.err"
+  : > "$want"
+  for i in $(seq "$2"); do
+    e="$SB/answers/$i.err"
+    cat "$e" >> "$want"
+    if [ -s "$e" ] && [ -n "$(tail -c 1 "$e")" ]; then echo >> "$want"; fi
+    if [ "$i" -lt "$2" ]; then retries | sed -n "${i}p"; else named; fi >> "$want"
+  done
+  cmp -s "$SB/stderr" "$want" \
+    && pass "$1: stderr is npm's stderr of each call, a newline where it had none, then the script's line" \
+    || fail "$1: stderr is not npm's stderr of each call, a newline where it had none, then the script's line at the start of a line" "want:" "$(shown "$want")" "got:" "$(shown "$SB/stderr")"
+}
+expect_no_blank_before() { # label: the script's own lines on stderr (retry lines, the named line) start a
+  # line, and none has an empty line before it: nothing is added when npm's stderr ends with a newline
+  local own bad
+  own=$( { retries; named; } | grep -c .)
+  bad=$(awk -v n="$NAMED" 'NR > 1 && prev == "" && (/^npm-audit-signatures: retrying/ || index($0, n) == 1) { print NR } { prev = $0 }' "$SB/stderr")
+  [ "$own" -gt 0 ] && [ -z "$bad" ] && pass "$1: the script's lines start a line, none after an empty line" \
+    || fail "$1: no line of the script's starts a line, or one has an empty line before it (line(s) ${bad:-none})" "stderr: $(shown "$SB/stderr")"
 }
 
 # 1: a clean run. npm prints its report (the shape of npm's own, about 830
@@ -669,6 +701,39 @@ expect_asked "$L"
 expect_carried "$L"
 expect_no_retry "$L"
 expect_unnamed "$L"
+
+# 16: the script's own lines start a line (items 49 and 50; review of PR I,
+#     finding 5; RED-185). npm's stderr need not end with a newline, and
+#     GitHub shows a line as an error annotation only when it starts with
+#     "::error::": glued to npm's last line, as in "...-debug-0.log::error::
+#     npm-audit-signatures: ...", the named failure is no annotation, and the
+#     retry line is glued the same way. DHC_RETRY_RESTS "0": two attempts. Rows: case
+#     10's answers (ETIMEDOUT_ZOD, then FETCH_1207) and the 2026-12-07 answer
+#     with the last newline cut (*_NO_NL); the second answer (stdout, stderr,
+#     npm's exit code, the script's too). Each: one retry line and, when the
+#     check ends unread, one named line, each at the start of a line; stderr
+#     is npm's stderr of each call, one newline where it had none, then the
+#     script's line. The last row is the guard: npm's stderr ends with a
+#     newline, nothing is added, no empty line before the script's lines.
+ETIMEDOUT_ZOD_NO_NL="${ETIMEDOUT_ZOD%\\n}"
+FETCH_1207_NO_NL="${FETCH_1207%\\n}"
+while IFS='|' read -r label err1 out2 err2 rc; do
+  L="own lines start a line, $label"
+  fresh
+  answer 1 "" "${!err1}"
+  answer "$rc" "${out2:+${!out2}}" "${err2:+${!err2}}"
+  RESTS="0" run
+  expect_rc "$L" "$rc"
+  expect_calls "$L" 2
+  expect_retries "$L" 1
+  if [ "$rc" -eq 0 ]; then expect_unnamed "$L"; else expect_named "$L"; fi
+  expect_err_through "$L" 2
+  expect_no_blank_before "$L"
+done <<'ROWS'
+no final newline, unread in two attempts|ETIMEDOUT_ZOD_NO_NL||FETCH_1207_NO_NL|1
+no final newline, then a clean run|FETCH_1207_NO_NL|CLEAN||0
+final newline, unread in two attempts (guard)|ETIMEDOUT_ZOD||FETCH_1207|1
+ROWS
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all npm-audit-signatures tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
