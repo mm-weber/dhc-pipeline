@@ -1,0 +1,18 @@
+# yamale schema for catalogue-policy.yaml (Req 7.12; task 21.2).
+# scripts/lint-policy-schema.sh runs
+# `yamale -s catalogue-policy.schema.yaml catalogue-policy.yaml` in validate
+# and turns each violation into an error annotation naming the key by its
+# dotted path. yamale is strict, so a key this schema does not name fails.
+# The sections below the top level are still open: each admits anything
+# beneath it, and they close slice by slice.
+release: any()
+active_set: any()
+removed: any()
+proofs: any()
+compat_ceiling: any()
+verification: any()
+triage: any()
+feeds: any()
+consumers: any()
+workflows: any()
+governance: any()
