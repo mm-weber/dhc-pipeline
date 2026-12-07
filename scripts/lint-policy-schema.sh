@@ -17,7 +17,11 @@
 #
 # Exit 0 with one all-green line when yamale accepts the file. Exit 1
 # whenever yamale exits non-zero, with one annotation per violation line it
-# printed.
+# printed. Exit 2 when the schema or the policy file is not a file in the
+# root: one annotation names the missing file, and yamale is not run. The
+# script looks for both itself because yamale, told of a schema that is not
+# there, searches the parent directories and judges by one of the same name:
+# a verdict on a check that did not run.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -25,6 +29,13 @@ ROOT="${ROOT%/}"
 FILE=catalogue-policy.yaml
 SCHEMA=catalogue-policy.schema.yaml
 TAB=$'\t'
+
+for f in "$SCHEMA" "$FILE"; do
+  if [ ! -f "$ROOT/$f" ]; then
+    echo "::error::lint-policy-schema: no file ${ROOT}/${f}; nothing was checked (Req 7.12)"
+    exit 2
+  fi
+done
 
 rc=0
 out=$(yamale -s "$ROOT/$SCHEMA" "$ROOT/$FILE") || rc=$?
