@@ -1410,6 +1410,41 @@ fresh; npm_dir test/renovate lock; npm_dir test/other lock
 run_case "npm script: scripts/npm-audit-signatures.sh test/other before its npm ci leaves it unaudited, naming file:line" 1 "$WF:14: npm ci in test/other/ is not followed"
 run_case "npm script: scripts/npm-audit-signatures.sh test/renovate after its npm ci counts, one violation" 1 "lint-pins: 1 violation(s)"
 
+# 237: only the repository's own script counts (review of PR I, finding 6):
+#      the script path, joined to the step's working directory and
+#      normalised, is scripts/npm-audit-signatures.sh at the root. An absolute
+#      path, another script of that name (a package's under node_modules, a
+#      vendored copy) and a path that leaves the repository do not count, so
+#      the npm ci in test/renovate is the one violation, by file:line; the
+#      call naming test/other beside it counts, so a lint that counts no call
+#      fails as well as one that counts every call. The spellings that count
+#      are cases 232 and 233.
+not_counted() { # lines after the step name, case name -> CI_STEPS, OTHER_CI, the step 'suspect' holding the lines, then the script naming test/other
+  fresh; npm_dir test/renovate lock; npm_dir test/other lock
+  { wf_head; printf '%s\n%s\n      - name: suspect\n%s\n' "$CI_STEPS" "$OTHER_CI" "$1"; call_step test/other; } | wf
+  run_case "$2 leaves npm ci in test/renovate unaudited, naming file:line" 1 "$WF:9: npm ci in test/renovate/ is not followed"
+  run_case "$2 does not count, one violation" 1 "lint-pins: 1 violation(s)"
+}
+not_counted '        run: /tmp/x/scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: /tmp/x/scripts/npm-audit-signatures.sh test/renovate (an absolute path)'
+not_counted '        working-directory: test/renovate
+        run: node_modules/evil/scripts/npm-audit-signatures.sh .' \
+  'npm script: node_modules/evil/scripts/npm-audit-signatures.sh . in working-directory test/renovate (another script of that name)'
+not_counted '        run: vendor/scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: vendor/scripts/npm-audit-signatures.sh test/renovate (another script of that name)'
+not_counted '        run: ../scripts/npm-audit-signatures.sh test/renovate' \
+  'npm script: ../scripts/npm-audit-signatures.sh test/renovate at the root (leaves the repository)'
+
+# 238: an argument holding a '$' does not count: the lint cannot know what a
+#      variable or a command substitution holds, so $X/../test/renovate does
+#      not count for test/renovate although it normalises to it
+not_counted '        run: scripts/npm-audit-signatures.sh $X/../test/renovate' \
+  'npm script: scripts/npm-audit-signatures.sh $X/../test/renovate'
+not_counted '        run: scripts/npm-audit-signatures.sh "${DIR}"' \
+  'npm script: scripts/npm-audit-signatures.sh "${DIR}"'
+not_counted '        run: scripts/npm-audit-signatures.sh $(pwd)/test/renovate' \
+  'npm script: scripts/npm-audit-signatures.sh $(pwd)/test/renovate'
+
 # --- BuildKit and binfmt pinned by digest (review F30, Req 7.5) ------------
 # docker/setup-buildx-action and docker/setup-qemu-action pick their images by
 # moving tags when no 'with:' names one (moby/buildkit:buildx-stable-1 and
