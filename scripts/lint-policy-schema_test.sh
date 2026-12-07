@@ -16,8 +16,9 @@
 #     then: a check that could not run must not read as a verdict.
 #
 # Every case builds its sandbox by copying THIS repository's
-# catalogue-policy.yaml and catalogue-policy.schema.yaml, applies one fault to
-# the copy of the policy file and runs the script with the sandbox as root.
+# catalogue-policy.yaml and catalogue-policy.schema.yaml, applies one fault
+# (to the copy of the policy file, or to which of the two files the root
+# holds) and runs the script with the sandbox, or a directory in it, as root.
 # The suite carries no copy of either file, so it cannot fall behind them.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -46,6 +47,19 @@ one_line() { # output, line start, needles...
   done <<<"$out"
   return 1
 }
+# cannot_judge: the shape of a run that could not judge: exit 2, exactly ONE
+# line starting with ::error, that line holding every needle and not the name
+# of the file that is there (it says which file is missing), and no all-green
+# line beside it. A check that could not run must not read as a verdict.
+cannot_judge() { # name, actual rc, output, the file that is not missing, needles...
+  local name="$1" rc="$2" out="$3" other="$4" errors; shift 4
+  errors=$(grep -c '^::error' <<<"$out")
+  if one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; an all-green line where nothing could be judged" "$out"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1 naming the cause" "$out"
+  elif ! one_line "$out" "::error" "$@"; then fail "$name" "exit=$rc; the ::error line does not hold all of: $(printf "'%s' " "$@")" "$out"
+  elif one_line "$out" "::error" "$other"; then fail "$name" "exit=$rc; the ::error line names '$other', a file that is not the missing one" "$out"
+  else expect "$name" 2 "$rc" "$out"; fi
+}
 
 fresh() { # a sandbox holding this repository's policy file and its schema, unchanged
   SB=$(mktemp -d)
@@ -68,6 +82,17 @@ if ! one_line "$out" "::error file=catalogue-policy.yaml::" "extra_section" "Req
   fail "$name" "exit=$rc; no single line starting with '::error file=catalogue-policy.yaml::' holds both 'extra_section' and 'Req 7.12'" "$out"
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one line per violation" "$out"
 else expect "$name" 1 "$rc" "$out"; fi
+
+# 2: an input file missing from the root is exit 2 naming that file, never a verdict
+# the schema: the parent directory holds one of the same name and the root is relative, the layout in which
+# yamale searches upwards and judges by the parent's schema, so an all-green line here is a false verdict
+fresh; mkdir "$SB/sub"; mv "$SB/catalogue-policy.yaml" "$SB/sub/"
+out=$(cd "$SB/sub" && "$LINT" . 2>&1); rc=$?
+cannot_judge "no schema in the root is exit 2 naming it, not a verdict by the parent directory's schema" "$rc" "$out" "catalogue-policy.yaml" "lint-policy-schema" "catalogue-policy.schema.yaml" "Req 7.12"
+# the policy file, its schema present
+fresh; rm "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+cannot_judge "no policy file in the root is exit 2 naming it" "$rc" "$out" "catalogue-policy.schema.yaml" "lint-policy-schema" "catalogue-policy.yaml" "Req 7.12"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
