@@ -36,7 +36,8 @@
 # DHC_RETRY_RESTS) and runs the whole check again. Each retry is one line on
 # stderr, "npm-audit-signatures: retrying ... in <rest>s (attempt <n> of <total>)",
 # naming the code apart from npm's reason line, which it also carries (the first
-# "npm error" line after the code, errno and syscall lines). What a failed
+# "npm error" line after the code, errno and syscall lines, without npm's
+# "npm error " prefix). What a failed
 # attempt printed reaches the log unchanged; the answer after a retry is judged
 # like a first answer, so a refused signature after a read failure is exit 1.
 #
@@ -49,8 +50,10 @@
 # line of the LAST attempt, <dir> the argument as given. It exits 1 whatever
 # npm's own exit code was, so the named failure has one exit code. What every
 # attempt printed, the last one's too, reaches the log. A clean run or a
-# verdict on the last attempt is returned as it is, and no case but a check
-# that ended unread prints a line starting "::error::npm-audit-signatures:".
+# verdict on the last attempt is returned as it is, and of npm's answers only
+# a check that ended unread prints a line starting
+# "::error::npm-audit-signatures:" (the usage error and a temporary directory
+# that cannot be made print theirs, cases 17 and 18).
 #
 # A retry reads the registry afresh (item 49, "runs the whole check again";
 # review of PR I, finding 1; RED-182): npm reads the registry's attestations
@@ -84,6 +87,21 @@
 # is added (no empty line before the script's line). Otherwise npm's output is
 # passed through unchanged: stderr is, call by call, npm's stderr, that one
 # newline where it had none, and the script's line for that call.
+#
+# The exit paths beside npm's answers, and a few survivors of the review's
+# mutation run (review of PR I, finding 2; pins, test only): a usage error (no
+# argument, two, a file, an empty string, a missing path) is exit 2 with a
+# line on stderr starting "::error::npm-audit-signatures: usage" and no npm
+# call; a temporary directory that cannot be made (TMPDIR naming no
+# directory) is exit 1 with a line starting "::error::npm-audit-signatures:"
+# naming it and TMPDIR, and no npm call; a directory that cannot be entered
+# (mode 000; skipped by name where chmod does not stop cd, as for root) is
+# exit 1 with no npm call. npm's exit 0 is a clean run even beside "npm error
+# code FETCH_ERROR"; the total in a retry line is the rule's ("of 3" with
+# DHC_RETRY_RESTS "0 0", "of 2" with "0"); a code counts only whole and only
+# on a line that starts "npm error code " (FETCH_ERRORX, XFETCH_ERROR, E5000
+# and an indented code line are no listed code); a reason is npm's text
+# without its "npm error " prefix.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -126,9 +144,13 @@ answer() { # <exit code> <stdout> [<stderr>]: one more scripted call; the texts 
   echo "$n" > "$SB/answers/last"
 }
 run() { # [dir]; default 'project', named from the sandbox as validate names test/renovate from the root.
-  # RESTS, when set for one call (RESTS="7 0 0" run), is that run's DHC_RETRY_RESTS; TMPDIR is $SB/tmp
+  # RESTS, when set for one call (RESTS="7 0 0" run), is that run's DHC_RETRY_RESTS; TMPDIR is $SB/tmp, or
+  # RUN_TMPDIR when set for one call
   [ $# -gt 0 ] || set -- project
-  (cd "$SB" && PATH="$SB/bin:$PATH" STUB_DIR="$SB" DHC_RETRY_RESTS="${RESTS:-0 0 0}" TMPDIR="$SB/tmp" \
+  run_args "$@"
+}
+run_args() { # [args...]: the script with exactly these arguments, none when none are given (as run)
+  (cd "$SB" && PATH="$SB/bin:$PATH" STUB_DIR="$SB" DHC_RETRY_RESTS="${RESTS:-0 0 0}" TMPDIR="${RUN_TMPDIR:-$SB/tmp}" \
     timeout 60 "$AUDIT" "$@" </dev/null >"$SB/stdout" 2>"$SB/stderr"); RC=$?
   OUT=$(cat "$SB/stdout"); ERR=$(cat "$SB/stderr")
 }
@@ -212,13 +234,16 @@ expect_retries() { # label, retries: that many retry lines on stderr, none on st
     || fail "$1: $n retry line(s) on stderr, want $2 (and none on stdout)" "stdout: $OUT" "stderr: $ERR"
 }
 expect_retry() { # label, nth retry line, code, rest, attempt, npm's reason line (a fixed string; empty: not checked)
-  # the code must be named apart from the reason: npm's reason often holds it too ("connect ETIMEDOUT")
-  local line bare said="" asked=""; line=$(retries | sed -n "${2}p"); bare=${line/"$6"/}
-  if [ -n "$6" ]; then said=", with npm's reason"; asked=" with '$6'"; fi
+  # [, attempts in all: default $TOTAL]. The code must be named apart from the reason: npm's reason often holds it
+  # too ("connect ETIMEDOUT"); and the reason is npm's text without its "npm error " prefix, so a line whose
+  # reason is checked holds no "npm error "
+  local line bare said="" asked="" total=${7:-$TOTAL}; line=$(retries | sed -n "${2}p"); bare=${line/"$6"/}
+  if [ -n "$6" ]; then said=", with npm's reason, no 'npm error '"; asked=" with '$6' and no 'npm error '"; fi
   grep -qE "(^|[^A-Z0-9_])$3([^A-Z0-9_]|\$)" <<<"$bare" && grep -qF " in ${4}s" <<<"$line" \
-    && grep -qF "(attempt $5 of $TOTAL)" <<<"$line" && grep -qF -- "$6" <<<"$line" \
-    && pass "$1: retry line $2 names $3, the rest ${4}s and attempt $5 of $TOTAL$said" \
-    || fail "$1: retry line $2 does not name $3, ' in ${4}s' and '(attempt $5 of $TOTAL)'$asked" "retry line $2: $line" "stderr: $ERR"
+    && grep -qF "(attempt $5 of $total)" <<<"$line" && grep -qF -- "$6" <<<"$line" \
+    && { [ -z "$6" ] || [[ "$line" != *"npm error "* ]]; } \
+    && pass "$1: retry line $2 names $3, the rest ${4}s and attempt $5 of $total$said" \
+    || fail "$1: retry line $2 does not name $3, ' in ${4}s' and '(attempt $5 of $total)'$asked" "retry line $2: $line" "stderr: $ERR"
 }
 expect_stdout_ends() { # label, call n: the script's stdout ends with npm's stdout of call n, byte for byte
   local want="$SB/answers/$2.out" size; size=$(wc -c < "$want" | tr -d ' ')
@@ -252,13 +277,13 @@ expect_named() { # label: exactly one line on stderr starts "::error::npm-audit-
     || fail "$1: $n line(s) starting '$NAMED' on stderr, want exactly 1, stderr's last line (and none on stdout)" "stdout: $OUT" "stderr: $ERR"
 }
 expect_named_says() { # label, attempts, code, npm's reason line (a fixed string), dir: what the named line says
-  # the code must be named apart from the reason, as in a retry line
+  # the code must be named apart from the reason, and the reason without npm's "npm error " prefix, as in a retry line
   local line bare; line=$(named | head -n 1); bare=${line/"$4"/}
   grep -qF "the registry could not be read in $2 attempts" <<<"$line" \
-    && grep -qE "(^|[^A-Z0-9_])$3([^A-Z0-9_]|\$)" <<<"$bare" && grep -qF -- "$4" <<<"$line" \
+    && grep -qE "(^|[^A-Z0-9_])$3([^A-Z0-9_]|\$)" <<<"$bare" && grep -qF -- "$4" <<<"$line" && [[ "$line" != *"npm error "* ]] \
     && grep -qF "the signatures and attestations of $5 were not judged" <<<"$line" && grep -qF "Req 7.5" <<<"$line" \
-    && pass "$1: the named line says the registry could not be read in $2 attempts, names $3 and npm's reason, $5 not judged, Req 7.5" \
-    || fail "$1: the named line does not say 'the registry could not be read in $2 attempts', $3, '$4', 'the signatures and attestations of $5 were not judged' and 'Req 7.5'" "named line: $line" "stderr: $ERR"
+    && pass "$1: the named line says the registry could not be read in $2 attempts, names $3 and npm's reason (no 'npm error '), $5 not judged, Req 7.5" \
+    || fail "$1: the named line does not say 'the registry could not be read in $2 attempts', $3, '$4' (no 'npm error '), 'the signatures and attestations of $5 were not judged' and 'Req 7.5'" "named line: $line" "stderr: $ERR"
 }
 expect_err_through() { # label, calls: stderr is, call by call, npm's stderr of that call unchanged, one
   # newline when it does not end with one (none when it does), then the script's line for that call: the
@@ -328,6 +353,11 @@ ANSWERS
 #    EMISSINGSIGNATUREKEY, EEXPIREDSIGNATUREKEY, EATTESTATIONSUBJECT), each in
 #    the words npm 10.8.2 prints for it (the HTTP rows measured through its
 #    npm-registry-fetch against a local server, pacote's from lib/registry.js).
+#    Since finding 2 of that review (pins, test only), the look-alikes of a
+#    listed code: FETCH_ERRORX and XFETCH_ERROR (a listed code with a letter
+#    after it, before it), E5000 (E5 and three digits, beside the E5xx
+#    family), and FETCH_ERROR's code line indented, which is no "npm error
+#    code" line at all.
 while IFS='|' read -r label rc lines; do
   fresh
   answer "$rc" "" "$lines\n$LOG_LINE\n"
@@ -353,6 +383,10 @@ EATTESTATIONVERIFY, exit 1|1|npm error code EATTESTATIONVERIFY\nnpm error @smith
 EMISSINGSIGNATUREKEY, exit 1|1|npm error code EMISSINGSIGNATUREKEY\nnpm error @smithy/core@3.41.1 has a registry signature with keyid: SHA256:q8Fy2bJ0Tw4Zk6Nm1Pd9Rs3Vx5Ce7Hg2Lj4Oa6Ub8Iy but no corresponding public key can be found
 EEXPIREDSIGNATUREKEY, exit 1|1|npm error code EEXPIREDSIGNATUREKEY\nnpm error @smithy/core@3.41.1 has a registry signature with keyid: SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA but the corresponding public key has expired 2025-01-29T00:00:00.000Z
 EATTESTATIONSUBJECT, exit 1|1|npm error code EATTESTATIONSUBJECT\nnpm error @smithy/core@3.41.1 package name and version (PURL): pkg:npm/%40smithy/core@3.41.1 doesn't match what was signed: pkg:npm/%40smithy/core@3.41.0
+FETCH_ERRORX, a listed code with a letter after it, exit 1|1|npm error code FETCH_ERRORX\nnpm error errno FETCH_ERRORX\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
+XFETCH_ERROR, a listed code with a letter before it, exit 1|1|npm error code XFETCH_ERROR\nnpm error errno XFETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
+E5000, beside the E5xx family, exit 1|1|npm error code E5000\nnpm error 5000 undefined - GET https://registry.npmjs.org/-/npm/v1/keys
+FETCH_ERROR on an indented code line, exit 1|1|  npm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
 ANSWERS
 
 # The answers of item 49's cases: a clean run (the shape of case 1), a refused
@@ -442,6 +476,9 @@ expect_unnamed "$L"
 #    request timeout (E408). Each: a read failure, then a clean run; exit 0, two
 #    calls, one retry line naming the code, attempt 2 and npm's reason line.
 #    The codes that are not retried are case 3's, and npm 9's wording case 15's.
+#    And a code line counts only at the start of a line (finding 2, a pin): an
+#    indented "npm error code E404" before FETCH_ERROR's code line is no code
+#    line, so FETCH_ERROR is the first code, and it is retried.
 while IFS='|' read -r label code stream lines reason; do
   L="retried, $label"
   fresh
@@ -478,6 +515,7 @@ ENETUNREACH|ENETUNREACH|err|npm error code ENETUNREACH\nnpm error syscall connec
 E408|E408|err|npm error code E408\nnpm error 408 Request Timeout - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2|408 Request Timeout - GET https://registry.npmjs.org/-/npm/v1/attestations/semver@7.7.2
 E520|E520|err|npm error code E520\nnpm error 520 Origin Error - GET https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76|520 Origin Error - GET https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76
 E599|E599|err|npm error code E599\nnpm error 599 undefined - GET https://registry.npmjs.org/-/npm/v1/keys|599 undefined - GET https://registry.npmjs.org/-/npm/v1/keys
+FETCH_ERROR after an indented code line (E404)|FETCH_ERROR|err|  npm error code E404\nnpm error code FETCH_ERROR\nnpm error errno FETCH_ERROR\nnpm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input|invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/zod@3.25.76 reason: Unexpected end of JSON input
 ANSWERS
 
 # 8: the rests are the rule's (definition-lib.sh retry_rest): with
@@ -733,6 +771,99 @@ done <<'ROWS'
 no final newline, unread in two attempts|ETIMEDOUT_ZOD_NO_NL||FETCH_1207_NO_NL|1
 no final newline, then a clean run|FETCH_1207_NO_NL|CLEAN||0
 final newline, unread in two attempts (guard)|ETIMEDOUT_ZOD||FETCH_1207|1
+ROWS
+
+# 17: a usage error (review of PR I, finding 2; a pin, test only): not exactly
+#     one argument, or one that is not a directory, is exit 2 with a line on
+#     stderr starting "::error::npm-audit-signatures: usage", and npm is not
+#     called. A clean run is scripted, so a call of npm would pass the run.
+#     Rows: no argument; two arguments, both the project; a file; an empty
+#     string (cd reads "" as no move at all); a path that does not exist.
+usage_case() { # label, arguments...
+  local L="usage, $1"; shift
+  fresh; : > "$SB/file"; answer 0 "$CLEAN"
+  run_args "$@"
+  expect_rc "$L" 2
+  expect_calls "$L" 0
+  grep -q "^$NAMED usage" "$SB/stderr" && pass "$L: a line on stderr starts '$NAMED usage'" \
+    || fail "$L: no line on stderr starts '$NAMED usage'" "stdout: $OUT" "stderr: $ERR"
+}
+usage_case "no argument"
+usage_case "two arguments" project project
+usage_case "a file" file
+usage_case "an empty string" ""
+usage_case "a missing path" no-such-dir
+
+# 18: no temporary directory can be made (finding 2; a pin): TMPDIR names a
+#     path that does not exist, so mktemp fails. Exit 1, a line on stderr
+#     starting "::error::npm-audit-signatures:" that names the temporary
+#     directory and that TMPDIR, and npm is not called (a clean run is
+#     scripted, as in 17).
+L="no temporary directory, TMPDIR does not exist"
+fresh; answer 0 "$CLEAN"
+GONE="$SB/no-such-tmp"
+RUN_TMPDIR="$GONE" run
+expect_rc "$L" 1
+expect_calls "$L" 0
+named | grep -F 'temporary directory' | grep -qF "$GONE" \
+  && pass "$L: a $NAMED line names the temporary directory and TMPDIR $GONE" \
+  || fail "$L: no line on stderr starts '$NAMED' and names the temporary directory and TMPDIR $GONE" "stderr: $ERR"
+
+# 19: a directory that cannot be entered (finding 2; a pin): mode 000, so cd
+#     fails under set -e. Exit 1, and npm is not called (a clean run is
+#     scripted, so a call, in any directory, would pass the run). Skipped, by
+#     name, when chmod does not stop this user's cd (root).
+L="a directory that cannot be entered (mode 000)"
+fresh; answer 0 "$CLEAN"
+mkdir "$SB/locked"; chmod 000 "$SB/locked"
+if (cd "$SB/locked") 2>/dev/null; then
+  echo "skip $L: skipped, this user enters a mode-000 directory (root), so chmod does not stop cd"
+else
+  run locked
+  expect_rc "$L" 1
+  expect_calls "$L" 0
+fi
+chmod 755 "$SB/locked"
+
+# 20: npm's exit 0 is a clean run, whatever its output carries (item 48;
+#     finding 2; a pin): npm exits 0 with its clean report on stdout and the
+#     2026-12-07 lines on stderr ("npm error code FETCH_ERROR"). A refused
+#     signature is scripted second, so a retry would fail the run. Exit 0,
+#     one call, npm's report on stdout unchanged, its error lines passed
+#     through, no retry line, no named line.
+L="npm exit 0 beside npm error code FETCH_ERROR"
+fresh
+answer 0 "$CLEAN" "$FETCH_1207"
+answer 1 "$INVALID"
+run
+expect_rc "$L" 0
+expect_calls "$L" 1
+expect_asked "$L"
+expect_stdout "$L"
+expect_carried "$L"
+expect_no_retry "$L"
+expect_unnamed "$L"
+
+# 21: the total in a retry line is the rule's (retry_total; finding 2; a pin):
+#     with DHC_RETRY_RESTS "0 0" the retry lines say "of 3", with "0" "of 2".
+#     Rows: the rests, the read failures (the 2026-12-07 answer) before a
+#     clean run, the attempts in all. Each: exit 0, a call per attempt, one
+#     retry line per read failure naming FETCH_ERROR, attempt n of that total
+#     and npm's reason line.
+while IFS='|' read -r label rests reads total; do
+  L="attempt total, $label"
+  fresh
+  for _ in $(seq "$reads"); do answer 1 "" "$FETCH_1207"; done
+  answer 0 "$CLEAN"
+  RESTS="$rests" run
+  expect_rc "$L" 0
+  expect_calls "$L" $((reads + 1))
+  expect_retries "$L" "$reads"
+  for i in $(seq "$reads"); do expect_retry "$L" "$i" FETCH_ERROR 0 $((i + 1)) "$REASON_1207" "$total"; done
+  expect_unnamed "$L"
+done <<'ROWS'
+DHC_RETRY_RESTS "0 0", two read failures|0 0|2|3
+DHC_RETRY_RESTS "0", one read failure|0|1|2
 ROWS
 
 echo
