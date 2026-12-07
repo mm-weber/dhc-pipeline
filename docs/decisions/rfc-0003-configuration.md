@@ -1,6 +1,6 @@
 # RFC 0003: What an adopter can set, and one configuration file
 
-Date: 2026-12-06 · Status: **proposed: an RFC for discussion, not decided** · Requirements: none yet (it builds on Req 7.7 to 7.10; a step taken from this RFC gets its own conductor track with EARS criteria) · Measured at commit b04ef80 (#481) · Builds on [RFC 0002](rfc-0002-substrate-choice.md), design Decisions 9, 10 and 11
+Date: 2026-12-06, extended 2026-12-07 (products, kinds and tiers) · Status: **proposed: an RFC for discussion, not decided** · Requirements: none yet (it builds on Req 7.7 to 7.10; a step taken from this RFC gets its own conductor track with EARS criteria) · Measured at commit b04ef80 (#481) · Builds on [RFC 0002](rfc-0002-substrate-choice.md), design Decisions 9, 10, 11 and 14
 
 ## Context
 
@@ -8,6 +8,12 @@ Date: 2026-12-06 · Status: **proposed: an RFC for discussion, not decided** · 
 set across this repository today, for a critical look at which values should
 be settable and are not, and for how hard one central configuration file
 would be.
+
+**The second question (2026-12-07).** The owner asked how the catalogue
+divides into kinds of product (the grafana tarball against the rest), and
+whether one running fork can hold several sets of rules or whether each set
+needs a fork of its own. The section "Three levels: catalogue, kind and
+product" answers both.
 
 **The working assumption (the owner's, 2026-12-06).** The project aims to be
 an open-source, extensible set of workflows that anyone can run for their own
@@ -23,6 +29,13 @@ supply chain, on a substrate they choose: Docker Hardened Images or Wolfi.
 - **Pin**: a version with a checksum that Renovate moves.
 - **Test seam**: a variable that exists so a test can replace a clock, an
   address or a helper.
+- **Product**: one definition under `image/` with what belongs to it: its
+  chart, its tracking rules, its triage files.
+- **Kind**: how a product's payload is received and checked to be genuine.
+  The manual calls it the archetype.
+- **Tier**: a named set of the rules that say how strict the catalogue is.
+  The word "ruleset" is taken: `governance.ruleset` names GitHub's branch
+  rules.
 
 **How each statement is marked.**
 
@@ -33,7 +46,10 @@ supply chain, on a substrate they choose: Docker Hardened Images or Wolfi.
 **What was not measured.** Whether a test or a drill exercises each setting
 (the ledger in `docs/live-evidence.md` holds that). What adopters ask for:
 there are none yet. The rules inside `renovate.json5` were counted, not read
-one by one.
+one by one. For the second question: Renovate's list of sources was read on
+its main branch on GitHub on 2026-12-07, not in the version pinned here
+(41.173.1, `test/renovate/package.json`); no git server other than GitHub
+was tried; nothing was built or run.
 
 ## Today
 
@@ -291,6 +307,334 @@ policies are rendered from one file by a generator.
 7. **A preflight** for the secrets and the settings GitHub keeps.
 8. **The substrate section** (RFC 0002).
 
+**Beside the eight steps.** The section "Three levels" below lists five more
+in an order of its own. Its first step, the product record, extends the
+schema of step 1 here. Its third, tiers, regroups the positions that step 6
+seeds.
+
+## Three levels: catalogue, kind and product
+
+Added on 2026-12-07 for the second question, at the same commit. What the
+owner said that day is marked as the owner's; everything else is proposed.
+
+**In short.** The policy file knows one level: rules for the whole
+catalogue. Two more exist only as habits spread over code: the kind of a
+product, and the product's own facts. A product that arrives from a new
+source finds its update tracking silent, the daily origin check red with no
+setting that turns it green, and no proof that it works. Declaring the two
+levels closes that. Splitting the first level into the repository's facts
+and one or more tiers lets one catalogue hold products with different
+promises.
+
+### Today: one declared level
+
+| Level | Declared today | Evidence | Kind |
+|---|---|---|---|
+| Catalogue | 94 of the 97 settings hold for every product | three name a product: `active_set`, `removed`, `verification.control` | measured: definition names searched in the leaf values |
+| Kind | nowhere | `lint-pins.sh:553-565` infers it from the shape of the source address | read |
+| Product | in the files other tools read | the table of grafana's facts below | read |
+
+**Two kinds exist.** The manual calls a kind the archetype: "how a
+definition acquires its payload" (`docs/user-manual.md:3555`). A kind is
+five parts that belong together.
+
+| Part | Built from signed source (6 products) | The vendor's finished program (grafana) | Kind |
+|---|---|---|---|
+| Source address | `git+https://github.com/<owner>/<repo>#<tag>` | `https://dl.grafana.com/grafana/release/<version>/...`, one checksum per processor type | read |
+| Rule that lets Renovate see a new version | `renovate.json5:84`, source `github-tags` (`:86`) | `renovate.json5:124`, matches `dl.grafana.com` only | read |
+| Script that re-pins after an update | `refresh-definition.sh`, 127 lines | `refresh-grafana.sh`, 274 lines | measured: line counts |
+| Daily check that the software is genuine | GitHub's statement on the tag or commit (`definition-lib.sh:477`) | two of the vendor's origins agree on the checksum (`definition-lib.sh:509`) | read |
+| May an update merge without a person | a patch or digest update may (`renovate.json5:482-484`) | never (`renovate.json5:526`) | read |
+
+How a product is proved genuine has three declared classes
+(`definition-lib.sh:373`) and is written as a comment in each definition,
+for example `image/grafana/image.yaml:60`. "Nothing verified" is refused:
+"the one thing the catalogue does not ship" (`lint-pins.sh:551`).
+
+**Where grafana's own facts live (read).**
+
+| Fact | Where |
+|---|---|
+| Its kind | written nowhere; inferred by the lint |
+| How it is proved genuine | a comment, `image/grafana/image.yaml:60` |
+| The vendor's second address | inside a script, `definition-lib.sh:509` |
+| Its update track: patches flow, a minor waits for the owner | two Renovate rules, `renovate.json5:418` and `:436` |
+| That no update merges without a person | `renovate.json5:526` |
+| That it is active | `active_set` in the policy file |
+
+**A product from a new source (read, then inferred; nothing was run).**
+
+| New product | Update tracking | Daily origin check | Proof that it works |
+|---|---|---|---|
+| A second vendor's finished program | silent: the rule matches `dl.grafana.com` only | red every day: "no version statement origin is known for" that host (`check-authenticity.sh:129`) | as today, if a chart deploys it |
+| Source code on a git server other than GitHub | silent: the rule matches `github.com` only | "not measured" every day: the script cuts `https://github.com/` from the address and asks GitHub's service (`check-authenticity.sh:104`) | as today, if a chart deploys it |
+| A product no chart deploys | as its kind | as its kind | none: `proofs` knows `chart` and `none`, and refuses `smoke` by name (`definition-lib.sh:241`) |
+
+**Silent tracking has happened once.** ADR 0002 records it for grafana:
+"the pin sat at 13.0.4 while 13.1.1 shipped, invisibly"
+(`docs/decisions/0002-grafana-upstream-tracking.md:24`). Covering a new
+source shape is a step for a person (`docs/CONVENTIONS.md:478`). The manager
+tests list the six tracked definitions by hand
+(`test/renovate/managers.test.mjs:1185`), and no check was found that holds
+every active definition to some manager (read: the lints that name Renovate
+and that test file).
+
+**A new kind today (inferred count).** It touches nine code and
+configuration files (`renovate.json5`, `renovate.yml` for the list of
+allowed commands, a refresh script and its suite, `validate.yml`,
+`definition-lib.sh`, `lint-pins.sh`, `check-authenticity.sh`,
+`managers.test.mjs`) and three documents (the conventions, the manual,
+`SECURITY.md`).
+
+### What changes: three levels
+
+| Level | Holds | Who sets it, how often | Example |
+|---|---|---|---|
+| 1. Catalogue | the repository's facts, and one or more tiers (below) | the adopter, once | an accepted critical risk expires after at most 30 days (`triage.ceilings.CRITICAL`) |
+| 2. Kind | how software is received and checked to be genuine: the five parts above | an engineer, once per way of receiving software | "built from the supplier's signed source" (cert-manager), "the supplier's finished program" (grafana) |
+| 3. Product | one product's own facts | whoever adds an image, every time | grafana: the vendor's finished program, patches flow, a minor waits for the owner, every update is reviewed |
+
+**A record per product.** One entry in the policy file states what is a
+comment or a scattered rule today. A sketch, not a schema:
+
+```yaml
+products:
+  grafana:
+    kind: vendor-tarball
+    origin_proof: cross-origin-checksum
+    origins:
+      download: https://dl.grafana.com/grafana/release
+      statement: https://grafana.com/api/grafana/versions
+    track: maintenance-line        # a minor waits for approval
+    tier: standard
+  hardened-app:
+    kind: git-tag
+    origin_proof: signed-commit
+    substrate: wolfi               # RFC 0002's value for one definition
+    tier: strict
+```
+
+- **Refused by name.** A record that names a kind, a tier or a proof the
+  code does not know fails on the pull request, and so does a source address
+  that does not fit its kind. `proofs` follows this rule already: "a kind
+  not yet built is a refusal, never a silent pass" (design Decision 14,
+  `.specs/dhc-catalogue-mvp/design.md:1069-1070`).
+- **What it buys.** Adding a product of a known kind is one record and its
+  definition. A reviewer sees on one screen where the product comes from,
+  how it is checked, who approves its updates and which tier it is held to.
+- **What it leaves.** `active_set` and `proofs` hold one fact per product
+  already; whether they move into the record is for the track to decide. A
+  chart's test registration stays four edits in Go test code
+  (`docs/user-manual.md:2616`).
+- **RFC 0002.** Its sketch keeps the substrate of single definitions in a
+  map of its own. With a record, that line moves here.
+
+**A folder per kind.** The pattern RFC 0002 proposes for the substrate. A
+folder holds the kind's five parts: the Renovate manager and its merge rule,
+the refresh script with its suite, the origin check. The Renovate parts are
+rendered into `renovate.json5` between markers with a drift check, the way
+`render-tracking.sh` renders one block of that file today
+(`renovate.json5:70-72`).
+
+- **What it buys.** A new kind is one folder with its tests, where today it
+  is nine files and three documents.
+- **What it does not solve.** "The vendor's addresses as data" covers a
+  vendor that publishes the way Grafana does. Lines 79 to 143 of
+  `refresh-grafana.sh` work out Grafana's build number from three Grafana
+  sources, and that stays vendor code. ADR 0002 says the same: a third
+  repackaged image would reuse the script "only if it also published a
+  `.sha256` sidecar" (`:113`). A vendor that publishes differently is a new
+  kind.
+
+### Two kinds an adopter will ask for first
+
+**Source code on a git server other than GitHub.**
+
+- **Today, what works on any server**: the pin lint accepts any host
+  (`lint-pins.sh:166`), and where a tag points is read with plain git
+  (`refresh-definition.sh:64`, `check-authenticity.sh:85`).
+- **Today, what is GitHub only**: the Renovate rule and its source
+  (`renovate.json5:84`, `:86`), and the question "is this signed by its
+  author", which is put to GitHub's service (`definition-lib.sh:477`).
+- **What changes for tracking**: Renovate follows tags on any git server
+  (`git-tags`) and has sources of its own for GitLab, Gitea, Forgejo and
+  Bitbucket (read on Renovate's main branch, 2026-12-07).
+- **What changes for the signature, two ways**:
+  1. Ask that server's own service. This needs one piece of code per
+     server product.
+  2. Let git check the signature against the author's public key, written
+     in the product record. This works on every server. It is also
+     stricter: GitHub's answer means "signed by a key this account
+     registered", a pinned key means "signed by this key". The cost is one
+     key per product, and a key change upstream becomes a reviewed change
+     here.
+- **Recommended**: the second (question 7).
+- **What stays**: an upstream that signs nothing cannot join, by the rule
+  quoted above. An adopter will meet such upstreams (inferred).
+
+**A product no chart deploys.**
+
+- **Today**: the only proof that an image works is its chart installed on a
+  test cluster and one check run against it. Four checks exist
+  (`test/e2e/probes_test.go:37-41`). A product without a chart declares
+  `none` with a reason, which every validation run prints. `smoke` is named
+  in Decision 14 and refused by the code; its task 17.5 is "deferred,
+  unscheduled: needs its own criterion first"
+  (`.specs/dhc-catalogue-mvp/tasks.md:516`).
+- **Who needs it**: drill-app, the first `none`, until it retired. The Go
+  builder image this repository takes from Docker: nobody installs a
+  compiler with a chart, and an adopter on Wolfi who builds a builder image
+  of their own has exactly this product. A base image that teams build on.
+- **It concerns chart products too**: onboarding is two pull requests, and
+  the first ships the image with no proof of function
+  (`docs/user-manual.md:2610`). The research behind Decision 14 read seven
+  catalogues: "functional tests bind to the image candidate and run before
+  it is tagged", and this catalogue "lacks the first"
+  (`.specs/dhc-catalogue-mvp/design.md:1040-1048`).
+- **What changes**: the pull request build starts the new image, runs one
+  command and compares the result, before anything is tagged. A sketch for
+  a builder image:
+
+  ```yaml
+  proof:
+    kind: smoke
+    run: ["go", "version"]
+    expect_exit: 0
+  ```
+
+- **A choice that touches the substrate**: Decision 14's first candidate is
+  the `tests:` block of Docker's build tool, which exists on that substrate
+  only; whether the tool runs it is still to be verified
+  (`.specs/dhc-catalogue-mvp/design.md:1096-1099`). Its fallback, a
+  `docker run` against the pull request's image, works whatever built the
+  image. **Recommended**: the fallback as the rule (question 8).
+- **What stays**: a pull request builds one processor type
+  (`build.yml:467`), so the proof covers amd64 before the merge.
+
+**Not examined.** Two more kinds an adopter may ask for: a package of the
+substrate itself (Wolfi's package repository holds `valkey-9.2.yaml`, and
+neither cert-manager nor a Grafana server; file list of `wolfi-dev/os` read
+on 2026-12-07), and a signed source archive.
+
+### Tiers: several sets of rules in one catalogue
+
+**The question.** One running fork that holds one or more named sets of
+rules, at least one; or one fork per set.
+
+**The owner's position (2026-12-07).** One fork, if no hard limit speaks
+against it. None was found in the tooling. Two cases still call for a second
+fork (below).
+
+**What a tier holds (inferred grouping).** 12 of the 97 settings say how
+strict the catalogue is: `triage.aperture`, the two `triage.ceilings`,
+`triage.kev_ceiling`, `triage.expiry_warning`, the two `triage.support`
+sentences, `release.fail_closed`, `release.provenance`,
+`release.publish_policy`, `consumers.gating` and `compat_ceiling`. With
+`verification.required` (what a digest must carry) they are 15. This is the
+row "How strict am I?" of the table above. The rest are the repository's
+facts: the identities, the registry, 37 workflow settings, 15 label
+settings, the feeds. Only a tier can exist more than once.
+
+**What the catalogue promises today (read).** No service levels. Time to
+decision and time to fix are "measured and published as numbers in the
+status issue, not promised as service levels" (`SECURITY.md:28-29`). "Not
+promised: remediation windows", and a fork "reaches those by changing
+numbers and the committed ruleset, not the machinery" (`SECURITY.md:40-42`).
+A tier can promise more. The numbers are the adopter's.
+
+**Why one set is not enough (measured).** The weakest product sets the
+rules for all seven. Grafana has the only accepted-risk file: 16 entries,
+9 running 60 days and 7 running 32 days. Of the 12 VEX files, 9 name
+grafana and 3 cert-manager; none names valkey or hardened-app. Example: a
+ceiling of 7 days for an accepted critical risk could hold for hardened-app
+and not for grafana, so today no product can have it.
+
+**What reads the rules per product already (read).**
+
+- The build runs one job per product (`build.yml:208-209`) and reads the
+  release switches inside it (`build.yml:259-264`).
+- The scan and the exception check are called with the product's name
+  (`scan-image.sh:67`, `build.yml:1022`).
+
+**What reads them once for the whole catalogue (read).**
+
+- The two readers take no product: `triage-policy.sh <root> <query> [arg]`
+  and `release-policy.sh <root> <query>`.
+- The daily rescan hands one aperture and one set of ceilings to the status
+  tool (`rescan.yml:1146-1175`; the flags at
+  `triage/rescan/cmd/rescan-status/main.go:78-80`), which publishes one
+  policy block (`triage/rescan/status.go:935`). The same holds for the
+  lifecycle tool (`rescan.yml:355`, `:928`), the exception check over the
+  catalogue (`rescan.yml:527`) and the issue labels (`rescan.yml:961`).
+- The published text states one set of numbers: `SECURITY.md:44-52`, and
+  the README's verification recipe, rendered with one aperture.
+
+**What stays one per repository (read, then inferred).**
+
+| What | Why | Consequence | Example |
+|---|---|---|---|
+| Signing identity | one workflow file on one branch signs every image (`catalogue-policy.yaml:165`) | a signature cannot tell tiers apart, so the tier is published another way (question 6) | nothing the release attests names a set of rules (the `cosign attest` steps of `build.yml`) |
+| People and permissions | the branch rules (`governance.ruleset`) and the release job's `packages: write` (`build.yml:183`) cover the whole repository | whoever can merge to `main` can change any tier and release any product | a security team and a platform team that must not change each other's rules need two forks |
+| Visibility | `release.public` is one switch (`catalogue-policy.yaml:12`), and triage decisions are files in the repository | a private tier cannot sit beside a public one | VEX statements and accepted risks of a private product would be public with the rest |
+| Required checks | the accepted-risk lint runs over the whole repository (`validate.yml:104`), and a lapsed entry is an error (`lint-accepted-risk.sh:224`) | a lapse in one tier stops merges for all | grafana's 16 entries all expire on 2026-12-12 |
+| Daily clock | one rescan a day (`rescan.yml:37`), durations in whole days (`triage-policy.sh:31`) | no tier is faster than the repository | a ceiling of hours needs a change of the clock first |
+| Registry names | one namespace (`verification.registry`), one name per product | the same software in two tiers is two definitions | `valkey` and `valkey-compat` publish as two variants of one repository today |
+
+**When a second fork is right (inferred).** When different people must own
+different tiers so that neither can change the other's, or when one tier
+must stay private. Assumed here, and said to the owner on 2026-12-07: the
+same people run every tier, and every tier is public.
+
+**Three rules (the owner's yes, 2026-12-07).**
+
+1. **One product, one tier.** RFC 0002's question 2 asks the same of the
+   substrate.
+2. **A declared default**, and a tier name the file does not hold is
+   refused by name.
+3. **A tier change is a reviewed change.** Example: moved to a tier whose
+   longest ceiling is 30 days, grafana's nine entries that run 60 days
+   breach on the day of the move, because the lint bounds every entry by
+   the longest ceiling from its decision date.
+
+A sketch; the numbers of `strict` are an example, not a proposal:
+
+```yaml
+default_tier: standard
+tiers:
+  standard:                      # the numbers of today
+    aperture: [CRITICAL, HIGH]
+    ceilings: {CRITICAL: 30d, HIGH: 90d}
+    kev_ceiling: 14d
+    fail_closed: false
+  strict:
+    aperture: [CRITICAL, HIGH]
+    ceilings: {CRITICAL: 7d, HIGH: 30d}
+    kev_ceiling: 7d
+    fail_closed: true
+```
+
+**What it takes (inferred).**
+
+- The two readers take a product's name and answer with its tier's value.
+- The rescan tools take the rules per definition; the status data and the
+  catalogue page name each product's tier.
+- `SECURITY.md` states the numbers per tier.
+- Fixtures: 36 test files name the policy file (measured).
+- Size: medium. It needs the product record first.
+
+### Order and size
+
+Inferred. Each step is one track with its own EARS criteria and can stop
+after itself.
+
+| Step | Size | What it buys |
+|---|---|---|
+| 1. The product record; an unknown kind, tier or proof refused by name | small | a product whose source no kind covers is refused on the pull request, where today its tracking stops in silence |
+| 2. The `smoke` proof | small to medium | base images and tools can be proved, and every product is proved in its first pull request |
+| 3. Tiers | medium | products with different promises in one catalogue |
+| 4. The two kinds moved into folders | medium | a new kind is one folder |
+| 5. Git outside GitHub, with a pinned signer key | medium | GitLab, Codeberg and private servers |
+
 ## Open questions for the owner
 
 1. **Where**: here or in the successor? Steps 1 to 4 are cheap here and
@@ -304,6 +648,19 @@ policies are rendered from one file by a generator.
 5. **Lanes**: which lanes may an adopter leave out? The status page has a
    switch (`release.page`). The chart and deploy-proof lanes were not
    examined here.
+6. **How a consumer learns a product's tier**: on the catalogue page and in
+   the status data only (small), or also as a signed statement on each
+   digest, so that a consumer's admission policy can admit by tier?
+   Recommended: the page first, the statement when a consumer asks for it.
+7. **The signature of a git source outside GitHub**: the author's key
+   pinned in the product record (recommended), or one adapter per server
+   product?
+8. **The form of `smoke`**: a `docker run` on both substrates
+   (recommended), or the `tests:` block of Docker's build tool where it
+   exists?
+9. **Where tiers live**: a map in the policy file (recommended: a tier is a
+   dozen values and no code), or one file per tier? Question 3 decides the
+   frame.
 
 ## Consequences
 
@@ -320,3 +677,15 @@ policies are rendered from one file by a generator.
 
 **If A is kept.** The counts above stay true, and each adopter repeats the
 search.
+
+**If the three levels are taken.**
+
+- Adding a product of a known kind is one record and its definition, and a
+  product from a source no kind covers is refused on the pull request.
+- One catalogue can hold products with different promises. `SECURITY.md`
+  then states its numbers per tier, and a consumer has to be able to see
+  which tier a product is held to.
+- An adopter with one tier and the two kinds of today sees one change: the
+  record.
+- A second fork stays the answer where tiers have different owners or one
+  of them is private.
