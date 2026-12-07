@@ -22,24 +22,31 @@
 # a new, empty directory of its own inside the script's temporary directory,
 # removed with it when the script ends.
 #
-# A registry read failure is retried. When npm fails and its output, on either
-# stream, carries a line "npm error code <CODE>" with CODE one of FETCH_ERROR,
-# ETIMEDOUT, ECONNRESET, ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429 or E5xx (E5
-# and two digits), the registry could not be read and npm judged no signature,
-# so waiting can help. The script rests by the repository's one retry rule
-# (definition-lib.sh retry_total and retry_rest: 10s, 30s and 90s between four
-# attempts, DHC_RETRY_RESTS) and runs the whole check again. Each retry is one
-# line on stderr naming the code, the rest, the attempt and npm's reason line
-# (the first "npm error" line after the code, errno and syscall lines), after
-# that attempt's output. Any other answer (a clean run, a refused or missing
-# signature, E404, E401, EINTEGRITY, a usage error) is returned at once, on the
+# A registry read failure is retried. When npm fails, its stdout carries none
+# of npm's verdict headlines ("<n> package has an invalid registry signature:",
+# "... a missing registry signature but the registry is providing signing
+# keys:", "... an invalid attestation:", each also in its plural form "<n>
+# packages have ..."), and the first line "npm error code <CODE>" of its
+# output, on either stream, has CODE one of FETCH_ERROR, ETIMEDOUT, ECONNRESET,
+# ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429 or E5xx (E5 and two digits), the
+# registry could not be read and npm judged no signature, so waiting can help.
+# The script rests by the repository's one retry rule (definition-lib.sh
+# retry_total and retry_rest: 10s, 30s and 90s between four attempts,
+# DHC_RETRY_RESTS) and runs the whole check again. Each retry is one line on
+# stderr naming the code, the rest, the attempt and npm's reason line (the
+# first "npm error" line after the code, errno and syscall lines), after that
+# attempt's output. Any other answer (a clean run, a refused or missing
+# signature, E404, E401, EINTEGRITY, a usage error, a verdict printed beside a
+# read error, a listed code after one that is not) is returned at once, on the
 # first attempt or after a retry. A pass is always one complete clean run of
-# npm, so a retry cannot turn a refused signature into a pass. When the last
-# attempt the rule allows is a registry read failure too, its output is written
-# through and then one line, the last on stderr: "::error::npm-audit-signatures:
-# the registry could not be read in N attempts (code <CODE>, <npm's reason line
-# of the last attempt>); the signatures and attestations of <dir> were not
-# judged (Req 7.5)", <dir> as given; exit 1 whatever npm's exit code was.
+# npm, so a retry cannot turn a refused signature into a pass, even when npm
+# printed a verdict and a read error in one run (review of PR I, finding 3).
+# When the last attempt the rule allows is a registry read failure too, its
+# output is written through and then one line, the last on stderr:
+# "::error::npm-audit-signatures: the registry could not be read in N attempts
+# (code <CODE>, <npm's reason line of the last attempt>); the signatures and
+# attestations of <dir> were not judged (Req 7.5)", <dir> as given; exit 1
+# whatever npm's exit code was.
 #
 # Exit codes: 0 a clean run (every signature and attestation verified); npm's
 # own code for any answer that is not a registry read failure (its verdict or
@@ -70,12 +77,15 @@ fi
 trap 'rm -rf "$WORK"' EXIT
 cd -- "$1"
 
-# read_failure: "<code>\t<npm's reason line>" when npm's output names a
-# registry read failure; exit 1 otherwise.
+# read_failure: "<code>\t<npm's reason line>" when npm's output is a registry
+# read failure and nothing else: no verdict headline on stdout, and the first
+# "npm error code" line names a listed code; exit 1 otherwise.
 read_failure() {
-  awk 'code == "" && /^npm error code (FETCH_ERROR|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|E429|E5[0-9][0-9])$/ { code = $4; next }
-       code != "" && /^npm error / && !/^npm error (errno|syscall) / { reason = substr($0, 11); exit }
-       END { if (code == "") exit 1; print code "\t" reason }' "$WORK/out" "$WORK/err"
+  awk 'FILENAME == ARGV[1] && /^[0-9]+ packages? (has|have) (an? )?(invalid|missing) (registry signatures?|attestations?)( but the registry is providing signing keys)?:$/ { verdict = 1 }
+       !seen && /^npm error code / { seen = 1; code = substr($0, 16); next }
+       seen && !found && /^npm error / && !/^npm error (errno|syscall) / { reason = substr($0, 11); found = 1 }
+       END { if (verdict || code !~ /^(FETCH_ERROR|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|E429|E5[0-9][0-9])$/) exit 1
+             print code "\t" reason }' "$WORK/out" "$WORK/err"
 }
 
 attempt=1; total=$(retry_total); args=(audit signatures)
