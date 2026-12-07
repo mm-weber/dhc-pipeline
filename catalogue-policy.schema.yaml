@@ -3,17 +3,31 @@
 # `yamale -s catalogue-policy.schema.yaml catalogue-policy.yaml` in validate
 # and turns each violation into an error annotation naming the key by its
 # dotted path. yamale is strict, so a key this schema does not name fails.
-# Still open: `release` names its keys and admits any value for each, and
-# the ten sections after it admit anything beneath them. They close slice by
-# slice.
+# Still open: the ten sections after `release` admit anything beneath them.
+# They close slice by slice.
+#
+# `release`: each value mirrors what scripts/release-policy.sh refuses, and
+# every value the reader's header names passes here. The reader holds the
+# three switches and the provenance mode to the file's own text (exactly
+# true or false; exactly off, report or required). The schema sees what the
+# parser made of that text, so it is looser wherever the parser reads
+# another spelling as the same value (a bare yes is a boolean before yamale
+# reads it), and there the reader stays the judge.
 release:
-  public: any()
-  fail_closed: any()
-  publish_policy: any()
-  page: any()
-  provenance: any()
-  schedule: any()
-  platforms: any()
+  public: bool()
+  fail_closed: bool()
+  publish_policy: enum('on-change', 'always')
+  page: bool()
+  # False stands for a bare off, the position for a repository without
+  # artifact attestations: yamale's parser hands the word over as a boolean,
+  # so the three words alone would refuse it. With False in the list, false,
+  # no and 0 pass here too, and the reader refuses them.
+  provenance: enum('off', 'report', 'required', False)
+  # Five fields with any whitespace between and around them, as the reader
+  # counts them. A raw string, so that Python reads the backslashes as the
+  # pattern's and not as escapes of its own.
+  schedule: regex(r'^\s*\S+(\s+\S+){4}\s*$')
+  platforms: list(regex('^[a-z0-9]+/[a-z0-9]+$'))
 active_set: any()
 removed: any()
 proofs: any()
