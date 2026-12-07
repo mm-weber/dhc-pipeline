@@ -267,7 +267,17 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      scattered across files, snippets hand-transcribed). A fork's switches are then one
      file's values. Sections that joined since are `active_set`, `proofs`, `consumers` and
      `workflows`, and on 2026-12-01 `removed`, the published pairs that left the tree (Rescan
-     flow, the removed list; 2.31, 2.32).
+     flow, the removed list; 2.31, 2.32). The file as a whole gets a shape with task 21.2
+     (Req 7.12, specified 2026-12-07): `catalogue-policy.schema.yaml` beside it, checked by
+     yamale in `validate` beside the chart pin manifests' and the revocation record's
+     schemas, through `scripts/lint-policy-schema.sh`, which turns each of yamale's lines
+     into an annotation naming the key and the criterion. Each reader refuses what it reads, so a key no reader asks for, a misspelled
+     one among them, passed in silence; yamale is strict, so the schema fails any key it
+     does not name, by its dotted path. The schema adds a wall and replaces none: what it
+     cannot see (a boolean written as `yes`, which the YAML parser has already turned into
+     true; an aperture severity without a ceiling; a name outside the active set) stays
+     with the readers. Rejected: a hand-written shape check (the two existing schemas show
+     the tool does this) and JSON Schema (a second schema dialect beside yamale's).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -2343,6 +2353,7 @@ ports:
 | The tags of a removed repository cannot be read (a 401, 403 or 404 that is not the registry's own refusal included) | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
 | Tag-referenced digest rejected by the verification policy, or the control digest admitted | daily invariants step fails the rescan run | 2.24 |
 | Rendered verification artifact, workflow cron, job permissions or dispatch inputs drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
+| `catalogue-policy.yaml` carries a key its schema does not name, lacks a required key or carries a value the schema does not admit (from task 21.2) | validate.yml fails naming the key by its dotted path | 7.12 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A tag-referenced digest carries more than one OpenVEX attestation | daily invariants step fails the rescan run naming it; the next re-attestation replaces | 6.44, 6.45 |

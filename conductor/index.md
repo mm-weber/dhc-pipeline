@@ -24,6 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
+| policy-schema_20261207 | pending | medium | [spec](./tracks/policy-schema_20261207/spec.md) | [plan](./tracks/policy-schema_20261207/plan.md) |
 | requirements-check_20261122 | in progress | high | [spec](./tracks/requirements-check_20261122/spec.md) | [plan](./tracks/requirements-check_20261122/plan.md) |
 | docs-consolidation_20261120 | completed | high | [spec](./tracks/docs-consolidation_20261120/spec.md) | [plan](./tracks/docs-consolidation_20261120/plan.md) |
 | slsa-build-l2_20261028 | completed | high | [spec](./tracks/slsa-build-l2_20261028/spec.md) | [plan](./tracks/slsa-build-l2_20261028/plan.md) |
@@ -89,3 +90,4 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-11-05 | auth-mismatch_20261105 | Track created from spec task 16.10 at the owner's call: the drill definition's tag moved by its maintainer to an unsigned commit (done 10:29Z, before the track), the dispatched rescan filing the first true supply-chain issue, the owner's decision (M18) and the restore, the second dispatched rescan green, the issue closed with the reason; row 3.10 exercised, 3.13 kept |
 | 2026-11-03 | switches_20261030 | Track completed: the always policy and the page switch off for one day (#357, #359), the scheduled rebuild of 2026-11-01 publishing all seven active definitions on new digests and the rescan skipping the page; Renovate's digest pull requests #360, #361 and #362 automerged 2026-11-03 once the e2e gate was repaired (#363, #364); rows 2.17 and 6.62 exercised (the latter by the owner's Pages action around two dispatched rescans of 2026-11-04), 2.15, 3.12 and 6.61 appended; the evidence in #365 |
 | 2026-10-31 | private-report_20261031 | Track created from spec task 16.14 at the owner's call: one private vulnerability report filed by the owner as a drill, handled and closed as SECURITY.md promises, the elapsed times recorded; beside the switches drill, which waits on the scheduled runs of 2026-11-01 |
+| 2026-12-07 | policy-schema_20261207 | Track created at the owner's go on the small steps of RFC 0003 (pull request #473): a yamale schema for `catalogue-policy.yaml` and a thin script that makes a misspelled key fail by name (Req 7.12 added in the same pull request; tasks 21.1 and 21.2) |
