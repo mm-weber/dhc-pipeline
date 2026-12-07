@@ -3,9 +3,17 @@
 # `yamale -s catalogue-policy.schema.yaml catalogue-policy.yaml` in validate
 # and turns each violation into an error annotation naming the key by its
 # dotted path. yamale is strict, so a key this schema does not name fails.
-# The sections below the top level are still open: each admits anything
-# beneath it, and they close slice by slice.
-release: any()
+# Still open: `release` names its keys and admits any value for each, and
+# the ten sections after it admit anything beneath them. They close slice by
+# slice.
+release:
+  public: any()
+  fail_closed: any()
+  publish_policy: any()
+  page: any()
+  provenance: any()
+  schedule: any()
+  platforms: any()
 active_set: any()
 removed: any()
 proofs: any()
