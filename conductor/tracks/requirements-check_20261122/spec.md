@@ -335,7 +335,20 @@ Found on 2026-12-07 on main and on two pull requests. Today (main) validate's st
 
 Files: scripts/npm-audit-signatures.sh and its test, scripts/lint-pins.sh and its test, .github/workflows/validate.yml, docs/user-manual.md, docs/CONVENTIONS.md.
 
-**What this cannot guarantee.** A registry that stays unreadable for longer than the rests (130 seconds in all) still fails the run, by name. npm's words for a verdict are not parsed: any failure without one of the listed codes counts as a verdict and fails at once.
+**What this cannot guarantee.** A registry that stays unreadable for longer than the rests (130 seconds in all) still fails the run, by name. A failure whose first error code is not on the list counts as a verdict and fails at once, so a transient failure npm names by a code nobody listed still needs a re-run. The codes are read in npm 10's wording ("npm error code"); the "npm ERR!" wording of npm 9 is read as no code, which fails at once, as before this change. npm's verdict is recognised by its headline in plain text; a run forced into coloured output would not be recognised, and then the first error code alone decides. npm's debug log of a retry lies in that retry's cache and goes with it; each attempt's output is in the job log.
+
+**Review round of PR I (2026-12-07).** A read-only review tried to make the script pass without a clean run of npm or hide a verdict, with a stand-in npm of its own (a verdict beside a read error, exit 0 with an error line, look-alike code lines, 60 MB of output, npm killed, npm missing, an unusable temporary directory), read npm 10.8.2's own source for the codes and the verdict's wording, made 65 mutants (41 killed) and tried workflow spellings against the lint. Nothing blocking:
+
+- Finding 1, a retry could be answered from npm's cache (RED/GREEN-182): npm fetches attestations with its normal cache options, so a bad answer the registry marked cacheable would be served to every retry (measured against a local server: three fetches, one server hit, three failures). Every retry now gets an empty cache of its own; the first attempt keeps the cache npm ci filled.
+- Finding 3, a verdict beside a read error was retried (RED/GREEN-183): a failed run whose output carries npm's verdict headline is a verdict whatever stands beside it, and only the first error code line decides. npm 10.8.2 cannot print both in one run; the script no longer depends on that.
+- Finding 4, transient failures the list missed (RED/GREEN-184): npm's own fetch timeouts, ERR_SOCKET_TIMEOUT, EAI_FAIL, EHOSTUNREACH, ENETUNREACH and E408 join the list, which now sits in one place; E520 and E599 pin the whole E5xx family.
+- Finding 5, the script's lines glued to npm's last line when it ends without a newline (RED/GREEN-185): the retry line and the named failure always start a line, so GitHub shows the failure as an annotation.
+- Finding 6, the lint counted any script of that name and a variable in its argument (RED/GREEN-186, 187): only the repository's own scripts/npm-audit-signatures.sh counts, its path and its directory written out with no variable in either.
+- Finding 2, exit paths with no test: pinned, test only (the usage error, a temporary directory that cannot be made, a directory that cannot be entered, npm exiting 0 while printing an error line, the attempt count for other rests).
+- Finding 8, wording in the manual and CONVENTIONS.md.
+- Not changed here, finding 7, as on main before this pull request: ways an audit cannot fail the job that the lint does not see, with the bare command as with the script. The one an honest edit could introduce is a pipe, `npm audit signatures | tee log`: the default shell has no pipefail, so the step takes tee's exit code. Put to the owner as a follow-up.
+- Not taken, finding 9: a directory argument of "-" is read by cd as the previous directory. The lint does not count such a call and nothing writes one.
+
 
 ## Scope
 

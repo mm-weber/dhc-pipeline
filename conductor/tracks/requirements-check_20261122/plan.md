@@ -93,7 +93,7 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR I, slice 49: a registry read failure is retried by the one retry rule (RED/GREEN-179)
     - [x] PR I, slice 50: still unread, it fails by name (RED/GREEN-180)
     - [x] PR I, slice 51: validate.yml calls the script, lint-pins counts it as the audit (RED/GREEN-181)
-    - [ ] PR I, slice 52: the manual and CONVENTIONS.md; review round
+    - [x] PR I, slice 52: the manual and CONVENTIONS.md; review round ([spec](./spec.md#pr-i-the-signature-check-is-retried-when-the-registry-cannot-be-read-review-f29-req-75)): nothing blocking; RED/GREEN-182 a retry reads the registry afresh (an empty npm cache per retry), 183 a verdict beside a read error is not retried, 184 npm's own timeouts and an unreachable host join the list, 185 the script's lines always start a line, 186 and 187 only the repository's own script counts for the lint; pins for the exit paths; one finding as on main put to the owner, one not taken
 
 ## Phase 3: the fixes (task 20.3)
 
