@@ -3,8 +3,9 @@
 # `yamale -s catalogue-policy.schema.yaml catalogue-policy.yaml` in validate
 # and turns each violation into an error annotation naming the key by its
 # dotted path. yamale is strict, so a key this schema does not name fails.
-# Still open: the ten sections after `release` admit anything beneath them.
-# They close slice by slice.
+# Still open: the nine sections other than `release` and `triage` admit
+# anything beneath them, and so do the three maps of `triage` whose keys are
+# data (`ceilings`, `drills`, `resolved_labels`). They close slice by slice.
 #
 # `release`: each value mirrors what scripts/release-policy.sh refuses, and
 # every value the reader's header names passes here. The reader holds the
@@ -33,7 +34,31 @@ removed: any()
 proofs: any()
 compat_ceiling: any()
 verification: any()
-triage: any()
+# `triage`: each value mirrors what scripts/triage-policy.sh refuses. That
+# reader takes its values from the parsed file, as yamale does, and not from
+# the file's text. Where it is stricter it stays the judge: an empty
+# aperture, an aperture severity without a ceiling, a support sentence of
+# nothing but blanks. Two rules are the schema's own and are named at their
+# keys: the words of `aperture` and the https:// of `kev_feed`.
+triage:
+  # The schema's own rule: the reader takes any word that has a ceiling.
+  # The five are the words Trivy takes for --severity, in upper case only,
+  # and scripts/scan-image.sh hands it this list as written.
+  aperture: list(enum('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'))
+  ceilings: any()
+  # Whole days written as <n>d, with any whitespace around them, as the
+  # reader strips it before it matches.
+  kev_ceiling: regex(r'^\s*\d+d\s*$')
+  expiry_warning: regex(r'^\s*\d+d\s*$')
+  # The schema's own rule: the address starts with https://. The reader
+  # prints whatever is written here, so on this key the schema is the
+  # stricter of the two.
+  kev_feed: regex('^https://')
+  drills: any()
+  resolved_labels: any()
+  support:
+    supported_set: str(min=1)
+    superseded: str(min=1)
 feeds: any()
 consumers: any()
 workflows: any()
