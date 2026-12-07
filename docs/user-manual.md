@@ -1809,9 +1809,10 @@ findings and one day counted as over its ceiling. Now:
 
 - its row reads `removed` and moves out of the table of open findings into
   a folded list "removed (N)" under the fixed one, with its first seen, its
-  decision time and its last decision as last published; a row that was
-  never decided reads "undecided when removed" there, because nothing is
-  awaited for a repository that left the catalogue;
+  decision time and its last decision as last published; a row that
+  carried no decision when it was removed reads "undecided when removed"
+  there, followed by its record's links, because nothing is awaited for a
+  repository that left the catalogue;
 - it counts in none of the status's numbers (findings, undecided, over
   ceiling, decided, the oldest, the medians) and is in no list and on no
   card of the [catalogue page](#the-catalogue-page);
