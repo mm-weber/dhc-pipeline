@@ -6,18 +6,37 @@
 # registry signatures and attestations. On 2026-12-07 the registry answered one
 # attestation read with "OK" where JSON belongs (npm error code FETCH_ERROR).
 #
-# Runs `npm audit signatures` once, with <dir> as the working directory, and
-# exits with npm's exit code. npm's stdout and stderr are held in files until
-# it ends, then written unchanged to the script's stdout and stderr. Example:
-# "1 package has an invalid registry signature" on stdout, exit 1.
+# Runs `npm audit signatures` with <dir> as the working directory. npm's
+# stdout and stderr are held in files until it ends, then written unchanged to
+# the script's stdout and stderr. Example: "1 package has an invalid registry
+# signature" on stdout, exit 1.
+#
+# A registry read failure is retried. When npm fails and its output, on either
+# stream, carries a line "npm error code <CODE>" with CODE one of FETCH_ERROR,
+# ETIMEDOUT, ECONNRESET, ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429 or E5xx (E5
+# and two digits), the registry could not be read and npm judged no signature,
+# so waiting can help. The script rests by the repository's one retry rule
+# (definition-lib.sh retry_total and retry_rest: 10s, 30s and 90s between four
+# attempts, DHC_RETRY_RESTS) and runs the whole check again. Each retry is one
+# line on stderr naming the code, the rest, the attempt and npm's reason line
+# (the first "npm error" line after the code, errno and syscall lines), after
+# that attempt's output. Any other answer (a clean run, a refused or missing
+# signature, E404, E401, EINTEGRITY, a usage error) is returned at once, on the
+# first attempt or after a retry. A pass is always one complete clean run of
+# npm, so a retry cannot turn a refused signature into a pass. When no retry is
+# left, npm's exit code is returned.
 #
 # Exit codes: npm's (0 every signature and attestation verified; any other
 # code is npm's verdict or failure, passed through); 2 usage (not exactly one
 # argument, or one that is not a directory); 1 also when <dir> cannot be
 # entered or no temporary directory could be created.
 #
-# Seam for the tests: an npm on PATH.
+# Seams for the tests: npm and sleep on PATH, DHC_RETRY_RESTS.
 set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=scripts/definition-lib.sh
+. "$HERE/definition-lib.sh"
 
 err() { printf '::error::npm-audit-signatures: %s\n' "$1" >&2; }
 
@@ -33,8 +52,25 @@ fi
 trap 'rm -rf "$WORK"' EXIT
 cd -- "$1"
 
-rc=0
-npm audit signatures >"$WORK/out" 2>"$WORK/err" || rc=$?
-cat "$WORK/out"
-cat "$WORK/err" >&2
-exit "$rc"
+# read_failure: "<code>\t<npm's reason line>" when npm's output names a
+# registry read failure; exit 1 otherwise.
+read_failure() {
+  awk 'code == "" && /^npm error code (FETCH_ERROR|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|E429|E5[0-9][0-9])$/ { code = $4; next }
+       code != "" && /^npm error / && !/^npm error (errno|syscall) / { reason = substr($0, 11); exit }
+       END { if (code == "") exit 1; print code "\t" reason }' "$WORK/out" "$WORK/err"
+}
+
+attempt=1; total=$(retry_total)
+while :; do
+  rc=0
+  npm audit signatures >"$WORK/out" 2>"$WORK/err" || rc=$?
+  cat "$WORK/out"
+  cat "$WORK/err" >&2
+  [ "$rc" -ne 0 ] || exit 0
+  failure=$(read_failure) || exit "$rc"
+  rest=$(retry_rest "$attempt") || exit "$rc"
+  attempt=$((attempt + 1))
+  code=${failure%%$'\t'*} reason=${failure#*$'\t'}
+  echo "npm-audit-signatures: retrying npm audit signatures in ${rest%%|*}s (attempt ${attempt} of ${total}): code ${code}${reason:+, ${reason}}" >&2
+  sleep "${rest%%|*}"
+done
