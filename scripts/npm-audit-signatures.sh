@@ -11,6 +11,17 @@
 # the script's stdout and stderr. Example: "1 package has an invalid registry
 # signature" on stdout, exit 1.
 #
+# A retry reads the registry afresh (review of PR I, finding 1). npm fetches
+# the attestations with its normal cache options (~/.npm/_cacache), so a bad
+# answer the registry marked cacheable would be served from that cache to
+# every retry and the registry never read again: the review measured npm
+# against a local server answering 200 "OK" with cache-control: public,
+# max-age=300, three fetches, one server hit, FETCH_ERROR three times. So the
+# first attempt runs exactly `npm audit signatures` and keeps the cache npm ci
+# filled; every later attempt runs `npm audit signatures --cache <dir>`, <dir>
+# a new, empty directory of its own inside the script's temporary directory,
+# removed with it when the script ends.
+#
 # A registry read failure is retried. When npm fails and its output, on either
 # stream, carries a line "npm error code <CODE>" with CODE one of FETCH_ERROR,
 # ETIMEDOUT, ECONNRESET, ECONNREFUSED, EAI_AGAIN, ENOTFOUND, E429 or E5xx (E5
@@ -37,7 +48,8 @@
 # 1 also when <dir> cannot be entered or no temporary directory could be
 # created.
 #
-# Seams for the tests: npm and sleep on PATH, DHC_RETRY_RESTS.
+# Seams for the tests: npm and sleep on PATH, DHC_RETRY_RESTS, TMPDIR (where
+# the temporary directory, and so every retry's cache, is made).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -66,10 +78,10 @@ read_failure() {
        END { if (code == "") exit 1; print code "\t" reason }' "$WORK/out" "$WORK/err"
 }
 
-attempt=1; total=$(retry_total)
+attempt=1; total=$(retry_total); args=(audit signatures)
 while :; do
   rc=0
-  npm audit signatures >"$WORK/out" 2>"$WORK/err" || rc=$?
+  npm "${args[@]}" >"$WORK/out" 2>"$WORK/err" || rc=$?
   cat "$WORK/out"
   cat "$WORK/err" >&2
   [ "$rc" -ne 0 ] || exit 0
@@ -82,4 +94,7 @@ while :; do
   attempt=$((attempt + 1))
   echo "npm-audit-signatures: retrying npm audit signatures in ${rest%%|*}s (attempt ${attempt} of ${total}): code ${code}${reason:+, ${reason}}" >&2
   sleep "${rest%%|*}"
+  # a cache of its own for this attempt, so it reads the registry (see above)
+  mkdir "$WORK/cache-$attempt"
+  args=(audit signatures --cache "$WORK/cache-$attempt")
 done
