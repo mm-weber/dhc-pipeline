@@ -320,6 +320,51 @@ misspelled "permisions for permissions in the job release of build.yml fails twi
 added='  docs.yaml: {schedule: null, permissions: {actions: read}}'
 added_passes "an added workflow, docs.yaml with a null schedule, passes: a new entry of workflows needs no schema line" "s|^workflows:\$|&\\n$added|" "$added"
 
+# 10: the seven small sections: active_set is a list of names, removed a list of entries of one shape, proofs a map keyed by a definition's name and empty today,
+# compat_ceiling a duration, feeds a map keyed by a feed's name, consumers and governance fixed maps, consumers with a list of entries of one shape. A value its
+# key does not admit fails by the key's path, a misspelled key fails twice by name, a new entry of either map or of removed passes. Each fault is one line inside its section
+# and replaces whatever value is there; in a list it is the first entry's, found from the section's own line through the first line of that kind.
+# scripts/definition-lib.sh's active_definitions refuses an entry that is no text, by name
+not_admitted "a number where a definition's name belongs fails naming active_set.0" '/^active_set:$/,/^[a-z]/ { /^active_set:$/,/^  - / s/^  - .*/  - 42/ }' active_set.0 1
+# definition-lib.sh's removed_pairs asks an entry for its four keys by name and refuses one it does not know
+misspelled "repositry for repository in the first removed entry fails twice by name: removed.0.repositry unexpected, removed.0.repository missing" '/^removed:$/,/^[a-z]/ { /^removed:$/,/^    repository:/ s/^    repository:/    repositry:/ }' removed.0.repositry removed.0.repository
+# the parser makes a date of 2026-11-08 written bare and text of these words. removed_pairs takes the day with or without its quotes, and yamale has one validator
+# for a date and another for text: a schema that admits both names this fault once for each, so the ::error lines are not counted
+not_admitted "a removed entry's date written in words fails naming removed.0.date" '/^removed:$/,/^[a-z]/ { /^removed:$/,/^    date:/ s/^    date: .*/    date: 8 November 2026/ }' removed.0.date ''
+# the map is written {} today, so the fault is that line with one entry in it, keyed by a definition's name. definition-lib.sh's proof_entries refuses the kind by
+# name: chart and none are the two it implements. One fault, one violation: a schema that writes the two kinds as two shapes names this one three times
+not_admitted "a proof of kind smoke, neither chart nor none, fails naming proofs.hardened-app.kind" 's/^proofs: .*/proofs: {hardened-app: {kind: smoke}}/' proofs.hardened-app.kind 1
+# the number without its unit is a number to the parser; scripts/lint-compat.sh refuses all but whole days written as <n>d
+not_admitted "a compat ceiling without its unit fails naming compat_ceiling" 's/^compat_ceiling: .*/compat_ceiling: 92/' compat_ceiling 1
+# no reader reads a feed's address: scripts/lint-trust-table.sh reads the names, and each address is a copy of the one the code fetches. So the rule is the
+# schema's own: an https:// address or, as trivy-db is, an image reference without a scheme. This address is neither. Not cisa-kev, the alias of triage.kev_feed
+not_admitted "a feed whose address is http://, no https:// address and no image reference, fails naming feeds.first-epss" '/^feeds:$/,/^[a-z]/ s|^  first-epss: .*|  first-epss: http://api.first.org/data/v1/epss|' feeds.first-epss 1
+# scripts/triage-policy.sh reads a missing gating as false, so the misspelled switch is off without a word, whatever it says
+misspelled "gatting for gating in consumers fails twice by name: consumers.gatting unexpected, consumers.gating missing" '/^consumers:$/,/^[a-z]/ s/^  gating:/  gatting:/' consumers.gatting consumers.gating
+# the first entry of consumers.list, whatever it names; triage-policy.sh refuses a flag that is no boolean without naming the entry
+not_admitted "a word that is no boolean for a consumer's authoritative fails naming consumers.list.0.authoritative" '/^consumers:$/,/^[a-z]/ { /^  list:$/,/^      authoritative: / s/^      authoritative: .*/      authoritative: maybe/ }' consumers.list.0.authoritative 1
+# scripts/lint-governance-policy.sh refuses a declaration without the ruleset's name
+misspelled "rulset for ruleset in governance fails twice by name: governance.rulset unexpected, governance.ruleset missing" '/^governance:$/,/^[a-z]/ s/^  ruleset:/  rulset:/' governance.rulset governance.ruleset
+# the three assertions below are green before the sections are typed. Each is here to refuse a schema stricter than its reader, and each was seen failing against
+# such a schema in a fake repository (slice 1.9).
+# proofs holds no entry today, so nothing in the file holds a schema to an entry's shape. This one is what proof_entries takes for a declared gap: the kind none
+# with its reason. A schema whose entry does not name reason refuses it. Whether the definition is active and no chart deploys it is for the readers to say
+name="a proof of kind none with its reason passes: an entry of proofs in the shape its reader takes"
+fresh
+if edit "$name" 's/^proofs: .*/proofs: {hardened-app: {kind: none, reason: "the chart follows the first publish"}}/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+# a schema that names today's four feeds as its keys refuses a fifth: a new feed would then need a schema line, and a map keyed by data needs none (FR-5)
+added='  added-feed: https://example.org/feed.json'
+added_passes "an added feed with an https:// address passes: a new entry of feeds needs no schema line" "s|^feeds:\$|&\\n$added|" "$added"
+# served_by is the one field of a removed entry that the file does not hold today: removed_pairs takes it with the one value upstream, for a repository that is
+# upstream's in a fork (its header). A schema written from today's entry refuses it as a field it does not name. The entry is written on one line, as a flow map
+added='  - {definition: old-app, repository: ghcr.io/example/dhc/old-app, date: 2026-01-01, reason: upstream serves it, served_by: upstream}'
+added_passes "an added removed entry marked served_by: upstream passes: the one optional field its reader names" "s|^removed:\$|&\\n$added|" "$added"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-policy-schema tests passed"
