@@ -162,6 +162,16 @@ verification:
   # the one fixture a fork edits together with this value.
   registry: ghcr.io/mm-weber/dhc
   issuer: https://token.actions.githubusercontent.com
+  # The transparency log, the public record every signature is entered in
+  # (Req 7.7, 7.13; task 21.3). scripts/render-verification.sh writes it as
+  # every attestor's log address in the rendered admission policy, and
+  # scripts/reattest.sh asks this log whether a replaced attestation's entry
+  # is still retained. It does not set the log cosign itself signs to and
+  # verifies against: no cosign call in this repository names a log, cosign
+  # takes it from its own configuration. A fork with a private Sigstore
+  # changes a trust root, a certificate authority and a log together, so it
+  # edits this key and sets up cosign itself.
+  rekor: https://rekor.sigstore.dev
   # Roles are attestor lists a fork extends; no role is widened (Req 2.23).
   roles:
     releaser:

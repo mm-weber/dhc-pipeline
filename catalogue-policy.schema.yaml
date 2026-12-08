@@ -76,6 +76,11 @@ verification:
   # https://. The readers take any text that is not empty and hand it to
   # cosign, or write it into the policy, as it is.
   issuer: regex('^https://')
+  # The schema's own rule, as at `issuer`: the address starts with https://.
+  # The readers refuse a missing or empty one and judge no more: the
+  # renderer writes it into the admission policy as it is, and
+  # scripts/reattest.sh sends its lookup of a log entry there.
+  rekor: regex('^https://')
   # A map keyed by the role's name, so a fork's new role needs no line here.
   # The schema's own rule: a name is text, here and where `required` writes
   # it; the renderer would take a number written alike in both places.
