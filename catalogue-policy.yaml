@@ -171,7 +171,7 @@ verification:
   # takes it from its own configuration. A fork with a private Sigstore
   # changes a trust root, a certificate authority and a log together, so it
   # edits this key and sets up cosign itself.
-  rekor: https://rekor.drill.example
+  rekor: https://rekor.sigstore.dev
   # Roles are attestor lists a fork extends; no role is widened (Req 2.23).
   roles:
     releaser:
