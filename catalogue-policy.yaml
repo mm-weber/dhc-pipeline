@@ -223,7 +223,7 @@ triage:
   # reading the kev-synthetic feed (run 40578319282, 2026-10-27), which
   # published the drill definition's undecided HIGH over its ceiling; the
   # value is restored here the same day (LOG 2026-10-27).
-  kev_cieling: 14d
+  kev_ceiling: 14d
   # The rescan reports every exception lapsing within this window (Req 6.10).
   expiry_warning: 14d
   # The KEV catalogue both arms fetch; an outage fails the pull request and
