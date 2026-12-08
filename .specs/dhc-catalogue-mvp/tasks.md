@@ -580,8 +580,10 @@
     - `catalogue-policy.schema.yaml` beside the file, a yamale schema naming every key: the fixed sections by their keys, the maps whose keys are data (`workflows`, `proofs`, `triage.ceilings`, `triage.drills`, `feeds` and the like) by a pattern for the key and one shape for the entry; durations, crons, platforms, digests and the words a switch admits by pattern or by list; `scripts/lint-policy-schema.sh`, thin glue that runs yamale and prints one error annotation per violation naming the file, the key and Req 7.12, with its suite: this repository's file passes, a copy with one fault each fails naming the key; validate.yml runs the lint beside the two schema steps that exist and runs the suite; the readers' refusals unchanged; the documents that name the file. TDD, one test per slice. The live exercise before the merge (9.20's precedent): one commit on the pull request misspells a key, its validate run is red naming the key, the next commit restores it; the ledger row and the LOG entry in the same pull request
     - 2026-12-08 done (#494): the schema of the whole file, the script with its three exits (a verdict, violations by name, could not judge) and a suite of 57 assertions, built in ten slices; two validate steps; the documents. The drill red at the schema step alone, naming `triage.kev_cieling` and `triage.kev_ceiling` (run 48024775705), the step green again after the restore (run 48024947191). Built beyond this entry, each in the track plan's deviations log: where no reader judges a value the rule is the schema's own and says so at its key (an address's `https://`, the severity and attestation words, every value under `workflows`); `triage.resolved_labels` is five named grades, not a map keyed by data; a feed's address is `https://` or an image reference; a workflow's `schedule` may be left out
     - _Requirements: Req 7.12, Req 7.11_
-  - [ ] 21.3 The transparency log's address and the feed addresses read from the policy file [unscheduled: its own track and criterion first]
-    - _Requirements: none yet; a new criterion when scheduled_
+  - [ ] 21.3 The transparency log's address and the feed addresses taken from the policy file [conductor track policy-addresses_20261208]
+    - The spec amendment first, its own pull request: requirements.md 7.7 and 7.10 amended and 7.13 added; design.md's policy-file paragraph and two error-handling rows; this entry; the ledger row for 7.13, awaiting the pull request below; the track's spec and plan
+    - Then one pull request built test-first, one test per slice: `verification.rekor` declared and required by the schema; `scripts/render-verification.sh` writes it for every attestor of the admission policy (the rendering stays byte for byte) and `scripts/reattest.sh` asks it for its retention lookup, the `REATTEST_REKOR` default gone; `scripts/epss-lookup.sh` reads `feeds.first-epss`; each refuses a file without its key by name and reads no default; `scripts/lint-workflow-policy.sh` holds a workflow's top-level `env:` block equal to its declaration both ways and refuses a declared variable set again lower down; `TRIVY_DB_REPOSITORY` and, new, `GRYPE_DB_UPDATE_URL` declared for build.yml and rescan.yml as aliases of `feeds.trivy-db` and `feeds.grype-db`; the schema names the four feeds and a workflow's `env`; the documents that name an address. cosign's own calls stay as they are. The live exercise before the merge: one commit moves `feeds.trivy-db` in the policy file alone and one moves `verification.rekor` without its rendering, each refused by name in its validate run and restored by the next commit; the ledger rows and the LOG entry in the same pull request
+    - _Requirements: Req 7.13, Req 7.10, Req 7.7, Req 7.11_
   - [ ] 21.4 The registry host taken from the declared value, each definition's registry held to it [unscheduled: its own track and criterion first]
     - _Requirements: none yet; a new criterion when scheduled_
   - [ ] 21.5 `runs-on` declared per job and held by the workflow policy lint [unscheduled: its own track and criterion first]
@@ -599,7 +601,7 @@
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -615,7 +617,7 @@ Task group 19 (the documentation) adds 9.20 and 9.21 and changes no behaviour of
 
 Task group 20 (the requirements checked against the code) reads every criterion; its fixes add 2.31 and 2.32 (20.3, cluster 3.8, finding F8) and reword 6.20 and 6.22 (the same cluster, finding F23) and 6.39 and 6.20 again (the pull request after it, the same finding), and the criteria they touch are named in each cluster's pull request.
 
-Task group 21 (the declared home finished) adds 7.12 with its first step; 21.3 to 21.6 name the steps still to be specified, each with its own criterion when its track opens, and 17.5 (the `smoke` kind) is the sixth small step of the owner's go of 2026-12-07.
+Task group 21 (the declared home finished) adds 7.12 with its first step and 7.13 with its second, 21.3, which also amends 7.7 and 7.10; 21.4 to 21.6 name the steps still to be specified, each with its own criterion when its track opens, and 17.5 (the `smoke` kind) is the sixth small step of the owner's go of 2026-12-07.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than

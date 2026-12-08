@@ -1,0 +1,79 @@
+# Implementation plan: The log address and the feed addresses taken from the policy file
+
+**Track ID:** policy-addresses_20261208
+**Spec:** [spec.md](./spec.md)
+**Created:** 2026-12-08
+**Status:** [ ] phase 0 open (this pull request)
+
+## Overview
+
+Two phases, two pull requests. Phase 0 is this pull request: the spec amendment (7.7 and 7.10 amended, 7.13 added, its ledger row awaiting, task 21.3's entry) and the track; the owner confirms by merging, and answers the four open questions of the spec by review or leaves them as drafted. Phase 1 is one pull request built by TDD: the log's address first, then the EPSS address, then a workflow's environment values, then the schema lines, the wiring, the documents, the live exercise on the pull request itself and its record. The track's closing ticks ride with the next small step's phase 0 pull request, as this pull request carries those of track policy-schema_20261207.
+
+The orchestrator never implements (conductor/workflow.md, principle 3). For each slice it dispatches a RED agent, which writes exactly one failing case in the suite the slice names, runs it and reports the failure reason, and then a GREEN agent, which makes that case pass with the smallest change and runs the whole suite. The orchestrator reviews the diff, runs the suites and the lints against this repository itself, and commits, signed: two commits per slice, the failing case and then the change that passes it, so each case is on record failing.
+
+Every GREEN commit leaves this repository's own checks green. That fixes the order: a key enters the policy file and the schema before a script asks for it, and the schema admits a workflow's `env` before the lint asks for one.
+
+## Phase 0: the spec amendment and the track (this pull request)
+
+Worktree `policy-addresses` from main d247b73.
+
+### Tasks
+
+- [ ] **0.1 The amendment** (Req 7.7, 7.10, 7.13): requirements.md amends 7.7 and 7.10, gains 7.13 and its amendment paragraph; design.md's policy-file paragraph names the addresses, their readers and what was rejected, and its error-handling table gains one row and one clause; tasks.md's entry 21.3 with its coverage; the ledger gains row 7.13, unexercised, awaiting phase 1's pull request
+- [ ] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
+- [ ] **0.3 The closing ticks of track policy-schema_20261207**: its plan, its metadata, the registry and the index, after #494 merged on 2026-12-08 as d247b73
+- [ ] **0.4 The pull request**: title `conductor: track policy-addresses_20261208, the log and feed addresses taken from the policy file (Req 7.13; task 21.3)`, a TL;DR, the four open questions each with its options, costs and a recommendation; the owner merges (checkpoint)
+
+### Verification (orchestrator)
+
+- [ ] The twelve FR statements and criteria 7.7, 7.10 and 7.13 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-live-evidence.sh .` green after the requirements change; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number
+
+## Phase 1: the addresses, their readers, the lint, the live exercise (one pull request)
+
+Dependency: phase 0 merged, and the owner's answers to the open questions, or none, which means as drafted. Worktree `policy-addresses-read` from the new main.
+
+### Tasks (slices 1.1 to 1.12: RED agent, GREEN agent, orchestrator commits)
+
+Each slice adds one case to one suite. The assertions of one slice are one refusal shape.
+
+- [ ] **1.1 RED and GREEN: `verification.rekor` in the file and in the schema** (FR-1): RED in `scripts/lint-policy-schema_test.sh`: a copy whose `verification.rekor` is not an `https://` address fails naming the key, and a copy without the key fails with `Required field missing` beside it. It fails because neither the policy file nor the schema has the key. GREEN: one line in each, the policy file's with its comment (what reads it, what it does not set)
+- [ ] **1.2 RED and GREEN: the renderer writes the declared log** (FR-2): RED in `scripts/render-verification_test.sh`: a sandbox whose policy file declares another log renders that address for every attestor and `rekor.sigstore.dev` nowhere. GREEN: the text at line 117 becomes the value read; `--check` on this repository stays green with no rendered file touched
+- [ ] **1.3 RED and GREEN: the renderer refuses a file without the key** (FR-5): exit 2, `verification.rekor` and `Req 7.13` in the message, no artifact written or changed; an empty value the same
+- [ ] **1.4 RED and GREEN: the retention lookup asks the declared log** (FR-3): RED in `scripts/reattest_test.sh`: with another log declared, the lookup after a replacement goes there, also with `REATTEST_REKOR` set to a third address. GREEN: the default and the variable leave the script
+- [ ] **1.5 RED and GREEN: the re-attestation refuses a file without the key** (FR-5): exit 2 naming the key and Req 7.13 before anything is attested, no request sent
+- [ ] **1.6 RED and GREEN: the EPSS lookup asks the declared address** (FR-4): RED in `scripts/epss-lookup_test.sh`: the script copied into a sandbox repository whose policy file declares another address; the one request goes there with the same query. GREEN: the text at line 40 becomes the value read from the policy file of the repository the script sits in
+- [ ] **1.7 RED and GREEN: the EPSS lookup refuses a file without the key** (FR-5): no `feeds.first-epss`, an empty one and no policy file each give exit 2 naming the key and Req 7.13, no request, no `<out.json>` written; exit 3 stays what it was, a lookup that failed
+- [ ] **1.8 RED and GREEN: the schema admits a workflow's `env`** (FR-9): RED in `scripts/lint-policy-schema_test.sh`: a workflow whose `env` holds a list fails by its path; a workflow with a well-formed `env` passes. The second assertion fails today, because the schema refuses the key
+- [ ] **1.9 RED and GREEN: an environment value that differs from its declaration fails by name** (FR-6): RED in `scripts/lint-workflow-policy_test.sh`: a workflow whose top-level `env:` carries a declared variable with another value fails naming the workflow, the variable and both values
+- [ ] **1.10 RED and GREEN: both directions** (FR-6, FR-8): a variable the workflow carries and the declaration lacks fails, and so does one declared that the workflow lacks. The GREEN commit also declares this repository's own `TRIVY_DB_REPOSITORY` for `build.yml` and `rescan.yml`, as an alias of `feeds.trivy-db`, because from this change on the lint refuses an undeclared one (the way task 16.8 declared the `drill` input in the change that began to hold inputs)
+- [ ] **1.11 RED and GREEN: a declared variable set again lower down fails naming the place** (FR-7): in a job's `env:`, in a step's `env:` and as an assignment in a step's `run:` text
+- [ ] **1.12 RED and GREEN: the four feeds by name** (FR-9): RED in `scripts/lint-policy-schema_test.sh`: a copy without `first-epss` fails naming `feeds.first-epss`. The guard "a fifth feed passes" turns around in the same slice: a fifth feed without its schema line fails as an unexpected element. Dropped if the owner answers open question 4 with the map kept
+- [ ] **1.13 The grype variable** (FR-8; orchestrator, the lints are the test): `GRYPE_DB_UPDATE_URL` in both workflows' `env:` block and in both declarations, as an alias of `feeds.grype-db`; each workflow's comment above its block; `scripts/lint-workflow-policy.sh .`, `scripts/lint-policy-schema.sh .`, `scripts/lint-rescan-reads.sh`, `scripts/lint-trust-table.sh` and `yamllint` rehearsed. Dropped if the owner answers open question 3 with grype left alone
+- [ ] **1.14 The documents** (FR-11): the comment above `feeds` and each entry's; the manual's trust-boundary rows, script rows and the passage on what a fork edits; `docs/lanes.md`; the conventions rule that names the workflow policy lint, if one does
+- [ ] **1.15 The live exercise** (FR-10): the pull request opened as a draft, its first validate run green; one commit changes `feeds.trivy-db` in the policy file alone, its validate run red at the workflow policy lint with one annotation per workflow naming `TRIVY_DB_REPOSITORY`; the next commit restores it and changes `verification.rekor` without re-rendering, its run red at the drift check naming `policies/verify-catalogue-images.yaml`; the next commit restores that, its run green. Each run is read through the check run's annotations
+- [ ] **1.16 The record** (FR-10): ledger row 7.13 to `exercised`, induced by `pull request`, saying which halves have no live run yet; row 7.10 gains its environment half; the LOG entry `## <date>: the declared addresses, a changed feed and a changed log refused by name (task 21.3)`; `tasks.md` 21.3 ticked in the house shape
+- [ ] **1.17 The pull request**: title `feat: the log and feed addresses taken from the policy file (Req 7.13, 7.10; task 21.3)`, a TL;DR, the open pull requests that touch a workflow's `env:` block or the policy file listed in the body; ready for review once 1.15's last run is green; the owner merges (checkpoint)
+
+### Verification (orchestrator)
+
+- [ ] The five suites green (`lint-policy-schema`, `render-verification`, `reattest`, `epss-lookup`, `lint-workflow-policy`), and every other suite
+- [ ] `scripts/render-verification.sh --check .` green and no file under `policies/` in the diff; no cosign call line in the diff; `release-policy.sh`, `triage-policy.sh` and `definition-lib.sh` unchanged (FR-12)
+- [ ] `TRIVY_DB_REPOSITORY` in both workflows as on main; `yamllint` over the policy file, the schema and both workflows; `scripts/lint-conventions.sh`; `scripts/lint-live-evidence.sh .`; `scripts/lint-log-anchors.sh all .`; the link check; the repository's lints as validate runs them, green
+- [ ] The pull request's validate run green on its last commit
+
+### After the merge
+
+- [ ] The first scheduled rescan on main is read: its enrich step and its re-attestation green, which is the first live run of the two run-time reads. Noted in the ledger row with the next small step's phase 0 pull request. If the owner dispatches a rescan right after the merge, that run is read instead
+
+## Final verification
+
+- [ ] FR-1 to FR-12 each have their evidence in a suite, the ledger, the LOG entry or this plan
+- [ ] Two pull requests merged by squash; no drill branch left open
+- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.4's by the order of RFC 0003 unless the owner picks another
+
+## Deviations log
+
+| Date | Task | Deviation | Reason | Resolution |
+| --- | --- | --- | --- | --- |
+
+---

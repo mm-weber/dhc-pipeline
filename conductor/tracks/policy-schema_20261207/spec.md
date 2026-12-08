@@ -45,8 +45,8 @@ Notes: at the repository root, as each existing schema sits beside its file. Its
 
 **Acceptance criteria:**
 
-- [ ] `yamale -s catalogue-policy.schema.yaml catalogue-policy.yaml` succeeds on this repository
-- [ ] `yamllint catalogue-policy.schema.yaml` green
+- [x] `yamale -s catalogue-policy.schema.yaml catalogue-policy.yaml` succeeds on this repository
+- [x] `yamllint catalogue-policy.schema.yaml` green
 
 ### FR-2: A key the schema does not name (Req 7.12)
 
@@ -56,7 +56,7 @@ Notes: yamale's strict mode, its default. yamale's own line is `<path>: Unexpect
 
 **Acceptance criteria:**
 
-- [ ] The suite: one added key at the top level and one inside each fixed section each fail with exit 1 and the key's path in the output
+- [x] The suite: one added key at the top level and one inside each fixed section each fail with exit 1 and the key's path in the output
 
 ### FR-3: A missing key (Req 7.12)
 
@@ -66,7 +66,7 @@ Notes: every key the file holds today is required, with one exception per option
 
 **Acceptance criteria:**
 
-- [ ] The suite: one removed key per fixed section fails with exit 1 and `Required field missing` beside its path
+- [x] The suite: one removed key per fixed section fails with exit 1 and `Required field missing` beside its path
 
 ### FR-4: A value the schema does not admit (Req 7.12)
 
@@ -76,7 +76,7 @@ Notes: lists of words for `release.provenance` (off, report, required), `release
 
 **Acceptance criteria:**
 
-- [ ] The suite: one value per kind of pattern and per list of words fails with exit 1 and the key's path
+- [x] The suite: one value per kind of pattern and per list of words fails with exit 1 and the key's path
 
 ### FR-5: Maps whose keys are data (Req 7.12)
 
@@ -86,7 +86,7 @@ Notes: `workflows` (a workflow file name), a workflow's `inputs`, `permissions` 
 
 **Acceptance criteria:**
 
-- [ ] The suite: a misspelled field inside one workflow's declaration and inside one resolved label fails naming its path; an added drill with a well-formed address passes
+- [x] The suite: a misspelled field inside one workflow's declaration and inside one resolved label fails naming its path; an added drill with a well-formed address passes
 
 ### FR-6: The check in validation, failing by name (Req 7.12)
 
@@ -96,9 +96,9 @@ Notes: `scripts/lint-policy-schema.sh [root]`, thin glue around `yamale -s catal
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-policy-schema.sh .` prints its all-green line on this repository
-- [ ] The suite: a violation yields exit 1 and an annotation with the path and `Req 7.12`; a missing schema yields exit 2 naming it
-- [ ] The pull request's validate run shows the lint step and the suite's step green; the repository's other lints stay green
+- [x] `scripts/lint-policy-schema.sh .` prints its all-green line on this repository
+- [x] The suite: a violation yields exit 1 and an annotation with the path and `Req 7.12`; a missing schema yields exit 2 naming it
+- [x] The pull request's validate run shows the lint step and the suite's step green; the repository's other lints stay green
 
 ### FR-7: The readers unchanged (Req 7.7, 7.12)
 
@@ -108,7 +108,7 @@ Notes: no reader is edited by this track. Their suites are the proof.
 
 **Acceptance criteria:**
 
-- [ ] The diff of the pull request touches no reader; every suite green
+- [x] The diff of the pull request touches no reader; every suite green
 
 ### FR-8: The live exercise and its record (Req 7.11)
 
@@ -118,8 +118,8 @@ Notes: the precedent is 9.20, drilled on #430 before it merged. The row's induce
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-live-evidence.sh .` and `scripts/lint-log-anchors.sh all .` green with the row exercised
-- [ ] The red run's id and its line naming the key are in the LOG entry
+- [x] `scripts/lint-live-evidence.sh .` and `scripts/lint-log-anchors.sh all .` green with the row exercised
+- [x] The red run's id and its line naming the key are in the LOG entry
 
 ### FR-9: Named where a reader meets it (Req 7.1, 7.4, 9.21)
 
@@ -129,7 +129,7 @@ Notes: the conventions rule names its check (Req 7.4); the lane's step names Req
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-conventions.sh` and the link check green; no em-dashes added
+- [x] `scripts/lint-conventions.sh` and the link check green; no em-dashes added
 
 ## Scope
 
@@ -166,9 +166,9 @@ Notes: the conventions rule names its check (Req 7.4); the lane's step names Req
 
 ## Open questions (the owner's calls)
 
-- [ ] How strict on values: lists of words and patterns as drafted in FR-4, or keys and types only? Drafted: lists and patterns, because each mirrors a refusal a reader already makes and costs one schema line.
-- [ ] One track per small step, as RFC 0003 says and as drafted here, or one track with a phase per step? One track per step means one spec pull request more for each step.
-- [ ] The file name and place, `catalogue-policy.schema.yaml` at the root (drafted): rename or move by review.
+- [x] (stood as drafted: the spec merged as #492 and was built so in #494) How strict on values: lists of words and patterns as drafted in FR-4, or keys and types only? Drafted: lists and patterns, because each mirrors a refusal a reader already makes and costs one schema line.
+- [x] (stood as drafted: one track per step; task 21.3 has its own, policy-addresses_20261208) One track per small step, as RFC 0003 says and as drafted here, or one track with a phase per step? One track per step means one spec pull request more for each step.
+- [x] (stood as drafted) The file name and place, `catalogue-policy.schema.yaml` at the root (drafted): rename or move by review.
 
 ## References
 

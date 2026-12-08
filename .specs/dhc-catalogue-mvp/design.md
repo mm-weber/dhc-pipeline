@@ -283,6 +283,24 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      schema's own and says so in a comment at its key. The script exits 2, naming the
      cause, when yamale could not judge: told of a schema that is not there, yamale
      searches the parent directories and judges by a file of the same name.
+     The addresses follow with task 21.3 (Req 7.13, and 7.7 and 7.10 as amended, specified
+     2026-12-08). The transparency log's address becomes `verification.rekor`:
+     `render-verification.sh` writes it for every attestor of the admission policy and
+     `reattest.sh` asks it whether a replaced entry is retained. `epss-lookup.sh` reads
+     `feeds.first-epss`. None keeps a default: a file without the address is a refusal
+     naming the key. The two scanner databases are told to their tools through the
+     workflow-level `env:` block of `build.yml` and `rescan.yml` (`TRIVY_DB_REPOSITORY`,
+     `GRYPE_DB_UPDATE_URL`), text GitHub reads as written, so the block is declared under
+     `workflows` as an alias of the feed's address and `lint-workflow-policy.sh` holds it
+     equal both ways, the mechanism of the schedule. That block is the one `env:` block
+     the rejection above leaves standing: it carries a tool's configuration, and the
+     value's home is the policy file. Rejected: a first step that writes the variable into
+     the job's environment from the file (one line to edit where this needs three, but
+     both release-path workflows change, every job that scans needs the step, and a job
+     without it scans with the tool's default in silence); and handing the log's address
+     to cosign's own calls (`--rekor-url` is a flag of cosign 2.6.5, the pin, and is gone
+     in cosign 3.1.2, where the services come from a signing config; a private Sigstore
+     is a trust root, a certificate authority and a log together, more than one address).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -2357,8 +2375,9 @@ ports:
 | A repository of the removed list that no current definition publishes to still serves a tag to an anonymous consumer | the daily step "removed repositories serve no tag" fails the rescan run naming the repository, the count and the first five tags, every day until the tags are gone or it refuses anonymous pulls | 2.32 |
 | The tags of a removed repository cannot be read (a 401, 403 or 404 that is not the registry's own refusal included) | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
 | Tag-referenced digest rejected by the verification policy, or the control digest admitted | daily invariants step fails the rescan run | 2.24 |
-| Rendered verification artifact, workflow cron, job permissions or dispatch inputs drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
+| Rendered verification artifact, workflow cron, job permissions, dispatch inputs or, from task 21.3, a workflow's environment values drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
 | `catalogue-policy.yaml` carries a key its schema does not name, lacks a required key or carries a value the schema does not admit (from task 21.2) | validate.yml fails naming the key by its dotted path | 7.12 |
+| `catalogue-policy.yaml` declares no transparency log address, or no address for a feed a script asks (from task 21.3) | the script that reads the key stops naming it, sends no request and writes no artifact; no default is read | 7.13 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A tag-referenced digest carries more than one OpenVEX attestation | daily invariants step fails the rescan run naming it; the next re-attestation replaces | 6.44, 6.45 |
