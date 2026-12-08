@@ -52,6 +52,8 @@
 # with the .att layer lists and Rekor log indexes before and after: the first
 # run in this repository is the measurement ADR 0004 left open (keyless
 # --replace, Rekor retention), and the record is what makes it one.
+# The log asked whether a replaced entry is still there is the one the
+# policy file declares, verification.rekor (Req 7.13).
 #
 # Reports are read from <out-dir>/trivy and <out-dir>/trivy-superseded under
 # the rescan's naming (<repository's short name>__<12 hex>__<platform>.json;
@@ -84,7 +86,6 @@ TSV="${2:?usage: reattest.sh <root> <enumeration.tsv> <out-dir> [--dry-run]}"
 OUT="${3:?usage: reattest.sh <root> <enumeration.tsv> <out-dir> [--dry-run]}"
 DRY=""; [ "${4:-}" = "--dry-run" ] && DRY=1
 OPENVEX="https://openvex.dev/ns"
-REKOR="${REATTEST_REKOR:-https://rekor.sigstore.dev}"
 [ -f "$TSV" ] || { echo "::error::reattest: enumeration '$TSV' does not exist — nothing was re-attested" >&2; exit 2; }
 [ -f "$ROOT/catalogue-policy.yaml" ] || { echo "::error::reattest: no catalogue-policy.yaml under '$ROOT'" >&2; exit 2; }
 mkdir -p "$OUT/reattest"
@@ -104,6 +105,7 @@ for role in (ver.get("roles") or {}).values():
 PY
 }
 ISSUER=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) or {}).get("verification",{}).get("issuer",""))' "$ROOT/catalogue-policy.yaml")
+REKOR=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) or {}).get("verification",{}).get("rekor",""))' "$ROOT/catalogue-policy.yaml")
 mapfile -t OPENVEX_IDS < <(ids_for openvex)
 [ -n "$ISSUER" ] && [ "${#OPENVEX_IDS[@]}" -gt 0 ] || { echo "::error::reattest: catalogue-policy.yaml names no issuer or no role that attests openvex — the previous document cannot be read through verification (Req 6.58)" >&2; exit 2; }
 
