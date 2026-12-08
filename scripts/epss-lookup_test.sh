@@ -8,17 +8,32 @@
 #
 # curl is stubbed (the seam is a curl on PATH); what the suite pins is the
 # one call (flags and URL), the file left behind and the exit code.
+#
+# The script is not run in place. It asks the address its repository
+# declares, feeds.first-epss of the catalogue-policy.yaml one level above its
+# own folder (Req 7.13), and takes no argument for that file. So each sandbox
+# is a small repository of the suite's own: a copy of the script under
+# repo/scripts/ beside a policy file the suite writes. Run in place, the
+# script would read this repository's policy file and the suite would hang
+# on a value outside itself.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-LOOKUP="$HERE/epss-lookup.sh"
 FAILURES=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 
 EPSS_URL="https://api.first.org/data/v1/epss"
 
-fresh() { # fixture: the day's ids (two CVEs around one GHSA) and a curl that answers
-  SB=$(mktemp -d); mkdir -p "$SB/bin"
+fresh() { # fixture: the day's ids (two CVEs around one GHSA), a curl that answers, and the repository the script sits in
+  SB=$(mktemp -d); mkdir -p "$SB/bin" "$SB/repo/scripts"
+  # the script under test is this copy; its policy file declares the address
+  # the cases pin, and a case that needs another one edits that line
+  cp "$HERE/epss-lookup.sh" "$SB/repo/scripts/"; chmod +x "$SB/repo/scripts/epss-lookup.sh"
+  LOOKUP="$SB/repo/scripts/epss-lookup.sh"
+  cat > "$SB/repo/catalogue-policy.yaml" <<EOF
+feeds:
+  first-epss: $EPSS_URL
+EOF
   printf '%s\n' CVE-2026-1111 GHSA-hrxh-6v49-42gf CVE-2026-2222 > "$SB/cves.txt"
   cat > "$SB/answer.json" <<'EOF'
 {"status":"OK","status-code":200,"version":"1.0","total":2,"data":[
@@ -156,7 +171,7 @@ run_apart() { # as run, stdout and stderr captured apart, outside the sandbox's 
   PATH="$SB/bin:$PATH" "$LOOKUP" "$SB/cves.txt" "$SB/epss.json" >"$SB/cap/stdout" 2>"$SB/cap/stderr"
 }
 leftovers() { # what a run left beside the output file, besides the fixture and the output file itself
-  ls -A "$SB" | grep -vxE 'bin|cap|cves\.txt|answer\.json|argv|epss\.json' || true
+  ls -A "$SB" | grep -vxE 'bin|cap|repo|cves\.txt|answer\.json|argv|epss\.json' || true
 }
 # (1) and the successful run of (5)
 fresh
@@ -225,6 +240,37 @@ if [ "$rc" -eq 2 ] && grep -qF -- "$SB/cves.txt" "$SB/cap/stderr" && [ "$n" = "0
 else
   fail "a missing ids file: exit 2 with an error line naming it, curl is not called, no output file, nothing left behind" "rc=$rc" "curl calls: $n" "left: $left" "stderr: $(cat "$SB/cap/stderr")" "epss.json: $(cat "$SB/epss.json" 2>&1)"
 fi
+
+# 5: the lookup asks the declared address (task 21.3, slice 1.6; Req 7.13;
+#    spec FR-4). The address is feeds.first-epss of the policy file of the
+#    repository the script sits in, the file one level above its own folder;
+#    the script is run with its two arguments as in every case. The sandbox
+#    declares another address than FIRST.org's, so a script that holds an
+#    address of its own asks the wrong one here: the answer is kept as in
+#    case 1 (exit 0, the output file), the lookup is ONE curl call and it
+#    goes to the declared address with the same query, and no call names
+#    api.first.org.
+DECLARED_URL="https://epss.example.org/v1/epss"
+fresh
+sed -i "s#^  first-epss: ${EPSS_URL}\$#  first-epss: ${DECLARED_URL}#" "$SB/repo/catalogue-policy.yaml"
+out=$(run); rc=$?
+if [ "$rc" -eq 0 ] && [ -f "$SB/epss.json" ] \
+   && [ "$(jq -cS . "$SB/epss.json" 2>/dev/null)" = "$(jq -cS . "$SB/answer.json")" ]; then
+  pass "another address declared: a good answer exits 0 and is the output file"
+else
+  fail "another address declared: a good answer exits 0 and is the output file" "rc=$rc" "out: $out" "epss.json: $(cat "$SB/epss.json" 2>&1)"
+fi
+n=$(grep -c '^curl ' "$STUB_ARGV")
+if [ "$n" = "1" ] && grep -Eq -- " ${DECLARED_URL//./\\.}\\?cve=CVE-2026-1111,CVE-2026-2222( |\$)" "$STUB_ARGV"; then
+  pass "another address declared: the one curl call asks the declared address, feeds.first-epss, with the same query (Req 7.13)"
+else
+  fail "another address declared: the one curl call asks the declared address, feeds.first-epss, with the same query (Req 7.13)" \
+       "want one call to: ${DECLARED_URL}?cve=CVE-2026-1111,CVE-2026-2222" "curl calls: $n" "$(cat "$STUB_ARGV")" \
+       "policy file: $(cat "$SB/repo/catalogue-policy.yaml")"
+fi
+n=$(grep -c 'api\.first\.org' "$STUB_ARGV")
+[ "$n" = "0" ] && pass "another address declared: no call names api.first.org" \
+  || fail "another address declared: no call names api.first.org" "calls naming it: $n" "$(cat "$STUB_ARGV")"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all epss-lookup tests passed"
