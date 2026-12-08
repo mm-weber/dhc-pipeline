@@ -4,7 +4,8 @@
 # Finding F28 (owner's disposition of 2026-11-28; Req 7.4): the pull request
 # rules of docs/CONVENTIONS.md ("Pull requests") get a CI check for the two
 # that are mechanical:
-#   - the body opens with a '## TL;DR' heading: its first non-empty line is
+#   - the body opens with a '## TL;DR' heading: its first non-empty line, or
+#     the next one when the first is Renovate's truncation note (below), is
 #     exactly '## TL;DR' once blanks and CR (the GitHub web form) are trimmed
 #     on both sides ('## TL;DR: x', '##TL;DR' and '# TL;DR' are not it);
 #   - the body names a requirement id it serves, in the repository's forms:
@@ -21,6 +22,16 @@
 # outside its comments, and a comment above the heading does not hide it.
 # Each missing item is one '::error::check-pr-body: ...' line naming it, and
 # the check exits 1. An empty body fails. Otherwise exit 0.
+#
+# One line may stand above the heading (owner's decision of 2026-12-08):
+# Renovate's truncation note, exactly
+#   > **Note:** This PR body was truncated due to platform limits.
+# Renovate 42 (smartTruncate) puts it above a body it cut for GitHub's size
+# limit, so such a body opens with the note and not with the prHeader. When
+# the first non-empty line, trimmed like the heading, is that line, it is
+# passed over and the next non-empty line must be the heading. The line is
+# compared as a literal, so no other text above the heading is passed over,
+# and it is passed over once: a second note line is not the heading.
 #
 # No author is exempt (review 3.15, blocker 1): Renovate runs with the
 # owner's PAT (RENOVATE_TOKEN), so its pull requests are opened by mm-weber
@@ -76,18 +87,22 @@ sys.stdout.buffer.write(text)
 PY
 )
 
-# The first non-empty line, CR and surrounding blanks stripped.
-first=''
+# The first non-empty line, CR and surrounding blanks stripped. Renovate's
+# truncation note as that line is passed over, once, and the next non-empty
+# line is taken (a literal comparison, no pattern).
+note='> **Note:** This PR body was truncated due to platform limits.'
+first='' passed=0
 while IFS= read -r line || [ -n "$line" ]; do
   line=${line%$'\r'}
   trimmed=${line#"${line%%[![:space:]]*}"}
   trimmed=${trimmed%"${trimmed##*[![:space:]]}"}
+  if [ "$passed" -eq 0 ] && [ "$trimmed" = "$note" ]; then passed=1; continue; fi
   if [ -n "$trimmed" ]; then first=$trimmed; break; fi
 done <<<"$body"
 
 failed=0
 if [ "$first" != '## TL;DR' ]; then
-  err "the body does not open with a '## TL;DR' heading (its first non-empty line must be '## TL;DR'; docs/CONVENTIONS.md, Pull requests)"
+  err "the body does not open with a '## TL;DR' heading (its first non-empty line must be '## TL;DR', only Renovate's truncation note may stand above it; docs/CONVENTIONS.md, Pull requests)"
   failed=1
 fi
 id_re='(^|[^[:alnum:]_])(Req [0-9]+\.[0-9]+|F[1-9][0-9]*)([^[:alnum:]_]|$)'
