@@ -8,7 +8,7 @@
 
 ## Active tracks
 
-### [ ] policy-schema_20261207: The policy file held to a schema
+### [~] policy-schema_20261207: The policy file held to a schema
 
 **Description:** `catalogue-policy.yaml` gets a yamale schema beside it and one thin script that runs it in validate: a key the schema does not name, a missing required key or a value it does not admit fails naming the key by its dotted path and Req 7.12. Each reader refuses only what it reads, so a misspelled key that no reader asks for passes in silence today. The readers stay as they are. The first of the small steps of RFC 0003 (pull request #473) that the owner placed in this repository on 2026-12-07.
 **Priority:** medium (no clock; the later small steps add keys to the same file)

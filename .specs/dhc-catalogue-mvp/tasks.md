@@ -572,11 +572,13 @@
     - _Requirements: Req 7.11_
 
 - [ ] 21. The declared home finished, in small steps (RFC 0003, proposed in pull request #473; the owner's go of 2026-12-07: the small steps land in this repository). One conductor track per step, its spec amendment first, then one pull request built test-first
-  - [ ] 21.1 Spec amendment: a schema for the policy file [conductor track policy-schema_20261207]
+  - [x] 21.1 Spec amendment: a schema for the policy file [conductor track policy-schema_20261207]
     - requirements.md: 7.12 added; design.md: the policy-file paragraph and one error-handling row; this group; the ledger row for 7.12, awaiting the drill commit of 21.2
+    - 2026-12-07 done (#492): the criterion, the design paragraph and its row, this group, the ledger row and the track's spec and plan
     - _Requirements: Req 7.12_
-  - [ ] 21.2 The schema [conductor track policy-schema_20261207]
+  - [x] 21.2 The schema [conductor track policy-schema_20261207]
     - `catalogue-policy.schema.yaml` beside the file, a yamale schema naming every key: the fixed sections by their keys, the maps whose keys are data (`workflows`, `proofs`, `triage.ceilings`, `triage.drills`, `feeds` and the like) by a pattern for the key and one shape for the entry; durations, crons, platforms, digests and the words a switch admits by pattern or by list; `scripts/lint-policy-schema.sh`, thin glue that runs yamale and prints one error annotation per violation naming the file, the key and Req 7.12, with its suite: this repository's file passes, a copy with one fault each fails naming the key; validate.yml runs the lint beside the two schema steps that exist and runs the suite; the readers' refusals unchanged; the documents that name the file. TDD, one test per slice. The live exercise before the merge (9.20's precedent): one commit on the pull request misspells a key, its validate run is red naming the key, the next commit restores it; the ledger row and the LOG entry in the same pull request
+    - 2026-12-08 done (#494): the schema of the whole file, the script with its three exits (a verdict, violations by name, could not judge) and a suite of 57 assertions, built in ten slices; two validate steps; the documents. The drill red at the schema step alone, naming `triage.kev_cieling` and `triage.kev_ceiling` (run 48024775705), the step green again after the restore (run 48024947191). Built beyond this entry, each in the track plan's deviations log: where no reader judges a value the rule is the schema's own and says so at its key (an address's `https://`, the severity and attestation words, every value under `workflows`); `triage.resolved_labels` is five named grades, not a map keyed by data; a feed's address is `https://` or an image reference; a workflow's `schedule` may be left out
     - _Requirements: Req 7.12, Req 7.11_
   - [ ] 21.3 The transparency log's address and the feed addresses read from the policy file [unscheduled: its own track and criterion first]
     - _Requirements: none yet; a new criterion when scheduled_

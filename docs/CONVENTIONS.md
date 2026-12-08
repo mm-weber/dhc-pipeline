@@ -941,6 +941,18 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   before merging. A push to `main` is compared with the commit before it, so
   a merge over a red check or a direct push is reported after the fact.
   Check: `scripts/lint-removed.sh`; Check: `scripts/check-removed.sh`.
+- A key of `catalogue-policy.yaml` has its line in
+  `catalogue-policy.schema.yaml`: a pull request that adds or renames a key
+  of the policy file changes the schema with it, or validate fails naming
+  the key by its dotted path (Req 7.12). The schema also holds each value to
+  its type, its list of words or its pattern. A rule no reader of the file
+  makes is named as the schema's own in a comment at its key, and the
+  schema's header says what stays with the readers. A map keyed by data (a
+  workflow, a drill, a feed, a role, a proof) takes a new entry without a
+  schema line. Example: `kev_cieling: 7d` written for `kev_ceiling` fails
+  with `triage.kev_cieling: Unexpected element` and
+  `triage.kev_ceiling: Required field missing`.
+  Check: `scripts/lint-policy-schema.sh`.
 - The ruleset that enforces the gates is code: `.github/rulesets/main_sec.json`
   (GitHub's export format) keeps requiring every check and rule type that
   `catalogue-policy.yaml` declares under `governance:`, with the strict

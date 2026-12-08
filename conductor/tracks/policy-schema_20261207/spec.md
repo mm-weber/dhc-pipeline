@@ -72,7 +72,7 @@ Notes: every key the file holds today is required, with one exception per option
 
 IF a value in `catalogue-policy.yaml` is not of its key's type, is outside its key's list of words or does not match its key's pattern THEN THE CI Pipeline SHALL fail validation naming that key by its dotted path.
 
-Notes: lists of words for `release.provenance` (off, report, required), `release.publish_policy` (on-change, always), a proof's `kind` (chart, none), a permission (read, write, none) and a dispatch input's `type`. Patterns for a duration (`<n>d`: `compat_ceiling`, the ceilings, `kev_ceiling`, `expiry_warning`), a cron of five fields, a platform (`os/arch`), a digest-pinned reference (`verification.control`), an `https://` address (the identities, the issuer, the feeds, the drills) and a severity as a ceiling's key. Each mirrors what a reader refuses today; where a reader is stricter, the reader stays the judge.
+Notes: lists of words for `release.provenance` (off, report, required), `release.publish_policy` (on-change, always), a proof's `kind` (chart, none), a permission (read, write, none) and a dispatch input's `type`. Patterns for a duration (`<n>d`: `compat_ceiling`, the ceilings, `kev_ceiling`, `expiry_warning`), a cron of five fields, a platform (`os/arch`), a digest-pinned reference (`verification.control`), an `https://` address (the identities, the issuer, the feeds, the drills) and a severity as a ceiling's key. Each mirrors what a reader refuses today; where a reader is stricter, the reader stays the judge. Corrected while building (2026-12-08, the plan's deviations log): not every pattern mirrors a reader. Where no reader judges a value the rule is the schema's own and is named in a comment at its key (the `https://` of an address, the severity words, the attestation types, the value rules of `workflows`). And not every feed is an `https://` address: `feeds.trivy-db` is an image reference, so a feed's address is one or the other.
 
 **Acceptance criteria:**
 
@@ -82,7 +82,7 @@ Notes: lists of words for `release.provenance` (off, report, required), `release
 
 THE Repository SHALL describe each map of `catalogue-policy.yaml` whose keys are data by one pattern for its keys and one shape for its entries.
 
-Notes: `workflows` (a workflow file name), a workflow's `inputs`, `permissions` and `jobs`, `proofs` (a definition name), `triage.ceilings` (a severity), `triage.drills`, `triage.resolved_labels`, `feeds`, `verification.roles` and `verification.required.attestations`. A new workflow, drill or proof entry then needs no schema change, and a misspelled field inside one fails by its path.
+Notes: `workflows` (a workflow file name), a workflow's `inputs`, `permissions` and `jobs`, `proofs` (a definition name), `triage.ceilings` (a severity), `triage.drills`, `triage.resolved_labels`, `feeds`, `verification.roles` and `verification.required.attestations`. A new workflow, drill or proof entry then needs no schema change, and a misspelled field inside one fails by its path. Corrected in slice 1.6 (2026-12-07): `triage.resolved_labels` is not such a map. Its reader asks for the five grades by name, so the schema names them as fixed keys of one shape, and a misspelled grade fails by name (the plan's deviations log).
 
 **Acceptance criteria:**
 

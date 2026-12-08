@@ -181,7 +181,7 @@ flowchart TB
 
 ### validate: the declared values
 
-These steps hold the repository to what `catalogue-policy.yaml` declares. Each fails naming the value, file or entry that differs.
+These steps hold the repository to what `catalogue-policy.yaml` declares. Each fails naming the value, file or entry that differs. One of them holds the file itself: every key is named in its schema, and every value is of its key's type, word list or pattern.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
@@ -193,6 +193,7 @@ flowchart LR
     WFS[/"workflows<br/>Req 7.10"/]
     REL[/"release<br/>Req 7.7"/]
     TRI[/"triage<br/>Req 6.49"/]
+    ALL[/"the whole file<br/>Req 7.7"/]
     AS["Active set well formed, no group split;<br/>the pull request touches no inactive definition<br/>and no chart deploying none<br/>Req 1.16, 1.18, 1.19 · Decision 11"]
     RP["No published pair (directory, repository)<br/>of the base (pull request or push)<br/>left without an entry<br/>Req 2.31"]
     TS["Renovate's rendered tracking scope<br/>equals a fresh render<br/>Req 1.14 · Decision 11"]
@@ -201,7 +202,9 @@ flowchart LR
     WP["Every cron, permissions block and<br/>dispatch input equals the declaration<br/>Req 7.10 · Decision 6"]
     RW["Release switches well formed<br/>Req 2.13, 2.14, 2.17, 7.7"]
     AR["Accepted-risk files complete, no expiry<br/>past the largest ceiling, no ignore file elsewhere<br/>Req 6.11, 6.12 · Decision 7"]
+    SC["Every key named in the schema; every value<br/>of its key's type, word list or pattern<br/>Req 7.12 · Decision 6"]
     FAIL(["validate fails, naming the value or entry"])
+    ALL --> SC
     SET --> AS
     RMV --> RP
     SET --> TS
@@ -211,6 +214,7 @@ flowchart LR
     WFS --> WP
     REL --> RW
     TRI --> AR
+    SC -.->|refused| FAIL
     AS -.->|refused| FAIL
     RP -.->|refused| FAIL
     TS -.->|differs| FAIL
@@ -223,6 +227,7 @@ flowchart LR
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
+| Policy file schema | `validate.yml`, step "policy file schema (Req 7.12)"; [`lint-policy-schema.sh`](../scripts/lint-policy-schema.sh) runs `yamale` with [`catalogue-policy.schema.yaml`](../catalogue-policy.schema.yaml) | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Req 7.12; Decision 6. One annotation per violation names the key by its dotted path, for example `triage.kev_cieling: Unexpected element`. A run that could not judge (a file missing, `yamale` not on PATH or failing without a violation) fails with exit 2 and says so. A rule no reader makes is the schema's own and is named in a comment at its key |
 | Active set | `validate.yml`, step "active-set coherence and scope (Req 1.16, 1.18, 1.19)"; [`lint-active-set.sh`](../scripts/lint-active-set.sh) with `--changed`, the files the pull request changes against its base | [deactivate a definition](user-manual.md#deactivate-a-definition) | Req 1.16, 1.18, 1.19; Decision 11 |
 | Removed pairs | `validate.yml`, step "published pairs leave recorded, published VEX claims stay, compat review dates move with a decision (F8, F17, F23)", on a pull request and on a push to `main`; [`base-tree.sh`](../scripts/base-tree.sh) extracts HEAD, to refuse what it could not extract as a later base, then the merge base of HEAD and the base branch, or the commit `main` pointed at before the push, [`lint-removed.sh`](../scripts/lint-removed.sh) compares | [a published pair that leaves the tree](user-manual.md#a-published-pair-that-leaves-the-tree) | Req 2.31; finding F8 of the requirements check: the daily checks take their repositories from the definitions, so a pair that leaves without an entry leaves its repository unwatched. A merge over a red check or a direct push is reported on `main`, after the fact, by that push's run; a push that rewrote `main` (the commit before it is not an ancestor) fails by name, and so does a symlink or a submodule under the compared paths in the head. Without a base to compare with the step fails, it does not pass. The same step runs the VEX claims lint and the compat lint on the same base ([below](#validate-conventions-and-suites)); all three report |
 | Tracking scope | `validate.yml`, step "tracking scope rendering drift check (Req 1.14)"; [`render-tracking.sh --check`](../scripts/render-tracking.sh) | [Renovate managers](user-manual.md#renovate-managers) | Req 1.14; Decision 11 |

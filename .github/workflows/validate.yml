@@ -37,6 +37,14 @@ jobs:
       - name: revocation record (Req 9.6)
         run: yamale -s triage/revocations.schema.yaml triage/revocations.yaml
 
+      # Req 7.12 (task 21.2): catalogue-policy.yaml fits its schema,
+      # catalogue-policy.schema.yaml. A key the schema does not name, a
+      # missing key or a value its key does not admit fails with one
+      # annotation per violation naming the key by its dotted path; a run
+      # that could not judge (no schema, no yamale) says so and fails too.
+      - name: policy file schema (Req 7.12)
+        run: scripts/lint-policy-schema.sh
+
       # Fast deterministic gate; the authoritative definition validator is
       # the dhi.io/build frontend compiling each changed definition (build.yml)
       - name: pin + definition lint against docs/CONVENTIONS.md (Req 1.6, 7.2, 7.4)
@@ -318,6 +326,9 @@ jobs:
 
       - name: lint-workflow-policy unit tests (Req 7.10)
         run: scripts/lint-workflow-policy_test.sh
+
+      - name: policy file schema unit tests (Req 7.12)
+        run: scripts/lint-policy-schema_test.sh
 
       - name: lint-governance-policy unit tests (Req 9.8)
         run: scripts/lint-governance-policy_test.sh

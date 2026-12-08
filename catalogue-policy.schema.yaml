@@ -1,0 +1,298 @@
+# yamale schema for catalogue-policy.yaml (Req 7.12; task 21.2).
+# scripts/lint-policy-schema.sh runs
+# `yamale -s catalogue-policy.schema.yaml catalogue-policy.yaml` in validate
+# and turns each violation into an error annotation naming the key by its
+# dotted path. yamale is strict, so a key this schema does not name fails:
+# a new key of the policy file needs its line here in the same pull request.
+# Every section is required, also the three a reader takes as left out
+# (`removed`, `proofs`, `feeds`). A map keyed by data (a workflow, a drill,
+# a feed) has one rule for its keys and one for its entries, so a new entry
+# needs no line. The shape of an entry that is a map of its own (a workflow,
+# a role, a removed entry) is in the second document.
+# Left to the readers, the scripts named at each section:
+# - what the comment at a key says its reader judges;
+# - a reference from one key to another (a role named under
+#   `verification.required`, a proof's definition in `active_set`), which a
+#   schema cannot follow;
+# - how a boolean is spelled: the parser hands a bare yes, no, on or off
+#   over as a boolean before yamale reads it, so they pass here, and
+#   scripts/release-policy.sh refuses them in its switches.
+#
+# `release`: each value mirrors what scripts/release-policy.sh refuses, and
+# every value the reader's header names passes here. The reader holds the
+# three switches and the provenance mode to the file's own text (exactly
+# true or false; exactly off, report or required). The schema sees what the
+# parser made of that text, so it is looser wherever the parser reads
+# another spelling as the same value (a bare yes is a boolean before yamale
+# reads it), and there the reader stays the judge.
+release:
+  public: bool()
+  fail_closed: bool()
+  publish_policy: enum('on-change', 'always')
+  page: bool()
+  # False stands for a bare off, the position for a repository without
+  # artifact attestations: yamale's parser hands the word over as a boolean,
+  # so the three words alone would refuse it. With False in the list, false,
+  # no and 0 pass here too, and the reader refuses them.
+  provenance: enum('off', 'report', 'required', False)
+  # Five fields with any whitespace between and around them, as the reader
+  # counts them. A raw string, so that Python reads the backslashes as the
+  # pattern's and not as escapes of its own.
+  schedule: regex(r'^\s*\S+(\s+\S+){4}\s*$')
+  platforms: list(regex('^[a-z0-9]+/[a-z0-9]+$'))
+# `active_set`: scripts/definition-lib.sh's active_definitions refuses an
+# empty list and an entry that is no text, is empty or holds a slash, and
+# the schema mirrors those. The reader stays the judge of the rest: a name
+# written twice, a name without its image/<name>/image.yaml.
+active_set: list(regex(r'^[^/]+\Z'), min=1)
+# `removed`: a list that may be empty; the shape of its entries is
+# `removed_entry` in the second document.
+removed: list(include('removed_entry'))
+# `proofs`: a map keyed by a definition's name, so a new proof needs no line
+# here; the shape of its entries is `proof` in the second document. What a
+# schema cannot check: that the name is a definition of the active set
+# (definition-lib.sh's proof_entries is the judge) and that no chart
+# deploys a definition declared none (scripts/lint-probes.sh is).
+proofs: map(include('proof'), key=str())
+# `compat_ceiling`: whole days written as <n>d with nothing around them, as
+# scripts/lint-compat.sh matches it. The durations of `triage` may stand
+# between blanks, which their reader strips; this one may not.
+compat_ceiling: regex(r'^[0-9]+d\Z')
+# `verification`: scripts/render-verification.sh writes the admission policy
+# and the consumer recipe from it, scripts/check-provenance.sh reads the
+# issuer, the releaser's identity and the `provenance` block, and other
+# scripts take single values. Where they judge at all they ask for a string
+# that is not empty, so most rules here are the schema's own and are named
+# at their keys. What a schema cannot check: that `required.signature` and
+# the roles listed under `required.attestations` are names of `roles`. The
+# renderer is the judge of that, and it ends on a Python trace that names
+# the role it did not find and no key.
+verification:
+  # No reader asks more than text that is not empty: build.yml holds each
+  # definition's image against it, scripts/check-visibility.sh cuts the host
+  # from it, the renderer writes it into the two policies.
+  registry: str(min=1)
+  # The schema's own rule, as at `triage.kev_feed`: the address starts with
+  # https://. The readers take any text that is not empty and hand it to
+  # cosign, or write it into the policy, as it is.
+  issuer: regex('^https://')
+  # A map keyed by the role's name, so a fork's new role needs no line here.
+  # The schema's own rule: a name is text, here and where `required` writes
+  # it; the renderer would take a number written alike in both places.
+  # check-provenance.sh asks for the role named releaser and for the form of
+  # its identity: there the reader stays the judge.
+  roles: map(include('role'), key=str())
+  required:
+    # The name of one role.
+    signature: str(min=1)
+    # A map keyed by attestation type; an entry lists the roles of which any
+    # one may attest it. The schema's own rules: the keys are the four types
+    # the renderer knows, and yamale names a key outside them at the map; a
+    # list names at least one role. The renderer leaves a key outside the
+    # four out of the policy without a word, and for an empty list it writes
+    # an attestor set without an entry.
+    attestations: map(list(str(min=1), min=1), key=enum('spdxjson', 'cyclonedx', 'vuln', 'openvex'))
+  # Required here whatever `release.provenance` says; the renderer reads it
+  # under report and required only. Both readers take the one predicate type
+  # and five strings that are not empty. The five are compared for equality
+  # with a statement's fields, so their form is the statement's and no rule
+  # of this schema.
+  provenance:
+    predicate_type: enum('https://slsa.dev/provenance/v1')
+    expectations:
+      builder_identity: str(min=1)
+      build_type: str(min=1)
+      source_repository: str(min=1)
+      workflow_path: str(min=1)
+      ref: str(min=1)
+  # The schema's own rule: an image named by a sha256 digest, in the form
+  # check-provenance.sh asks of a reference. scripts/verify-catalogue.sh
+  # asks only that the key is not empty.
+  control: regex(r'^[^@\s]+@sha256:[0-9a-f]{64}\Z')
+# `triage`: each value mirrors what scripts/triage-policy.sh refuses. That
+# reader takes its values from the parsed file, as yamale does, and not from
+# the file's text. Where it is stricter it stays the judge: an empty
+# aperture, an aperture severity without a ceiling, a support sentence of
+# nothing but blanks, `drills` without a drill, a drill named none. The
+# rules that are the schema's own are named at their keys.
+triage:
+  # The schema's own rule: the reader takes any word that has a ceiling.
+  # The five are the words Trivy takes for --severity, in upper case only,
+  # and scripts/scan-image.sh hands it this list as written.
+  aperture: list(enum('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'))
+  # A map keyed by severity. Its keys are the five words of `aperture`, the
+  # schema's own rule here as there; yamale names a key outside them at the
+  # map, not at the key. Every entry is a duration, as at `kev_ceiling`. The
+  # reader reads the ceilings of the aperture's severities and no other, so
+  # on a severity outside the aperture the duration is the schema's rule too.
+  ceilings: map(regex(r'^\s*\d+d\s*$'), key=enum('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'))
+  # Whole days written as <n>d, with any whitespace around them, as the
+  # reader strips it before it matches.
+  kev_ceiling: regex(r'^\s*\d+d\s*$')
+  expiry_warning: regex(r'^\s*\d+d\s*$')
+  # The schema's own rule: the address starts with https://. The reader
+  # prints whatever is written here, so on this key the schema is the
+  # stricter of the two.
+  kev_feed: regex('^https://')
+  # A map keyed by the drill's name, so a new drill needs no line here. The
+  # schema's own rule, as at `kev_feed`: each address starts with https://.
+  # Whitespace may stand before it here and not there: the reader strips a
+  # drill's address before it prints it, and prints `kev_feed` as written.
+  # The reader judges the one drill it is asked for, and it is asked by
+  # name: a name that is no string (a bare on, a number) finds no drill.
+  drills: map(regex(r'^\s*https://'), key=str())
+  # Not a map keyed by data: the reader asks for these five grades by name,
+  # so the schema names them and a misspelled grade fails by name. The
+  # reader hands on a sixth label beside them; here it needs its own line.
+  resolved_labels:
+    fixed: include('label')
+    removed: include('label')
+    not_affected: include('label')
+    accepted: include('label')
+    absent: include('label')
+  support:
+    supported_set: str(min=1)
+    superseded: str(min=1)
+# `feeds`: a map keyed by the feed's name, so a new feed needs no line here.
+# scripts/lint-trust-table.sh reads the names and nothing reads an address,
+# so the rule for an address is the schema's own: it starts with https://,
+# as at `triage.kev_feed`, or it is an image reference without a scheme, as
+# trivy-db's is. One validator holds both patterns, so an address that is
+# neither fails with one line. Of an image reference the second pattern
+# asks a host, with or without a port, a slash and a path without a blank,
+# and no more: the form of the host, of the path, of a tag and of a digest
+# is not judged. `cisa-kev` is the alias of `triage.kev_feed`, so a faulty
+# address there is named at both keys.
+feeds: map(regex('^https://', r'^[^\s:/]+(:\d+)?/\S+\Z', name='feed address'), key=str())
+# `consumers`: scripts/triage-policy.sh refuses an empty list, an entry
+# without a name and a flag that is no boolean, and the schema mirrors
+# those; scripts/render-verification.sh reads the list too. `gating` is
+# required here, where the reader reads a missing one as false: a
+# misspelled switch would be off without a word. The reader stays the judge
+# of the rest: a name written twice, more or fewer than one authoritative
+# consumer, an authoritative consumer other than trivy.
+consumers:
+  list: list(include('consumer'), min=1)
+  gating: bool()
+# `workflows`: scripts/lint-workflow-policy.sh holds each workflow file equal
+# to its declaration here and judges no value: a permission worded admin, an
+# input of type bool and a cron of four fields pass it once the workflow
+# file says the same. So the value rules of this section are the schema's
+# own, and they are named at the shapes in the second document.
+# A map keyed by the workflow's file name, so a new workflow needs no line
+# here. The schema's own rule: a key is a file name, without a path, that
+# ends in .yml or .yaml, the two endings the reader reads; yamale names a
+# key outside the pattern at the map, not at the key. What a schema cannot
+# check: that a key is the name of a workflow file. The reader walks the
+# files and looks each one up here, so it refuses a file without a
+# declaration and passes a declaration without a file.
+workflows: map(include('workflow'), key=regex(r'^[^/]+\.ya?ml\Z'))
+# `governance`: each value mirrors what scripts/lint-governance-policy.sh
+# refuses: a ruleset name that is empty or no text, a list that is empty or
+# holds an entry that is empty or no text. The reader stays the judge of
+# the rest: that each check is a job's name in a workflow, and that the
+# ruleset's committed export carries each check and each rule.
+governance:
+  ruleset: str(min=1)
+  required_checks: list(str(min=1), min=1)
+  required_rules: list(str(min=1), min=1)
+---
+# `label`: the shape of each of the five entries of `triage.resolved_labels`.
+# yamale holds an included shape as strictly as the rest, so a field it does
+# not name fails. The reader refuses a label without a name and makes text
+# of whatever the three fields hold: nothing for a missing `color` or
+# `description`, None for one written without a value, True for a bare yes.
+# The schema's own rules: both are required, each field is a string, and
+# `color` is six hex digits with nothing before or behind them (`\Z` is the
+# value's end; a `$` lets a closing line break pass). That is the value
+# `gh label create` asks for, and the rescan step that creates the labels
+# hides a refusal. The quotes matter: without them an all-digit colour is a
+# number to the parser, and 000000 reaches the reader as 0.
+label:
+  name: str(min=1)
+  color: regex(r'^[0-9A-Fa-f]{6}\Z')
+  description: str()
+# `role`: the shape of each entry of `verification.roles`. The schema's own
+# rules: `identity` starts with https://, as the issuer does, where the
+# readers take any text that is not empty; and `attests` is a list of words
+# out of the four attestation types. Its readers ask whether a type is in
+# it, so a word outside the four is never asked for, and in a bare word
+# they would find a type by its letters. A role may attest nothing.
+role:
+  identity: regex('^https://')
+  attests: list(enum('spdxjson', 'cyclonedx', 'vuln', 'openvex'))
+# `workflow`: the shape of each entry of `workflows`, one workflow file's
+# declaration. `schedule` may be left out or hold null, and the reader reads
+# both as no schedule trigger. A cron is held to the pattern of
+# `release.schedule`: build.yml's is the alias of that key, so a faulty cron
+# there is named at both. `permissions` is required, where the reader reads
+# a missing block as one without an entry. It is a map keyed by the
+# permission's name, and each entry is one of the three levels GitHub takes.
+# A block written as one word (GitHub's read-all, write-all) is no map: the
+# reader ends on a Python trace there, and here it fails by its key.
+# `inputs` and `jobs` are maps keyed by an input's and a job's name; a
+# workflow without a dispatch input, or without a job that carries
+# permissions of its own, leaves the key out. In all three maps a name is
+# text, as at `verification.roles`.
+workflow:
+  schedule: regex(r'^\s*\S+(\s+\S+){4}\s*$', required=False)
+  inputs: map(include('dispatch_input'), key=str(), required=False)
+  permissions: map(enum('read', 'write', 'none'), key=str())
+  jobs: map(include('job'), key=str(), required=False)
+# `dispatch_input`: the shape of each entry of a workflow's `inputs`, one
+# workflow_dispatch input. The reader holds these four fields equal to the
+# workflow file's. It drops the file's description before it compares, so a
+# description has no place in a declaration: the reader refuses one as a
+# difference, and here it is a field the shape does not name. The schema's
+# own rules: `type` is required and is one of the five words GitHub's
+# documentation names for a dispatch input, of which this repository's
+# workflow files use string, choice and boolean; `required` is a boolean;
+# `default` is text, a boolean or a number, and yamale prints one line for
+# each of the three when it is none of them; an option is text, so a bare
+# 1 or a bare on, a number and a boolean to the parser, needs its quotes
+# here and in the workflow file. What a schema cannot check: that a
+# choice's default is one of its options.
+dispatch_input:
+  type: enum('string', 'choice', 'boolean', 'number', 'environment')
+  required: bool(required=False)
+  default: any(str(), bool(), num(), required=False)
+  options: list(str(), required=False)
+# `job`: the shape of each entry of a workflow's `jobs`, a job that carries
+# a permissions block of its own. That block is all a declaration holds of
+# a job, and it is required and typed as the workflow's is. A job without
+# an entry inherits the workflow's permissions.
+job:
+  permissions: map(enum('read', 'write', 'none'), key=str())
+# `removed_entry`: the shape of each entry of `removed`. Its four keys and
+# the optional `served_by` are the ones definition-lib.sh's removed_entries
+# names, and each value mirrors what that reader refuses. `repository` is
+# held to less than the reader holds it to: a host, with or without a port,
+# and a path, with no tag, no digest and no blank. `date` is a day as the
+# parser reads it bare, or its text in quotes: the reader takes both, and
+# yamale has one validator for each, so a faulty date fails with two lines.
+# The reader stays the judge of the rest: the form of the host and of each
+# part of the path, a definition named . or .., a day written with its time
+# (day() takes one), a day the calendar does not have, a reason of nothing
+# but blanks, a `served_by` without a value, a pair declared twice.
+removed_entry:
+  definition: regex(r'^[A-Za-z0-9._-]+\Z')
+  repository: regex(r'^[^\s:/@]+(:\d+)?(/[^\s:/@]+)+\Z')
+  date: any(day(), regex(r'^\s*\d{4}-\d{2}-\d{2}\s*\Z'))
+  reason: str(min=1)
+  served_by: enum('upstream', required=False)
+# `proof`: the shape of each entry of `proofs`. The two kinds are the ones
+# proof_entries implements. One shape with `reason` optional, and not one
+# shape for each kind: for a kind outside the two, yamale would print a
+# line for each shape and a third about a reason that is missing. So a none
+# without its reason passes here, and the reader refuses it by name. The
+# schema's own rule: a reason is text, where the reader makes text of a
+# number written there.
+proof:
+  kind: enum('chart', 'none')
+  reason: str(required=False)
+# `consumer`: the shape of each entry of `consumers.list`. The schema's own
+# rule: a name is text, where the reader makes text of a number written
+# there.
+consumer:
+  name: str(min=1)
+  authoritative: bool()
