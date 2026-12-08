@@ -239,11 +239,19 @@ role:
 # workflow without a dispatch input, or without a job that carries
 # permissions of its own, leaves the key out. In all three maps a name is
 # text, as at `verification.roles`.
+# `env` is the workflow file's top-level `env:` block, a map of a variable's
+# name to its value; a workflow without such a block leaves the key out. The
+# reader, scripts/lint-workflow-policy.sh, holds the block equal to the
+# declaration (Req 7.10, task 21.3). The schema's own rule: a value is text,
+# as a name is, so a bare 3 or a bare yes, a number and a boolean to the
+# parser, needs its quotes here and in the workflow file, as an option does
+# at `dispatch_input`.
 workflow:
   schedule: regex(r'^\s*\S+(\s+\S+){4}\s*$', required=False)
   inputs: map(include('dispatch_input'), key=str(), required=False)
   permissions: map(enum('read', 'write', 'none'), key=str())
   jobs: map(include('job'), key=str(), required=False)
+  env: map(str(), key=str(), required=False)
 # `dispatch_input`: the shape of each entry of a workflow's `inputs`, one
 # workflow_dispatch input. The reader holds these four fields equal to the
 # workflow file's. It drops the file's description before it compares, so a
