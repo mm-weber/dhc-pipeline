@@ -7,7 +7,11 @@
 # literal values to the declared ones. A declared schedule absent from its
 # workflow fails too (review D3, 2026-09-09: deleting build.yml's cron used
 # to pass with a notice, and Req 2.14 would have stopped silently), and both
-# workflow spellings, .yml and .yaml, are read.
+# workflow spellings, .yml and .yaml, are read. A variable in a workflow's
+# top-level `env:` block is held to `workflows.<file>.env` the same way
+# (task 21.3, Req 7.10 as amended): GitHub reads that block literally too, so
+# a value that differs from the declared one fails naming the workflow, the
+# variable and both values.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-workflow-policy.sh"
@@ -23,6 +27,8 @@ fresh() {
 workflows:
   cron.yml:
     schedule: "17 6 * * *"
+    env:
+      SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2
     permissions:
       contents: read
       packages: read
@@ -50,6 +56,8 @@ name: cron
 on:
   schedule:
     - cron: "17 6 * * *"
+env:
+  SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2
 permissions:
   contents: read
   packages: read
@@ -278,6 +286,44 @@ if [ "$rc" -eq 1 ] && grep -qF "wired-later.yml" <<<"$out" && grep -qF "drill" <
   pass "a differing input value fails naming the input and both values"
 else
   fail "a differing input value fails naming the input and both values" "exit=$rc" "$out"
+fi
+
+# 12 (task 21.3, Req 7.10 as amended): a variable in a workflow's top-level
+# `env:` block is a declared value like a schedule cron: the `workflows:`
+# entry names it under an `env` map, and a variable present on both sides
+# with another value fails naming the workflow, the variable and both values,
+# the cron-drift precedent of case 2. cron.yml is the one fixture workflow
+# with the block; the other two carry none and declare none, which case 1
+# passes. The drift is tried from either side: first the workflow's value
+# moves while the declaration stays, then the other way round. One fault is
+# one annotation: the run prints exactly one `::error` line, the one for
+# cron.yml, and every needle is looked for on that line, since spread over
+# several lines they would not say which variable holds which value. Each
+# value is held to its side in the lint's own wording for its other
+# differences (permissions, dispatch inputs): `workflow says <value>,
+# declared <value>`, the values in single quotes. A message that swapped the
+# two would send a reader to the wrong file.
+env_drift_line() {  # env_drift_line <the workflow's value> <the declared value>
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  grep '^::error file=\.github/workflows/cron\.yml::lint-workflow-policy: cron\.yml: ' <<<"$out" \
+    | grep -F "SCANNER_DB_REPOSITORY" | grep -F "workflow says '$1'" \
+    | grep -F "declared '$2'" | grep -qF "(Req 7.10)"
+}
+fresh
+sed -i 's|SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2|SCANNER_DB_REPOSITORY: mirror.example/scanner-db:2|' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_drift_line "mirror.example/scanner-db:2" "ghcr.io/acme/scanner-db:2"; then
+  pass "a workflow env value that differs from its declaration fails naming the variable and both values"
+else
+  fail "a workflow env value that differs from its declaration fails naming the variable and both values" "exit=$rc" "$out"
+fi
+fresh
+sed -i 's|SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2|SCANNER_DB_REPOSITORY: mirror.example/scanner-db:2|' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_drift_line "ghcr.io/acme/scanner-db:2" "mirror.example/scanner-db:2"; then
+  pass "a declared env value that differs from its workflow's fails naming the variable and both values"
+else
+  fail "a declared env value that differs from its workflow's fails naming the variable and both values" "exit=$rc" "$out"
 fi
 
 echo
