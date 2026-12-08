@@ -66,6 +66,7 @@ fresh() {
 verification:
   registry: ghcr.io/acme/dhc
   issuer: https://token.actions.githubusercontent.com
+  rekor: https://rekor.sigstore.dev
   roles:
     releaser:
       identity: $BUILD_ID
@@ -733,6 +734,45 @@ empty_openvex=$(grep -cE "^cosign attest .*--type openvex .*@(${INDEX}|${M1})( |
        "compiled documents: ${empty_compiled:-none}, want none" \
        "cosign attest --type openvex calls for the digest or its manifest: $empty_openvex, want 0" \
        "want an ::error:: line naming ghcr.io/acme/dhc/grafana@${INDEX} and 'could not be read through verification'" "$out"
+
+# 21: the retention lookup asks the declared log (task 21.3, slice 1.4; Req
+#     7.13; spec FR-3). The log's address is verification.rekor of the policy
+#     file under <root>, the file the issuer and the roles are read from. The
+#     sandbox declares another log than the public one and a replacement
+#     happens as in case 3, so a script that holds an address of its own asks
+#     the wrong log here: the lookup of the replaced entry (log index 4242)
+#     goes to the declared log, and no request names the public log.
+#     A set REATTEST_REKOR changes nothing: with a third address in it for a
+#     second run, the request still goes to the declared log and none names
+#     the third. Each run has its own sandbox.
+DECLARED_LOG="https://rekor.example.org"
+THIRD_LOG="https://rekor.third.example"
+WANT_LOOKUP="${DECLARED_LOG}/api/v1/log/entries?logIndex=4242"
+another_log() { # a fresh sandbox in which a replacement happens (case 3's), its policy file declaring DECLARED_LOG
+  fresh; jq '.statements += [{"vulnerability":{"name":"CVE-2026-00009"},"products":[{"@id":"pkg:oci/grafana@'"$INDEX"'"}],"status":"under_investigation","timestamp":"2026-08-01T00:00:00Z"}]' "$FIRST" > "$SB/prev.json"; envelope build "$SB/prev.json"
+  sed -i "s#^  rekor: https://rekor.sigstore.dev\$#  rekor: ${DECLARED_LOG}#" "$SB/root/catalogue-policy.yaml"
+}
+lookups() { grep '^curl ' "$STUB_ARGV" || echo none; }
+another_log
+out=$(unset REATTEST_REKOR; run); rc=$?
+grep -Fq -- "$WANT_LOOKUP" "$STUB_ARGV" \
+  && pass "another log declared: the replaced entry is looked up in the declared log, verification.rekor (Req 7.13)" \
+  || fail "another log declared: the replaced entry is looked up in the declared log, verification.rekor (Req 7.13)" \
+       "want a request to: $WANT_LOOKUP" "curl calls: $(lookups)" "rc=$rc" "record: $(cat "$SB/out/reattest.jsonl")"
+[ "$(calls '^curl .*rekor\.sigstore\.dev')" -eq 0 ] \
+  && pass "another log declared: no request names the public log" \
+  || fail "another log declared: no request names the public log" \
+       "want no curl call naming rekor.sigstore.dev" "curl calls: $(lookups)"
+another_log
+out=$(REATTEST_REKOR="$THIRD_LOG" run); rc=$?
+grep -Fq -- "$WANT_LOOKUP" "$STUB_ARGV" \
+  && pass "another log declared, REATTEST_REKOR set to a third address: the lookup still goes to the declared log" \
+  || fail "another log declared, REATTEST_REKOR set to a third address: the lookup still goes to the declared log" \
+       "want a request to: $WANT_LOOKUP" "curl calls: $(lookups)" "rc=$rc" "record: $(cat "$SB/out/reattest.jsonl")"
+[ "$(calls '^curl .*rekor\.third\.example')" -eq 0 ] \
+  && pass "another log declared, REATTEST_REKOR set to a third address: no request names the third address" \
+  || fail "another log declared, REATTEST_REKOR set to a third address: no request names the third address" \
+       "want no curl call naming ${THIRD_LOG}" "curl calls: $(lookups)"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
