@@ -292,6 +292,34 @@ added_passes "an added required attestation, cyclonedx from the releaser, passes
 added='    auditor: {identity: "https://github.com/example/repo/.github/workflows/audit.yml@refs/heads/main", attests: [vuln]}'
 added_passes "an added role with an https:// identity passes: a new entry of verification.roles needs no schema line" "/^verification:/,/^[a-z]/ s|^  roles:\$|&\\n$added|" "$added"
 
+# 9: workflows: the section is keyed by a workflow's file name, and beneath a workflow inputs is keyed by an input's name, permissions by a permission's name and
+# jobs by a job's name. The keys of all four maps are data and each map has one shape for its entries. A misspelled permissions block fails twice by name, in a
+# workflow and in a job; a field an input's shape does not name fails by its path, and so do a permission, an input type and a cron GitHub does not take; a new
+# workflow passes. Each fault is one line inside workflows and inside the one workflow's block, and replaces whatever value is there. A block ends at the next key
+# of its own depth, whatever that key starts with: a file name need not start with a small letter. yamale writes a file name into the path with its dot.
+# scripts/lint-workflow-policy.sh holds each workflow file equal to its declaration and judges no value: it reports every fault below as a difference, in an
+# annotation of the workflow file, and it passes the permission, the misspelled field, the type and the cron once the workflow file says the same.
+# validate.yml declares a schedule and this block and nothing else. Without the key the reader reads a declaration of no permissions
+misspelled "permisions for permissions in the declaration of validate.yml fails twice by name: workflows.validate.yml.permisions unexpected, workflows.validate.yml.permissions missing" '/^workflows:/,/^[a-z]/ { /^  validate\.yml:$/,/^  [^ #]/ s/^    permissions:/    permisions:/ }' workflows.validate.yml.permisions workflows.validate.yml.permissions
+# rescan.yml declares a job's block beneath its own, so the fault is anchored to the workflow's block, which ends at the next key of the workflow
+not_admitted "a permission worded admin, none of read, write and none, fails naming workflows.rescan.yml.permissions.contents" '/^workflows:/,/^[a-z]/ { /^  rescan\.yml:$/,/^  [^ #]/ { /^    permissions:$/,/^    [^ #]/ s/^      contents: .*/      contents: admin/ } }' workflows.rescan.yml.permissions.contents 1
+# required is a field an input may leave out, so its misspelling is one violation: the field that is there is unexpected and none is missing
+not_admitted "requried for required in a dispatch input fails naming workflows.build.yml.inputs.image.requried, a field the shape of an input does not name" '/^workflows:/,/^[a-z]/ { /^  build\.yml:$/,/^  [^ #]/ { /^    inputs:$/,/^    [^ #]/ { /^      image:$/,/^      [^ #]/ s/^        required:/        requried:/ } } }' workflows.build.yml.inputs.image.requried 1
+# the workflow files of this repository use string, choice and boolean; bool is no type GitHub takes for a workflow_dispatch input
+not_admitted "a dispatch input of type bool, no type GitHub takes, fails naming workflows.renovate.yml.inputs.dryRun.type" '/^workflows:/,/^[a-z]/ { /^  renovate\.yml:$/,/^  [^ #]/ { /^    inputs:$/,/^    [^ #]/ { /^      dryRun:$/,/^      [^ #]/ s/^        type: .*/        type: bool/ } } }' workflows.renovate.yml.inputs.dryRun.type 1
+# rescan.yml's schedule is written on its own line. build.yml's is the alias of release.schedule and takes that key's fault in case 5, so it is not the one
+# edited here. No line of this fault carries an anchor: one fault, one violation, and the ::error lines are counted
+not_admitted "a cron of four fields in a workflow's own schedule fails naming workflows.rescan.yml.schedule" '/^workflows:/,/^[a-z]/ { /^  rescan\.yml:$/,/^  [^ #]/ s/^    schedule: .*/    schedule: "17 6 * *"/ }' workflows.rescan.yml.schedule 1
+# a job is an entry of jobs, so its name stands in the path, and the block misspelled is the job's own and not the workflow's above it
+misspelled "permisions for permissions in the job release of build.yml fails twice by name: workflows.build.yml.jobs.release.permisions unexpected, workflows.build.yml.jobs.release.permissions missing" '/^workflows:/,/^[a-z]/ { /^  build\.yml:$/,/^  [^ #]/ { /^    jobs:$/,/^    [^ #]/ { /^      release:$/,/^      [^ #]/ s/^        permissions:/        permisions:/ } } }' workflows.build.yml.jobs.release.permisions workflows.build.yml.jobs.release.permissions
+# this assertion is green before the section is typed. It is here to refuse a schema that names today's seven workflows as its keys: a new workflow would then
+# need a schema line, and a map keyed by data needs none (FR-5). It was seen failing against such a schema in a fake repository (slice 1.8), and against one that
+# takes a file name ending in .yml alone: the reader reads .yml and .yaml (its header), and a workflow file it reads must be declared. The declaration is written
+# on one line, as a flow map: no schedule, written as null, and one permission, actions, a name no declaration holds today, so that a schema which lists
+# today's permission names as the fixed keys of a permissions block fails here too (seen in a fake repository as well)
+added='  docs.yaml: {schedule: null, permissions: {actions: read}}'
+added_passes "an added workflow, docs.yaml with a null schedule, passes: a new entry of workflows needs no schema line" "s|^workflows:\$|&\\n$added|" "$added"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-policy-schema tests passed"
