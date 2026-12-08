@@ -296,7 +296,7 @@ feeds:
   # Trivy's vulnerability database, an OCI artifact: TRIVY_DB_REPOSITORY in
   # build.yml and rescan.yml, each declared below as an alias of this value
   # (Req 6.55, 7.10).
-  trivy-db: &trivy_db ghcr.io/aquasecurity/trivy-db:2
+  trivy-db: &trivy_db mirror.example/aquasecurity/trivy-db:2
   # Grype's vulnerability database: GRYPE_DB_UPDATE_URL in build.yml and
   # rescan.yml, declared below the same way. The value is grype's own default
   # update-url (read with 'grype config' on 2026-12-03, and on the pinned
