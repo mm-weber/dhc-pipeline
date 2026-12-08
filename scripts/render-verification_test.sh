@@ -28,6 +28,7 @@ release:
 verification:
   registry: ghcr.io/acme/imgs
   issuer: https://issuer.example/oidc
+  rekor: https://rekor.sigstore.dev
   roles:
     releaser:
       identity: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
@@ -765,6 +766,32 @@ for m in report required off; do
   if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
 done
 rm -rf "$STEPDIR"
+
+# 11 (task 21.3, slice 1.2; Req 7.13, 7.8; spec FR-2): the log's address in
+#    the verification policy is the declared one, verification.rekor. The
+#    sandbox declares another log than the public one, so a render that holds
+#    the address as text of its own fails here. Every attestor carries it: as
+#    many url lines of the declared log as keyless entries, both counted from
+#    the rendered policy, and the public log's host nowhere. Under required
+#    too, where the provenance attestation brings one more attestor.
+for m in off required; do
+  prov_root "$m"
+  sed -i 's#^  rekor: https://rekor.sigstore.dev$#  rekor: https://rekor.example.org#' "$SB/catalogue-policy.yaml"
+  out=$("$RENDER" "$SB" 2>&1); rc=$?
+  entries=$(grep -cE '^ +- keyless:$' "$POL" 2>/dev/null)
+  declared=$(grep -cE '^ +url: https://rekor\.example\.org$' "$POL" 2>/dev/null)
+  if [ "${entries:-0}" -gt 0 ] && [ "$declared" = "$entries" ]; then
+    pass "another log declared (provenance $m): every attestor's log address is verification.rekor"
+  else
+    fail "another log declared (provenance $m): every attestor's log address is verification.rekor" "exit=$rc" "$out" \
+      "keyless entries: ${entries:-none}, url lines of the declared log: ${declared:-none}" "$(grep -nE '^ +url: ' "$POL" 2>&1)"
+  fi
+  if [ -f "$POL" ] && ! grep -qF "rekor.sigstore.dev" "$POL"; then
+    pass "another log declared (provenance $m): the public log's host stands nowhere in the policy"
+  else
+    fail "another log declared (provenance $m): the public log's host stands nowhere in the policy" "exit=$rc" "$(grep -nF "rekor.sigstore.dev" "$POL" 2>&1)"
+  fi
+done
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
