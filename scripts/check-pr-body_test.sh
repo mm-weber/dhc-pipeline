@@ -24,6 +24,15 @@
 # The heading line is exactly '## TL;DR' once blanks and CR are trimmed on
 # both sides: '## TL;DR: x' and '##TL;DR' are not it.
 #
+# One line may stand above the heading (owner's decision of 2026-12-08):
+# Renovate's truncation note, '> **Note:** This PR body was truncated due to
+# platform limits.', which Renovate 42 puts above a body it cut for GitHub's
+# size limit. As the first non-empty line it is passed over, and the next
+# non-empty line must be the heading. The line is compared as a literal (a
+# note that differs in a word, a mark or the case of a letter is another
+# line), trimmed like the heading, and passed over once: any other line above
+# the heading fails, a second note included.
+#
 # The ids that count: a requirement as the requirements document numbers it,
 # both numbers ('Req 7.4', 'Req 1.16'; 'Req 7' alone is not one) and a review
 # finding ('F28': an uppercase F standing alone, n at least 1; xF28, F28a and
@@ -153,6 +162,22 @@ This PR contains the following updates:
 📅 **Schedule**: Branch creation - At any time (no schedule defined).
 RENOVATE
 )
+# The opening of #411's body (kyverno 1.20.0, read from the GitHub API on
+# 2026-12-08): Renovate's truncation note, a blank line, then the prHeader
+BODY411_OPENING=$(cat <<'BODY411_OPENING'
+> **Note:** This PR body was truncated due to platform limits.
+
+## TL;DR
+
+Dependency update by Renovate (Req 3.2): the table below names each update, its source and age.
+
+This PR contains the following updates:
+
+| Package | Update | Change |
+|---|---|---|
+| [kyverno/kyverno](https://redirect.github.com/kyverno/kyverno) | minor | `1.19.2` → `1.20.0` |
+BODY411_OPENING
+)
 
 # 1, 2: the last two merged pull requests pass as they are
 fresh; run "$BODY467" mm-weber
@@ -274,6 +299,57 @@ grep -qF "'## TL;DR' heading" <<<"$OUT" && fail "the bare template passes the he
   || pass "the bare template passes the heading test"
 fresh; run "$(cat "$TEMPLATE")"$'\n\nServes Req 7.4.' mm-weber
 expect "the template with an id written outside its comments passes" 0 "$RC" "$OUT"
+
+# 14g: Renovate's truncation note above the heading is passed over (owner's
+# decision of 2026-12-08). Renovate 42 (smartTruncate in its platform utils)
+# puts this one line above a body it cut for GitHub's size limit; under
+# Renovate 41 the same cut came without a note. The fixture is the opening of
+# #411 as read from the GitHub API on 2026-12-08
+fresh; run "$BODY411_OPENING" mm-weber
+expect "the opening of #411, Renovate's truncation note above the heading, passes" 0 "$RC" "$OUT"
+
+# 14h: only that literal line, once, as the first non-empty line, is passed
+# over. The exception is for the one line Renovate writes: a line that only
+# resembles it, a second note, and a note that is not the first non-empty
+# line or not followed by the heading leave the body opening with something
+# else than '## TL;DR'. Each opening below fails on the heading and on
+# nothing else (the body names Req 7.4 under it): another quoted note; the
+# note twice; the note with words after it, without its full stop, without
+# the quote marker, without the bold markers, in other letter case, quoted
+# twice; other text between the note and the heading; other text above the
+# note; the note with no heading; the note above another heading
+NOTE='> **Note:** This PR body was truncated due to platform limits.'
+for opening in \
+  $'> **Note:** This PR body was shortened.\n\n## TL;DR' \
+  "$NOTE"$'\n\n'"$NOTE"$'\n\n## TL;DR' \
+  "$NOTE"$' See the release notes.\n\n## TL;DR' \
+  $'> **Note:** This PR body was truncated due to platform limits\n\n## TL;DR' \
+  $'**Note:** This PR body was truncated due to platform limits.\n\n## TL;DR' \
+  $'> Note: This PR body was truncated due to platform limits.\n\n## TL;DR' \
+  $'> **NOTE:** this pr body was truncated due to platform limits.\n\n## TL;DR' \
+  $'> > **Note:** This PR body was truncated due to platform limits.\n\n## TL;DR' \
+  "$NOTE"$'\n\nBumps kyverno to 1.20.0.\n\n## TL;DR' \
+  $'Bumps kyverno to 1.20.0.\n\n'"$NOTE"$'\n\n## TL;DR' \
+  "$NOTE" \
+  "$NOTE"$'\n\n## Summary'; do
+  fresh; run "$opening"$'\n\nReq 7.4.' mm-weber
+  shown=${opening//$'\n'/\\n} # the opening on one line, for the name
+  expect "the opening '$shown' fails on the heading" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR"
+  grep -qF 'requirement id' <<<"$OUT" && fail "the opening '$shown' passes the id test" "$OUT" \
+    || pass "the opening '$shown' passes the id test"
+done
+
+# 14i: the note is trimmed like the heading, since it is found the same way,
+# as the first non-empty line with CR and blanks stripped on both sides: the
+# opening of #411 with CRLF line ends (as the GitHub web form writes a body,
+# case 6), the note with blanks around it on its line, and the note with
+# blank lines above it and several below it all pass
+fresh; run "$(printf '%s\n' "$BODY411_OPENING" | sed 's/$/\r/')" mm-weber
+expect "the opening of #411 with CRLF line ends passes" 0 "$RC" "$OUT"
+fresh; run "  $NOTE"$' \t\n\n## TL;DR\n\nReq 7.4.' mm-weber
+expect "the truncation note with blanks around it on its line passes" 0 "$RC" "$OUT"
+fresh; run $'\n\n'"$NOTE"$'\n\n\n\n## TL;DR\n\nReq 7.4.' mm-weber
+expect "blank lines above the truncation note and several below it pass" 0 "$RC" "$OUT"
 
 # 15, 16: the body is inert: command substitution, backticks and expansions
 # in it run nothing, in a passing body and in a failing one
