@@ -3,8 +3,8 @@
 # `yamale -s catalogue-policy.schema.yaml catalogue-policy.yaml` in validate
 # and turns each violation into an error annotation naming the key by its
 # dotted path. yamale is strict, so a key this schema does not name fails.
-# Still open: the nine sections other than `release` and `triage` admit
-# anything beneath them. They close slice by slice.
+# Still open: the eight sections other than `release`, `verification` and
+# `triage` admit anything beneath them. They close slice by slice.
 #
 # `release`: each value mirrors what scripts/release-policy.sh refuses, and
 # every value the reader's header names passes here. The reader holds the
@@ -32,7 +32,57 @@ active_set: any()
 removed: any()
 proofs: any()
 compat_ceiling: any()
-verification: any()
+# `verification`: scripts/render-verification.sh writes the admission policy
+# and the consumer recipe from it, scripts/check-provenance.sh reads the
+# issuer, the releaser's identity and the `provenance` block, and other
+# scripts take single values. Where they judge at all they ask for a string
+# that is not empty, so most rules here are the schema's own and are named
+# at their keys. What a schema cannot check: that `required.signature` and
+# the roles listed under `required.attestations` are names of `roles`. The
+# renderer is the judge of that, and it ends on a Python trace that names
+# the role it did not find and no key.
+verification:
+  # No reader asks more than text that is not empty: build.yml holds each
+  # definition's image against it, scripts/check-visibility.sh cuts the host
+  # from it, the renderer writes it into the two policies.
+  registry: str(min=1)
+  # The schema's own rule, as at `triage.kev_feed`: the address starts with
+  # https://. The readers take any text that is not empty and hand it to
+  # cosign, or write it into the policy, as it is.
+  issuer: regex('^https://')
+  # A map keyed by the role's name, so a fork's new role needs no line here.
+  # The schema's own rule: a name is text, here and where `required` writes
+  # it; the renderer would take a number written alike in both places.
+  # check-provenance.sh asks for the role named releaser and for the form of
+  # its identity: there the reader stays the judge.
+  roles: map(include('role'), key=str())
+  required:
+    # The name of one role.
+    signature: str(min=1)
+    # A map keyed by attestation type; an entry lists the roles of which any
+    # one may attest it. The schema's own rules: the keys are the four types
+    # the renderer knows, and yamale names a key outside them at the map; a
+    # list names at least one role. The renderer leaves a key outside the
+    # four out of the policy without a word, and for an empty list it writes
+    # an attestor set without an entry.
+    attestations: map(list(str(min=1), min=1), key=enum('spdxjson', 'cyclonedx', 'vuln', 'openvex'))
+  # Required here whatever `release.provenance` says; the renderer reads it
+  # under report and required only. Both readers take the one predicate type
+  # and five strings that are not empty. The five are compared for equality
+  # with a statement's fields, so their form is the statement's and no rule
+  # of this schema.
+  provenance:
+    predicate_type: enum('https://slsa.dev/provenance/v1')
+    expectations:
+      builder_identity: str(min=1)
+      build_type: str(min=1)
+      source_repository: str(min=1)
+      workflow_path: str(min=1)
+      ref: str(min=1)
+  # The schema's own rule: an image named by a sha256 digest, in the form
+  # check-provenance.sh asks of a reference. scripts/verify-catalogue.sh
+  # asks only that the key is not empty.
+  control: regex(r'^[^@\s]+@sha256:[0-9a-f]{64}\Z')
 # `triage`: each value mirrors what scripts/triage-policy.sh refuses. That
 # reader takes its values from the parsed file, as yamale does, and not from
 # the file's text. Where it is stricter it stays the judge: an empty
@@ -97,3 +147,12 @@ label:
   name: str(min=1)
   color: regex(r'^[0-9A-Fa-f]{6}\Z')
   description: str()
+# `role`: the shape of each entry of `verification.roles`. The schema's own
+# rules: `identity` starts with https://, as the issuer does, where the
+# readers take any text that is not empty; and `attests` is a list of words
+# out of the four attestation types. Its readers ask whether a type is in
+# it, so a word outside the four is never asked for, and in a bare word
+# they would find a type by its letters. A role may attest nothing.
+role:
+  identity: regex('^https://')
+  attests: list(enum('spdxjson', 'cyclonedx', 'vuln', 'openvex'))
