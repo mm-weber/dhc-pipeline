@@ -19,6 +19,11 @@
 # declaration in type, options, default and required; its description is prose
 # GitHub shows on the run form, which the lint drops before comparing.
 #
+# Since task 21.3 (Req 7.10 as amended): a variable of a workflow's top-level
+# `env:` block is a declared value too, because GitHub reads that block as
+# literal YAML like a cron. A variable that stands in the block and under
+# `workflows.<file>.env` is held equal to its declaration.
+#
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
 set -euo pipefail
@@ -97,6 +102,16 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             # The D3 direction: a declared input the workflow lacks is drift
             # that silently drops a declared value.
             err(wf, f"declares workflow_dispatch input '{name}' in catalogue-policy.yaml but the workflow carries no such input")
+
+    # Environment values (task 21.3, Req 7.10 as amended): a variable of the
+    # top-level `env:` block is a declared value like a cron, listed by name
+    # under the declaration's `env` map. An absent block, an absent map and a
+    # null or empty one all read as no variables.
+    env = doc.get("env") or {}
+    decl_env = decl.get("env") or {}
+    for name in env:
+        if name in decl_env and env[name] != decl_env[name]:
+            err(wf, f"top-level env variable '{name}' differs from its declaration in workflows.{wf}.env: workflow says {env[name]!r}, declared {decl_env[name]!r}")
 
     def diff_perms(where, actual, wanted):
         actual = actual or {}
