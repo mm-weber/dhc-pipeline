@@ -77,7 +77,8 @@
 # and a previous document the registry shows,
 # or could not say whether there is one, that could not be read through
 # verification; 2 on unusable inputs (no
-# enumeration, no policy file, no issuer or openvex role).
+# enumeration, no policy file, no issuer or openvex role, no address of the
+# log under verification.rekor).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEFINITION_OF="${REATTEST_DEFINITION_OF:-$HERE/definition-of.sh}"
@@ -105,9 +106,12 @@ for role in (ver.get("roles") or {}).values():
 PY
 }
 ISSUER=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) or {}).get("verification",{}).get("issuer",""))' "$ROOT/catalogue-policy.yaml")
-REKOR=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) or {}).get("verification",{}).get("rekor",""))' "$ROOT/catalogue-policy.yaml")
+REKOR=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) or {}).get("verification",{}).get("rekor") or "")' "$ROOT/catalogue-policy.yaml")
 mapfile -t OPENVEX_IDS < <(ids_for openvex)
 [ -n "$ISSUER" ] && [ "${#OPENVEX_IDS[@]}" -gt 0 ] || { echo "::error::reattest: catalogue-policy.yaml names no issuer or no role that attests openvex — the previous document cannot be read through verification (Req 6.58)" >&2; exit 2; }
+# The log's address is declared or the run ends here: no key, a key without a
+# value (YAML null) and an empty string are one hole, read above as empty.
+[ -n "$REKOR" ] || { echo "::error::reattest: catalogue-policy.yaml verification.rekor is missing or empty, and this script keeps no default of its own (Req 7.13)" >&2; exit 2; }
 
 # <repo> <digest> -> JSON: {"openvex": n, "rekor": [logIndex...]} read from the
 # .att tag. n is 0 only when the registry answers the read with its error code
