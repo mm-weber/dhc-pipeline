@@ -3,8 +3,9 @@
 # `yamale -s catalogue-policy.schema.yaml catalogue-policy.yaml` in validate
 # and turns each violation into an error annotation naming the key by its
 # dotted path. yamale is strict, so a key this schema does not name fails.
-# Still open: the eight sections other than `release`, `verification` and
-# `triage` admit anything beneath them. They close slice by slice.
+# Still open: the seven sections other than `release`, `verification`,
+# `triage` and `workflows` admit anything beneath them. They close slice by
+# slice.
 #
 # `release`: each value mirrors what scripts/release-policy.sh refuses, and
 # every value the reader's header names passes here. The reader holds the
@@ -129,7 +130,19 @@ triage:
     superseded: str(min=1)
 feeds: any()
 consumers: any()
-workflows: any()
+# `workflows`: scripts/lint-workflow-policy.sh holds each workflow file equal
+# to its declaration here and judges no value: a permission worded admin, an
+# input of type bool and a cron of four fields pass it once the workflow
+# file says the same. So the value rules of this section are the schema's
+# own, and they are named at the shapes in the second document.
+# A map keyed by the workflow's file name, so a new workflow needs no line
+# here. The schema's own rule: a key is a file name, without a path, that
+# ends in .yml or .yaml, the two endings the reader reads; yamale names a
+# key outside the pattern at the map, not at the key. What a schema cannot
+# check: that a key is the name of a workflow file. The reader walks the
+# files and looks each one up here, so it refuses a file without a
+# declaration and passes a declaration without a file.
+workflows: map(include('workflow'), key=regex(r'^[^/]+\.ya?ml\Z'))
 governance: any()
 ---
 # `label`: the shape of each of the five entries of `triage.resolved_labels`.
@@ -156,3 +169,45 @@ label:
 role:
   identity: regex('^https://')
   attests: list(enum('spdxjson', 'cyclonedx', 'vuln', 'openvex'))
+# `workflow`: the shape of each entry of `workflows`, one workflow file's
+# declaration. `schedule` may be left out or hold null, and the reader reads
+# both as no schedule trigger. A cron is held to the pattern of
+# `release.schedule`: build.yml's is the alias of that key, so a faulty cron
+# there is named at both. `permissions` is required, where the reader reads
+# a missing block as one without an entry. It is a map keyed by the
+# permission's name, and each entry is one of the three levels GitHub takes.
+# A block written as one word (GitHub's read-all, write-all) is no map: the
+# reader ends on a Python trace there, and here it fails by its key.
+# `inputs` and `jobs` are maps keyed by an input's and a job's name; a
+# workflow without a dispatch input, or without a job that carries
+# permissions of its own, leaves the key out. In all three maps a name is
+# text, as at `verification.roles`.
+workflow:
+  schedule: regex(r'^\s*\S+(\s+\S+){4}\s*$', required=False)
+  inputs: map(include('dispatch_input'), key=str(), required=False)
+  permissions: map(enum('read', 'write', 'none'), key=str())
+  jobs: map(include('job'), key=str(), required=False)
+# `dispatch_input`: the shape of each entry of a workflow's `inputs`, one
+# workflow_dispatch input. The reader holds these four fields equal to the
+# workflow file's. It drops the file's description before it compares, so a
+# description has no place in a declaration: the reader refuses one as a
+# difference, and here it is a field the shape does not name. The schema's
+# own rules: `type` is required and is one of the five words GitHub's
+# documentation names for a dispatch input, of which this repository's
+# workflow files use string, choice and boolean; `required` is a boolean;
+# `default` is text, a boolean or a number, and yamale prints one line for
+# each of the three when it is none of them; an option is text, so a bare
+# 1 or a bare on, a number and a boolean to the parser, needs its quotes
+# here and in the workflow file. What a schema cannot check: that a
+# choice's default is one of its options.
+dispatch_input:
+  type: enum('string', 'choice', 'boolean', 'number', 'environment')
+  required: bool(required=False)
+  default: any(str(), bool(), num(), required=False)
+  options: list(str(), required=False)
+# `job`: the shape of each entry of a workflow's `jobs`, a job that carries
+# a permissions block of its own. That block is all a declaration holds of
+# a job, and it is required and typed as the workflow's is. A job without
+# an entry inherits the workflow's permissions.
+job:
+  permissions: map(enum('read', 'write', 'none'), key=str())
