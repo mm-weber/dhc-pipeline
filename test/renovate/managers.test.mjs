@@ -1543,7 +1543,9 @@ check(
   const defaults = getConfig();
   const full = mergeChildConfig(defaults, config);
   // A body as the pinned Renovate writes it for one resolved branch config.
-  const bodyFor = (resolved) =>
+  // `parts` replaces sections of it: the cut bodies at the end of this block
+  // need long release notes or a long updates table.
+  const bodyFor = (resolved, parts = {}) =>
     template
       .compile(defaults.prBodyTemplate, {
         header: getPrHeader(resolved),
@@ -1554,6 +1556,7 @@ check(
         configDescription: "\n\n---\n\n### Configuration\n\n:vertical_traffic_light: **Automerge**: Enabled.\n\n",
         controls: "\n\n---\n\n - [ ] <!-- rebase-check -->If you want to rebase/retry this PR, check this box\n\n",
         footer: `\n\n---\n\n${defaults.prFooter}`,
+        ...parts,
       }, false)
       .trim();
   const prCheck = (body) =>
@@ -1605,6 +1608,76 @@ check(
         const r = prCheck(bodyFor(resolved));
         check(`${name}: its body passes check-pr-body.sh as mm-weber`, r.status === 0, JSON.stringify({ status: r.status, stderr: r.stderr }));
       }
+    }
+  }
+
+  // A body Renovate cut for GitHub's size limit (Req 7.4; owner's decision
+  // of 2026-12-08). Renovate passes every body through its platform's
+  // massageMarkdown before it writes it, and the github platform cuts there
+  // (smartTruncate) once a body reaches maxBodyLength(). Renovate 42 puts one
+  // line of its own, the truncation note, and a blank line above a body it
+  // cut, so that body no longer opens with the prHeader. The required check
+  // failed pull request #411 on that line on 2026-12-08, after the bump to
+  // 42.68.5 (#495) had passed every check above: their bodies are a few
+  // hundred characters long and never go through massageMarkdown, so none of
+  // them is a cut body. scripts/check-pr-body.sh now passes over exactly that
+  // line, as a literal, once.
+  //
+  // These checks tie that literal to the pinned Renovate. A body longer than
+  // the limit is composed as above, cut by the platform's own function and
+  // judged by the script; the note's wording is asserted nowhere here. Both
+  // ways smartTruncate cuts are held: a body with a "### Release Notes"
+  // section before "### Configuration" (the release notes come from the
+  // pinned Renovate's getChangelogs) loses the end of its release notes and
+  // keeps the sections after them; any other body, here one with a long
+  // updates table, is cut off at the limit. The control shows the cut by the
+  // lengths, because an uncut body comes back changed as well (on github.com,
+  // the platform as loaded here, massageMarkdown rewrites github.com links,
+  // the footer's included), and the way by "### Configuration", kept in the
+  // first and gone in the second.
+  //
+  // A failing "passes check-pr-body.sh" check means a later Renovate words
+  // the note differently, puts it elsewhere or adds another line. It shows
+  // here, in the pull request that bumps Renovate, and not on live pull
+  // requests after the merge. Then scripts/check-pr-body.sh, its suite
+  // (scripts/check-pr-body_test.sh) and docs/CONVENTIONS.md follow the new
+  // note, or the owner decides otherwise. A failing control means the body
+  // was not cut the way described here: read smartTruncate again first.
+  {
+    const { massageMarkdown, maxBodyLength } = require("renovate/dist/modules/platform/github/index.js");
+    const { getChangelogs } = require("renovate/dist/workers/repository/update/pr/body/changelogs.js");
+    const limit = maxBodyLength();
+    // One line repeated until the lines alone are as long as the limit, so
+    // the body that holds them is longer.
+    const fill = (line) => line.repeat(Math.ceil(limit / line.length));
+    const releaseNotes = getChangelogs({
+      hasReleaseNotes: true,
+      upgrades: [
+        {
+          hasReleaseNotes: true,
+          repoName: "mm-weber/hardened-app",
+          depName: "mm-weber/hardened-app",
+          releases: [
+            { version: "1.2.3", releaseNotes: { url: "https://github.com/mm-weber/hardened-app/releases/tag/v1.2.3", body: fill("- one line of the release's notes\n") } },
+          ],
+        },
+      ],
+    });
+    const longTable = `\n\n${opening}\n\n| Package | Change |\n|---|---|\n${fill("| dhi.io/build | `abc1234` -> `def5678` |\n")}\n\n`;
+    for (const [what, way, parts, keepsConfiguration] of [
+      ["long release notes", "in the release notes", { changelogs: releaseNotes }, true],
+      ["a long updates table and no release notes", "at the limit", { table: longTable }, false],
+    ]) {
+      const composed = bodyFor(full, parts);
+      const cut = massageMarkdown(composed);
+      const head = cut.slice(0, 200);
+      check(
+        `pr body: control, a body with ${what} is longer than the pinned renovate's limit and its github platform cuts it ${way}`,
+        composed.length > limit && cut.length <= limit && cut !== composed && cut.includes("### Configuration") === keepsConfiguration,
+        JSON.stringify({ limit, composed: composed.length, cut: cut.length, unchanged: cut === composed, keepsConfiguration: cut.includes("### Configuration"), head }),
+      );
+      const r = prCheck(cut);
+      check(`pr body: a body with ${what}, cut ${way}, passes check-pr-body.sh as mm-weber`, r.status === 0, JSON.stringify({ status: r.status, stderr: r.stderr, head }));
     }
   }
 }
