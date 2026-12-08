@@ -24,7 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
-| policy-addresses_20261208 | pending | medium | [spec](./tracks/policy-addresses_20261208/spec.md) | [plan](./tracks/policy-addresses_20261208/plan.md) |
+| policy-addresses_20261208 | in progress | medium | [spec](./tracks/policy-addresses_20261208/spec.md) | [plan](./tracks/policy-addresses_20261208/plan.md) |
 | policy-schema_20261207 | completed | medium | [spec](./tracks/policy-schema_20261207/spec.md) | [plan](./tracks/policy-schema_20261207/plan.md) |
 | requirements-check_20261122 | in progress | high | [spec](./tracks/requirements-check_20261122/spec.md) | [plan](./tracks/requirements-check_20261122/plan.md) |
 | docs-consolidation_20261120 | completed | high | [spec](./tracks/docs-consolidation_20261120/spec.md) | [plan](./tracks/docs-consolidation_20261120/plan.md) |

@@ -365,6 +365,36 @@ added_passes "an added feed with an https:// address passes: a new entry of feed
 added='  - {definition: old-app, repository: ghcr.io/example/dhc/old-app, date: 2026-01-01, reason: upstream serves it, served_by: upstream}'
 added_passes "an added removed entry marked served_by: upstream passes: the one optional field its reader names" "s|^removed:\$|&\\n$added|" "$added"
 
+# 11: verification.rekor, the transparency log's address (task 21.3): a plain key of verification, beside issuer, that the schema requires and holds to issuer's
+# rule, an https:// address. An address that is not https:// fails naming the key, and so does a file without the key, as a required field that is missing;
+# another log with an https:// address passes.
+# Each fault is one line inside verification, found whatever address is there. The line carries no anchor: one fault, one violation, and the ::error lines are counted.
+# the scheme is the one thing wrong with this address, as with the issuer's in case 8
+not_admitted "a transparency log whose address is not https:// fails naming verification.rekor" '/^verification:/,/^[a-z]/ s|^  rekor: .*|  rekor: http://rekor.sigstore.dev|' verification.rekor 1
+# the key gone. edit wants a line changed and not a line taken out, so the key's line is emptied: to yamale's parser an empty line is no key. A key that is only
+# missing is one violation where a misspelled one is two, so misspelled does not fit: the annotation wanted is the key's own, from its start through yamale's
+# reason behind the path, the reason misspelled asks for
+name="a verification section without its log's address fails by name: verification.rekor missing"
+missing="::error file=catalogue-policy.yaml::lint-policy-schema: verification.rekor: Required field missing"
+fresh
+if edit "$name" '/^verification:/,/^[a-z]/ s|^  rekor: .*||'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! one_line "$out" "$missing" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$missing' and holds 'Req 7.12'" "$out"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one key missing, one violation" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+fi
+# this assertion is here to refuse a schema that names the public log as the key's only value: such a schema passes the two refusals above, and a fork with its
+# own log, the point of the key, is then refused. It was seen failing against such a schema in a fake repository (slice 1.1 of task 21.3)
+name="another log with an https:// address passes: verification.rekor is a fork's to set"
+fresh
+if edit "$name" '/^verification:/,/^[a-z]/ s|^  rekor: .*|  rekor: https://rekor.example.org|'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-policy-schema tests passed"

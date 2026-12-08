@@ -3,7 +3,7 @@
 **Track ID:** policy-addresses_20261208
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-08
-**Status:** [ ] phase 0 open (this pull request)
+**Status:** [~] phase 1 in progress (phase 0 in #498, merged 2026-12-08 as 57a032d)
 
 ## Overview
 
@@ -19,18 +19,18 @@ Worktree `policy-addresses` from main d247b73.
 
 ### Tasks
 
-- [ ] **0.1 The amendment** (Req 7.7, 7.10, 7.13): requirements.md amends 7.7 and 7.10, gains 7.13 and its amendment paragraph; design.md's policy-file paragraph names the addresses, their readers and what was rejected, and its error-handling table gains one row and one clause; tasks.md's entry 21.3 with its coverage; the ledger gains row 7.13, unexercised, awaiting phase 1's pull request
-- [ ] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
-- [ ] **0.3 The closing ticks of track policy-schema_20261207**: its plan, its metadata, the registry and the index, after #494 merged on 2026-12-08 as d247b73
-- [ ] **0.4 The pull request**: title `conductor: track policy-addresses_20261208, the log and feed addresses taken from the policy file (Req 7.13; task 21.3)`, a TL;DR, the four open questions each with its options, costs and a recommendation; the owner merges (checkpoint)
+- [x] **0.1 The amendment** (Req 7.7, 7.10, 7.13): requirements.md amends 7.7 and 7.10, gains 7.13 and its amendment paragraph; design.md's policy-file paragraph names the addresses, their readers and what was rejected, and its error-handling table gains one row and one clause; tasks.md's entry 21.3 with its coverage; the ledger gains row 7.13, unexercised, awaiting phase 1's pull request
+- [x] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
+- [x] **0.3 The closing ticks of track policy-schema_20261207**: its plan, its metadata, the registry and the index, after #494 merged on 2026-12-08 as d247b73
+- [x] **0.4 The pull request**: title `conductor: track policy-addresses_20261208, the log and feed addresses taken from the policy file (Req 7.13; task 21.3)`, a TL;DR, the four open questions each with its options, costs and a recommendation; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The twelve FR statements and criteria 7.7, 7.10 and 7.13 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-live-evidence.sh .` green after the requirements change; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number
+- [x] (2026-12-08, #498 merged as 57a032d) The twelve FR statements and criteria 7.7, 7.10 and 7.13 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-live-evidence.sh .` green after the requirements change; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number
 
 ## Phase 1: the addresses, their readers, the lint, the live exercise (one pull request)
 
-Dependency: phase 0 merged, and the owner's answers to the open questions, or none, which means as drafted. Worktree `policy-addresses-read` from the new main.
+Dependency: phase 0 merged, and the owner's answers to the open questions, or none, which means as drafted. The owner merged #498 and named no other answer, so the four stand as drafted. Worktree `policy-addresses-read` from the new main (57a032d).
 
 ### Tasks (slices 1.1 to 1.12: RED agent, GREEN agent, orchestrator commits)
 
