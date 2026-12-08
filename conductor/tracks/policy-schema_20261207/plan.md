@@ -3,7 +3,7 @@
 **Track ID:** policy-schema_20261207
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-07
-**Status:** [~] phase 1 in progress (phase 0 in #492, merged 2026-12-07 as 29557ee)
+**Status:** [x] completed (phase 0 in #492, merged 2026-12-07 as 29557ee; phase 1 in #494, merged 2026-12-08 as d247b73)
 
 ## Overview
 
@@ -46,21 +46,21 @@ Each slice adds one case to the suite. A case copies this repository's `catalogu
 - [x] **1.10 The validate steps** (FR-6; orchestrator, the lints are the test) (19002e8): `validate.yml` gains the step `policy file schema (Req 7.12)` after the revocation record's step and the suite's step among the suites; `yamllint`, `scripts/lint-workflow-policy.sh .` and the step lints rehearsed
 - [x] **1.11 The documents** (FR-9) (49bcfc5): the conventions rule with its check, the manual's policy-file passage, the validation lane in `docs/lanes.md` (its graph's step and its table row, naming Req 7.12), `conductor/tech-stack.md`, the policy file's header sentence
 - [x] **1.12 The live exercise** (FR-8) (drill c0e68ff, validate run 48024775705 red at the schema step alone; restore b34f71c, run 48024947191, the step and its suite green): the pull request opened as a draft; one commit misspells `kev_ceiling` in `catalogue-policy.yaml`; its validate run is read through the check run's annotations (red at the schema step, the annotation naming `triage.kev_cieling` and Req 7.12); the next commit restores the key and its run is green. Other steps of that run may be red too, because `triage-policy.sh` misses the key it reads: the entry says which
-- [~] **1.13 The record** (FR-8): ledger row 7.12 to `exercised`, induced by `pull request`, with both run ids; the LOG entry `## <date>: the policy file's schema refuses a misspelled key by name (task 21.2)`; `tasks.md` 21.1 and 21.2 ticked in the house shape
-- [ ] **1.14 The pull request**: title `feat: a schema for the policy file, a misspelled key fails by name (Req 7.12; task 21.2)`, a TL;DR, the open pull requests that touch the policy file listed in the body; ready for review once 1.12's green run is in; the owner merges (checkpoint)
+- [x] **1.13 The record** (FR-8) (5bb3d48): ledger row 7.12 to `exercised`, induced by `pull request`, with both run ids; the LOG entry `## <date>: the policy file's schema refuses a misspelled key by name (task 21.2)`; `tasks.md` 21.1 and 21.2 ticked in the house shape
+- [x] **1.14 The pull request** (#494, merged 2026-12-08 as d247b73): title `feat: a schema for the policy file, a misspelled key fails by name (Req 7.12; task 21.2)`, a TL;DR, the open pull requests that touch the policy file listed in the body; ready for review once 1.12's green run is in; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] `scripts/lint-policy-schema_test.sh` green; every suite green; `scripts/lint-policy-schema.sh .` prints its all-green line on this repository
-- [ ] The diff touches no reader (FR-7): `release-policy.sh`, `triage-policy.sh`, `definition-lib.sh`, `lint-workflow-policy.sh` unchanged
-- [ ] `yamllint catalogue-policy.schema.yaml catalogue-policy.yaml .github/workflows/validate.yml`; `scripts/lint-conventions.sh`; `scripts/lint-live-evidence.sh .`; `scripts/lint-log-anchors.sh all .`; the link check; the repository's lints as validate runs them, green
-- [ ] The pull request's validate run green on its last commit; its build and e2e matrices skipped (no definition and no chart changed)
+- [x] (2026-12-08, validate run 48032285533 on the merged head 493f8ed) `scripts/lint-policy-schema_test.sh` green, 57 of 57; every suite green; `scripts/lint-policy-schema.sh .` prints its all-green line on this repository
+- [x] (the squash d247b73 changes 18 files, none of the four) The diff touches no reader (FR-7): `release-policy.sh`, `triage-policy.sh`, `definition-lib.sh`, `lint-workflow-policy.sh` unchanged
+- [x] (the same run; the link check and the lints also rehearsed locally before each push) `yamllint catalogue-policy.schema.yaml catalogue-policy.yaml .github/workflows/validate.yml`; `scripts/lint-conventions.sh`; `scripts/lint-live-evidence.sh .`; `scripts/lint-log-anchors.sh all .`; the link check; the repository's lints as validate runs them, green
+- [x] (validate 48032285533, build 48032285604 and e2e 48032285771 on 493f8ed; main's validate after the merge, 48041650036, green) The pull request's validate run green on its last commit; its build and e2e matrices skipped (no definition and no chart changed)
 
 ## Final verification
 
-- [ ] FR-1 to FR-9 each have their evidence in the suite, the ledger, the LOG entry or this plan
-- [ ] Two pull requests merged by squash; no drill branch left open
-- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.3's by the order of RFC 0003 unless the owner picks another
+- [x] FR-1 to FR-9 each have their evidence in the suite, the ledger, the LOG entry or this plan
+- [x] Two pull requests merged by squash (#492, #494); no drill branch left open: the drill was two commits of #494's own branch
+- [x] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.3's: the pull request that opens track policy-addresses_20261208
 
 ## Deviations log
 
@@ -84,5 +84,6 @@ Each slice adds one case to the suite. A case copies this repository's `catalogu
 | 2026-12-08 | 1.9 | A feed's address is an `https://` address or an image reference, where FR-4 lists the feeds among the `https://` addresses; a removed entry's date is a date or the quoted text of one, and a faulty date names two lines; case 10 holds twelve assertions | `feeds.trivy-db` is `ghcr.io/aquasecurity/trivy-db:2`. No reader reads a feed's address (`lint-trust-table.sh` reads the names), so the rule is the schema's own. `definition-lib.sh` takes a date written bare or quoted, and yamale has one validator for each. A removed entry has an optional fifth field, `served_by: upstream`, which the file does not hold today | Kept; FR-4's note corrected in the spec with this slice. Three guards hold that a proof with its reason, a fifth feed and a removed entry with `served_by` pass |
 | 2026-12-08 | 1.9 | The image-reference pattern of a feed and of a removed entry's repository is short (a host with or without a port, a slash, a path without a blank) and not the reader's own; a proof's reason and a feed's name are text; every section is required, also the three their readers take as left out | The reader's `HOST` and `SEGMENT` pattern is 130 characters and would be a second copy to keep in step by hand; measured on 89 edited copies, the short one lets pass a removed repository without its host, in capitals or with a doubled separator, which `removed_pairs` still refuses, and a feed written as a path of two parts, which nothing refuses | Kept: the short rule cannot become stricter than its reader without anyone deciding it |
 | 2026-12-08 | 1.12 | The run on the restoring commit is not green as a whole, and no other step was red on the drill commit | The job stops at its first failed step, so the readers behind the schema step never ran on the misspelled file. On the restoring commit the schema step and its suite passed, and the run failed 99 steps later at "renovate validator signatures": npm's registry answered with text that is no JSON in four attempts (Req 7.5), and the token of this session cannot run a job again | Recorded as it happened in the ledger row and the LOG entry; the run of the record's commit is the next full run |
+| 2026-12-08 | 1.14 | The merged head is 493f8ed, one commit after the record's 5bb3d48 | #495 landed while #494 waited for review, and main's rules ask for an up-to-date branch; the owner merged main into the branch on GitHub | No conflict. The squash d247b73 has the tree of 493f8ed, and that head's validate run 48032285533 is the green run of the last commit |
 
 ---

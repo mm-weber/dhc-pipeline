@@ -8,11 +8,11 @@
 
 ## Active tracks
 
-### [~] policy-schema_20261207: The policy file held to a schema
+### [ ] policy-addresses_20261208: The log address and the feed addresses taken from the policy file
 
-**Description:** `catalogue-policy.yaml` gets a yamale schema beside it and one thin script that runs it in validate: a key the schema does not name, a missing required key or a value it does not admit fails naming the key by its dotted path and Req 7.12. Each reader refuses only what it reads, so a misspelled key that no reader asks for passes in silence today. The readers stay as they are. The first of the small steps of RFC 0003 (pull request #473) that the owner placed in this repository on 2026-12-07.
-**Priority:** medium (no clock; the later small steps add keys to the same file)
-**Folder:** [./tracks/policy-schema_20261207/](./tracks/policy-schema_20261207/)
+**Description:** The transparency log's address is declared as `verification.rekor` and read by the verification renderer and by the re-attestation's retention lookup; the EPSS address is read from `feeds.first-epss`; none keeps a default, a file without the address is a refusal naming the key. A workflow's top-level `env:` block is declared and held equal by the workflow policy lint, with the Trivy and Grype database variables in it as aliases of their feeds. Today the policy file lists the feeds as copies that nothing reads, and the log's address stands twice in code. cosign's own calls stay as they are. The second of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.13 added, 7.7 and 7.10 amended; task 21.3).
+**Priority:** medium (no clock)
+**Folder:** [./tracks/policy-addresses_20261208/](./tracks/policy-addresses_20261208/)
 
 ---
 
@@ -33,6 +33,15 @@
 ---
 
 ## Completed tracks
+
+### [x] policy-schema_20261207: The policy file held to a schema
+
+**Description:** `catalogue-policy.yaml` gets a yamale schema beside it and one thin script that runs it in validate: a key the schema does not name, a missing required key or a value it does not admit fails naming the key by its dotted path and Req 7.12. Each reader refuses only what it reads, so a misspelled key that no reader asks for passes in silence today. The readers stay as they are. The first of the small steps of RFC 0003 (pull request #473) that the owner placed in this repository on 2026-12-07.
+**Priority:** medium (no clock; the later small steps add keys to the same file)
+**Completed:** 2026-12-08 (phase 0 as #492, phase 1 as #494; the live refusal in the LOG entry of 2026-12-08. Carried, the owner's calls from #494's description: the six findings in existing scripts, none fixed by the track, and the rules that are the schema's own)
+**Folder:** [./tracks/policy-schema_20261207/](./tracks/policy-schema_20261207/)
+
+---
 
 ### [x] docs-consolidation_20261120: The documentation consolidated, every lane drawn with the decisions behind it
 
