@@ -5076,3 +5076,69 @@ live: a removed list that cannot be read, and a repository leaving the list
 again; tests hold both. In the data of 2026-12-07 each of the seven supported
 digests carries `attestation: attested` and `scanned: true`: none failed
 and none was skipped, so rows 6.63 and 6.64 still wait for their day.
+
+## 2026-12-08: the policy file's schema refuses a misspelled key by name (task 21.2)
+
+*Images: none (no rebuild: no value of the policy file changes). Live-evidence
+row 7.12; conductor track policy-schema_20261207; pull request #494; the
+first of the small steps of RFC 0003 that the owner placed in this
+repository on 2026-12-07.*
+
+**What changed.** `catalogue-policy.yaml` is held to a schema on every pull
+request. Until now each reader refused the keys it reads, so a key no reader
+asks for passed in silence, and a misspelled key is such a key: `kev_cieling:
+7d` written for `kev_ceiling` changed nothing and failed nothing.
+`catalogue-policy.schema.yaml` names every key of the file, and
+`scripts/lint-policy-schema.sh` runs yamale with it in validate and turns
+each refusal into an error annotation naming the file, the key's dotted path
+and Req 7.12. A run that could not judge (a file missing, yamale not on PATH
+or failing without a violation) exits 2 and says so.
+
+**The live exercise, on #494 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The check green on this repository | bdd2b2c, validate 48022642181 | the step "policy file schema (Req 7.12)" and its suite's step green, the run green |
+| A misspelled key refused by name | c0e68ff wrote `kev_cieling` for `kev_ceiling`; validate 48024775705 | red at that step alone; two annotations of `catalogue-policy.yaml`: `lint-policy-schema: triage.kev_cieling: Unexpected element (Req 7.12)` and `lint-policy-schema: triage.kev_ceiling: Required field missing (Req 7.12)` |
+| The key restored | b34f71c; validate 48024947191 | the step and its suite's step green again; the policy file byte for byte as before the drill |
+
+Two things about those runs, as they happened:
+
+- The job stops at its first failed step. On the drill commit the schema step
+  is the sixth, so the 100 steps behind it were skipped and no reader ran on
+  the misspelled file. The build, e2e, chart and PR body workflows were green.
+- The run on the restoring commit is not green as a whole. It failed 99 steps
+  behind the schema step, at "renovate validator signatures": npm's registry
+  answered with text that is no JSON in four attempts, and
+  `npm-audit-signatures.sh` reported the signatures as not judged (Req 7.5).
+  That is no step of this track; the same address answered with its
+  attestations when it was read again a few minutes later.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations. No run's log was read: the host that serves it is outside
+the devcontainer's allowlist.
+
+**What only the suite holds.** A value its key does not admit, a missing key
+of its own and the three ways a run cannot judge were not induced live. They
+are held by `scripts/lint-policy-schema_test.sh`: 10 cases, 57 assertions,
+each on a copy of this repository's own policy file with one fault.
+
+**What the build found, beyond its plan.** Each is a row of the track plan's
+deviations log, and the pull request puts the first two to the owner.
+
+- Several readers judge no value. `scripts/lint-workflow-policy.sh` holds
+  each workflow file equal to its declaration; `scripts/triage-policy.sh`
+  prints any feed address and takes any aperture word that has a ceiling.
+  Where no reader judges, the schema's rule is its own and says so in a
+  comment at its key.
+- Faults a reader passes in silence and the schema now names on the pull
+  request: `spdxjsn` for `spdxjson` under `verification.required.attestations`
+  took the SBOM requirement out of the rendered admission policy without a
+  word; `gatting: true` under `consumers` read as gating off; `public:
+  true#x` read as `true` by `scripts/release-policy.sh` and as text by YAML.
+- yamale 6.1.0, told of a schema that is not there by a relative name,
+  searches the parent directories and judges by a file of the same name. The
+  script looks for both files itself before yamale runs.
+- yamale's parser hands a bare `off` over as a boolean, so a list of the
+  three provenance words alone would have refused the position for a fork.
+  The schema admits it and the suite holds that.
