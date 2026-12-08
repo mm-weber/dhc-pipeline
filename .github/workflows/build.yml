@@ -66,7 +66,7 @@ jobs:
       names: ${{ steps.detect.outputs.names }}
       any: ${{ steps.detect.outputs.any }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -208,7 +208,7 @@ jobs:
       matrix:
         name: ${{ fromJSON(needs.changes.outputs.names) }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # binfmt for the arm64 half of the release build (restored by task 9.3;
       # the PR gate still builds amd64 only). The DHI frontend cross-compiles
@@ -217,17 +217,17 @@ jobs:
       # Both images pinned by multi-arch index digest (review F30), read from
       # Docker Hub's registry API on 2026-12-03 (twice, same digest; amd64 and
       # arm64 in the index); unpinned, the actions pull moving tags.
-      - uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
         with:
           # measured 2026-12-03
           image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
-      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
           # measured 2026-12-03
           driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
 
       - name: log in to dhi.io (frontend + builder pulls)
-        uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: dhi.io
           username: ${{ secrets.DHI_USERNAME }}
@@ -235,7 +235,7 @@ jobs:
 
       - name: log in to ghcr.io
         if: github.ref == 'refs/heads/main'
-        uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -375,7 +375,7 @@ jobs:
       - id: buildlocal
         name: scheduled rebuild, local only (Req 2.14)
         if: github.event_name == 'schedule'
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: image/${{ matrix.name }}
           file: image/${{ matrix.name }}/image.yaml
@@ -451,7 +451,7 @@ jobs:
         # than nine conditions that can drift apart. On the gha cache this
         # build is a replay of the local one above.
         if: github.event_name != 'schedule' || steps.psd.outputs.publish == 'true'
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: image/${{ matrix.name }}
           file: image/${{ matrix.name }}/image.yaml
@@ -1089,7 +1089,7 @@ jobs:
 
       - name: upload scan reports
         if: always() && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scan-${{ matrix.name }}
           # gv/*.json: the govulncheck JSON per binary, kept beyond the run

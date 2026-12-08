@@ -1969,19 +1969,19 @@ renovate_wf "          renovate-image: ghcr.io/renovatebot/renovate
 run_case "renovate image: the default renovate-image named, version quoted, passes" 0
 
 # 160: the real renovate.yml pins the index digest of
-#      ghcr.io/renovatebot/renovate:41.173.1 measured on 2026-12-03, passes with
+#      ghcr.io/renovatebot/renovate:42.68.5 measured on 2026-12-08, passes with
 #      the real lockfile, and is refused with that digest taken out
-RENOVATE_INDEX=sha256:e998e1218fe572e23278d8808186a310784f7cb2ac8055307183ffc51d3a59e5
+RENOVATE_INDEX=sha256:50ef7d2cdccb88d1f73c4c416620fc02b0c9584671f8a10298e5cce8893eaf40
 fresh; mkdir -p "$SB/.github/workflows" "$SB/test/renovate"
 cp "$HERE/../.github/workflows/renovate.yml" "$SB/.github/workflows/"
 cp "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/"
-if grep -qE "renovate-version: [\"']?41\.173\.1@$RENOVATE_INDEX[\"']?([[:space:]]|$)" "$SB/.github/workflows/renovate.yml"; then
-  echo "ok   renovate image: the real renovate.yml pins 41.173.1@$RENOVATE_INDEX"
+if grep -qE "renovate-version: [\"']?42\.68\.5@$RENOVATE_INDEX[\"']?([[:space:]]|$)" "$SB/.github/workflows/renovate.yml"; then
+  echo "ok   renovate image: the real renovate.yml pins 42.68.5@$RENOVATE_INDEX"
 else
-  echo "FAIL renovate image: the real renovate.yml does not pin renovate-version 41.173.1@$RENOVATE_INDEX"; FAILURES=$((FAILURES+1))
+  echo "FAIL renovate image: the real renovate.yml does not pin renovate-version 42.68.5@$RENOVATE_INDEX"; FAILURES=$((FAILURES+1))
 fi
-grep -q '2026-12-03' "$SB/.github/workflows/renovate.yml" \
-  || { echo "FAIL renovate image: the real renovate.yml gives no measuring date 2026-12-03"; FAILURES=$((FAILURES+1)); }
+grep -q '2026-12-08' "$SB/.github/workflows/renovate.yml" \
+  || { echo "FAIL renovate image: the real renovate.yml gives no measuring date 2026-12-08"; FAILURES=$((FAILURES+1)); }
 run_case "renovate image: the real renovate.yml with the real lockfile passes" 0
 RENOVATE_LINE=$(grep -n 'renovatebot/github-action@' "$SB/.github/workflows/renovate.yml" | cut -d: -f1)
 sed -i "s#@$RENOVATE_INDEX##" "$SB/.github/workflows/renovate.yml"

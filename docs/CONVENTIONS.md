@@ -162,7 +162,7 @@ with both, with a `Check:` naming no file in the repository, or with a
   are pinned by digest, BuildKit (`driver-opts: image=moby/buildkit:v0.35.1@sha256:…`
   of `setup-buildx-action`, default `buildx-stable-1`), binfmt
   (`image: tonistiigi/binfmt:qemu-v10.2.3@sha256:…` of `setup-qemu-action`,
-  default `latest`) and the Renovate bot (`renovate-version: 41.173.1@sha256:…`
+  default `latest`) and the Renovate bot (`renovate-version: 42.68.5@sha256:…`
   of `renovatebot/github-action`, default the major `41`, at the version the
   validator lockfile holds); and the Go that runs is the `toolchain` line of
   each go.mod (`toolchain go1.26.11` in `test/go.mod`), set as the job's
