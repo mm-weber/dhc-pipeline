@@ -57,7 +57,7 @@ No numeric coverage gate: the rule is one suite per script, every suite in CI, a
 
 ## Linting and formatting
 
-yamllint (`.yamllint`), gofmt and go vet, yamale schemas for chart pin manifests, the house lints under `scripts/lint-*.sh`, shellcheck directives kept in scripts.
+yamllint (`.yamllint`), gofmt and go vet, yamale schemas for the chart pin manifests, the revocation record and the policy file (`catalogue-policy.schema.yaml`, run through `scripts/lint-policy-schema.sh`, Req 7.12), the house lints under `scripts/lint-*.sh`, shellcheck directives kept in scripts.
 
 ## Decision log
 

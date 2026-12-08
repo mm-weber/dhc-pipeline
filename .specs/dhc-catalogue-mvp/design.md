@@ -278,6 +278,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      true; an aperture severity without a ceiling; a name outside the active set) stays
      with the readers. Rejected: a hand-written shape check (the two existing schemas show
      the tool does this) and JSON Schema (a second schema dialect beside yamale's).
+     As built (2026-12-08): where no reader judges a value (an address's `https://`, the
+     severity and attestation words, every value under `workflows`), the rule is the
+     schema's own and says so in a comment at its key. The script exits 2, naming the
+     cause, when yamale could not judge: told of a schema that is not there, yamale
+     searches the parent directories and judges by a file of the same name.
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built

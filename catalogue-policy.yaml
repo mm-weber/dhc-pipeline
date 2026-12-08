@@ -5,6 +5,9 @@
 # (Req 7.8), drift-checked in validate (Req 7.9); the workflows section is
 # what scripts/lint-workflow-policy.sh holds every literal schedule cron and
 # permissions block against (Req 7.10). Every value here is a fork switch.
+# The file's shape is held by catalogue-policy.schema.yaml (Req 7.12): a new
+# key needs its line there in the same pull request, or validate fails
+# naming the key.
 
 release:
   # Req 2.21 reads enabled; Req 2.4 binds the disabled branch (images stay
