@@ -7,11 +7,14 @@
 # literal values to the declared ones. A declared schedule absent from its
 # workflow fails too (review D3, 2026-09-09: deleting build.yml's cron used
 # to pass with a notice, and Req 2.14 would have stopped silently), and both
-# workflow spellings, .yml and .yaml, are read. A variable in a workflow's
-# top-level `env:` block is held to `workflows.<file>.env` the same way
+# workflow spellings, .yml and .yaml, are read. A workflow's top-level `env:`
+# block is held to `workflows.<file>.env` the same way, in both directions
 # (task 21.3, Req 7.10 as amended): GitHub reads that block literally too, so
-# a value that differs from the declared one fails naming the workflow, the
-# variable and both values.
+# a variable the workflow carries and the declaration lacks fails, and so
+# does a variable declared that the workflow lacks, each naming the workflow
+# and the variable; a value that differs from the declared one fails naming
+# the workflow, the variable and both values. A workflow without the block
+# and without a declared `env` passes.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-workflow-policy.sh"
@@ -324,6 +327,66 @@ if [ "$rc" -eq 1 ] && env_drift_line "ghcr.io/acme/scanner-db:2" "mirror.example
   pass "a declared env value that differs from its workflow's fails naming the variable and both values"
 else
   fail "a declared env value that differs from its workflow's fails naming the variable and both values" "exit=$rc" "$out"
+fi
+
+# 13 (task 21.3, Req 7.10 as amended): the block is held in both directions,
+# as a dispatch input is since task 16.8 (cases 9 and 10). A variable that
+# stood on one side only used to pass in silence, because case 12 looks only
+# at a variable present on both. Direction 1, the workflow carries a variable
+# its declaration lacks: first a second variable joins cron.yml's block, whose
+# declaration names SCANNER_DB_REPOSITORY only; then plain.yml gains a block
+# while its declaration has no `env` at all. Direction 2, a variable is
+# declared that the workflow lacks, the drift that silently drops a declared
+# value (case 10): first cron.yml loses its whole block while the declaration
+# stays; then plain.yml's declaration gains an `env` map while the workflow
+# stays without a block. Both runs on plain.yml use the very variable and
+# value that cron.yml carries and declares: a declaration counts for its own
+# workflow only. As in case 12, one fault is one annotation: the run prints
+# exactly one `::error` line, the one for the workflow at fault, and every
+# needle is looked for on that line. The wording is left free but for the
+# phrase that tells a reader the direction, the two the lint already uses for
+# a dispatch input: `not declared` where the workflow carries the variable,
+# `carries no` where only the declaration does. The guard, a workflow without
+# the block and without a declared `env`, is case 1: plain.yml and
+# wired-later.yml are such workflows and pass there.
+env_one_side_line() {  # env_one_side_line <workflow file> <variable> <the direction's phrase>
+  local line
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  line=$(grep '^::error' <<<"$out")
+  [[ "$line" == "::error file=.github/workflows/$1::lint-workflow-policy: $1: "* ]] || return 1
+  grep -F "$2" <<<"$line" | grep -F "$3" | grep -qF "(Req 7.10)"
+}
+fresh
+sed -i 's|^  SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2$|&\n  MATCHER_DB_UPDATE_URL: https://db.example/matcher/listing.json|' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_one_side_line cron.yml MATCHER_DB_UPDATE_URL "not declared"; then
+  pass "an undeclared env variable beside a declared one fails naming the workflow and the variable"
+else
+  fail "an undeclared env variable beside a declared one fails naming the workflow and the variable" "exit=$rc" "$out"
+fi
+fresh
+printf 'env:\n  SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2\n' >> "$SB/.github/workflows/plain.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_one_side_line plain.yml SCANNER_DB_REPOSITORY "not declared"; then
+  pass "an env block in a workflow that declares none fails naming the workflow and the variable"
+else
+  fail "an env block in a workflow that declares none fails naming the workflow and the variable" "exit=$rc" "$out"
+fi
+fresh
+sed -i '/^env:$/,/^  SCANNER_DB_REPOSITORY: /d' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_one_side_line cron.yml SCANNER_DB_REPOSITORY "carries no"; then
+  pass "a declared env variable absent from its workflow fails naming both"
+else
+  fail "a declared env variable absent from its workflow fails naming both" "exit=$rc" "$out"
+fi
+fresh
+sed -i 's|^  plain.yml:$|&\n    env:\n      SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2|' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_one_side_line plain.yml SCANNER_DB_REPOSITORY "carries no"; then
+  pass "an env variable declared for a workflow without the block fails naming both"
+else
+  fail "an env variable declared for a workflow without the block fails naming both" "exit=$rc" "$out"
 fi
 
 echo
