@@ -272,5 +272,69 @@ n=$(grep -c 'api\.first\.org' "$STUB_ARGV")
 [ "$n" = "0" ] && pass "another address declared: no call names api.first.org" \
   || fail "another address declared: no call names api.first.org" "calls naming it: $n" "$(cat "$STUB_ARGV")"
 
+# 6: no default (task 21.3, slice 1.7; Req 7.13; spec FR-5). A policy file
+#    that declares no address under feeds.first-epss ends the run with exit 2
+#    and one error line naming that key and the criterion; curl is not called
+#    and nothing is written, neither the output file nor a temporary one.
+#    Exit 2 and not 3: exit 3 says "the lookup failed, go on without scores",
+#    and a hole in the policy file is not that. The refusal is by name: a
+#    Python traceback is not one. Eight holes, one refusal: no policy file,
+#    one that is no YAML, an empty one, feeds without a value, no feeds key,
+#    and the key itself missing, without a value or an empty string. Each has
+#    a sandbox of its own and is one edit of its policy file (a sed script, or
+#    "removed" for the file taken away). Two of the edits leave the address
+#    standing under another key, which declares nothing.
+#    For the missing key two more runs, each in its own sandbox:
+#    - an earlier output file is there: it is byte for byte what it was. Exit
+#      3 removes a stale file because that run goes on; a refused run touches
+#      nothing.
+#    - the ids file holds no CVE id: refused all the same, and no {"data":[]}
+#      is written. A hole in the policy file is a hole on a day without
+#      findings too and must not wait for the first day with one.
+EARLIER='{"data":[{"cve":"CVE-2026-1111","epss":"0.5","percentile":"0.5","date":"2026-11-29"}]}'
+refused() { # name exit output: exit 2 and one error line of the script's own holding the key and the criterion, no traceback
+  local errs wrong=()
+  errs=$(grep '^::error::epss-lookup: ' <<<"$3")
+  [ "$2" -eq 2 ] || wrong+=("exit=$2, wanted 2")
+  [ "$(grep -c . <<<"$errs")" = "1" ] || wrong+=("$(grep -c . <<<"$errs") error line(s) of the script's own, wanted 1")
+  grep -F "feeds.first-epss" <<<"$errs" | grep -qF "Req 7.13" || wrong+=("no error line holds both feeds.first-epss and Req 7.13")
+  grep -qF "Traceback" <<<"$3" && wrong+=("the output holds a Python traceback")
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$1"; else fail "$1" "${wrong[@]}" "output: $3"; fi
+}
+while IFS='|' read -r hole edit; do
+  for also in "" "an earlier output file there" "no CVE id to ask"; do
+    # the two more runs are for the missing key only
+    [ -z "$also" ] || [ "$hole" = "no feeds.first-epss key" ] || continue
+    fresh; label="$hole${also:+, $also}"
+    if [ "$edit" = "removed" ]; then rm "$SB/repo/catalogue-policy.yaml"; else sed -i "$edit" "$SB/repo/catalogue-policy.yaml"; fi
+    [ "$also" = "an earlier output file there" ] && echo "$EARLIER" > "$SB/epss.json"
+    [ "$also" = "no CVE id to ask" ] && echo GHSA-hrxh-6v49-42gf > "$SB/cves.txt"
+    # the table below is this loop's stdin: the run gets none of it, so a
+    # script that reads its stdin cannot swallow the holes still to come
+    out=$(run </dev/null); rc=$?
+    refused "$label: the run is refused with exit 2 and one error line naming the key and Req 7.13" "$rc" "$out"
+    wrong=(); n=$(grep -c '^curl ' "$STUB_ARGV"); left=$(leftovers)
+    [ "$n" = "0" ] || wrong+=("$n curl call(s), wanted none: $(cat "$STUB_ARGV")")
+    [ -z "$left" ] || wrong+=("left beside the output file: $left")
+    if [ "$also" = "an earlier output file there" ]; then
+      name="curl is not called, the earlier output file is byte for byte what it was, nothing left behind"
+      cmp -s "$SB/epss.json" <(echo "$EARLIER") || wrong+=("epss.json is not what it was: $(cat "$SB/epss.json" 2>&1)")
+    else
+      name="curl is not called, no output file, nothing left behind"
+      [ ! -e "$SB/epss.json" ] || wrong+=("an output file was written: $(cat "$SB/epss.json" 2>&1)")
+    fi
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$label: $name"; else fail "$label: $name" "${wrong[@]}"; fi
+  done
+done <<'EOF'
+no policy file|removed
+a policy file that is no YAML|s/^feeds:$/feeds: [/
+an empty policy file|d
+feeds without a value|/^  first-epss: /d
+no feeds key|s/^feeds:$/triage:/
+no feeds.first-epss key|s/^  first-epss: /  cisa-kev: /
+feeds.first-epss without a value|s/^  first-epss: .*$/  first-epss:/
+feeds.first-epss an empty string|s/^  first-epss: .*$/  first-epss: ""/
+EOF
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all epss-lookup tests passed"
