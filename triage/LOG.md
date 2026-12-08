@@ -5142,3 +5142,102 @@ deviations log, and the pull request puts the first two to the owner.
 - yamale's parser hands a bare `off` over as a boolean, so a list of the
   three provenance words alone would have refused the position for a fork.
   The schema admits it and the suite holds that.
+
+## 2026-12-08: the declared addresses, a changed feed and a changed log refused by name (task 21.3)
+
+*Images: none (no rebuild: no address changes its value). Live-evidence rows
+7.13 and 7.10; conductor track policy-addresses_20261208; pull request #500;
+the second of the small steps of RFC 0003 that the owner placed in this
+repository on 2026-12-07.*
+
+**What changed.** `catalogue-policy.yaml` says of itself "Every value here is
+a fork switch". For five addresses that was not true. The transparency log's
+address stood nowhere in the file and twice in code; the EPSS address was
+text in `scripts/epss-lookup.sh`; and the four entries of `feeds` were copies
+that nothing read. A fork that mirrors the Trivy database edited
+`feeds.trivy-db`, both workflows kept pulling from ghcr.io, and nothing
+failed. Now:
+
+- `verification.rekor` declares the log. `scripts/render-verification.sh`
+  writes it for every attestor of the admission policy, and
+  `scripts/reattest.sh` asks it whether a replaced entry is still retained.
+  `REATTEST_REKOR` and its default are gone.
+- `scripts/epss-lookup.sh` asks `feeds.first-epss`.
+- None of the three keeps a default. A policy file without the address ends
+  the run with exit 2 and one error line naming the key and Req 7.13, before
+  anything is written, attested or asked.
+- The two scanner databases stay one line each in the `env:` block of
+  `build.yml` and `rescan.yml`, because GitHub reads that block as written.
+  Each line is declared under `workflows.<file>.env` as an alias of its feed,
+  and `scripts/lint-workflow-policy.sh` fails a pull request where a line
+  differs, is not declared, or is set a second time in a job, a step or a
+  `run:` text. `GRYPE_DB_UPDATE_URL` is new in both workflows; its value is
+  grype's own default.
+- The schema names the four feeds and a workflow's `env`.
+
+cosign's own calls are as they were: none names a log.
+
+**The live exercise, on #500 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The checks green on this repository | d915838, validate 48105805591, build 48105805793 | validate green; the canary build of `hardened-app` green, its step "VEX portability (Req 9.12)", where grype runs with `GRYPE_DB_UPDATE_URL` set, green with no warning that grype gave no record |
+| A feed changed in the policy file alone | 35879f5 wrote `mirror.example/aquasecurity/trivy-db:2` at `feeds.trivy-db`; validate 48109160268 | red at the step "workflow schedule + permissions vs policy file (Req 7.10)" alone; one annotation each for `build.yml` and `rescan.yml`: `lint-workflow-policy: build.yml: top-level env variable 'TRIVY_DB_REPOSITORY' differs from its declaration in workflows.build.yml.env: workflow says 'ghcr.io/aquasecurity/trivy-db:2', declared 'mirror.example/aquasecurity/trivy-db:2' (Req 7.10)` |
+| The feed restored, the log changed without its rendering | 27308ce wrote `https://rekor.drill.example` at `verification.rekor`; validate 48110855962 | red at the step "verification renderings drift check (Req 7.8, 7.9)" alone; the annotation of `policies/verify-catalogue-images.yaml`: `render-verification: policies/verify-catalogue-images.yaml differs from its rendered form (Req 7.9); edit catalogue-policy.yaml and re-run scripts/render-verification.sh` |
+| The log restored | e0c78fa; validate 48112101847 | both steps green again; the tree of this commit is the tree of d915838 |
+
+Three things about those runs, as they happened:
+
+- The job stops at its first failed step. On 35879f5 that is the sixteenth,
+  and on 27308ce the fifteenth, so the steps behind were skipped (90 and 91)
+  and no suite ran on the drilled file. The build, e2e, chart and PR body
+  workflows were green on both commits: the canary build scans with the
+  address the workflow file holds, which the drill did not touch.
+- The first drill shows why the lint and not the file decides: the declared
+  address had moved and both workflows still named the old one. That is the
+  fork's forgotten line, refused by name where it used to pass.
+- The second drill's address is not the one case 11 of the schema suite
+  writes into its copy (`https://rekor.example.org`). With that address in
+  the file the case's own edit changes nothing and it fails; seen in the
+  local rehearsal, so the drill took another.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations. No run's log was read: the host that serves it is outside
+the devcontainer's allowlist. So grype's part is read from the step's result
+and from the absence of the warning the step prints when grype gives no
+record, not from grype's own output.
+
+**What has no live run yet.** The EPSS lookup and the re-attestation run on
+main only, in the daily rescan. Their reads of the policy file, and the
+refusal of a policy file without its address in all three scripts, are held
+by the suites: `scripts/epss-lookup_test.sh` (48 assertions),
+`scripts/reattest_test.sh` (84), `scripts/render-verification_test.sh` (165).
+The first rescan after the merge is the first live run of the two reads. Of
+the lint's new rules only a value that differs was refused live: a variable
+on one side only and a declared variable set a second time lower down are
+held by `scripts/lint-workflow-policy_test.sh` (32 assertions).
+
+**What the build found, beyond its plan.** Each is a row of the track plan's
+deviations log, and the pull request puts the first two to the owner.
+
+- The rule against a second place searches a step's `run:` text for the
+  variable's name followed by `=`; it does not parse the shell. It finds an
+  assignment before a command, an `export` and a line written to
+  `$GITHUB_ENV`. It also refuses a comment of that shape, and it does not
+  find `read NAME`, `NAME+=` or the environment file's `NAME<<EOF` form. A
+  script a step calls is not read.
+- The three scripts refuse a missing key and an empty value and do not judge
+  the form of a value that is there. The schema holds the form on every pull
+  request: `first-epss: 5` fails validate naming `feeds.first-epss`.
+- A key without a value is not an empty string to a script that prints what
+  the parser hands it: `rekor:` reached `reattest.sh` as the text `None`, and
+  the lookup went to `None/api/v1/log/entries`. The read now gives nothing
+  for it and the refusal names the key.
+- The EPSS lookup's refusal comes before the ids are looked at. A day
+  without a CVE id wrote `{"data":[]}` without asking anyone, so a hole in
+  the policy file would have waited for the first day with a finding.
+- A schema that named the public log as the only value passed the two
+  refusals of the first slice; a guard that another `https://` log passes
+  closed that. Nothing showed that `trivy-db` and `grype-db` are required,
+  since their lines carry the anchors the workflow declarations alias and
+  cannot be taken out of a copy; their misspelling shows it.
