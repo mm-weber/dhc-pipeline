@@ -51,10 +51,10 @@ CT_DEP=helm/chart-testing
 
 # syft generates the SBOMs the release arm attests per platform manifest
 # (Req 2.9); its archive is a github tarball with the binary at the root.
-SYFT_VER=1.55.0
+SYFT_VER=1.57.2
 SYFT_ASSET="syft_${SYFT_VER}_linux_amd64.tar.gz"
 SYFT_URLDIR="anchore/syft/releases/download/v${SYFT_VER}"
-SYFT_PIN=bb65249542db5fedeeb4d3f9b018b75e7264dbfbbb10486f044581a92f90490d
+SYFT_PIN=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
 SYFT_DEP=anchore/syft
 
 # crane lists registry tags for the rescan enumeration (Req 2.22, task 9.3);
