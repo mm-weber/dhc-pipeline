@@ -774,5 +774,42 @@ grep -Fq -- "$WANT_LOOKUP" "$STUB_ARGV" \
   || fail "another log declared, REATTEST_REKOR set to a third address: no request names the third address" \
        "want no curl call naming ${THIRD_LOG}" "curl calls: $(lookups)"
 
+# 22: no default (task 21.3, slice 1.5; Req 7.13; spec FR-5). A policy file
+#     under <root> that declares no address under verification.rekor is an
+#     unusable input, as one without an issuer is: the run ends with exit 2
+#     and one error line naming that key and the criterion, before anything
+#     is attested, and no request is sent. A key without a value and an empty
+#     string are the same hole as no key. Each hole has a sandbox of its own
+#     in which a replacement would happen (case 21's another_log, the hole
+#     put where its address stood), so a run that goes on is seen attesting
+#     and looking up. Every run has case 21's third address in REATTEST_REKOR:
+#     a set variable is no declaration, so the refusal holds with it set, and
+#     a script that fell back to it would go on and ask that address. Refused,
+#     the run has called no tool: no cosign, neither attest nor
+#     verify-attestation, no curl, and no other stub, because a read of the
+#     registry by crane is a request too. The record holds no line; the script
+#     empties it before its refusals, so the file may be there.
+while IFS='|' read -r hole edit; do
+  another_log; sed -i "$edit" "$SB/root/catalogue-policy.yaml"
+  out=$(REATTEST_REKOR="$THIRD_LOG" run); rc=$?
+  errs=$(grep '^::error::reattest: ' <<<"$out"); wrong=()
+  [ "$rc" -eq 2 ] || wrong+=("exit=$rc, wanted 2")
+  [ "$(grep -c . <<<"$errs")" = "1" ] || wrong+=("$(grep -c . <<<"$errs") error line(s) of the script's own, wanted 1")
+  grep -F "verification.rekor" <<<"$errs" | grep -qF "Req 7.13" || wrong+=("no error line holds both verification.rekor and Req 7.13")
+  name="$hole: the run is refused with exit 2 and one error line naming the key and Req 7.13"
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}" "output: $out"; fi
+  wrong=(); record_lines=$(grep -c . "$SB/out/reattest.jsonl" 2>/dev/null || true)
+  [ "$(calls '^cosign ')" -eq 0 ] || wrong+=("$(calls '^cosign attest ') cosign attest and $(calls '^cosign verify-attestation ') cosign verify-attestation call(s), wanted no cosign call")
+  [ "$(calls '^curl ')" -eq 0 ] || wrong+=("$(calls '^curl ') curl call(s), wanted none: $(lookups)")
+  [ ! -s "$STUB_ARGV" ] || wrong+=("$(calls .) call(s) to the stubs in all, wanted none")
+  [ "${record_lines:-0}" -eq 0 ] || wrong+=("$record_lines line(s) in the record, wanted none: $(cat "$SB/out/reattest.jsonl")")
+  name="$hole: nothing was attested and nothing was asked, no tool was called and the record holds no line"
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+done <<'EOF'
+no verification.rekor key|/^  rekor: /d
+verification.rekor without a value|s/^  rekor: .*$/  rekor:/
+verification.rekor an empty string|s/^  rekor: .*$/  rekor: ""/
+EOF
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
