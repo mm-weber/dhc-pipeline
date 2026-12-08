@@ -2,7 +2,8 @@
 # render-verification.sh [--check] [root]: render the verification artifacts
 # from catalogue-policy.yaml's `verification` section (Req 7.8), the single
 # committed home of the issuer, role identities, registry namespace and
-# required predicate types (Req 7.7).
+# required predicate types (Req 7.7) and of the transparency log's address,
+# written as every attestor's log address (Req 7.13).
 #
 # Renders:
 #   - policies/verify-catalogue-images.yaml   (Kyverno verifyImages, Req 2.23;
@@ -62,7 +63,7 @@ aperture = ",".join((whole.get("triage") or {}).get("aperture") or [])
 if not aperture:
     print("::error::render-verification: catalogue-policy.yaml triage.aperture is missing (Req 6.49)", file=sys.stderr)
     sys.exit(2)
-registry, issuer = pol["registry"], pol["issuer"]
+registry, issuer, rekor = pol["registry"], pol["issuer"], pol["rekor"]
 roles, required = pol["roles"], pol["required"]
 
 # Req 2.28, ADR 0005 decision 5 as amended 2026-11-13: only the required mode
@@ -114,7 +115,7 @@ def keyless(role, indent):
         f"{pad}    subject: {roles[role]['identity']}\n"
         f"{pad}    issuer: {issuer}\n"
         f"{pad}    rekor:\n"
-        f"{pad}      url: https://rekor.sigstore.dev\n"
+        f"{pad}      url: {rekor}\n"
     )
 
 sig_role = required["signature"]
