@@ -820,8 +820,9 @@ jobs:
           # changes. Exit 0: the scores are on disk. Exit 3: the lookup
           # failed and no epss.json is left; the day is recorded as this
           # step's output, the reporter writes it into the EPSS cell and the
-          # run warns. Any other code (2: usage, or a cves.txt the script
-          # cannot read) fails this step.
+          # run warns. Any other code (2: usage, a cves.txt the script cannot
+          # read, or a policy file that declares no address under
+          # feeds.first-epss, Req 7.13) fails this step.
           rc=0
           scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json" || rc=$?
           case "$rc" in
