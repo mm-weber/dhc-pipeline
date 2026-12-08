@@ -109,6 +109,26 @@ misspelled() { # name, sed expression (the fault), the dotted path of the key as
   elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 2: one misspelled key, its two violations" "$out"
   else expect "$name" 1 "$rc" "$out"; fi
 }
+# added_passes: the shape of a new entry of a map keyed by data, the entry being ONE line put into a fresh sandbox right behind the map's own line: exit 0, the
+# all-green line, no ::error line. edit wants a line changed and this is a line added, so the copy is compared here: unless it differs from the policy file by that
+# one added line and by no other, the assertion fails saying so and the script is not run. The same when another line of the copy starts as the added one does,
+# through the colon behind its key: the entry is then a key written twice, of which yamale's parser keeps the last without a word, and no new entry was judged
+added_passes() { # name, sed expression (puts the line in), the line
+  local name="$1" line="$3" copy delta alike out rc
+  fresh; copy="$SB/catalogue-policy.yaml"
+  sed "$2" "$copy" > "$copy.added"; delta=$(diff "$copy" "$copy.added"); mv "$copy.added" "$copy"
+  alike=$(awk -v start="${line%%:*}:" 'index($0, start) == 1 { n++ } END { print n + 0 }' "$copy")
+  if [ "$(grep -c '^[<>]' <<<"$delta")" -ne 1 ] || ! grep -qxF -- "> $line" <<<"$delta"; then
+    fail "$name" "the entry did not go in: the copy must differ from the policy file by the one added line '$line' and by no other; fix the insertion in this case, the script was not run on it" "$(head -n 12 <<<"$delta")"
+  elif [ "$alike" -ne 1 ]; then
+    fail "$name" "the entry is not new: $alike lines of the copy start with '${line%%:*}:', wanted the added one alone; add an entry the policy file does not hold, the script was not run on it"
+  else
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+    elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+    else expect "$name" 0 "$rc" "$out"; fi
+  fi
+}
 
 # 1: this repository's file passes with the all-green line, and a top-level key the schema does not name fails by name
 fresh
@@ -237,6 +257,40 @@ else
   elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
   else expect "$name" 0 "$rc" "$out"; fi
 fi
+
+# 8: verification: the section, required, provenance and its five expectations are fixed maps that name their keys; roles is keyed by a role's name and
+# required.attestations by an attestation type, so the keys of those two are data and each has one shape for its entries. A misspelled key fails twice by name,
+# an address that is not https://, a control without a digest and a fault inside an entry fail by the key's path, a new entry of either map passes.
+# Each fault is one line inside verification and inside its sub-map, and replaces whatever value is there. No line of the section carries an anchor, so one fault
+# is one violation and the ::error lines are counted.
+# buildType is the statement's own name for the field and build_type the policy file's. scripts/check-provenance.sh refuses a file without the key by name, and so
+# does scripts/render-verification.sh while release.provenance is not off
+misspelled "buildType for build_type among the provenance expectations fails twice by name: verification.provenance.expectations.buildType unexpected, verification.provenance.expectations.build_type missing" '/^verification:/,/^[a-z]/ { /^  provenance:$/,/^  [a-z]/ { /^    expectations:$/,/^    [a-z]/ s/^      build_type:/      buildType:/ } }' verification.provenance.expectations.buildType verification.provenance.expectations.build_type
+# a role is an entry of roles, so its name stands in the path. No reader misses attests by name: the role then attests nothing, and scripts/reattest.sh,
+# scripts/fetch-sboms.sh and scripts/package-set-diff.sh read what is published through one identity fewer
+misspelled "atests for attests in the role releaser fails twice by name: verification.roles.releaser.atests unexpected, verification.roles.releaser.attests missing" '/^verification:/,/^[a-z]/ { /^  roles:$/,/^  [a-z]/ { /^    releaser:$/,/^    [a-z]/ s/^      attests:/      atests:/ } }' verification.roles.releaser.atests verification.roles.releaser.attests
+# the scheme is the one thing wrong with this identity. It is the other role's, so each of the two entries is held to the shape once. No reader looks at the
+# scheme: check-provenance.sh takes any for the releaser, and the rest hand on whatever is written
+not_admitted "a role's identity whose address is not https:// fails naming verification.roles.re-attester.identity" '/^verification:/,/^[a-z]/ { /^  roles:$/,/^  [a-z]/ { /^    re-attester:$/,/^    [a-z]/ s|^      identity: .*|      identity: http://github.com/example/repo/.github/workflows/rescan.yml@refs/heads/main| } }' verification.roles.re-attester.identity 1
+# the same kind of address at a plain key of the section
+not_admitted "an issuer whose address is not https:// fails naming verification.issuer" '/^verification:/,/^[a-z]/ s|^  issuer: .*|  issuer: http://token.actions.githubusercontent.com|' verification.issuer 1
+# a tag where the digest belongs, the one thing wrong with this reference. No reader looks at its form: scripts/verify-catalogue.sh asks only that the key is not empty
+not_admitted "a control pinned by a tag and by no digest fails naming verification.control" '/^verification:/,/^[a-z]/ s|^  control: .*|  control: ghcr.io/example/dhc/grafana:13.0.4-alpine3.23|' verification.control 1
+# a bare word where the list of roles belongs, inside an entry of the map keyed by attestation type. render-verification.sh takes the word's letters for roles
+# and ends on a Python trace that names the first of them, r, and no key
+not_admitted "a required attestation that holds a word and no list of roles fails naming verification.required.attestations.spdxjson" '/^verification:/,/^[a-z]/ { /^  required:$/,/^  [a-z]/ { /^    attestations:$/,/^    [a-z]/ s/^      spdxjson: .*/      spdxjson: releaser/ } }' verification.required.attestations.spdxjson 1
+# render-verification.sh walks four attestation types and drops any other key without a word: the misspelling takes the SBOM requirement out of the
+# rendered admission policy, and no script names the key. yamale names a key outside the pattern at the map, as in case 7, so the annotation wanted is the map's
+not_admitted "a required attestation keyed by a word that is no attestation type fails naming verification.required.attestations, the map" '/^verification:/,/^[a-z]/ { /^  required:$/,/^  [a-z]/ { /^    attestations:$/,/^    [a-z]/ s/^      spdxjson:/      spdxjsn:/ } }' verification.required.attestations 1
+# these two assertions are green before the section is typed. They are here to refuse a schema that names today's entries as the keys of either map: one more
+# required attestation or a fork's new role would then need a schema line, and a map keyed by data needs none (FR-5). Each was seen failing against such a schema
+# in a fake repository (slice 1.7). The type added is cyclonedx, one of the four render-verification.sh knows and one the releaser attests: a type outside the four
+# it leaves out of the rendered policy without a word, so a schema may refuse such a type as a key. The role is written on one line, as a flow map, the way the
+# resolved labels are written, and its identity has the form check-provenance.sh asks of the releaser's
+added="      cyclonedx: [releaser]"
+added_passes "an added required attestation, cyclonedx from the releaser, passes: a new entry of verification.required.attestations needs no schema line" "/^verification:/,/^[a-z]/ { /^  required:\$/,/^  [a-z]/ s|^    attestations:\$|&\\n$added| }" "$added"
+added='    auditor: {identity: "https://github.com/example/repo/.github/workflows/audit.yml@refs/heads/main", attests: [vuln]}'
+added_passes "an added role with an https:// identity passes: a new entry of verification.roles needs no schema line" "/^verification:/,/^[a-z]/ s|^  roles:\$|&\\n$added|" "$added"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
