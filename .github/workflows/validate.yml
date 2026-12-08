@@ -13,7 +13,7 @@ jobs:
     name: yamllint, pin lint, policy tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the lints below that compare with a base: a pull request's (task 14.2, F8, F17, F23), a push's (F8, F17, F23)
 
@@ -564,9 +564,9 @@ jobs:
       # (review F30, Req 7.5; lint-pins.sh holds the two equal).
       GOTOOLCHAIN: go1.26.11
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.0'
           cache-dependency-path: test/go.sum
@@ -651,9 +651,9 @@ jobs:
       # (review F30, Req 7.5; lint-pins.sh holds the two equal).
       GOTOOLCHAIN: go1.25.14
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.25.7'
           cache: false # stdlib-only tool, no go.sum to key a cache on

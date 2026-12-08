@@ -53,16 +53,16 @@ jobs:
   renovate:
     runs-on: ubuntu-latest
     steps:
-      - uses: renovatebot/github-action@a447f09147d00e00ae2a82ad5ef51ca89352da80 # v43.0.9
+      - uses: renovatebot/github-action@ea850436a5fe75c0925d583c7a02c60a5865461d # v43.0.20
         with:
           token: ${{ secrets.RENOVATE_TOKEN }}
           # The bot image by digest (review F30 part 3, Req 7.5): the action
           # runs ghcr.io/renovatebot/renovate:<renovate-version>, by default
           # the moving tag '41'. The version is the one the validator's
           # lockfile holds (test/renovate/package-lock.json); the digest is
-          # the OCI index of ghcr.io/renovatebot/renovate:41.173.1, measured
-          # 2026-12-03 (scripts/lint-pins.sh checks both).
-          renovate-version: 41.173.1@sha256:e998e1218fe572e23278d8808186a310784f7cb2ac8055307183ffc51d3a59e5
+          # the OCI index of ghcr.io/renovatebot/renovate:42.68.5, measured
+          # 2026-12-08 (scripts/lint-pins.sh checks both).
+          renovate-version: 42.68.5@sha256:50ef7d2cdccb88d1f73c4c416620fc02b0c9584671f8a10298e5cce8893eaf40
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
@@ -86,7 +86,7 @@ jobs:
       # runs whatever the Renovate step's outcome: the token is the question,
       # not the run. The checkout only brings the script; Renovate itself
       # needs none.
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: always()
         with:
           persist-credentials: false

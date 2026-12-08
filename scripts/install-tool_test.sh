@@ -39,22 +39,22 @@ KYVERNO_DEP=kyverno/kyverno
 # helm's binaries live on get.helm.sh (the GitHub release carries source
 # only), so its fixture sits at the served root; ct is a github tarball whose
 # archive also ships the lint configs ct needs at runtime.
-HELM_VER=4.3.1
+HELM_VER=4.3.2
 CT_VER=3.15.0
 HELM_ASSET="helm-v${HELM_VER}-linux-amd64.tar.gz"
 CT_ASSET="chart-testing_${CT_VER}_linux_amd64.tar.gz"
 CT_URLDIR="helm/chart-testing/releases/download/v${CT_VER}"
-HELM_PIN=0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+HELM_PIN=d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
 CT_PIN=467561730f25fe09d5e6cd09a3e1f6aa759871c657a57602947c716d9be2c583
 HELM_DEP=helm/helm
 CT_DEP=helm/chart-testing
 
 # syft generates the SBOMs the release arm attests per platform manifest
 # (Req 2.9); its archive is a github tarball with the binary at the root.
-SYFT_VER=1.55.0
+SYFT_VER=1.57.2
 SYFT_ASSET="syft_${SYFT_VER}_linux_amd64.tar.gz"
 SYFT_URLDIR="anchore/syft/releases/download/v${SYFT_VER}"
-SYFT_PIN=bb65249542db5fedeeb4d3f9b018b75e7264dbfbbb10486f044581a92f90490d
+SYFT_PIN=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
 SYFT_DEP=anchore/syft
 
 # crane lists registry tags for the rescan enumeration (Req 2.22, task 9.3);

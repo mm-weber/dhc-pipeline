@@ -63,16 +63,16 @@ KYVERNO_VERSION="1.19.2"
 KYVERNO_SHA256="357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a"
 
 # renovate: datasource=github-releases depName=helm/helm
-HELM_VERSION="4.3.1"
-HELM_SHA256="0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b"
+HELM_VERSION="4.3.2"
+HELM_SHA256="d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983"
 
 # renovate: datasource=github-releases depName=helm/chart-testing
 CT_VERSION="3.15.0"
 CT_SHA256="467561730f25fe09d5e6cd09a3e1f6aa759871c657a57602947c716d9be2c583"
 
 # renovate: datasource=github-releases depName=anchore/syft
-SYFT_VERSION="1.55.0"
-SYFT_SHA256="bb65249542db5fedeeb4d3f9b018b75e7264dbfbbb10486f044581a92f90490d"
+SYFT_VERSION="1.57.2"
+SYFT_SHA256="ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
 
 # renovate: datasource=github-releases depName=google/go-containerregistry
 CRANE_VERSION="0.22.1"

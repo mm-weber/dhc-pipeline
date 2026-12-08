@@ -40,7 +40,7 @@ jobs:
       names: ${{ steps.detect.outputs.names }}
       any: ${{ steps.detect.outputs.any }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -124,14 +124,14 @@ jobs:
       # it loaded, since a loaded image cannot match an index digest (the
       # reason the catalogue images are pulled, below). Test scaffolding, not
       # a shipped image; the probe-image Renovate manager tracks it.
-      PROBE_IMAGE: ghcr.io/curl/curl-container/curl-multi:8.11.1@sha256:2db4e6a8fd6a0e4d0db5828b2722cf6db15c3005178a4c65588b903e4784ba11
+      PROBE_IMAGE: ghcr.io/curl/curl-container/curl-multi:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
       ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.0'
           cache-dependency-path: test/go.sum
@@ -289,7 +289,7 @@ jobs:
 
       - name: upload diagnostics
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-diagnostics-${{ matrix.component }}
           path: e2e-artifacts/
