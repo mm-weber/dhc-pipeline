@@ -24,6 +24,12 @@
 # The heading line is exactly '## TL;DR' once blanks and CR are trimmed on
 # both sides: '## TL;DR: x' and '##TL;DR' are not it.
 #
+# One line may stand above the heading (owner's decision of 2026-12-08):
+# Renovate's truncation note, '> **Note:** This PR body was truncated due to
+# platform limits.', which Renovate 42 puts above a body it cut for GitHub's
+# size limit. As the first non-empty line it is passed over, and the next
+# non-empty line must be the heading.
+#
 # The ids that count: a requirement as the requirements document numbers it,
 # both numbers ('Req 7.4', 'Req 1.16'; 'Req 7' alone is not one) and a review
 # finding ('F28': an uppercase F standing alone, n at least 1; xF28, F28a and
@@ -153,6 +159,22 @@ This PR contains the following updates:
 📅 **Schedule**: Branch creation - At any time (no schedule defined).
 RENOVATE
 )
+# The opening of #411's body (kyverno 1.20.0, read from the GitHub API on
+# 2026-12-08): Renovate's truncation note, a blank line, then the prHeader
+BODY411_OPENING=$(cat <<'BODY411_OPENING'
+> **Note:** This PR body was truncated due to platform limits.
+
+## TL;DR
+
+Dependency update by Renovate (Req 3.2): the table below names each update, its source and age.
+
+This PR contains the following updates:
+
+| Package | Update | Change |
+|---|---|---|
+| [kyverno/kyverno](https://redirect.github.com/kyverno/kyverno) | minor | `1.19.2` → `1.20.0` |
+BODY411_OPENING
+)
 
 # 1, 2: the last two merged pull requests pass as they are
 fresh; run "$BODY467" mm-weber
@@ -274,6 +296,14 @@ grep -qF "'## TL;DR' heading" <<<"$OUT" && fail "the bare template passes the he
   || pass "the bare template passes the heading test"
 fresh; run "$(cat "$TEMPLATE")"$'\n\nServes Req 7.4.' mm-weber
 expect "the template with an id written outside its comments passes" 0 "$RC" "$OUT"
+
+# 14g: Renovate's truncation note above the heading is passed over (owner's
+# decision of 2026-12-08). Renovate 42 (smartTruncate in its platform utils)
+# puts this one line above a body it cut for GitHub's size limit; under
+# Renovate 41 the same cut came without a note. The fixture is the opening of
+# #411 as read from the GitHub API on 2026-12-08
+fresh; run "$BODY411_OPENING" mm-weber
+expect "the opening of #411, Renovate's truncation note above the heading, passes" 0 "$RC" "$OUT"
 
 # 15, 16: the body is inert: command substitution, backticks and expansions
 # in it run nothing, in a passing body and in a failing one
