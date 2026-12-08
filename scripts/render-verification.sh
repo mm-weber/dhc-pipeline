@@ -63,7 +63,13 @@ aperture = ",".join((whole.get("triage") or {}).get("aperture") or [])
 if not aperture:
     print("::error::render-verification: catalogue-policy.yaml triage.aperture is missing (Req 6.49)", file=sys.stderr)
     sys.exit(2)
-registry, issuer, rekor = pol["registry"], pol["issuer"], pol["rekor"]
+registry, issuer, rekor = pol["registry"], pol["issuer"], pol.get("rekor")
+# Req 7.13: no default. No key, a key without a value and an empty string are
+# the same hole: the log's address is declared or the run ends here, before
+# any artifact is written and before --check gives a verdict.
+if not rekor:
+    print("::error::render-verification: catalogue-policy.yaml verification.rekor is missing or empty, and this script keeps no default of its own (Req 7.13)", file=sys.stderr)
+    sys.exit(2)
 roles, required = pol["roles"], pol["required"]
 
 # Req 2.28, ADR 0005 decision 5 as amended 2026-11-13: only the required mode
