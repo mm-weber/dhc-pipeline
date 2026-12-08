@@ -3,7 +3,9 @@
 #
 # The rescan's EPSS lookup (F18). <cves-file> holds one id per line; only the
 # lines starting with CVE- are asked (EPSS scores CVEs only, a GHSA id is
-# never sent). One curl call to FIRST.org for those ids, comma-joined; curl
+# never sent). One curl call for those ids, comma-joined, to the address the
+# policy file declares for FIRST.org's API: feeds.first-epss of the
+# catalogue-policy.yaml one level above this script's folder (Req 7.13); curl
 # itself follows redirects (-L), retries every kind of failure (--retry 3
 # --retry-all-errors), fails on an HTTP error (-f) and is bounded in time
 # (--max-time). The answer is written to <out.json> through a temporary file
@@ -37,7 +39,10 @@ fi
 
 CVES_FILE="$1"
 OUT="$2"
-EPSS_URL="https://api.first.org/data/v1/epss"
+# the address is the declared one, none is held here: feeds.first-epss of the
+# policy file of the repository this script sits in (Req 7.13)
+POLICY="$(cd "$(dirname "$0")/.." && pwd)/catalogue-policy.yaml"
+EPSS_URL=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) or {}).get("feeds",{}).get("first-epss") or "")' "$POLICY")
 
 if [ ! -f "$CVES_FILE" ] || [ ! -r "$CVES_FILE" ]; then
   echo "epss-lookup: cannot read the ids file $CVES_FILE" >&2
