@@ -21,8 +21,11 @@
 #
 # Since task 21.3 (Req 7.10 as amended): a variable of a workflow's top-level
 # `env:` block is a declared value too, because GitHub reads that block as
-# literal YAML like a cron. A variable that stands in the block and under
-# `workflows.<file>.env` is held equal to its declaration.
+# literal YAML like a cron. Both directions, as for a dispatch input: each
+# variable the block carries must be listed by name under
+# `workflows.<file>.env`, and each variable listed there must be carried by
+# the block. A variable present on both sides is held equal to its
+# declaration.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -105,13 +108,25 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
 
     # Environment values (task 21.3, Req 7.10 as amended): a variable of the
     # top-level `env:` block is a declared value like a cron, listed by name
-    # under the declaration's `env` map. An absent block, an absent map and a
-    # null or empty one all read as no variables.
+    # under the declaration's `env` map. Both directions, as for an input: a
+    # variable the block carries and the map lacks fails, and so does one the
+    # map lists and the block lacks; one on both sides is held equal. An
+    # absent block, an absent map and a null or empty one all read as no
+    # variables.
     env = doc.get("env") or {}
     decl_env = decl.get("env") or {}
     for name in env:
-        if name in decl_env and env[name] != decl_env[name]:
+        if name not in decl_env:
+            listed = ", ".join(f"'{k}'" for k in decl_env) or "none"
+            err(wf, f"top-level env variable '{name}' is not declared under workflows.{wf}.env (declared env variables: {listed})")
+            continue
+        if env[name] != decl_env[name]:
             err(wf, f"top-level env variable '{name}' differs from its declaration in workflows.{wf}.env: workflow says {env[name]!r}, declared {decl_env[name]!r}")
+    for name in decl_env:
+        if name not in env:
+            # The D3 direction again: a declared variable the block lacks is
+            # drift that silently drops a declared value.
+            err(wf, f"declares env variable '{name}' under workflows.{wf}.env in catalogue-policy.yaml but the workflow carries no such top-level env variable")
 
     def diff_perms(where, actual, wanted):
         actual = actual or {}
@@ -140,5 +155,5 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)
     sys.exit(1)
-print("lint-workflow-policy: every workflow schedule, dispatch input and permissions block matches catalogue-policy.yaml")
+print("lint-workflow-policy: every workflow schedule, dispatch input, environment value and permissions block matches catalogue-policy.yaml")
 PY
