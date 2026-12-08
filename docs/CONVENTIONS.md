@@ -888,10 +888,19 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   what landed (rule of 2026-10-16). `scripts/check-pr-body.sh` reads the
   first non-empty line once comments and code are removed (the rule above):
   with blanks and a CR trimmed on both sides it must be exactly `## TL;DR`.
+  One line may stand above it (the owner's decision of 2026-12-08), the
+  note `> **Note:** This PR body was truncated due to platform limits.`
+  that Renovate 42 puts above a body it cut for GitHub's size limit: as the
+  first non-empty line, trimmed the same way, it is passed over once, and
+  the next non-empty line must be the heading. It is compared as that exact
+  text; no other line is passed over.
   Example: a body whose first line is `## TL;DR` passes, and so does one
-  opening with an HTML comment and then `## TL;DR`; one opening with
-  `## Summary`, `TL;DR: adds the lint`, `## TL;DR: x`, `##TL;DR` or
-  `# TL;DR`, or with `## TL;DR` only inside a fenced block, fails with
+  opening with an HTML comment and then `## TL;DR`, and one opening with
+  that note, a blank line and `## TL;DR` (#411 on 2026-12-08); one opening
+  with `## Summary`, `TL;DR: adds the lint`, `## TL;DR: x`, `##TL;DR` or
+  `# TL;DR`, with `## TL;DR` only inside a fenced block, with the note
+  twice, or with `> **Note:** This PR body was shortened.` above the
+  heading, fails with
   `::error::check-pr-body: the body does not open with a '## TL;DR' heading`.
   An empty body fails. `.github/workflows/pr-body.yml` runs on `opened`,
   `edited`, `synchronize` and `reopened`, so editing the body re-runs that
@@ -907,7 +916,9 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   Check: `.github/workflows/pr-body.yml`; Check: `scripts/check-pr-body.sh`;
   Check: `test/renovate/managers.test.mjs` (the `prHeader`: Renovate's
   default body under it passes `check-pr-body.sh` for every manager and
-  update type, a vulnerability fix included).
+  update type, a vulnerability fix included; and a body the pinned Renovate
+  cut for GitHub's size limit passes it too, so a later Renovate that words
+  its note differently fails in the pull request that bumps it).
 - Green checks required: the `main_sec` ruleset requires them before merge.
   No pull request check reads the ruleset, so a pull request never fails on
   this rule: the daily rescan detects drift, comparing the ruleset's required
