@@ -129,6 +129,29 @@ added_passes() { # name, sed expression (puts the line in), the line
     else expect "$name" 0 "$rc" "$out"; fi
   fi
 }
+# added_not_admitted: the shape of a value its key does not admit where the policy file holds no line of that key to change, so the fault is ONE line put into a
+# fresh sandbox, as added_passes puts one in and under its two checks: the copy differs from the policy file by that one added line and by no other, and no other
+# line of the copy starts as the added one does; if not, the assertion fails saying so and the script is not run. Then exit 1 and exactly one ::error line, the
+# annotation of that key from its start through the colon behind the key's dotted path, holding Req 7.12, as not_admitted asks. yamale names a key its schema
+# does not know by the same path, as an unexpected element, so the path alone does not show that the value was judged: the reason behind it must not be that one
+added_not_admitted() { # name, sed expression (puts the line in), the line, the key's dotted path as yamale prints it
+  local name="$1" line="$3" start="::error file=catalogue-policy.yaml::lint-policy-schema: $4: " copy delta alike out rc errors
+  fresh; copy="$SB/catalogue-policy.yaml"
+  sed "$2" "$copy" > "$copy.added"; delta=$(diff "$copy" "$copy.added"); mv "$copy.added" "$copy"
+  alike=$(awk -v start="${line%%:*}:" 'index($0, start) == 1 { n++ } END { print n + 0 }' "$copy")
+  if [ "$(grep -c '^[<>]' <<<"$delta")" -ne 1 ] || ! grep -qxF -- "> $line" <<<"$delta"; then
+    fail "$name" "the fault did not go in: the copy must differ from the policy file by the one added line '$line' and by no other; fix the insertion in this case, the script was not run on it" "$(head -n 12 <<<"$delta")"
+  elif [ "$alike" -ne 1 ]; then
+    fail "$name" "the entry is not new: $alike lines of the copy start with '${line%%:*}:', wanted the added one alone; add an entry the policy file does not hold, the script was not run on it"
+  else
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    errors=$(grep -c '^::error' <<<"$out")
+    if ! one_line "$out" "$start" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$start' and holds 'Req 7.12'" "$out"
+    elif one_line "$out" "${start}Unexpected element"; then fail "$name" "exit=$rc; the line of '$4' says 'Unexpected element': the key is refused as one the schema does not name, its value was not judged" "$out"
+    elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one violation" "$out"
+    else expect "$name" 1 "$rc" "$out"; fi
+  fi
+}
 
 # 1: this repository's file passes with the all-green line, and a top-level key the schema does not name fails by name
 fresh
@@ -394,6 +417,25 @@ if edit "$name" '/^verification:/,/^[a-z]/ s|^  rekor: .*|  rekor: https://rekor
   elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
   else expect "$name" 0 "$rc" "$out"; fi
 fi
+
+# 12: a workflow's env, the declaration of a workflow file's top-level env: block (task 21.3): a key of a workflow's shape that may be left out, absent meaning
+# none, and that holds a map of variable names to text. A workflow with a well-formed env passes; an env that is no map fails by its path, and a variable whose
+# value is no text fails by the variable's own path.
+# No declaration of this repository's is changed: each assertion adds a workflow of its own, example.yml, on one line as a flow map, the way docs.yaml is added
+# in case 9. So the case holds whatever the seven declarations come to carry: an env line put into a block that declares an env already is a key written twice,
+# of which the parser keeps the last without a word. Without its env the line passes, as docs.yaml does, so the env is the one thing judged
+added='  example.yml: {schedule: null, permissions: {contents: read}, env: {EXAMPLE_DB_REPOSITORY: "ghcr.io/example/db:2"}}'
+added_passes "an added workflow whose env maps a variable's name to its text passes: env is a key the shape of a workflow names" "s|^workflows:\$|&\\n$added|" "$added"
+# a list of names, the way a dispatch input's options are written, where the block is a map. yamale refuses a key the schema does not name by this same path,
+# so added_not_admitted asks for more than the path: a reason that is not the one of an unexpected element
+added='  example.yml: {schedule: null, permissions: {contents: read}, env: [EXAMPLE_DB_REPOSITORY]}'
+added_not_admitted "a workflow whose env is a list and no map fails naming workflows.example.yml.env, as a value and not as a key the schema does not name" "s|^workflows:\$|&\\n$added|" "$added" workflows.example.yml.env
+# a variable is an entry of env, so its name stands in the path
+added='  example.yml: {schedule: null, permissions: {contents: read}, env: {EXAMPLE_DB_REPOSITORY: [ghcr.io/example/db]}}'
+added_not_admitted "a variable whose value is a list and no text fails naming workflows.example.yml.env.EXAMPLE_DB_REPOSITORY" "s|^workflows:\$|&\\n$added|" "$added" workflows.example.yml.env.EXAMPLE_DB_REPOSITORY
+# a bare 3 is a number to the parser and no text. In a declaration a number is written in quotes, as the schema already asks of a dispatch input's options
+added='  example.yml: {schedule: null, permissions: {contents: read}, env: {EXAMPLE_RETRIES: 3}}'
+added_not_admitted "a variable whose value is a bare number fails naming workflows.example.yml.env.EXAMPLE_RETRIES: a number is written in quotes" "s|^workflows:\$|&\\n$added|" "$added" workflows.example.yml.env.EXAMPLE_RETRIES
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
