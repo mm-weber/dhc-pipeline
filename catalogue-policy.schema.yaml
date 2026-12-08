@@ -4,8 +4,7 @@
 # and turns each violation into an error annotation naming the key by its
 # dotted path. yamale is strict, so a key this schema does not name fails.
 # Still open: the nine sections other than `release` and `triage` admit
-# anything beneath them, and so do the three maps of `triage` whose keys are
-# data (`ceilings`, `drills`, `resolved_labels`). They close slice by slice.
+# anything beneath them. They close slice by slice.
 #
 # `release`: each value mirrors what scripts/release-policy.sh refuses, and
 # every value the reader's header names passes here. The reader holds the
@@ -38,14 +37,19 @@ verification: any()
 # reader takes its values from the parsed file, as yamale does, and not from
 # the file's text. Where it is stricter it stays the judge: an empty
 # aperture, an aperture severity without a ceiling, a support sentence of
-# nothing but blanks. Two rules are the schema's own and are named at their
-# keys: the words of `aperture` and the https:// of `kev_feed`.
+# nothing but blanks, `drills` without a drill, a drill named none. The
+# rules that are the schema's own are named at their keys.
 triage:
   # The schema's own rule: the reader takes any word that has a ceiling.
   # The five are the words Trivy takes for --severity, in upper case only,
   # and scripts/scan-image.sh hands it this list as written.
   aperture: list(enum('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'))
-  ceilings: any()
+  # A map keyed by severity. Its keys are the five words of `aperture`, the
+  # schema's own rule here as there; yamale names a key outside them at the
+  # map, not at the key. Every entry is a duration, as at `kev_ceiling`. The
+  # reader reads the ceilings of the aperture's severities and no other, so
+  # on a severity outside the aperture the duration is the schema's rule too.
+  ceilings: map(regex(r'^\s*\d+d\s*$'), key=enum('UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'))
   # Whole days written as <n>d, with any whitespace around them, as the
   # reader strips it before it matches.
   kev_ceiling: regex(r'^\s*\d+d\s*$')
@@ -54,8 +58,22 @@ triage:
   # prints whatever is written here, so on this key the schema is the
   # stricter of the two.
   kev_feed: regex('^https://')
-  drills: any()
-  resolved_labels: any()
+  # A map keyed by the drill's name, so a new drill needs no line here. The
+  # schema's own rule, as at `kev_feed`: each address starts with https://.
+  # Whitespace may stand before it here and not there: the reader strips a
+  # drill's address before it prints it, and prints `kev_feed` as written.
+  # The reader judges the one drill it is asked for, and it is asked by
+  # name: a name that is no string (a bare on, a number) finds no drill.
+  drills: map(regex(r'^\s*https://'), key=str())
+  # Not a map keyed by data: the reader asks for these five grades by name,
+  # so the schema names them and a misspelled grade fails by name. The
+  # reader hands on a sixth label beside them; here it needs its own line.
+  resolved_labels:
+    fixed: include('label')
+    removed: include('label')
+    not_affected: include('label')
+    accepted: include('label')
+    absent: include('label')
   support:
     supported_set: str(min=1)
     superseded: str(min=1)
@@ -63,3 +81,19 @@ feeds: any()
 consumers: any()
 workflows: any()
 governance: any()
+---
+# `label`: the shape of each of the five entries of `triage.resolved_labels`.
+# yamale holds an included shape as strictly as the rest, so a field it does
+# not name fails. The reader refuses a label without a name and makes text
+# of whatever the three fields hold: nothing for a missing `color` or
+# `description`, None for one written without a value, True for a bare yes.
+# The schema's own rules: both are required, each field is a string, and
+# `color` is six hex digits with nothing before or behind them (`\Z` is the
+# value's end; a `$` lets a closing line break pass). That is the value
+# `gh label create` asks for, and the rescan step that creates the labels
+# hides a refusal. The quotes matter: without them an all-digit colour is a
+# number to the parser, and 000000 reaches the reader as 0.
+label:
+  name: str(min=1)
+  color: regex(r'^[0-9A-Fa-f]{6}\Z')
+  description: str()
