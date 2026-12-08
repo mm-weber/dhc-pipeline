@@ -289,7 +289,7 @@ feeds:
   trivy-db: &trivy_db ghcr.io/aquasecurity/trivy-db:2
   # Grype's vulnerability database: grype's own default update-url, which no
   # workflow sets (read with 'grype config' on 2026-12-03).
-  grype-db: https://grype.anchore.io/databases
+  grype-db: &grype_db https://grype.anchore.io/databases
 
 # Req 9.11 (task 13.4): the VEX consumers, a declared list with exactly one
 # authoritative. The authoritative consumer is the one both scan arms gate
@@ -332,9 +332,10 @@ workflows:
         required: false
         type: string
     env:
-      # The literal line in build.yml, held equal here; the address's home is
-      # feeds.trivy-db above.
+      # The literal lines in build.yml, held equal here; each address's home is
+      # its feed above, feeds.trivy-db and feeds.grype-db.
       TRIVY_DB_REPOSITORY: *trivy_db
+      GRYPE_DB_UPDATE_URL: *grype_db
     permissions:
       contents: read
     jobs:
@@ -352,9 +353,10 @@ workflows:
         options: [none, kev-outage, kev-synthetic]
         default: none
     env:
-      # The literal line in rescan.yml, held equal here; the address's home is
-      # feeds.trivy-db above.
+      # The literal lines in rescan.yml, held equal here; each address's home is
+      # its feed above, feeds.trivy-db and feeds.grype-db.
       TRIVY_DB_REPOSITORY: *trivy_db
+      GRYPE_DB_UPDATE_URL: *grype_db
     permissions:
       contents: read
       packages: write # re-attestation pushes .att manifests (task 10.3, Req 6.42, 6.43)

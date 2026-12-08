@@ -175,7 +175,8 @@ triage:
 # TRIVY_DB_REPOSITORY: each workflow's declaration of that variable, under
 # `workflows.<file>.env`, is an alias of this key. There a value is plain
 # text and no form is asked of it, so a reference in a faulty form is named
-# here and at no env entry.
+# here and at no env entry. `grype-db` is declared the same way: both
+# workflows hand it to grype as GRYPE_DB_UPDATE_URL, an alias of this key.
 feeds:
   cisa-kev: regex('^https://')
   first-epss: regex('^https://')

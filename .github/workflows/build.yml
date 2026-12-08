@@ -49,8 +49,20 @@ on:
 # than trivy's default pair (mirror.gcr.io/aquasec/trivy-db:2 first, this one
 # second): the mirror bought availability alone, and every catalogue image
 # lives on ghcr.io already, so an outage there stops the run either way.
+#
+# Req 7.10, 7.13 (task 21.3): both addresses are declared values. Their home
+# is `feeds` in catalogue-policy.yaml (trivy-db, grype-db); this workflow's
+# declaration there, `workflows.build.yml.env`, repeats them by alias, and
+# scripts/lint-workflow-policy.sh fails validation when a line of this block
+# differs from it, when the block carries a variable that is not declared,
+# or when a job or a step sets one of them again. GitHub reads this block as
+# written, so a fork that mirrors a database edits the feed's line and the
+# line here in both workflows, and the lint names a forgotten one.
+# GRYPE_DB_UPDATE_URL is the address grype uses by default; set here, the
+# declared address is the one grype is told.
 env:
   TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2
+  GRYPE_DB_UPDATE_URL: https://grype.anchore.io/databases
 
 permissions:
   contents: read
