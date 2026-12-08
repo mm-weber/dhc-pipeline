@@ -17,6 +17,15 @@
 # A <cves-file> that cannot be read is a usage-class failure: an error line
 # naming it on stderr, exit 2, curl is not called, no <out.json> is written.
 #
+# A policy file that declares no address is a failure of the same class, there
+# is no default (Req 7.13): no policy file, one that is no YAML, no
+# feeds.first-epss in it, or the key without a value or with an empty one. One
+# '::error::epss-lookup: ...' line naming the key goes to stderr, exit 2, curl
+# is not called and nothing is written: no <out.json>, and an earlier one is
+# left as it is. The refusal comes before the ids are looked at, so a day with
+# nothing to ask is refused too. Exit 2 and not 3: 3 tells the caller to go on
+# without scores, and a hole in the policy file is not a lookup that failed.
+#
 # With no CVE id in <cves-file> there is nothing to ask: <out.json> is
 # {"data":[]}, curl is not called, exit 0.
 #
@@ -26,8 +35,8 @@
 # stderr and the exit code is 3, so the caller files the issues with the EPSS
 # cell "unavailable".
 #
-# Exit codes: 0 scores (or nothing to ask), 2 usage or unreadable <cves-file>,
-# 3 lookup failed.
+# Exit codes: 0 scores (or nothing to ask), 2 usage, unreadable <cves-file> or
+# no address declared, 3 lookup failed.
 #
 # The behaviour arrives test first, see scripts/epss-lookup_test.sh.
 set -euo pipefail
@@ -40,9 +49,20 @@ fi
 CVES_FILE="$1"
 OUT="$2"
 # the address is the declared one, none is held here: feeds.first-epss of the
-# policy file of the repository this script sits in (Req 7.13)
+# policy file of the repository this script sits in (Req 7.13). Every hole is
+# read as empty: no policy file, one that is no YAML, no feeds, no key, a key
+# without a value (YAML null), an empty string. The import stays outside the
+# try: a runner without PyYAML is no hole in the policy file.
 POLICY="$(cd "$(dirname "$0")/.." && pwd)/catalogue-policy.yaml"
-EPSS_URL=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) or {}).get("feeds",{}).get("first-epss") or "")' "$POLICY")
+EPSS_URL=$(python3 -c '
+import sys, yaml
+try:
+    print((yaml.safe_load(open(sys.argv[1])) or {}).get("feeds",{}).get("first-epss") or "")
+except Exception:
+    pass' "$POLICY")
+# The address is declared or the run ends here, before the ids are looked at
+# and before anything is written. Exit 2 and not 3: 3 is a lookup that failed.
+[ -n "$EPSS_URL" ] || { echo "::error::epss-lookup: catalogue-policy.yaml feeds.first-epss is missing or empty, and this script keeps no default of its own (Req 7.13)" >&2; exit 2; }
 
 if [ ! -f "$CVES_FILE" ] || [ ! -r "$CVES_FILE" ]; then
   echo "epss-lookup: cannot read the ids file $CVES_FILE" >&2
