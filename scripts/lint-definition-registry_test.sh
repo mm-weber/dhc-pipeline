@@ -28,7 +28,9 @@
 #     causes: verification.registry missing, empty or written with no value
 #     (the line names the key and says that the script keeps no default of
 #     its own), no catalogue-policy.yaml under the root, one that does not
-#     parse as YAML (the line names the file), no definition under image/.
+#     parse as YAML (the line names the file), one that parses but is no map,
+#     or whose verification section is no map (the line names the file or the
+#     section and says it is no map), no definition under image/.
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, declaring ghcr.io/acme/dhc, and three definitions under image/,
@@ -198,6 +200,15 @@ cannot_judge "verification.registry written with no value: exit 2, the refusal o
 # a policy file that is not YAML, a bracket never closed: a script that reads it unguarded ends in the parser's trace and exit 1; the parser's own words are not pinned
 fresh; printf 'verification: [\n' > "$SB/root/catalogue-policy.yaml"
 cannot_judge "a catalogue-policy.yaml that does not parse as YAML: exit 2, a refusal on standard error that names the file and says it does not parse, no verdict" "catalogue-policy.yaml" "does not parse" "Req 7.15"
+
+# 6: a policy file or a verification section that parses but is no map is a root the script cannot judge too: exit 2, not a Python trace with exit 1 (Req 7.15).
+# the key is read through two maps, the file and its section: either one written as a list or as plain text holds no key to read
+# the whole file a list, its one item the policy with the namespace in its place: a script that asks the list for a key ends in AttributeError and exit 1
+fresh; printf -- '- verification:\n    registry: %s\n' "$NAMESPACE" > "$SB/root/catalogue-policy.yaml"
+cannot_judge "a catalogue-policy.yaml that parses as YAML but is no map, a list: exit 2, a refusal on standard error that names the file and says it is no map, no verdict" "catalogue-policy.yaml" "no map" "Req 7.15"
+# the verification section plain text, the key's name with no colon behind it: the same trace one level down, and a script that refuses only a list misses it
+fresh; policy "registry"
+cannot_judge "a verification section that is no map, plain text: exit 2, a refusal on standard error that says verification is no map, no verdict" "verification is no map" "Req 7.15"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
