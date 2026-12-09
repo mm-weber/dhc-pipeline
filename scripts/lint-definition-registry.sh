@@ -30,7 +30,8 @@
 # no image to judge and is named all the same; a definition inside is not
 # named. Exit 2 when nothing could be judged, with one refusal on standard
 # error and no verdict: no catalogue-policy.yaml under the root, one that does
-# not parse as YAML, a verification.registry missing, empty or written with no
+# not parse as YAML, one that parses but is no map or whose verification
+# section is no map, a verification.registry missing, empty or written with no
 # value (this script keeps no default of its own), or no definition under
 # image/. A root this script cannot read is no verdict on its definitions, and
 # a lint that finds nothing to read does not pass.
@@ -43,25 +44,39 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=definition-lib.sh
 . "$HERE/definition-lib.sh"
 
-# The four refusals come before any definition is judged: each leaves no
+# The six refusals come before any definition is judged: each leaves no
 # namespace or no definition to judge, and a verdict then would be a guess.
 [ -f "$ROOT/catalogue-policy.yaml" ] || { echo "::error::lint-definition-registry: no catalogue-policy.yaml under ${ROOT}, so no declared registry namespace to hold the definitions to (Req 7.15)" >&2; exit 2; }
 
-# The reader exits 3 on a file that does not parse, so that refusal is told
+# The reader exits 3 on a file that does not parse, 4 on a file that is no map
+# and 5 on a verification section that is no map, so each refusal is told
 # apart from a key that is not there; any other failure of the reader ends
-# this script with its own status. A key written with no value reads as null,
-# and `or ""` makes it the empty text of a missing key (the reading
+# this script with its own status. An empty file, and a section or a key
+# written with no value, read as null and keep the refusal of a missing key:
+# `or ""` makes the key's null the empty text of a missing key (the reading
 # reattest.sh took in task 21.3).
 NAMESPACE=$(python3 -c '
 import sys, yaml
 try:
-    doc = yaml.safe_load(open(sys.argv[1])) or {}
+    doc = yaml.safe_load(open(sys.argv[1]))
 except yaml.YAMLError:
     sys.exit(3)
-print((doc.get("verification") or {}).get("registry") or "")' "$ROOT/catalogue-policy.yaml") || {
+doc = {} if doc is None else doc
+if not isinstance(doc, dict):
+    sys.exit(4)
+section = doc.get("verification")
+section = {} if section is None else section
+if not isinstance(section, dict):
+    sys.exit(5)
+print(section.get("registry") or "")' "$ROOT/catalogue-policy.yaml") || {
   rc=$?
-  [ "$rc" -eq 3 ] || exit "$rc"
-  echo "::error::lint-definition-registry: catalogue-policy.yaml under ${ROOT} does not parse as YAML, so its verification.registry, the declared registry namespace, cannot be read (Req 7.15)" >&2; exit 2; }
+  case "$rc" in
+    3) echo "::error::lint-definition-registry: catalogue-policy.yaml under ${ROOT} does not parse as YAML, so its verification.registry, the declared registry namespace, cannot be read (Req 7.15)" >&2 ;;
+    4) echo "::error::lint-definition-registry: catalogue-policy.yaml under ${ROOT} parses as YAML but is no map, so its verification.registry, the declared registry namespace, cannot be read (Req 7.15)" >&2 ;;
+    5) echo "::error::lint-definition-registry: catalogue-policy.yaml verification is no map, so its verification.registry, the declared registry namespace, cannot be read (Req 7.15)" >&2 ;;
+    *) exit "$rc" ;;
+  esac
+  exit 2; }
 [ -n "$NAMESPACE" ] || { echo "::error::lint-definition-registry: catalogue-policy.yaml verification.registry is missing or empty, and this script keeps no default of its own (Req 7.15)" >&2; exit 2; }
 
 # A glob that matches nothing stays the pattern itself, so a first entry that
