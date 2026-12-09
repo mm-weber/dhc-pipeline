@@ -7,7 +7,7 @@
 **Priority:** medium (the third of the small steps of RFC 0003; nothing waits on a clock)
 **Created:** 2026-12-09
 **Author:** the owner, drafted by the agent
-**Spec source:** `.specs/dhc-catalogue-mvp/tasks.md` task 21.4 (task group 21, the declared home finished); Req 7.14, added by this track's pull request, 7.11 (the ledger) and 7.12 (the schema); design.md's policy-file paragraph as amended here; [RFC 0003](../../../docs/decisions/rfc-0003-configuration.md), "What should be settable and is not", item 2, and its proposal's step 3; the owner's decision of 2026-12-09 on the registry's host (open question 1)
+**Spec source:** `.specs/dhc-catalogue-mvp/tasks.md` task 21.4 (task group 21, the declared home finished); Req 7.15, added by this track's pull request, 7.11 (the ledger) and 7.12 (the schema); design.md's policy-file paragraph as amended here; [RFC 0003](../../../docs/decisions/rfc-0003-configuration.md), "What should be settable and is not", item 2, and its proposal's step 3; the owner's decision of 2026-12-09 on the registry's host (open question 1)
 
 ### Description
 
@@ -62,7 +62,7 @@ Notes: a definition is held to this value followed by a slash, and `scripts/chec
 
 - [ ] The suite: a copy whose namespace carries a scheme, one with a closing slash and one with white space each fail naming `verification.registry`; a copy with a port and two path segments passes
 
-### FR-2: Every definition held to the namespace (Req 7.14)
+### FR-2: Every definition held to the namespace (Req 7.15)
 
 IF a definition's `image:` line names a repository outside its declared registry namespace THEN THE CI Pipeline SHALL fail validation naming that definition, its image and that namespace.
 
@@ -70,9 +70,9 @@ Notes: `scripts/lint-definition-registry.sh [root] [name]`. A repository is insi
 
 **Acceptance criteria:**
 
-- [ ] The suite: one definition outside the namespace gives exit 1 and one annotation with its file, its image, the namespace and `Req 7.14`; all inside gives exit 0; a definition whose image is the namespace and a slash alone gives exit 1 naming it
+- [ ] The suite: one definition outside the namespace gives exit 1 and one annotation with its file, its image, the namespace and `Req 7.15`; all inside gives exit 0; a definition whose image is the namespace and a slash alone gives exit 1 naming it
 
-### FR-3: A definition without its line, and what the lint cannot judge (Req 7.14)
+### FR-3: A definition without its line, and what the lint cannot judge (Req 7.15)
 
 IF a definition carries no `image:` line THEN THE CI Pipeline SHALL fail validation naming that definition.
 
@@ -82,11 +82,11 @@ Notes: three exits, as `lint-policy-schema.sh` has them: 0 a verdict, 1 the defi
 
 - [ ] The suite: a definition without the line gives exit 1 naming it; each of the four causes gives exit 2 with its own message, and the first names `verification.registry`
 
-### FR-4: One rule for validation and for the build (Req 7.14, 2.2)
+### FR-4: One rule for validation and for the build (Req 7.15, 2.2)
 
 WHEN a build job reads its definition THE CI Pipeline SHALL refuse a repository outside that namespace through `scripts/lint-definition-registry.sh`, the script validation runs over every definition.
 
-Notes: validation gains the step beside the policy schema's, and runs the new suite. In `build.yml`'s step `meta` the four lines of the `case` become a call of the script for the one definition, so the rule stands in one place with a suite (open question 2). The build keeps refusing before anything is built or published; its message now cites Req 7.14. The step's `yq` read of the namespace stays: a later step takes it as the step's output.
+Notes: validation gains the step beside the policy schema's, and runs the new suite. In `build.yml`'s step `meta` the four lines of the `case` become a call of the script for the one definition, so the rule stands in one place with a suite (open question 2). The build keeps refusing before anything is built or published; its message now cites Req 7.15. The step's `yq` read of the namespace stays: a later step takes it as the step's output.
 
 **Acceptance criteria:**
 
@@ -96,7 +96,7 @@ Notes: validation gains the step beside the policy schema's, and runs the new su
 
 THE Repository SHALL record one live refusal on its task 21.4 pull request, restored by its next commit: one definition's `image:` moved outside its namespace, refused by validation and by that definition's build job, each naming that definition.
 
-Notes: the precedent is 7.13, drilled on #500 before it merged. The drill is rehearsed locally first, so the validate run is red at the step meant. The changed file starts that definition's build job on the pull request, which shows the build's refusal through the same script: the LOG entry names both runs. Ledger row 7.14 goes to `exercised`.
+Notes: the precedent is 7.13, drilled on #500 before it merged. The drill is rehearsed locally first, so the validate run is red at the step meant. The changed file starts that definition's build job on the pull request, which shows the build's refusal through the same script: the LOG entry names both runs. Ledger row 7.15 goes to `exercised`.
 
 **Acceptance criteria:**
 
@@ -143,7 +143,7 @@ Notes: no image moves and no published name changes. The two logins and the e2e 
 
 | Dependency | Type | Status | Notes |
 | --- | --- | --- | --- |
-| The spec amendment: 7.14 added | spec | in this pull request | The criterion, the ledger row, the task entry |
+| The spec amendment: 7.15 added | spec | in this pull request | The criterion, the ledger row, the task entry |
 | The schema of task 21.2 | code | merged (#494) | The namespace's form is one line of it |
 | `published_repository` in `scripts/definition-lib.sh` | code | on main | The scripts' reader of a definition's `image:` line; not changed |
 
@@ -166,11 +166,11 @@ Each is put in the pull request that carries this spec, with its options and cos
 
 ## References
 
-- `.specs/dhc-catalogue-mvp/requirements.md` Req 2.2, 7.7, 7.11, 7.12, 7.14; `.specs/dhc-catalogue-mvp/tasks.md` task group 21; `.specs/dhc-catalogue-mvp/design.md`, "Declared values live in one file"
+- `.specs/dhc-catalogue-mvp/requirements.md` Req 2.2, 7.7, 7.11, 7.12, 7.15; `.specs/dhc-catalogue-mvp/tasks.md` task group 21; `.specs/dhc-catalogue-mvp/design.md`, "Declared values live in one file"
 - `scripts/definition-lib.sh` (`published_repository`), `scripts/lint-policy-schema.sh` with its suite, for the three exits; `scripts/check-visibility.sh` and `scripts/render-verification.sh`, the two scripts that read the namespace
 - `catalogue-policy.yaml`, section `verification`; `catalogue-policy.schema.yaml`
 - `.github/workflows/build.yml`, the job "affected definitions" and the step `meta`; `.github/workflows/validate.yml`
 - `docs/CONVENTIONS.md`, the register of steps done by hand, rows M21 and M22
 - `conductor/workflow.md`, principle 5: every check fails by name citing its criterion
-- `docs/live-evidence.md` row 7.14; row 7.13 for the drill's precedent
+- `docs/live-evidence.md` row 7.15; row 7.13 for the drill's precedent
 - [RFC 0003](../../../docs/decisions/rfc-0003-configuration.md): "What should be settable and is not", item 2; option B

@@ -10,9 +10,17 @@
 
 ### [ ] policy-registry_20261209: Each definition held to the declared registry namespace
 
-**Description:** The registry namespace is declared once, `verification.registry`, and each definition repeats it in its `image:` line. Every definition's line is held to the namespace in validation by one script with a suite, which the build calls for its own definition where it has four lines of its own today: a build job starts for a definition whose own file changed, so that check never meets a definition a pull request forgot to move. The schema gains the namespace's form. The registry's host stays text at the two logins and at the e2e cluster's pull credentials, by the owner's decision of 2026-12-09, with one row in the register of steps done by hand. The third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.14 added; task 21.4).
+**Description:** The registry namespace is declared once, `verification.registry`, and each definition repeats it in its `image:` line. Every definition's line is held to the namespace in validation by one script with a suite, which the build calls for its own definition where it has four lines of its own today: a build job starts for a definition whose own file changed, so that check never meets a definition a pull request forgot to move. The schema gains the namespace's form. The registry's host stays text at the two logins and at the e2e cluster's pull credentials, by the owner's decision of 2026-12-09, with one row in the register of steps done by hand. The third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.15 added; task 21.4).
 **Priority:** medium (no clock)
 **Folder:** [./tracks/policy-registry_20261209/](./tracks/policy-registry_20261209/)
+
+---
+
+### [~] kyverno-policy-kinds_20261209: The published policies in the policy kinds Kyverno 1.20 runs
+
+**Description:** The four policies under `policies/` are `kyverno.io/v1` `ClusterPolicy`, and Kyverno 1.20.0 (2026-11-12) runs none of that kind, from its command line or in a cluster; Renovate's bump #411 waits on it. Each policy moves to `policies.kyverno.io/v1` (`ValidatingPolicy` for the gate policies, `ImageValidatingPolicy` for the admission policy), three keeping their file and name and every fixture its verdict: measured first in both kinds under the pinned 1.19.2, which runs both (ADR 0006), then one policy per pull request, test first, with the renderer, the drift check and the daily admission proof following; the pin moves to 1.20 last. No criterion is reworded; 7.14 is added. Two decisions of the owner come back with it: the restricted standard of finding F16, whose built-in check the new kinds lack (answered 2026-12-09: Kyverno's own published policies carried unedited at a pinned commit, each file held to its checksum, Req 7.14), and the wording of register row M5 (the owner's decision of 2026-12-09 to migrate now; task group 22).
+**Priority:** high (the published policies do not run on Kyverno 1.20 and newer; no date forces a step)
+**Folder:** [./tracks/kyverno-policy-kinds_20261209/](./tracks/kyverno-policy-kinds_20261209/)
 
 ---
 

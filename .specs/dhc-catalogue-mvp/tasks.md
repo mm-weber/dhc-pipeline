@@ -586,26 +586,44 @@
     - 2026-12-08 done (#498, #500): the spec amendment merged as #498. Built in twelve slices, test first, two commits each: the key, its two readers and their refusal; the EPSS lookup's read and its refusal, eight shapes of a policy file without the address among them, also on a day with nothing to ask; a workflow's `env` in the schema; the lint's three faults of a top-level `env:` block and its rule against a second place; the four feeds as named keys. Then `GRYPE_DB_UPDATE_URL` in both workflows, the documents and the live exercise on #500: `feeds.trivy-db` changed in the policy file alone, red at the workflow policy lint alone with one annotation each for build.yml and rescan.yml naming `TRIVY_DB_REPOSITORY` (run 48109160268); `verification.rekor` changed without its rendering, red at the drift check alone naming `policies/verify-catalogue-images.yaml` (run 48110855962); both steps green again after the restore (run 48112101847). The canary build of hardened-app ran grype with the variable set (run 48105805793). No live run yet: the two reads at run time and the three refusals, which run in the daily rescan on main; the first rescan after the merge is read. Built beyond this entry, each in the track plan's deviations log: the rule against a second place searches a `run:` text and does not parse it; a value that is there and is no address is the schema's to refuse, not the scripts'. LOG 2026-12-08, ledger rows 7.13 and 7.10
     - _Requirements: Req 7.13, Req 7.10, Req 7.7, Req 7.11_
   - [ ] 21.4 Each definition held to the declared registry namespace; the registry's host left with the logins [conductor track policy-registry_20261209]
-    - The spec amendment first, its own pull request: requirements.md 7.14 added; design.md's policy-file paragraph and one error-handling row; this entry; the ledger row for 7.14, awaiting the pull request below; the track's spec and plan
+    - The spec amendment first, its own pull request: requirements.md 7.15 added; design.md's policy-file paragraph and one error-handling row; this entry; the ledger row for 7.15, awaiting the pull request below; the track's spec and plan
     - Then one pull request built test-first, one test per slice: the namespace's form in the schema (a host, an optional port and path segments, no scheme and no closing slash); `scripts/lint-definition-registry.sh` holds every definition's `image:` line to the namespace in validation, with three exits (a verdict, the definitions named, could not judge), and the build's step `meta` calls it for its one definition in place of its own four lines; the documents that name the namespace. Every definition's `image:` line and the rendered policies stay as they are. The live exercise before the merge: one commit moves one definition's `image:` outside the namespace, refused by name in its validate run and in that definition's build job, and restored by the next commit; the ledger row and the LOG entry in the same pull request
     - The registry's host, text at the two logins and at the e2e cluster's pull credentials, is left as it is (the owner's decision of 2026-12-09): the logins send GitHub's own token, so the host alone moves nothing. One row in the register of steps done by hand names the three places for a move to another registry
-    - _Requirements: Req 7.14, Req 7.12, Req 7.11_
+    - _Requirements: Req 7.15, Req 7.12, Req 7.11_
   - [ ] 21.5 `runs-on` declared per job and held by the workflow policy lint [unscheduled: its own track and criterion first]
     - _Requirements: none yet; a new criterion when scheduled_
   - [ ] 21.6 A record per product: its kind, its proof of origin, its update track; an unknown kind refused by name [unscheduled: its own track and criterion first; after 21.2, whose schema it extends]
     - _Requirements: none yet; a new criterion when scheduled_
+
+- [ ] 22. The published policies moved to the policy kinds Kyverno 1.20 runs (the owner's decision of 2026-12-09: migrate now, where the other choice was to hold the pin at 1.19; the open item of tasks/todo.md since task 18.2). Kyverno 1.20.0 runs no `kyverno.io/v1` `ClusterPolicy`, the kind of all four policies under policies/. One pull request per task, each policy built test-first on the pinned 1.19.2, which runs both kinds; conductor track kyverno-policy-kinds_20261209
+  - [x] 22.1 The track: its spec, its plan and the two readings of the change surface, kept raw
+    - 2026-12-09 done (#506): the spec with seventeen requirements, the plan in seven phases, the two readings with their checksums, this group and its coverage, criterion 7.14; four open questions put to the owner, each drafted to its recommendation (the restricted standard without the built-in check, one switch or two kinds for a while, the registry rule's reach, cosign v3 and register row M5). The first was answered on the pull request the same day, after upstream's set was read and run on the fixtures: Kyverno's published policies carried unedited
+    - No criterion is reworded: none names the kind, a rule name or a Kyverno version. One is added, 7.14, with the owner's answer to the track's first open question: its amendment note, one passage and one error-handling row of design.md and its ledger row, awaiting 22.5. The other passages and rows change in the task that changes their mechanism
+    - _Requirements: Req 4.6, Req 2.23, Req 7.14_
+  - [ ] 22.2 The measurement before any policy changes: each policy in both kinds under the pin, verdict by verdict, over the fixtures, the four rendered charts and, in Actions, one day's enumeration with the control; whether a new-kind policy reaches a Deployment's pod template from the command line; old and new kinds in one call; the restricted standard's built-in check beside its controls written as expressions. A note under data/ and ADR 0006
+    - _Requirements: Req 4.6, Req 2.23, Req 2.28, Req 7.11_
+  - [ ] 22.3 `policies/require-image-digest.yaml` as a `ValidatingPolicy`: the same anchored pattern over the three container lists, the self-test's rows in their new form; one live refusal by the chart gate on the pull request
+    - _Requirements: Req 4.2, Req 4.6, Req 7.11_
+  - [ ] 22.4 `policies/restrict-registries.yaml` rendered as a `ValidatingPolicy` from `verification.registry`; a Deployment that fails it in the self-test; the drift check holding the new text
+    - _Requirements: Req 4.2, Req 4.6, Req 7.8, Req 7.9, Req 7.11_
+  - [ ] 22.5 The restricted Pod Security Standard as Kyverno's nineteen published policies, carried unedited at one named commit in place of `policies/require-nonroot.yaml`, whose built-in check the new kinds lack (finding F16 of 2026-11-24 came back as the track's first open question; the owner's answer of 2026-12-09); a check that holds each carried file to its recorded checksum, test first; one failing fixture per carried policy; the amendment note of 2026-12-02 corrected by a dated note; NOTICE and a register row for moving to a newer commit
+    - _Requirements: Req 4.3, Req 4.6, Req 7.14, Req 7.4, Req 7.11_
+  - [ ] 22.6 `policies/verify-catalogue-images.yaml` rendered as an `ImageValidatingPolicy`: the admission condition of 2.23 and, under `required`, the provenance demand of 2.28; before the merge one run in Actions applies the new rendering to every tag-referenced digest and the control; the daily proof read on main after it; dated notes at ADR 0003, ADR 0005 and register row M5
+    - _Requirements: Req 2.23, Req 2.24, Req 2.28, Req 7.8, Req 7.9, Req 7.13, Req 7.11_
+  - [ ] 22.7 The Kyverno pin moved to 1.20, Renovate's pull request #411 completed by hand (register row M1); the manual says which Kyverno releases serve the kind; the track's closing ticks
+    - _Requirements: Req 7.5, Req 7.6, Req 7.11_
 
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
 |-------------|------------------|
 | Req 1: Image Definition Catalogue | 2.1, 2.2, 3.1, 3.2, 5.1, 5.2, 1.2, 8.1, 8.4, 9.7, 11.2, 14.1, 14.2, 14.4 |
-| Req 2: Image Build and Release | 3.3, 8.2, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.1, 14.1, 14.2, 18.1 to 18.5, 18.7, 20.3 |
+| Req 2: Image Build and Release | 3.3, 8.2, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.1, 14.1, 14.2, 18.1 to 18.5, 18.7, 20.3, 22.1, 22.2, 22.6 |
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
-| Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4 |
+| Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 22.1 to 22.7 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -621,7 +639,9 @@ Task group 19 (the documentation) adds 9.20 and 9.21 and changes no behaviour of
 
 Task group 20 (the requirements checked against the code) reads every criterion; its fixes add 2.31 and 2.32 (20.3, cluster 3.8, finding F8) and reword 6.20 and 6.22 (the same cluster, finding F23) and 6.39 and 6.20 again (the pull request after it, the same finding), and the criteria they touch are named in each cluster's pull request.
 
-Task group 21 (the declared home finished) adds 7.12 with its first step, 7.13 with its second, 21.3, which also amends 7.7 and 7.10, and 7.14 with its third, 21.4; 21.5 and 21.6 name the steps still to be specified, each with its own criterion when its track opens, and 17.5 (the `smoke` kind) is the sixth small step of the owner's go of 2026-12-07.
+Task group 21 (the declared home finished) adds 7.12 with its first step, 7.13 with its second, 21.3, which also amends 7.7 and 7.10, and 7.15 with its third, 21.4; 21.5 and 21.6 name the steps still to be specified, each with its own criterion when its track opens, and 17.5 (the `smoke` kind) is the sixth small step of the owner's go of 2026-12-07.
+
+Task group 22 (the published policies in the kinds Kyverno 1.20 runs) rewords no criterion: 4.6, 4.2, 2.23, 2.24 and 2.28 name neither a policy kind nor a Kyverno version, so the policies change kind beneath them. It adds 7.14 with its first step, the owner's answer of 2026-12-09 on the restricted standard: Kyverno's published policies are carried unedited, and a carried file is held to its recorded checksum; 22.5 corrects the amendment note of 2026-12-02, whose pinned Kubernetes version loses its object, and the ledger rows of the gate, the rendering and the admission proof gain the evidence of the new mechanism.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
