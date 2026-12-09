@@ -96,10 +96,12 @@ track (`conductor/tracks.md`).
       policy kinds (ImageValidatingPolicy for image verification). The four
       published policies, the rendered verification policy among them, are
       of that kind, and ADR 0005 measured the 2.28 rule in that kind only.
-      No removal version is named; the day a Kyverno bump drops it,
-      the render, the drift check and the daily must-reject proof all
-      change. One decision: when to migrate, and whether the 2.28 rule of
-      task 18.5 is written in the old kind or the new one.
+      Kyverno 1.20.0 (2026-11-12) dropped it: its command line refuses
+      the kind at load and has no switch for it (measured 2026-12-09), and
+      Renovate's bump #411 waits on that. Decided by the owner on
+      2026-12-09: migrate now, the 2.28 rule in the new kind too. Taken up
+      as task group 22, conductor track kyverno-policy-kinds_20261209;
+      this item closes with that track's last pull request.
 - [ ] A rebuilt digest's statements restart their clock (seen by 16.9,
       2026-10-28): the release-time compile in build.yml reads no previous
       document, so the document of a rebuilt digest carries the release
