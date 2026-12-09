@@ -9,7 +9,7 @@
 
 Seven phases, seven pull requests. Phase 0 is this pull request: the track, the task group and the two readings; the owner confirms by merging, and answers the four open questions of the spec by review or leaves them as drafted. Phase 1 measures and builds nothing that ships. Phases 2 to 5 change one policy each, test first, on today's pin. Phase 6 moves the pin. Each phase starts at the owner's go and ends at the owner's merge.
 
-No criterion of `requirements.md` is reworded by this track (spec, "The state on 2026-12-09"), so phase 0 leaves `requirements.md`, `design.md` and the ledger alone. The design's passages and the ledger rows change in the phase that changes their mechanism, and the one amendment note that becomes wrong is corrected in phase 4.
+No criterion of `requirements.md` is reworded by this track (spec, "The state on 2026-12-09"). One is added in phase 0, with the owner's answer to open question 1: 7.14, a carried policy file held to its recorded checksum, with its amendment note, one passage and one error-handling row of the design and its ledger row, awaiting phase 4. The other passages of the design and the other ledger rows change in the phase that changes their mechanism, and the one amendment note that becomes wrong is corrected in phase 4.
 
 The orchestrator never implements (conductor/workflow.md, principle 3). For each slice it dispatches a RED agent, which writes exactly one failing case, runs it and reports the failure reason, and then a GREEN agent, which makes that case pass with the smallest change and runs the whole suite. The orchestrator reviews the diff, runs the suites and the lints against this repository itself, and commits, signed: two commits per slice. For a policy the failing case is a row of `policies/tests/kyverno-test.yaml` with its fixture, run by `kyverno test` under the pin; for the renderer it is a case of `scripts/render-verification_test.sh`.
 
@@ -25,10 +25,11 @@ Worktree `kyverno-track` from main 00ca296.
 - [x] **0.2 The first measurements** (spec, "The state on 2026-12-09"): 1.20.0's refusal in `kyverno test` and `kyverno apply`; the pin's results on the old kind; upstream's own test sets for the new kind under 1.18.2, 1.19.2 and 1.20.0 with `apiVersion: policies.kyverno.io/v1`; the report's shape; where the kinds are served
 - [x] **0.3 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`; `.specs/dhc-catalogue-mvp/tasks.md` gains task group 22 and its coverage; the open item of `tasks/todo.md` on the deprecated kind now points here
 - [x] **0.4 The pull request** (#506): title `conductor: track kyverno-policy-kinds_20261209, the published policies in the kinds Kyverno 1.20 runs (Req 4.6, 2.23; task 22.1)`, a TL;DR, the four open questions each with its options, costs and a recommendation; the owner merges (checkpoint)
+- [x] **0.5 Open question 1 answered** (the owner, 2026-12-09, on this pull request before its merge): Kyverno's published policies for the restricted standard, carried unedited at a pinned commit. Upstream's set read and measured on the fixtures first (spec, "The state on 2026-12-09"). Following the answer: spec FR-2 to FR-4, FR-7 and the new FR-17; phase 4 of this plan; task 22.5; criterion 7.14 with its amendment note, the design's passage and row, and ledger row 7.14, awaiting phase 4
 
 ### Verification (orchestrator)
 
-- [x] (2026-12-09, on 4e559f1) The sixteen FR statements pass the EARS validator in its acceptance-criteria shape; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .` and `scripts/lint-register-dates.sh` green; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number; the readings' checksums verify
+- [x] (2026-12-09, on 4e559f1, and again after the answer to open question 1) The seventeen FR statements and criterion 7.14 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .` and `scripts/lint-register-dates.sh` green; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number; the readings' checksums verify
 
 ## Phase 1: the measurement, its note and ADR 0006 (one pull request, documents only)
 
@@ -42,7 +43,7 @@ The measurement's policies are scratch files. They are quoted in the note and ar
 - [ ] **1.2 Deployments**: whether a new-kind policy that matches Pods reaches a Deployment's pod template from the command line, with which field of the policy, and what the command prints and returns when a policy matches nothing (FR-4; the readings' unsure items on autogen and on the exit status)
 - [ ] **1.3 The self-test's manifest in its new form**: the rows without rule names, the Deployment rows, what a row needs for a new-kind policy
 - [ ] **1.4 Old and new kinds in one call** under 1.19.2: the chart gate's call with one, two and three policies changed
-- [ ] **1.5 The restricted standard** (FR-7, open question 1): upstream's published policies read at one named commit; one pod per control that breaks that control alone, plus the fixtures and the four charts; the built-in check and the expressions side by side under 1.19.2; every difference listed
+- [ ] **1.5 The restricted standard** (FR-7, open question 1 as answered): upstream's nineteen policies at one named commit, unedited; the eleven fixtures again (2026-12-09: the same verdict for each), the four charts as the gate renders them, and one pod per control that breaks that control alone; the built-in check and the carried set side by side under 1.19.2; every difference listed, the two known ones (a pod in its own user namespace, the host-probe control) with an example each; the set under 1.18.2, for the manual's statement; both shapes of the carried set, a folder and one file, through `kyverno apply` and `kyverno test`
 - [ ] **1.6 The image kind's mechanics, without network**: a local registry and a key in place of a keyless identity, as the measurement of 2026-12-05 did; a signature and attestations in cosign v2's layout; an attestation from any one of two attestors; a demand on fields of the payload; an empty OpenVEX document; the report's shape and the flags `scripts/verify-catalogue.sh` passes; with open question 4 as drafted, a v2 and a v3 signature under one policy
 - [ ] **1.7 The image policy in Actions** (FR-8, FR-9, FR-12): on the branch `slsa-spike` of pull request #401, which never merges, or on a fresh branch of that shape if the owner has removed it; read-only on the packages; the new rendering applied to every tag-referenced digest of the day's enumeration and to the control; the `required` rendering applied to the pair of run 44749286832; each run's id recorded. The owner's go for this phase covers these runs
 - [ ] **1.8 The note and the ADR**: `data/kyverno-policy-kinds-<date>.md` with every command, every table and what was not measured; `docs/decisions/0006-...` with the answers to open questions 1 to 4 and what the measurement showed for each; both readings' "Unsure" lists answered or named as open
@@ -88,22 +89,24 @@ Dependency: phase 2 merged, the owner's go. Task 22.4. FR-2 to FR-4, FR-6, FR-10
 
 - [ ] As phase 2; `scripts/render-verification.sh --check .` green; `policies/verify-catalogue-images.yaml` and the recipe blocks unchanged byte for byte
 
-## Phase 4: `require-nonroot`, the standard written out (one pull request)
+## Phase 4: the restricted standard as Kyverno's published policies, carried unedited (one pull request)
 
-Dependency: phase 3 merged, the owner's go, and open question 1 answered or left as drafted. Task 22.5. FR-2 to FR-4, FR-7, FR-14, FR-15.
+Dependency: phase 3 merged, the owner's go, and no difference from phase 1's table left unanswered. Task 22.5. FR-2 to FR-4, FR-7, FR-14, FR-15, FR-17.
 
 ### Tasks
 
-- [ ] **4.1 RED and GREEN: the three failing fixtures of today and the two passing ones**: this policy's rows in their new form; GREEN: the policy as a `ValidatingPolicy` with the controls those five need
-- [ ] **4.2 RED and GREEN, one slice per further control**: a fixture that breaks that control alone, expected to fail; GREEN: that control's expression, taken from upstream's policy for it at the commit phase 1 named, with a message that names the control
-- [ ] **4.3 RED and GREEN: a Deployment that fails** (FR-4)
-- [ ] **4.4 The amendment note**: `requirements.md` gains a dated note beside the one of 2026-12-02: the standard is the text of the policy file, no Kubernetes version is pinned; Req 4.6's wording stays. `scripts/lint-live-evidence.sh .` after the change
-- [ ] **4.5 The documents, the dated notes, the live exercise, the record**: the manual's passages and its troubleshooting row, `docs/lanes.md`, the conventions' rule, the design's security passage; a dated note at finding F16 in the review; the open item of `tasks/todo.md` on v1.37 closed; ledger rows 4.3 and 4.6; one live refusal
-- [ ] **4.6 The pull request**; the owner merges (checkpoint)
+- [ ] **4.1 RED and GREEN, the check that holds a carried file to its checksum** (FR-17, Req 7.14), one slice per fault, in the check's own suite: a carried file with one byte changed fails naming it; a file in the folder without a checksum fails; a checksum without its file fails; a folder that matches passes. The script is thin glue; its messages cite Req 7.14
+- [ ] **4.2 RED and GREEN: the carried set takes the gate**: RED: the self-test's rows for today's five fixtures of this subject in their new form, naming upstream's policies; they fail because the set is not there. GREEN: the nineteen files copied unedited from the commit phase 1 named, their checksums and the record of their source; `chart.yml`'s call and the self-test's manifest name the set where they name `policies/require-nonroot.yaml`, and that file goes
+- [ ] **4.3 One failing fixture per carried policy** (FR-7): each row is expected to fail; because the set is already there, each is proven by a run with that policy's file left out of the call, in which the row does not fail, and the run is named in the pull request
+- [ ] **4.4 RED and GREEN: a Deployment that fails** (FR-4), proven the same way
+- [ ] **4.5 The wiring**: the check as a step of validate with its suite, the conventions' new rule naming it, the workflow policy and step lints green; `NOTICE`; the register row for moving to a newer commit, with a review date
+- [ ] **4.6 The amendment note**: `requirements.md` gains a dated note beside the one of 2026-12-02: the standard is the carried set at its commit, no Kubernetes version is pinned; Req 4.6's wording stays. `scripts/lint-live-evidence.sh .` after the change
+- [ ] **4.7 The documents, the dated notes, the live exercises, the record**: the manual's passages, its commands and its troubleshooting row, `docs/lanes.md`, the conventions' rule on the policy gate and its three check lines, the design's security passage; a dated note at finding F16 in the review; the open item of `tasks/todo.md` on v1.37 closed; ledger rows 4.3, 4.6 and 7.14; one live refusal by the chart gate and one by the checksum check
+- [ ] **4.8 The pull request**; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] As phase 2; every chart that passes the gate on main passes it here, and the note's table of differences from phase 1 is empty or each row carries the owner's answer
+- [ ] As phase 2; every chart that passes the gate on main passes it here; each carried file equals upstream's at the named commit, compared once more from a fresh download; the table of differences from phase 1 is empty or each row carries the owner's answer
 
 ## Phase 5: `verify-catalogue-images` and the daily proof (one pull request)
 
@@ -144,7 +147,7 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 
 ## Final verification
 
-- [ ] FR-1 to FR-16 each have their evidence in a suite, the note, the ledger, a LOG entry or this plan
+- [ ] FR-1 to FR-17 each have their evidence in a suite, the note, the ledger, a LOG entry or this plan
 - [ ] Seven pull requests merged by squash; the spike branch holds no change that was not recorded
 - [ ] #411 merged or closed with a pointer to the pull request that moved the pin
 
@@ -152,5 +155,6 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
+| 2026-12-09 | 0.4 | The pull request's first version drafted open question 1 to the controls copied into a file of this repository's own, gave three options and called the cost "about nineteen expressions" | Upstream's set had been listed, not read: it is nineteen policies with 23 validations in 73 expressions | Corrected the same day when the owner asked for more context and all options: the set read and run on the fixtures, seven options put, the owner chose the set carried unedited (task 0.5) |
 
 ---

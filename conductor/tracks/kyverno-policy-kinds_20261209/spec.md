@@ -7,7 +7,7 @@
 **Priority:** high (since 2026-11-12 a Kyverno release exists that runs none of the four published policies; no date forces a step)
 **Created:** 2026-12-09
 **Author:** the owner, drafted by the agent
-**Spec source:** `.specs/dhc-catalogue-mvp/tasks.md` task group 22, added by this track's pull request; the open item of `tasks/todo.md` on the deprecated kind (seen by task 18.2 on 2026-11-11); the owner's decision of 2026-12-09, "go with A": migrate now, where the other choice was to hold the pin at 1.19; Req 4.6, 4.2, 2.23, 2.24, 2.28, 7.8, 7.9 and 7.13, whose wording stays; [ADR 0005](../../../docs/decisions/0005-slsa-provenance-verifier.md), which measured the 2.28 rule in the old kind only
+**Spec source:** `.specs/dhc-catalogue-mvp/tasks.md` task group 22, added by this track's pull request; the open item of `tasks/todo.md` on the deprecated kind (seen by task 18.2 on 2026-11-11); the owner's decision of 2026-12-09, "go with A": migrate now, where the other choice was to hold the pin at 1.19; Req 7.14, added by this track's pull request with the owner's answer to open question 1; Req 4.6, 4.2, 2.23, 2.24, 2.28, 7.8, 7.9 and 7.13, whose wording stays; [ADR 0005](../../../docs/decisions/0005-slsa-provenance-verifier.md), which measured the 2.28 rule in the old kind only
 
 ### Description
 
@@ -22,12 +22,12 @@ Kyverno is the tool that checks this catalogue's charts and its released images 
 
 What goes wrong today: a consumer whose cluster runs Kyverno 1.20 cannot install `policies/verify-catalogue-images.yaml`, the file Req 2.23 publishes for exactly that. Nothing in this repository shows it, because every gate here runs the pinned 1.19.2. Renovate's bump to 1.20.0 (#411) is open and cannot go green until the policies change kind.
 
-This track moves the four policies to `policies.kyverno.io/v1`, the kinds `ValidatingPolicy` and `ImageValidatingPolicy`, one policy per pull request, on today's pin, which already runs both kinds. Each policy keeps its file, its name and its verdicts. The pin moves to 1.20 last, when nothing of the old kind is left.
+This track moves the four policies to `policies.kyverno.io/v1`, the kinds `ValidatingPolicy` and `ImageValidatingPolicy`, one policy per pull request, on today's pin, which already runs both kinds. Three policies keep their file, their name and their verdicts. The fourth, `require-nonroot`, gives way to Kyverno's own published policies for the restricted standard, carried unedited (the owner's decision of 2026-12-09, open question 1); every fixture keeps its verdict there too. The pin moves to 1.20 last, when nothing of the old kind is left.
 
 ### What changes for whom
 
-- **A consumer** installs the same four files. From then on they need a Kyverno that serves `policies.kyverno.io/v1`, which is 1.17.0 and newer; today's files need a Kyverno older than 1.20. The manual says both (FR-14).
-- **A contributor** sees the same gates under the same job and step names. A refusal names the policy and prints the policy's message; it no longer names a rule, because the new kinds have none.
+- **A consumer** finds the same files under `policies/`, with one exception: `require-nonroot.yaml` gives way to a folder of Kyverno's own policies. From then on they need a Kyverno that serves `policies.kyverno.io/v1`, which is 1.17.0 and newer, and 1.19.1 and newer for most of the carried policies; today's files need a Kyverno older than 1.20. The manual says so (FR-14).
+- **A contributor** sees the same gates under the same job and step names. A refusal names the policy and prints the policy's message; it no longer names a rule, because the new kinds have none. For the restricted standard it names the control's own policy, `disallow-privilege-escalation` for one.
 - **A fork** edits the same values in `catalogue-policy.yaml` and re-renders.
 
 ### Background
@@ -36,7 +36,7 @@ Task 18.2 saw the deprecation notice on 2026-11-11 and put one decision into `ta
 
 Two decisions of the owner rest on the old kind and come back with this track:
 
-- **Finding F16, 2026-11-24:** `require-nonroot` became `validate.podSecurity` at level restricted, version v1.32, and Req 4.6 was reworded to the restricted standard. The new kinds have no such built-in (open question 1).
+- **Finding F16, 2026-11-24:** `require-nonroot` became `validate.podSecurity` at level restricted, version v1.32, and Req 4.6 was reworded to the restricted standard. The new kinds have no such built-in. Answered on 2026-12-09 (open question 1): Kyverno's published policies for the standard, carried unedited.
 - **cosign stays on v2, 2026-12-05:** register row M5 names as one condition of a later move that "the admission policy moves to `type: SigstoreBundle`", which is a field of the old kind (open question 4).
 
 ### The state on 2026-12-09
@@ -49,18 +49,21 @@ Measured:
 - **The pin, 1.19.2, on the old kind:** `kyverno test policies/tests/` passes 15 of 15. `kyverno apply` with the three gate policies over the fixtures gives pass 18, fail 15, exit 1.
 - **The new kinds on three versions.** Two of upstream's own test sets for `ValidatingPolicy` (tag v1.19.2: a registry restriction and one control of the restricted standard), with their `apiVersion` set to `policies.kyverno.io/v1`, pass 7 of 7 each under 1.18.2, 1.19.2 and 1.20.0.
 - **The report of a new-kind policy.** `kyverno apply -p --output-format json` exits 1 when a resource fails and prints a `ClusterReport` whose results carry `policy`, `result`, `resources[].name` and `message`, on 1.19.2 and 1.20.0 alike. 1.20.0 adds `rule: validation`; 1.19.2 prints no rule. `scripts/verify-catalogue.sh` reads `results`, `resources[].name`, `result` and `message`, and neither a rule nor a policy name.
+- **Upstream's policies for the restricted standard, unedited, on this repository's fixtures.** `kyverno/policies`, folder `pod-security-vpol`, commit 16957b0 of 2026-11-03, Apache-2.0: nineteen `ValidatingPolicy` files of `policies.kyverno.io/v1`, twelve for the baseline level and seven for the restricted level, 23 validations in 73 expressions. Applied together over the eleven fixtures, under 1.19.2 and under 1.20.0, they give each fixture the verdict today's built-in check gives it: two pass, nine fail. Each refusal names the control's policy. Each policy names pods and every workload kind that holds a pod template in its own match, so a Deployment is reached without autogen.
 - **Where the kinds are served.** Upstream's CRD files serve `policies.kyverno.io/v1` for both kinds from tag v1.17.0 on; v1.16.0 serves `v1alpha1` and `v1beta1` only.
 
 Read, not measured:
 
 - **Upstream's migration guide** says of `validate.podSecurity`: "Not supported; use `spec.validations` for each pod security control". It maps a `verifyImages` rule to `ImageValidatingPolicy`: attestors (cosign keyless with a log address), attestations by type, and the expressions `verifyImageSignatures`, `verifyAttestationSignatures` and `extractPayload`.
-- **Upstream publishes the standard's controls as policies of the new kind:** `kyverno/policies`, folder `pod-security-vpol`, twelve for the baseline level and seven for the restricted level, Apache-2.0, last changed at commit 16957b0 on 2026-11-03.
+- **What the built-in check was:** Kubernetes' own checker library. Kyverno 1.19.2's `pkg/pss/evaluate.go` calls `k8s.io/pod-security-admission`; in 1.20.0 that file is gone and the CEL libraries hold nothing in its place.
+- **Upstream's set follows the current standard, not v1.32.** It exempts a pod that runs in its own user namespace (`hostUsers: false`), as the standard does from v1.35, and it has the host-probe control the standard gained in v1.34. Sixteen of the nineteen name Kyverno 1.19.1 as their minimum, three name 1.17.0. Their action is `Audit`; the command line reports a failure all the same.
 - **The change surface,** from the two readings under [readings/](./readings/README.md): nine files change (the four policies, the self-test's manifest, the renderer and its suite, the pin and its suite), five more carry wording of the old kind, and 343 places in the documents name the topic. No criterion of `requirements.md` names the kind, a rule or a Kyverno version, so none is reworded.
 - **The provenance mode here is `report`,** so the rendered policy carries no provenance rule today; `required` adds one more attestation with five conditions written as `{{ }}` expressions.
 
 Not measured, and the subject of phase 1:
 
 - this repository's own policies in the new kinds;
+- upstream's set over the four charts as the gate renders them, and under a Kyverno older than the pin;
 - whether the command line reaches a Deployment's pod template with a new-kind policy that matches Pods, as the old kind's autogen rules do (every chart renders Deployments);
 - old and new kinds in one `kyverno apply` call, which is the state between two of this track's pull requests;
 - any `ImageValidatingPolicy`: a keyless signature and attestations stored in cosign v2's layout, an attestation from any one of two identities, an empty OpenVEX document, the provenance layer that `unpack-provenance.sh` writes with its chain annotation, the digests signed at the index only;
@@ -84,7 +87,7 @@ Notes: the precedent is task 18.2, which measured the provenance verifier before
 
 ### FR-2: The kind of each published policy (Req 4.6, 2.23)
 
-THE Repository SHALL publish each policy under policies/ in a kind of `policies.kyverno.io/v1`: `ValidatingPolicy` for require-image-digest, restrict-registries and require-nonroot, `ImageValidatingPolicy` for verify-catalogue-images.
+THE Repository SHALL publish each policy under policies/ in a kind of `policies.kyverno.io/v1`: `ValidatingPolicy` for require-image-digest, for restrict-registries and for every carried policy of its restricted standard, `ImageValidatingPolicy` for verify-catalogue-images.
 
 Notes: `v1` and not `v1beta1`, the version the CRDs store: `v1` is served from 1.17.0 on and is the version upstream's guide writes. One policy changes per pull request, so main holds both kinds for a while; FR-1 measures that state first.
 
@@ -95,20 +98,20 @@ Notes: `v1` and not `v1beta1`, the version the CRDs store: `v1` is served from 1
 
 ### FR-3: Names and places kept (Req 7.4, 9.10)
 
-THE Repository SHALL keep each policy's file name, its `metadata.name` and its directory, and every job name and step name that runs a policy, as they are on main.
+THE Repository SHALL keep every job name and step name that runs a policy, and for require-image-digest, restrict-registries and verify-catalogue-images each file name and each `metadata.name`, as they are on main.
 
-Notes: three rules of `docs/CONVENTIONS.md` name a policy file as their check, `chart.yml` names three files, `docs/lanes.md` links to two, `CODEOWNERS` names the directory, and two job names are required checks of the ruleset. None of them moves, so no ruleset change and no administrator's act is part of this track.
+Notes: three rules of `docs/CONVENTIONS.md` name a policy file as their check, `chart.yml` names three files, `docs/lanes.md` links to two, `CODEOWNERS` names the directory, and two job names are required checks of the ruleset. No job or step is renamed, so no ruleset change and no administrator's act is part of this track. `policies/require-nonroot.yaml` is the one file that goes: the carried set takes its place (FR-7, FR-17), and phase 4 moves what names the file, which is `chart.yml`'s call, three check lines of the conventions, the manual's commands and its passages. The carried set's shape, a folder with the nineteen files as upstream holds them (drafted, because each file then equals upstream's byte for byte) or one file under today's name, is settled with ADR 0006 from what phase 1 measures.
 
 **Acceptance criteria:**
 
-- [ ] The diff of every pull request of this track shows no file added, removed or renamed under `policies/` outside `policies/tests/`, and no change to a `name:` line of a job or step in a workflow
+- [ ] The diff of every pull request of this track shows no file added, removed or renamed under `policies/` outside `policies/tests/`, phase 4's carried set and the file it replaces, and no change to a `name:` line of a job or step in a workflow
 - [ ] `scripts/lint-conventions.sh` and `scripts/lint-governance-policy.sh` green
 
 ### FR-4: The self-test holds every verdict, and a Deployment both ways (Req 4.6)
 
-WHEN its policy self-test runs THE CI Pipeline SHALL hold for every resource under policies/tests/ that verdict each gate policy gives it on main, and SHALL hold for each of its three gate policies one Deployment that passes and one Deployment that fails.
+WHEN its policy self-test runs THE CI Pipeline SHALL hold for every resource under policies/tests/ that verdict each gate policy gives it on main, and SHALL hold for its digest rule, its registry rule and its restricted standard each one Deployment that passes and one Deployment that fails.
 
-Notes: today the manifest has twelve rows over eleven resources, each naming a rule; four name an `autogen-` rule, the form in which the old kind reaches a Deployment's pod template. The new kinds have no rule names, so a row names the policy and the resource. The failing Deployment matters most: every chart renders Deployments, and a policy that matches Pods and does not reach a pod template evaluates nothing and passes. Today only `require-image-digest` has a failing Deployment; `restrict-registries` and `require-nonroot` gain one each, test first.
+Notes: today the manifest has twelve rows over eleven resources, each naming a rule; four name an `autogen-` rule, the form in which the old kind reaches a Deployment's pod template. The new kinds have no rule names, so a row names the policy and the resource. The failing Deployment matters most: every chart renders Deployments, and a policy that matches Pods and does not reach a pod template evaluates nothing and passes. Today only `require-image-digest` has a failing Deployment; the registry rule and the restricted standard gain one each, test first.
 
 **Acceptance criteria:**
 
@@ -139,16 +142,16 @@ Notes: `scripts/render-verification.sh` keeps writing this file from `verificati
 - [ ] The self-test's rows for this policy green, the new failing Deployment among them
 - [ ] One live refusal on the pull request, as in FR-5
 
-### FR-7: The restricted standard, written out (Req 4.6, 4.3)
+### FR-7: The restricted standard as Kyverno's published policies (Req 4.6, 4.3)
 
-IF a rendered pod, or one of its containers, init containers or ephemeral containers, fails a control of Kubernetes' restricted Pod Security Standard THEN THE Policy Gate SHALL fail that manifest naming require-nonroot and that control.
+IF a rendered pod, or one of its containers, init containers or ephemeral containers, fails a control of Kubernetes' restricted Pod Security Standard THEN THE Policy Gate SHALL fail that manifest naming that control's policy.
 
-Notes: the built-in check is gone with the old kind, so each control is an expression in `policies/require-nonroot.yaml` with a message that names it (open question 1, drafted to the controls written in this one file, each taken from upstream's published policy for that control and citing it). The pinned version `v1.32` loses its object: the standard is now the text of the file, which cannot change unseen. The amendment note of 2026-12-02 in `requirements.md` says "pinned at a Kubernetes version, v1.32 today"; the pull request that changes this policy corrects that sentence with a dated note of its own and closes the open item of `tasks/todo.md` on raising v1.32 to v1.37. Req 4.6 itself keeps its wording.
+Notes: the owner's decision of 2026-12-09 (open question 1). The built-in check is gone with the old kind, and Kyverno publishes the standard in its place: the nineteen policies of `kyverno/policies`, folder `pod-security-vpol`. They are carried unedited at one named commit and nothing of this repository's own is written. The gate applies them where it applies `require-nonroot.yaml` today. Upstream's action `Audit` stays as carried: the gate reads the command line's result, which is a failure whatever the action says; a cluster that is to refuse takes the set from upstream and sets the action there, and the manual says so. The pinned `v1.32` loses its object: the standard is the carried text at its commit, which cannot change unseen, and moving to a newer commit is a hand step with its own register row and review date. Two differences from v1.32 are known before anything is measured: a pod in its own user namespace is exempt from the non-root controls, as in the standard from v1.35, and the host-probe control of v1.34 is checked. The amendment note of 2026-12-02 in `requirements.md` says "pinned at a Kubernetes version, v1.32 today"; the pull request that changes the gate corrects that sentence with a dated note of its own and closes the open item of `tasks/todo.md` on raising v1.32 to v1.37. Req 4.6 itself keeps its wording.
 
 **Acceptance criteria:**
 
-- [ ] FR-1's note: every fixture, the four rendered charts, and one pod per control that breaks that control alone get the same verdict from the built-in check and from the expressions, under 1.19.2; a control where they differ is listed with both verdicts and put to the owner before this policy changes
-- [ ] The self-test gains one failing fixture per control, each seen failing first; the three failing fixtures of today stay
+- [ ] FR-1's note: the eleven fixtures (measured on 2026-12-09: the same verdict for each), the four rendered charts, and one pod per control that breaks that control alone, each with the verdict of the built-in check and of the carried set under 1.19.2; every difference listed with both verdicts and put to the owner before the gate changes. The set is unedited, so a difference is accepted or the decision is reopened; it is not patched
+- [ ] The self-test: today's rows for this subject in their new form, one failing fixture per carried policy and the failing Deployment of FR-4; each new row seen failing with that policy's file left out of the call
 - [ ] One live refusal on the pull request, as in FR-5
 
 ### FR-8: The admission condition in the image kind (Req 2.23, 2.20)
@@ -232,7 +235,7 @@ Notes: the list of places is `readings/documents.md`. Each pull request takes th
 
 THE Repository SHALL record one live refusal per changed policy on that policy's pull request, restored by its next commit, and SHALL read and record its first daily proof on main under its new image policy.
 
-Notes: the precedent is task 16.15, where the chart gate's three policies and the drift check each refused a deliberate violation by name. The ledger rows whose mechanism changes say so in their evidence: 4.2, 4.3 and 4.6 (the gate), 7.8 and 7.9 (the rendering), 2.23 and 2.24 (the image policy and its proof), 2.28 (whose text names Kyverno 1.19.2 and "that rendered shape"; it stays unexercised, waiting for the successor). One `triage/LOG.md` entry per pull request that changes a mechanism.
+Notes: the precedent is task 16.15, where the chart gate's three policies and the drift check each refused a deliberate violation by name. The ledger rows whose mechanism changes say so in their evidence: 4.2, 4.3 and 4.6 (the gate), 7.14 (the carried set), 7.8 and 7.9 (the rendering), 2.23 and 2.24 (the image policy and its proof), 2.28 (whose text names Kyverno 1.19.2 and "that rendered shape"; it stays unexercised, waiting for the successor). One `triage/LOG.md` entry per pull request that changes a mechanism.
 
 **Acceptance criteria:**
 
@@ -249,12 +252,24 @@ Notes: the recipe is cosign, trivy and grype and names no Kyverno. `check-proven
 
 - [ ] No pull request of this track changes a value of `catalogue-policy.yaml`, a cosign call line or the text between the recipe's two markers
 
+### FR-17: The carried set held unedited (Req 7.14)
+
+IF a policy file carried from a third party under policies/ differs from its recorded checksum, or has no checksum recorded, THEN THE CI Pipeline SHALL fail validation naming that file.
+
+Notes: criterion 7.14, added by this track's pull request. The folder holds upstream's files as upstream holds them, one record of where they come from (repository, commit, licence) and one checksum per file. Unedited is the point of the owner's choice: a carried file someone changes is this repository's own text under another's name. The check is thin glue with its suite, built test first in phase 4, and its messages cite Req 7.14. `NOTICE` gains upstream's attribution; `LICENSES/Apache-2.0.txt` is in the repository already. A new rule of `docs/CONVENTIONS.md` names the check, and the register of manual controls gains the hand step of moving to a newer commit, with a review date.
+
+**Acceptance criteria:**
+
+- [ ] The check's suite: a carried file with one byte changed, a file in the folder without a checksum and a checksum without its file each fail with exit 1 naming the file and Req 7.14; this repository's folder passes
+- [ ] One live refusal on phase 4's pull request: a commit that changes one carried file, validation red naming it, the next commit restores it; ledger row 7.14 goes to `exercised`
+
 ## Scope
 
 ### In scope
 
 - The measurement, its note and ADR 0006 (FR-1)
-- The four policies in the new kinds, the self-test's manifest and fixtures (FR-2 to FR-9)
+- The policies in the new kinds, the self-test's manifest and fixtures (FR-2 to FR-9)
+- The carried set for the restricted standard and the check that holds it unedited (FR-7, FR-17)
 - The renderer, its suite and the drift check for both rendered policies (FR-6, FR-8 to FR-10)
 - The daily proof under the new image policy, and the run that precedes it (FR-11, FR-12)
 - The pin moved to 1.20 (FR-13); the documents, the dated notes, the ledger rows and the LOG entries (FR-14, FR-15)
@@ -276,7 +291,8 @@ Notes: the recipe is cosign, trivy and grype and names no Kyverno. `check-proven
 | Sigstore's trust root and ghcr.io for a keyless read | environment | reachable from Actions only | The devcontainer's firewall blocks Sigstore's trust root; phase 1's second half and FR-12 run on a branch that never merges |
 | #500 (task 21.3) merged | code | merged 2026-12-09 as 00ca296 | It changed `scripts/render-verification.sh`, which phases 3 and 5 change again |
 | The accepted-risk entries of grafana | state | all sixteen lapse on 2026-12-12 | From that day the exception lint fails every pull request, this track's included, until the owner's pending grafana decision is carried out. Not this track's to settle |
-| Open questions 1 to 4 | the owner | drafted to a recommendation each | Phase 1 measures what each answer rests on; phases 3 to 5 build what the answers say |
+| Kyverno 1.19.1 or newer for sixteen of the nineteen carried policies | tool | the pin is 1.19.2 | Upstream's own annotation; phase 1 runs the set under 1.18.2 as well, for the manual's statement |
+| Open questions 2 to 4 | the owner | drafted to a recommendation each; question 1 answered on 2026-12-09 | Phase 1 measures what each answer rests on; phases 3 to 5 build what the answers say |
 
 ## Risks
 
@@ -284,29 +300,30 @@ Notes: the recipe is cosign, trivy and grype and names no Kyverno. `check-proven
 | --- | --- | --- | --- |
 | A new-kind policy that matches Pods does not reach a Deployment's pod template from the command line | unknown until measured | the chart gate evaluates nothing and is green for every chart | FR-1 measures it on the four rendered charts; FR-4 holds one failing Deployment per policy in the self-test from then on |
 | The image kind does not read something the catalogue publishes in cosign v2's layout: an attestation of one of two identities, the provenance layer, a digest signed at the index only | unknown until measured | the image policy cannot change, so the pin cannot move | FR-1 and FR-12 measure before anything changes. The fallback is the owner's other choice of 2026-12-09 for that one policy: the three gate policies change kind, the pin is held at 1.19 by a Renovate rule and a dated register row, and the finding goes upstream |
-| The written-out expressions and the built-in check disagree on a pod | medium | a chart that passes today fails, or a pod that fails today passes | FR-7's first criterion: one pod per control, both verdicts side by side, any difference put to the owner before the policy changes |
+| Upstream's set and today's built-in check disagree on a pod | certain for two controls, unknown for the rest | a chart that passes today fails, or a pod that fails today passes | The eleven fixtures agree (measured). FR-7's first criterion: the four charts and one pod per control, both verdicts side by side, every difference put to the owner before the gate changes |
 | Old and new kinds in one `kyverno apply` call behave unlike either alone | low | the chart gate is wrong between two pull requests | FR-1 measures the mixed call under 1.19.2 before the first policy changes; if it fails, the three gate policies change in one pull request, slice by slice |
 | A Kyverno patch release changes the command line's report or exit status | low | `verify-catalogue.sh` misreads a verdict | It fails closed on a missing or unknown verdict already; its suite and the daily control hold it |
-| Kubernetes adds a control to the restricted standard | low | the written-out policy does not follow | Named in the manual's passage on this policy and in the conventions' rule; the built-in check was pinned at v1.32 and did not follow either |
+| Upstream changes or withdraws a carried policy, or Kubernetes changes the standard | low | the carried commit goes stale | A register row with a review date; moving is a hand step: the files, their checksums, the fixtures run again. The built-in check was pinned at v1.32 and did not follow either |
+| The carried text is under another licence (Apache-2.0, this repository is MIT) | certain | attribution is owed | The files are carried unedited with upstream's own headers; `NOTICE` names them; the licence text is in `LICENSES/` already |
 | A consumer on a Kyverno older than 1.17 takes the new files | low | their cluster refuses to store them | The manual names the oldest release and the last commit that holds the old files (open question 2) |
 
 ## Open questions (the owner's calls)
 
 Each is drafted to its recommendation; the pull request that carries this spec puts each with its options and costs.
 
-- [ ] 1. The restricted standard without the built-in check: every control written as an expression in `policies/require-nonroot.yaml`, taken from upstream's published policies and citing them (drafted); upstream's nineteen policy files carried unedited at a pinned commit; or only the controls Req 4.3 names
+- [x] (the owner, 2026-12-09: upstream's set carried unedited) 1. The restricted standard without the built-in check. Put with seven options: the controls copied into `policies/require-nonroot.yaml` as this repository's own text (the first draft of this spec); Kyverno's nineteen published policies carried unedited at a pinned commit, with their checksums (taken); only the controls Req 4.3 names; Kubernetes' checker library called from a small Go check; the test cluster's own admission by a namespace label, alone or beside another; the built-in kept and the pin held at 1.19; another scanner for this one check. The draft changed after upstream's set was read and measured: 23 validations in 73 expressions, and the same verdict as today's check on every fixture. The cluster's own admission was offered beside the choice and not taken up. One point stays for ADR 0006: the carried set's shape (FR-3)
 - [ ] 2. One switch or two kinds for a while: each file changes kind in place and the manual names the last commit with the old kind (drafted); or the old files are kept beside the new ones until a date
 - [ ] 3. The registry rule's reach: containers, init containers and ephemeral containers, as the digest rule (drafted); or containers and init containers only, as today
 - [ ] 4. cosign v3 and register row M5: phase 1 also reads whether the new image kind admits a v2 and a v3 signature in one policy, and M5's condition is reworded from that (drafted); or M5 is left for its date, 2027-03-01
 
 ## References
 
-- `.specs/dhc-catalogue-mvp/requirements.md` Req 2.23, 2.24, 2.28, 4.2, 4.3, 4.6, 7.5, 7.6, 7.8, 7.9, 7.11, 7.13 and the amendment note of 2026-12-02; `.specs/dhc-catalogue-mvp/tasks.md` task group 22
+- `.specs/dhc-catalogue-mvp/requirements.md` Req 2.23, 2.24, 2.28, 4.2, 4.3, 4.6, 7.5, 7.6, 7.8, 7.9, 7.11, 7.13, 7.14 and the amendment notes of 2026-12-02 and 2026-12-09; `.specs/dhc-catalogue-mvp/tasks.md` task group 22
 - `policies/` and `policies/tests/`; `scripts/render-verification.sh` and `scripts/verify-catalogue.sh`, each with its suite; `scripts/install-tool.sh`
 - `.github/workflows/validate.yml` (step "kyverno policy tests"), `chart.yml` (step "render every chart and gate with kyverno"), `rescan.yml` (step "invariants")
 - `catalogue-policy.yaml`, section `verification` and `release.provenance`
 - [ADR 0003](../../../docs/decisions/0003-one-openvex-document-per-digest.md) and [ADR 0005](../../../docs/decisions/0005-slsa-provenance-verifier.md); `docs/CONVENTIONS.md`, the rule "Policy gate (Req 4.6)" and register rows M1, M5 and M22
 - `conductor/tracks/requirements-check_20261122/review.md`, finding F16 and the owner's disposition of 2026-11-24
 - [readings/](./readings/README.md): the two readings of 2026-12-09, raw
-- Upstream, read on 2026-12-09: the release notes of Kyverno 1.20.0; kyverno/kyverno pull request 17553; the migration guide and the two policy-type pages of kyverno/website; the CRD files under `config/crds/policies.kyverno.io/` at tags v1.16.0 to v1.20.0; `kyverno/policies`, folder `pod-security-vpol`
+- Upstream, read on 2026-12-09: the release notes of Kyverno 1.20.0; kyverno/kyverno pull request 17553; the migration guide and the two policy-type pages of kyverno/website; the CRD files under `config/crds/policies.kyverno.io/` at tags v1.16.0 to v1.20.0; `kyverno/policies`, folder `pod-security-vpol`, at commit 16957b00faccdec146dc85a6c62a6b27799ba912; `pkg/pss/evaluate.go` of Kyverno at tags v1.19.2 and v1.20.0; kyverno/kyverno issues 17639 and 18233
 - `conductor/workflow.md`, principles 1 to 5
