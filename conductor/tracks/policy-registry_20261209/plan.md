@@ -3,7 +3,7 @@
 **Track ID:** policy-registry_20261209
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-09
-**Status:** [ ] phase 0 in review (this pull request)
+**Status:** [~] phase 1 in progress (phase 0 in #505, merged 2026-12-09 as 183a90f)
 
 ## Overview
 
@@ -23,7 +23,7 @@ Worktree `policy-registry` from main 00ca296.
 - [x] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
 - [x] **0.3 The closing ticks of track policy-addresses_20261208**: its plan, its spec's boxes, its metadata, the registry and the index, after #500 merged on 2026-12-09 as 00ca296
 - [x] **0.5 The owner's answer to open question 1** (2026-12-09: C): the host stays text at the three workflow places. The first draft's second criterion (for the host), its reader and the workflow policy lint's rule leave the spec, the plan, the amendment and the ledger before the merge; one register row takes their place in phase 1
-- [ ] **0.4 The pull request**: title `conductor: track policy-registry_20261209, each definition held to the declared registry namespace (Req 7.15; task 21.4)`, a TL;DR, the open questions each with its options, costs and a recommendation; the owner merges (checkpoint)
+- [x] **0.4 The pull request** (#505, merged 2026-12-09 as 183a90f): title `conductor: track policy-registry_20261209, each definition held to the declared registry namespace (Req 7.15; task 21.4)`, a TL;DR, the open questions each with its options, costs and a recommendation; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -31,7 +31,7 @@ Worktree `policy-registry` from main 00ca296.
 
 ## Phase 1: the form, the lint, its callers, the live exercise (one pull request)
 
-Dependency: phase 0 merged, and the owner's answers to open questions 2 and 3, or none, which means as drafted. Worktree from the new main.
+Dependency: phase 0 merged, and the owner's answers to open questions 2 and 3, or none, which means as drafted. The owner merged #505 and named no other answer, so both stand as drafted. Worktree `policy-registry-check` from the new main (183a90f).
 
 ### Tasks (slices 1.1 to 1.5: RED agent, GREEN agent, orchestrator commits)
 

@@ -24,7 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
-| policy-registry_20261209 | pending | medium | [spec](./tracks/policy-registry_20261209/spec.md) | [plan](./tracks/policy-registry_20261209/plan.md) |
+| policy-registry_20261209 | in progress | medium | [spec](./tracks/policy-registry_20261209/spec.md) | [plan](./tracks/policy-registry_20261209/plan.md) |
 | kyverno-policy-kinds_20261209 | in progress | high | [spec](./tracks/kyverno-policy-kinds_20261209/spec.md) | [plan](./tracks/kyverno-policy-kinds_20261209/plan.md) |
 | policy-addresses_20261208 | completed | medium | [spec](./tracks/policy-addresses_20261208/spec.md) | [plan](./tracks/policy-addresses_20261208/plan.md) |
 | policy-schema_20261207 | completed | medium | [spec](./tracks/policy-schema_20261207/spec.md) | [plan](./tracks/policy-schema_20261207/plan.md) |

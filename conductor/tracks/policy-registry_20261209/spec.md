@@ -161,8 +161,8 @@ Notes: no image moves and no published name changes. The two logins and the e2e 
 Each is put in the pull request that carries this spec, with its options and costs.
 
 - [x] (the owner, 2026-12-09: C, left as it is, with one register row) 1. The host at the three workflow places: read at run time, with the lint refusing the text; kept as text and held equal by the lint; or left as it is and listed as a step done by hand?
-- [ ] 2. The build's own check: replaced by a call of the new script (drafted), or left beside it?
-- [ ] 3. The definitions the lint reads: every definition file (drafted), or the active set only?
+- [x] (stood as drafted: the owner merged #505 on 2026-12-09 and named no other answer) 2. The build's own check: replaced by a call of the new script (drafted), or left beside it?
+- [x] (stood as drafted: the owner merged #505 on 2026-12-09 and named no other answer) 3. The definitions the lint reads: every definition file (drafted), or the active set only?
 
 ## References
 
