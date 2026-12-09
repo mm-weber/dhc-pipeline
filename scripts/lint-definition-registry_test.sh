@@ -25,9 +25,10 @@
 #     '::error::lint-definition-registry: ', names the cause and cites
 #     Req 7.15, and no line on standard output of the two shapes above: a
 #     root the script cannot read is no verdict on its definitions. The
-#     causes: verification.registry missing or empty (the line names the key
-#     and says that the script keeps no default of its own), no
-#     catalogue-policy.yaml under the root, no definition under image/.
+#     causes: verification.registry missing, empty or written with no value
+#     (the line names the key and says that the script keeps no default of
+#     its own), no catalogue-policy.yaml under the root, one that does not
+#     parse as YAML (the line names the file), no definition under image/.
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, declaring ghcr.io/acme/dhc, and three definitions under image/,
@@ -188,6 +189,15 @@ cannot_judge "no catalogue-policy.yaml under the root: exit 2, a refusal on stan
 # image/ there and empty: a script that only asks whether the folder is there takes this root for one it can judge
 fresh; rm -r "$SB/root/image"; mkdir "$SB/root/image"
 cannot_judge "no definition under image/: exit 2, a refusal on standard error that says no definition was found, no verdict" "no definition" "Req 7.15"
+
+# 5: a key with no value and a policy file that does not parse are roots the script cannot judge too: exit 2, not the exit 1 of definitions named (Req 7.15).
+# the build calls this script on main, where the schema lint does not run before it, so the script refuses these roots itself
+# the key there with no value: YAML reads it as null, and a script that prints what it read holds every definition to 'None' and names all three as outside
+fresh; policy "registry:"
+cannot_judge "verification.registry written with no value: exit 2, the refusal of a missing or empty key, that names the key and says the script keeps no default of its own, no verdict" "verification.registry" "no default" "Req 7.15"
+# a policy file that is not YAML, a bracket never closed: a script that reads it unguarded ends in the parser's trace and exit 1; the parser's own words are not pinned
+fresh; printf 'verification: [\n' > "$SB/root/catalogue-policy.yaml"
+cannot_judge "a catalogue-policy.yaml that does not parse as YAML: exit 2, a refusal on standard error that names the file and says it does not parse, no verdict" "catalogue-policy.yaml" "does not parse" "Req 7.15"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
