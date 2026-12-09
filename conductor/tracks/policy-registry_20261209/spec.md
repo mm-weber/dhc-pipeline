@@ -66,11 +66,11 @@ Notes: a definition is held to this value followed by a slash, and `scripts/chec
 
 IF a definition's `image:` line names a repository outside its declared registry namespace THEN THE CI Pipeline SHALL fail validation naming that definition, its image and that namespace.
 
-Notes: `scripts/lint-definition-registry.sh [root] [name]`. A repository is inside when it is the namespace, a slash and a name that is not empty. That is the rule `build.yml` holds today, with one hole closed: `ghcr.io/mm-weber/dhc/`, with no name, passes there and fails here. The script reads every `image/*/image.yaml`, a definition outside the active set too: its file still names the place it would publish to (open question 3). The image is read through `published_repository` of `definition-lib.sh`, the scripts' reader of that line.
+Notes: `scripts/lint-definition-registry.sh [root] [name]`. A repository is inside when it is the namespace, a slash and a name of one or more path segments, none of them empty. That is the rule `build.yml` holds today, with its holes closed: `ghcr.io/mm-weber/dhc/`, with no name, and `ghcr.io/mm-weber/dhc//valkey`, with an empty segment, pass there and fail here. A nested name, `ghcr.io/mm-weber/dhc/team/valkey`, is inside. The script reads every `image/*/image.yaml`, a definition outside the active set too: its file still names the place it would publish to (open question 3). The image is read through `published_repository` of `definition-lib.sh`, the scripts' reader of that line.
 
 **Acceptance criteria:**
 
-- [ ] The suite: one definition outside the namespace gives exit 1 and one annotation with its file, its image, the namespace and `Req 7.15`; all inside gives exit 0; a definition whose image is the namespace and a slash alone gives exit 1 naming it
+- [ ] The suite: one definition outside the namespace gives exit 1 and one annotation with its file, its image, the namespace and `Req 7.15`; all inside gives exit 0; a definition whose image is the namespace and a slash alone, or whose name has an empty segment, gives exit 1 naming it; a nested name passes
 
 ### FR-3: A definition without its line, and what the lint cannot judge (Req 7.15)
 

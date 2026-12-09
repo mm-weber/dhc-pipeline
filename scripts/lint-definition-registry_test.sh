@@ -5,9 +5,11 @@
 # namespace, verification.registry in <root>/catalogue-policy.yaml, and the
 # image: line of every <root>/image/*/image.yaml.
 # A definition's repository is inside the namespace when it is the namespace,
-# one slash and a name that is not empty. So under ghcr.io/acme/dhc the
-# repository ghcr.io/acme/dhc-other/app is outside (the namespace's text, and
-# no slash behind it), and so is ghcr.io/acme/dhc/ (the slash, and no name).
+# one slash and a name: one or more path segments, each not empty. So under
+# ghcr.io/acme/dhc the repository ghcr.io/acme/dhc-other/app is outside (the
+# namespace's text, and no slash behind it), and so are ghcr.io/acme/dhc/ (the
+# slash, and no name) and ghcr.io/acme/dhc//beta (an empty segment); the
+# nested ghcr.io/acme/dhc/team/beta is inside.
 # Each definition is judged on its own: two that publish one repository, an
 # image and its variant, are both inside.
 #   Exit 0: every definition is inside. One line that starts with
@@ -113,6 +115,23 @@ outside "a repository that begins with the namespace's text, but not at a slash,
 # the namespace and the slash, and no name behind it: the check written into build.yml's step meta until this task asked for the slash alone
 # and passed this one (measured in the track's spec)
 outside "an image that is the namespace and a slash alone, with no name, fails by name: ghcr.io/acme/dhc/ is outside ghcr.io/acme/dhc" alpha ghcr.io/acme/dhc/
+
+# 2: a name with an empty segment fails by name, and a nested name passes (Req 7.15).
+# what follows the namespace's slash is one or more path segments, each not empty: the form the schema gives the namespace's own path
+# a slash where the name should be: there is text behind the namespace's slash, so a script that asks only for text there passes it, but that text holds no segment
+outside "an image that is the namespace and two slashes, with no name, fails by name: ghcr.io/acme/dhc// is outside ghcr.io/acme/dhc" alpha ghcr.io/acme/dhc//
+# an empty segment before the name: the name is there, the segment between the namespace's slash and the name's is not
+outside "an image with an empty segment between the namespace and its name fails by name: ghcr.io/acme/dhc//beta is outside ghcr.io/acme/dhc" beta-compat ghcr.io/acme/dhc//beta
+# a closing slash behind the name: an empty last segment, the fault the schema refuses in the namespace's own path
+outside "an image with a closing slash behind its name fails by name: ghcr.io/acme/dhc/beta/ is outside ghcr.io/acme/dhc" beta ghcr.io/acme/dhc/beta/
+# the guard, inside today: a nested name, two segments and neither empty; a script that closes the holes above by refusing a second slash fails here
+fresh; definition beta "$NAMESPACE/team/beta"
+run
+name="a nested name, two segments behind the namespace and neither empty, passes: ghcr.io/acme/dhc/team/beta is inside ghcr.io/acme/dhc, the all-green line, no ::error line"
+green=$(grep -c '^lint-definition-registry: ' <<<"$out")
+if grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line where every definition is inside" "$seen"
+elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-definition-registry: ', wanted 1" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
