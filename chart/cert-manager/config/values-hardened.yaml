@@ -10,7 +10,7 @@
 image:
   repository: ghcr.io/mm-weber/dhc/cert-manager-controller
   tag: 1.21.3-alpine3.23
-  digest: sha256:879d18756dcdac04286f74c51bf0cf916939e48777b2d9d3c5887e90e88b9e5d
+  digest: sha256:ab837f5f17c2425d7f72d007320e6136d8d281b4df8bd8b75c67c64bd6829c8e
 securityContext:
   runAsUser: 65532
   runAsGroup: 65532
@@ -21,7 +21,7 @@ webhook:
   image:
     repository: ghcr.io/mm-weber/dhc/cert-manager-webhook
     tag: 1.21.3-alpine3.23
-    digest: sha256:7356e435112f77990aa93182e627790daa2ae19dbc40141590caaa8bbc12de59
+    digest: sha256:9a625e9e2313607eef00f7d7f0e8922a12ef86f4ee6485e09f348ed98792f1b5
   securityContext:
     runAsUser: 65532
     runAsGroup: 65532
@@ -32,7 +32,7 @@ cainjector:
   image:
     repository: ghcr.io/mm-weber/dhc/cert-manager-cainjector
     tag: 1.21.3-alpine3.23
-    digest: sha256:315203a0595a9a0a44ce333d31d8f805dd25987adef497811561bbdc22cfd68f
+    digest: sha256:7b40556a60db63e4af2c42370bf46f09726baf126c07f8ef247d92302d4d9c64
   securityContext:
     runAsUser: 65532
     runAsGroup: 65532
