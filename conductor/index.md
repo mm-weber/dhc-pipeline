@@ -24,6 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
+| kyverno-policy-kinds_20261209 | in progress | high | [spec](./tracks/kyverno-policy-kinds_20261209/spec.md) | [plan](./tracks/kyverno-policy-kinds_20261209/plan.md) |
 | policy-addresses_20261208 | in progress | medium | [spec](./tracks/policy-addresses_20261208/spec.md) | [plan](./tracks/policy-addresses_20261208/plan.md) |
 | policy-schema_20261207 | completed | medium | [spec](./tracks/policy-schema_20261207/spec.md) | [plan](./tracks/policy-schema_20261207/plan.md) |
 | requirements-check_20261122 | in progress | high | [spec](./tracks/requirements-check_20261122/spec.md) | [plan](./tracks/requirements-check_20261122/plan.md) |
@@ -94,3 +95,4 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-07 | policy-schema_20261207 | Track created at the owner's go on the small steps of RFC 0003 (pull request #473): a yamale schema for `catalogue-policy.yaml` and a thin script that makes a misspelled key fail by name (Req 7.12 added in the same pull request; tasks 21.1 and 21.2) |
 | 2026-12-08 | policy-schema_20261207 | Track completed: the schema of the whole policy file, its script with three exits and a suite of 57 assertions merged as #494 after the spec (#492); the live refusal on the pull request itself, a misspelled `kev_ceiling` red at the schema step alone naming both keys (validate run 48024775705), restored by the next commit |
 | 2026-12-08 | policy-addresses_20261208 | Track created from spec task 21.3, the second small step of RFC 0003: the transparency log's address and the feed addresses taken from the policy file, a workflow's `env:` block held equal to its declaration (Req 7.13 added, 7.7 and 7.10 amended in the same pull request) |
+| 2026-12-09 | kyverno-policy-kinds_20261209 | Track created at the owner's decision to migrate now: the four published policies move from `kyverno.io/v1` `ClusterPolicy`, which Kyverno 1.20 no longer runs, to `policies.kyverno.io/v1`, measured first, then one policy per pull request, the pin last (no criterion reworded; task group 22) |

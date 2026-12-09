@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] kyverno-policy-kinds_20261209: The published policies in the policy kinds Kyverno 1.20 runs
+
+**Description:** The four policies under `policies/` are `kyverno.io/v1` `ClusterPolicy`, and Kyverno 1.20.0 (2026-11-12) runs none of that kind, from its command line or in a cluster; Renovate's bump #411 waits on it. Each policy moves to `policies.kyverno.io/v1` (`ValidatingPolicy` for the three gate policies, `ImageValidatingPolicy` for the admission policy), keeping its file, its name and its verdicts: measured first in both kinds under the pinned 1.19.2, which runs both (ADR 0006), then one policy per pull request, test first, with the renderer, the drift check and the daily admission proof following; the pin moves to 1.20 last. No criterion is reworded. Two decisions of the owner come back with it: the restricted standard of finding F16, whose built-in check the new kinds lack, and the wording of register row M5 (the owner's decision of 2026-12-09 to migrate now; task group 22).
+**Priority:** high (the published policies do not run on Kyverno 1.20 and newer; no date forces a step)
+**Folder:** [./tracks/kyverno-policy-kinds_20261209/](./tracks/kyverno-policy-kinds_20261209/)
+
+---
+
 ### [~] policy-addresses_20261208: The log address and the feed addresses taken from the policy file
 
 **Description:** The transparency log's address is declared as `verification.rekor` and read by the verification renderer and by the re-attestation's retention lookup; the EPSS address is read from `feeds.first-epss`; none keeps a default, a file without the address is a refusal naming the key. A workflow's top-level `env:` block is declared and held equal by the workflow policy lint, with the Trivy and Grype database variables in it as aliases of their feeds. Today the policy file lists the feeds as copies that nothing reads, and the log's address stands twice in code. cosign's own calls stay as they are. The second of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.13 added, 7.7 and 7.10 amended; task 21.3).
