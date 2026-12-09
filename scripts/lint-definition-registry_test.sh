@@ -18,13 +18,24 @@
 #     ::error file=image/<name>/image.yaml::lint-definition-registry: <name>: image '<image>' is outside the declared registry namespace '<namespace>' (catalogue-policy.yaml verification.registry, Req 7.15)
 #     <name> is the definition's directory under image/, which is not always
 #     the last segment of its image. A definition inside is not named.
+#     A definition whose file holds no image: line has no image to judge and
+#     is named all the same: one line of the same start, through the colon
+#     behind its name, that says it has no image: line and cites Req 7.15.
+#   Exit 2: nothing was judged. One line on standard error that starts with
+#     '::error::lint-definition-registry: ', names the cause and cites
+#     Req 7.15, and no line on standard output of the two shapes above: a
+#     root the script cannot read is no verdict on its definitions. The
+#     causes: verification.registry missing or empty (the line names the key
+#     and says that the script keeps no default of its own), no
+#     catalogue-policy.yaml under the root, no definition under image/.
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, declaring ghcr.io/acme/dhc, and three definitions under image/,
 # each cut down to what the script reads. The namespace is not this
 # repository's, so a script that carries a namespace of its own fails here.
-# A fault is one definition written again with another image, and the script
-# runs with the sandbox's root as its root.
+# A fault is one definition written again with another image or with none,
+# the policy file written again, or a part of the root taken away, and the
+# script runs with the sandbox's root as its root.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-definition-registry.sh"
@@ -55,22 +66,24 @@ one_line() { # output, line start, needles...
 }
 
 # definition: one definition of the sandbox, written new: its image: line and one key more, as a real definition holds other keys.
-# A fault is a second call for the same directory with another image, so no fault is an edit by a pattern that could stop matching
-definition() { # the directory under image/, the image it publishes
+# A fault is a second call for the same directory with another image, or with none for a file without its image: line, so no fault is an
+# edit by a pattern that could stop matching
+definition() { # the directory under image/, the image it publishes (none: the file holds no image: line)
   mkdir -p "$SB/root/image/$1"
-  printf '# a definition of the sandbox, cut down to what the lint reads\nname: %s\nimage: %s\n' "$1" "$2" > "$SB/root/image/$1/image.yaml"
+  { printf '# a definition of the sandbox, cut down to what the lint reads\nname: %s\n' "$1"
+    [ $# -lt 2 ] || printf 'image: %s\n' "$2"; } > "$SB/root/image/$1/image.yaml"
+}
+# policy: the sandbox's policy file, written new: its verification section holds the one line given. A fault in the key is a second call,
+# as a fault in a definition is
+policy() { # the one line of the verification section
+  printf 'release:\n  public: true\nverification:\n  %s\n' "$1" > "$SB/root/catalogue-policy.yaml"
 }
 # fresh: a sandbox whose root is a fork's repository as far as the script reads it: the policy file declaring the fork's namespace, and three
 # definitions inside it. beta-compat is beta's variant and publishes beta's repository, as valkey-compat publishes valkey's in this repository
 fresh() {
   SB=$(mktemp -d)
   mkdir -p "$SB/root"
-  cat > "$SB/root/catalogue-policy.yaml" <<EOF
-release:
-  public: true
-verification:
-  registry: $NAMESPACE
-EOF
+  policy "registry: $NAMESPACE"
   definition alpha "$NAMESPACE/alpha"
   definition beta "$NAMESPACE/beta"
   definition beta-compat "$NAMESPACE/beta"
@@ -95,6 +108,20 @@ outside() { # name, the definition's directory, the image written into it
     fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$image' and '$NAMESPACE', each in single quotes, 'verification.registry' and 'Req 7.15'" "$seen"
   elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: one definition outside, and the two inside are not named" "$seen"
   else expect "$name" 1 "$rc" "$seen"; fi
+}
+# cannot_judge: the shape of a root the script cannot judge, the fault made on a fresh sandbox before the call: exit 2, one line of
+# standard error that starts with the refusal's start and holds every needle, and on standard output no line of either verdict's shape,
+# the all-green line or an annotation naming a definition. Exit 2 alone is not enough: a script that falls over on the root it cannot
+# read may exit 2 too, with a message that names no cause
+cannot_judge() { # name, needles of the refusal's line...
+  local name="$1" start="::error::lint-definition-registry: " verdicts needles; shift
+  needles=$(printf "'%s', " "$@")
+  run
+  verdicts=$(grep -cE '^(::error file=image/|lint-definition-registry: )' <<<"$out")
+  if ! one_line "$(<"$SB/stderr")" "$start" "$@"; then
+    fail "$name" "exit=$rc; no line of standard error starts with '$start' and holds each of ${needles%, }" "$seen"
+  elif [ "$verdicts" -ne 0 ]; then fail "$name" "exit=$rc; $verdicts lines of standard output read as a verdict, where nothing could be judged" "$seen"
+  else expect "$name" 2 "$rc" "$seen"; fi
 }
 
 # 1: a definition outside the declared namespace fails by name, and a root whose definitions are all inside passes (Req 7.15).
@@ -132,6 +159,35 @@ green=$(grep -c '^lint-definition-registry: ' <<<"$out")
 if grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line where every definition is inside" "$seen"
 elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-definition-registry: ', wanted 1" "$seen"
 else expect "$name" 0 "$rc" "$seen"; fi
+
+# 3: a definition without its image: line fails by name (Req 7.15).
+# its file is there and names no repository: there is no image to judge, and a script that judges the empty text as one calls it outside
+# with '' and says nothing of the line that is missing. One line and no more: the two other definitions are inside and are not named
+fresh; definition alpha
+run
+name="a definition without its image: line fails by name: one annotation with its file that says it has no image: line and cites Req 7.15, none for the two others"
+start="::error file=image/alpha/image.yaml::lint-definition-registry: alpha: "
+errors=$(grep -c '^::error' <<<"$out")
+if ! one_line "$out" "$start" "no image: line" "Req 7.15"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'no image: line' and 'Req 7.15'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: one definition without its line, and the two others are not named" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+# 4: a root the script cannot judge gives exit 2 with its own refusal, and no verdict (Req 7.15).
+# a lint that finds nothing to read says so and does not pass, nor does it name definitions it could not hold to anything
+# the key not there: the section holds another key and not this one. A script that reads the missing key as empty text holds every
+# definition to '' and names all three as outside
+fresh; policy "rekor: https://rekor.sigstore.dev"
+cannot_judge "no verification.registry in the policy file: exit 2, a refusal on standard error that names the key and says the script keeps no default of its own, no verdict" "verification.registry" "no default" "Req 7.15"
+# the key there and empty: the same refusal, as for the addresses of task 21.3
+fresh; policy 'registry: ""'
+cannot_judge "an empty verification.registry: exit 2, a refusal on standard error that names the key and says the script keeps no default of its own, no verdict" "verification.registry" "no default" "Req 7.15"
+# no policy file under the root: no namespace to read at all
+fresh; rm "$SB/root/catalogue-policy.yaml"
+cannot_judge "no catalogue-policy.yaml under the root: exit 2, a refusal on standard error that names the file, no verdict" "catalogue-policy.yaml" "Req 7.15"
+# image/ there and empty: a script that only asks whether the folder is there takes this root for one it can judge
+fresh; rm -r "$SB/root/image"; mkdir "$SB/root/image"
+cannot_judge "no definition under image/: exit 2, a refusal on standard error that says no definition was found, no verdict" "no definition" "Req 7.15"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
