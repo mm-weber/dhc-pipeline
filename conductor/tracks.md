@@ -8,11 +8,11 @@
 
 ## Active tracks
 
-### [~] policy-addresses_20261208: The log address and the feed addresses taken from the policy file
+### [ ] policy-registry_20261209: The registry's host taken from the policy file, each definition held to its namespace
 
-**Description:** The transparency log's address is declared as `verification.rekor` and read by the verification renderer and by the re-attestation's retention lookup; the EPSS address is read from `feeds.first-epss`; none keeps a default, a file without the address is a refusal naming the key. A workflow's top-level `env:` block is declared and held equal by the workflow policy lint, with the Trivy and Grype database variables in it as aliases of their feeds. Today the policy file lists the feeds as copies that nothing reads, and the log's address stands twice in code. cosign's own calls stay as they are. The second of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.13 added, 7.7 and 7.10 amended; task 21.3).
+**Description:** The registry namespace is declared once, `verification.registry`; two things that repeat it are held to it. Every definition's `image:` line is held to the namespace in validation by one script with a suite, which the build calls for its own definition where it has a `case` of its own today: a pull request that moves the namespace alone builds nothing, so that check does not run on it. The registry's host is read from the namespace at the two logins and at the e2e cluster's pull credentials, through one small reader that keeps no default, and the workflow policy lint refuses the host written back as text. The credentials and every published name stay as they are. The third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.14 and 7.15 added; task 21.4).
 **Priority:** medium (no clock)
-**Folder:** [./tracks/policy-addresses_20261208/](./tracks/policy-addresses_20261208/)
+**Folder:** [./tracks/policy-registry_20261209/](./tracks/policy-registry_20261209/)
 
 ---
 
@@ -33,6 +33,15 @@
 ---
 
 ## Completed tracks
+
+### [x] policy-addresses_20261208: The log address and the feed addresses taken from the policy file
+
+**Description:** The transparency log's address is declared as `verification.rekor` and read by the verification renderer and by the re-attestation's retention lookup; the EPSS address is read from `feeds.first-epss`; none keeps a default, a file without the address is a refusal naming the key. A workflow's top-level `env:` block is declared and held equal by the workflow policy lint, with the Trivy and Grype database variables in it as aliases of their feeds. Today the policy file lists the feeds as copies that nothing reads, and the log's address stands twice in code. cosign's own calls stay as they are. The second of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.13 added, 7.7 and 7.10 amended; task 21.3).
+**Priority:** medium (no clock)
+**Completed:** 2026-12-09 (phase 0 as #498, phase 1 as #500; the two live refusals in the LOG entry of 2026-12-08. Carried: the first rescan on main after the merge, which is the first live run of the EPSS lookup's and the re-attestation's reads, is read when it is there)
+**Folder:** [./tracks/policy-addresses_20261208/](./tracks/policy-addresses_20261208/)
+
+---
 
 ### [x] policy-schema_20261207: The policy file held to a schema
 

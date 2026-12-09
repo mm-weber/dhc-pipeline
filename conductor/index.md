@@ -24,7 +24,8 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
-| policy-addresses_20261208 | in progress | medium | [spec](./tracks/policy-addresses_20261208/spec.md) | [plan](./tracks/policy-addresses_20261208/plan.md) |
+| policy-registry_20261209 | pending | medium | [spec](./tracks/policy-registry_20261209/spec.md) | [plan](./tracks/policy-registry_20261209/plan.md) |
+| policy-addresses_20261208 | completed | medium | [spec](./tracks/policy-addresses_20261208/spec.md) | [plan](./tracks/policy-addresses_20261208/plan.md) |
 | policy-schema_20261207 | completed | medium | [spec](./tracks/policy-schema_20261207/spec.md) | [plan](./tracks/policy-schema_20261207/plan.md) |
 | requirements-check_20261122 | in progress | high | [spec](./tracks/requirements-check_20261122/spec.md) | [plan](./tracks/requirements-check_20261122/plan.md) |
 | docs-consolidation_20261120 | completed | high | [spec](./tracks/docs-consolidation_20261120/spec.md) | [plan](./tracks/docs-consolidation_20261120/plan.md) |
@@ -94,3 +95,5 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-07 | policy-schema_20261207 | Track created at the owner's go on the small steps of RFC 0003 (pull request #473): a yamale schema for `catalogue-policy.yaml` and a thin script that makes a misspelled key fail by name (Req 7.12 added in the same pull request; tasks 21.1 and 21.2) |
 | 2026-12-08 | policy-schema_20261207 | Track completed: the schema of the whole policy file, its script with three exits and a suite of 57 assertions merged as #494 after the spec (#492); the live refusal on the pull request itself, a misspelled `kev_ceiling` red at the schema step alone naming both keys (validate run 48024775705), restored by the next commit |
 | 2026-12-08 | policy-addresses_20261208 | Track created from spec task 21.3, the second small step of RFC 0003: the transparency log's address and the feed addresses taken from the policy file, a workflow's `env:` block held equal to its declaration (Req 7.13 added, 7.7 and 7.10 amended in the same pull request) |
+| 2026-12-09 | policy-addresses_20261208 | Track completed: the log's address and the EPSS address read from the policy file with no default, a workflow's `env:` block held equal to its declaration, built in twelve slices and merged as #500 after the spec (#498); two live refusals on the pull request itself, a feed changed in the policy file alone (validate run 48109160268) and the log changed without its rendering (run 48110855962), each restored by the next commit. Carried: the first rescan on main after the merge is read when it is there |
+| 2026-12-09 | policy-registry_20261209 | Track created from spec task 21.4, the third small step of RFC 0003: every definition's `image:` line held to the declared registry namespace in validation, the registry's host read from the namespace at three workflow places (Req 7.14 and 7.15 added in the same pull request) |
