@@ -162,6 +162,16 @@ verification:
   # the one fixture a fork edits together with this value.
   registry: ghcr.io/mm-weber/dhc
   issuer: https://token.actions.githubusercontent.com
+  # The transparency log, the public record every signature is entered in
+  # (Req 7.7, 7.13; task 21.3). scripts/render-verification.sh writes it as
+  # every attestor's log address in the rendered admission policy, and
+  # scripts/reattest.sh asks this log whether a replaced attestation's entry
+  # is still retained. It does not set the log cosign itself signs to and
+  # verifies against: no cosign call in this repository names a log, cosign
+  # takes it from its own configuration. A fork with a private Sigstore
+  # changes a trust root, a certificate authority and a log together, so it
+  # edits this key and sets up cosign itself.
+  rekor: https://rekor.sigstore.dev
   # Roles are attestor lists a fork extends; no role is widened (Req 2.23).
   roles:
     releaser:
@@ -263,23 +273,36 @@ triage:
 # Finding F36 (requirements check; the owner's decision of 2026-11-29): the
 # feeds the catalogue reads at run time, each name with the address the code
 # fetches it from. scripts/lint-trust-table.sh reads the names and fails when
-# one has no row in the trust-boundary table of docs/user-manual.md; nothing
-# reads an address from here, each is a copy of the one place the code holds
-# it (named per entry), so an entry is edited together with that place.
-# Example: a fork that mirrors the Trivy database changes TRIVY_DB_REPOSITORY
-# in build.yml and rescan.yml and the trivy-db line below.
+# one has no row in the trust-boundary table of docs/user-manual.md.
+# Since task 21.3 (Req 7.13) each address here is the one the code uses, and
+# no script keeps a default of its own; the reader is named per entry. A
+# script reads its address from this file when it runs. A scanner is told its
+# database through a workflow's top-level `env:` block, which GitHub reads as
+# written: that line stays in the workflow, its declaration under `workflows`
+# below is an alias of the feed, and scripts/lint-workflow-policy.sh fails
+# validation when the two differ (Req 7.10).
+# Example: a fork that mirrors the Trivy database changes the trivy-db line
+# below and TRIVY_DB_REPOSITORY in build.yml and rescan.yml; a forgotten one
+# fails validate naming the workflow and the variable.
+# The schema names the four feeds, so a fifth needs its line there.
 feeds:
   # The CISA KEV catalogue: the same node as triage.kev_feed above, which is
-  # what both scan arms fetch (Req 6.59, 6.60).
+  # what both scan arms fetch (Req 6.59, 6.60), read through
+  # scripts/triage-policy.sh.
   cisa-kev: *kev_feed
-  # FIRST's EPSS API, asked once per rescan (scripts/epss-lookup.sh, F18).
+  # FIRST's EPSS API, asked once per rescan (F18). scripts/epss-lookup.sh
+  # reads this key and ends with exit 2 when it is missing or empty.
   first-epss: https://api.first.org/data/v1/epss
-  # Trivy's vulnerability database, an OCI artifact (TRIVY_DB_REPOSITORY in
-  # build.yml and rescan.yml, Req 6.55).
-  trivy-db: ghcr.io/aquasecurity/trivy-db:2
-  # Grype's vulnerability database: grype's own default update-url, which no
-  # workflow sets (read with 'grype config' on 2026-12-03).
-  grype-db: https://grype.anchore.io/databases
+  # Trivy's vulnerability database, an OCI artifact: TRIVY_DB_REPOSITORY in
+  # build.yml and rescan.yml, each declared below as an alias of this value
+  # (Req 6.55, 7.10).
+  trivy-db: &trivy_db ghcr.io/aquasecurity/trivy-db:2
+  # Grype's vulnerability database: GRYPE_DB_UPDATE_URL in build.yml and
+  # rescan.yml, declared below the same way. The value is grype's own default
+  # update-url (read with 'grype config' on 2026-12-03, and on the pinned
+  # grype 0.122.1 on 2026-12-08), so it changes no scan. If a later grype
+  # moves its default, this line keeps the old address until it is edited.
+  grype-db: &grype_db https://grype.anchore.io/databases
 
 # Req 9.11 (task 13.4): the VEX consumers, a declared list with exactly one
 # authoritative. The authoritative consumer is the one both scan arms gate
@@ -312,6 +335,8 @@ consumers:
 # explicit per-job permissions blocks. Jobs without an entry inherit the
 # workflow default and need none. Each workflow_dispatch input is declared
 # here too, held equal by lint-workflow-policy.sh (task 16.8, Req 7.10).
+# So is each variable of a workflow's top-level `env:` block, under `env`; a
+# workflow without the block leaves the key out (task 21.3, Req 7.10).
 workflows:
   build.yml:
     schedule: *build_cron # the literal trigger in build.yml, held equal here
@@ -319,6 +344,11 @@ workflows:
       image:
         required: false
         type: string
+    env:
+      # The literal lines in build.yml, held equal here; each address's home is
+      # its feed above, feeds.trivy-db and feeds.grype-db.
+      TRIVY_DB_REPOSITORY: *trivy_db
+      GRYPE_DB_UPDATE_URL: *grype_db
     permissions:
       contents: read
     jobs:
@@ -335,6 +365,11 @@ workflows:
         type: choice
         options: [none, kev-outage, kev-synthetic]
         default: none
+    env:
+      # The literal lines in rescan.yml, held equal here; each address's home is
+      # its feed above, feeds.trivy-db and feeds.grype-db.
+      TRIVY_DB_REPOSITORY: *trivy_db
+      GRYPE_DB_UPDATE_URL: *grype_db
     permissions:
       contents: read
       packages: write # re-attestation pushes .att manifests (task 10.3, Req 6.42, 6.43)

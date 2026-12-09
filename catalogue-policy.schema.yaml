@@ -5,10 +5,10 @@
 # dotted path. yamale is strict, so a key this schema does not name fails:
 # a new key of the policy file needs its line here in the same pull request.
 # Every section is required, also the three a reader takes as left out
-# (`removed`, `proofs`, `feeds`). A map keyed by data (a workflow, a drill,
-# a feed) has one rule for its keys and one for its entries, so a new entry
-# needs no line. The shape of an entry that is a map of its own (a workflow,
-# a role, a removed entry) is in the second document.
+# (`removed`, `proofs`, `feeds`). A map keyed by data (a workflow, a drill)
+# has one rule for its keys and one for its entries, so a new entry needs no
+# line. The shape of an entry that is a map of its own (a workflow, a role,
+# a removed entry) is in the second document.
 # Left to the readers, the scripts named at each section:
 # - what the comment at a key says its reader judges;
 # - a reference from one key to another (a role named under
@@ -76,6 +76,11 @@ verification:
   # https://. The readers take any text that is not empty and hand it to
   # cosign, or write it into the policy, as it is.
   issuer: regex('^https://')
+  # The schema's own rule, as at `issuer`: the address starts with https://.
+  # The readers refuse a missing or empty one and judge no more: the
+  # renderer writes it into the admission policy as it is, and
+  # scripts/reattest.sh sends its lookup of a log entry there.
+  rekor: regex('^https://')
   # A map keyed by the role's name, so a fork's new role needs no line here.
   # The schema's own rule: a name is text, here and where `required` writes
   # it; the renderer would take a number written alike in both places.
@@ -153,17 +158,30 @@ triage:
   support:
     supported_set: str(min=1)
     superseded: str(min=1)
-# `feeds`: a map keyed by the feed's name, so a new feed needs no line here.
-# scripts/lint-trust-table.sh reads the names and nothing reads an address,
-# so the rule for an address is the schema's own: it starts with https://,
-# as at `triage.kev_feed`, or it is an image reference without a scheme, as
-# trivy-db's is. One validator holds both patterns, so an address that is
-# neither fails with one line. Of an image reference the second pattern
-# asks a host, with or without a port, a slash and a path without a blank,
-# and no more: the form of the host, of the path, of a tag and of a digest
-# is not judged. `cisa-kev` is the alias of `triage.kev_feed`, so a faulty
-# address there is named at both keys.
-feeds: map(regex('^https://', r'^[^\s:/]+(:\d+)?/\S+\Z', name='feed address'), key=str())
+# `feeds`: not a map keyed by data. A reader asks for a feed by name, so the
+# schema names the four, each with its own form of address: a misspelled or
+# a missing feed fails by name, and a fifth feed needs its line here, as a
+# sixth label does at `triage.resolved_labels`.
+# scripts/lint-trust-table.sh reads the names. scripts/epss-lookup.sh asks
+# for `first-epss` and refuses a missing or an empty one without judging its
+# form. No reader judges the form of an address, so each form is the
+# schema's own rule. `cisa-kev`, `first-epss` and `grype-db` start with
+# https://, as `triage.kev_feed` does. `cisa-kev` is the alias of that key,
+# so a faulty address there is named at both keys.
+# `trivy-db` is an image reference without a scheme. Of it the pattern asks
+# a host, with or without a port, a slash and a path without a blank, and no
+# more: the form of the host, of the path, of a tag and of a digest is not
+# judged. It is the value build.yml and rescan.yml hand to Trivy as
+# TRIVY_DB_REPOSITORY: each workflow's declaration of that variable, under
+# `workflows.<file>.env`, is an alias of this key. There a value is plain
+# text and no form is asked of it, so a reference in a faulty form is named
+# here and at no env entry. `grype-db` is declared the same way: both
+# workflows hand it to grype as GRYPE_DB_UPDATE_URL, an alias of this key.
+feeds:
+  cisa-kev: regex('^https://')
+  first-epss: regex('^https://')
+  trivy-db: regex(r'^[^\s:/]+(:\d+)?/\S+\Z')
+  grype-db: regex('^https://')
 # `consumers`: scripts/triage-policy.sh refuses an empty list, an entry
 # without a name and a flag that is no boolean, and the schema mirrors
 # those; scripts/render-verification.sh reads the list too. `gating` is
@@ -234,11 +252,19 @@ role:
 # workflow without a dispatch input, or without a job that carries
 # permissions of its own, leaves the key out. In all three maps a name is
 # text, as at `verification.roles`.
+# `env` is the workflow file's top-level `env:` block, a map of a variable's
+# name to its value; a workflow without such a block leaves the key out. The
+# reader, scripts/lint-workflow-policy.sh, holds the block equal to the
+# declaration (Req 7.10, task 21.3). The schema's own rule: a value is text,
+# as a name is, so a bare 3 or a bare yes, a number and a boolean to the
+# parser, needs its quotes here and in the workflow file, as an option does
+# at `dispatch_input`.
 workflow:
   schedule: regex(r'^\s*\S+(\s+\S+){4}\s*$', required=False)
   inputs: map(include('dispatch_input'), key=str(), required=False)
   permissions: map(enum('read', 'write', 'none'), key=str())
   jobs: map(include('job'), key=str(), required=False)
+  env: map(str(), key=str(), required=False)
 # `dispatch_input`: the shape of each entry of a workflow's `inputs`, one
 # workflow_dispatch input. The reader holds these four fields equal to the
 # workflow file's. It drops the file's description before it compares, so a

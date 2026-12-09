@@ -8,7 +8,7 @@
 
 ## Active tracks
 
-### [ ] policy-addresses_20261208: The log address and the feed addresses taken from the policy file
+### [~] policy-addresses_20261208: The log address and the feed addresses taken from the policy file
 
 **Description:** The transparency log's address is declared as `verification.rekor` and read by the verification renderer and by the re-attestation's retention lookup; the EPSS address is read from `feeds.first-epss`; none keeps a default, a file without the address is a refusal naming the key. A workflow's top-level `env:` block is declared and held equal by the workflow policy lint, with the Trivy and Grype database variables in it as aliases of their feeds. Today the policy file lists the feeds as copies that nothing reads, and the log's address stands twice in code. cosign's own calls stay as they are. The second of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.13 added, 7.7 and 7.10 amended; task 21.3).
 **Priority:** medium (no clock)

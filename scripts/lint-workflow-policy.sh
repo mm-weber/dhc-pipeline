@@ -19,6 +19,29 @@
 # declaration in type, options, default and required; its description is prose
 # GitHub shows on the run form, which the lint drops before comparing.
 #
+# Since task 21.3 (Req 7.10 as amended): a variable of a workflow's top-level
+# `env:` block is a declared value too, because GitHub reads that block as
+# literal YAML like a cron. Both directions, as for a dispatch input: each
+# variable the block carries must be listed by name under
+# `workflows.<file>.env`, and each variable listed there must be carried by
+# the block. A variable present on both sides is held equal to its
+# declaration. A declared variable is set in that one place: set again lower
+# down it overrides the top-level value for its job or step in silence, and
+# the declared value would be held equal and not used. So each declared name
+# is looked for in every job's `env:` block, in every step's `env:` block and
+# in every step's `run:` text, and each place found fails naming the job, or
+# the job and the step. A `run:` text is searched for the name directly
+# followed by `=` and not preceded by a letter, a digit, an underscore, `$` or
+# `{`: that finds an assignment before a command, an `export` and a line
+# written to `$GITHUB_ENV`, and passes a read, a comparison and a longer name
+# that only contains the declared one. What the rule does not see: the lint
+# reads workflow files only, so a script under `scripts/` that assigns the
+# variable is outside it. And the search is of the text, not of the shell's
+# grammar: a comment or a printed line that holds the name followed by `=` is
+# refused too and has to be reworded, and a spelling that sets the variable
+# without that shape (`read NAME`, `NAME+=`, the environment file's
+# `NAME<<EOF` form) is not found.
+#
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
 set -euo pipefail
@@ -27,7 +50,7 @@ ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 ROOT="${ROOT%/}"
 
 python3 - "$ROOT" <<'PY'
-import glob, os, sys, yaml
+import glob, os, re, sys, yaml
 
 root = sys.argv[1]
 policy_path = os.path.join(root, "catalogue-policy.yaml")
@@ -98,6 +121,61 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             # that silently drops a declared value.
             err(wf, f"declares workflow_dispatch input '{name}' in catalogue-policy.yaml but the workflow carries no such input")
 
+    # Environment values (task 21.3, Req 7.10 as amended): a variable of the
+    # top-level `env:` block is a declared value like a cron, listed by name
+    # under the declaration's `env` map. Both directions, as for an input: a
+    # variable the block carries and the map lacks fails, and so does one the
+    # map lists and the block lacks; one on both sides is held equal. An
+    # absent block, an absent map and a null or empty one all read as no
+    # variables.
+    env = doc.get("env") or {}
+    decl_env = decl.get("env") or {}
+    for name in env:
+        if name not in decl_env:
+            listed = ", ".join(f"'{k}'" for k in decl_env) or "none"
+            err(wf, f"top-level env variable '{name}' is not declared under workflows.{wf}.env (declared env variables: {listed})")
+            continue
+        if env[name] != decl_env[name]:
+            err(wf, f"top-level env variable '{name}' differs from its declaration in workflows.{wf}.env: workflow says {env[name]!r}, declared {decl_env[name]!r}")
+    for name in decl_env:
+        if name not in env:
+            # The D3 direction again: a declared variable the block lacks is
+            # drift that silently drops a declared value.
+            err(wf, f"declares env variable '{name}' under workflows.{wf}.env in catalogue-policy.yaml but the workflow carries no such top-level env variable")
+
+    # A declared variable is set in one place, the top-level block (task
+    # 21.3, Req 7.10 as amended). A job's or a step's `env:` block that names
+    # it, or a step's `run:` text that assigns it, overrides the top-level
+    # value from there on in silence: the comparison above would hold the
+    # declared value equal and the job would not use it. The same value set
+    # again fails too, since the next edit of either place would part the two.
+    # A `run:` text is searched, not parsed: the name directly followed by
+    # `=`, and not preceded by a character that makes it a read (`$`, `{`) or
+    # the tail of a longer name. A comment or a printed line of that shape is
+    # refused too; `read NAME`, `NAME+=` and the environment file's
+    # `NAME<<EOF` form are not found. A script that a step calls is not read.
+    # A job or a step that is no map, and an `env:` or a `run:` of another
+    # type, set nothing the lint could name and are passed over.
+    for name in decl_env:
+        assigned = re.compile(r"(?<![A-Za-z0-9_${])" + re.escape(str(name)) + "=")
+        why = f"below the top-level env block, where it overrides the value declared under workflows.{wf}.env"
+        for job, spec in (doc.get("jobs") or {}).items():
+            if not isinstance(spec, dict):
+                continue
+            if isinstance(spec.get("env"), dict) and name in spec["env"]:
+                err(wf, f"job '{job}' sets env variable '{name}' again in its env block, {why}")
+            steps = spec.get("steps")
+            for pos, step in enumerate(steps if isinstance(steps, list) else [], 1):
+                if not isinstance(step, dict):
+                    continue
+                # A step is named by its `name:` when it has one, by its
+                # position in the job, counted from 1, when it has none.
+                place = f"job '{job}' step '{step['name']}'" if step.get("name") else f"job '{job}' step {pos}"
+                if isinstance(step.get("env"), dict) and name in step["env"]:
+                    err(wf, f"{place} sets env variable '{name}' again in its env block, {why}")
+                if isinstance(step.get("run"), str) and assigned.search(step["run"]):
+                    err(wf, f"{place} sets env variable '{name}' again in its run text (it holds '{name}='), {why}")
+
     def diff_perms(where, actual, wanted):
         actual = actual or {}
         wanted = wanted or {}
@@ -125,5 +203,5 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)
     sys.exit(1)
-print("lint-workflow-policy: every workflow schedule, dispatch input and permissions block matches catalogue-policy.yaml")
+print("lint-workflow-policy: every workflow schedule, dispatch input, environment value and permissions block matches catalogue-policy.yaml")
 PY

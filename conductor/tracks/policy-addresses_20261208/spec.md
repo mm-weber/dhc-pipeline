@@ -217,10 +217,10 @@ Notes: the KEV feed is the one address already read. The three readers named are
 
 Each is drafted to its recommendation; the pull request that carries this spec puts each with its options and costs.
 
-- [ ] 1. The scanner databases: held equal by the lint (drafted), or set at run time by a first step of each job?
-- [ ] 2. The log's address: the two places this repository holds it (drafted), or cosign's own calls too?
-- [ ] 3. Grype's database: told to grype from the declared value (drafted), or left as the one listed copy?
-- [ ] 4. The feeds in the schema: four named keys (drafted), or the map keyed by data kept?
+- [x] (stood as drafted: the owner merged #498 on 2026-12-08 and named no other answer) 1. The scanner databases: held equal by the lint (drafted), or set at run time by a first step of each job?
+- [x] (stood as drafted: the owner merged #498 on 2026-12-08 and named no other answer) 2. The log's address: the two places this repository holds it (drafted), or cosign's own calls too?
+- [x] (stood as drafted: the owner merged #498 on 2026-12-08 and named no other answer) 3. Grype's database: told to grype from the declared value (drafted), or left as the one listed copy?
+- [x] (stood as drafted: the owner merged #498 on 2026-12-08 and named no other answer) 4. The feeds in the schema: four named keys (drafted), or the map keyed by data kept?
 
 ## References
 

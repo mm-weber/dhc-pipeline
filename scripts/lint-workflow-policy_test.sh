@@ -7,7 +7,16 @@
 # literal values to the declared ones. A declared schedule absent from its
 # workflow fails too (review D3, 2026-09-09: deleting build.yml's cron used
 # to pass with a notice, and Req 2.14 would have stopped silently), and both
-# workflow spellings, .yml and .yaml, are read.
+# workflow spellings, .yml and .yaml, are read. A workflow's top-level `env:`
+# block is held to `workflows.<file>.env` the same way, in both directions
+# (task 21.3, Req 7.10 as amended): GitHub reads that block literally too, so
+# a variable the workflow carries and the declaration lacks fails, and so
+# does a variable declared that the workflow lacks, each naming the workflow
+# and the variable; a value that differs from the declared one fails naming
+# the workflow, the variable and both values; and a declared variable set
+# again lower down, in a job's or a step's `env:` block or by an assignment
+# in a step's `run:` text, fails naming that job or step. A workflow without
+# the block and without a declared `env` passes.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-workflow-policy.sh"
@@ -23,6 +32,8 @@ fresh() {
 workflows:
   cron.yml:
     schedule: "17 6 * * *"
+    env:
+      SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2
     permissions:
       contents: read
       packages: read
@@ -50,6 +61,8 @@ name: cron
 on:
   schedule:
     - cron: "17 6 * * *"
+env:
+  SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2
 permissions:
   contents: read
   packages: read
@@ -278,6 +291,298 @@ if [ "$rc" -eq 1 ] && grep -qF "wired-later.yml" <<<"$out" && grep -qF "drill" <
   pass "a differing input value fails naming the input and both values"
 else
   fail "a differing input value fails naming the input and both values" "exit=$rc" "$out"
+fi
+
+# 12 (task 21.3, Req 7.10 as amended): a variable in a workflow's top-level
+# `env:` block is a declared value like a schedule cron: the `workflows:`
+# entry names it under an `env` map, and a variable present on both sides
+# with another value fails naming the workflow, the variable and both values,
+# the cron-drift precedent of case 2. cron.yml is the one fixture workflow
+# with the block; the other two carry none and declare none, which case 1
+# passes. The drift is tried from either side: first the workflow's value
+# moves while the declaration stays, then the other way round. One fault is
+# one annotation: the run prints exactly one `::error` line, the one for
+# cron.yml, and every needle is looked for on that line, since spread over
+# several lines they would not say which variable holds which value. Each
+# value is held to its side in the lint's own wording for its other
+# differences (permissions, dispatch inputs): `workflow says <value>,
+# declared <value>`, the values in single quotes. A message that swapped the
+# two would send a reader to the wrong file.
+env_drift_line() {  # env_drift_line <the workflow's value> <the declared value>
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  grep '^::error file=\.github/workflows/cron\.yml::lint-workflow-policy: cron\.yml: ' <<<"$out" \
+    | grep -F "SCANNER_DB_REPOSITORY" | grep -F "workflow says '$1'" \
+    | grep -F "declared '$2'" | grep -qF "(Req 7.10)"
+}
+fresh
+sed -i 's|SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2|SCANNER_DB_REPOSITORY: mirror.example/scanner-db:2|' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_drift_line "mirror.example/scanner-db:2" "ghcr.io/acme/scanner-db:2"; then
+  pass "a workflow env value that differs from its declaration fails naming the variable and both values"
+else
+  fail "a workflow env value that differs from its declaration fails naming the variable and both values" "exit=$rc" "$out"
+fi
+fresh
+sed -i 's|SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2|SCANNER_DB_REPOSITORY: mirror.example/scanner-db:2|' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_drift_line "ghcr.io/acme/scanner-db:2" "mirror.example/scanner-db:2"; then
+  pass "a declared env value that differs from its workflow's fails naming the variable and both values"
+else
+  fail "a declared env value that differs from its workflow's fails naming the variable and both values" "exit=$rc" "$out"
+fi
+
+# 13 (task 21.3, Req 7.10 as amended): the block is held in both directions,
+# as a dispatch input is since task 16.8 (cases 9 and 10). A variable that
+# stood on one side only used to pass in silence, because case 12 looks only
+# at a variable present on both. Direction 1, the workflow carries a variable
+# its declaration lacks: first a second variable joins cron.yml's block, whose
+# declaration names SCANNER_DB_REPOSITORY only; then plain.yml gains a block
+# while its declaration has no `env` at all. Direction 2, a variable is
+# declared that the workflow lacks, the drift that silently drops a declared
+# value (case 10): first cron.yml loses its whole block while the declaration
+# stays; then plain.yml's declaration gains an `env` map while the workflow
+# stays without a block. Both runs on plain.yml use the very variable and
+# value that cron.yml carries and declares: a declaration counts for its own
+# workflow only. As in case 12, one fault is one annotation: the run prints
+# exactly one `::error` line, the one for the workflow at fault, and every
+# needle is looked for on that line. The wording is left free but for the
+# phrase that tells a reader the direction, the two the lint already uses for
+# a dispatch input: `not declared` where the workflow carries the variable,
+# `carries no` where only the declaration does. The guard, a workflow without
+# the block and without a declared `env`, is case 1: plain.yml and
+# wired-later.yml are such workflows and pass there.
+env_one_side_line() {  # env_one_side_line <workflow file> <variable> <the direction's phrase>
+  local line
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  line=$(grep '^::error' <<<"$out")
+  [[ "$line" == "::error file=.github/workflows/$1::lint-workflow-policy: $1: "* ]] || return 1
+  grep -F "$2" <<<"$line" | grep -F "$3" | grep -qF "(Req 7.10)"
+}
+fresh
+sed -i 's|^  SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2$|&\n  MATCHER_DB_UPDATE_URL: https://db.example/matcher/listing.json|' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_one_side_line cron.yml MATCHER_DB_UPDATE_URL "not declared"; then
+  pass "an undeclared env variable beside a declared one fails naming the workflow and the variable"
+else
+  fail "an undeclared env variable beside a declared one fails naming the workflow and the variable" "exit=$rc" "$out"
+fi
+fresh
+printf 'env:\n  SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2\n' >> "$SB/.github/workflows/plain.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_one_side_line plain.yml SCANNER_DB_REPOSITORY "not declared"; then
+  pass "an env block in a workflow that declares none fails naming the workflow and the variable"
+else
+  fail "an env block in a workflow that declares none fails naming the workflow and the variable" "exit=$rc" "$out"
+fi
+fresh
+sed -i '/^env:$/,/^  SCANNER_DB_REPOSITORY: /d' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_one_side_line cron.yml SCANNER_DB_REPOSITORY "carries no"; then
+  pass "a declared env variable absent from its workflow fails naming both"
+else
+  fail "a declared env variable absent from its workflow fails naming both" "exit=$rc" "$out"
+fi
+fresh
+sed -i 's|^  plain.yml:$|&\n    env:\n      SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2|' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && env_one_side_line plain.yml SCANNER_DB_REPOSITORY "carries no"; then
+  pass "an env variable declared for a workflow without the block fails naming both"
+else
+  fail "an env variable declared for a workflow without the block fails naming both" "exit=$rc" "$out"
+fi
+
+# 14 (task 21.3, Req 7.10 as amended): a declared variable is set in one
+# place, its workflow's top-level block. Set again lower down, in a job's
+# `env:` block, in a step's `env:` block or by an assignment in a step's
+# `run:` text, it overrides the top-level value for that job or step in
+# silence: cases 12 and 13 would hold the declared value equal and the job
+# would not use it. Each such place fails naming the variable and the place.
+# The place is the job, in the lint's own wording for a job, `job '<name>'`,
+# and for a step the job and the step: `step '<name>'` by its `name:` when
+# it has one, `step <position>` counted from 1 when it has none. The fault
+# moves between the two jobs, and in the unnamed run into a second step, so
+# that one job is told from the other and position 2 from position 1. The
+# first run repeats the declared value itself: the fault is the second
+# place, not a second value, since the next edit of either would part the
+# two in silence. A `run:` text is tried in three spellings, each of which
+# changes what the commands after it read: an assignment before a command,
+# an `export`, and a line written to the job's environment file. Each stands
+# on the text's second line, as in a real step, so reading only the start of
+# a text is not enough. As in case 12, one fault is one annotation: the run
+# prints exactly one `::error` line, the one for cron.yml, and every needle
+# is looked for on that line.
+#
+# The guards pass before the rule and must pass with it, so that it cannot
+# be met by refusing every mention of the name. A `run:` text that only
+# reads the variable, or compares it, sets nothing. A variable whose name
+# only contains the declared one is another variable, in a job's block and
+# in a `run:` text alike. And a job's block is not a declared value: a
+# variable the top-level declaration does not name passes there, only a
+# declared name is looked for. A guard whose edit did not land would hold
+# nothing, so the edit itself fails when it finds no line to rewrite.
+#
+# Outside the rule: the lint reads workflow files only, so a script under
+# scripts/ that assigns the variable itself is not seen (the track's spec,
+# FR-7's notes and the risk table).
+steps_line() {  # steps_line <job>: that job's `steps:` line in cron.yml becomes the lines on stdin
+  python3 -c '
+import sys
+path, job = sys.argv[1:]
+lines = open(path).read().splitlines()
+at = lines.index(f"  {job}:")
+while not lines[at].startswith("    steps:"):
+    at += 1
+lines[at] = sys.stdin.read().rstrip("\n")
+open(path, "w").write("\n".join(lines) + "\n")
+' "$SB/.github/workflows/cron.yml" "$1" || fail "cron.yml: no steps line of job '$1' to rewrite"
+}
+run_text() {  # run_text <line>: job scan's one step, named, runs `set -eu` and then this line
+  steps_line scan <<EOF
+    steps:
+      - name: scan the image
+        run: |
+          set -eu
+          $1
+EOF
+}
+set_again_line() {  # set_again_line <the place's phrase>...
+  local line needle
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  line=$(grep '^::error' <<<"$out")
+  [[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || return 1
+  for needle in SCANNER_DB_REPOSITORY "$@" "(Req 7.10)"; do
+    grep -qF -- "$needle" <<<"$line" || return 1
+  done
+}
+left_alone() { [ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out"; }
+fresh
+steps_line scan <<'EOF'
+    env:
+      SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2
+    steps: [{run: "true"}]
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && set_again_line "job 'scan'"; then
+  pass "a declared env variable set again in a job's env block fails naming the job"
+else
+  fail "a declared env variable set again in a job's env block fails naming the job" "exit=$rc" "$out"
+fi
+fresh
+steps_line release <<'EOF'
+    steps:
+      - name: scan before the release
+        run: "true"
+        env:
+          SCANNER_DB_REPOSITORY: mirror.example/scanner-db:2
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && set_again_line "job 'release'" "step 'scan before the release'"; then
+  pass "a declared env variable set again in a named step's env block fails naming the job and the step"
+else
+  fail "a declared env variable set again in a named step's env block fails naming the job and the step" "exit=$rc" "$out"
+fi
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - run: "true"
+      - run: "true"
+        env:
+          SCANNER_DB_REPOSITORY: mirror.example/scanner-db:2
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && set_again_line "job 'scan'" "step 2"; then
+  pass "a declared env variable set again in an unnamed step's env block fails naming the job and the step's position"
+else
+  fail "a declared env variable set again in an unnamed step's env block fails naming the job and the step's position" "exit=$rc" "$out"
+fi
+fresh
+run_text 'SCANNER_DB_REPOSITORY=mirror.example/scanner-db:2 scanner image registry.example/app:1'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && set_again_line "job 'scan'" "step 'scan the image'"; then
+  pass "a declared env variable assigned before a command in a run text fails naming the job and the step"
+else
+  fail "a declared env variable assigned before a command in a run text fails naming the job and the step" "exit=$rc" "$out"
+fi
+fresh
+run_text 'export SCANNER_DB_REPOSITORY=mirror.example/scanner-db:2'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && set_again_line "job 'scan'" "step 'scan the image'"; then
+  pass "a declared env variable exported in a run text fails naming the job and the step"
+else
+  fail "a declared env variable exported in a run text fails naming the job and the step" "exit=$rc" "$out"
+fi
+fresh
+run_text 'echo "SCANNER_DB_REPOSITORY=mirror.example/scanner-db:2" >> "$GITHUB_ENV"'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && set_again_line "job 'scan'" "step 'scan the image'"; then
+  pass "a declared env variable written to the environment file in a run text fails naming the job and the step"
+else
+  fail "a declared env variable written to the environment file in a run text fails naming the job and the step" "exit=$rc" "$out"
+fi
+fresh
+run_text 'echo "$SCANNER_DB_REPOSITORY"'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "a run text that prints the declared env variable passes"
+else
+  fail "a run text that prints the declared env variable passes" "exit=$rc" "$out"
+fi
+fresh
+run_text 'scanner --db "${SCANNER_DB_REPOSITORY}"'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "a run text that hands the declared env variable to a command passes"
+else
+  fail "a run text that hands the declared env variable to a command passes" "exit=$rc" "$out"
+fi
+fresh
+run_text '[ "$SCANNER_DB_REPOSITORY" = ghcr.io/acme/scanner-db:2 ]'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "a run text that compares the declared env variable passes"
+else
+  fail "a run text that compares the declared env variable passes" "exit=$rc" "$out"
+fi
+fresh
+steps_line scan <<'EOF'
+    env:
+      MY_SCANNER_DB_REPOSITORY: mirror.example/scanner-db:2
+      SCANNER_DB_REPOSITORY_MIRROR: mirror.example/scanner-db:2
+    steps: [{run: "true"}]
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "variables in a job's env block whose names only contain the declared one pass"
+else
+  fail "variables in a job's env block whose names only contain the declared one pass" "exit=$rc" "$out"
+fi
+fresh
+run_text 'MY_SCANNER_DB_REPOSITORY=mirror.example/scanner-db:2 scanner image registry.example/app:1'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "a run text that assigns a variable whose name ends with the declared one passes"
+else
+  fail "a run text that assigns a variable whose name ends with the declared one passes" "exit=$rc" "$out"
+fi
+fresh
+run_text 'export SCANNER_DB_REPOSITORY_MIRROR=mirror.example/scanner-db:2'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "a run text that exports a variable whose name starts with the declared one passes"
+else
+  fail "a run text that exports a variable whose name starts with the declared one passes" "exit=$rc" "$out"
+fi
+fresh
+steps_line scan <<'EOF'
+    env:
+      MATCHER_DB_UPDATE_URL: https://db.example/matcher/listing.json
+    steps: [{run: "true"}]
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "a variable the workflow does not declare passes in a job's env block"
+else
+  fail "a variable the workflow does not declare passes in a job's env block" "exit=$rc" "$out"
 fi
 
 echo

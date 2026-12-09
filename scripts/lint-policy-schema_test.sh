@@ -129,6 +129,29 @@ added_passes() { # name, sed expression (puts the line in), the line
     else expect "$name" 0 "$rc" "$out"; fi
   fi
 }
+# added_not_admitted: the shape of a value its key does not admit where the policy file holds no line of that key to change, so the fault is ONE line put into a
+# fresh sandbox, as added_passes puts one in and under its two checks: the copy differs from the policy file by that one added line and by no other, and no other
+# line of the copy starts as the added one does; if not, the assertion fails saying so and the script is not run. Then exit 1 and exactly one ::error line, the
+# annotation of that key from its start through the colon behind the key's dotted path, holding Req 7.12, as not_admitted asks. yamale names a key its schema
+# does not know by the same path, as an unexpected element, so the path alone does not show that the value was judged: the reason behind it must not be that one
+added_not_admitted() { # name, sed expression (puts the line in), the line, the key's dotted path as yamale prints it
+  local name="$1" line="$3" start="::error file=catalogue-policy.yaml::lint-policy-schema: $4: " copy delta alike out rc errors
+  fresh; copy="$SB/catalogue-policy.yaml"
+  sed "$2" "$copy" > "$copy.added"; delta=$(diff "$copy" "$copy.added"); mv "$copy.added" "$copy"
+  alike=$(awk -v start="${line%%:*}:" 'index($0, start) == 1 { n++ } END { print n + 0 }' "$copy")
+  if [ "$(grep -c '^[<>]' <<<"$delta")" -ne 1 ] || ! grep -qxF -- "> $line" <<<"$delta"; then
+    fail "$name" "the fault did not go in: the copy must differ from the policy file by the one added line '$line' and by no other; fix the insertion in this case, the script was not run on it" "$(head -n 12 <<<"$delta")"
+  elif [ "$alike" -ne 1 ]; then
+    fail "$name" "the entry is not new: $alike lines of the copy start with '${line%%:*}:', wanted the added one alone; add an entry the policy file does not hold, the script was not run on it"
+  else
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    errors=$(grep -c '^::error' <<<"$out")
+    if ! one_line "$out" "$start" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$start' and holds 'Req 7.12'" "$out"
+    elif one_line "$out" "${start}Unexpected element"; then fail "$name" "exit=$rc; the line of '$4' says 'Unexpected element': the key is refused as one the schema does not name, its value was not judged" "$out"
+    elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one violation" "$out"
+    else expect "$name" 1 "$rc" "$out"; fi
+  fi
+}
 
 # 1: this repository's file passes with the all-green line, and a top-level key the schema does not name fails by name
 fresh
@@ -321,8 +344,8 @@ added='  docs.yaml: {schedule: null, permissions: {actions: read}}'
 added_passes "an added workflow, docs.yaml with a null schedule, passes: a new entry of workflows needs no schema line" "s|^workflows:\$|&\\n$added|" "$added"
 
 # 10: the seven small sections: active_set is a list of names, removed a list of entries of one shape, proofs a map keyed by a definition's name and empty today,
-# compat_ceiling a duration, feeds a map keyed by a feed's name, consumers and governance fixed maps, consumers with a list of entries of one shape. A value its
-# key does not admit fails by the key's path, a misspelled key fails twice by name, a new entry of either map or of removed passes. Each fault is one line inside its section
+# compat_ceiling a duration, feeds, consumers and governance fixed maps, feeds of four named feeds (case 13), consumers with a list of entries of one shape. A value its
+# key does not admit fails by the key's path, a misspelled key fails twice by name, a new entry of proofs or of removed passes. Each fault is one line inside its section
 # and replaces whatever value is there; in a list it is the first entry's, found from the section's own line through the first line of that kind.
 # scripts/definition-lib.sh's active_definitions refuses an entry that is no text, by name
 not_admitted "a number where a definition's name belongs fails naming active_set.0" '/^active_set:$/,/^[a-z]/ { /^active_set:$/,/^  - / s/^  - .*/  - 42/ }' active_set.0 1
@@ -336,8 +359,8 @@ not_admitted "a removed entry's date written in words fails naming removed.0.dat
 not_admitted "a proof of kind smoke, neither chart nor none, fails naming proofs.hardened-app.kind" 's/^proofs: .*/proofs: {hardened-app: {kind: smoke}}/' proofs.hardened-app.kind 1
 # the number without its unit is a number to the parser; scripts/lint-compat.sh refuses all but whole days written as <n>d
 not_admitted "a compat ceiling without its unit fails naming compat_ceiling" 's/^compat_ceiling: .*/compat_ceiling: 92/' compat_ceiling 1
-# no reader reads a feed's address: scripts/lint-trust-table.sh reads the names, and each address is a copy of the one the code fetches. So the rule is the
-# schema's own: an https:// address or, as trivy-db is, an image reference without a scheme. This address is neither. Not cisa-kev, the alias of triage.kev_feed
+# scripts/epss-lookup.sh asks this address: it refuses a missing or an empty one and does not judge the form. So the form is the schema's own rule, and it is
+# first-epss's own (case 13): an https:// address. The scheme is the one thing wrong with this one. Not cisa-kev, the alias of triage.kev_feed
 not_admitted "a feed whose address is http://, no https:// address and no image reference, fails naming feeds.first-epss" '/^feeds:$/,/^[a-z]/ s|^  first-epss: .*|  first-epss: http://api.first.org/data/v1/epss|' feeds.first-epss 1
 # scripts/triage-policy.sh reads a missing gating as false, so the misspelled switch is off without a word, whatever it says
 misspelled "gatting for gating in consumers fails twice by name: consumers.gatting unexpected, consumers.gating missing" '/^consumers:$/,/^[a-z]/ s/^  gating:/  gatting:/' consumers.gatting consumers.gating
@@ -345,7 +368,7 @@ misspelled "gatting for gating in consumers fails twice by name: consumers.gatti
 not_admitted "a word that is no boolean for a consumer's authoritative fails naming consumers.list.0.authoritative" '/^consumers:$/,/^[a-z]/ { /^  list:$/,/^      authoritative: / s/^      authoritative: .*/      authoritative: maybe/ }' consumers.list.0.authoritative 1
 # scripts/lint-governance-policy.sh refuses a declaration without the ruleset's name
 misspelled "rulset for ruleset in governance fails twice by name: governance.rulset unexpected, governance.ruleset missing" '/^governance:$/,/^[a-z]/ s/^  ruleset:/  rulset:/' governance.rulset governance.ruleset
-# the three assertions below are green before the sections are typed. Each is here to refuse a schema stricter than its reader, and each was seen failing against
+# the two assertions below are green before the sections are typed. Each is here to refuse a schema stricter than its reader, and each was seen failing against
 # such a schema in a fake repository (slice 1.9).
 # proofs holds no entry today, so nothing in the file holds a schema to an entry's shape. This one is what proof_entries takes for a declared gap: the kind none
 # with its reason. A schema whose entry does not name reason refuses it. Whether the definition is active and no chart deploys it is for the readers to say
@@ -357,13 +380,121 @@ if edit "$name" 's/^proofs: .*/proofs: {hardened-app: {kind: none, reason: "the 
   elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
   else expect "$name" 0 "$rc" "$out"; fi
 fi
-# a schema that names today's four feeds as its keys refuses a fifth: a new feed would then need a schema line, and a map keyed by data needs none (FR-5)
-added='  added-feed: https://example.org/feed.json'
-added_passes "an added feed with an https:// address passes: a new entry of feeds needs no schema line" "s|^feeds:\$|&\\n$added|" "$added"
 # served_by is the one field of a removed entry that the file does not hold today: removed_pairs takes it with the one value upstream, for a repository that is
 # upstream's in a fork (its header). A schema written from today's entry refuses it as a field it does not name. The entry is written on one line, as a flow map
 added='  - {definition: old-app, repository: ghcr.io/example/dhc/old-app, date: 2026-01-01, reason: upstream serves it, served_by: upstream}'
 added_passes "an added removed entry marked served_by: upstream passes: the one optional field its reader names" "s|^removed:\$|&\\n$added|" "$added"
+
+# 11: verification.rekor, the transparency log's address (task 21.3): a plain key of verification, beside issuer, that the schema requires and holds to issuer's
+# rule, an https:// address. An address that is not https:// fails naming the key, and so does a file without the key, as a required field that is missing;
+# another log with an https:// address passes.
+# Each fault is one line inside verification, found whatever address is there. The line carries no anchor: one fault, one violation, and the ::error lines are counted.
+# the scheme is the one thing wrong with this address, as with the issuer's in case 8
+not_admitted "a transparency log whose address is not https:// fails naming verification.rekor" '/^verification:/,/^[a-z]/ s|^  rekor: .*|  rekor: http://rekor.sigstore.dev|' verification.rekor 1
+# the key gone. edit wants a line changed and not a line taken out, so the key's line is emptied: to yamale's parser an empty line is no key. A key that is only
+# missing is one violation where a misspelled one is two, so misspelled does not fit: the annotation wanted is the key's own, from its start through yamale's
+# reason behind the path, the reason misspelled asks for
+name="a verification section without its log's address fails by name: verification.rekor missing"
+missing="::error file=catalogue-policy.yaml::lint-policy-schema: verification.rekor: Required field missing"
+fresh
+if edit "$name" '/^verification:/,/^[a-z]/ s|^  rekor: .*||'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! one_line "$out" "$missing" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$missing' and holds 'Req 7.12'" "$out"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one key missing, one violation" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+fi
+# this assertion is here to refuse a schema that names the public log as the key's only value: such a schema passes the two refusals above, and a fork with its
+# own log, the point of the key, is then refused. It was seen failing against such a schema in a fake repository (slice 1.1 of task 21.3)
+name="another log with an https:// address passes: verification.rekor is a fork's to set"
+fresh
+if edit "$name" '/^verification:/,/^[a-z]/ s|^  rekor: .*|  rekor: https://rekor.example.org|'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+
+# 12: a workflow's env, the declaration of a workflow file's top-level env: block (task 21.3): a key of a workflow's shape that may be left out, absent meaning
+# none, and that holds a map of variable names to text. A workflow with a well-formed env passes; an env that is no map fails by its path, and a variable whose
+# value is no text fails by the variable's own path.
+# No declaration of this repository's is changed: each assertion adds a workflow of its own, example.yml, on one line as a flow map, the way docs.yaml is added
+# in case 9. So the case holds whatever the seven declarations come to carry: an env line put into a block that declares an env already is a key written twice,
+# of which the parser keeps the last without a word. Without its env the line passes, as docs.yaml does, so the env is the one thing judged
+added='  example.yml: {schedule: null, permissions: {contents: read}, env: {EXAMPLE_DB_REPOSITORY: "ghcr.io/example/db:2"}}'
+added_passes "an added workflow whose env maps a variable's name to its text passes: env is a key the shape of a workflow names" "s|^workflows:\$|&\\n$added|" "$added"
+# a list of names, the way a dispatch input's options are written, where the block is a map. yamale refuses a key the schema does not name by this same path,
+# so added_not_admitted asks for more than the path: a reason that is not the one of an unexpected element
+added='  example.yml: {schedule: null, permissions: {contents: read}, env: [EXAMPLE_DB_REPOSITORY]}'
+added_not_admitted "a workflow whose env is a list and no map fails naming workflows.example.yml.env, as a value and not as a key the schema does not name" "s|^workflows:\$|&\\n$added|" "$added" workflows.example.yml.env
+# a variable is an entry of env, so its name stands in the path
+added='  example.yml: {schedule: null, permissions: {contents: read}, env: {EXAMPLE_DB_REPOSITORY: [ghcr.io/example/db]}}'
+added_not_admitted "a variable whose value is a list and no text fails naming workflows.example.yml.env.EXAMPLE_DB_REPOSITORY" "s|^workflows:\$|&\\n$added|" "$added" workflows.example.yml.env.EXAMPLE_DB_REPOSITORY
+# a bare 3 is a number to the parser and no text. In a declaration a number is written in quotes, as the schema already asks of a dispatch input's options
+added='  example.yml: {schedule: null, permissions: {contents: read}, env: {EXAMPLE_RETRIES: 3}}'
+added_not_admitted "a variable whose value is a bare number fails naming workflows.example.yml.env.EXAMPLE_RETRIES: a number is written in quotes" "s|^workflows:\$|&\\n$added|" "$added" workflows.example.yml.env.EXAMPLE_RETRIES
+
+# 13: the four feeds by name (task 21.3): feeds is a fixed map of four named keys, cisa-kev, first-epss, trivy-db and grype-db, each with its own address form:
+# an https:// address for three of them and, for trivy-db, an image reference without a scheme. Until this task feeds was a map keyed by a feed's name, with one
+# rule for every address. A script asks for a feed by name now: scripts/epss-lookup.sh reads feeds.first-epss and refuses at run time when it is missing, and
+# that run is the daily rescan. So a feed's name is no data any more, as a grade's is none in case 7, and a fault in it fails on the pull request: a misspelled
+# feed fails twice by name, a feed gone fails as a required field that is missing, a fifth feed fails as a key the schema does not name, and an address in
+# another feed's form fails naming its own key. Each fault is one line inside feeds.
+# each of the four, with the underscore that kev_feed and fail_closed are written with. The feed is the start of its line and the edit changes the name alone:
+# an anchor or an alias behind the name stays where it is, so the copy parses
+for key in cisa-kev first-epss trivy-db grype-db; do
+  wrong="${key/-/_}"
+  misspelled "$wrong for $key among the feeds fails twice by name: feeds.$wrong unexpected, feeds.$key missing" "/^feeds:\$/,/^[a-z]/ s/^  $key:/  $wrong:/" "feeds.$wrong" "feeds.$key"
+done
+# a feed gone: its line emptied, as verification.rekor's is in case 11, and the annotation wanted is the key's own with yamale's reason behind the path: one key
+# missing, one violation. cisa-kev's line holds an alias, and the anchor it leaves behind at triage.kev_feed parses without it. Not trivy-db: its line carries
+# the anchor that workflows.build.yml.env and workflows.rescan.yml.env alias, so a copy without the line does not parse and nothing is judged (case 3). grype-db's
+# line comes to carry one as well, once a workflow's env declares grype's address as its alias, so that line is not built on either. That those two are required
+# is held by their misspelling above, where the line stays and the name the schema asks for is gone
+for key in first-epss cisa-kev; do
+  name="a feeds section without $key fails by name: feeds.$key missing"
+  missing="::error file=catalogue-policy.yaml::lint-policy-schema: feeds.$key: Required field missing"
+  fresh
+  if edit "$name" "/^feeds:\$/,/^[a-z]/ s|^  $key: .*||"; then
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    errors=$(grep -c '^::error' <<<"$out")
+    if ! one_line "$out" "$missing" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$missing' and holds 'Req 7.12'" "$out"
+    elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one key missing, one violation" "$out"
+    else expect "$name" 1 "$rc" "$out"; fi
+  fi
+done
+# a fifth feed without its schema line. This is the reverse of a guard that case 10 held until task 21.3, "an added feed with an https:// address passes: a new
+# entry of feeds needs no schema line". What changed: a script asks for a feed by name now, so the schema names the feeds, and a new feed needs its schema line,
+# as every other new key does. The address is well-formed, so the one violation is the key, which yamale names as an unexpected element. The fault is a line
+# added right behind the feeds: line, under the two checks of added_passes: the copy differs from the policy file by that one added line and by no other, and no
+# other line of the copy starts as the added one does; if not, the assertion fails saying so and the script is not run
+name="a fifth feed without its schema line fails by name: feeds.nvd-api unexpected"
+added='  nvd-api: https://services.nvd.nist.gov/rest/json/cves/2.0'
+unexpected="::error file=catalogue-policy.yaml::lint-policy-schema: feeds.nvd-api: Unexpected element"
+fresh; copy="$SB/catalogue-policy.yaml"
+sed "s|^feeds:\$|&\\n$added|" "$copy" > "$copy.added"; delta=$(diff "$copy" "$copy.added"); mv "$copy.added" "$copy"
+alike=$(awk -v start="${added%%:*}:" 'index($0, start) == 1 { n++ } END { print n + 0 }' "$copy")
+if [ "$(grep -c '^[<>]' <<<"$delta")" -ne 1 ] || ! grep -qxF -- "> $added" <<<"$delta"; then
+  fail "$name" "the feed did not go in: the copy must differ from the policy file by the one added line '$added' and by no other; fix the insertion in this case, the script was not run on it" "$(head -n 12 <<<"$delta")"
+elif [ "$alike" -ne 1 ]; then
+  fail "$name" "the feed is not new: $alike lines of the copy start with '${added%%:*}:', wanted the added one alone; add a feed the policy file does not hold, the script was not run on it"
+else
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! one_line "$out" "$unexpected" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$unexpected' and holds 'Req 7.12'" "$out"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one key the schema does not name, one violation" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+fi
+# each feed has its own address form, where one rule admitted both forms for every feed. This is the EPSS address without its scheme: a host, a slash and a
+# path, which is an image reference to the rule trivy-db's is held to. epss-lookup.sh hands the value to curl as it is, so the scheme is held here or nowhere
+not_admitted "an EPSS address without its scheme, the form of an image reference, fails naming feeds.first-epss" '/^feeds:$/,/^[a-z]/ s|^  first-epss: .*|  first-epss: api.first.org/data/v1/epss|' feeds.first-epss 1
+# the same fault at grype-db. The edit keeps an anchor where the line carries one and puts none in: the line carries none today and comes to carry one (above).
+# Its aliases are then entries of a workflow's env, which is held to plain text and to no form, so with them or without the one ::error line is feeds.grype-db's
+not_admitted "a grype database address without its scheme fails naming feeds.grype-db" '/^feeds:$/,/^[a-z]/ s|^\(  grype-db: \(&[a-z_]* \)*\).*|\1grype.anchore.io/databases|' feeds.grype-db 1
+# the reverse at trivy-db: its reference with https:// in front, the scheme being the one thing wrong with it. The anchor stays on the line: the aliases at
+# workflows.build.yml.env.TRIVY_DB_REPOSITORY and workflows.rescan.yml.env.TRIVY_DB_REPOSITORY need it, or the file does not parse. The address arrives there
+# too, and there it is text as any other, which a workflow's env admits: those two keys must not be named, so the ::error lines are counted and one is wanted
+not_admitted "an https:// address where trivy-db's image reference belongs fails naming feeds.trivy-db and no env entry that aliases it" '/^feeds:$/,/^[a-z]/ s|^  trivy-db: &trivy_db .*|  trivy-db: \&trivy_db https://ghcr.io/aquasecurity/trivy-db:2|' feeds.trivy-db 1
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

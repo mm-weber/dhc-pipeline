@@ -52,6 +52,8 @@
 # with the .att layer lists and Rekor log indexes before and after: the first
 # run in this repository is the measurement ADR 0004 left open (keyless
 # --replace, Rekor retention), and the record is what makes it one.
+# The log asked whether a replaced entry is still there is the one the
+# policy file declares, verification.rekor (Req 7.13).
 #
 # Reports are read from <out-dir>/trivy and <out-dir>/trivy-superseded under
 # the rescan's naming (<repository's short name>__<12 hex>__<platform>.json;
@@ -75,7 +77,8 @@
 # and a previous document the registry shows,
 # or could not say whether there is one, that could not be read through
 # verification; 2 on unusable inputs (no
-# enumeration, no policy file, no issuer or openvex role).
+# enumeration, no policy file, no issuer or openvex role, no address of the
+# log under verification.rekor).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEFINITION_OF="${REATTEST_DEFINITION_OF:-$HERE/definition-of.sh}"
@@ -84,7 +87,6 @@ TSV="${2:?usage: reattest.sh <root> <enumeration.tsv> <out-dir> [--dry-run]}"
 OUT="${3:?usage: reattest.sh <root> <enumeration.tsv> <out-dir> [--dry-run]}"
 DRY=""; [ "${4:-}" = "--dry-run" ] && DRY=1
 OPENVEX="https://openvex.dev/ns"
-REKOR="${REATTEST_REKOR:-https://rekor.sigstore.dev}"
 [ -f "$TSV" ] || { echo "::error::reattest: enumeration '$TSV' does not exist — nothing was re-attested" >&2; exit 2; }
 [ -f "$ROOT/catalogue-policy.yaml" ] || { echo "::error::reattest: no catalogue-policy.yaml under '$ROOT'" >&2; exit 2; }
 mkdir -p "$OUT/reattest"
@@ -104,8 +106,12 @@ for role in (ver.get("roles") or {}).values():
 PY
 }
 ISSUER=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) or {}).get("verification",{}).get("issuer",""))' "$ROOT/catalogue-policy.yaml")
+REKOR=$(python3 -c 'import sys,yaml; print((yaml.safe_load(open(sys.argv[1])) or {}).get("verification",{}).get("rekor") or "")' "$ROOT/catalogue-policy.yaml")
 mapfile -t OPENVEX_IDS < <(ids_for openvex)
 [ -n "$ISSUER" ] && [ "${#OPENVEX_IDS[@]}" -gt 0 ] || { echo "::error::reattest: catalogue-policy.yaml names no issuer or no role that attests openvex — the previous document cannot be read through verification (Req 6.58)" >&2; exit 2; }
+# The log's address is declared or the run ends here: no key, a key without a
+# value (YAML null) and an empty string are one hole, read above as empty.
+[ -n "$REKOR" ] || { echo "::error::reattest: catalogue-policy.yaml verification.rekor is missing or empty, and this script keeps no default of its own (Req 7.13)" >&2; exit 2; }
 
 # <repo> <digest> -> JSON: {"openvex": n, "rekor": [logIndex...]} read from the
 # .att tag. n is 0 only when the registry answers the read with its error code

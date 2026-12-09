@@ -28,6 +28,7 @@ release:
 verification:
   registry: ghcr.io/acme/imgs
   issuer: https://issuer.example/oidc
+  rekor: https://rekor.sigstore.dev
   roles:
     releaser:
       identity: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
@@ -765,6 +766,85 @@ for m in report required off; do
   if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
 done
 rm -rf "$STEPDIR"
+
+# 11 (task 21.3, slice 1.2; Req 7.13, 7.8; spec FR-2): the log's address in
+#    the verification policy is the declared one, verification.rekor. The
+#    sandbox declares another log than the public one, so a render that holds
+#    the address as text of its own fails here. Every attestor carries it: as
+#    many url lines of the declared log as keyless entries, both counted from
+#    the rendered policy, and the public log's host nowhere. Under required
+#    too, where the provenance attestation brings one more attestor.
+for m in off required; do
+  prov_root "$m"
+  sed -i 's#^  rekor: https://rekor.sigstore.dev$#  rekor: https://rekor.example.org#' "$SB/catalogue-policy.yaml"
+  out=$("$RENDER" "$SB" 2>&1); rc=$?
+  entries=$(grep -cE '^ +- keyless:$' "$POL" 2>/dev/null)
+  declared=$(grep -cE '^ +url: https://rekor\.example\.org$' "$POL" 2>/dev/null)
+  if [ "${entries:-0}" -gt 0 ] && [ "$declared" = "$entries" ]; then
+    pass "another log declared (provenance $m): every attestor's log address is verification.rekor"
+  else
+    fail "another log declared (provenance $m): every attestor's log address is verification.rekor" "exit=$rc" "$out" \
+      "keyless entries: ${entries:-none}, url lines of the declared log: ${declared:-none}" "$(grep -nE '^ +url: ' "$POL" 2>&1)"
+  fi
+  if [ -f "$POL" ] && ! grep -qF "rekor.sigstore.dev" "$POL"; then
+    pass "another log declared (provenance $m): the public log's host stands nowhere in the policy"
+  else
+    fail "another log declared (provenance $m): the public log's host stands nowhere in the policy" "exit=$rc" "$(grep -nF "rekor.sigstore.dev" "$POL" 2>&1)"
+  fi
+done
+
+# 12 (task 21.3, slice 1.3; Req 7.13; spec FR-5): no default. A policy file
+#    that declares no address under verification.rekor ends the run with exit
+#    2 and one error line naming that key and the criterion, before any
+#    artifact is written. A key without a value and an empty string are the
+#    same hole as no key. Each hole is put into a tree an earlier render left
+#    with the key present, where every artifact stays byte for byte what it
+#    was, and into a tree never rendered, where policies/ stays empty and both
+#    documents keep their stale snippet. The refusal is by name: a Python
+#    traceback is not one. --check ends the same way, because its exit 1 is
+#    the verdict of drift and its exit 0 the verdict of none, and a check that
+#    cannot render has neither to give.
+rekor_refused() { # name exit output: exit 2 and one error line holding the key and the criterion, no traceback, no drift verdict
+  local errs wrong=()
+  errs=$(grep '^::error::render-verification: ' <<<"$3")
+  [ "$2" -eq 2 ] || wrong+=("exit=$2, wanted 2")
+  [ "$(grep -c . <<<"$errs")" = "1" ] || wrong+=("$(grep -c . <<<"$errs") error line(s) of the script's own, wanted 1")
+  grep -F "verification.rekor" <<<"$errs" | grep -qF "Req 7.13" || wrong+=("no error line holds both verification.rekor and Req 7.13")
+  grep -qF "Traceback" <<<"$3" && wrong+=("the output holds a Python traceback")
+  grep -qF "differs from its rendered form" <<<"$3" && wrong+=("the output holds a verdict of drift")
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$1"; else fail "$1" "${wrong[@]}" "$3"; fi
+}
+while IFS='|' read -r hole edit; do
+  for tree in "rendered before" "never rendered"; do
+    fresh
+    [ "$tree" = "rendered before" ] && "$RENDER" "$SB" >/dev/null 2>&1
+    sed -i "$edit" "$SB/catalogue-policy.yaml"
+    BEFORE=$(mktemp -d); cp -a "$SB/." "$BEFORE"
+    if [ "$tree" = "rendered before" ]; then
+      out=$("$RENDER" --check "$SB" 2>&1); rc=$?
+      rekor_refused "$hole, tree $tree: --check is refused with exit 2 naming the key and Req 7.13" "$rc" "$out"
+    fi
+    out=$("$RENDER" "$SB" 2>&1); rc=$?
+    rekor_refused "$hole, tree $tree: the render is refused with exit 2 naming the key and Req 7.13" "$rc" "$out"
+    wrong=()
+    if [ "$tree" = "rendered before" ]; then
+      name="every rendered artifact is byte for byte what it was"
+      for f in policies/verify-catalogue-images.yaml policies/restrict-registries.yaml README.md docs/user-manual.md; do
+        cmp -s "$BEFORE/$f" "$SB/$f" || wrong+=("$f is not what the earlier render left")
+      done
+    else
+      name="no file under policies/, both documents keep their stale snippet"
+      [ -z "$(ls -A "$SB/policies")" ] || wrong+=("policies/ holds: $(ls -A "$SB/policies" | tr '\n' ' ')")
+      for f in README.md docs/user-manual.md; do grep -qF "stale snippet" "$SB/$f" || wrong+=("$f lost its stale snippet"); done
+    fi
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$hole, tree $tree: $name"; else fail "$hole, tree $tree: $name" "${wrong[@]}"; fi
+    rm -rf "$BEFORE"
+  done
+done <<'EOF'
+no verification.rekor key|/^  rekor: /d
+verification.rekor without a value|s/^  rekor: .*$/  rekor:/
+verification.rekor an empty string|s/^  rekor: .*$/  rekor: ""/
+EOF
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
