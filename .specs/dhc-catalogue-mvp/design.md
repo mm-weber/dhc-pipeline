@@ -301,25 +301,23 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      to cosign's own calls (`--rekor-url` is a flag of cosign 2.6.5, the pin, and is gone
      in cosign 3.1.2, where the services come from a signing config; a private Sigstore
      is a trust root, a certificate authority and a log together, more than one address).
-     The registry follows with task 21.4 (Req 7.14 and 7.15, specified 2026-12-09). The
-     namespace is declared since task 14.1; what repeats it is now held to it. Each
-     definition's `image:` line is held in `validate` by
-     `scripts/lint-definition-registry.sh`, for every definition on every pull request, and
-     the build's step `meta` calls the same script for its one definition where it had a
-     `case` of its own: a pull request that moved the namespace alone built nothing, so
-     that `case` never ran on it. The registry's host is the namespace up to its first
-     slash, printed by `scripts/registry-policy.sh`, a reader in the shape of
-     `release-policy.sh` that keeps no default: the two logins of `build.yml` and
-     `rescan.yml` take it from a step output, and `e2e.yml` writes its cluster's pull
-     credentials for it. `lint-workflow-policy.sh` refuses the host written back as text in
-     a step's `with:`, `env:` or `run:`, outside an image reference. The schema gains the
-     namespace's form. What the host does not set is the credentials: both logins pass
-     GitHub's own token, so this does not make another registry a supported target.
-     Rejected: the three places kept as text and held equal by the lint, the way of the
-     schedule (a login's input is filled in at run time, which a cron is not, and the lint
-     would have to be told which login is the catalogue's and which the substrate's, a
-     declaration that belongs to RFC 0002); and the lint beside the build's own `case`
-     (one rule in two places, one of them without a suite).
+     The registry follows with task 21.4 (Req 7.14, specified 2026-12-09). The namespace
+     is declared since task 14.1; each definition repeats it in its `image:` line, and that
+     line is now held to it. `scripts/lint-definition-registry.sh` holds every definition in
+     `validate`, on every pull request, and the build's step `meta` calls the same script
+     for its one definition where it had four lines of its own: a build job starts for a
+     definition whose own file changed, so those lines never met a definition that a
+     pull request forgot to move. The schema gains the namespace's form. The registry's
+     host stays text at its three workflow places, the two logins and the e2e cluster's
+     pull credentials, by the owner's decision of 2026-12-09, with one row in the register
+     of steps done by hand: the host differs only for a fork that leaves GitHub's
+     registry, and there the logins send GitHub's own token and are refused anyway.
+     Rejected: the host read from the policy file at those places (it moves the logins
+     and not the credentials, and a login has no run on a pull request, so its first run
+     is on main); the three places held equal by the lint (it would have to be told which
+     login is the catalogue's and which the substrate's, a declaration that belongs to
+     RFC 0002); and the lint beside the build's own four lines (one rule in two places,
+     one of them without a suite).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -2397,8 +2395,7 @@ ports:
 | Rendered verification artifact, workflow cron, job permissions, dispatch inputs or, from task 21.3, a workflow's environment values drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
 | `catalogue-policy.yaml` carries a key its schema does not name, lacks a required key or carries a value the schema does not admit (from task 21.2) | validate.yml fails naming the key by its dotted path | 7.12 |
 | `catalogue-policy.yaml` declares no transparency log address, or no address for a feed a script asks (from task 21.3) | the script that reads the key stops naming it, sends no request and writes no artifact; no default is read | 7.13 |
-| A definition's `image:` names a repository outside the declared registry namespace, or the definition has no such line (from task 21.4) | validate.yml fails naming the definition, its image and the namespace; a build job refuses the same before anything is built | 7.14, 2.2 |
-| `catalogue-policy.yaml` declares no registry namespace where a workflow step asks for its host, or a workflow step carries that host as text outside an image reference (from task 21.4) | the reader stops the step naming the key and no login is tried with a default; validate.yml fails naming the workflow, the job and the step | 7.15 |
+| A definition's `image:` names a repository outside the declared registry namespace, or the definition has no such line (from task 21.4) | validate.yml fails naming the definition, its image and the namespace; a build job refuses the same, through the same script, before anything is built | 7.14, 2.2 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A tag-referenced digest carries more than one OpenVEX attestation | daily invariants step fails the rescan run naming it; the next re-attestation replaces | 6.44, 6.45 |

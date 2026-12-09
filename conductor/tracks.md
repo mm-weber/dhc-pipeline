@@ -8,9 +8,9 @@
 
 ## Active tracks
 
-### [ ] policy-registry_20261209: The registry's host taken from the policy file, each definition held to its namespace
+### [ ] policy-registry_20261209: Each definition held to the declared registry namespace
 
-**Description:** The registry namespace is declared once, `verification.registry`; two things that repeat it are held to it. Every definition's `image:` line is held to the namespace in validation by one script with a suite, which the build calls for its own definition where it has a `case` of its own today: a pull request that moves the namespace alone builds nothing, so that check does not run on it. The registry's host is read from the namespace at the two logins and at the e2e cluster's pull credentials, through one small reader that keeps no default, and the workflow policy lint refuses the host written back as text. The credentials and every published name stay as they are. The third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.14 and 7.15 added; task 21.4).
+**Description:** The registry namespace is declared once, `verification.registry`, and each definition repeats it in its `image:` line. Every definition's line is held to the namespace in validation by one script with a suite, which the build calls for its own definition where it has four lines of its own today: a build job starts for a definition whose own file changed, so that check never meets a definition a pull request forgot to move. The schema gains the namespace's form. The registry's host stays text at the two logins and at the e2e cluster's pull credentials, by the owner's decision of 2026-12-09, with one row in the register of steps done by hand. The third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.14 added; task 21.4).
 **Priority:** medium (no clock)
 **Folder:** [./tracks/policy-registry_20261209/](./tracks/policy-registry_20261209/)
 
