@@ -3,7 +3,7 @@
 **Track ID:** kyverno-policy-kinds_20261209
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-09
-**Status:** [~] phase 0 in progress (this pull request)
+**Status:** [~] phase 0 in progress (#506)
 
 ## Overview
 
@@ -24,11 +24,11 @@ Worktree `kyverno-track` from main 00ca296.
 - [x] **0.1 The readings**: two read-only readers over main 00ca296, one for code, tests and workflows, one for the documents; their outputs saved raw under [readings/](./readings/README.md) with checksums before the spec was written
 - [x] **0.2 The first measurements** (spec, "The state on 2026-12-09"): 1.20.0's refusal in `kyverno test` and `kyverno apply`; the pin's results on the old kind; upstream's own test sets for the new kind under 1.18.2, 1.19.2 and 1.20.0 with `apiVersion: policies.kyverno.io/v1`; the report's shape; where the kinds are served
 - [x] **0.3 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`; `.specs/dhc-catalogue-mvp/tasks.md` gains task group 22 and its coverage; the open item of `tasks/todo.md` on the deprecated kind now points here
-- [ ] **0.4 The pull request**: title `conductor: track kyverno-policy-kinds_20261209, the published policies in the kinds Kyverno 1.20 runs (Req 4.6, 2.23; task 22.1)`, a TL;DR, the four open questions each with its options, costs and a recommendation; the owner merges (checkpoint)
+- [x] **0.4 The pull request** (#506): title `conductor: track kyverno-policy-kinds_20261209, the published policies in the kinds Kyverno 1.20 runs (Req 4.6, 2.23; task 22.1)`, a TL;DR, the four open questions each with its options, costs and a recommendation; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The sixteen FR statements pass the EARS validator in its acceptance-criteria shape; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .` and `scripts/lint-register-dates.sh` green; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number; the readings' checksums verify
+- [x] (2026-12-09, on 4e559f1) The sixteen FR statements pass the EARS validator in its acceptance-criteria shape; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .` and `scripts/lint-register-dates.sh` green; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number; the readings' checksums verify
 
 ## Phase 1: the measurement, its note and ADR 0006 (one pull request, documents only)
 

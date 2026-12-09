@@ -593,7 +593,8 @@
     - _Requirements: none yet; a new criterion when scheduled_
 
 - [ ] 22. The published policies moved to the policy kinds Kyverno 1.20 runs (the owner's decision of 2026-12-09: migrate now, where the other choice was to hold the pin at 1.19; the open item of tasks/todo.md since task 18.2). Kyverno 1.20.0 runs no `kyverno.io/v1` `ClusterPolicy`, the kind of all four policies under policies/. One pull request per task, each policy built test-first on the pinned 1.19.2, which runs both kinds; conductor track kyverno-policy-kinds_20261209
-  - [ ] 22.1 The track: its spec, its plan and the two readings of the change surface, kept raw
+  - [x] 22.1 The track: its spec, its plan and the two readings of the change surface, kept raw
+    - 2026-12-09 done (#506): the spec with sixteen requirements, the plan in seven phases, the two readings with their checksums, this group and its coverage; four open questions put to the owner, each drafted to its recommendation (the restricted standard without the built-in check, one switch or two kinds for a while, the registry rule's reach, cosign v3 and register row M5)
     - No criterion is reworded: none names the kind, a rule name or a Kyverno version. requirements.md, design.md and the ledger change in the task that changes their mechanism
     - _Requirements: Req 4.6, Req 2.23_
   - [ ] 22.2 The measurement before any policy changes: each policy in both kinds under the pin, verdict by verdict, over the fixtures, the four rendered charts and, in Actions, one day's enumeration with the control; whether a new-kind policy reaches a Deployment's pod template from the command line; old and new kinds in one call; the restricted standard's built-in check beside its controls written as expressions. A note under data/ and ADR 0006
