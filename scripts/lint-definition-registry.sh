@@ -29,11 +29,11 @@
 # criterion, and one per definition whose file holds no image: line, which has
 # no image to judge and is named all the same; a definition inside is not
 # named. Exit 2 when nothing could be judged, with one refusal on standard
-# error and no verdict: no catalogue-policy.yaml under the root, a
-# verification.registry missing or empty (this script keeps no default of its
-# own), or no definition under image/. A root this script cannot read is no
-# verdict on its definitions, and a lint that finds nothing to read does not
-# pass.
+# error and no verdict: no catalogue-policy.yaml under the root, one that does
+# not parse as YAML, a verification.registry missing, empty or written with no
+# value (this script keeps no default of its own), or no definition under
+# image/. A root this script cannot read is no verdict on its definitions, and
+# a lint that finds nothing to read does not pass.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -43,11 +43,25 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=definition-lib.sh
 . "$HERE/definition-lib.sh"
 
-# The three refusals come before any definition is judged: each leaves no
+# The four refusals come before any definition is judged: each leaves no
 # namespace or no definition to judge, and a verdict then would be a guess.
 [ -f "$ROOT/catalogue-policy.yaml" ] || { echo "::error::lint-definition-registry: no catalogue-policy.yaml under ${ROOT}, so no declared registry namespace to hold the definitions to (Req 7.15)" >&2; exit 2; }
 
-NAMESPACE=$(python3 -c 'import sys,yaml; print(((yaml.safe_load(open(sys.argv[1])) or {}).get("verification") or {}).get("registry", ""))' "$ROOT/catalogue-policy.yaml")
+# The reader exits 3 on a file that does not parse, so that refusal is told
+# apart from a key that is not there; any other failure of the reader ends
+# this script with its own status. A key written with no value reads as null,
+# and `or ""` makes it the empty text of a missing key (the reading
+# reattest.sh took in task 21.3).
+NAMESPACE=$(python3 -c '
+import sys, yaml
+try:
+    doc = yaml.safe_load(open(sys.argv[1])) or {}
+except yaml.YAMLError:
+    sys.exit(3)
+print((doc.get("verification") or {}).get("registry") or "")' "$ROOT/catalogue-policy.yaml") || {
+  rc=$?
+  [ "$rc" -eq 3 ] || exit "$rc"
+  echo "::error::lint-definition-registry: catalogue-policy.yaml under ${ROOT} does not parse as YAML, so its verification.registry, the declared registry namespace, cannot be read (Req 7.15)" >&2; exit 2; }
 [ -n "$NAMESPACE" ] || { echo "::error::lint-definition-registry: catalogue-policy.yaml verification.registry is missing or empty, and this script keeps no default of its own (Req 7.15)" >&2; exit 2; }
 
 # A glob that matches nothing stays the pattern itself, so a first entry that
