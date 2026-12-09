@@ -203,8 +203,10 @@ flowchart LR
     RW["Release switches well formed<br/>Req 2.13, 2.14, 2.17, 7.7"]
     AR["Accepted-risk files complete, no expiry<br/>past the largest ceiling, no ignore file elsewhere<br/>Req 6.11, 6.12 · Decision 7"]
     SC["Every key named in the schema; every value<br/>of its key's type, word list or pattern<br/>Req 7.12 · Decision 6"]
+    DR["Every definition's image: line is the<br/>declared registry namespace and a name<br/>Req 7.15"]
     FAIL(["validate fails, naming the value or entry"])
     ALL --> SC
+    VER --> DR
     SET --> AS
     RMV --> RP
     SET --> TS
@@ -215,6 +217,7 @@ flowchart LR
     REL --> RW
     TRI --> AR
     SC -.->|refused| FAIL
+    DR -.->|refused| FAIL
     AS -.->|refused| FAIL
     RP -.->|refused| FAIL
     TS -.->|differs| FAIL
@@ -228,6 +231,7 @@ flowchart LR
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Policy file schema | `validate.yml`, step "policy file schema (Req 7.12)"; [`lint-policy-schema.sh`](../scripts/lint-policy-schema.sh) runs `yamale` with [`catalogue-policy.schema.yaml`](../catalogue-policy.schema.yaml) | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Req 7.12; Decision 6. One annotation per violation names the key by its dotted path, for example `triage.kev_cieling: Unexpected element`. A run that could not judge (a file missing, `yamale` not on PATH or failing without a violation) fails with exit 2 and says so. A rule no reader makes is the schema's own and is named in a comment at its key |
+| Definition registry | `validate.yml`, step "every definition inside the declared registry namespace (Req 7.15)"; [`lint-definition-registry.sh`](../scripts/lint-definition-registry.sh), which `build.yml`'s step `meta` also calls for the definition its job builds | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Req 7.15. Every definition on every pull request: a build job starts only for a definition whose own file changed, so it never meets one a pull request forgot to move. One annotation names the definition, its image and the namespace; exit 2 names what could not be judged |
 | Active set | `validate.yml`, step "active-set coherence and scope (Req 1.16, 1.18, 1.19)"; [`lint-active-set.sh`](../scripts/lint-active-set.sh) with `--changed`, the files the pull request changes against its base | [deactivate a definition](user-manual.md#deactivate-a-definition) | Req 1.16, 1.18, 1.19; Decision 11 |
 | Removed pairs | `validate.yml`, step "published pairs leave recorded, published VEX claims stay, compat review dates move with a decision (F8, F17, F23)", on a pull request and on a push to `main`; [`base-tree.sh`](../scripts/base-tree.sh) extracts HEAD, to refuse what it could not extract as a later base, then the merge base of HEAD and the base branch, or the commit `main` pointed at before the push, [`lint-removed.sh`](../scripts/lint-removed.sh) compares | [a published pair that leaves the tree](user-manual.md#a-published-pair-that-leaves-the-tree) | Req 2.31; finding F8 of the requirements check: the daily checks take their repositories from the definitions, so a pair that leaves without an entry leaves its repository unwatched. A merge over a red check or a direct push is reported on `main`, after the fact, by that push's run; a push that rewrote `main` (the commit before it is not an ancestor) fails by name, and so does a symlink or a submodule under the compared paths in the head. Without a base to compare with the step fails, it does not pass. The same step runs the VEX claims lint and the compat lint on the same base ([below](#validate-conventions-and-suites)); all three report |
 | Tracking scope | `validate.yml`, step "tracking scope rendering drift check (Req 1.14)"; [`render-tracking.sh --check`](../scripts/render-tracking.sh) | [Renovate managers](user-manual.md#renovate-managers) | Req 1.14; Decision 11 |

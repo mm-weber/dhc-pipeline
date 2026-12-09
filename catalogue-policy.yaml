@@ -153,13 +153,20 @@ compat_ceiling: 92d
 
 verification:
   # The registry namespace the four registry criteria bind through (Req 2.2,
-  # 2.7, 2.21, 2.23): build.yml refuses a definition publishing outside it,
+  # 2.7, 2.21, 2.23): scripts/lint-definition-registry.sh holds every
+  # definition's image: line to it in validate, and build.yml's step meta
+  # calls it for the definition its job builds (Req 7.15, task 21.4);
   # check-visibility.sh probes under it, and the two Kyverno policies
   # (verify-catalogue-images, restrict-registries) render their image globs
   # from it. Placed inside this section because the rendering needs it for
   # the imageReferences glob (review 4.7; placed here by task 14.1).
   # policies/tests/resources.yaml names the reference namespace literally,
-  # the one fixture a fork edits together with this value.
+  # the one fixture a fork edits together with this value. The host,
+  # ghcr.io, is not read from here: the two logins (build.yml, rescan.yml)
+  # and the e2e cluster's pull credentials name it as text, because they
+  # pass GitHub's own token, which only GitHub's registry accepts; a move
+  # to another registry edits those three places with their credentials
+  # (register row M34 in docs/CONVENTIONS.md).
   registry: ghcr.io/mm-weber/dhc
   issuer: https://token.actions.githubusercontent.com
   # The transparency log, the public record every signature is entered in
