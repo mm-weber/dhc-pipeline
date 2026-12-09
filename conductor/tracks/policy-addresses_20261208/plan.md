@@ -3,7 +3,7 @@
 **Track ID:** policy-addresses_20261208
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-08
-**Status:** [~] phase 1 in progress (phase 0 in #498, merged 2026-12-08 as 57a032d)
+**Status:** [x] complete (phase 0 as #498, merged 2026-12-08 as 57a032d; phase 1 as #500, merged 2026-12-09 as 00ca296)
 
 ## Overview
 
@@ -52,24 +52,24 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 - [x] **1.14 The documents** (03825bb) (FR-11): the comment above `feeds` and each entry's; the manual's trust-boundary rows, script rows and the passage on what a fork edits; `docs/lanes.md`; the conventions rule that names the workflow policy lint, if one does
 - [x] **1.15 The live exercise** (FR-10) (green d915838 run 48105805591; 35879f5 run 48109160268 red; 27308ce run 48110855962 red; e0c78fa restored): the pull request opened as a draft, its first validate run green; one commit changes `feeds.trivy-db` in the policy file alone, its validate run red at the workflow policy lint with one annotation per workflow naming `TRIVY_DB_REPOSITORY`; the next commit restores it and changes `verification.rekor` without re-rendering, its run red at the drift check naming `policies/verify-catalogue-images.yaml`; the next commit restores that, its run green. Each run is read through the check run's annotations
 - [x] **1.16 The record** (FR-10): ledger row 7.13 to `exercised`, induced by `pull request`, saying which halves have no live run yet; row 7.10 gains its environment half; the LOG entry `## <date>: the declared addresses, a changed feed and a changed log refused by name (task 21.3)`; `tasks.md` 21.3 ticked in the house shape
-- [ ] **1.17 The pull request**: title `feat: the log and feed addresses taken from the policy file (Req 7.13, 7.10; task 21.3)`, a TL;DR, the open pull requests that touch a workflow's `env:` block or the policy file listed in the body; ready for review once 1.15's last run is green; the owner merges (checkpoint)
+- [x] **1.17 The pull request** (#500, merged 2026-12-09 as 00ca296): title `feat: the log and feed addresses taken from the policy file (Req 7.13, 7.10; task 21.3)`, a TL;DR, the open pull requests that touch a workflow's `env:` block or the policy file listed in the body; ready for review once 1.15's last run is green; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
 - [x] (2026-12-08, on d915838 after the merge of main) The five suites green (`lint-policy-schema`, `render-verification`, `reattest`, `epss-lookup`, `lint-workflow-policy`), and every other suite
 - [x] `scripts/render-verification.sh --check .` green and no file under `policies/` in the diff; no cosign call line in the diff; `release-policy.sh`, `triage-policy.sh` and `definition-lib.sh` unchanged (FR-12)
 - [x] `TRIVY_DB_REPOSITORY` in both workflows as on main; `yamllint` over the policy file, the schema and both workflows; `scripts/lint-conventions.sh`; `scripts/lint-live-evidence.sh .`; `scripts/lint-log-anchors.sh all .`; the link check; the repository's lints as validate runs them, green
-- [ ] The pull request's validate run green on its last commit
+- [x] (2026-12-09, run 48305407310 on 90ffe21, the head after the second merge of main) The pull request's validate run green on its last commit
 
 ### After the merge
 
-- [ ] The first scheduled rescan on main is read: its enrich step and its re-attestation green, which is the first live run of the two run-time reads. Noted in the ledger row with the next small step's phase 0 pull request. If the owner dispatches a rescan right after the merge, that run is read instead
+- [ ] (2026-12-09: no rescan has run on main since the merge at 13:22 UTC; the one before it started on 2026-12-08 at 18:42 UTC. Read when it is there, and noted in ledger row 7.13) The first scheduled rescan on main is read: its enrich step and its re-attestation green, which is the first live run of the two run-time reads. Noted in the ledger row with the next small step's phase 0 pull request. If the owner dispatches a rescan right after the merge, that run is read instead
 
 ## Final verification
 
-- [ ] FR-1 to FR-12 each have their evidence in a suite, the ledger, the LOG entry or this plan
-- [ ] Two pull requests merged by squash; no drill branch left open
-- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.4's by the order of RFC 0003 unless the owner picks another
+- [x] FR-1 to FR-12 each have their evidence in a suite, the ledger, the LOG entry or this plan
+- [x] (#498 as 57a032d, #500 as 00ca296; the drills were commits of #500's own branch) Two pull requests merged by squash; no drill branch left open
+- [x] (2026-12-09, in the phase 0 pull request of track policy-registry_20261209) The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.4's by the order of RFC 0003 unless the owner picks another
 
 ## Deviations log
 
@@ -81,5 +81,6 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 | 2026-12-08 | 1.11 | The `run:` text is searched for the name followed by `=`, not parsed | A shell parser is no thin glue. The search refuses a comment or a printed line of that shape, and does not find `read NAME`, `NAME+=` or the environment file's `NAME<<EOF` form | The lint's header states both limits; put to the owner in the pull request's description |
 | 2026-12-08 | 1.15 | The second drill wrote `https://rekor.drill.example`, not the `https://rekor.example.org` of the rehearsal | Case 11 of the schema suite writes that address into its copy of the policy file; with it already there the case's edit changes nothing and the case fails | Seen in the local rehearsal before the drill was pushed; the drill took another address |
 | 2026-12-08 | 1.14 | `docs/CONVENTIONS.md` is unchanged, and the enrich step's comment in `rescan.yml` is changed | No rule of the conventions names the workflow policy lint. The enrich comment lists what exit code 2 of `epss-lookup.sh` means, which gained the missing address | None needed |
+| 2026-12-08, 2026-12-09 | 1.17 | Main moved twice while the pull request was open, by #499 and by #396; each time main was merged into the branch (d915838, 90ffe21) and the checks ran again | GitHub requires the branch level with main before it merges, and a rebase would have rewritten the commits that hold each case failing | The second merge was not run through the local suites: it brought one chart values file of cert-manager, and the pull request's own run on 90ffe21 covers it |
 
 ---

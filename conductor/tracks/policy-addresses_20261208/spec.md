@@ -62,7 +62,7 @@ Notes: beside `verification.issuer`, the other half of what a keyless verificati
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-policy-schema.sh .` green with the key; the suite: a copy without the key fails naming `verification.rekor`, and one whose address is not `https://` fails naming it
+- [x] `scripts/lint-policy-schema.sh .` green with the key; the suite: a copy without the key fails naming `verification.rekor`, and one whose address is not `https://` fails naming it
 
 ### FR-2: The admission policy rendered with the declared log (Req 7.13, 7.8)
 
@@ -72,8 +72,8 @@ Notes: the text at line 117 becomes the declared value. On this repository the r
 
 **Acceptance criteria:**
 
-- [ ] The suite: a sandbox whose policy file declares another log renders that address for every attestor and the public one nowhere
-- [ ] `scripts/render-verification.sh --check .` green on this repository; the diff touches no file under `policies/`
+- [x] The suite: a sandbox whose policy file declares another log renders that address for every attestor and the public one nowhere
+- [x] `scripts/render-verification.sh --check .` green on this repository; the diff touches no file under `policies/`
 
 ### FR-3: The retention lookup asks the declared log (Req 7.13)
 
@@ -83,7 +83,7 @@ Notes: the variable `REATTEST_REKOR` and its default leave the script. Nothing s
 
 **Acceptance criteria:**
 
-- [ ] The suite: with another log declared, the lookup's request goes there; a set `REATTEST_REKOR` changes nothing
+- [x] The suite: with another log declared, the lookup's request goes there; a set `REATTEST_REKOR` changes nothing
 
 ### FR-4: The EPSS lookup asks the declared address (Req 7.13)
 
@@ -93,7 +93,7 @@ Notes: the script reads the policy file of the repository it sits in and gets no
 
 **Acceptance criteria:**
 
-- [ ] The suite: with another address declared, the one request goes there, with the same query
+- [x] The suite: with another address declared, the one request goes there, with the same query
 
 ### FR-5: No default (Req 7.13)
 
@@ -103,7 +103,7 @@ Notes: the readers' rule since task 10.1: a gate that reads a default instead of
 
 **Acceptance criteria:**
 
-- [ ] The three suites: a policy file without the key gives exit 2, the key's dotted name and `Req 7.13` in the output, no request to the stub and no artifact written or changed
+- [x] The three suites: a policy file without the key gives exit 2, the key's dotted name and `Req 7.13` in the output, no request to the stub and no artifact written or changed
 
 ### FR-6: A workflow's environment values held to the declaration (Req 7.10 as amended)
 
@@ -113,7 +113,7 @@ Notes: `workflows.<file>.env`, a map of variable name to value; absent means non
 
 **Acceptance criteria:**
 
-- [ ] The suite: each of the three faults fails with exit 1 naming the workflow file and the variable; a workflow without the block and without a declared `env` passes, as five of the seven are today
+- [x] The suite: each of the three faults fails with exit 1 naming the workflow file and the variable; a workflow without the block and without a declared `env` passes, as five of the seven are today
 
 ### FR-7: A declared variable set in one place (Req 7.10 as amended)
 
@@ -123,7 +123,7 @@ Notes: a lower block overrides the top-level value for its job in silence, so th
 
 **Acceptance criteria:**
 
-- [ ] The suite: the declared variable in a job's `env:`, in a step's `env:` and as `NAME=` in a `run:` text each fail naming the job or the step
+- [x] The suite: the declared variable in a job's `env:`, in a step's `env:` and as `NAME=` in a `run:` text each fail naming the job or the step
 
 ### FR-8: The two scanner databases declared once (Req 7.7, 7.10)
 
@@ -133,8 +133,8 @@ Notes: the YAML anchor way the file already uses for `release.schedule` and `tri
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-workflow-policy.sh .`, `scripts/lint-policy-schema.sh .`, `scripts/lint-rescan-reads.sh` and `yamllint` green on this repository
-- [ ] `TRIVY_DB_REPOSITORY` has the value in both workflows that it has on main
+- [x] `scripts/lint-workflow-policy.sh .`, `scripts/lint-policy-schema.sh .`, `scripts/lint-rescan-reads.sh` and `yamllint` green on this repository
+- [x] `TRIVY_DB_REPOSITORY` has the value in both workflows that it has on main
 
 ### FR-9: The feeds and a workflow's `env` named in the schema (Req 7.12)
 
@@ -144,7 +144,7 @@ Notes: this changes one decision of task 21.2, where `feeds` is a map keyed by d
 
 **Acceptance criteria:**
 
-- [ ] The suite: a copy without `first-epss` fails naming `feeds.first-epss`; a workflow whose `env` holds a list fails by its path; a workflow with a well-formed `env` passes
+- [x] The suite: a copy without `first-epss` fails naming `feeds.first-epss`; a workflow whose `env` holds a list fails by its path; a workflow with a well-formed `env` passes
 
 ### FR-10: The live exercise and its record (Req 7.11)
 
@@ -154,8 +154,8 @@ Notes: the precedent is 7.12, drilled on #494 before it merged. Ledger row 7.13 
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-live-evidence.sh .` and `scripts/lint-log-anchors.sh all .` green with both rows changed
-- [ ] Each red run's id and its line naming the value are in the LOG entry
+- [x] `scripts/lint-live-evidence.sh .` and `scripts/lint-log-anchors.sh all .` green with both rows changed
+- [x] Each red run's id and its line naming the value are in the LOG entry
 
 ### FR-11: Named where a reader meets it (Req 7.1, 7.4, 9.21)
 
@@ -165,7 +165,7 @@ Notes: the comment above `feeds` stops saying "nothing reads an address from her
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-conventions.sh`, `scripts/lint-trust-table.sh` and the link check green; no em-dashes added
+- [x] `scripts/lint-conventions.sh`, `scripts/lint-trust-table.sh` and the link check green; no em-dashes added
 
 ### FR-12: What stays as it is (Req 7.7, 2.23)
 
@@ -175,7 +175,7 @@ Notes: the KEV feed is the one address already read. The three readers named are
 
 **Acceptance criteria:**
 
-- [ ] The diff of the pull request shows none of them changed; every suite green
+- [x] The diff of the pull request shows none of them changed; every suite green
 
 ## Scope
 
