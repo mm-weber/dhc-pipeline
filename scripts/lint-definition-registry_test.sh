@@ -27,10 +27,12 @@
 #     root the script cannot read is no verdict on its definitions. The
 #     causes: verification.registry missing, empty or written with no value
 #     (the line names the key and says that the script keeps no default of
-#     its own), no catalogue-policy.yaml under the root, one that does not
-#     parse as YAML (the line names the file), one that parses but is no map,
-#     or whose verification section is no map (the line names the file or the
-#     section and says it is no map), no definition under image/.
+#     its own), verification.registry a list, a map, a number (5 or 1.5) or
+#     false (the line names the key and says it is no text), no
+#     catalogue-policy.yaml under the root, one that does not parse as YAML
+#     (the line names the file), one that parses but is no map, or whose
+#     verification section is no map (the line names the file or the section
+#     and says it is no map), no definition under image/.
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, declaring ghcr.io/acme/dhc, and three definitions under image/,
@@ -209,6 +211,24 @@ cannot_judge "a catalogue-policy.yaml that parses as YAML but is no map, a list:
 # the verification section plain text, the key's name with no colon behind it: the same trace one level down, and a script that refuses only a list misses it
 fresh; policy "registry"
 cannot_judge "a verification section that is no map, plain text: exit 2, a refusal on standard error that says verification is no map, no verdict" "verification is no map" "Req 7.15"
+
+# 7: a verification.registry that is no text is a root the script cannot judge too: exit 2, not the exit 1 of definitions named (Req 7.15).
+# the namespace is one text; a list, a map, a number or false in its place is read as itself, and a script that prints what it read holds every definition to that print
+# the namespace as a list of one item: a script that prints the list names all three as outside, and one that takes the item for the namespace passes the root
+fresh; policy "registry: [$NAMESPACE]"
+cannot_judge "a verification.registry that is a list: exit 2, a refusal on standard error that names the key and says it is no text, no verdict" "verification.registry is no text" "Req 7.15"
+# the namespace as a map of its host and its path: printed in braces the same way, and a script that refuses only a list misses it
+fresh; policy "registry: {host: ghcr.io, path: acme/dhc}"
+cannot_judge "a verification.registry that is a map: exit 2, a refusal on standard error that names the key and says it is no text, no verdict" "verification.registry is no text" "Req 7.15"
+# a number, which YAML reads as no text: printed as 5, no bracket in it, and a script that refuses only a list or a map misses it
+fresh; policy "registry: 5"
+cannot_judge "a verification.registry that is a number: exit 2, a refusal on standard error that names the key and says it is no text, no verdict" "verification.registry is no text" "Req 7.15"
+# a decimal number, which YAML reads as a float and not as an int: a script that asks for a list, a map or an int, and not for text, misses it
+fresh; policy "registry: 1.5"
+cannot_judge "a verification.registry that is a decimal number: exit 2, a refusal on standard error that names the key and says it is no text, no verdict" "verification.registry is no text" "Req 7.15"
+# false, which YAML reads as a boolean: a script that makes an empty value the empty text before it asks for text takes it for a missing key and names the wrong cause
+fresh; policy "registry: false"
+cannot_judge "a verification.registry that is false: exit 2, a refusal on standard error that names the key and says it is no text, not that it is missing or empty, no verdict" "verification.registry is no text" "Req 7.15"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
