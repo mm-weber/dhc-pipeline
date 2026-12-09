@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Tests for scripts/lint-definition-registry.sh, the check that holds every
 # definition's image to the declared registry namespace (Req 7.15; task 21.4).
-# Contract: lint-definition-registry.sh [root] reads the declared registry
-# namespace, verification.registry in <root>/catalogue-policy.yaml, and the
-# image: line of every <root>/image/*/image.yaml.
+# Contract: lint-definition-registry.sh [root] [name] reads the declared
+# registry namespace, verification.registry in <root>/catalogue-policy.yaml,
+# and the image: line of every <root>/image/*/image.yaml; with a name behind
+# the root, of <root>/image/<name>/image.yaml alone. That is the call of a
+# build job, which holds the one definition it builds: a fault in another
+# definition is not that call's to report.
 # A definition's repository is inside the namespace when it is the namespace,
 # one slash and a name: one or more path segments, each not empty. So under
 # ghcr.io/acme/dhc the repository ghcr.io/acme/dhc-other/app is outside (the
@@ -12,12 +15,13 @@
 # nested ghcr.io/acme/dhc/team/beta is inside.
 # Each definition is judged on its own: two that publish one repository, an
 # image and its variant, are both inside.
-#   Exit 0: every definition is inside. One line that starts with
+#   Exit 0: every definition read is inside. One line that starts with
 #     'lint-definition-registry: '. No ::error line.
 #   Exit 1: one line per definition outside, on standard output, of the shape
 #     ::error file=image/<name>/image.yaml::lint-definition-registry: <name>: image '<image>' is outside the declared registry namespace '<namespace>' (catalogue-policy.yaml verification.registry, Req 7.15)
 #     <name> is the definition's directory under image/, which is not always
-#     the last segment of its image. A definition inside is not named.
+#     the last segment of its image. A definition inside is not named, and
+#     with a name given, no other definition is.
 #     A definition whose file holds no image: line has no image to judge and
 #     is named all the same: one line of the same start, through the colon
 #     behind its name, that says it has no image: line and cites Req 7.15.
@@ -32,7 +36,8 @@
 #     catalogue-policy.yaml under the root, one that does not parse as YAML
 #     (the line names the file), one that parses but is no map, or whose
 #     verification section is no map (the line names the file or the section
-#     and says it is no map), no definition under image/.
+#     and says it is no map), no definition under image/, a name given whose
+#     file image/<name>/image.yaml is not there (the line names that file).
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, declaring ghcr.io/acme/dhc, and three definitions under image/,
@@ -40,7 +45,8 @@
 # repository's, so a script that carries a namespace of its own fails here.
 # A fault is one definition written again with another image or with none,
 # the policy file written again, or a part of the root taken away, and the
-# script runs with the sandbox's root as its root.
+# script runs with the sandbox's root as its root, and a definition's name
+# behind it where the case asks for one definition.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-definition-registry.sh"
@@ -93,10 +99,11 @@ fresh() {
   definition beta "$NAMESPACE/beta"
   definition beta-compat "$NAMESPACE/beta"
 }
-# run: the script on the sandbox's root. out is its standard output alone, where the contract puts every line asserted here. seen is that with
-# standard error behind it, each of its lines marked, and is what a failure shows: a script that is not there says so on standard error alone
-run() {
-  out=$("$LINT" "$SB/root" 2>"$SB/stderr"); rc=$?
+# run: the script on the sandbox's root, with the definition's name given behind it, if any. out is its standard output alone, where the
+# contract puts every line asserted here. seen is that with standard error behind it, each of its lines marked, and is what a failure shows:
+# a script that is not there says so on standard error alone
+run() { # the definition's name, if the call asks for one definition
+  out=$("$LINT" "$SB/root" "$@" 2>"$SB/stderr"); rc=$?
   seen=$(printf '%s' "${out:+$out$'\n'}"; sed 's/^/stderr: /' "$SB/stderr")
 }
 # outside: the shape of one definition outside the namespace, the fault being that one definition of a fresh sandbox written again with the
@@ -119,9 +126,13 @@ outside() { # name, the definition's directory, the image written into it
 # the all-green line or an annotation naming a definition. Exit 2 alone is not enough: a script that falls over on the root it cannot
 # read may exit 2 too, with a message that names no cause
 cannot_judge() { # name, needles of the refusal's line...
+  run
+  refused "$@"
+}
+# refused: those checks on the run just made, for a case whose call gives the script more than its root
+refused() { # name, needles of the refusal's line...
   local name="$1" start="::error::lint-definition-registry: " verdicts needles; shift
   needles=$(printf "'%s', " "$@")
-  run
   verdicts=$(grep -cE '^(::error file=image/|lint-definition-registry: )' <<<"$out")
   if ! one_line "$(<"$SB/stderr")" "$start" "$@"; then
     fail "$name" "exit=$rc; no line of standard error starts with '$start' and holds each of ${needles%, }" "$seen"
@@ -229,6 +240,32 @@ cannot_judge "a verification.registry that is a decimal number: exit 2, a refusa
 # false, which YAML reads as a boolean: a script that makes an empty value the empty text before it asks for text takes it for a missing key and names the wrong cause
 fresh; policy "registry: false"
 cannot_judge "a verification.registry that is false: exit 2, a refusal on standard error that names the key and says it is no text, not that it is missing or empty, no verdict" "verification.registry is no text" "Req 7.15"
+
+# 8: with a definition's name behind the root, the script judges that one definition alone, as a build job asks for the one it builds (Req 7.15).
+# a fault in another definition is not that call's to report, and a name with no file under image/ is no definition to judge
+# beta outside, the call for alpha, which is inside: a script that judges every definition names beta and fails the build of alpha
+fresh; definition beta ghcr.io/acme/elsewhere/beta
+run alpha
+name="a definition asked for by name and inside passes, with another definition outside: the all-green line, no ::error line, beta not named"
+green=$(grep -c '^lint-definition-registry: ' <<<"$out")
+if grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line where the one definition asked for is inside" "$seen"
+elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-definition-registry: ', wanted 1" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
+# beta-compat and beta both outside, the call for beta-compat: its annotation alone, and a script that judges every definition names beta too
+fresh; definition beta ghcr.io/acme/elsewhere/beta; definition beta-compat ghcr.io/acme/elsewhere/beta
+run beta-compat
+name="a definition asked for by name and outside fails by name alone, with another definition outside too: one annotation with its file, its image, the namespace and Req 7.15, beta not named"
+start="::error file=image/beta-compat/image.yaml::lint-definition-registry: beta-compat: "
+errors=$(grep -c '^::error' <<<"$out")
+if ! one_line "$out" "$start" "'ghcr.io/acme/elsewhere/beta'" "'$NAMESPACE'" "verification.registry" "Req 7.15"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'ghcr.io/acme/elsewhere/beta' and '$NAMESPACE', each in single quotes, 'verification.registry' and 'Req 7.15'" "$seen"
+elif grep -qF -- "image/beta/image.yaml" <<<"$seen"; then fail "$name" "exit=$rc; beta, the definition not asked for, is named" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: the one definition asked for" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+# gamma has no file under image/: a script that drops the name judges the three that are there and passes, a verdict on a definition it never read
+fresh
+run gamma
+refused "a name with no definition file under image/: exit 2, a refusal on standard error that names image/gamma/image.yaml, no verdict" "image/gamma/image.yaml" "Req 7.15"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
