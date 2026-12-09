@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lint-definition-registry.sh [root]
+# lint-definition-registry.sh [root] [name]
 #
 # The validate-side check that holds every definition's image to the declared
 # registry namespace (Req 7.15; task 21.4). catalogue-policy.yaml declares the
@@ -11,6 +11,9 @@
 # never looked at. This script reads every <root>/image/*/image.yaml, where
 # root defaults to the repository this script sits in, a definition outside
 # the active set too: its file still names the place it would publish to.
+# With a name behind the root it reads <root>/image/<name>/image.yaml alone:
+# that is the call of a build job, which holds the one definition it builds,
+# and a fault in another definition is not that call's to report.
 #
 # A definition's repository is inside when it is the namespace, one slash and
 # a name of one or more path segments, none of them empty. That is the `case`
@@ -33,20 +36,24 @@
 # not parse as YAML, one that parses but is no map or whose verification
 # section is no map, a verification.registry missing, empty or written with no
 # value (this script keeps no default of its own), one that is there and is no
-# text (a list, a map, a number, true, false or a date), or no definition under
-# image/. A root this script cannot read is no verdict on its definitions, and
-# a lint that finds nothing to read does not pass.
+# text (a list, a map, a number, true, false or a date), no definition under
+# image/, or a name given whose file image/<name>/image.yaml is not there. A
+# root this script cannot read is no verdict on its definitions, and a lint
+# that finds nothing to read does not pass.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 ROOT="${ROOT%/}"
+NAME="${2:-}"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=definition-lib.sh
 . "$HERE/definition-lib.sh"
 
-# The seven refusals come before any definition is judged: each leaves no
+# The eight refusals come before any definition is judged: each leaves no
 # namespace or no definition to judge, and a verdict then would be a guess.
+# A name does not skip the policy file's: the one definition is held to the
+# same namespace as every definition is.
 [ -f "$ROOT/catalogue-policy.yaml" ] || { echo "::error::lint-definition-registry: no catalogue-policy.yaml under ${ROOT}, so no declared registry namespace to hold the definitions to (Req 7.15)" >&2; exit 2; }
 
 # The reader exits 3 on a file that does not parse, 4 on a file that is no map,
@@ -86,10 +93,18 @@ print(registry or "")' "$ROOT/catalogue-policy.yaml") || {
   exit 2; }
 [ -n "$NAMESPACE" ] || { echo "::error::lint-definition-registry: catalogue-policy.yaml verification.registry is missing or empty, and this script keeps no default of its own (Req 7.15)" >&2; exit 2; }
 
-# A glob that matches nothing stays the pattern itself, so a first entry that
-# is no file means no definition.
-definitions=("$ROOT"/image/*/image.yaml)
-[ -f "${definitions[0]}" ] || { echo "::error::lint-definition-registry: no definition found under ${ROOT}/image, so nothing to judge (Req 7.15)" >&2; exit 2; }
+# With a name, the one file it names, quoted so a name is never a pattern; a
+# name with no file is no definition to judge, and judging every other one in
+# its place would be a verdict on a definition never read. Without a name, a
+# glob that matches nothing stays the pattern itself, so a first entry that is
+# no file means no definition.
+if [ -n "$NAME" ]; then
+  definitions=("$ROOT/image/$NAME/image.yaml")
+  [ -f "${definitions[0]}" ] || { echo "::error::lint-definition-registry: no definition image/${NAME}/image.yaml under ${ROOT}, so nothing to judge (Req 7.15)" >&2; exit 2; }
+else
+  definitions=("$ROOT"/image/*/image.yaml)
+  [ -f "${definitions[0]}" ] || { echo "::error::lint-definition-registry: no definition found under ${ROOT}/image, so nothing to judge (Req 7.15)" >&2; exit 2; }
+fi
 
 read_count=0
 outside=0
@@ -113,4 +128,10 @@ for f in "${definitions[@]}"; do
 done
 [ "$outside" -eq 0 ] || exit 1
 
-echo "lint-definition-registry: ${read_count} definitions read under image/, each inside the declared registry namespace '${NAMESPACE}' (catalogue-policy.yaml verification.registry, Req 7.15)"
+# One definition read, by name or as the only one under image/, is no "each".
+if [ "$read_count" -eq 1 ]; then
+  counted="1 definition read under image/, inside"
+else
+  counted="${read_count} definitions read under image/, each inside"
+fi
+echo "lint-definition-registry: ${counted} the declared registry namespace '${NAMESPACE}' (catalogue-policy.yaml verification.registry, Req 7.15)"
