@@ -117,7 +117,7 @@ outside "a repository that begins with the namespace's text, but not at a slash,
 outside "an image that is the namespace and a slash alone, with no name, fails by name: ghcr.io/acme/dhc/ is outside ghcr.io/acme/dhc" alpha ghcr.io/acme/dhc/
 
 # 2: a name with an empty segment fails by name, and a nested name passes (Req 7.15).
-# what follows the namespace's slash is one or more path segments, each not empty: the form the schema gives the namespace's own path
+# what follows the namespace's slash is one or more path segments, each not empty, as the schema asks of the namespace's own path
 # a slash where the name should be: there is text behind the namespace's slash, so a script that asks only for text there passes it, but that text holds no segment
 outside "an image that is the namespace and two slashes, with no name, fails by name: ghcr.io/acme/dhc// is outside ghcr.io/acme/dhc" alpha ghcr.io/acme/dhc//
 # an empty segment before the name: the name is there, the segment between the namespace's slash and the name's is not

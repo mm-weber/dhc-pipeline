@@ -13,13 +13,15 @@
 # the active set too: its file still names the place it would publish to.
 #
 # A definition's repository is inside when it is the namespace, one slash and
-# a name that is not empty. That is the `case` in build.yml with one hole
-# closed: the namespace and a slash alone passed there and fails here. Each
-# definition is judged on its own, so a variant that publishes its runtime
-# sibling's repository is inside like the sibling. The image is read through
-# published_repository of definition-lib.sh, the scripts' one reader of that
-# line; the namespace with python3 + PyYAML, not yq: the runner and the
-# devcontainer ship different yq dialects (check-visibility.sh precedent).
+# a name of one or more path segments, none of them empty. That is the `case`
+# in build.yml with its holes closed: the namespace and a slash alone, and a
+# name with an empty segment, passed there and fail here; a nested name passes
+# in both. Each definition is judged on its own, so a variant that publishes
+# its runtime sibling's repository is inside like the sibling. The image is
+# read through published_repository of definition-lib.sh, the scripts' one
+# reader of that line; the namespace with python3 + PyYAML, not yq: the runner
+# and the devcontainer ship different yq dialects (check-visibility.sh
+# precedent).
 #
 # Exit 0 with one all-green line, naming how many definitions were read and
 # the namespace, when every definition is inside. Exit 1 with one annotation
@@ -43,13 +45,11 @@ for f in "$ROOT"/image/*/image.yaml; do
   name="${name##*/}"
   img=$(published_repository "$f")
   read_count=$((read_count + 1))
-  case "$img" in
-    "$NAMESPACE"/?*) ;;
-    *)
-      echo "::error file=image/${name}/image.yaml::lint-definition-registry: ${name}: image '${img}' is outside the declared registry namespace '${NAMESPACE}' (catalogue-policy.yaml verification.registry, Req 7.15)"
-      outside=$((outside + 1))
-      ;;
-  esac
+  # Quoted, the namespace is matched as text: its dots are not a pattern.
+  if ! [[ "$img" =~ ^"$NAMESPACE"(/[^/]+)+$ ]]; then
+    echo "::error file=image/${name}/image.yaml::lint-definition-registry: ${name}: image '${img}' is outside the declared registry namespace '${NAMESPACE}' (catalogue-policy.yaml verification.registry, Req 7.15)"
+    outside=$((outside + 1))
+  fi
 done
 [ "$outside" -eq 0 ] || exit 1
 
