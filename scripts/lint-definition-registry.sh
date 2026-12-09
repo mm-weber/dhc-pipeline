@@ -26,7 +26,14 @@
 # Exit 0 with one all-green line, naming how many definitions were read and
 # the namespace, when every definition is inside. Exit 1 with one annotation
 # per definition outside, naming its file, its image, the namespace and the
-# criterion; a definition inside is not named.
+# criterion, and one per definition whose file holds no image: line, which has
+# no image to judge and is named all the same; a definition inside is not
+# named. Exit 2 when nothing could be judged, with one refusal on standard
+# error and no verdict: no catalogue-policy.yaml under the root, a
+# verification.registry missing or empty (this script keeps no default of its
+# own), or no definition under image/. A root this script cannot read is no
+# verdict on its definitions, and a lint that finds nothing to read does not
+# pass.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -36,15 +43,32 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=definition-lib.sh
 . "$HERE/definition-lib.sh"
 
+# The three refusals come before any definition is judged: each leaves no
+# namespace or no definition to judge, and a verdict then would be a guess.
+[ -f "$ROOT/catalogue-policy.yaml" ] || { echo "::error::lint-definition-registry: no catalogue-policy.yaml under ${ROOT}, so no declared registry namespace to hold the definitions to (Req 7.15)" >&2; exit 2; }
+
 NAMESPACE=$(python3 -c 'import sys,yaml; print(((yaml.safe_load(open(sys.argv[1])) or {}).get("verification") or {}).get("registry", ""))' "$ROOT/catalogue-policy.yaml")
+[ -n "$NAMESPACE" ] || { echo "::error::lint-definition-registry: catalogue-policy.yaml verification.registry is missing or empty, and this script keeps no default of its own (Req 7.15)" >&2; exit 2; }
+
+# A glob that matches nothing stays the pattern itself, so a first entry that
+# is no file means no definition.
+definitions=("$ROOT"/image/*/image.yaml)
+[ -f "${definitions[0]}" ] || { echo "::error::lint-definition-registry: no definition found under ${ROOT}/image, so nothing to judge (Req 7.15)" >&2; exit 2; }
 
 read_count=0
 outside=0
-for f in "$ROOT"/image/*/image.yaml; do
+for f in "${definitions[@]}"; do
   name="${f%/image.yaml}"
   name="${name##*/}"
-  img=$(published_repository "$f")
   read_count=$((read_count + 1))
+  # The reader gives the same empty text for a file without the line as for a
+  # line without a value; only the first has no image: line to name.
+  if ! grep -q '^image:' "$f"; then
+    echo "::error file=image/${name}/image.yaml::lint-definition-registry: ${name}: no image: line, so the place it publishes to cannot be held to the declared registry namespace '${NAMESPACE}' (catalogue-policy.yaml verification.registry, Req 7.15)"
+    outside=$((outside + 1))
+    continue
+  fi
+  img=$(published_repository "$f")
   # Quoted, the namespace is matched as text: its dots are not a pattern.
   if ! [[ "$img" =~ ^"$NAMESPACE"(/[^/]+)+$ ]]; then
     echo "::error file=image/${name}/image.yaml::lint-definition-registry: ${name}: image '${img}' is outside the declared registry namespace '${NAMESPACE}' (catalogue-policy.yaml verification.registry, Req 7.15)"
