@@ -1,0 +1,483 @@
+# Change surface: measuring whether a vulnerable Go function is in a binary (dhc-pipeline at c8c1290)
+
+Snapshot read: `/tmp/claude-1000/s/601082316524/scratchpad/lows/tree4`. Every path below is relative to that root. I only read files: no git, no network, no build.
+
+The planned change is a new Go reader. It would read each Go binary's function table and the records of inlined copies, stripped binaries included. For each finding it would report one of four answers: the function is present (on its own or inlined), the package is present without the function, the package is absent, or not measured. This document lists what today's code, tests and workflows do in that area, so that the change can be placed.
+
+## Summary of the main facts
+
+- **Reachability is measured on pull requests only, by govulncheck.** It runs in one build.yml step, `.github/workflows/build.yml:842-997`. A separate gate step, `build.yml:1063-1082`, fails the leg when the evidence is missing. It never fails on what the evidence says. The daily rescan does not run govulncheck: `.github/workflows/rescan.yml` has no line matching `govuln`.
+- **Every Go binary this repository compiles is stripped.** All four Go definitions build with `-s` beside `-w`:
+  - `image/hardened-app/image.yaml:65-66`
+  - `image/cert-manager-controller/image.yaml:112-113`
+  - `image/cert-manager-webhook/image.yaml:92-93`
+  - `image/cert-manager-cainjector/image.yaml:92-93`
+- **Today's report has three levels.** `scripts/govulncheck-report.sh:53` maps them to `symbol` / `package` / `not measured`.
+- **The lint knows three evidence kinds.** `scripts/lint-log-anchors.sh:76` holds `govulncheck` / `function-table` / `structural`.
+- **The function-table readers already exist, but only as hand-run scripts.** They live under `triage/upstream/checks/`. Their Go source is an embedded heredoc that uses only the standard library's `debug/gosym`, and they read `tab.Funcs` and `tab.Files` only.
+- **Nothing in the repository reads inline-tree records.** One script header uses the file table as the stand-in for inlined copies: `grafana-kin-openapi-symbols.sh:18-20`.
+- **Go code is tested in two Go modules, each with its own validate job and required check.** The modules are `test/` and `triage/rescan/`. The suite completeness check covers only `scripts/*.sh`.
+
+---
+
+## (a) Everything that runs govulncheck or handles its JSON
+
+### a.1 `build.yml` step "govulncheck reachability (Req 6.13)"
+
+Location: `.github/workflows/build.yml:825-997`, step id `govulncheck`, inside job `release` (`build.yml:188`).
+
+**What it does.** On a pull request it installs govulncheck and exports the loaded image's filesystem. It lists every ELF file, keeps those `go version -m` can read, and runs `govulncheck -mode=binary -format json` on each one. It renders a markdown table and records five outputs. It is non-gating.
+
+**When it runs and its settings**
+- Conditions: `if: github.event_name == 'pull_request'` (`build.yml:844`) and `continue-on-error: true` (`build.yml:845`).
+- The comment that declares it evidence, not a gate (`build.yml:832-836`): "continue-on-error is the declaration that the FINDINGS are EVIDENCE, NOT A GATE. Trivy is the only thing that fails a build on a finding."
+- Shell: `set -uo pipefail` with no `-e` (`build.yml:854`).
+- Image read: `ref=$(printf '%s\n' "$TAGS" | head -n1)` (`build.yml:855`). This is the first tag of `steps.meta.outputs.tags` (`build.yml:847`), which the build loaded into the daemon (`build.yml:488`). `build.yml:514-517` explains that the localreg push leaves the daemon's copy untouched "so the govulncheck step below keeps exporting the same image".
+- Go used: the runner's preinstalled Go. The step prints it with `go version` (`build.yml:856`). There is no `setup-go` and no `GOTOOLCHAIN` anywhere in build.yml; a search for `setup-go|GOTOOLCHAIN` in build.yml finds no match.
+
+**Install**
+- Command (`build.yml:866`): `until go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"; do`.
+- Retries: three attempts through `scripts/definition-lib.sh`'s `retry_rest` with `DHC_RETRY_RESTS="10 30"` (`build.yml:864-867`). `retry_rest` is defined at `scripts/definition-lib.sh:433`.
+- On failure:
+  - output `installed=false` (`build.yml:868`)
+  - `::error::govulncheck ${GOVULNCHECK_VERSION} did not install after ${attempt} attempts; no reachability evidence was produced for ${ref} (Req 6.13)` (`build.yml:869`)
+  - a summary stub `### govulncheck: ${ref}` (`build.yml:870`)
+  - `exit 1`
+- On success: `installed=true` (`build.yml:877`), and PATH gains `$(go env GOPATH)/bin` (`build.yml:878`).
+
+**Export**
+- `docker create "$ref"`, then `docker export | tar -x ... --exclude 'dev/*' --exclude 'proc/*' --exclude 'sys/*' -C rootfs` (`build.yml:885-891`).
+- `chmod -R u+rwX rootfs` (`build.yml:908`).
+- Output `export=${export_ok}` (`build.yml:909`).
+- On failure: `::error::the filesystem of ${ref} could not be exported; no reachability evidence was produced (Req 6.13)` and the stub `### govulncheck: ${ref}` (`build.yml:910-915`).
+
+**Candidates**
+- `if elves=$(scripts/go-candidates.sh rootfs); then listed=true; else listed=false; fi` (`build.yml:927`), output `listed=` (`build.yml:928`).
+- Each candidate is tested with `go version -m "$f" >/dev/null 2>&1 || continue` (`build.yml:933`).
+
+**One govulncheck run per Go binary**
+- `out="gv/$(printf '%s' "$rel" | tr '/' '_').json"` (`build.yml:936`)
+- `govulncheck -mode=binary -format json "$f" > "$out" 2>"$out.err" || true` (`build.yml:941`)
+- An empty output counts as broken (`build.yml:942`): `if [ -s "$out" ]; then args+=("${rel}=${out}"); else broken+=(...)`.
+- Output `broken=${#broken[@]}` (`build.yml:944`).
+
+**Disk.** `rm -rf rootfs` comes before anything else (`build.yml:946-951`). The reason given: "the first run left 94 MB free and the NEXT step died — grype could not write its vulnerability DB".
+
+**Report**
+- `scripts/govulncheck-report.sh "${args[@]}" > gv/report.md || reported=false` (`build.yml:959-963`), output `reported=`.
+
+**Summary block** (`build.yml:965-991`)
+- Heading: `echo "### govulncheck — ${ref}"`.
+- Then any notes about incompleteness, then `cat gv/report.md`.
+- Then the legend:
+  ```
+  > `symbol` forbids a `not_affected` /
+  > `vulnerable_code_not_in_execute_path` statement (Req 6.14).
+  > `not measured` is silence, not absence — a stripped binary looks the same.
+  ```
+- The block is written with `| tee -a "$GITHUB_STEP_SUMMARY"`, so it also lands in the log.
+
+**Ending red** (`build.yml:992-997`): `exit 1` with a `::error::` for any broken binary, for `listed != true` or for `reported != true`. Because of `continue-on-error`, the job goes on.
+
+### a.2 `build.yml` step "govulncheck evidence gate (Req 6.13)"
+
+Location: `.github/workflows/build.yml:1059-1082`.
+
+**What it does.** It reads the five outputs of a.1 and fails the leg by name when any of them shows the evidence was not produced. It never reads findings.
+
+- Condition (`build.yml:1064`): `if: always() && github.event_name == 'pull_request' && steps.govulncheck.outcome != 'skipped'`
+- Inputs (`build.yml:1066-1070`): `INSTALLED`, `EXPORTED`, `LISTED`, `BROKEN`, `REPORTED` from `steps.govulncheck.outputs.{installed,export,listed,broken,reported}`.
+- Seven checks, each with its own `::error::` ending "(Req 6.13, finding F21)" (`build.yml:1075-1081`). Example: `[ "$BROKEN" = 0 ] || { echo "::error::${NAME}: govulncheck produced no output for ${BROKEN:-an unknown number of} Go binary(ies); the step above names them (Req 6.13, finding F21)"; exit 1; }`.
+- Success line (`build.yml:1082`): `echo "${NAME}: govulncheck ran over every Go binary it found"`.
+- The comment shared with the VEX portability gate (`build.yml:1059-1062`): "Both run after the scan gate so that a red one never hides the steps before it, and only when the step they judge ran; each reads that step's recorded outputs, so a step that ended before recording is a failure too."
+
+### a.3 The `gv/*.json` artifact upload
+
+Location: `.github/workflows/build.yml:1102-1114`, step "upload scan reports".
+
+- Condition: `if: always() && github.event_name == 'pull_request'`.
+- Artifact: `actions/upload-artifact@cf430e03... # v7.0.2`, `name: scan-${{ matrix.name }}`.
+- Paths: `trivy.json`, `grype.txt`, `gv/*.json`, with `if-no-files-found: ignore`.
+- Comment (`build.yml:1107-1109`): "gv/*.json: the govulncheck JSON per binary, kept beyond the run as the evidence a vulnerable_code_not_in_execute_path review reads (finding F22, Req 6.14)."
+- Not uploaded: `gv/report.md` and the `gv/<name>.json.err` stderr files. The glob `gv/*.json` does not match `.json.err` (`build.yml:941`, `1113`).
+
+### a.4 `scripts/govulncheck-report.sh` (162 lines)
+
+**What it does.** It turns one or more `<label>=<file>` arguments, each one binary's govulncheck JSON stream, into one markdown section per binary with a level per advisory. Findings leave the exit status at 0; only unreadable input sets it to 1.
+
+- Contract (`govulncheck-report.sh:2-7`): `govulncheck-report.sh <label>=<file> [<label>=<file> ...]`. With no arguments it prints usage and exits 2 (`:32-39`).
+- The level vocabulary is fixed (`:16-23`):
+  ```
+  #   symbol        trace[0] names a function: the vulnerable code is reachable,
+  #   package       resolved to a package but no function: undecided, not safe.
+  #   not measured  module only: govulncheck could not measure. A stripped binary
+  #                 produces exactly this, so it is silence, not absence — Req 6.16
+  ```
+- The jq program (`:51-82`):
+  - `def level: if . == 3 then "symbol" elif . == 2 then "package" else "not measured" end;` (`:53`)
+  - Rank is read from `trace[0]` only: `function` gives 3, else `package` gives 2, else 1 (`:58-62`).
+  - Aliases are joined from the `osv` objects with a left-outer join (`:55`, rationale `:46-50`).
+  - `group_by(.id) | map(max_by(.rank))` keeps the most resolved finding per advisory (`:73-74`).
+  - `sort_by(-.rank, .id)` (`:77`).
+- It reads only the `.osv` and `.finding` objects. It does not read the `config` object, so `scan_level` and `scanner_version` are ignored.
+- Table header (`:156`): `| Level | Advisory | Aliases | Module | Version | Package | Symbol |`.
+- A binary with no rows: `_no vulnerabilities reported for this binary._` (`:152`).
+- Input errors go to stdout as `> **input error** — …` and to stderr as `::error::govulncheck-report: …`, and set rc=1 (`:94-98`). The cases:
+  - argument without `=` (`:104`)
+  - empty label (`:116`)
+  - empty file (`:120`)
+  - missing file (`:127`)
+  - unreadable file (`:131`)
+  - zero bytes (`:138`)
+  - a stream jq cannot parse (`:144-145`)
+- Labels are split on the first `=` (`:109-114`).
+- It does not read `trivy.json`. The join to Trivy's CVE is the Aliases column (`govulncheck-report_test.sh:248-249`).
+
+### a.5 `scripts/govulncheck-report_test.sh` (567 lines, 64 assertions)
+
+**What it does.** A sandbox suite with no fixture files, no Go, no docker and no network (`:2-3`). Fixtures are built by `hdr`, `osv`, `osv_no_alias_key`, `f_module`, `f_package` and `f_symbol` (`:184-211`). The header config line pins `"scanner_version":"v1.1.4"` (`:186`).
+
+Sections:
+1. A reachable finding (`:229-256`): exit 0 on findings, binary named, `symbol`, the symbol named, CVE and GHSA aliases, module, version, markdown, never "unreachable".
+2. Three levels from `trace[0]` (`:258-291`): package; module gives `not measured`; never "not reachable" or "unreachable"; a caller's function is not the symbol.
+3. Collapsing (`:293-347`): module then symbol, symbol then module, package outranks module, symbol outranks package, repeated call paths.
+4. Advisory join (`:349-384`): empty aliases, missing aliases key, finding without an osv object, osv without a finding.
+5. Ordering and shape (`:386-445`): reachable rows before unmeasured ones; a pretty-printed stream.
+6. Several binaries (`:447-493`): attribution per section, no demotion across binaries, argument order, a clean binary still named.
+7. Input handling (`:495-559`): no args, no `=`, empty label, empty path, missing, empty, truncated, a broken input among good ones, `=` inside a filename.
+
+Run by `.github/workflows/validate.yml:349-350`: `- name: govulncheck-report unit tests (Req 6.13)` / `run: scripts/govulncheck-report_test.sh`.
+
+### a.6 `scripts/go-candidates.sh` (42 lines) and its test (148 lines)
+
+**What it does.** It prints every regular file under `<dir>` whose first four bytes are `7f454c46`, sorted with `LC_ALL=C`, without following symlinks. An unreadable directory exits 2. An unreadable file or subdirectory exits 1, by name, and still prints the readable ones (`go-candidates.sh:2-12`). The key line:
+
+```
+[ "${hex//[[:space:]]/}" = 7f454c46 ] && FOUND+=("${f#"$DIR"/}")   # go-candidates.sh:38
+```
+
+Its only caller is `build.yml:927`.
+
+Test cases (`go-candidates_test.sh`):
+1. One tree with 12 assertions on size, non-ELF, script, symlink, `.so` by bytes, nesting and spaces (`:40-79`).
+2. Missing directory, exit 2 (`:81-88`).
+3. Unreadable root, exit 2, skipped when running as root (`:90-104`).
+4. Unreadable file, exit 1 (`:106-122`).
+5. Unreadable inner directory, exit 1 (`:124-145`).
+
+Run by `validate.yml:351-352`: `- name: go-candidates unit tests (Req 6.13, finding F21)`.
+
+---
+
+## (b) Every place that pins govulncheck or golang.org/x/vuln
+
+**The pin**, `.github/workflows/build.yml:848-852`, in the step env:
+
+```
+          # Exact pin (Req 7.5). No *_SHA256 beside it, unlike install-scanners.sh:
+          # this is compiled from source via the module proxy, and the Go sumdb
+          # already gives every module version go.sum-style checksum verification.
+          # renovate: datasource=go depName=golang.org/x/vuln
+          GOVULNCHECK_VERSION: v1.6.0
+```
+
+**Renovate rules**
+- `renovate.json5:189-209` is the workflow-env regex manager. It reads `/^\.github/workflows/[^/]+\.ya?ml$/` with the match string `#\s*renovate:\s*datasource=(?<datasource>\S+)\s+depName=(?<depName>\S+)\s*\n\s*\w+_VERSION:\s*["']?(?<currentValue>[^\s"']+)` and has no `extractVersionTemplate` (`:199-201`). Comment (`:190-192`): "govulncheck compiles from the module proxy under the Go sumdb (build.yml)".
+- `renovate.json5:440-470` is the quarantine rule. `matchDatasources` includes `"go"` (`:467`) with `minimumReleaseAge: "3 days"` and `minimumReleaseAgeBehaviour: "timestamp-required"` (`:468-469`), so a govulncheck bump waits three days.
+- `renovate.json5:277-291` is a different `go` datasource manager: `go/bump@v2` lines in `image/*/image.yaml`. Its comment cross-refers to the GOVULNCHECK_VERSION pin (`:284-285`).
+
+**Renovate tests** (`test/renovate/managers.test.mjs:716-759`)
+- `workflowMgr` is taken by position from `config.customManagers` (`:57`).
+- Assertions:
+  - The file pattern matches build.yml and validate.yml (`:722-728`).
+  - `dep(build, { datasource: "go", depName: "golang.org/x/vuln" })` is v-prefixed (`:732-739`).
+  - `check("workflow pins: build.yml yields exactly one dep", build.length === 1, ...)` (`:741`). A second `# renovate:`-marked `*_VERSION` in build.yml breaks this assertion.
+  - validate.yml yields none (`:747-752`).
+  - Unmarked env in e2e.yml is ignored (`:757-758`).
+- The release-age lists include `"go"` (`:299`, `:358`).
+
+**`scripts/lint-pins.sh` and `scripts/lint-pins_test.sh`.** Neither mentions govulncheck: a count of `govuln\|x/vuln` gives 0 in each file. The Go section of lint-pins (`:1256-1381`) only judges jobs that use `actions/setup-go@`. The build.yml step has none, so its `go install` is not judged. CONVENTIONS.md:212-213 states the general rule: "A new kind of install step a workflow adds is read at review until a check names it."
+
+**`scripts/lint-trust-table.sh`.** It collects D1 to D5 (`:8-26`): workflow `uses:`, images, `install-tool.sh` arms, requirements-ci packages and `feeds:`. govulncheck is none of these, so no lint holds its row. The row exists at `docs/user-manual.md:3283`, "Go toolchain (...) and govulncheck".
+
+**`conductor/tech-stack.md`** names it:
+- `:10`: "govulncheck in build.yml runs on the runner's preinstalled Go without setup-go and is not covered by this switch"
+- `:23`: "govulncheck is the exception, pinned in `build.yml`'s env block (`GOVULNCHECK_VERSION`)."
+
+**Other documents that name the pin** (not code):
+- `docs/CONVENTIONS.md:155-156` ("govulncheck is exact-pinned with the Go module sumdb as its checksum control (`build.yml`)") and `:176-179`
+- `.specs/dhc-catalogue-mvp/requirements.md:54` (Req 7.5 amendment, finding F84: "govulncheck in build.yml runs without setup-go on the runner's preinstalled Go")
+- `docs/user-manual.md:3389` ("Workflow env pins | `# renovate:`-marked `*_VERSION:` (govulncheck) | go") and `:3536` (troubleshooting row for a failed install)
+- `.specs/dhc-catalogue-mvp/tasks.md:196-201` (history of the pin, #63)
+
+---
+
+## (c) `scripts/lint-log-anchors.sh` and its test: evidence kinds
+
+**Callers**
+- `validate.yml:371-372` runs `scripts/lint-log-anchors.sh statements`.
+- `scripts/lint-accepted-risk.sh:274` runs the `refs` half.
+- `scripts/lint-live-evidence.sh:60`, `:148-155` uses `resolve` mode.
+- Its suite runs at `validate.yml:447-448`.
+
+**What it enforces for kinds** (`lint-log-anchors.sh:34-41`): a VEX statement whose `justification` is `vulnerable_code_not_in_execute_path` must name an evidence kind. Only those statements are asked, and only when all their citations resolve (`:164`).
+
+**Parsing**
+- `KINDS = {"govulncheck", "function-table", "structural"}` (`:76`).
+- `section_text(kind, key)` is the cited heading's lines "up to the next heading of the same or a higher level". A dated citation takes every `##` heading of that day (`:77-84`; day headings are recognised at `:70-71`).
+- `has_kind` (`:85-93`) accepts either form:
+  - in the cited section: `re.findall(r"Evidence kind:\s*`?([\w-]+)", section_text(kind, key))`, with the kind in `KINDS` (`:88`)
+  - anywhere in the LOG: `re.findall(r"Evidence kind \((CVE-[\d-]+)\):\s*`?([\w-]+)", ...)`, where the CVE equals the statement's `vulnerability.name` (`:90-92`)
+
+**Exact accepted forms**
+- `Evidence kind: <kind>` inside the cited section or one of its subsections.
+- `Evidence kind (<CVE id>): <kind>` on any LOG line.
+- A single optional backtick may come before the kind. The kind must be exactly one of the three; the token class is `[\w-]+`.
+
+**Error messages, verbatim**
+- Per statement (`:166`): `statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {…}, and neither that section nor any 'Evidence kind ({vuln}): <kind>' line names an evidence kind (govulncheck, function-table, structural) (Req 6.14)`. It is wrapped by `error()` as `::error file={rel}::LOG anchor (Req 9.18): …` (`:97-100`).
+- Summary (`:181`): `{no_kind} vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, function-table or structural (Req 6.14)`, prefixed `lint-log-anchors: ` and ending with exit 1 (`:182-183`).
+
+**Test cases** (`scripts/lint-log-anchors_test.sh`, 20 assertions). Citation cases:
+- 1: both forms resolve (`:59-64`)
+- 2: unknown slug and nearest heading (`:66-72`)
+- 3: dated citation without a day heading (`:74-79`)
+- 4: no citation, empty ref (`:81-91`)
+- 5: halves alone (`:93-100`)
+- 6: slug rule (`:102-108`)
+- 7: slug in notes (`:110-115`)
+- 8: no LOG, exit 2 (`:117-121`)
+
+Kind cases (fixture builders at `:128-167`):
+- 9a: `function-table` in the cited section passes (`:169-173`)
+- 9b: `govulncheck` in a subsection passes (`:175-179`)
+- 9c: `Evidence kind (CVE-2026-100349): structural` elsewhere passes (`:181-185`)
+- 9d: a dated citation passes (`:187-191`)
+- 9e: no kind is refused (`:193-197`)
+- 9f: unknown `reachability` is refused (`:199-203`)
+- 9g: a kind line for another CVE is refused (`:205-209`)
+- 9h: a bare kind after the section ends is refused (`:211-215`)
+- 9i: `component_not_present` is not asked (`:217-221`)
+
+Each refusal asserts exactly one `::error` naming the file, the CVE and the heading (`refused_by_name`, `:155-166`).
+
+**What it holds today**
+- Six VEX files carry the justification: CVE-2026-100349, -100351, -100352, -100353, -42151 and -84445 under `triage/vex/`.
+- Six kind lines sit in the entry `triage/LOG.md:4710` ("## 2026-12-02: the six execute-path statements name their evidence kind (F22)"), at `:4730`, `:4740`, `:4749`, `:4762`, `:4771` and `:4780`: five `function-table` and one `structural`. No live `govulncheck` kind line exists.
+
+---
+
+## (d) Hand-run scripts under `triage/upstream/checks/`
+
+No workflow or script calls any of them: a search for `upstream/checks` in scripts, .github, test, triage/rescan, catalogue-policy.yaml and CODEOWNERS finds nothing. The suite completeness check only covers `scripts/*.sh` (`validate.yml:550-558`). Their convention is in `triage/upstream/README.md:27-29`: "Commands that produced a table go in [`checks/`](checks/) so anyone can re-run them."
+
+| Script | Reads | How / tool |
+|---|---|---|
+| `grafana-go-wave-symbols.sh` | grafana's server and bundled plugins (`usr/share/grafana/bin`, `data/plugins-bundled`), from `docker create`/`export` of an image ref, or `--rootfs` (`:15-26`) | `go version -m` for toolchain and x/net (`:81`). A Go program embedded as a heredoc (`:46-75`) uses `debug/elf` and `debug/gosym`: `gosym.NewTable(nil, gosym.NewLineTable(data, f.Section(".text").Addr))` (`:64`), prints `symtab=%v funcs=%d` (`:66`) and counts `tab.Funcs` whose name equals or has the prefix `want+"."` (`:67-73`) for a fixed `SYMS` list (`:32-43`). Built with `printf 'module pcln\ngo 1.22\n'` and `GOFLAGS=-mod=mod GOPROXY=off go build` in a mktemp dir (`:76-77`). Header (`:7-13`): "the bundled plugins are stripped (-s -w), so their names come from the pclntab… A present name counts as reachable (Req 6.14); a stripped binary allows nothing finer (Req 6.16). govulncheck -mode=binary is NOT a substitute on the plugins: with no symbol table it substitutes every known vulnerable symbol (go.mod-level precision, golang/go#57764)". |
+| `grafana-kin-openapi-symbols.sh` | the same binaries | The same embedded reader, extended (`:141-216`): `--prefix` counts functions per package under a prefix (`:166-184`), `--files` counts file-table entries containing a pattern, grouped by directory (`:186-204`), and plain names are counted as above (`:206-211`). Also `go tool nm` when a symbol table exists (`:225-229`) and `strings -n 12 \| grep -cF` patterns with the module version (`:230-232`). Header on inlining (`:18-20`): "A package the linker dropped whole leaves no function, no type symbol and no file in the pclntab's file table, which an inlined copy of any of its functions would leave behind." |
+| `grafana-kin-openapi-callers.sh` | the grafana server binary only (`:29-30`, `:41`) | `go tool objdump` over the whole binary, an awk filter on `CALL` lines into three classes (`into`, `jsonschema`, `entry`) (`:72-84`), and `go tool nm` for closures named after inlining callers (`:65-69`; rationale `:21-27`). Needs the symbol table. |
+| `grafana-server-pins.sh` | module versions in a published server binary | `gh`, `dpkg-deb`, `go version -m` (`:4-8`) |
+| `grafana-1-quick-check.sh`, `-2-verify-content.sh`, `-3-compare-contents.sh` | grafana tarball sidecars, sizes, bytes and contents | curl, sha256 (headers `:1-15`, `:1-22`, `:1-13`). Not about Go functions. |
+| `trivy-paths-scoping.sh`, `trivy-vex-oci-multiple-attestations.sh` | Trivy behaviour | trivy, gh, cosign, docker (`:1-12`, `:1-17`). Not about Go functions. |
+| `valkey-helm-*.sh` | chart renders | helm (`:1-15`, `:1-18`). Not about Go functions. |
+
+Note: grep for `inl|funcdata|InlTree` in `checks/*.sh` matches only comments. No script reads inline-tree records. The embedded readers' go.mod is generated in a temp directory with `go 1.22` and no toolchain line, so lint-pins' go.mod walk never sees it.
+
+---
+
+## (e) Other code, test and workflow lines in this sense
+
+**Requirement text the change would rest on** (`.specs/dhc-catalogue-mvp/requirements.md:226-229`). Quoted because three of the four criteria name govulncheck itself:
+- 6.13: "…SHALL run govulncheck in binary mode against every Go binary in that image and SHALL report, for each finding, whether the vulnerable symbol is reachable."
+- 6.14: "IF govulncheck reports a vulnerable symbol as reachable in a binary THEN … SHALL NOT record that finding as not_affected with justification vulnerable_code_not_in_execute_path…"
+- 6.15: "…for a reachability basis, a govulncheck result for that binary at symbol or package level; for a structural basis…"
+- 6.16: "IF govulncheck reports a finding at module level only THEN … SHALL treat that result as unmeasured…"
+
+**Ledger.** `docs/live-evidence.md:166-169` has one row each for 6.13 to 6.16, all `exercised`. `scripts/lint-live-evidence.sh` (`validate.yml:380-381`) requires exactly one row per criterion and a resolving LOG citation per exercised row (`lint-live-evidence.sh:4-38`). A reworded or added criterion needs its row.
+
+**Stripping in the definitions.** As listed in the summary, all four Go-from-source definitions pass `-w` and `-s`. hardened-app's ldflags are at `image/hardened-app/image.yaml:64-67`. grafana is in the active set (`catalogue-policy.yaml:95`); its plugin binaries are described as stripped in `grafana-go-wave-symbols.sh:7-9`.
+
+**Workflow comments and messages with Req 6.13/6.14**: `build.yml:825-830`, `869-870`, `912-913`, `987-989`, `993-997`, `1063-1081`, `1107-1109`; `validate.yml:349`, `351`.
+
+**`not measured` / `stripped` in the same sense**: `build.yml:989`; `govulncheck-report.sh:20-23`, `53`, `69-72`; `govulncheck-report_test.sh:12-15`, `262-291`, `297-321`, `399`, `473-475`; `grafana-go-wave-symbols.sh:8-12`; `grafana-kin-openapi-symbols.sh:10-16`. Other `not measured` uses in `vex-portability.sh`, `portability-step.sh`, `check-authenticity.sh`, `consumer-smoke.sh` and `rescan.yml:581-598`, `1317`, `1330` mean a different thing (a consumer or origin not read). They are not this sense.
+
+**Data only, no reachability logic.** The justification string appears as fixture data in `triage/rescan/decision_test.go:18-83`, `lapse_contract_test.go:65`, `status_test.go:3249`, `3335`, `4024`, `4269`, `4581` and `testdata/status/grafana.openvex.json:78`, and in the test fixtures of compile-vex, consumer-smoke, lint-vex-append, lint-vex-product and vex-consumer. `scripts/check-pr-body_test.sh:126` has a fixture sentence naming govulncheck (F84).
+
+**`.gitignore:7-10`** ignores `tmp/` at any depth: "downloaded release assets, unpacked binaries, govulncheck output".
+
+**Documents describing the same mechanism** (pointers, not code):
+- `triage/README.md:170-195` (section "Reachability evidence (govulncheck)") and `:451-483` (the three kinds)
+- `.specs/dhc-catalogue-mvp/design.md:1892-1920` ("Reachability evidence (Req 6.13–6.15)"), `:526-566`
+- `docs/user-manual.md:480-505`, `864`, `2439-2456`, `3324`, `3506`, `3536-3540`
+- `docs/decisions/rfc-0001-modularity.md:47` (step size "`govulncheck` 144") and `:171-176` (proposal, not decided: move the step into a script with a suite)
+
+---
+
+## (f) How CI finds and runs test suites, and how Go is tested
+
+### f.1 The suite completeness check
+
+Location: `.github/workflows/validate.yml:539-559`, step "every script has a test suite, and every suite runs here".
+
+```
+for t in scripts/*_test.sh; do
+  grep -qE "^[[:space:]]*run: ${t}([[:space:]]|$)" .github/workflows/validate.yml || {
+    echo "::error file=.github/workflows/validate.yml::${t} exists but no live step runs it"; missing=1; }
+done
+for s in scripts/*.sh; do
+  case "$s" in *_test.sh) continue ;; esac
+  [ -f "${s%.sh}_test.sh" ] || {
+    echo "::error file=${s}::${s} has no ${s%.sh}_test.sh (docs/user-manual.md, Part VI: every script has a suite)"; missing=1; }
+done
+```
+
+**What it requires for a new script.** A new `scripts/<x>.sh` needs a `scripts/<x>_test.sh`, and validate.yml needs an uncommented line `run: scripts/<x>_test.sh`.
+
+**What it does not cover**
+- Files in subdirectories of `scripts/` (the glob is one level).
+- `.py` files.
+- Go files.
+- `triage/upstream/checks/`.
+
+`scripts/lint-time.sh` reads only `scripts/*.sh`, `scripts/*.py` and the workflows (`lint-time.sh:10-11`), not Go.
+
+### f.2 Go modules and their jobs today
+
+**`test/` module**
+- `test/go.mod:1` `module github.com/mm-weber/dhc-pipeline/test`, `:3` `go 1.26.0`, `:5` `toolchain go1.26.11`.
+- It already lists `golang.org/x/tools v0.45.0 // indirect` (`:62`) and `golang.org/x/mod v0.36.0 // indirect` (`:54`).
+- Job `go-unit`, named "go module (e2e)" (`validate.yml:583-664`):
+  - `GOTOOLCHAIN: go1.26.11` (`:589`)
+  - setup-go `go-version: '1.26.0'` (`:593-596`)
+  - "GOTOOLCHAIN after setup-go" writes `GOTOOLCHAIN=go1.26.11` (`:602-603`)
+  - a version check (`:608-617`)
+  - gofmt (`:624-626`), tidy diff (`:633-643`), vet (`:645-647`), build (`:649-651`)
+  - `go test ./...` (`:662-664`). The comment says `./...` is used "rather than a hand-kept package list (review D7): a new package would otherwise build but never test".
+
+**`triage/rescan/` module**
+- `triage/rescan/go.mod:1-5`: `module github.com/mm-weber/dhc-pipeline/triage/rescan`, `go 1.25.7`, `toolchain go1.25.14`, stdlib only.
+- Job `go-rescan`, named "go module (rescan tool)" (`validate.yml:666-726`), runs the same sequence with `go1.25.14`.
+- The comment at `:666-669`: "Gated in its own job on rescan.yml's Go toolchain (one GOTOOLCHAIN per job, lint-pins.sh)".
+- Workflow use: `rescan.yml` runs this module with `go -C triage/rescan run ./cmd/rescan-…` (`rescan.yml:363`, `906`, `945`, `1198`) after setup-go, the GOTOOLCHAIN write and the version check (`rescan.yml:124-151`).
+
+**Required checks are job names.** "go module (e2e)" and "go module (rescan tool)" are in `catalogue-policy.yaml:434-441` (`governance.required_checks`) and `.github/rulesets/main_sec.json:49`, `53`. `scripts/lint-governance-policy.sh` requires each declared check to be a job `name:` and to be required by the export (`:11-20`). `.github/rulesets/README.md:36-40` says to edit both in one pull request. A new Go module in its own job would add a required check there.
+
+### f.3 How lint-pins treats Go modules and the Go version
+
+Location: `scripts/lint-pins.sh:67-89` (header) and `:1256-1381` (code).
+
+- **Every go.mod in the tree.** The walk skips dot-directories and `node_modules` (`:1278-1279`). Each go.mod needs `toolchain go1.x.y`; otherwise `::error … no 'toolchain go1.x.y' line (Req 7.5)` (`:1289-1294`).
+- **Each job with `actions/setup-go@`:**
+  - The go.mod files the job's `go` commands build are found through `working-directory` and `go -C dir`, using the regex `(?:^|[\s;&|(])go\s+(?:-C\s+(\S+))?` (`:1262`, `:1313-1318`). Only those with a toolchain entry count (`:1326`).
+  - None found: "setup-go with no go.mod to read the toolchain line from" (`:1327-1328`).
+  - Different toolchains in one job are refused (`:1333-1335`).
+  - The very next step must write `GOTOOLCHAIN=<toolchain>` to `GITHUB_ENV` (`:1341-1344`).
+  - Later steps may not set another value (`:1346-1353`).
+  - An env `GOTOOLCHAIN` is optional; when present it must equal the toolchain, and `local`, `auto`, `path` or `+` are refused (`:1355-1361`).
+  - `go-version-file` on a go.mod with a toolchain line is refused (`:1366-1368`).
+  - `go-version` must equal the go.mod's `go` line (`:1369-1373`) and must differ from the toolchain (`:1374-1375`).
+- **Jobs without setup-go**, such as build.yml's release job, are not judged by this section.
+
+**lint-pins tests that hardcode today's Go layout**
+- Cases 124, 147, 152 and 170 copy only `test/go.mod` and `triage/rescan/go.mod` into the sandbox before running the real workflows (`lint-pins_test.sh:1165`, `1648`, `1718`, `1890`).
+- Case 170 requires the set of setup-go jobs to be exactly `want = ["e2e.yml", "rescan.yml", "validate.yml", "validate.yml"]` (`lint-pins_test.sh:1877-1880`). It also requires each to be followed by steps named "GOTOOLCHAIN after setup-go" then "go version is the GOTOOLCHAIN version" (`:1866`), with a comment citing `src/main.ts` (`:1875-1876`).
+- The Go cases are numbered 137-152, 161-170, 240 and 241 (`lint-pins_test.sh:1530-1901`).
+
+**Renovate for Go**
+- `gomod` is enabled with `gomodTidy` (`renovate.json5:15-19`).
+- The GOTOOLCHAIN regex manager (`renovate.json5:333-349`) and the "go toolchain" groups (`:619-630`).
+- `test/renovate/managers.test.mjs:1365` hardcodes `["test/go.mod", "triage/rescan/go.mod"]` for the toolchain-group check.
+- `:1373` checks GOTOOLCHAIN only in `["validate.yml", "e2e.yml", "rescan.yml"]`; build.yml is not in that list.
+
+---
+
+## (g) How third-party material is carried today
+
+**Files**
+- `LICENSE` is MIT (`LICENSE:1-3`).
+- `NOTICE:1-10` names the DHI substrate as Apache-2.0, with its text in `LICENSES/Apache-2.0.txt`. That is the only file in `LICENSES/`.
+- `NOTICE:16-19`: "No definition in this repository is a copy of a catalog definition".
+- `NOTICE:21-29`: packages inside the images keep their upstream licences, listed in the SBOMs.
+- NOTICE and LICENSES name nothing about Go, x/vuln or code copied into scripts. A search for `golang.org/x|BSD|x/vuln` in NOTICE, LICENSE, SECURITY.md and README.md finds nothing.
+- Req 9.16 (`requirements.md:323`) asks for the substrate's notice and licence text only.
+
+**`policies/`** holds four files of this repository's own: `require-image-digest.yaml`, `require-nonroot.yaml`, `restrict-registries.yaml`, `verify-catalogue-images.yaml`, plus `tests/`. Nothing there is carried from a third party yet.
+
+**Req 7.14 and task 22.5 are planned, not built**
+- The criterion (`requirements.md:295`): "IF a policy file carried from a third party under policies/ differs from its recorded checksum, or has no checksum recorded, THEN THE CI Pipeline SHALL fail validation naming that file." Its scope is `policies/` only.
+- The amendment note (`requirements.md:80`): "Unedited is the point: a carried file someone changes is this repository's own text under another's name, so validation refuses it by name."
+- The task (`.specs/dhc-catalogue-mvp/tasks.md:610`), still unticked, is "22.5 … a check that holds each carried file to its recorded checksum, test first; … NOTICE and a register row for moving to a newer commit".
+- The track spec, FR-17 (`conductor/tracks/kyverno-policy-kinds_20261209/spec.md:255-264`): "The folder holds upstream's files as upstream holds them, one record of where they come from (repository, commit, licence) and one checksum per file… The check is thin glue with its suite… `NOTICE` gains upstream's attribution; `LICENSES/Apache-2.0.txt` is in the repository already."
+- The plan: `plan.md:98` (4.1, RED/GREEN faults: a changed byte, a file without a checksum, a checksum without a file) and `plan.md:102` (4.5 wiring: a validate step with its suite, a conventions rule, NOTICE, a register row).
+- No such script exists yet: a search for `7\.14` in scripts, .github, test and policies finds only an unrelated hit in `test/renovate/package-lock.json`.
+
+**Rules about copying third-party code**
+- `docs/CONVENTIONS.md:381-396`: "A definition copied or adapted from the DHI catalog carries a modification notice… opens with a prominent comment naming the source file and commit and stating that it was changed here (Apache-2.0 section 4(b)), and keeps every copyright and attribution notice the source carried (section 4(c))… Held at review." It covers definitions from the DHI catalog only.
+- `CONVENTIONS.md:3-13`: every rule must carry `Check: <path>` with a path under `scripts/`, `policies/`, `test/` or `.github/workflows/`, or `Held at review.`. `scripts/lint-conventions.sh` enforces this (`validate.yml:71-76`).
+- I found no rule about copying third-party code into `scripts/`, a Go module or `triage/`. The search terms were `third.party|vendor|copied|copy|verbatim|carried|licen|attribution` in CONVENTIONS.md; the only matches are the two rules above, the executables rule at `:148-150` and release-age lines at `:548` and `:941`.
+- The existing function-table readers contain no copied code. Their heredoc programs import only `debug/elf`, `debug/gosym`, `fmt`, `os`, `sort` and `strings` (`grafana-kin-openapi-symbols.sh:145-152`).
+
+---
+
+## (h) Order of jobs and steps around the govulncheck step
+
+**Jobs:** `changes` (`build.yml:74`), then `release` (`:188`, `needs: changes`, a matrix per definition, `fail-fast: false`, `:218-221`), then `gate` named "build gate" (`:1426-1442`, `needs: [changes, release]`, `if: always()`). Only "build gate" is a required check (`catalogue-policy.yaml:440`). Step names are not.
+
+**Steps of `release`, in order** (PR-path conditions shown):
+
+1. checkout (`:223`); setup-qemu (`:232`); setup-buildx (`:236`); login dhi.io (`:241`); login ghcr.io, main only (`:248`)
+2. `meta` (`:258-316`). Outputs: `image`, `registry`, `fail_closed`, `publish_policy`, `provenance`, `platforms`, `tags`.
+3. verify per-arch pinned checksums (`:325`)
+4. install trivy + grype + syft into `${RUNNER_TEMP}/bin` (`:332-343`)
+5. install cosign and crane, main only (`:367`)
+6. `buildlocal` and `psd`, schedule only (`:387`, `:406`)
+7. `build` (`:459-496`), `load:` on a PR (`:488`)
+8. `localreg`, PR (`:518-546`). Outputs: `ref`, `digest`.
+9. `trivy`, PR (`:548-771`). Outputs: `uncovered`, `breakdown`, `crit` (`:621-623`). Summary `### Trivy — ${ref}` (`:625`).
+10. `portability`, PR, `continue-on-error` (`:785-823`). Outputs: `why`, `vp_rc`, `block`.
+11. **`govulncheck`**, PR, `continue-on-error` (`:842-997`). Outputs: `installed`, `export`, `listed`, `broken`, `reported`.
+12. Grype second opinion, `if: github.event_name == 'pull_request' && steps.trivy.outputs.crit != '0'` (`:999-1015`). It needs the disk that step 11 frees (`:946-951`).
+13. exception tiers against KEV, PR (`:1023-1034`)
+14. Scan gate, PR (`:1036-1057`). This is the only step that fails on findings.
+15. **govulncheck evidence gate**, `always()` and PR and step 11 not skipped (`:1063-1082`)
+16. VEX portability gate (`:1084-1100`)
+17. upload scan reports, `always()` and PR (`:1102-1114`)
+18. Main-only release steps from `enumerate platform manifests` (`:1128`) through `apply definition-derived tags` (`:1411`)
+
+`scripts/lint-release-steps.sh:12-16` judges only steps after id `relscan` (`:1158`), so steps 11 to 17 are not judged by it.
+
+**Job summary shape for step 11, on success**
+
+```
+### govulncheck — <first tag>
+[_the ELF files … could not all be listed …_]          (build.yml:968-971)
+[_govulncheck produced no output for N Go binary(ies)…_ + list]   (:972-976)
+#### `<path in image>`                                  (govulncheck-report.sh:124)
+| Level | Advisory | Aliases | Module | Version | Package | Symbol |   (:156)
+| symbol | GO-… | CVE-…, GHSA-… | module | v… | pkg | Func |
+   or  _no vulnerabilities reported for this binary._    (:152)
+   or  > **input error** — …                             (:96)
+> `symbol` forbids a `not_affected` /                    (build.yml:987-989)
+> `vulnerable_code_not_in_execute_path` statement (Req 6.14).
+> `not measured` is silence, not absence — a stripped binary looks the same.
+```
+
+The no-Go-binary variants are at `:977-982`. The failure stubs use `### govulncheck: ${ref}` with a colon (`:870`, `:913`).
+
+**Constraints a replacement step meets in the code as it stands**
+- Its outputs are read only by the evidence gate (`:1066-1070`) and its `outcome` by that gate's `if` (`:1064`).
+- `gv/*.json` is the uploaded evidence path (`:1113`).
+- A new top-level `env:` key in build.yml must be declared under `workflows.build.yml.env` in `catalogue-policy.yaml:354-358`, which `lint-workflow-policy.sh` enforces (`build.yml:53-62`).
+- A new feed address belongs under `feeds:`. The policy file says (`catalogue-policy.yaml:294`): "The schema names the four feeds, so a fifth needs its line there". The schema is at `catalogue-policy.schema.yaml:187-198`, and `lint-trust-table.sh` D5 then requires a trust-table row. govulncheck's own database address is not declared there today; only a test fixture names `https://vuln.go.dev` (`govulncheck-report_test.sh:186`).
+- Adding setup-go to the `release` job would bring it under lint-pins' setup-go rules (f.3). The existing `go version`, `go install`, `go env` and `go version -m` lines run at the root, where there is no go.mod, so they contribute no toolchain (`lint-pins.sh:1317-1318`, `1326`). The tests that hardcode the setup-go job set would also need updating (`lint-pins_test.sh:1877`, `managers.test.mjs:1373`).
+
+---
+
+## Unsure
+
+- **Inlined functions.** Whether the standard library's `debug/gosym` exposes inline-tree records cannot be settled from this snapshot. What the repository shows: its readers use only `tab.Funcs` and `tab.Files` (`grafana-kin-openapi-symbols.sh:163-211`), and one header treats the file table as the trace an inlined copy leaves (`:18-20`). No file reads inline records. Whether golang.org/x/vuln carries such a reader internally is outside the snapshot.
+- **The vulnerable-function list as a feed.** Where the new reader would get its list of vulnerable functions, and whether that source counts as a "feed" under Req 7.13 (`requirements.md:294`), is not stated in any file I read. govulncheck's built-in database default is not declared under `feeds:`.
+- **Licence of borrowed Go code.** The licence of any Go standard-library or x/vuln code that might be copied is not recorded anywhere in the repository. `LICENSES/` holds only Apache-2.0, and no rule covers code copied outside `policies/`. I did not verify the licence terms myself.
+- **Placing the reader in `test/`.** A package inside the `test/` module would be picked up by `go test ./...` (`validate.yml:662-664`) without a new job or required check. Whether that module, the e2e harness with its k8s dependencies, is meant to hold production tooling is a judgement no file states.
+- **Output file name collisions.** `gv/` names are derived by `tr '/' '_'` (`build.yml:936`), so two image paths that differ only in `/` versus `_` would map to one JSON file. I did not find a test covering this, and I did not check whether any shipped image has such a pair.
+- **Line-number drift.** Line numbers cited inside other documents, such as `docs/user-manual.md:3283` saying "around `build.yml:830`", will drift with any edit to build.yml. I did not check every such cross-reference.
