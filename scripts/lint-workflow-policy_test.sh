@@ -594,7 +594,7 @@ fi
 # `e2e` such an entry, `runs-on: ubuntu-24.04`, and that job carries no
 # permissions block of its own: it inherits its workflow's. So an entry that
 # holds a runner alone asks for no block; only an entry that names
-# permissions asks for one. Three runs, on cron.yml's job `scan`, which
+# permissions asks for one. Four runs, on cron.yml's job `scan`, which
 # carries no block, and its job `release`, which carries one:
 # 1. scan's entry holds `runs-on: ubuntu-latest` alone, the runner scan runs
 #    on, so that the later slices, which hold a job's runner equal to its
@@ -603,6 +603,15 @@ fi
 #    name. It fails naming cron.yml and scan.
 # 3. release's entry names permissions, and release loses its block. It
 #    fails naming cron.yml and release. No case held this refusal before.
+# 4. the same entry as in 2, and scan carries an empty block,
+#    `permissions: {}`. An empty block is a block too: GitHub reads it as no
+#    permissions at all, where the job would otherwise inherit its
+#    workflow's. So a block the entry does not name fails even when it is
+#    empty, naming cron.yml and scan. This run fails at slice 1.2 (5e7079e),
+#    where the empty block and an entry that names no permissions both read
+#    as empty and agree, and passes once the lint names a block on a job
+#    whose entry names no permissions. It stands in the code after run 2,
+#    whose entry it shares.
 # 2 and 3 are guards: they pass before the change and must pass after it, so
 # that the change cannot be met by dropping the permissions check of a
 # declared job. As in case 12, one fault is one annotation: the run prints
@@ -651,6 +660,19 @@ out=$("$LINT" "$SB" 2>&1); rc=$?
 if ! reads_as "$SB/catalogue-policy.yaml" "$scan_declared" \
   || ! reads_as "$SB/.github/workflows/cron.yml" 'y["jobs"]["scan"]["permissions"] == {"contents": "write"}'; then
   fail "$t" "the sandbox edit did not go in: no entry for job scan that holds runs-on alone, or job scan carries no block contents: write"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose entry holds a runner alone and that carries an empty permissions block fails naming the workflow and the job"
+fresh
+scan_entry
+sed -i 's|^  scan:$|&\n    permissions: {}|' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" "$scan_declared" \
+  || ! reads_as "$SB/.github/workflows/cron.yml" 'y["jobs"]["scan"]["permissions"] == {}'; then
+  fail "$t" "the sandbox edit did not go in: no entry for job scan that holds runs-on alone, or job scan carries no empty block"
 elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'"; then
   pass "$t"
 else
