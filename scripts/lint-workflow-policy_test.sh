@@ -585,6 +585,90 @@ else
   fail "a variable the workflow does not declare passes in a job's env block" "exit=$rc" "$out"
 fi
 
+# 15 (task 21.5, Req 7.10 as amended, the track's FR-4): a job's entry under
+# `workflows.<file>.jobs` used to exist only for a job with permissions of its
+# own, and the lint required the block of every declared job ("declared job
+# '<job>' permissions are not present in the workflow"). Since slice 1.1 an
+# entry may hold a runner, `runs-on`, alone (FR-1): the runner of a job that
+# runs elsewhere than the top-level `runner`. Slice 1.3 gives e2e.yml's job
+# `e2e` such an entry, `runs-on: ubuntu-24.04`, and that job carries no
+# permissions block of its own: it inherits its workflow's. So an entry that
+# holds a runner alone asks for no block; only an entry that names
+# permissions asks for one. Three runs, on cron.yml's job `scan`, which
+# carries no block, and its job `release`, which carries one:
+# 1. scan's entry holds `runs-on: ubuntu-latest` alone, the runner scan runs
+#    on, so that the later slices, which hold a job's runner equal to its
+#    entry's, leave this run as it is. It passes, with no annotation.
+# 2. the same entry, and scan now carries a block that its entry does not
+#    name. It fails naming cron.yml and scan.
+# 3. release's entry names permissions, and release loses its block. It
+#    fails naming cron.yml and release. No case held this refusal before.
+# 2 and 3 are guards: they pass before the change and must pass after it, so
+# that the change cannot be met by dropping the permissions check of a
+# declared job. As in case 12, one fault is one annotation: the run prints
+# exactly one `::error` line, the one for cron.yml, and the job is looked for
+# on that line. Each edit of the sandbox is read back as parsed YAML before
+# the lint is judged, so an edit that matches nothing fails the run rather
+# than passing as a test.
+reads_as() {  # reads_as <file> <python expression over y, the file as parsed>: true when it holds
+  python3 -c '
+import sys, yaml
+try:
+    y = yaml.safe_load(open(sys.argv[1]))
+    ok = bool(eval(sys.argv[2]))
+except Exception:
+    ok = False
+sys.exit(0 if ok else 1)
+' "$1" "$2"
+}
+one_error_naming() {  # one_error_naming <workflow file> <needle>
+  local line
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  line=$(grep '^::error' <<<"$out")
+  [[ "$line" == "::error file=.github/workflows/$1::lint-workflow-policy: $1: "* ]] || return 1
+  grep -F -- "$2" <<<"$line" | grep -qF "(Req 7.10)"
+}
+scan_entry() {  # scan_entry: cron.yml's declaration gains an entry for job scan that holds a runner alone
+  sed -i 's|^    jobs:$|&\n      scan:\n        runs-on: ubuntu-latest|' "$SB/catalogue-policy.yaml"
+}
+scan_declared='y["workflows"]["cron.yml"]["jobs"]["scan"] == {"runs-on": "ubuntu-latest"}'
+t="a declared job whose entry holds a runner alone passes without a permissions block"
+fresh
+scan_entry
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" "$scan_declared"; then
+  fail "$t" "the sandbox edit did not go in: catalogue-policy.yaml has no entry for job scan that holds runs-on alone"
+elif left_alone; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose entry holds a runner alone and that carries a permissions block fails naming the workflow and the job"
+fresh
+scan_entry
+sed -i 's|^  scan:$|&\n    permissions:\n      contents: write|' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" "$scan_declared" \
+  || ! reads_as "$SB/.github/workflows/cron.yml" 'y["jobs"]["scan"]["permissions"] == {"contents": "write"}'; then
+  fail "$t" "the sandbox edit did not go in: no entry for job scan that holds runs-on alone, or job scan carries no block contents: write"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose entry names permissions and that carries no permissions block fails naming the workflow and the job"
+fresh
+sed -i '/^    permissions:$/,/^      id-token: write$/d' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/cron.yml" \
+  'y["jobs"]["release"] == {"runs-on": "ubuntu-latest", "steps": [{"run": "true"}]} and y["permissions"] == {"contents": "read", "packages": "read"}'; then
+  fail "$t" "the sandbox edit did not go in: job release in cron.yml still carries a permissions block, or more than it was taken"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'release'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
