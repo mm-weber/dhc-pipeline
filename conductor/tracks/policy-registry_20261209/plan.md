@@ -3,7 +3,7 @@
 **Track ID:** policy-registry_20261209
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-09
-**Status:** [~] phase 1 in progress (phase 0 in #505, merged 2026-12-09 as 183a90f)
+**Status:** [x] complete (phase 0 as #505, merged 2026-12-09 as 183a90f; phase 1 as #507, merged 2026-12-10 as c8c1290)
 
 ## Overview
 
@@ -49,20 +49,24 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 - [x] **1.6 The documents and the register row** (this commit; register row M34) (FR-6): the key's comment in the policy file; the manual's script row, its forking passage and one troubleshooting row; `docs/lanes.md`; the register row for a move to another registry, with the next free id
 - [x] **1.7 The live exercise** (green 848a2b1, drill 1a99634, restore 4efb8c1; the runs in LOG 2026-12-10) (FR-5): the pull request opened as a draft, its first validate run and its canary build green; one commit moves one definition's `image:` outside the namespace, its validate run red at the definition lint and that definition's build job red at `meta`, each naming it; the next commit restores it, its runs green. Rehearsed locally first; each run read through the check run's annotations
 - [x] **1.8 The record** (this commit; ledger row 7.13 also notes the first rescan after #500) (FR-5): ledger row 7.15 to `exercised`, induced by `pull request`; the LOG entry; `tasks.md` 21.4 ticked in the house shape
-- [ ] **1.9 The pull request**: title `feat: each definition held to the declared registry namespace (Req 7.15; task 21.4)`, a TL;DR, the open pull requests that touch a definition listed in the body; ready for review once 1.7's last run is green; the owner merges (checkpoint)
+- [x] **1.9 The pull request** (#507, merged 2026-12-10 as c8c1290): title `feat: each definition held to the declared registry namespace (Req 7.15; task 21.4)`, a TL;DR, the open pull requests that touch a definition listed in the body; ready for review once 1.7's last run is green; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
 - [x] (2026-12-10, on the record commit) The two suites green (`lint-policy-schema`, 78 assertions; `lint-definition-registry`, 25), and every other suite
 - [x] (2026-12-10) `scripts/render-verification.sh --check .` green and no file under `policies/` in the diff; no definition's `image:` line in the diff; `rescan.yml` and `e2e.yml` not in the diff, and in `build.yml` the step `meta` alone; `check-visibility.sh`, `render-verification.sh`, `release-policy.sh`, `triage-policy.sh` and `definition-lib.sh` unchanged (FR-7)
 - [x] (2026-12-10) `yamllint` over the schema and the two workflows; `scripts/lint-workflow-policy.sh .`, `scripts/lint-conventions.sh`, `scripts/lint-register-dates.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
-- [ ] The pull request's validate run green on its last commit, and its mergeable state read after the checks
+- [x] (2026-12-10, run 48551029765 on 9294cb8; mergeable, held only for the owner's review, main not moved) The pull request's validate run green on its last commit, and its mergeable state read after the checks
+
+### After the merge
+
+- [ ] (2026-12-10: the push build 48554350125 on c8c1290 built no definition, since none changed; the daily rebuild of 2026-12-11 at 04:47 UTC is the first) The first build on main that builds a definition is read: its step `meta`, which calls the script, green for each definition it builds. Noted in ledger row 7.15 with the next pull request that touches the ledger
 
 ## Final verification
 
 - [x] (2026-12-10, each box of the spec names its own) FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG entry or this plan
-- [ ] Two pull requests merged by squash; no drill branch left open
-- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.5's by the order of RFC 0003 unless the owner picks another
+- [x] (#505 as 183a90f, #507 as c8c1290; the drills were commits of #507's own branch) Two pull requests merged by squash; no drill branch left open
+- [x] (2026-12-10, in the phase 0 pull request of track policy-runs-on_20261210) The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.5's by the order of RFC 0003 unless the owner picks another
 
 ## Deviations log
 
@@ -74,7 +78,7 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 | 2026-12-09 | 1.3b | One slice added after 1.3: `registry:` written with no value, and a policy file that does not parse | Probed by the agent of slice 1.3: the first is read as the text `None`, so every definition was named outside with exit 1; the second ended in a Python trace with exit 1. Exit 1 means definitions named, and the build calls this script on main where the schema lint does not run before it. Task 21.3 met the first in `reattest.sh` (its case 22) | Closed by its own RED and GREEN commits |
 | 2026-12-09 | 1.3c | One slice added after 1.3b: a policy file that parses but is no map, and a `verification` section that is no map | Probed by the agent of slice 1.3b: a file holding `- a list` ended in `AttributeError` with exit 1, which the contract reserves for definitions named | Closed by its own RED and GREEN commits. A reader failure of another kind (PyYAML missing, a file that cannot be opened) keeps Python's own status and message, so no refusal names a cause it did not see |
 | 2026-12-09 | 1.3d | One slice added after 1.3c: a `verification.registry` whose value is a list, a map or a number | Named by the agent of slice 1.3c: such a value is printed as text (`['a']`, `5`) and every definition is named outside it with exit 1 | Closed by its own RED and GREEN commits; with it every value of the key that is no namespace ends in exit 2 |
-| 2026-12-09 | 1.4 | Two shapes of the name argument left as they are: an empty name judges every definition as no name does, and a name is not checked to be one path segment | The one caller is build.yml's step `meta`, whose name is `matrix.name`, a directory under `image/` that the job "affected definitions" listed: never empty, never a path. An empty name reports more, not less | None needed; the header states what the argument reads |
+| 2026-12-09 | 1.4 | Two shapes of the name argument left as they are: an empty name judges every definition as no name does, and a name is not checked to be one path segment | The one caller is build.yml's step `meta`, whose name is `matrix.name`, a directory under `image/` that the job "affected definitions" listed: never empty, never a path. An empty name reports more, not less | None needed; the header states what the argument reads. Put to the owner in #507's description with both options; the owner chose A on 2026-12-10: left as it is |
 | 2026-12-09 | 1.5 | No RED agent: the failing test of this slice is validate's step "every script has a test suite, and every suite runs here", which has refused the new suite since slice 1.2 | Run locally on a736405: `::error file=.github/workflows/validate.yml::scripts/lint-definition-registry_test.sh exists but no live step runs it`, exit 1. The step is validate's own rule for every suite (the precedent: slice 1.13 of task 21.3, where the workflow lint was the test) | The GREEN commit wires the suite and the lint; the canary build of the pull request runs the build's call |
 
 ---

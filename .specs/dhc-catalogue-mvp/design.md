@@ -318,6 +318,16 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      login is the catalogue's and which the substrate's, a declaration that belongs to
      RFC 0002); and the lint beside the build's own four lines (one rule in two places,
      one of them without a suite).
+     The runner follows with task 21.5 (7.7 and 7.10 as amended, specified 2026-12-10).
+     Each job names its machine in its `runs-on:` line, text GitHub reads as written like a
+     cron, so the runner is declared and `lint-workflow-policy.sh` holds every job to it
+     both ways, the mechanism of the schedule. Drafted, and the track's open question: one
+     top-level `runner` for every job, and under `workflows.<file>.jobs.<job>` the runner of
+     each job that runs elsewhere, today e2e's job pinned to `ubuntu-24.04` with its reason.
+     A job's entry may then carry a runner without permissions. No workflow file changes.
+     Rejected: reading the runner at run time through a first job that hands it to the
+     others (that job needs a runner of its own, and every workflow gains a job and a
+     wait); and a criterion of its own beside 7.10 (the same check and the same refusal).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -2392,7 +2402,7 @@ ports:
 | A repository of the removed list that no current definition publishes to still serves a tag to an anonymous consumer | the daily step "removed repositories serve no tag" fails the rescan run naming the repository, the count and the first five tags, every day until the tags are gone or it refuses anonymous pulls | 2.32 |
 | The tags of a removed repository cannot be read (a 401, 403 or 404 that is not the registry's own refusal included) | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
 | Tag-referenced digest rejected by the verification policy, or the control digest admitted | daily invariants step fails the rescan run | 2.24 |
-| Rendered verification artifact, workflow cron, job permissions, dispatch inputs or, from task 21.3, a workflow's environment values drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
+| Rendered verification artifact, workflow cron, job permissions, dispatch inputs or, from task 21.3, a workflow's environment values, or, from task 21.5, a job's runner drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value, a runner by its workflow and job | 7.9, 7.10 |
 | `catalogue-policy.yaml` carries a key its schema does not name, lacks a required key or carries a value the schema does not admit (from task 21.2) | validate.yml fails naming the key by its dotted path | 7.12 |
 | `catalogue-policy.yaml` declares no transparency log address, or no address for a feed a script asks (from task 21.3) | the script that reads the key stops naming it, sends no request and writes no artifact; no default is read | 7.13 |
 | A policy file carried from a third party under `policies/` differs from its recorded checksum, or has none (from task 22.5) | validate.yml fails naming the file | 7.14 |

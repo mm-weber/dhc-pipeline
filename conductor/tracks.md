@@ -8,11 +8,11 @@
 
 ## Active tracks
 
-### [~] policy-registry_20261209: Each definition held to the declared registry namespace
+### [ ] policy-runs-on_20261210: Each job's runner declared in the policy file and held to it
 
-**Description:** The registry namespace is declared once, `verification.registry`, and each definition repeats it in its `image:` line. Every definition's line is held to the namespace in validation by one script with a suite, which the build calls for its own definition where it has four lines of its own today: a build job starts for a definition whose own file changed, so that check never meets a definition a pull request forgot to move. The schema gains the namespace's form. The registry's host stays text at the two logins and at the e2e cluster's pull credentials, by the owner's decision of 2026-12-09, with one row in the register of steps done by hand. The third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.15 added; task 21.4).
+**Description:** Fourteen jobs in seven workflow files name their runner in a `runs-on:` line that GitHub reads as written, thirteen `ubuntu-latest` and e2e's job pinned to `ubuntu-24.04` for kind issue 3795, and the policy file names none. The runner is declared in `catalogue-policy.yaml`, drafted as one default for every job and an exception for e2e's job with its reason, and `scripts/lint-workflow-policy.sh` holds every job's line to it both ways, the mechanism of the schedule; a job's entry may then carry a runner without permissions. No workflow file changes. 7.7 and 7.10 are amended, no criterion is added. The fourth of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07; how the runner is written down is the owner's open question.
 **Priority:** medium (no clock)
-**Folder:** [./tracks/policy-registry_20261209/](./tracks/policy-registry_20261209/)
+**Folder:** [./tracks/policy-runs-on_20261210/](./tracks/policy-runs-on_20261210/)
 
 ---
 
@@ -41,6 +41,15 @@
 ---
 
 ## Completed tracks
+
+### [x] policy-registry_20261209: Each definition held to the declared registry namespace
+
+**Description:** The registry namespace is declared once, `verification.registry`, and each definition repeats it in its `image:` line. Every definition's line is held to the namespace in validation by one script with a suite, which the build calls for its own definition where it has four lines of its own today: a build job starts for a definition whose own file changed, so that check never meets a definition a pull request forgot to move. The schema gains the namespace's form. The registry's host stays text at the two logins and at the e2e cluster's pull credentials, by the owner's decision of 2026-12-09, with one row in the register of steps done by hand. The third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.15 added; task 21.4).
+**Priority:** medium (no clock)
+**Completed:** 2026-12-10 (phase 0 as #505, phase 1 as #507; the live refusal in the LOG entry of 2026-12-10, in validate run 48438541363 and in the job "build valkey" of build run 48438541614. Carried: the first build on main that builds a definition, which is the first run of the build's call of the script there, is read when it is there)
+**Folder:** [./tracks/policy-registry_20261209/](./tracks/policy-registry_20261209/)
+
+---
 
 ### [x] policy-addresses_20261208: The log address and the feed addresses taken from the policy file
 
