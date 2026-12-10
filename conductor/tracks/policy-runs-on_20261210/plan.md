@@ -22,7 +22,7 @@ Worktree `policy-runs-on` from main c8c1290.
 - [x] **0.1 The amendment** (Req 7.7, 7.10): requirements.md's 7.7 names every job's runner among the declared values and 7.10 a job's runner among the values held equal, with the amendment paragraph; design.md's policy-file paragraph names the runner and what was rejected, and its error-handling row gains the runner; tasks.md's entry 21.5 with its coverage, and the group's note corrected (21.5 amends 7.10 and brings no criterion of its own); ledger row 7.10 names its runner half, awaiting phase 1's pull request
 - [x] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
 - [x] **0.3 The closing ticks of track policy-registry_20261209**: its plan, its metadata, the registry and the index, after #507 merged on 2026-12-10 as c8c1290; the owner's answer A of that day on the name argument recorded in its deviations log and its LOG entry
-- [ ] **0.4 The pull request**: title `conductor: track policy-runs-on_20261210, each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open question with its options, costs and a recommendation, answered B by the owner on 2026-12-10; the owner merges (checkpoint)
+- [x] **0.4 The pull request**: title `conductor: track policy-runs-on_20261210, each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open question with its options, costs and a recommendation, answered B by the owner on 2026-12-10; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -44,15 +44,15 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 - [x] **1.6 RED and GREEN: no default declared** (FR-3): a policy file without `runner` fails once naming the key, not once per job
 - [x] **1.7 RED and GREEN: a job with no runner of its own** (FR-2): a job that calls a reusable workflow passes; a job with neither `runs-on` nor `uses:` fails naming it
 - [x] **1.8 The documents** (FR-6): the key's comment in the policy file; the manual's script row, its forking passage and one troubleshooting row; `docs/lanes.md`'s row "Workflow values"
-- [ ] **1.9 The live exercise** (FR-5): the pull request opened as a draft, its first validate run green; one commit changes `runner` in the policy file alone, its validate run red at the workflow policy lint alone, naming each job that differs; the next commit restores it, its run green. Rehearsed locally first; each run read through the check run's annotations
-- [ ] **1.10 The record** (FR-5): ledger row 7.10's runner half with the runs; the LOG entry; `tasks.md` 21.5 ticked in the house shape
+- [x] **1.9 The live exercise** (FR-5): the pull request opened as a draft, its first validate run green; one commit changes `runner` in the policy file alone, its validate run red at the workflow policy lint alone, naming each job that differs; the next commit restores it, its run green. Rehearsed locally first; each run read through the check run's annotations
+- [x] **1.10 The record** (FR-5): ledger row 7.10's runner half with the runs; the LOG entry; `tasks.md` 21.5 ticked in the house shape
 - [ ] **1.11 The pull request**: title `feat: each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open pull requests that touch a workflow's `runs-on` listed in the body; ready for review once 1.9's last run is green, its mergeable state read after the checks; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The two suites green (`lint-policy-schema`, `lint-workflow-policy`), and every other suite
-- [ ] No workflow file in the diff (FR-7); `scripts/lint-workflow-policy.sh .` green on this repository with the declarations
-- [ ] `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
+- [x] (2026-12-10) The two suites green (`lint-policy-schema`, 90 assertions; `lint-workflow-policy`, 50), and every other suite
+- [x] (2026-12-10) No workflow file in the diff (FR-7); `scripts/lint-workflow-policy.sh .` green on this repository with the declarations
+- [x] (2026-12-10) `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
 - [ ] The pull request's validate run green on its last commit, and its mergeable state read after the checks
 
 ## Final verification
