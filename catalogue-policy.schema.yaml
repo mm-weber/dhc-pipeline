@@ -319,11 +319,12 @@ job:
 # machine that runs the job.
 runner: any(str(min=1), list(str(min=1), min=1), include('runner_group'))
 # `runner_group`: a runner written as a map, the group named by `group`
-# and the labels its machines must carry, listed as in the list form. GitHub
-# takes a group alone, so `labels` may be left out.
+# and the labels its machines must carry. As GitHub takes it, `labels` is
+# one label or a list of them, held to the same rules as the first two
+# forms of `runner`, and it may be left out, for a group alone.
 runner_group:
   group: str(min=1)
-  labels: list(str(min=1), min=1, required=False)
+  labels: any(str(min=1), list(str(min=1), min=1), required=False)
 # `removed_entry`: the shape of each entry of `removed`. Its four keys and
 # the optional `served_by` are the ones definition-lib.sh's removed_entries
 # names, and each value mirrors what that reader refuses. `repository` is
