@@ -204,7 +204,7 @@
       matchStrings: [
         "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*\\w+_VERSION:\\s*[\"']?(?<currentValue>[^\\s\"']+)",
       ],
-      // A renovate major (41 → 44 is real today) stages behind Dependency
+      // A renovate major (42 → 45 is real on 2026-12-10) stages behind Dependency
       // Dashboard approval like every other major, via the Req 3.4 rule below.
     },
     {

@@ -4,8 +4,10 @@ One `<image>.yaml` per image definition, in Trivy's `.trivyignore.yaml` schema
 plus the fields that make an entry reviewable. Consumed by `build.yml` and
 `rescan.yml` as `--ignorefile`; enforced by `scripts/lint-accepted-risk.sh`.
 
-**Starts empty, and that is the correct default** — nothing is accepted until
-someone decides to accept it, names themselves, and puts a date on it.
+**Started empty, and that is the correct default**: nothing is accepted until
+someone decides to accept it, names themselves, and puts a date on it. It now
+holds this catalogue's own exceptions, each carrying this catalogue's owner; a
+fork deletes them and decides its own findings (the manual's forking notes).
 
 Before adding an entry here, rule out the two stronger treatments: *avoid* (drop
 the component from the definition) and *mitigate* (bump past it). The `blocked:`
