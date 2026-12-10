@@ -5,9 +5,10 @@ plus the fields that make an entry reviewable. Consumed by `build.yml` and
 `rescan.yml` as `--ignorefile`; enforced by `scripts/lint-accepted-risk.sh`.
 
 **Started empty, and that is the correct default**: nothing is accepted until
-someone decides to accept it, names themselves, and puts a date on it. It now
-holds this catalogue's own exceptions, each carrying this catalogue's owner; a
-fork deletes them and decides its own findings (the manual's forking notes).
+someone decides to accept it, names themselves, and puts a date on it. Whatever
+exceptions it holds are this catalogue's own, each carrying this catalogue's
+owner; a fork deletes them and decides its own findings (the manual's forking
+notes).
 
 Before adding an entry here, rule out the two stronger treatments: *avoid* (drop
 the component from the definition) and *mitigate* (bump past it). The `blocked:`
