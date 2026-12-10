@@ -1,0 +1,10 @@
+{
+  "id": "go-function-presence_20261210",
+  "type": "feature",
+  "status": "in_progress",
+  "created_at": "2026-12-10T14:20:00Z",
+  "updated_at": "2026-12-10T14:20:00Z",
+  "description": "Every Go binary in a pull request's image read for the functions each advisory names, as a copy of its own or as an inlined copy, also when the binary is stripped: a step of this repository's own finds the address govulncheck needs in the runtime's module record and gives that one symbol back to the exported copy, and govulncheck, unedited, reads (measured on three stripped binaries on 2026-12-10, the same answers as a reader of the function table); advisories missing from Go's database written by hand as OSV records under triage/go-advisories/ and read as a second, local database; the report says in words whether a listed function is present, the package present without it, no listed package present, or not measured with its reason; a present function forbids not_affected with vulnerable_code_not_in_execute_path unless the log shows every call into it in code the entrypoint never runs (Req 6.13 to 6.16 reworded, 6.69 added; low finding F67; the owner's decision of 2026-12-10, route A with the caller clause; task group 23)",
+  "spec_path": "conductor/tracks/go-function-presence_20261210/spec.md",
+  "plan_path": "conductor/tracks/go-function-presence_20261210/plan.md"
+}

@@ -350,6 +350,55 @@ Files: scripts/npm-audit-signatures.sh and its test, scripts/lint-pins.sh and it
 - Not taken, finding 9: a directory argument of "-" is read by cd as the previous directory. The lint does not count such a call and nothing writes one.
 
 
+## Plan 2.4, batch 3: triage and exceptions (added 2026-12-10)
+
+The owner's decisions of 2026-12-10 on batch 3 of [low-findings.md](./low-findings.md): F64, F65, F66, F68, F73, F74 and F77 here, F67 in a track of its own. Each entry there carries its "Decided 2026-12-10" line. Req 6.5 and 6.25 are reworded and 6.70 is added in `requirements.md`, with the amendment note of 2026-12-10; ledger rows 6.5 and 6.25 stay exercised for what was run before, and 6.70 waits.
+
+**The decisions, in one line each.**
+
+- F77: the three places that said an expired exception reddens only the affected pull request say it reddens every one, from `expired_at` on (documents only).
+- F74: the three places that said Trivy reads `triage/vex/` say it reads what `compile-vex.sh` compiled for the digest, in the gate, the release and the rescan (documents only).
+- F73: the triage READMEs say their folders started empty and hold this catalogue's decisions; the manual's forking notes say the pull request that moves the namespace deletes them, with the measured reason (documents only).
+- F64 (Req 6.5): a fix pull request names the finding's cve issue by number, in its description or in a comment, with no closing keyword; the issue's checkbox asks for it.
+- F68 (Req 6.25): the exception lint refuses two entries in one file with one id and one statement.
+- F66: the section a not-in-execute-path statement cites names its CVE.
+- F65 (Req 6.70): every Trivy run starts with no configuration file and no ignore file but the scanned image's exceptions.
+- F67: conductor track `go-function-presence_20261210` (#511), which reads which vulnerable functions each Go binary contains.
+
+**Two pull requests**, in this order. The documents first; then pull request A, code test-first as in phase 3: one behaviour per slice, a failing test by one agent committed before the code by another, the documents of the code in the same pull request, a read-only review round before it is put to the owner.
+
+### The documents pull request
+
+1. **The sheet**: the seven decisions ticked, the options added on 2026-12-10 written in, and a dated status line under each of the 36 findings of batches 3 to 7, from the readings of 2026-12-08 (2026-12-10 for batch 3).
+2. **The readings**: the five reader agents' outputs of 2026-12-08 and the three notes measured by hand on 2026-12-10, under `readings/lows-2026-12-08/` with their checksums.
+3. **The criteria**: 6.5, 6.25 and 6.70 with the amendment note; ledger rows 6.5, 6.25 and 6.70.
+4. **F77**: triage/README.md (the rescan section), the comment of rescan.yml's step "accepted-risk expiries", docs/user-manual.md (the lapse paragraph).
+5. **F74 and F73**: triage/README.md (the vex section, the scan gate's first step, the rescan's first step), triage/accepted-risk/README.md, the manual's forking notes.
+6. **F64**: triage/README.md's "fix exists" treatment says how a fix pull request names its issue. Example: #122 named #112.
+7. **Three leftovers of #495** (the update round that moved the Renovate bot from 41.173.1 to 42.68.5): the manual's trust row and ledger row 3.15 name 42.68.5, and renovate.json5's comment on a Renovate major names 42 to 45, as on npm on 2026-12-10. A fourth reported leftover is not one: CONVENTIONS.md's "default the major 41" is the default of the pinned `renovatebot/github-action` v43.0.20 (its action.yml, read on 2026-12-10).
+
+### Pull request A: the code (F65, F68, F66, F64)
+
+1. **F65, the scan** (scripts/scan-image.sh; Req 6.70; RED/GREEN-188). The script passes `--config ''` always, and `--ignorefile` always: the definition's exceptions file, or `''` when it has none. Test in scan-image_test.sh with the stub trivy recording its arguments. Example: a definition without exceptions and a `trivy.yaml` naming `hack/scan-ignores.yaml` in the working directory scans as if neither were there.
+2. **F65, the consumer check** (scripts/vex-consumer.sh; RED/GREEN-189). The same two flags on its trivy call, with no ignore file, since a consumer holds none of our exceptions. Test in vex-consumer_test.sh.
+3. **F65, the routes left** (measured, RED/GREEN-190 only if one is open). On Trivy 0.77.0 in a container without network: whether `TRIVY_CONFIG` and `TRIVY_IGNOREFILE` lose to the flags, and whether `--ignore-policy` or `TRIVY_IGNORE_POLICY` can hide a finding when the configuration file is off. A route still open gets its flag and a test case.
+4. **F68, one id and one statement** (scripts/lint-accepted-risk.sh; Req 6.25; RED/GREEN-191). A second entry in one file with the same id and the same statement fails, naming both entries. Example: the elasticsearch plugin's entry for CVE-2026-78667 given the zipkin entry's statement fails at validate; today's file passes.
+5. **F66, the cited section names its CVE** (scripts/lint-log-anchors.sh; RED/GREEN-192). A not-in-execute-path statement passes only if a section it cites names the statement's CVE id or one of its aliases. Example: the statement on CVE-2026-100349 re-pointed to an unrelated entry fails, naming the citation and the CVE; the six statements of today pass. Run over the six first, as the sheet's option asks.
+6. **F64, the checkbox** (triage/rescan/report.go:316; RED/GREEN-193). The cve issue's box reads: open a version-bump or rebuild pull request that names this issue's number in its description or in a comment, with no closing keyword (Req 6.5). Test in report_test.go.
+7. **Documents**: the manual (the scan, the scripts table, troubleshooting rows for the two new lint errors), triage/README.md (6.25's second rule, the checkbox), CONVENTIONS.md and lanes.md where they name the scan's flags, ledger rows 6.25 and 6.70 to the code.
+
+Files: scripts/scan-image.sh, vex-consumer.sh, lint-accepted-risk.sh, lint-log-anchors.sh and their tests, triage/rescan/report.go and its test, docs/user-manual.md, triage/README.md, docs/CONVENTIONS.md, docs/lanes.md, docs/live-evidence.md, this spec and the plan.
+
+**Seen on the way, not review findings, not changed here** (for the owner, checked on c8c1290):
+
+- docs/lanes.md:180 names six required checks; the ruleset holds seven ("PR body" is missing).
+- tasks/todo.md:411 says grafana is inactive; it is in the active set again since 2026-11-10 (catalogue-policy.yaml:86-95).
+- scripts/lint-accepted-risk.sh writes every annotation of one id at its first entry's line (the three CVE-2026-78667 warnings all name line 40), and with `DHC_TODAY=2026-12-12` it prints 16 errors and closes with "1 violation(s)".
+- chart/cert-manager/chart.yaml:31-34 shows a `helm template` command with `--repo` and `--version`; docs/CONVENTIONS.md:639 says never `--repo/--version`.
+- test/e2e/e2e_suite_test.go:52-53 says the workflow loaded the private images into the kind cluster; e2e.yml:178 says loading them with `kind load` does not work for the charts.
+- govulncheck's vulnerability database address is not declared under `feeds` in catalogue-policy.yaml (Req 7.13); build.yml runs govulncheck with its default.
+- docs/live-evidence.md's paragraph "Rows no drill reaches" still lists 7.15, whose row reads exercised since 2026-12-10.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.

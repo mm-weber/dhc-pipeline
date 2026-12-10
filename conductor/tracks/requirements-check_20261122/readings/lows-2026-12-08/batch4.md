@@ -1,0 +1,183 @@
+# Batch 4, read against main at f127ebf on 2026-12-08
+
+## F54: The documents say every built-in Renovate manager is off; two are on
+- **Status today:** partly fixed, as on 2026-12-03 (the partial fix is #469, a2af1e3, from before that reading). Nothing merged since changes it. Three built-ins are on, not two.
+- **Evidence today:**
+  - `renovate.json5:15`: `enabledManagers: ["custom.regex", "github-actions", "gomod", "npm"],`. The comment at :6-14 names the three ("A third is on since review F29", :11). The sheet's ":12" is a comment line; the file has no commit since 7c6024e.
+  - Still wrong: `.specs/dhc-catalogue-mvp/design.md:112-113`, same lines: "custom regex managers **only** (every built-in manager disabled, so nothing opens a surprise PR)".
+  - Still wrong: `docs/user-manual.md:1223` (was :1145): "All tracking is custom regex managers", then a dash, then "every built-in manager is disabled, so".
+  - Still wrong: `docs/user-manual.md:74` (was :73): "All upstream tracking: custom regex managers only".
+  - Still short: `docs/user-manual.md:341` (was :331): "Self-hosted Renovate over the custom managers; postUpgradeTasks recompute derived fields".
+  - Right: `design.md:130` "nor do Action bumps (review D4)" and `design.md:2277-2278` "the built-in `github-actions` manager is now on".
+  - Right: `docs/CONVENTIONS.md:472-479` (was :470-476): "three built-in managers, each for one named surface; every other built-in manager is off". Also :178-184 (was :174-178).
+  - Right: `docs/user-manual.md:3360-3363` (was :2873-2876), which quotes the four-entry list.
+- **Changed since 2026-12-03:** nothing that bears on it. `renovate.json5` has no commit. `design.md` (10 commits), `user-manual.md` (13) and `CONVENTIONS.md` (6) were touched, but each cited sentence has the same text; the manual's and the conventions' lines only moved down.
+- **Options:**
+  - 1: changed in three points.
+    - Cluster 3.13 merged as #467 on 2026-12-03 (`conductor/tracks/requirements-check_20261122/plan.md:119`), so the edit cannot ride in it and would be a pull request of its own.
+    - Of "the five places", four remain (`design.md:112-113`, `user-manual.md:74`, :341, :1223). The fifth, `CONVENTIONS.md`, already names three built-ins; writing the option's sentence there would undo #469's wording.
+    - The sentence "plus the built-in github-actions and gomod managers (review D4)" leaves out npm, which `renovate.json5:15` enables and `test/renovate/managers.test.mjs:416` checks.
+  - 2: changed the same way. Cluster 3.17 merged as #471 on 2026-12-03 (`plan.md:128`). Options 1 and 2 differed only in which cluster carries the edit; both are closed, so today both mean one new docs pull request. The second and third points of option 1 apply.
+  - 3: doable as written.
+- **New since 2026-12-03:**
+  - #495 (e2f28e8, 2026-12-08) merged bumps of pins that only the built-in managers read (see the example).
+  - No new sentence repeats the wrong one: a search of the tree for "every built-in manager" and "custom regex managers only" finds the four places above, the track's own review files and the archive.
+  - No new check. `CONVENTIONS.md:484-486` (from #469) says: "Check: `test/renovate/managers.test.mjs` (the three built-ins enabled ...). That no further built-in is added is read at review."
+  - The three RFCs of #473 do not mention built-in managers.
+- **Example today:** real. The squash e2f28e8 (#495) lists "update actions/checkout action to v7.0.1", "update actions/setup-go action to v7.1.0", six more Actions, and "update module golang.org/x/net to v0.63.0". These are pins of workflow `uses:` lines and of a `go.mod`, which no regex manager reads. A reader of `user-manual.md:1223` would expect none of them. `user-manual.md:3379` names an earlier one, #441.
+- **Run or read:**
+  - `grep -n 'enabledManagers:' renovate.json5` printed line 15 as quoted.
+  - `grep -nE 'every built-in manager|custom regex managers only|over the custom managers|managers \*\*only\*\*' docs/user-manual.md .specs/dhc-catalogue-mvp/design.md docs/CONVENTIONS.md` printed `design.md:112` and `user-manual.md:74`, :341, :1223, and no line of `CONVENTIONS.md`.
+  - `managers.test.mjs` was not run (it needs the npm tree).
+- **Not checked:** the pull requests behind #495 on GitHub; which manager opened each was read from the commit titles only.
+
+## F55: lanes.md draws a refused refresh as a dead end; Renovate still opens the pull request
+- **Status today:** still open. No commit changed the cited lines.
+- **Evidence today:**
+  - `docs/lanes.md:88`, same line: "Before it writes anything it checks the authenticity signal the definition declares in its `# authenticity:` comment, and a failed check writes nothing."
+  - `docs/lanes.md:106-107`, same lines: `REF1(["Refused by name, nothing written · Req 3.8"])` and `REF2(["Refused by name, nothing written · Req 3.8"])`.
+  - `docs/lanes.md:115-121`: seven dotted edges, each ending at REF1 or REF2. The only edges into PR are :112 `W1 --> PR`, :113 (ending `W2 --> PR`) and :114 `NOTASK --> PR`. No edge leaves REF1 or REF2.
+  - `scripts/refresh-definition.sh:74`: `refuse() { echo "refresh: refusing to write ${f}: $1 (Req 3.8)" >&2; exit 1; }`. The class `case` is at :78-94 and the first write, `sed -i -E \`, at :106. No commit since 7c6024e.
+  - `docs/CONVENTIONS.md:529-532` (was :527-530): "a postUpgradeTask that refuses still leaves Renovate free to open the PR carrying the manager's partial edit, and grafana 13.1.3 (#36) is what that costs when nothing checks. Check: `scripts/lint-pins.sh`."
+  - `docs/user-manual.md:3476` (was :2989), same text, records #441 and #442: "carries a failed `renovate/artifacts` status and an "Artifact update problem" comment".
+  - The Renovate source is not in the tree.
+- **Changed since 2026-12-03:**
+  - `docs/lanes.md` was touched by eight commits. `git diff -U0 7c6024e origin/main -- docs/lanes.md` shows one hunk above line 184, at :78 (#495, the action's version), and none in :86-122.
+  - #495 (e2f28e8) moved the Renovate bot from 41.173.1 to 42.68.5 (`.github/workflows/renovate.yml:65`). The behaviour this finding rests on was measured under 41.173.1 on 2026-11-24 (`renovate.json5:494`; `user-manual.md:3476`). The tree records no measurement under 42.
+- **Options:**
+  - 1: changed in one point. Cluster 3.13 merged as #467 (`plan.md:119`), so it would be a pull request of its own. The two nodes (:106-107) and the sentence (:88) are where the option says.
+    - "validate's coherence lint fails it" holds today for both nodes (run below).
+    - For "an artifact-update warning", the repository's record of the real case reads "a failed `renovate/artifacts` status and an "Artifact update problem" comment" (`user-manual.md:3476`).
+  - 2: doable as written. `CONVENTIONS.md` still admits it, at :529-532.
+- **New since 2026-12-03:** only the Renovate version above. No new sentence, check or live evidence. Ledger rows 3.2 and 3.8 (`docs/live-evidence.md:108`, :113) still record only refreshes that passed (#225, #246). The four new `triage/LOG.md` headings (2026-12-05 to 2026-12-08) are about cosign, the status issue, a removed repository and the policy schema.
+- **Example today:**
+  - Real, the nearest recorded: #441 (`actions/checkout` v7.0.1) and #442. The task exited 1 with "refresh: no image.yaml in .github/workflows" and Renovate opened both pull requests anyway, each with a failed `renovate/artifacts` status (`renovate.json5:491-495`; `user-manual.md:3476`). That exit was a usage failure, not an authenticity refusal.
+  - The tree records no authenticity refusal that ended in a pull request. `CONVENTIONS.md:531` names grafana 13.1.3 (#36) as the partial edit; ledger row 1.3 (`docs/live-evidence.md:49`) says run 31181738110 refused it on 2026-08-07.
+  - Constructed: the run below.
+- **Run or read:** run, on copies of the tree.
+  - In `/tmp/claude-1000/s/601082316524/scratchpad/lows/scratch4/copyD`, line 43 of `image/cert-manager-controller/image.yaml` was changed from `#v1.21.3` to `#v1.21.4`, the one value Renovate's manager captures (`renovate.json5:84`).
+  - `REFRESH_SHA_OVERRIDE=0123456789abcdef0123456789abcdef01234567 scripts/refresh-definition.sh image/cert-manager-controller` printed `refresh: refusing to write image/cert-manager-controller/image.yaml: authenticity signed-tag declared, but v1.21.4 is a lightweight tag with no tag object to verify (Req 3.8)`, exit 1.
+  - The file's sha256 was the same before and after the script, and `diff` against the tree shows line 43 only: the script wrote nothing and the version edit stays.
+  - `scripts/lint-pins.sh` on that copy printed `::error file=image/cert-manager-controller/image.yaml,line=43::coherence convention (docs/CONVENTIONS.md): source url states 1.21.4`, then a dash and `the definition declares VERSION 1.21.3`, then `lint-pins: 1 violation(s)`, exit 1.
+  - In `/tmp/claude-1000/s/601082316524/scratchpad/lows/scratch4/copyE`, line 59 of `image/grafana/image.yaml` was changed from `release/13.1.7/` to `release/13.1.8/` (the captured value, `renovate.json5:124`). `scripts/lint-pins.sh` printed the same kind of line for `image/grafana/image.yaml,line=59` ("source url states 13.1.8", VERSION 13.1.7), exit 1.
+- **Not checked:** that Renovate opens the pull request after a task exits 1 (not run, source not in the tree, version changed since the measurement); the refusals of `refresh-grafana.sh` (it needs the network); #36, #441 and #442 on GitHub.
+
+## F79: The manual's scan-gate steps leave out the KEV exception-tier step
+- **Status today:** still open. Nothing changed.
+- **Evidence today:**
+  - `docs/user-manual.md:435-509` (was :412-486): the scan-gate section, items 1 to 9 (:439, :454, :459, :466, :470, :476, :489, :494, :500). None is the tier step.
+  - `docs/user-manual.md:472-473` (was :449-450): "then one Trivy run over `HIGH,CRITICAL` consumes both suppression inputs".
+  - The severity range is declared: `scripts/scan-image.sh:67` `APERTURE=$("$HERE/triage-policy.sh" . aperture)`, :72 `--severity "$APERTURE" \`; `catalogue-policy.yaml:212` `aperture: [CRITICAL, HIGH]`.
+  - `.github/workflows/build.yml:1011`, same line: `- name: exception tiers against KEV (Req 6.50)`. The fail-closed fetch is at :1018-1021; :1022 is `scripts/check-exceptions.sh gate . "$NAME" trivy.json kev.json`.
+  - The step runs after "Grype second opinion (CRITICAL present)" (:987) and before the scan gate step (:1024), so between the manual's items 7 and 8.
+  - The manual names it in the scripts table at :3294 (was :2811) and in the troubleshooting rows :3520, :3585, :3603 (were :3030, :3075, :3086).
+  - Two more places, both already there on 2026-12-03 and not in the sheet's list: the trust-boundary row at :3275 (was :2792), "an unreachable feed fails the gate (Req 6.59)", and :2388-2394 (was :1910), "the tier check (`check-exceptions.sh`)".
+  - `docs/lanes.md:365` (was :360): "The exception tiers step before it fails the leg on an exception that outlives its ceiling." The node is at :381 (was :376) and the row at :410 (was :405).
+- **Changed since 2026-12-03:** nothing that bears on it. The manual has no hunk between today's lines 423 and 864. `build.yml` was touched by #495 only (pin bumps), the step on the same lines. The `lanes.md` lines moved by five, text unchanged.
+- **Options:**
+  - 1: doable, with two stale references. ":380" predates 2026-12-03; the sentence is at `docs/user-manual.md:472-473` today. "Fits cluster 3.6": that cluster merged as #457 on 2026-12-01 (`plan.md:107`), so it would be a pull request of its own. The step, the fetch and the declared aperture are as the option describes.
+  - 2: doable as written. `lanes.md` still draws it (:365, :381, :410).
+- **New since 2026-12-03:** nothing in the list, the step or the lane. The track policy-addresses_20261208 (#498, task 21.3, not built) does not change this fetch: "the KEV feed is the one address already read" (`conductor/tracks/policy-addresses_20261208/spec.md:174`).
+- **Example today:** real.
+  - Ledger row 6.59 (`docs/live-evidence.md:205`): drill #313, build run 40021724071 on 2026-10-23 "failed at `exception tiers against KEV` at 20:50:49Z (job 120647720657, step 19)", with "this pull request fails closed (Req 6.59)".
+  - Ledger row 6.50 (`docs/live-evidence.md:196`): drill #319, run 40188092683 on 2026-10-25, failed at the same step with "CVE-2025-30204 runs 90 days from 2026-10-18 to 2027-01-16, over its 14-day ceiling (listed in CISA KEV)".
+  - A reader with a red run at step 19 finds no item for it in :437-509.
+- **Run or read:**
+  - `sed -n '435,509p' docs/user-manual.md | grep -ciE 'KEV|tier|check-exceptions|ceiling'` printed `0`.
+  - In `/tmp/claude-1000/s/601082316524/scratchpad/lows/scratch4/copyA`, `scripts/triage-policy.sh . aperture` printed `CRITICAL,HIGH` and `scripts/triage-policy.sh . kev-feed` printed `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`.
+  - `check-exceptions.sh` was read, not run.
+- **Not checked:** the two runs on GitHub.
+
+## F49: The manual's cron table names one publish reason of several
+- **Status today:** still open. Nothing changed.
+- **Evidence today:**
+  - `docs/user-manual.md:1087` (was :1009): "Fresh digests for every definition whose package set changed; a discard line for the rest".
+  - `docs/user-manual.md:338` (was :328): "the nightly rebuilds everything and publishes on change".
+  - `scripts/package-set-diff.sh:38-39`, same lines: `verdict=different    plus reason=package-set-differs | no-published-digest` / `| attestation-unreadable | platform-set-differs.` The cases are at :138, :153 and :175. :40-41 says "Equality is the only thing that suppresses a publish, so equality must be PROVEN". No commit since 7c6024e.
+  - `.github/workflows/build.yml:439-441`, same lines: `publish=true`, then `if [ "$POLICY" = "on-change" ] && [ "$verdict" = "equal" ]; then`, then `publish=false`.
+  - `docs/user-manual.md:827-828` (was :804-805), in the nightly paragraph that starts at :819: "Different, or nothing published yet, or the `always` policy: the release arm above runs".
+  - A third place with the narrow reason, not in the sheet's list and already there on 2026-12-03: `.specs/dhc-catalogue-mvp/design.md:179-180`, "A daily scheduled rebuild publishes only when the resolved package set changed (Req 2.14 to 2.16)".
+- **Changed since 2026-12-03:** nothing that bears on it. `git log 7c6024e..origin/main -G'publishes on change|package set changed' -- docs/user-manual.md` prints nothing; the two cells only moved down. `build.yml` was touched by #495 only (pin bumps).
+- **Options:**
+  - 1: doable, with one stale reference. "build.yml:406-411" is a comment and fallback for the local build's index digest, today and at 7c6024e; the rule is at `build.yml:439-445`. The two cells are at :338 and :1087.
+    - "(see the nightly)" points at a paragraph (:819) with no heading of its own; it sits under :594 "The release path (merge to main, the nightly, or a dispatch)".
+    - The wording covers the `on-change` policy. Under `publish_policy: always` an equal set publishes too (`build.yml:440`), which the cell would leave to that paragraph.
+    - `design.md:179-180` is not one of the two cells.
+  - 2: doable as written. The nightly paragraph (:819-833) sits between the two cells.
+- **New since 2026-12-03:** nothing. Ledger rows 2.14 to 2.17 (`docs/live-evidence.md:81-84`) are not among the rows changed since, and no new `triage/LOG.md` entry concerns the nightly.
+- **Example today:** real.
+  - `triage/LOG.md:1416`, "2026-09-08: a week of nightly publishes that changed nothing": every night from 2026-09-02 published every definition, 28 digests, because a missing cosign was read "as an unreadable attestation, which by design publishes" (:1424-1425). No package set had changed. A missing tool is a refusal since then (`package-set-diff.sh:45-53`); an attestation that cannot be read still publishes (:175).
+  - `triage/LOG.md:3866-3873` and ledger row 2.17: run 41302227631 on 2026-11-01, under `always`, published all seven definitions "whatever the comparator says".
+- **Run or read:** read, not run (the comparator needs docker, cosign and a registry). `grep -nE 'whose package set changed|publishes on change|only when the resolved package set changed' docs/user-manual.md .specs/dhc-catalogue-mvp/design.md` printed `design.md:180` and `user-manual.md:338`, :1087.
+- **Not checked:** `package-set-diff_test.sh`; the runs on GitHub.
+
+## F43: The manual's list of validate checks is incomplete and out of order
+- **Status today:** still open. Since 2026-12-03 the job gained two lints (#478, #494). Both were added to the battery text, one of them out of run order, and neither to the local block. Every gap the sheet names is still there.
+- **Evidence today:**
+  - `docs/user-manual.md:372-428` (was :360-405). :372 reads: "The `conventions` job runs, in order: yamllint".
+  - The battery's order, with the line each step has in `.github/workflows/validate.yml`:
+    - yamllint (:22), `lint-policy-schema.sh` (:45), `lint-pins.sh` (:50), `lint-trust-table.sh` (:58), the link check (:85), the Kyverno self-tests (:101), `lint-accepted-risk.sh` (:111);
+    - then `lint-vex-product.sh` (:353), the three base lints `lint-removed.sh`, `lint-vex-append.sh`, `lint-compat.sh` (:246), `lint-register-dates.sh` (:74), `lint-time.sh` (:186);
+    - then the unit tests (:300 to :506) and the Renovate validator (:555, :562, :565).
+  - Out of order in three places: `lint-vex-product.sh` is named before the three base lints and runs after them; `lint-register-dates.sh` is named after them and runs before the link check; `lint-time.sh` is named after them and runs before them.
+  - Not in the battery, each script name searched in :372-428, today's `validate.yml` lines:
+    - chart pins and compat :29-33, revocation record :37-38, `lint-conventions.sh` :65-66 (was :57-58), `lint-accounts.sh` :95-96;
+    - `render-verification.sh --check` :121-122, `lint-workflow-policy.sh` :124-125, `lint-governance-policy.sh` :133-134, release switches :139-140;
+    - `lint-rescan-steps.sh` :147-148, `lint-rescan-reads.sh` :176-177, `lint-release-steps.sh` :193-194, the active-set step :206;
+    - `render-tracking.sh --check` :289-290, `lint-probes.sh` :297-298, VEX LOG citations :358-359, the ledger lint :367-368, the real-tool provenance suite with its install :516-524.
+  - Also not in the battery, and not in the sheet's list: the step "every script has a test suite, and every suite runs here" (:533, was :506).
+  - `docs/user-manual.md:3001-3007` (was :2518-2523): `# The full lint battery, exactly as validate runs it`, then `lint-pins.sh`, `lint-trust-table.sh`, `lint-accepted-risk.sh`, `lint-vex-product.sh` and the loop over `scripts/*_test.sh`.
+  - `docs/user-manual.md:3400` (was :2913): the Req 1 row, unchanged.
+  - `docs/user-manual.md:3288-3356` (was :2807-2866): the scripts table has a row for each lint the battery leaves out, for example `lint-conventions.sh` :3321 and `lint-workflow-policy.sh` :3327.
+- **Changed since 2026-12-03:**
+  - #478 (1149073, 2026-12-05): `validate.yml` gained the step "register review dates have not passed (F92; Req 9.14)" at :74-75. The battery gained `lint-register-dates.sh` at :419-420, after the three base lints. The local block was not changed.
+  - #494 (d247b73, 2026-12-08): `validate.yml` gained the step "policy file schema (Req 7.12)" at :45-46. The battery gained `lint-policy-schema.sh` at :373-379, in run order. The local block was not changed.
+  - #491 (64288ba, 2026-12-07): the signature step runs `scripts/npm-audit-signatures.sh test/renovate`; the battery (:395-396, :423-425) and the local block's Renovate line (:3026) were brought to it.
+  - #477 (c4b6bef) added one suite step and #495 (e2f28e8) bumped Action pins; neither bears on it. The steps moved down by 8 to 27 lines.
+- **Options:**
+  - 1: doable as written. The conventions job has 105 steps today (by the step lister below): the checkout, 72 steps that run a `_test.sh` suite, and 32 others. The risk the option names has happened twice since 2026-12-03 (#478, #494). Clusters 3.15 and 3.16 merged on 2026-12-03 as #469 and #470 (`plan.md:123`, :126); their lints are among those the battery leaves out.
+  - 2: doable as written. `validate.yml` and the scripts table are there to point to. Several check steps are not a bare script call (:29-33 yamale plus a lint, :37-38 yamale, :85-91 lychee, :206 the active-set lint with the changed files, :246 three lints against a base), so a loop over script names would not repeat them.
+  - 3: doable as written; nothing merged since does it. The precedents exist: `scripts/render-verification.sh --check` (:121-122) and `scripts/render-tracking.sh --check` (:289-290). The step at :533-546 holds scripts against suites and suites against steps; nothing holds the manual's list or the local block against `validate.yml`.
+- **New since 2026-12-03:** the two lints above. No new ledger row or `triage/LOG.md` entry on the battery.
+- **Example today:**
+  - Real: drill #323 (task 16.15). Commit dff743a changed `renovate.yml`'s cron and validate run 40333818457 went red at the workflow policy lint (ledger row 7.10, `docs/live-evidence.md:229`). Commit f070e46 hand-edited `policies/restrict-registries.yaml` and run 40333716431 went red at the rendering drift check (row 7.9, :228). Neither check is in the battery or the local block.
+  - Constructed: the run below.
+- **Run or read:** run.
+  - `python3 -I /tmp/claude-1000/s/601082316524/scratchpad/lows/scratch4/list_steps.py <tree>/.github/workflows/validate.yml`, a step lister written for this reading, printed the steps and lines used above.
+  - In `/tmp/claude-1000/s/601082316524/scratchpad/lows/scratch4/copyC`, `.github/workflows/renovate.yml:32` was changed from `cron: "0 */4 * * *"` to `cron: "5 */4 * * *"`, the input of drill #323.
+  - The four lints of the local block each exited 0 there (`lint-pins: all pinning conventions satisfied`; `lint-accepted-risk: risk-treatment lane satisfied`; `lint-vex-product: 18 product identifier(s) and 18 subcomponent(s) in 12 file(s) check out`; `lint-trust-table.sh` printed nothing).
+  - `scripts/lint-workflow-policy.sh` there exited 1 with `::error file=.github/workflows/renovate.yml::lint-workflow-policy: renovate.yml: schedule trigger '5 */4 * * *' differs from declared '0 */4 * * *' (Req 7.10)`.
+- **Not checked:** the local block's loop over the suites (not run). `scripts/lint-workflow-policy_test.sh:2` says it tests a "sandboxed repo", so by its header it would not see this change. The manual's lines on the `go-unit` and `go-rescan` jobs (:430-432) were not compared.
+
+## F88: The manual's line for the workflow-policy lint leaves out dispatch inputs
+- **Status today:** still open. The row and the step name are unchanged. Since 2026-12-03 the criterion itself was widened (#498).
+- **Evidence today:**
+  - `docs/user-manual.md:3327` (was :2843): "Every workflow's cron and permissions equal the policy file's declarations, both directions (Req 7.10)".
+  - `.github/workflows/validate.yml:124` (was :107): `- name: workflow schedule + permissions vs policy file (Req 7.10)`; :125 `run: scripts/lint-workflow-policy.sh`. The comment at :116-118 says the same short thing.
+  - `scripts/lint-workflow-policy.sh:15-20` and :76-99, same lines: dispatch inputs are held. :128: `print("lint-workflow-policy: every workflow schedule, dispatch input and permissions block matches catalogue-policy.yaml")`. No commit since 7c6024e.
+  - The required check is the job name: `validate.yml:13` `name: yamllint, pin lint, policy tests`; `.github/rulesets/main_sec.json:45` `"context": "yamllint, pin lint, policy tests",` (:44 is the opening brace).
+  - The step name is quoted in five other places: `docs/lanes.md:76`, :236, :535, :802 and `conductor/tracks/deliberate-violations_20261025/spec.md:38`. `lanes.md:802` quotes it right after "and the dispatch input `drill`".
+  - Another short statement: `catalogue-policy.yaml:5-7`, "holds every literal schedule cron and permissions block against (Req 7.10)". :311-314 of the same file names the inputs.
+- **Changed since 2026-12-03:**
+  - The step moved from :107 to :124 (steps added above it by #478 and #494) and the manual row from :2843 to :3327; both texts are unchanged.
+  - #498 (57a032d, 2026-12-08) amended Req 7.10. `.specs/dhc-catalogue-mvp/requirements.md:287` now reads "a workflow's schedule trigger, a job's permissions, a workflow's dispatch inputs or a workflow's environment values" (was :264, without the environment values).
+  - The lint does not hold environment values yet: `conductor/tracks/policy-addresses_20261208/plan.md:47-49` (items 1.9 to 1.11) are unchecked, and `grep -n '\benv\b' scripts/lint-workflow-policy.sh` finds only the first line of the script.
+- **Options:**
+  - 1: doable as written, one cell at :3327. "cron, permissions and dispatch inputs" matches the lint as it runs today. Task 21.3 plans a fourth thing, the top-level `env:` values (spec FR-6, `spec.md:108`), and its plan item 1.14 (`plan.md:52`) lists the manual's "script rows" among the documents that pull request edits.
+  - 2: changed in its references. The step is at `validate.yml:124` (":92" predates 2026-12-03). A rename leaves the five quotations above with the old name; no script under `scripts/` and no workflow names `lanes.md`, so no check would catch them. The risk note holds: the job name is the required check (`main_sec.json:45`).
+  - 3: doable as written.
+- **New since 2026-12-03:**
+  - The amendment of Req 7.10 above.
+  - `docs/decisions/rfc-0003-configuration.md:82` (#473, 2026-12-07) says it in full: "every schedule, permissions block and dispatch input in `.github/workflows/`", held by "`lint-workflow-policy.sh` (Req 7.10)".
+  - `catalogue-policy.schema.yaml:177-181` (#494) describes the lint and names "an input of type bool".
+  - No new live evidence: ledger row 7.10 (`docs/live-evidence.md:229`) still says "Neither a permissions block nor a dispatch input has been refused live".
+- **Example today:** constructed (the run below); the repository records no live refusal of a dispatch input. In CI that error would appear under a step named "workflow schedule + permissions vs policy file (Req 7.10)". The live refusal on record is the schedule half, drill #323, run 40333818457.
+- **Run or read:** run.
+  - In `/tmp/claude-1000/s/601082316524/scratchpad/lows/scratch4/copyA`, an unchanged copy, `scripts/lint-workflow-policy.sh` printed the line of :128 and exited 0.
+  - In `/tmp/claude-1000/s/601082316524/scratchpad/lows/scratch4/copyB`, `.github/workflows/rescan.yml:48` was changed from `options: [none, kev-outage, kev-synthetic]` to `options: [none, kev-outage, kev-synthetic, kev-empty]`.
+  - The lint there exited 1 with `::error file=.github/workflows/rescan.yml::lint-workflow-policy: rescan.yml: workflow_dispatch input 'drill' differs from its declaration: options: workflow says ['none', 'kev-outage', 'kev-synthetic', 'kev-empty'], declared ['none', 'kev-outage', 'kev-synthetic'] (Req 7.10)` and `lint-workflow-policy: 1 declaration mismatch(es)`.
+- **Not checked:** `scripts/lint-workflow-policy_test.sh` was not run.
+
+## Seen on the way
+- `docs/user-manual.md:3272` and `docs/live-evidence.md:120` still name the Renovate bot as 41.173.1; `.github/workflows/renovate.yml:65` pins 42.68.5 since #495 (`docs/CONVENTIONS.md:165` was brought to it).
+- `docs/user-manual.md:3294` says of `check-exceptions.sh` "the gate skips a report that is not readable JSON", while :3520 and `docs/lanes.md:410` say the gate refuses such a report by name since 2026-12-01; the script was not read for this.
