@@ -709,11 +709,13 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           exit "$rc"
 
-      # Req 6.10 — an acceptance that lapses unnoticed is the failure mode this
+      # Req 6.10: an acceptance that lapses unnoticed is the failure mode this
       # whole lane exists to prevent, and Trivy is silent about it: a lapsed
-      # entry simply stops suppressing. The daily cron is the right place to say
-      # so, because expiry happens with time rather than with a commit — reddening
-      # some unrelated PR instead would blame the wrong change.
+      # entry simply stops suppressing. The daily cron announces it on each day
+      # of the warning window before, because expiry happens with time rather
+      # than with a commit. From expired_at on, validate's exception lint also
+      # fails every pull request, whatever it changes (finding F77), so this
+      # step reports a lapse and does not fail the run for it.
       #
       # Reuses the linter rather than recomputing dates: one implementation of
       # "expired" and "expiring", so the notice and the gate can never disagree.

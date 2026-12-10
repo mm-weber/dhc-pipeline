@@ -12,8 +12,13 @@ with `vexctl` (task 7.3) and attached to the affected images as attestations via
 specific product, with a justification — the portable, machine-readable form of
 "we looked at this and here's why it doesn't apply."
 
-The directory is consumed by the **Trivy scan gate**. It starts empty: nothing
-is excused until a triage decision is made.
+What you write here is source, and no scanner reads it as it stands:
+`scripts/compile-vex.sh` compiles it for each image digest the pull-request
+scan gate, the release and the daily rescan scan, and Trivy reads only that
+compiled document (see "What you write here is source" below). The directory
+started empty, and nothing is excused until a triage decision is made; it now
+holds this catalogue's own decisions, which a fork deletes rather than
+inherits (the manual's forking notes say how).
 
 ## `accepted-risk/` — time-boxed exceptions (Req 6.7–6.12)
 
@@ -137,7 +142,9 @@ Lives in `.github/workflows/build.yml`, on the pull-request path. For every imag
 definition a PR builds, after the image is built and loaded into the docker
 daemon:
 
-1. **Trivy** scans it for `HIGH,CRITICAL`, consuming `triage/vex/` via `--vex` and
+1. **Trivy** scans it for `HIGH,CRITICAL`, reading `triage/vex/` as
+   `scripts/compile-vex.sh` compiled it for this image's digest (one `--vex` per
+   compiled document; Trivy never reads the folder itself) and
    `triage/accepted-risk/<image>.yaml` via `--ignorefile`, so a finding covered by
    either is suppressed. `--show-suppressed` keeps both in the report, and the
    summary lists them under **separate headings** — a suppression whose reason is
@@ -155,6 +162,12 @@ Four ways, in order of strength — the gate's error message names all four:
 - **avoid** → drop the vulnerable component from the definition. Nothing to
   suppress afterwards, because nothing vulnerable ships.
 - **fix exists** → a version-bump or rebuild PR (Renovate usually opens it).
+  The pull request names each cve issue the rescan filed for the finding by its
+  number, in its description or, on a pull request Renovate opened (Renovate
+  rewrites its own descriptions), in a comment, and never with a closing
+  keyword: GitHub then lists the pull request on the issue's page, and the issue
+  still closes only on the rescan's evidence (Req 6.5, 6.52 to 6.54). Example:
+  #122, the x/crypto bump, names #112 in its description.
 - **not-affected** → author an OpenVEX statement under `vex/` (task 7.3) and
   record it in `LOG.md`; the next scan suppresses it.
 - **real, and none of the above** → a time-boxed entry in `accepted-risk/`, with
@@ -209,10 +222,11 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
 
 1. **Enumerate and scan.** Every tag-referenced digest of every catalogue
    repository, every platform manifest by its own digest (Req 2.22), with the
-   aperture the policy file declares, honouring `triage/vex/` and
-   `triage/accepted-risk/` and keeping what they suppressed in the report
-   (`--show-suppressed`, Req 6.55). Without the ignorefile the cron would
-   refile an accepted finding every day; the expiry, not the silence, ends it.
+   aperture the policy file declares, honouring `triage/vex/`, compiled per
+   digest as for the gate, and `triage/accepted-risk/`, and keeping what they
+   suppressed in the report (`--show-suppressed`, Req 6.55). Without the
+   ignorefile the cron would refile an accepted finding every day; the expiry,
+   not the silence, ends it.
    Which exception file applies to a digest is decided by the definition that
    built it, and the repository's name does not say that: `image/valkey-compat`
    publishes to the valkey repository. The rescan reads the definition from
@@ -321,9 +335,13 @@ within the policy's warning window** (Req 6.10; 14 days as declared), reusing `s
 reads `expired_at` as Trivy does, as the first day without coverage, so the notice lists an entry as lapsed on the same
 day the gate counts its finding; the warnings before it count down from 14 to 1, and "1" is the last covered day. Until
 2026-12-01 the lint kept an entry live through its `expired_at` and the two disagreed for that one day.
-Expiry happens with *time*, not with a commit, so the cron is the right place to
-raise it — reddening whichever PR happens to run that day would blame the wrong
-change.
+Expiry happens with *time*, not with a commit, so the cron announces it, on each
+day of the warning window before. From `expired_at` on, the first day without
+coverage, the lapse is more than a notice: validate's exception lint fails every
+pull request, whatever it changes, until the entry is decided again or removed,
+and a pull request that builds the image also fails at the scan gate, because
+the finding counts as uncovered (Req 6.9). A lapse reddens unrelated pull
+requests on purpose: an acceptance that runs out must not go unnoticed.
 
 Each filed issue is a triage decision waiting to happen — resolved exactly as a
 red gate is: avoid, fix, an OpenVEX statement under `vex/` (+ a `LOG.md` entry),
