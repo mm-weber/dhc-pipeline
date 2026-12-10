@@ -201,11 +201,11 @@ consumers:
   gating: bool()
 # `runner`: the runner of every job, written as GitHub takes a workflow's
 # `runs-on:`; a job that runs elsewhere declares its own at
-# `workflows.<file>.jobs.<job>.runs-on`. No reader reads either today:
-# scripts/lint-workflow-policy.sh comes to hold each job's `runs-on` equal
-# to the runner declared for it in task 21.5, and judges no value there, as
-# it judges no permission. So the form is the schema's own rule, named at
-# the shape `runner` in the second document.
+# `workflows.<file>.jobs.<job>.runs-on`. scripts/lint-workflow-policy.sh
+# holds a job's `runs-on` equal to its entry's `runs-on`, and comes to hold
+# the jobs without an entry to this key later in task 21.5. It judges no
+# value there, as it judges no permission. So the form is the schema's own
+# rule, named at the shape `runner` in the second document.
 runner: include('runner')
 # `workflows`: scripts/lint-workflow-policy.sh holds each workflow file equal
 # to its declaration here and judges no value: a permission worded admin, an

@@ -340,7 +340,8 @@ consumers:
 
 # The runner of every job, written as GitHub takes a workflow's `runs-on:`.
 # A job that runs elsewhere declares its own under
-# `workflows.<file>.jobs.<job>.runs-on`; none does yet (task 21.5).
+# `workflows.<file>.jobs.<job>.runs-on`, as e2e.yml's job e2e does (task
+# 21.5).
 runner: ubuntu-latest
 
 # Req 7.10's declared map: schedule cron and permissions per workflow, plus
@@ -426,6 +427,13 @@ workflows:
     permissions:
       contents: read
       packages: read
+    jobs:
+      e2e:
+        # Pinned on 2026-11-02 while ubuntu-latest moves to Ubuntu 26.04: kind
+        # 0.33.0 cannot load what that Docker saves (kind issue 3795). A label
+        # pins the OS line, not the image; the lift is a todo item. Held equal
+        # to e2e.yml's line by scripts/lint-workflow-policy.sh.
+        runs-on: ubuntu-24.04
 
 # Req 9.8 (requirements check F32, the owner's option 1 of 2026-11-28): what
 # the committed ruleset export .github/rulesets/<ruleset>.json must keep

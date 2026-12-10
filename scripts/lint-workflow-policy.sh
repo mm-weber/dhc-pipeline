@@ -48,8 +48,10 @@
 # permissions block; only an entry that names `permissions` asks the job for
 # one. And a block on a job whose entry names no permissions fails, an empty
 # one too: GitHub reads `permissions: {}` as no permissions, where the job
-# would otherwise inherit its workflow's. The lint does not read `runner` or
-# a job's `runs-on` yet.
+# would otherwise inherit its workflow's. A job whose entry names `runs-on`
+# is held to it, equal as parsed YAML, as a permission is: `ubuntu-latest`
+# and `[ubuntu-latest]` differ here, though GitHub reads both the same. A
+# job without an entry is not held to the top-level `runner` yet.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -221,6 +223,18 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         spec = (doc.get("jobs") or {}).get(job)
         if not isinstance(spec, dict) or "permissions" not in spec:
             err(wf, f"declared job '{job}' permissions are not present in the workflow")
+
+    # Runners (task 21.5, Req 7.10 as amended): GitHub reads a job's
+    # `runs-on:` as written, like a cron, so a job whose entry names `runs-on`
+    # is held to it, equal as parsed YAML, the rule a permission is held to.
+    # A job without an entry, a job without `runs-on` and an entry for a job
+    # the workflow does not carry are not judged on their runner here.
+    for job, spec in (doc.get("jobs") or {}).items():
+        entry = decl_jobs.get(job)
+        if not isinstance(spec, dict) or "runs-on" not in spec or not isinstance(entry, dict) or "runs-on" not in entry:
+            continue
+        if spec["runs-on"] != entry["runs-on"]:
+            err(wf, f"job '{job}' runs-on differs from its declaration in workflows.{wf}.jobs.{job}.runs-on: workflow says {spec['runs-on']!r}, declared {entry['runs-on']!r}")
 
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)
