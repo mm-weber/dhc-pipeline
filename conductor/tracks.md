@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] go-function-presence_20261210: Which vulnerable functions each Go binary contains, read from the binary itself
+
+**Description:** govulncheck in binary mode reads which functions are compiled into a binary, as a copy of their own or as an inlined copy, but only when the binary keeps its symbol table; on a stripped binary it prints every function an advisory names as found. Four of the five images with Go binaries are stripped, and Req 6.13 to 6.16 were written around govulncheck's level names. Every Go binary is now read precisely, stripped or not: a step of this repository's own finds, in the runtime's module record, the one address govulncheck needs and gives that symbol back to the exported copy, and govulncheck, unedited, reads (measured on three stripped binaries on 2026-12-10); advisories Go's database lacks are written as OSV records under `triage/go-advisories/`; the report says per finding whether a listed function is present, the package present without it, no listed package present, or not measured; a present function forbids "not affected, code never run" unless the log shows every call into it unrun. Measured first (ADR 0007), then the step, the folder and the report test-first, the texts last (6.13 to 6.16 reworded, 6.69 added; low finding F67; the owner's decision of 2026-12-10, route A with the caller clause; task group 23).
+**Priority:** medium (no clock; no statement rests on govulncheck today)
+**Folder:** [./tracks/go-function-presence_20261210/](./tracks/go-function-presence_20261210/)
+
+---
+
 ### [~] policy-registry_20261209: Each definition held to the declared registry namespace
 
 **Description:** The registry namespace is declared once, `verification.registry`, and each definition repeats it in its `image:` line. Every definition's line is held to the namespace in validation by one script with a suite, which the build calls for its own definition where it has four lines of its own today: a build job starts for a definition whose own file changed, so that check never meets a definition a pull request forgot to move. The schema gains the namespace's form. The registry's host stays text at the two logins and at the e2e cluster's pull credentials, by the owner's decision of 2026-12-09, with one row in the register of steps done by hand. The third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.15 added; task 21.4).

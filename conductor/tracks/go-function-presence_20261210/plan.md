@@ -1,0 +1,112 @@
+# Implementation plan: Which vulnerable functions each Go binary contains, read from the binary itself
+
+**Track ID:** go-function-presence_20261210
+**Spec:** [spec.md](./spec.md)
+**Created:** 2026-12-10
+**Status:** [~] In progress
+
+## Overview
+
+Six phases, one pull request each, every phase starting at the owner's go. Phase 0 is this track with the reworded criteria. Phase 1 measures on today's releases, in Actions where Go's database is reachable, and writes ADR 0007. Phases 2 to 4 build the restore step, the folder of hand-written advisories and the govulncheck step's new report, test-first. Phase 5 brings the evidence kinds, the texts, the correcting log entry and the ledger in line and closes the track.
+
+Code is written by agents: for each slice a RED agent writes exactly one failing test and a GREEN agent makes it pass with the smallest change; the orchestrator reviews, runs the suites and the lints against the real repository, and commits signed (`conductor/workflow.md`). Documents are written by the orchestrator; the lints are their test.
+
+## Phase 0: the track (this pull request)
+
+### Tasks
+
+- [x] **0.1 The readings**: two read-only readers over main c8c1290, one for code, tests and workflows, one for the documents (given the facts measured the same day); their outputs saved raw under [readings/](./readings/README.md) with checksums before the spec was written
+- [x] **0.2 The first measurements** (spec, "The state on 2026-12-10"): a reader of the function table and the inlined-copy records on four real binaries, three of them stripped; govulncheck v1.6.0, unedited, before and after the one symbol is given back, on the three stripped ones, with a local database of four constructed advisories; the report on the shape of a stripped binary's result; the size of grafana server's symbol table
+- [x] **0.3 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`; `requirements.md` 6.13 to 6.16 reworded and 6.69 added, with their amendment note; `design.md`, one passage after "Reachability evidence" and one error-handling row; `tasks.md` task group 23 with its coverage; ledger rows 6.13 to 6.16 and 6.69; finding F67's decision in the low-findings sheet
+- [ ] **0.4 The pull request**: title `conductor: track go-function-presence_20261210, which vulnerable functions each Go binary contains (Req 6.13 to 6.16, 6.69; task 23.1)`, a TL;DR, the four open questions each with its options, costs and a recommendation; the owner merges (checkpoint)
+
+### Verification (orchestrator)
+
+- [ ] The ten FR statements and criteria 6.13 to 6.16 and 6.69 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .` and `scripts/lint-register-dates.sh` green; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number; the readings' checksums verify
+
+## Phase 1: the measurement, its note and ADR 0007 (one pull request, documents only)
+
+What every later phase rests on, measured before anything is built. Local where it can be; in Actions where Go's vulnerability database is needed, because its host is outside the devcontainer's allowlist.
+
+### Tasks
+
+- [ ] **1.1 The restore step on today's releases**: the current digest of hardened-app, the three cert-manager images and grafana; every Go binary (`scripts/go-candidates.sh` and `go version -m`); per binary its Go version, whether it keeps its symbol table, the address the scratch step finds, and on grafana's server the address its symbol table names (the control)
+- [ ] **1.2 govulncheck with Go's database, before and after**: in Actions, on a branch that never merges, read-only on the packages; per binary govulncheck's rows as shipped and with the symbol given back; every row that changes, with the function and what the function table says; each run's id recorded. The owner's go for this phase covers these runs
+- [ ] **1.3 Time and disk** per binary on the runner, grafana's server included; where the symbol is given back (in place on the exported copy, or a second copy)
+- [ ] **1.4 Go releases and layouts**: the releases in today's images and in the pinned toolchains; the field's offset per release from `runtime/symtab.go`; how the step's suite proves each release (a program built by that release in the test, which downloads the toolchain, or committed small binaries), the choice and its reason
+- [ ] **1.5 The local database**: the four kin-openapi advisories written as OSV records from their fixes; govulncheck reading the folder beside Go's database (one run each, or one run with both); the index files govulncheck needs, generated or committed; what the report needs to join both
+- [ ] **1.6 The six statements read with the step**: the functions of CVE-2026-100349, -100351, -100352, -100353 and -84445 from their entries; the answer per function on the binaries the entries measured, against the entries' own answers; CVE-2026-42151 named as structural
+- [ ] **1.7 The note and the ADR**: `data/go-function-presence-<date>.md` with every command, table and what was not measured; `docs/decisions/0007-...` with the answers to open questions 1 to 4 and what the measurement showed for each; both readings' "Unsure" lists answered or named as open
+- [ ] **1.8 The pull request**: title `docs: Go binaries measured for their vulnerable functions, stripped or not, ADR 0007 (Req 6.13, 6.69; task 23.2)`; the owner merges (checkpoint). If the measurement shows that a stripped binary of today's releases cannot be read precisely, the pull request says so first and puts the choice to the owner; nothing after it starts
+
+### Verification (orchestrator)
+
+- [ ] Every table row in the note comes from a run whose command is in the note; the Actions runs are read through their check runs and uploaded results
+- [ ] The link check and `scripts/lint-conventions.sh` green; no file outside `data/`, `docs/decisions/` and this folder changed
+
+## Phase 2: the restore step (one pull request)
+
+### Tasks (RED agent, GREEN agent, orchestrator commits)
+
+One slice per behaviour, in the module phase 1 names (drafted: `triage/rescan`):
+
+- [ ] **2.1** A binary that keeps its symbol table: the step prints the address that table names for `go:func.*`
+- [ ] **2.2** The same program stripped: the step prints the same address, found through the runtime's module record
+- [ ] **2.3** One case per further Go release the step knows, as phase 1 decided to build it
+- [ ] **2.4** A binary of a Go release the step does not know: a refusal naming the binary and the release, nothing printed as an address (FR-3)
+- [ ] **2.5** A binary whose symbol table names another address than the one found: a refusal naming both (FR-3)
+- [ ] **2.6** A found address outside the function table, a file that is not a Go binary, a file that cannot be read: a refusal each, by name
+- [ ] **2.7 The wiring of the suite**: the module's job runs it; `scripts/lint-pins.sh` and the Renovate tests untouched or adjusted in the same slice, with the reason
+- [ ] **2.8 The pull request**; the owner merges (checkpoint)
+
+### Verification (orchestrator)
+
+- [ ] The module's suite green under its pinned toolchain; the step run by hand on the four binaries of 0.2 gives the addresses of 0.2
+
+## Phase 3: the hand-written advisories (one pull request)
+
+### Tasks (RED agent, GREEN agent, orchestrator commits)
+
+- [ ] **3.1 RED and GREEN, the check of the folder** (FR-5), one slice per fault: not an OSV record; no package; a package with no function; no fix among the references; a file whose name is not its id; a good entry passes. Thin glue with its suite, a validate step, a rule of `docs/CONVENTIONS.md` naming it
+- [ ] **3.2 RED and GREEN, the index** govulncheck needs to read the folder as a database, if phase 1 decided it is generated: one slice per index file
+- [ ] **3.3 The entries**: the four kin-openapi advisories from their fixes, each naming its fixing commit; read once by govulncheck against grafana's server and against the log's hand answers
+- [ ] **3.4 The record**: ledger row 6.69 stays `unexercised` until phase 4 runs both databases; `tasks.md` 23.4
+- [ ] **3.5 The pull request**; the owner merges (checkpoint)
+
+## Phase 4: the govulncheck step and its report (one pull request)
+
+### Tasks (RED agent, GREEN agent, orchestrator commits)
+
+- [ ] **4.1 RED and GREEN, the report's four answers** (FR-4), one slice each: listed functions present, naming each; the package present with no listed function; no listed package present; not measured because the advisory names no function
+- [ ] **4.2 RED and GREEN, a binary the step refused**: rendered not measured with the step's reason, whatever govulncheck printed for it (FR-3)
+- [ ] **4.3 RED and GREEN, both databases joined**: a finding from Go's database and one from the local folder in one table, each naming its source
+- [ ] **4.4 The step in `build.yml`**: the restore step before govulncheck on every stripped Go binary, objcopy on the exported copy, the second run with the local folder, the outputs the evidence gate reads; the evidence gate red on a refused binary; the legend; the trust table's row names objcopy; `scripts/lint-workflow-policy.sh` and the step lints green
+- [ ] **4.5 The live exercises** (FR-9): the pull request builds cert-manager and grafana (a definition comment touched if nothing else builds them), and the summaries show a stripped binary's absent function as absent and the kin-openapi entries measured; one drill commit makes the step meet an unknown layout, the evidence gate red naming the binary, the next commit restores it; run ids in the pull request
+- [ ] **4.6 The record**: ledger rows 6.13, 6.16 and 6.69; one log entry; `tasks.md` 23.5
+- [ ] **4.7 The pull request**; the owner merges (checkpoint)
+
+### Verification (orchestrator)
+
+- [ ] Every suite touched green; the lints as validate runs them green; no step after the scan gate changed (FR-10)
+
+## Phase 5: the triage rules, the texts, the record (one pull request)
+
+### Tasks
+
+- [ ] **5.1 RED and GREEN, the kind `callers`** (FR-7) in `scripts/lint-log-anchors.sh`: accepted in the cited section and in the `Evidence kind (<CVE>):` form; the six current statements pass unchanged
+- [ ] **5.2 The texts** (FR-8, orchestrator; the lints are the test): every place the documents reading lists, corrected: the triage README's table and kinds, the manual, the lane graphs, the design's passage and Decision 7, `tasks.md` task 7.5, the README's sentence on reachability evidence, the comments of `scripts/govulncheck-report.sh` and its suite, the hand-run scripts' headers
+- [ ] **5.3 The correcting log entry** (FR-8): the readings of 2026-07-26 to 2026-10-13 that read govulncheck's results on a stripped binary, each named; the six statements read with the step, per function, against their entries
+- [ ] **5.4 The record and the closing ticks**: ledger rows 6.14 and 6.15; finding F67 in the low-findings sheet marked done; `tasks.md` group 23; this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`
+- [ ] **5.5 The pull request**; the owner merges (checkpoint)
+
+## Final verification
+
+- [ ] Every FR's acceptance criteria ticked with the pull request or run that shows it
+- [ ] Ledger rows 6.13 to 6.16 and 6.69 `exercised`
+- [ ] The track's deviations, if any, listed below with their reason
+
+## Deviations
+
+| Date | Phase | What | Why |
+| --- | --- | --- | --- |
+| 2026-12-10 | 0 | The two readings are kept as `.txt`, not `.md` | Each quotes one link relative to the file it quoted, and the link check reads every tracked `.md` file; the bytes are as written and the checksums are of those bytes |

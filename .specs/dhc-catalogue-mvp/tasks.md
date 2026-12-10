@@ -613,6 +613,20 @@
     - _Requirements: Req 2.23, Req 2.24, Req 2.28, Req 7.8, Req 7.9, Req 7.13, Req 7.11_
   - [ ] 22.7 The Kyverno pin moved to 1.20, Renovate's pull request #411 completed by hand (register row M1); the manual says which Kyverno releases serve the kind; the track's closing ticks
     - _Requirements: Req 7.5, Req 7.6, Req 7.11_
+- [ ] 23. Which vulnerable functions each Go binary contains, read from the binary itself (low finding F67 of the requirements check, re-read on 2026-12-10 against govulncheck's source; the owner's decision of that day: route A, a step of this repository's own in CI, with the caller clause in 6.14). govulncheck reads a binary's functions only when the binary keeps its symbol table, and four of the five images with Go binaries are stripped. One pull request per task, code test-first; conductor track go-function-presence_20261210
+  - [ ] 23.1 The track: its spec, its plan and the two readings of the change surface, kept raw
+    - 6.13 to 6.16 reworded around the measurement and 6.69 added, with their amendment note, one passage, one Decision 7 note and two error-handling rows of design.md and their ledger rows; four open questions put to the owner, each drafted to its recommendation (how a stripped binary is read, where an advisory missing from Go's database is written, a machine comparison of statements with the report, govulncheck as the source of Go's advisories)
+    - _Requirements: Req 6.13, Req 6.14, Req 6.15, Req 6.16, Req 6.69_
+  - [ ] 23.2 The measurement before the step changes: the restore step on every Go binary of today's releases with grafana's server as the control; govulncheck with Go's database before and after the symbol is given back, in Actions; time and disk; the Go releases and their layouts; the local database with the four kin-openapi advisories; the six statements read with the step. A note under data/ and ADR 0007
+    - _Requirements: Req 6.13, Req 6.69, Req 7.11_
+  - [ ] 23.3 The restore step, test-first: the address of `go:func.*` from the symbol table or from the runtime's module record, the same for one program stripped and unstripped, a refusal by name for an unknown Go release, for an address the binary's symbol table contradicts, for an address outside the function table and for a file that is not a Go binary
+    - _Requirements: Req 6.13, Req 6.16_
+  - [ ] 23.4 The hand-written advisories: `triage/go-advisories/` with its check, test-first, and the four kin-openapi entries, each naming its fix
+    - _Requirements: Req 6.69_
+  - [ ] 23.5 The govulncheck step and its report: the symbol given back to every stripped Go binary, the second run with the local folder, the report's four answers, the evidence gate red on a binary the step refused; live on a pull request that builds cert-manager and grafana, with one drill commit
+    - _Requirements: Req 6.13, Req 6.16, Req 6.69, Req 7.11_
+  - [ ] 23.6 The triage rules and the texts: the evidence kind `callers` in the anchor lint, test-first; every text the documents reading lists, corrected; one log entry correcting the earlier readings of govulncheck on stripped binaries and reading the six statements with the step; ledger rows 6.14 and 6.15; finding F67 marked done; the track's closing ticks
+    - _Requirements: Req 6.14, Req 6.15, Req 7.11_
 
 ## Requirements Coverage
 
@@ -623,8 +637,8 @@
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
-| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 22.1 to 22.7 |
+| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 22.1 to 22.7, 23.2, 23.5, 23.6 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -643,6 +657,8 @@ Task group 20 (the requirements checked against the code) reads every criterion;
 Task group 21 (the declared home finished) adds 7.12 with its first step, 7.13 with its second, 21.3, which also amends 7.7 and 7.10, and 7.15 with its third, 21.4; 21.5 and 21.6 name the steps still to be specified, each with its own criterion when its track opens, and 17.5 (the `smoke` kind) is the sixth small step of the owner's go of 2026-12-07.
 
 Task group 22 (the published policies in the kinds Kyverno 1.20 runs) rewords no criterion: 4.6, 4.2, 2.23, 2.24 and 2.28 name neither a policy kind nor a Kyverno version, so the policies change kind beneath them. It adds 7.14 with its first step, the owner's answer of 2026-12-09 on the restricted standard: Kyverno's published policies are carried unedited, and a carried file is held to its recorded checksum; 22.5 corrects the amendment note of 2026-12-02, whose pinned Kubernetes version loses its object, and the ledger rows of the gate, the rendering and the admission proof gain the evidence of the new mechanism.
+
+Task group 23 (which vulnerable functions each Go binary contains) rewords 6.13 to 6.16 and adds 6.69 with its first step: the four criteria named govulncheck's levels, which do not measure what they seemed to, so they now name the measurement, and 6.14 gains the caller clause (the owner's decision of 2026-12-10).
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than

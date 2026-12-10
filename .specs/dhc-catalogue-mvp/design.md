@@ -566,6 +566,16 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      statement: on a stripped binary govulncheck reports every known symbol (measured
      2026-10-13), so a mechanical comparison would refuse correct statements. The lint
      holds that a kind is named, the reviewer that the measurement holds.
+   - **Specified 2026-12-10 (low finding F67, task group 23, conductor track
+     go-function-presence_20261210)**: Req 6.14 carries the caller clause, the owner's
+     decision of that day: a present function forbids the statement unless the LOG entry
+     shows every call into it in code the image's entrypoint never runs. It stays held by
+     the maintainer at review. The reason given above for comparing no result with a
+     statement, that on a stripped binary govulncheck reports every known symbol, is
+     answered by the restore step of "Function presence" in the triage component: with the
+     one symbol it needs given back, govulncheck reads a stripped binary precisely. Whether
+     a machine compares each statement with the report is put again once the report has run
+     on real pull requests (the track's open question 3).
 8. **Upstream trust: quarantine, declared authenticity, tracked charts (Req 1.3, 1.10 to 1.12, 3.5, 3.7 to 3.12, 4.5, 4.8, 4.9; review F2, F10, F8, F13 ii and iii, F12 d; ADR 0002 amendment; 2026-08-25; as built 2026-09-07, tasks 11.1 to 11.5)**
    - **Context**: from-source patch bumps automerged while their checksum was recomputed
      from whatever upstream served at that instant, so an adversary publishing a
@@ -1929,6 +1939,37 @@ Req 6.14 makes the direction one-way on purpose. A reachable symbol *forbids*
 `not_affected`; an unreachable one does not compel it, because govulncheck sees
 only Go call graphs and not reflection, plugins or `exec`.
 
+**Function presence (Req 6.13 to 6.16, 6.69; specified 2026-12-10, task group
+23, conductor track go-function-presence_20261210).** Three sentences above are
+wrong, measured on 2026-12-10 and corrected in task 23.6. govulncheck's binary
+mode reads which functions are compiled into a binary, as a copy of their own or
+as an inlined copy, and measures no call. A module-only result on a binary with
+its symbol table means that none of the advisory's packages is there, a
+measurement of absence. And a stripped binary never looks like that: without its
+symbol table govulncheck prints every function the advisory names as found. What
+it needs from the symbol table is one symbol, `go:func.*`, the start of the
+records of inlined copies, and the runtime keeps that address in its own module
+record, which a stripped binary keeps too. So the govulncheck step gains a
+restore step of this repository's own, standard library only (drafted, the
+track's open question 1): it finds the module record by the address of the
+function table, reads the field at the offset the binary's Go release uses (320
+up to go1.26, 344 from go1.27), and prints the address; objcopy gives the symbol
+back to the exported copy, and govulncheck, pinned and unedited, reads that
+copy. On three stripped binaries of this catalogue its answers then equal a
+reader of the function table, function by function. A binary of a Go release the
+step does not know, or whose own symbol table names another address, is not
+measured and fails the evidence gate by name; govulncheck's fallback, which
+prints every function as found, is never read. Advisories Go's database lacks
+are OSV records under `triage/go-advisories/`, one per advisory, naming the fix,
+read by govulncheck as a second, local database. The report says per finding:
+listed functions present, naming each; the package present with no listed
+function; no listed package present; or not measured, with the reason. The
+findings stay evidence, never a gate. Keeping the symbol table in this
+repository's own builds was the other route (10% of grafana server's size, and
+no help for the plugins Grafana strips); a reader of this repository's own on
+govulncheck's table code gave the same answers and is not drafted, because it
+carries third-party code with one file changed.
+
 **Statement identity (Req 6.17–6.22).** A VEX statement that matches nothing is
 indistinguishable from one that worked, so `scripts/lint-vex-product.sh` checks
 the identifiers Trivy compares: the product is a `pkg:oci/` purl naming a real
@@ -2397,6 +2438,8 @@ ports:
 | `catalogue-policy.yaml` declares no transparency log address, or no address for a feed a script asks (from task 21.3) | the script that reads the key stops naming it, sends no request and writes no artifact; no default is read | 7.13 |
 | A policy file carried from a third party under `policies/` differs from its recorded checksum, or has none (from task 22.5) | validate.yml fails naming the file | 7.14 |
 | A definition's `image:` names a repository outside the declared registry namespace, or the definition has no such line (from task 21.4) | validate.yml fails naming the definition, its image and the namespace; a build job refuses the same, through the same script, before anything is built | 7.15, 2.2 |
+| A Go binary built by a Go release whose layout the restore step does not know, or whose own symbol table names another address than the one found (from task 23.5) | the binary is reported not measured with its Go version and is not read by govulncheck's fallback; the step "govulncheck evidence gate (Req 6.13)" fails the leg naming it | 6.13, 6.16 |
+| An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A tag-referenced digest carries more than one OpenVEX attestation | daily invariants step fails the rescan run naming it; the next re-attestation replaces | 6.44, 6.45 |

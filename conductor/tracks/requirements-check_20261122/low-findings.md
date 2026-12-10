@@ -825,7 +825,7 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 2. **Covered by F22's fix, nothing more.** The kind is named; whether a `govulncheck` entry rests on a module-level result stays with review.
 3. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** none of 1 to 3. Notes: the owner, 2026-12-10, after the finding was re-read against govulncheck's source and the owner asked for the most precise measurement: route A, every Go binary read for the functions an advisory names, standalone or inlined, stripped or not; Req 6.13 to 6.16 reworded around that measurement, 6.69 added, the caller clause in 6.14. Carried out by conductor track [go-function-presence_20261210](../go-function-presence_20261210/spec.md) (task group 23).
 
 ## F68: A dead exception is not reported when a live sibling shares its id and statement
 
