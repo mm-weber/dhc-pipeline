@@ -321,11 +321,13 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      The runner follows with task 21.5 (7.7 and 7.10 as amended, specified 2026-12-10).
      Each job names its machine in its `runs-on:` line, text GitHub reads as written like a
      cron, so the runner is declared and `lint-workflow-policy.sh` holds every job to it
-     both ways, the mechanism of the schedule. Drafted, and the track's open question: one
-     top-level `runner` for every job, and under `workflows.<file>.jobs.<job>` the runner of
-     each job that runs elsewhere, today e2e's job pinned to `ubuntu-24.04` with its reason.
-     A job's entry may then carry a runner without permissions. No workflow file changes.
-     Rejected: reading the runner at run time through a first job that hands it to the
+     both ways, the mechanism of the schedule. The owner's choice of 2026-12-10, the track's
+     open question: one top-level `runner` for every job, and under
+     `workflows.<file>.jobs.<job>` the runner of each job that runs elsewhere, today e2e's
+     job pinned to `ubuntu-24.04` with its reason. A job's entry may then carry a runner
+     without permissions. No workflow file changes. Rejected: one line per job (a job
+     forgotten in the policy file and in its workflow agrees with itself, and validation
+     stays green); reading the runner at run time through a first job that hands it to the
      others (that job needs a runner of its own, and every workflow gains a job and a
      wait); and a criterion of its own beside 7.10 (the same check and the same refusal).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:

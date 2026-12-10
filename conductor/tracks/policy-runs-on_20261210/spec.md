@@ -21,15 +21,15 @@ This track declares the runner in `catalogue-policy.yaml` and holds every job to
 
 Who gains on the day it merges: nobody yet, the catalogue runs where it runs today. It is groundwork for a fork on other machines, and it puts the e2e pin and its reason where a review of the policy file sees them.
 
-### How the runner is written down (open question 1; drafted as B)
+### How the runner is written down (open question 1; the owner chose B on 2026-12-10)
 
 Three ways, each told through the same two events: Acme moves to `[self-hosted, linux]` and forgets chart.yml's `gate`; later a new workflow arrives with one job on `ubuntu-latest`.
 
 - **A, one line per job.** Fourteen entries under `workflows.<file>.jobs.<job>.runs-on`, e2e's with its reason. Acme edits fourteen lines in the policy file and fourteen in the workflows. Forgotten in the workflow alone, `gate` fails validation by name. Forgotten in both places, both still say `ubuntu-latest`, they agree, and validation is green: `gate` runs on GitHub's machines. The new workflow fails until its job has a line.
-- **B, one default and its exceptions (drafted).** One key, `runner: ubuntu-latest`, for every job, and one exception, `workflows.e2e.yml.jobs.e2e.runs-on: ubuntu-24.04`, with its reason. Acme edits the one line; validation names every job still on `ubuntu-latest`, and stays red until the fourteen workflow lines follow. Forgetting `gate` needs a red run first. The exception for e2e stays where Acme reads it, below the default. The new workflow's job runs on the default and needs no line; on another runner it fails until it has its exception.
+- **B, one default and its exceptions (the owner's choice).** One key, `runner: ubuntu-latest`, for every job, and one exception, `workflows.e2e.yml.jobs.e2e.runs-on: ubuntu-24.04`, with its reason. Acme edits the one line; validation names every job still on `ubuntu-latest`, and stays red until the fourteen workflow lines follow. Forgetting `gate` needs a red run first. The exception for e2e stays where Acme reads it, below the default. The new workflow's job runs on the default and needs no line; on another runner it fails until it has its exception.
 - **C, today's state.** No declaration. Acme edits fourteen workflow lines, forgets one, and nothing says so.
 
-B is drafted: one line says where the catalogue runs, the one job that runs elsewhere says so with its reason, and the lint does the counting. The RFC's wording, "declared per job", is kept in effect: every job is held, and the declaration is written once.
+The owner chose B on 2026-12-10, as drafted and recommended: one line says where the catalogue runs, the one job that runs elsewhere says so with its reason, and the lint does the counting. The RFC's wording, "declared per job", is kept in effect: every job is held, and the declaration is written once.
 
 ### Background
 
@@ -49,7 +49,7 @@ Measured at main c8c1290.
 
 ## Functional requirements (EARS)
 
-Each requirement is one EARS statement that passes the repository's validator (`node .claude/skills/ears-notation/scripts/ears-validator.js`, run over the statements in its acceptance-criteria shape); the notes beneath it carry the detail the statement binds. FR-1 to FR-4 are drafted on option B of open question 1; the notes say what changes under A.
+Each requirement is one EARS statement that passes the repository's validator (`node .claude/skills/ears-notation/scripts/ears-validator.js`, run over the statements in its acceptance-criteria shape); the notes beneath it carry the detail the statement binds. FR-1 to FR-4 follow option B of open question 1, the owner's choice of 2026-12-10; the notes say what A would have changed.
 
 ### FR-1: The runner declared (Req 7.7 as amended, 7.12)
 
@@ -127,7 +127,7 @@ Notes: every job keeps its runner, e2e's pin included; validate already runs the
 
 Each is put in the pull request that carries this spec, with its options and costs.
 
-- [ ] 1. How the runner is written down: one line per job (A), one default and its exceptions (B, drafted), or no declaration (C)?
+- [x] 1. How the runner is written down: one line per job (A), one default and its exceptions (B, drafted), or no declaration (C)? The owner chose B on #510 on 2026-12-10.
 
 ## References
 

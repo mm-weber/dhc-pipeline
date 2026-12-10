@@ -7,11 +7,11 @@
 
 ## Overview
 
-Two phases, two pull requests. Phase 0 is this pull request: the spec amendment (7.7 and 7.10 amended, ledger row 7.10's runner half awaiting, task 21.5's entry) and the track; the owner confirms by merging, and answers the open question of the spec by review or leaves it as drafted. Phase 1 is one pull request built by TDD: the runner's form in the schema, then the lint's rules one by one, the policy file's declarations, the documents, the live exercise on the pull request itself and its record. This pull request also carries the closing ticks of track policy-registry_20261209, as that track's phase 0 carried those of track policy-addresses_20261208.
+Two phases, two pull requests. Phase 0 is this pull request: the spec amendment (7.7 and 7.10 amended, ledger row 7.10's runner half awaiting, task 21.5's entry) and the track; the owner confirms by merging; the open question of the spec was answered on this pull request on 2026-12-10: B, as drafted. Phase 1 is one pull request built by TDD: the runner's form in the schema, then the lint's rules one by one, the policy file's declarations, the documents, the live exercise on the pull request itself and its record. This pull request also carries the closing ticks of track policy-registry_20261209, as that track's phase 0 carried those of track policy-addresses_20261208.
 
 The orchestrator never implements (conductor/workflow.md, principle 3). For each slice it dispatches a RED agent, which writes exactly one failing case in the suite the slice names, runs it and reports the failure reason, and then a GREEN agent, which makes that case pass with the smallest change and runs the whole suite. The orchestrator reviews the diff, runs the suites and the lints against this repository itself, and commits, signed: two commits per slice, the failing case and then the change that passes it, so each case is on record failing.
 
-Every GREEN commit leaves this repository's own checks green. The slices below are drafted on option B of the open question; under A the slices of the default (1.4, 1.6) fall away and 1.3's GREEN declares all fourteen jobs.
+Every GREEN commit leaves this repository's own checks green. The slices below follow option B of the open question, the owner's answer of 2026-12-10: one default for every job and its exceptions.
 
 ## Phase 0: the spec amendment and the track (this pull request)
 
@@ -22,7 +22,7 @@ Worktree `policy-runs-on` from main c8c1290.
 - [x] **0.1 The amendment** (Req 7.7, 7.10): requirements.md's 7.7 names every job's runner among the declared values and 7.10 a job's runner among the values held equal, with the amendment paragraph; design.md's policy-file paragraph names the runner and what was rejected, and its error-handling row gains the runner; tasks.md's entry 21.5 with its coverage, and the group's note corrected (21.5 amends 7.10 and brings no criterion of its own); ledger row 7.10 names its runner half, awaiting phase 1's pull request
 - [x] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
 - [x] **0.3 The closing ticks of track policy-registry_20261209**: its plan, its metadata, the registry and the index, after #507 merged on 2026-12-10 as c8c1290; the owner's answer A of that day on the name argument recorded in its deviations log and its LOG entry
-- [ ] **0.4 The pull request**: title `conductor: track policy-runs-on_20261210, each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open question with its options, costs and a recommendation; the owner merges (checkpoint)
+- [ ] **0.4 The pull request**: title `conductor: track policy-runs-on_20261210, each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open question with its options, costs and a recommendation, answered B by the owner on 2026-12-10; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -30,7 +30,7 @@ Worktree `policy-runs-on` from main c8c1290.
 
 ## Phase 1: the form, the lint's rules, the declarations, the live exercise (one pull request)
 
-Dependency: phase 0 merged, and the owner's answer to the open question, or none, which means as drafted. Worktree from the new main.
+Dependency: phase 0 merged; the open question is answered (B, 2026-12-10). Worktree from the new main.
 
 ### Tasks (slices 1.1 to 1.7: RED agent, GREEN agent, orchestrator commits)
 
