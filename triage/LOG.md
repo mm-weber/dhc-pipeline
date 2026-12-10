@@ -5325,5 +5325,5 @@ and fix.
 - Two shapes of the name argument are left as they are: an empty name
   judges every definition, and a name is not checked to be one path
   segment. The one caller passes `matrix.name`, a directory under `image/`
-  that the job "affected definitions" listed. The pull request puts this
-  to the owner.
+  that the job "affected definitions" listed. The pull request put this
+  to the owner, who chose on 2026-12-10 to leave it as it is.
