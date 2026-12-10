@@ -42,6 +42,12 @@
 # without that shape (`read NAME`, `NAME+=`, the environment file's
 # `NAME<<EOF` form) is not found.
 #
+# Since task 21.5 (Req 7.10 as amended): a job's entry under
+# `workflows.<file>.jobs` may hold a runner, `runs-on`, alone, for a job that
+# runs elsewhere than the top-level `runner`. Such an entry asks for no
+# permissions block; only an entry that names `permissions` asks the job for
+# one. The lint does not read `runner` or a job's `runs-on` yet.
+#
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
 set -euo pipefail
@@ -195,7 +201,13 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             err(wf, f"job '{job}' carries an explicit permissions block with no declaration")
             continue
         diff_perms(f"job '{job}'", spec.get("permissions"), (decl_jobs.get(job) or {}).get("permissions"))
-    for job in decl_jobs:
+    # The D3 direction for a job: an entry that names permissions asks the job
+    # for a block. Since task 21.5 an entry may hold a runner alone, for a job
+    # that runs elsewhere than the top-level `runner`, and then asks for none:
+    # the job inherits its workflow's permissions.
+    for job, entry in decl_jobs.items():
+        if not isinstance(entry, dict) or "permissions" not in entry:
+            continue
         spec = (doc.get("jobs") or {}).get(job)
         if not isinstance(spec, dict) or "permissions" not in spec:
             err(wf, f"declared job '{job}' permissions are not present in the workflow")
