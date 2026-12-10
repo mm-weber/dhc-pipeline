@@ -47,20 +47,20 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 - [x] **1.4 RED and GREEN: one definition by name** (red 8ec1ea7, green a736405) (FR-2, FR-4): `lint-definition-registry.sh <root> <name>` judges that definition alone: a fault in another one is not reported, a name without a file gives exit 2
 - [x] **1.5 RED and GREEN: validation and the build call the script** (the failing test: validate's wiring step, see the deviations log; green dd13467) (FR-4): the check that holds every suite wired into validation, if one exists, is the failing test for the new suite; if none does, the deviations log says so. GREEN: the step in `validate.yml` beside the policy schema's and the suite; in `build.yml`'s step `meta` a call of the script in place of the `case`. The canary build of the pull request is this slice's live run
 - [x] **1.6 The documents and the register row** (this commit; register row M34) (FR-6): the key's comment in the policy file; the manual's script row, its forking passage and one troubleshooting row; `docs/lanes.md`; the register row for a move to another registry, with the next free id
-- [ ] **1.7 The live exercise** (FR-5): the pull request opened as a draft, its first validate run and its canary build green; one commit moves one definition's `image:` outside the namespace, its validate run red at the definition lint and that definition's build job red at `meta`, each naming it; the next commit restores it, its runs green. Rehearsed locally first; each run read through the check run's annotations
-- [ ] **1.8 The record** (FR-5): ledger row 7.15 to `exercised`, induced by `pull request`; the LOG entry; `tasks.md` 21.4 ticked in the house shape
+- [x] **1.7 The live exercise** (green 848a2b1, drill 1a99634, restore 4efb8c1; the runs in LOG 2026-12-10) (FR-5): the pull request opened as a draft, its first validate run and its canary build green; one commit moves one definition's `image:` outside the namespace, its validate run red at the definition lint and that definition's build job red at `meta`, each naming it; the next commit restores it, its runs green. Rehearsed locally first; each run read through the check run's annotations
+- [x] **1.8 The record** (this commit; ledger row 7.13 also notes the first rescan after #500) (FR-5): ledger row 7.15 to `exercised`, induced by `pull request`; the LOG entry; `tasks.md` 21.4 ticked in the house shape
 - [ ] **1.9 The pull request**: title `feat: each definition held to the declared registry namespace (Req 7.15; task 21.4)`, a TL;DR, the open pull requests that touch a definition listed in the body; ready for review once 1.7's last run is green; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The two suites green (`lint-policy-schema`, `lint-definition-registry`), and every other suite
-- [ ] `scripts/render-verification.sh --check .` green and no file under `policies/` in the diff; no definition's `image:` line in the diff; `rescan.yml` and `e2e.yml` not in the diff, and in `build.yml` the step `meta` alone; `check-visibility.sh`, `render-verification.sh`, `release-policy.sh`, `triage-policy.sh` and `definition-lib.sh` unchanged (FR-7)
-- [ ] `yamllint` over the schema and the two workflows; `scripts/lint-workflow-policy.sh .`, `scripts/lint-conventions.sh`, `scripts/lint-register-dates.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
+- [x] (2026-12-10, on the record commit) The two suites green (`lint-policy-schema`, 78 assertions; `lint-definition-registry`, 25), and every other suite
+- [x] (2026-12-10) `scripts/render-verification.sh --check .` green and no file under `policies/` in the diff; no definition's `image:` line in the diff; `rescan.yml` and `e2e.yml` not in the diff, and in `build.yml` the step `meta` alone; `check-visibility.sh`, `render-verification.sh`, `release-policy.sh`, `triage-policy.sh` and `definition-lib.sh` unchanged (FR-7)
+- [x] (2026-12-10) `yamllint` over the schema and the two workflows; `scripts/lint-workflow-policy.sh .`, `scripts/lint-conventions.sh`, `scripts/lint-register-dates.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
 - [ ] The pull request's validate run green on its last commit, and its mergeable state read after the checks
 
 ## Final verification
 
-- [ ] FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG entry or this plan
+- [x] (2026-12-10, each box of the spec names its own) FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG entry or this plan
 - [ ] Two pull requests merged by squash; no drill branch left open
 - [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.5's by the order of RFC 0003 unless the owner picks another
 

@@ -60,7 +60,7 @@ Notes: a definition is held to this value followed by a slash, and `scripts/chec
 
 **Acceptance criteria:**
 
-- [ ] The suite: a copy whose namespace carries a scheme, one with a closing slash and one with white space each fail naming `verification.registry`; a copy with a port and two path segments passes
+- [x] (1.1, case 14 of `lint-policy-schema_test.sh`) The suite: a copy whose namespace carries a scheme, one with a closing slash and one with white space each fail naming `verification.registry`; a copy with a port and two path segments passes
 
 ### FR-2: Every definition held to the namespace (Req 7.15)
 
@@ -70,7 +70,7 @@ Notes: `scripts/lint-definition-registry.sh [root] [name]`. A repository is insi
 
 **Acceptance criteria:**
 
-- [ ] The suite: one definition outside the namespace gives exit 1 and one annotation with its file, its image, the namespace and `Req 7.15`; all inside gives exit 0; a definition whose image is the namespace and a slash alone, or whose name has an empty segment, gives exit 1 naming it; a nested name passes
+- [x] (1.2, 1.2b; `lint-definition-registry_test.sh`) The suite: one definition outside the namespace gives exit 1 and one annotation with its file, its image, the namespace and `Req 7.15`; all inside gives exit 0; a definition whose image is the namespace and a slash alone, or whose name has an empty segment, gives exit 1 naming it; a nested name passes
 
 ### FR-3: A definition without its line, and what the lint cannot judge (Req 7.15)
 
@@ -80,7 +80,7 @@ Notes: three exits, as `lint-policy-schema.sh` has them: 0 a verdict, 1 the defi
 
 **Acceptance criteria:**
 
-- [ ] The suite: a definition without the line gives exit 1 naming it; each of the four causes gives exit 2 with its own message, and the first names `verification.registry`
+- [x] (1.3 to 1.3d; `lint-definition-registry_test.sh`) The suite: a definition without the line gives exit 1 naming it; each of the four causes gives exit 2 with its own message, and the first names `verification.registry`
 
 ### FR-4: One rule for validation and for the build (Req 7.15, 2.2)
 
@@ -90,7 +90,7 @@ Notes: validation gains the step beside the policy schema's, and runs the new su
 
 **Acceptance criteria:**
 
-- [ ] Validation runs the lint over every definition on every pull request; the canary build of the second pull request passes its step `meta`
+- [x] (1.5; validate run 48432011482, build run 48432011609 on #507) Validation runs the lint over every definition on every pull request; the canary build of the second pull request passes its step `meta`
 
 ### FR-5: The live exercise and its record (Req 7.11)
 
@@ -100,8 +100,8 @@ Notes: the precedent is 7.13, drilled on #500 before it merged. The drill is reh
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-live-evidence.sh .` and `scripts/lint-log-anchors.sh all .` green with the row changed
-- [ ] Each red run's id and its line naming the definition are in the LOG entry
+- [x] (2026-12-10, on the record commit) `scripts/lint-live-evidence.sh .` and `scripts/lint-log-anchors.sh all .` green with the row changed
+- [x] (LOG 2026-12-10: runs 48438541363 and 48438541614) Each red run's id and its line naming the definition are in the LOG entry
 
 ### FR-6: Named for a reader, and the host's row in the register (Req 7.1, 7.4, 9.21)
 
@@ -111,7 +111,7 @@ Notes: the key's comment names the lint beside the readers it names today. The m
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-conventions.sh`, `scripts/lint-register-dates.sh` and the link check green; no em-dashes added
+- [x] (2026-12-10) `scripts/lint-conventions.sh`, `scripts/lint-register-dates.sh` and the link check green; no em-dashes added
 
 ### FR-7: What stays as it is (Req 7.7, 2.2)
 
@@ -121,7 +121,7 @@ Notes: no image moves and no published name changes. The two logins and the e2e 
 
 **Acceptance criteria:**
 
-- [ ] The diff of the pull request shows none of them changed; `rescan.yml` and `e2e.yml` are not in it; `scripts/render-verification.sh --check .` green; every suite green
+- [x] (2026-12-10) The diff of the pull request shows none of them changed; `rescan.yml` and `e2e.yml` are not in it; `scripts/render-verification.sh --check .` green; every suite green
 
 ## Scope
 

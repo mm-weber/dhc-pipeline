@@ -5241,3 +5241,89 @@ deviations log, and the pull request puts the first two to the owner.
   closed that. Nothing showed that `trivy-db` and `grype-db` are required,
   since their lines carry the anchors the workflow declarations alias and
   cannot be taken out of a copy; their misspelling shows it.
+
+## 2026-12-10: a definition outside the declared registry namespace refused by name (task 21.4)
+
+*Images: none (no rebuild: no definition's `image:` line and no rendered
+policy changes). Live-evidence row 7.15; conductor track
+policy-registry_20261209; pull request #507; the third of the small steps
+of RFC 0003 that the owner placed in this repository on 2026-12-07.*
+
+**What changed.** `catalogue-policy.yaml` declares where the catalogue
+publishes: `verification.registry` is `ghcr.io/mm-weber/dhc`. Each of the
+seven definitions names its own repository in its `image:` line, valkey's
+as `ghcr.io/mm-weber/dhc/valkey`. Until now only the build compared the
+two, in four lines of build.yml's step `meta`, and only for a definition a
+pull request rebuilt. Now:
+
+- `scripts/lint-definition-registry.sh` holds every definition's `image:`
+  line to the namespace: the namespace, a slash and one or more path
+  segments, none empty. Validate runs it over all seven on every pull
+  request, and the step `meta` calls it for its one definition in place of
+  its four lines, so the rule stands in one place.
+- It has three exits: 0 for a verdict, 1 for definitions named, each with
+  an error annotation on its file, and 2 when it could not judge (no policy
+  file; the key missing, empty or no text; a file that does not parse or
+  is no map; no definition to read).
+- The schema holds the namespace's own form: a host, with or without a
+  port, and path segments, with no scheme, no white space, no empty
+  segment and no closing slash.
+- The registry's host stays text at the two `ghcr.io` logins and at the e2e
+  cluster's pull credentials, the owner's decision of 2026-12-09: the
+  logins send GitHub's own token, so the host alone moves nothing.
+  Register row M34 names the three places for a move to another registry.
+
+**The live exercise, on #507 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The checks green on this repository | 848a2b1, validate 48432011482, build 48432011609 | validate green; the canary build of `hardened-app` green at its step `meta`, which now calls the script |
+| One definition moved outside the namespace | 1a99634 wrote `ghcr.io/mm-webr/dhc/valkey` as valkey's `image:`; validate 48438541363, build 48438541614 | validate red at the step "every definition inside the declared registry namespace (Req 7.15)" alone, with one annotation of `image/valkey/image.yaml`: `lint-definition-registry: valkey: image 'ghcr.io/mm-webr/dhc/valkey' is outside the declared registry namespace 'ghcr.io/mm-weber/dhc' (catalogue-policy.yaml verification.registry, Req 7.15)`; build red at the job "build valkey", in its step `meta`, with the same line; "build hardened-app" green |
+| The line restored | 4efb8c1; validate 48441470287, build 48441470135 | green; the tree of this commit is the tree of 848a2b1 |
+
+Three things about those runs, as they happened:
+
+- The validate job stops at its first failed step. On 1a99634 that is the
+  seventh, so the 101 steps behind it were skipped and no suite ran on the
+  drilled file. The e2e, chart and PR body workflows were green.
+- The changed definition started its own build job, beside the canary
+  build that a change to build.yml starts. That job stopped in its step
+  `meta`, after the checkout and the login to dhi.io and before the
+  checksums, the build and any push. "build gate" was red because a build
+  job failed.
+- The drill was rehearsed locally first, validate's steps in order on the
+  drilled tree. The new step was the first red one but for the yamllint
+  step, whose package install with `--require-hashes` does not run in the
+  devcontainer; `yamllint .` itself was green there.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations. No run's log was read: the host that serves it is outside
+the devcontainer's allowlist.
+
+**What only the suites hold.** A definition without its `image:` line, a
+name given to the script with no definition behind it, and the ways a run
+cannot judge were not induced live. They are held by
+`scripts/lint-definition-registry_test.sh`: 8 cases, 25 assertions, each in
+a sandbox of three definitions under `ghcr.io/acme/dhc`. The namespace's
+own form is held by case 14 of `scripts/lint-policy-schema_test.sh`: four
+forms refused, one with a port passed.
+
+**What the build found, beyond its plan.** Each is a row of the track
+plan's deviations log. The first two were closed by their own failing case
+and fix.
+
+- The first rule asked for anything not empty behind the namespace's
+  slash, so `ghcr.io/acme/dhc//beta` and `ghcr.io/acme/dhc/beta/` passed.
+  The rule is now one or more segments, none empty; a nested name such as
+  `ghcr.io/acme/dhc/team/beta` passes.
+- `registry:` written with no value reached the script as the text `None`,
+  and every definition was named outside it with exit 1. A policy file that
+  does not parse, one that is no map, and a key whose value is a list, a
+  map or a number ended the same way or in a Python trace. Exit 1 means
+  definitions named, and the build calls the script where the schema lint
+  does not run, so each is now exit 2 with its own line.
+- Two shapes of the name argument are left as they are: an empty name
+  judges every definition, and a name is not checked to be one path
+  segment. The one caller passes `matrix.name`, a directory under `image/`
+  that the job "affected definitions" listed. The pull request puts this
+  to the owner.
