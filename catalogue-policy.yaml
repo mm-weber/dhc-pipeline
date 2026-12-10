@@ -338,6 +338,11 @@ consumers:
       authoritative: false
   gating: false
 
+# The runner of every job, written as GitHub takes a workflow's `runs-on:`.
+# A job that runs elsewhere declares its own under
+# `workflows.<file>.jobs.<job>.runs-on`; none does yet (task 21.5).
+runner: ubuntu-latest
+
 # Req 7.10's declared map: schedule cron and permissions per workflow, plus
 # explicit per-job permissions blocks. Jobs without an entry inherit the
 # workflow default and need none. Each workflow_dispatch input is declared
