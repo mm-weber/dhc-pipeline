@@ -691,6 +691,99 @@ else
   fail "$t" "exit=$rc" "$out"
 fi
 
+# 16 (task 21.5, Req 7.10 as amended, the track's FR-2): GitHub reads a job's
+# `runs-on:` line as written, so it cannot come from the policy file at run
+# time, and the lint is what holds it to the declared runner. The runner
+# declared for a job is its own entry's `runs-on` where it has one; the
+# top-level `runner`, for a job without an entry, comes in slice 1.4 and is
+# left out here. A job whose runner differs from its entry's fails naming the
+# workflow, the job and both runners. Four runs on cron.yml's job `scan`,
+# whose workflow says `runs-on: ubuntu-latest`:
+# 1. scan's entry declares `[self-hosted, linux]` and the workflow keeps
+#    `ubuntu-latest`: a fork that moved the job in the policy file and not
+#    in the workflow, so the job still runs on GitHub's machines. It fails
+#    naming the job and both runners.
+# 2. the other direction: the entry keeps `ubuntu-latest` and the workflow's
+#    scan says `[self-hosted, linux]`, a job moved in the workflow and not in
+#    the policy file. It fails the same way.
+# 3. the entry and the workflow both say `[self-hosted, linux]`. Equal in the
+#    list form, it passes. A guard: it passes before the rule and must pass
+#    with it, so that the rule cannot be met by refusing every runner that is
+#    not one label.
+# 4. the entry says `[ubuntu-latest]` and the workflow `ubuntu-latest`.
+#    GitHub reads both the same, but equal means equal as the parser reads
+#    them, the rule the lint applies to a permission: the one is a list and
+#    the other a text, so it fails naming the job and both runners, the
+#    list form showing in the message, so the fix is plain.
+# The message says which runner is the workflow's and which is declared, in
+# the lint's own wording for its other differences (permissions, dispatch
+# inputs, env values): `workflow says <value>, declared <value>`, each value
+# as Python shows it, a text in single quotes and a list in brackets. As case
+# 12 holds for an env value, a message that swapped the two would send a
+# reader to the wrong file.
+# As in case 15, one fault is one annotation, cron.yml's, and the needles are
+# looked for on that line. Each edit is read back as parsed YAML before the
+# lint is judged: both sides of scan, and release's runner, which the edits
+# must leave as it is.
+scan_runners() {  # scan_runners <declared> <the workflow's>: scan's entry declares the first, cron.yml's job scan runs on the second
+  sed -i "s|^    jobs:\$|&\n      scan:\n        runs-on: $1|" "$SB/catalogue-policy.yaml"
+  sed -i "/^  scan:\$/,/^    steps:/s|^    runs-on: ubuntu-latest\$|    runs-on: $2|" "$SB/.github/workflows/cron.yml"
+}
+scan_runners_read() {  # scan_runners_read <declared> <the workflow's>, each a python literal of the parsed value
+  reads_as "$SB/catalogue-policy.yaml" "y['workflows']['cron.yml']['jobs']['scan'] == {'runs-on': $1}" \
+    && reads_as "$SB/.github/workflows/cron.yml" "y['jobs']['scan']['runs-on'] == $2 and y['jobs']['release']['runs-on'] == 'ubuntu-latest'"
+}
+t="a job whose declared runner is a list and whose workflow runner is one label fails naming the job and both runners"
+fresh
+scan_runners "[self-hosted, linux]" "ubuntu-latest"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! scan_runners_read "['self-hosted', 'linux']" "'ubuntu-latest'"; then
+  fail "$t" "the sandbox edit did not go in: scan's entry does not declare [self-hosted, linux], or cron.yml's runners moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'" \
+  && one_error_naming cron.yml "workflow says 'ubuntu-latest'" \
+  && one_error_naming cron.yml "declared ['self-hosted', 'linux']"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose workflow runner is a list and whose declared runner is one label fails naming the job and both runners"
+fresh
+scan_runners "ubuntu-latest" "[self-hosted, linux]"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! scan_runners_read "'ubuntu-latest'" "['self-hosted', 'linux']"; then
+  fail "$t" "the sandbox edit did not go in: cron.yml's job scan does not run on [self-hosted, linux], or its entry or release's runner differs"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'" \
+  && one_error_naming cron.yml "workflow says ['self-hosted', 'linux']" \
+  && one_error_naming cron.yml "declared 'ubuntu-latest'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose runner equals its declared runner in the list form passes"
+fresh
+scan_runners "[self-hosted, linux]" "[self-hosted, linux]"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! scan_runners_read "['self-hosted', 'linux']" "['self-hosted', 'linux']"; then
+  fail "$t" "the sandbox edit did not go in: scan's entry or cron.yml's job scan does not say [self-hosted, linux], or release's runner moved"
+elif left_alone; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose runner is one label and whose declared runner is a list of that label fails naming the job and both runners"
+fresh
+scan_runners "[ubuntu-latest]" "ubuntu-latest"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! scan_runners_read "['ubuntu-latest']" "'ubuntu-latest'"; then
+  fail "$t" "the sandbox edit did not go in: scan's entry does not declare [ubuntu-latest], or cron.yml's runners moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'" \
+  && one_error_naming cron.yml "workflow says 'ubuntu-latest'" \
+  && one_error_naming cron.yml "declared ['ubuntu-latest']"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
