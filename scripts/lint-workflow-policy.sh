@@ -46,7 +46,10 @@
 # `workflows.<file>.jobs` may hold a runner, `runs-on`, alone, for a job that
 # runs elsewhere than the top-level `runner`. Such an entry asks for no
 # permissions block; only an entry that names `permissions` asks the job for
-# one. The lint does not read `runner` or a job's `runs-on` yet.
+# one. And a block on a job whose entry names no permissions fails, an empty
+# one too: GitHub reads `permissions: {}` as no permissions, where the job
+# would otherwise inherit its workflow's. The lint does not read `runner` or
+# a job's `runs-on` yet.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -199,6 +202,13 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             continue
         if job not in decl_jobs:
             err(wf, f"job '{job}' carries an explicit permissions block with no declaration")
+            continue
+        # Since task 21.5 an entry may hold a runner alone. A block on its job
+        # fails by name, an empty one too: GitHub reads `{}` as no permissions,
+        # where the job would otherwise inherit its workflow's.
+        entry = decl_jobs.get(job)
+        if not isinstance(entry, dict) or "permissions" not in entry:
+            err(wf, f"job '{job}' carries an explicit permissions block that its declaration does not name")
             continue
         diff_perms(f"job '{job}'", spec.get("permissions"), (decl_jobs.get(job) or {}).get("permissions"))
     # The D3 direction for a job: an entry that names permissions asks the job
