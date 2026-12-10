@@ -925,6 +925,57 @@ else
   fail "$t" "exit=$rc" "$out"
 fi
 
+# 19 (task 21.5, Req 7.10 as amended, the track's FR-3 and its notes): the
+# top-level `runner` is the runner of every job without one of its own
+# declared, thirteen of the repository's fourteen. A policy file that lost
+# it would hold none of those jobs to anything, and pass. The schema refuses
+# such a file first in validate, but the lint runs alone too. So the lint
+# names the key once, instead of passing or naming every job: the fault is
+# one missing line, fixed in one place. It is in the policy file and not in
+# a workflow, so the annotation points there, as the schema lint's do:
+# `::error file=catalogue-policy.yaml::`. Two runs:
+# 1. fresh()'s `runner: ubuntu-latest` line removed, every job otherwise as
+#    declared.
+# 2. `runner:` left without a value. The parser hands it over as no value,
+#    None, as it would a key that is not there, and no job can be held to
+#    it.
+# Each fails with exactly one `::error` line in the whole run, the policy
+# file's, holding `runner` and `(Req 7.10)`. Each edit is read back as parsed
+# YAML before the lint is judged.
+policy_key_line() {  # policy_key_line <needle>...: exactly one ::error line in the run, the policy file's, holding every needle and (Req 7.10)
+  local line needle
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  line=$(grep '^::error' <<<"$out")
+  [[ "$line" == "::error file=catalogue-policy.yaml::lint-workflow-policy: "* ]] || return 1
+  for needle in "$@" "(Req 7.10)"; do
+    [[ "$line" == *"$needle"* ]] || return 1
+  done
+}
+t="a policy file without the top-level runner fails once naming the key"
+fresh
+sed -i '/^runner: ubuntu-latest$/d' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" \
+  "'runner' not in y and set(y['workflows']) == {'cron.yml', 'plain.yml', 'wired-later.yml'}"; then
+  fail "$t" "the sandbox edit did not go in: the policy file still has a top-level runner, or its workflows moved"
+elif [ "$rc" -eq 1 ] && policy_key_line runner; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a policy file whose top-level runner has no value fails once naming the key"
+fresh
+sed -i 's|^runner: ubuntu-latest$|runner:|' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" \
+  "'runner' in y and y['runner'] is None and set(y['workflows']) == {'cron.yml', 'plain.yml', 'wired-later.yml'}"; then
+  fail "$t" "the sandbox edit did not go in: the policy file's top-level runner is not there without a value, or its workflows moved"
+elif [ "$rc" -eq 1 ] && policy_key_line runner; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
