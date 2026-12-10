@@ -570,6 +570,17 @@ if edit "$name" 's/^runner: .*/runner: {group: acme-runners}/'; then
   elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
   else expect "$name" 0 "$rc" "$out"; fi
 fi
+# this assertion too guards against a schema stricter than GitHub, as the one above guards the group alone: GitHub takes labels as one label or a list, and its
+# documentation's own example of a group writes one bare label, {group: ubuntu-runners, labels: ubuntu-20.04-16core}; a schema that asks for a list refuses a fork
+# that copies it. It was seen failing against the schema of slice 1.1, which held labels to a list (slice 1.1b of task 21.5)
+name="a runner written as a group with one bare label passes: {group: acme-runners, labels: linux}, the form of GitHub's own example"
+fresh
+if edit "$name" 's/^runner: .*/runner: {group: acme-runners, labels: linux}/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
 # at a job's runs-on, each assertion puts ONE job's entry into build.yml's jobs map, on one line as a flow map, right behind build.yml's own jobs: line: the
 # section holds a second one, rescan.yml's, so the insertion is anchored to build.yml's block and goes in once. The jobs are changes and gate, two jobs of
 # build.yml that its declaration does not name, so each line is a new entry and no key written twice. No line put in starts with jobs: or runs-on: of its own:
