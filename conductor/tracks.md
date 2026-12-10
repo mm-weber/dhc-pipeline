@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] go-function-presence_20261210: Which vulnerable functions each Go binary contains, read from the binary itself
+
+**Description:** govulncheck in binary mode reads which functions are compiled into a binary, as a copy of their own or as an inlined copy, but only when the binary keeps its symbol table; on a stripped binary it prints every function an advisory names as found. Four of the five images with Go binaries are stripped, and Req 6.13 to 6.16 were written around govulncheck's level names. Every Go binary is now read precisely, stripped or not: a step of this repository's own finds, in the runtime's module record, the one address govulncheck needs and gives that symbol back to the exported copy, and govulncheck, unedited, reads (measured on three stripped binaries on 2026-12-10); advisories Go's database lacks are written as OSV records under `triage/go-advisories/`; the report says per finding whether a listed function is present, the package present without it, no listed package present, or not measured; a present function forbids "not affected, code never run" unless the log shows every call into it unrun. Measured first (ADR 0007), then the step, the folder and the report test-first, the texts last (6.13 to 6.16 reworded, 6.69 added; low finding F67; the owner's decision of 2026-12-10, route A with the caller clause; task group 23).
+**Priority:** medium (no clock; no statement rests on govulncheck today)
+**Folder:** [./tracks/go-function-presence_20261210/](./tracks/go-function-presence_20261210/)
+
+---
+
 ### [ ] policy-runs-on_20261210: Each job's runner declared in the policy file and held to it
 
 **Description:** Fourteen jobs in seven workflow files name their runner in a `runs-on:` line that GitHub reads as written, thirteen `ubuntu-latest` and e2e's job pinned to `ubuntu-24.04` for kind issue 3795, and the policy file names none. The runner is declared in `catalogue-policy.yaml`, as one default for every job and an exception for e2e's job with its reason, and `scripts/lint-workflow-policy.sh` holds every job's line to it both ways, the mechanism of the schedule; a job's entry may then carry a runner without permissions. No workflow file changes. 7.7 and 7.10 are amended, no criterion is added. The fourth of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07; the owner chose on 2026-12-10 how the runner is written down: one default and its exceptions (B).
