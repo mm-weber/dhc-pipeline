@@ -976,6 +976,82 @@ else
   fail "$t" "exit=$rc" "$out"
 fi
 
+# 20 (task 21.5, slice 1.7, Req 7.10 as amended, the track's FR-2 and its
+# notes): a job is held to a runner only where it has one of its own. A job
+# that calls a reusable workflow, `uses:` at the job's level, has none:
+# GitHub refuses `runs-on` beside such a `uses:`, and the called workflow's
+# jobs run where their own `runs-on` lines say. Those jobs are held in their
+# own file, which needs its own declaration, so the calling job is passed
+# over. A job with neither `runs-on` nor `uses:` is one GitHub refuses to
+# run, and the lint names it as a job without a runner. Today the runner loop
+# passes over every job without `runs-on`, so runs 2 and 3 below pass before
+# the change and fail as tests. Three runs on plain.yml, whose declaration
+# names no jobs, each in a fresh sandbox:
+# 1. plain.yml's job `a` becomes `a: {uses: ./.github/workflows/called.yml}`,
+#    with no `runs-on` and no `steps`. It passes, with no annotation. A guard:
+#    it passes before the change and must pass after it, so that the rule for
+#    a job without a runner cannot be met by refusing every job without
+#    `runs-on`. The sandbox gains no called.yml: as a workflow file of its
+#    own the lint would then demand a declaration for it, and its jobs would
+#    be held there, in their own file, not here.
+# 2. plain.yml's job `a` loses its `runs-on` line and has no `uses:`. It
+#    fails with one line, plain.yml's, naming `job 'a'` and `runs-on`, so
+#    that the line says what the job is missing. This run fails before the
+#    change: the lint passes the job.
+# 3. the job of run 1, and plain.yml's declaration gains an entry
+#    `jobs: {a: {runs-on: ubuntu-latest}}`: a runner declared for a job that
+#    has none of its own. It fails with one line, plain.yml's, naming
+#    `job 'a'`. The declared runner holds the job to nothing, and a reader of
+#    the policy file would take it for a rule in force, as case 18 says of an
+#    entry left behind. This run fails before the change: the runner loop
+#    never compares the entry.
+# Each edit is read back as parsed YAML before the lint is judged: plain.yml's
+# jobs as written, and the policy file's runner and plain.yml's declaration.
+plain_calls() {  # plain_calls: plain.yml's job a calls a reusable workflow, with no runs-on and no steps
+  sed -i -e 's|^    runs-on: ubuntu-latest$|    uses: ./.github/workflows/called.yml|' -e '/^    steps: /d' "$SB/.github/workflows/plain.yml"
+}
+plain_calls_read='y["jobs"] == {"a": {"uses": "./.github/workflows/called.yml"}}'
+plain_no_entry='y["runner"] == "ubuntu-latest" and "jobs" not in y["workflows"]["plain.yml"]'
+t="a job that calls a reusable workflow, with no runner of its own and no entry, passes"
+fresh
+plain_calls
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/plain.yml" "$plain_calls_read" \
+  || ! reads_as "$SB/catalogue-policy.yaml" "$plain_no_entry"; then
+  fail "$t" "the sandbox edit did not go in: plain.yml's job a is not uses: ./.github/workflows/called.yml alone, or the policy file's runner or plain.yml's declaration differs"
+elif left_alone; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job with neither runs-on nor uses fails naming the workflow, the job and runs-on"
+fresh
+sed -i '/^    runs-on: ubuntu-latest$/d' "$SB/.github/workflows/plain.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/plain.yml" 'y["jobs"] == {"a": {"steps": [{"run": "true"}]}}' \
+  || ! reads_as "$SB/catalogue-policy.yaml" "$plain_no_entry"; then
+  fail "$t" "the sandbox edit did not go in: plain.yml's job a still has a runs-on line, or more than it was taken, or the policy file's runner or plain.yml's declaration differs"
+elif [ "$rc" -eq 1 ] && one_error_naming plain.yml "job 'a'" \
+  && one_error_naming plain.yml "runs-on"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a runner declared for a job that calls a reusable workflow fails naming the workflow and the job"
+fresh
+plain_calls
+sed -i 's|^  plain.yml:$|&\n    jobs:\n      a:\n        runs-on: ubuntu-latest|' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/plain.yml" "$plain_calls_read" \
+  || ! reads_as "$SB/catalogue-policy.yaml" \
+    'y["runner"] == "ubuntu-latest" and y["workflows"]["plain.yml"]["jobs"] == {"a": {"runs-on": "ubuntu-latest"}}'; then
+  fail "$t" "the sandbox edit did not go in: plain.yml's job a is not uses: ./.github/workflows/called.yml alone, or plain.yml's declaration has no entry a: {runs-on: ubuntu-latest}"
+elif [ "$rc" -eq 1 ] && one_error_naming plain.yml "job 'a'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
