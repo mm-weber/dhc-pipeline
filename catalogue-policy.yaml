@@ -349,7 +349,7 @@ consumers:
 # reason, as e2e.yml's job e2e does. A fork on machines of its own, say
 # [self-hosted, linux], edits this one line; validate then names every job
 # still on ubuntu-latest until its workflow line follows.
-runner: [self-hosted, linux]
+runner: ubuntu-latest
 
 # Req 7.10's declared map: schedule cron and permissions per workflow, plus
 # a job's entry under `jobs` where the job carries a permissions block of
