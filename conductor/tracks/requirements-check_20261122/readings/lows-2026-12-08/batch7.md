@@ -1,0 +1,230 @@
+# Batch 7, read against main at f127ebf on 2026-12-08
+
+## F39: A failing validate step hides the lints after it
+- **Status today:** still open. No commit since 2026-12-03 gave any step of the `conventions` job a condition that lets it run after an earlier failure.
+- **Evidence today:**
+  - `.github/workflows/validate.yml:12-15`: still one list of steps, `conventions:` with `name: yamllint, pin lint, policy tests`. It holds 105 steps today, against 99 at 7c6024e (counted with `grep -cE '^      - (name|uses):'` over the job's lines).
+  - `validate.yml:247` (was :230): the job's only step condition, `if: github.event_name == 'pull_request' || github.event_name == 'push'`. A grep for `if:`, `always()`, `cancelled()` and `continue-on-error` finds nothing else in the file except two comments (:143, :192).
+  - Step lines today: yamllint :22-25, chart pins and compat :29-33, revocation schema :37-38 (all three unchanged); lint-pins.sh :50-51 (was :42-43); the active-set lint :206-218 (was :189-203); the three-lint step :246-284 (was :229-268); lint-probes.sh :297-298 (was :280-281).
+  - `.github/rulesets/main_sec.json:45`: `"context": "yamllint, pin lint, policy tests"`, unchanged.
+  - `triage/LOG.md:3840-3844` (entry heading at :3828, pull request #354): "while validation had stopped one step short of its own". Unchanged.
+  - `scripts/lint-rescan-steps.sh:11-14`: "every step after the step whose id is `scan` declares an `if:` that contains `always()`". These four lines are identical to 7c6024e.
+  - `chart/valkey/chart.yaml:54-55`: `decided_at: 2026-11-23`, `review_by: 2026-12-24`. Unchanged.
+  - `scripts/lint-compat.sh:181-184`: `if review < today:` with "review_by {review} has passed". The moved-alone rule is at :175-180. No commit in the range.
+- **Changed since 2026-12-03:** five commits touched validate.yml. None changes the behaviour; two add a lint step that a red earlier step now hides, and that hides later steps when red itself.
+  - d247b73 (#494): new step "policy file schema (Req 7.12)" at :45-46, fifth of the job, plus its suite's step at :330-331.
+  - 1149073 (#478): new step "register review dates have not passed (F92; Req 9.14)" at :74-75, ninth of the job, plus its suite's step at :473-474.
+  - c4b6bef (#477): one suite step (:410-411). 64288ba (#491): the signatures step now calls `scripts/npm-audit-signatures.sh` (:562-563), and one suite step (:506-507). e2f28e8 (#495): action pins only.
+  - `scripts/lint-rescan-steps.sh` was changed by c4b6bef (#477) and 2192365 (#480), which added the concurrency rule (:21-25) and the status_previous rule (:27-39). The `always()` rule stands.
+- **Options:**
+  - 1: doable as written. Its risk sentence names the compat lapse day only. Today two more steps of the same job fail by calendar date and stand before most lints: the accepted-risk lint (step 13, :111-112) and the register-dates lint (step 9, :74-75, new).
+  - 2: doable as written, with these facts moved:
+    - The PyYAML note it cites as validate.yml:87-88 is at :110 today ("Runs after yamllint, which installs PyYAML as a dependency."). The same dependency is stated at :56-57, :73, :119-120 and :132.
+    - yamale for :31-33, :38 and :46 comes from the same `pip install` (:24).
+    - Two lint steps were added since the option was written (:45-46, :74-75).
+    - The step at :246-284 already carries an `if:` (:247), so a second condition there has to be joined to it.
+    - The model lint, `scripts/lint-rescan-steps.sh`, is in the tree and runs at validate.yml:147-148.
+  - 3: doable as written. The required checks are named today in more places than the option lists:
+    - `.github/rulesets/main_sec.json:43-71` (seven contexts).
+    - `catalogue-policy.yaml:392-399` (`governance.required_checks`), held by `scripts/lint-governance-policy.sh` (validate.yml:133-134; merged as #470 before 2026-12-03).
+    - `catalogue-policy.schema.yaml:195-198` (new, #494; a list of strings, so new names need no schema line).
+    - `SECURITY.md:180-183` ("requires seven status checks"), `docs/lanes.md:180` and `:248`.
+- **New since 2026-12-03:**
+  - A recorded run of the finding: `triage/LOG.md:5102` and `:5107-5109`, see the example.
+  - `triage/LOG.md:5110-5112`: the restoring commit's run "failed 99 steps behind the schema step, at "renovate validator signatures"", a late step, so only the last step after it was hidden.
+  - The new schema step is an early gate. A policy file it refuses stops the job at step 5, before every reader of that file.
+  - A dated trigger four days away: `triage/accepted-risk/grafana.yaml` holds 16 entries, all with `expired_at: 2026-12-12` (`grep -c expired_at` gives 17, one in a comment). Today's run of the lint warns "CVE-2026-78661 expires in 4 days (2026-12-12)".
+- **Example today:**
+  - Real: validate run 48024775705 on commit c0e68ff of pull request #494, where `kev_cieling` was written for `kev_ceiling` in `catalogue-policy.yaml`. LOG.md:5107-5109: "The job stops at its first failed step. On the drill commit the schema step is the sixth, so the 100 steps behind it were skipped and no reader ran on the misspelled file." The log counts GitHub's own set-up step; in the file the schema step is the fifth of 105.
+  - Constructed from the tree's own dates: with the day set to 2026-12-12 the accepted-risk lint, step 13, exits 1, so the 92 steps behind it would not run. That includes the workflow-policy lint (step 15), the active-set step (22) and the probe lint (25). With the day set to 2026-12-25 the compat step, step 3, exits 1 and 102 steps would not run.
+- **Run or read:** run, on a scratch copy of the tree at `/tmp/claude-1000/s/601082316524/scratchpad/lows/scratch7/copy`.
+  - `bash scripts/lint-compat.sh .` printed "review by 2026-12-24 (16 day(s) ahead)", exit 0.
+  - `DHC_TODAY=2026-12-24 bash scripts/lint-compat.sh .` printed "(0 day(s) ahead)", exit 0.
+  - `DHC_TODAY=2026-12-25 bash scripts/lint-compat.sh .` printed "::error file=chart/valkey/chart.yaml::compat decision (Req 4.8): review_by 2026-12-24 has passed (today 2026-12-25); record a dated re-decision (a new decided_at and review_by) or retire the variant", exit 1.
+  - `DHC_TODAY=2026-12-11 bash scripts/lint-accepted-risk.sh .` exit 0; with `DHC_TODAY=2026-12-12` exit 1 and 16 `::error` lines, the first "CVE-2026-78667 has lapsed: expired_at 2026-12-12 is the first day without coverage".
+  - validate.yml itself: read, not run.
+- **Not checked:** no workflow was run on GitHub. That a job skips the steps after a failed one is taken from LOG.md:5107-5109 and from GitHub's default, not observed here. The live ruleset was not read.
+
+## F89: A LOG citation can resolve to a heading inside a code block
+- **Status today:** still open.
+- **Evidence today:**
+  - `scripts/lint-log-anchors.sh:61-74`: every line matching the pattern at :65, `m = re.match(r"^(#{1,6})\s+(.*\S)\s*$", line)`, becomes a heading and a mark. Neither this script nor `lint-live-evidence.sh` holds a fence character or the word "fence" (grep count 0 in both).
+  - `lint-log-anchors.sh:77-84` (`section_text`) cuts sections at those marks; :117-120 is the `resolve` mode. Same lines as on 2026-12-03.
+  - `scripts/lint-live-evidence.sh:60` sets `ANCHORS=...lint-log-anchors.sh`; :151 calls `subprocess.run(["bash", anchors, "resolve", root, *asked], ...)`.
+  - A second reader with the same pattern, not in the entry: `lint-live-evidence.sh:137-146` builds the set of headings inside dated entries with the same `re.match` at :139 and no fence tracking. It was there on 2026-12-03 too.
+  - `triage/LOG.md` (5144 lines): 14 fence lines, :59 to :1237, seven blocks. An awk pass over the file prints no line starting with `#` inside a fence.
+- **Changed since 2026-12-03:** nothing that bears on it. The two scripts and `scripts/lint-log-anchors_test.sh` have no commit in the range. LOG.md gained entries through 1149073 (#478), f7f96db (#486), 0f7abaa (#490) and d247b73 (#494), none with a fence.
+- **Options:**
+  - 1: doable as written, as a slice of its own. The two clusters it names as a home, 3.9 and 3.16, are merged (#463 and #470; `conductor/tracks/requirements-check_20261122/plan.md:111`, `:126`), and F22's section reader and F31's resolve mode already use the resolver. The option names "the resolver" only; the second reader at lint-live-evidence.sh:137-146 is not named in it.
+  - 2: doable as written. Nothing to do.
+- **New since 2026-12-03:** nothing.
+- **Example today:** constructed. A LOG.md with a real heading and, inside a fence, the line `## fake heading`; an exception whose `ref:` is `LOG.md#fake-heading` passes the lint.
+- **Run or read:** run, in `/tmp/claude-1000/s/601082316524/scratchpad/lows/scratch7/f89` with a copy of the script.
+  - `bash scripts/lint-log-anchors.sh resolve root 'LOG.md#fake-heading' 'LOG.md#2026-12-08-a-real-heading' 'LOG.md#nothing-here'` printed `ok LOG.md#fake-heading`, `ok LOG.md#2026-12-08-a-real-heading`, `no LOG.md#nothing-here`, exit 0.
+  - `bash scripts/lint-log-anchors.sh refs root`, with one exception citing the fenced line, printed "lint-log-anchors: 1 exception ref(s) resolve to LOG.md headings", exit 0.
+  - On a copy of today's LOG.md with the fenced line appended, `resolve` printed `ok LOG.md#fake-heading`; on the unchanged copy it printed `no`.
+  - On the scratch copy of the tree, `bash scripts/lint-log-anchors.sh all .` printed "16 exception ref(s) and 13 statement citation(s) resolve to LOG.md headings", exit 0.
+- **Not checked:** how GitHub renders the file. `~~~` fences were not probed. The effect of a fenced line on the second reader (lint-live-evidence.sh:137-146) was read, not run.
+
+## F44: Only the version part of a tag is checked
+- **Status today:** partly fixed, as on 2026-12-03 (by #469, before the range). The OS part and the variant suffix are checked. The number of tags and their order are not, and build.yml still takes the last tag.
+- **Evidence today:**
+  - `scripts/lint-pins.sh:343-428` (was :331-415; header comment at :115-124, was :103-112): the tag-shape check. The loop at :408-421 judges each tag alone, `elif not shape.match(tag):` at :420. There is no count and no order comparison.
+  - `.github/workflows/build.yml:413-415`: "The full release tag is the third of the definition's three tags" and `fullref=$(printf '%s\n' "$TAGS" | tail -n 1)`. Same lines.
+  - `build.yml:300-303`: the list is emitted in the definition's order, `yq '.tags[]' "$f" | tr -d '"' | sed "s#^#${img}:#"`.
+  - `scripts/refresh-definition.sh:119-120`: still the literal `alpine3\.23` in both sed lines. No commit in the range.
+  - `docs/CONVENTIONS.md:15-33` (Naming; the Check sentence at :24-33). It ends at :32-33: "That a release carries both aliases is read at review." The order of the tags is not mentioned there.
+  - `.specs/dhc-catalogue-mvp/requirements.md:112` (Terms): "the third of a definition's three tags, for example `13.1.3-alpine3.23`".
+  - All seven definitions carry three tags in the order major, major.minor, full (`image/*/image.yaml`, `tags:` at :6-9; valkey-compat at :20-23). grafana is at `13.1.7-alpine3.23`.
+- **Changed since 2026-12-03:** nothing that bears on it. 64288ba (#491) added 12 comment lines to the head of lint-pins.sh and changed its npm audit reading, which moved every line below by 12. e2f28e8 (#495) changed action pins in build.yml and moved grafana to 13.1.7. `docs/CONVENTIONS.md:15-33` is identical to 7c6024e.
+- **Options:**
+  - 1: doable as written, and it is today's state: F28's fix is merged (#469, plan.md:123) and nothing more was added. The risk the option names is what remains.
+  - 2: changed. "The F28 slice" is merged, so the check can no longer be "one more test case inside the same slice"; it would be a new slice on lint-pins.sh. Of its four items, two are done: the OS segment (lint-pins.sh:372-387) and the suffix, which is read from the `variant:` key (:388-394), not from the directory as the option words it. Two are open: exactly three tags, and their order. The line it cites as build.yml:382 is :415 today. CONVENTIONS.md:32-33 would no longer be true as written.
+  - 3: doable as written.
+- **New since 2026-12-03:** nothing.
+- **Example today:** constructed. `image/hardened-app/image.yaml` with its three tags reversed (full tag first, `0-alpine3.23` last) passes the pin lint, and the line build.yml:415 would read is `ghcr.io/mm-weber/dhc/hardened-app:0-alpine3.23`, an alias.
+- **Run or read:** run, `bash scripts/lint-pins.sh .` on the scratch copy, one changed file per run, restored after each. The last line was computed with a Python stand-in for build.yml:301-303 piped to `tail -n 1`; build.yml itself was not run.
+  - Unchanged tree: "lint-pins: all pinning conventions satisfied", exit 0; last line `...hardened-app:0.1.1-alpine3.23`.
+  - Reversed order: satisfied, exit 0; last line `...hardened-app:0-alpine3.23`.
+  - One tag only (`0-alpine3.23`): satisfied, exit 0; last line `...hardened-app:0-alpine3.23`.
+  - Four tags (full, major, full again, major.minor): satisfied, exit 0; last line `...hardened-app:0.1-alpine3.23`.
+  - Control, grafana's first tag as `13-debian12-totally-wrong`: "release tag shape: '13-debian12-totally-wrong' is not 13.1.7-alpine3.23 or its major or major.minor alias (13-, 13.1-) (CONVENTIONS Naming)", exit 1.
+  - Control, `0.1.1-alpine3.22` on hardened-app: "release tag shape: '0.1.1-alpine3.22' is not 0.1.1-alpine3.23 or its major or major.minor alias (0-, 0.1-)", exit 1.
+- **Not checked:** `scripts/lint-pins_test.sh` was not run. What the comparator and `scripts/apply-tags.sh` do with an alias as the full tag was not followed. A base bump through refresh-definition.sh was read, not run.
+
+## F40: The lint does not check which build frontend a definition names
+- **Status today:** still open.
+- **Evidence today:**
+  - `scripts/lint-pins.sh:304-310` (was :292-298): "Frontend pin (ADR 0001): any '# syntax=' line carries a digest". Only `${DIGEST_RE}` is matched.
+  - `lint-pins.sh:312-318` (was :300-305): a definition must have a `# syntax=` line on line 1. No name is compared.
+  - `lint-pins.sh:112-113` and `:868-869` (were :100-101, :856-857): "The '# syntax=' frontend tag is the build tool's OS, not the image's, and is not read."
+  - `lint-pins.sh:949-953` (was :938-941): the pair parity compares the `# syntax=` line between two definitions of one repository only.
+  - `renovate.json5:96`: `"syntax=(?<depName>dhi\\.io/[^:@\\s]+):..."`, unchanged.
+  - `docs/user-manual.md:3257` (was :2774): the trust table row "Build frontend `dhi.io/build`".
+  - All seven definitions name `dhi.io/build:2-alpine3.23@sha256:...` on line 1. No script outside the test suites holds the string `dhi.io/build`, and neither `catalogue-policy.yaml` nor its schema holds a frontend key (grep, no hit).
+- **Changed since 2026-12-03:** nothing that bears on it. 64288ba (#491) moved the lines of lint-pins.sh by 12. The manual grew above the row.
+- **Options:**
+  - 1: doable as written.
+  - 2: doable as written, as a slice of its own: cluster 3.12, which it names as a home, is merged (#466, plan.md:117). For the variant "a name read from one place, e.g. the policy file": since d247b73 (#494) the policy file has a strict schema, and `catalogue-policy.schema.yaml:5-6` says "a new key of the policy file needs its line here in the same pull request".
+- **New since 2026-12-03:**
+  - `docs/decisions/rfc-0002-substrate-choice.md` (1786d88, #473, an RFC for discussion) names the same gap from the fork's side at :86-88: "No declared value names the build tool. Line 1 of each definition (`# syntax=dhi.io/build:2-alpine3.23@sha256:...`) and the login step choose it."
+  - The same RFC at :233-235 proposes that "rules that only make sense for one substrate (the `# syntax=` pin, ...) move into the adapter's lint".
+- **Example today:** constructed. Line 1 of `image/hardened-app/image.yaml` changed to `# syntax=example.com/lookalike/build:2-alpine3.23@sha256:<the same 64 hex>` passes the pin lint.
+- **Run or read:** run, `bash scripts/lint-pins.sh .` on the scratch copy, one changed file per run.
+  - `example.com/lookalike/build:2-alpine3.23@sha256:3ae5...040b` on hardened-app: "lint-pins: all pinning conventions satisfied", exit 0.
+  - `docker/dockerfile:1@sha256:` followed by 64 times `a`: satisfied, exit 0.
+  - Control, `dhi.io/build:2-alpine3.23` without a digest: "'# syntax=' must pin the frontend by @sha256 digest (64 hex)", exit 1.
+  - The look-alike on `image/valkey/image.yaml` alone: "variant parity ... must build byte-equal source (frontend pin, vars:, url:, checksum:). They differ", exit 1. So a pair is caught only when one side changes.
+- **Not checked:** whether the build would fail on another frontend (needs docker and the registry). What Renovate does with a line its pattern no longer matches.
+
+## F56: The README half of the compat decision is unchecked
+- **Status today:** still open.
+- **Evidence today:**
+  - `scripts/lint-compat.sh` (191 lines, Python at :53-191) opens the base's chart.yaml (:73), the policy file (:91), each chart.yaml (:108) and each image.yaml (:125). `grep -n -i readme scripts/lint-compat.sh` finds nothing.
+  - No script outside the test suites reads a chart's README (grep for `chart/.*README` over `scripts/*.sh`, no hit).
+  - `chart/chart.schema.yaml:41`: `issue: str()`.
+  - `chart/valkey/README.md:76-154`: the section "## Compat-variant decision (Req 4.5)". The dated re-decision starts at :143, "**Re-decided 2026-11-23, for one month.**".
+  - `docs/CONVENTIONS.md:34-39` (the Variants rule): "Check: `scripts/lint-compat.sh` (a chart deploying a compat variant carries its `compat:` decision; that a `-dev` image is never deployed is read at review)." The README half is not named.
+  - `.specs/dhc-catalogue-mvp/requirements.md:181` (Req 4.5): "and SHALL document that decision in its chart's README."
+  - No file in the tree links to the section's anchor (grep for `compat-variant-decision`, no hit), so the link check at validate.yml:85-91 would not notice the section leaving.
+- **Changed since 2026-12-03:** nothing that bears on it. lint-compat.sh, its suite, chart.schema.yaml, the valkey README and chart.yaml have no commit in the range. `docs/CONVENTIONS.md:15-45` is identical to 7c6024e.
+- **Options:**
+  - 1: changed. F28's fix is merged (#469) and did not mark the README half, so this is now one sentence of its own at CONVENTIONS.md:37-39, no longer "none beyond F28's marking". `scripts/lint-conventions.sh:108-113` refuses a rule that has both `Check:` and the exact words "Held at review."; the rule's existing wording for a part left to review is "is read at review" (:32-33, :38-39).
+  - 2: doable as written. The schema already uses `regex()` at chart.schema.yaml:36-37.
+  - 3: doable as written. The heading to look for is at chart/valkey/README.md:76.
+- **New since 2026-12-03:** nothing.
+- **Example today:** constructed. `chart/valkey/chart.yaml` with `issue: n/a`, and `chart/valkey/README.md` without its compat section or deleted outright, pass both checks of validate.yml:29-33.
+- **Run or read:** run on the scratch copy. Local yamale is 6.1.0, the version pinned at `.github/requirements-ci.txt:23`.
+  - `issue: n/a`: `yamale -s chart/chart.schema.yaml chart/valkey/chart.yaml` printed "Validation success!", exit 0; `bash scripts/lint-compat.sh .` printed "1 compat decision(s), every review-by date ahead, every deployed compat variant decided", exit 0.
+  - README lines 76-154 removed: `bash scripts/lint-compat.sh .` same output, exit 0.
+  - README deleted: same output, exit 0.
+- **Not checked:** `scripts/lint-compat_test.sh` was not run. A second compat variant was not constructed.
+
+## F61: The none-proof report is not printed on every validation run
+- **Status today:** still open.
+- **Evidence today:**
+  - `scripts/lint-probes.sh:99`: `echo "lint-probes: ${n}: proof none, ${preason} (Req 5.9)"`. It runs at `.github/workflows/validate.yml:297-298` (was :280-281), a step with no `if:`, the 25th of the job.
+  - `lint-probes.sh:48-57`: a malformed active set or proofs map prints the refusal and exits 1 before any line.
+  - `scripts/definition-lib.sh:247`: `print("\t".join(str(v) for v in (name, entry.get("kind", ""), entry.get("reason", ""))))`. `lint-probes.sh:61-64` reads the answer line by line.
+  - `catalogue-policy.yaml:142` (was :139): `proofs: {}`.
+  - The "every run" sentence, today's places from the entry's list:
+    - `requirements.md:203` (Req 5.9, was :186; same text) and `:31`.
+    - `design.md:1106`, `:1128`, `:1719`, `:2381` (were :1039, :1061, :1588, :2242).
+    - `docs/user-manual.md:572`, `:2680`, `:3316` (were :549-550, :2201, :2833).
+    - `docs/CONVENTIONS.md:406-407` (was :405).
+    - `validate.yml:294-295` (was :277-278) and `lint-probes.sh:25-26`.
+  - Three more places carry the same sentence and are not in the entry's list; all three were there at 7c6024e:
+    - `catalogue-policy.yaml:132-134`: "the probe lint prints the entry by name on every validation run, so the gap is never silent".
+    - `scripts/definition-lib.sh:203-204`.
+    - `docs/live-evidence.md:149`, row 5.9: "reported by name on every validation run ... green with it, as every validation run since".
+- **Changed since 2026-12-03:** nothing that fixes it. lint-probes.sh has no commit in the range. 7ca2272 (#485) changed definition-lib.sh from :273 down, not `proof_entries` (:219-249). The documents moved as listed.
+- **Options:**
+  - 1: doable as written.
+  - 2: doable as written; it still depends on F39's option 2 for the main cause. The reason check that would refuse a newline is at definition-lib.sh:242-245. Since d247b73 (#494) a second place judges the same field, `catalogue-policy.schema.yaml:290-292` (`reason: str(required=False)`), and it passes a reason on several lines (run below).
+  - 3: doable as written, but the list is longer than "the eleven places": the three places above are not in it.
+- **New since 2026-12-03:** the schema step (validate.yml:45-46, #494) stands 20 steps before the probe lint and reads the same `proofs:` map. A map it refuses (for example a kind outside `chart` and `none`) stops the job at step 5, so the probe lint's own refusal and any none line are not reached on that run.
+- **Example today:**
+  - Real, recorded while a none proof was declared: validate run 41135329824 on pull request #354 (2026-10-30). `triage/LOG.md:3852-3854`: "The proofs entry for drill-app (`catalogue-policy.yaml`, kind none) stayed; the probe lint runs after the active-set step and was not reached."
+  - The ledger row at docs/live-evidence.md:149 says "as every validation run since" of the run of 2026-10-18.
+  - Constructed, for today's tree: an eighth active definition with `kind: none` and a two-line reason prints only the first line.
+- **Run or read:** run, `bash scripts/lint-probes.sh .` on the scratch copy with `image/hardened-app` copied to `image/probe-app`, `probe-app` added to `active_set` and a `proofs:` entry for it; restored after.
+  - Unchanged tree: "7 active definition(s): 7 covered by 4 probe registration(s), each executed once per install, 0 declared none", exit 0.
+  - One-line reason: "lint-probes: probe-app: proof none, onboarding: the chart follows the first publish (Req 5.9)", "1 declared none", exit 0.
+  - Reason as a block of two lines (`reason: |`): the same line with the first line only; the second line ("second line: it will never get a chart") appears nowhere; exit 0. `proof_entries` printed the entry as two lines. `bash scripts/lint-policy-schema.sh .` on the same file: "catalogue-policy.yaml holds to catalogue-policy.schema.yaml (Req 7.12)", exit 0.
+  - Reason folded (`reason: >-`): printed whole on one line, exit 0.
+  - The good entry plus `hardened-app: {kind: smoke}`: lint-probes printed the refusal and "the proofs declaration is malformed; nothing checked (Req 5.10)", exit 1, with no line for probe-app. lint-policy-schema.sh printed "proofs.hardened-app.kind: 'smoke' not in ('chart', 'none') (Req 7.12)", exit 1.
+- **Not checked:** run 41135329824 was not read; the LOG's sentence is taken as recorded. Whether other validate runs between 2026-10-18 and 2026-11-07 failed before the probe lint was not counted.
+
+## F83: A string permissions block crashes the workflow lint instead of naming the value
+- **Status today:** still open.
+- **Evidence today:**
+  - `scripts/lint-workflow-policy.sh:101-108`: `diff_perms` does `actual = actual or {}` and then `actual.get(k) != wanted.get(k)` (:105). It is called on the workflow's block at :110 and on each declared job's at :119. Same lines as on 2026-12-03.
+  - `lint-workflow-policy.sh:47-49`, the script's own aim for unparseable YAML: "Catch it here, by name, rather than crashing with a traceback."
+  - `docs/lanes.md:184`: "Each fails naming the value, file or entry that differs." Same line number.
+  - No workflow uses the one-word form (grep for `permissions:` followed by a value on the same line over `.github/workflows`, no hit).
+- **Changed since 2026-12-03:** nothing in the script (no commit in the range). d247b73 (#494) appended a sentence about the schema to lanes.md:184; the cited sentence is unchanged.
+- **Options:**
+  - 1: doable as written.
+  - 2: doable as written.
+- **New since 2026-12-03:**
+  - `catalogue-policy.schema.yaml:231-232` (d247b73, #494) states the crash in a comment: "A block written as one word (GitHub's read-all, write-all) is no map: the reader ends on a Python trace there, and here it fails by its key."
+  - The schema (`permissions: map(enum('read', 'write', 'none'), key=str())` at :240 and :265) covers the policy file's side only. The one-word form in a workflow file is still reported by the traceback alone. Since a declaration can no longer be one word, a one-word block in a workflow can never equal its declaration.
+  - `triage/LOG.md:5129-5130` (2026-12-08): "Several readers judge no value. `scripts/lint-workflow-policy.sh` holds each workflow file equal to its declaration".
+- **Example today:** constructed. `.github/workflows/e2e.yml` with its block at :25-27 replaced by `permissions: write-all`: the lint ends with a Python traceback and exit 1, and no `::error` line names the file or the value.
+- **Run or read:** run, `bash scripts/lint-workflow-policy.sh .` on the scratch copy, restored after each.
+  - Unchanged tree: "every workflow schedule, dispatch input and permissions block matches catalogue-policy.yaml", exit 0.
+  - e2e.yml with `permissions: write-all`: `AttributeError: 'str' object has no attribute 'get'` from `diff_perms`, exit 1, no `::error` line. The same with `read-all`.
+  - build.yml's declared job `release` with `permissions: read-all`: the same traceback, exit 1.
+  - A job with no declaration (e2e.yml's `affected`) given `permissions: read-all`: named, "job 'affected' carries an explicit permissions block with no declaration (Req 7.10)", exit 1.
+  - The policy side, `workflows.e2e.yml.permissions: read-all` in `catalogue-policy.yaml`: `bash scripts/lint-policy-schema.sh .` printed "workflows.e2e.yml.permissions: 'read-all' is not a map. (Req 7.12)", exit 1; lint-workflow-policy.sh on the same file ended with the same traceback.
+- **Not checked:** `scripts/lint-workflow-policy_test.sh` was not run; a grep of it for `write-all`, `read-all` and "not a map" finds no case.
+
+## F82: yamllint skips three paths
+- **Status today:** still open.
+- **Evidence today:**
+  - `.yamllint.yaml:17-20`: `ignore: |` with `data/`, `temp/`, `chart/*/templates/`. No commit in the range.
+  - `.github/workflows/validate.yml:22-25`: `yamllint .`, unchanged.
+  - `data/` holds 12 files: 11 `.md` and one `.json`, no `.yaml` or `.yml` (`find`, count 0).
+  - `temp/` is not in the tree; `.gitignore:5` is `temp/`.
+  - One chart has templates, `chart/hardened-app/templates/` (`_helpers.tpl`, `deployment.yaml`, `service.yaml`). `deployment.yaml:4` is `name: {{ .Release.Name }}`.
+  - `.specs/dhc-catalogue-mvp/requirements.md:279` (Req 7.2, was :256; same text): "SHALL run yamllint on changed YAML files".
+  - `docs/lanes.md:278` (was :273 at 7c6024e) already names the three skips, without the reasons: "over every YAML file, not only changed ones, except the `ignore` list in `.yamllint.yaml` (`data/`, `temp/`, `chart/*/templates/`)".
+  - `docs/live-evidence.md:221` (row 7.2) and `docs/CONVENTIONS.md` do not name them (CONVENTIONS mentions yamllint only at :148, about pins).
+- **Changed since 2026-12-03:** nothing that bears on it. 7218129 (#474) added `data/dhi-terms-2026-12-04.md` and `data/docker-terms-excerpts-2026-12-04.md`; 1149073 (#478) added `data/spike-cosign-v3-2026-12-05.md`. All three are Markdown.
+- **Options:**
+  - 1: doable as written.
+  - 2: doable as written. Today it changes no result: with `data/` taken out of the list, `yamllint .` reads no file under `data/` and exits 0 (run below).
+  - 3: doable as written. One document already names the three skips (lanes.md:278); the reasons are written nowhere outside the review's own files.
+- **New since 2026-12-03:** nothing in the tree. One observation from the run: the two bare patterns match at any depth. A file under `triage/data/` was skipped as well as one under `data/`. The tree holds no other directory named `data` or `temp` (`find`).
+- **Example today:** constructed. A file `data/broken.yaml` holding `key: [unclosed` passes `yamllint .`; the same file as `triage/broken-control.yaml` fails it.
+- **Run or read:** run on the scratch copy with yamllint 1.38.0, the version pinned at `.github/requirements-ci.txt:18`.
+  - Unchanged tree: `yamllint .` exit 0, line-length warnings only.
+  - The broken file placed at `data/`, `temp/`, `triage/data/`, `chart/hardened-app/templates/` and `triage/broken-control.yaml`: `yamllint -f parsable .` exit 1 with one error, "./triage/broken-control.yaml:2:1: [error] syntax error: expected ',' or ']', but got '<stream end>' (syntax)". `yamllint --list-files .` lists none of the other four.
+  - `yamllint -f parsable data/broken.yaml`, named directly: exit 0, nothing printed.
+  - `data/` removed from the ignore list, no file added: exit 0, 0 errors, 0 files under `./data/` listed.
+  - `chart/hardened-app/templates/deployment.yaml` linted alone with the default rules: errors from line 4 on, among them "syntax error: expected the node content, but found '-'" at 6:7.
+- **Not checked:** whether the chart render in chart.yml reads every template file. Local PyYAML is 6.0 against the pin 6.0.4 at `.github/requirements-ci.txt:33`.
+
+## Seen on the way
+- `docs/lanes.md:180` lists six required checks; `.github/rulesets/main_sec.json:45-69`, `catalogue-policy.yaml:393-399` and `SECURITY.md:180-183` hold seven. "PR body" (main_sec.json:69) is not in the lanes sentence, and lanes.md does not contain the words "PR body" at all.
+- `scripts/lint-accepted-risk.sh:280` closes with a count that is not the number of annotations: run with `DHC_TODAY=2026-12-12` it printed 16 `::error` lines and then "lint-accepted-risk: 1 violation(s)".
