@@ -1,10 +1,10 @@
 {
   "id": "policy-registry_20261209",
   "type": "feature",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-12-09T14:10:00Z",
-  "updated_at": "2026-12-09T21:55:00Z",
-  "description": "Every definition's image line held to verification.registry, the declared registry namespace, in validation by one script with a suite, which the build calls for its own definition in place of four lines of its own; the namespace's form in the schema; the registry's host left as text at the two logins and the e2e pull credentials by the owner's decision of 2026-12-09, with one row in the register of steps done by hand; the third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.15 added; task 21.4)",
+  "updated_at": "2026-12-10T14:30:00Z",
+  "description": "Every definition's image line held to verification.registry, the declared registry namespace, in validation by one script with a suite, which the build calls for its own definition in place of four lines of its own; the namespace's form in the schema; the registry's host left as text at the two logins and the e2e pull credentials by the owner's decision of 2026-12-09, with one row in the register of steps done by hand; the third of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07 (Req 7.15 added; task 21.4; completed 2026-12-10, #505 and #507)",
   "spec_path": "conductor/tracks/policy-registry_20261209/spec.md",
   "plan_path": "conductor/tracks/policy-registry_20261209/plan.md"
 }
