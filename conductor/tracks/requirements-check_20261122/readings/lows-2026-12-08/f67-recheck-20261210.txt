@@ -1,0 +1,22 @@
+F67 re-check 2026-12-10 (main 183a90f, govulncheck pinned v1.6.0 at build.yml:852)
+
+Source read: github.com/golang/vuln tag v1.6.0, commit 19b0bb6a272792b9afa8a6983c3e9b9a1816947f (2026-07-09).
+- internal/buildinfo/additions_scan.go ExtractPackagesAndSymbols: SymbolInfo(funcSymName) on the ELF symbol table; ErrNoSymbols (no .symtab, i.e. -s) returns modules only, no symbols. With .symtab: every pclntab function plus its InlineTree entries.
+- internal/vulncheck/binary.go:105-114: len(bin.PkgSymbols)==0 -> allKnownVulnerableSymbols(affVulns) ("go.mod-level precision", #57764); else packagesAndSymbols(bin).
+- binary.go:96-131: module findings for every affecting vuln; package findings for vulnerable packages present in pkgSymbols; symbol findings via binVulnSymbols. witness.go:396 binaryCallstacks sets Function, so JSON trace[0].function is set.
+- vulncheck.go:298 ForSymbol: an advisory with no packages counts every symbol of the module.
+- cmd/govulncheck/testdata/strip: vuln.go is "import _ golang.org/x/text/language; func main() {}", built with -ldflags "-s -w" (internal/test/buildtest.go:71); strip.ct expects "=== Symbol Results ===" with GO-2021-0113 (12 symbols "found") and GO-2020-0015 (3).
+Meaning per level: with .symtab: symbol = function in binary (inlined included); package = package in, vulnerable functions not; module only = none of the advisory's packages in the binary. Without .symtab: every advisory naming packages comes out at symbol level with all its functions; module only only for an advisory naming no package. No row: Go database has no advisory.
+
+Measured here:
+- scripts/govulncheck-report.sh fed the strip test's finding shape (module, package, symbol findings for GO-2021-0113) renders "| symbol | GO-2021-0113 | CVE-2021-38561, GHSA-ppp9-7jff-5vj2 | golang.org/x/text | v0.3.0 | golang.org/x/text/language | Parse |". Fixture: scratchpad f67/strip.json.
+- hello world, go build: readelf -S .symtab 1, .gopclntab 1; with -ldflags '-s -w': .symtab 0, .gopclntab 1.
+
+Repo facts on 183a90f:
+- Stripped Go builds: image/hardened-app/image.yaml:64-66, image/cert-manager-{controller:111-113,webhook:91-93,cainjector:91-93} ldflags -w -s. grafana's bundled plugins stripped upstream (LOG 2026-10-13, LOG:1854-1855). grafana server keeps .symtab (LOG:2015-2016). Active set: hardened-app, cert-manager x3, grafana, valkey, valkey-compat.
+- Texts carrying "stripped = module only / not measured": scripts/govulncheck-report.sh:19-23, scripts/govulncheck-report_test.sh:14 and :269, triage/README.md:202, design.md Reachability evidence passage ("one reported at module level only proves nothing either way, which is also what a stripped binary looks like"), triage/LOG.md:1261 ("the binary is stripped, govulncheck stops at module level") and :2023-2026 ("That is the 'not measured' row ... reserves for a stripped binary").
+- Texts right: triage/README.md:456-459, design.md:565-566, triage/upstream/checks/grafana-*-symbols.sh headers.
+- govulncheck-report.sh:19 package "undecided, not safe" vs triage/README.md:201 "Citable" and :451-453 (kind govulncheck = package-level result).
+- Req 6.14 (requirements.md:227) symbol forbids; 6.15 (:228) "at symbol or package level"; 6.16 (:229) module only unmeasured, never cited.
+- No statement uses Evidence kind govulncheck (LOG:4730-4780: five function-table, one structural). kin-openapi entries: "What govulncheck could measure: nothing" (LOG:2399, 2539, 2666, 2828, 2965), Go database had no advisory. CVE-2026-100351 entry calls the absent package "the stronger case".
+- Real table: LOG:2096-2099 (drill-app, -w only, govulncheck v1.6.0): symbol GO-2020-0020 ServeHTTP, symbol GO-2025-3553 ParseUnverified.

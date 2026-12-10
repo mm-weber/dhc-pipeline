@@ -1,0 +1,264 @@
+# Batch 5, read against main at f127ebf on 2026-12-08
+
+## F41: CONVENTIONS.md still says the drill definition declares a none proof
+- **Status today:** still open. No commit since 2026-12-03 changed the sentence.
+- **Evidence today:**
+  - docs/CONVENTIONS.md:414-416 (was :412-414): "reference instance declares one: the drill definition" (:415), "of task 16.2, which no chart will ever deploy." (:416).
+  - catalogue-policy.yaml:138-140 (was :135-137): "The reference instance declared one, the drill definition (task 16.2), which no chart would ever deploy, until its retirement (task 16.16, LOG 2026-11-07); every active definition is chart-proved."
+  - catalogue-policy.yaml:142 (was :139): `proofs: {}`.
+  - `ls image/` in the tree: seven directories (cert-manager-cainjector, cert-manager-controller, cert-manager-webhook, grafana, hardened-app, valkey, valkey-compat), no drill-app.
+  - docs/CONVENTIONS.md:394-395 (was :392-393): "The reference instance activates all seven". catalogue-policy.yaml:90-97 lists the same seven under `active_set`.
+  - catalogue-policy.yaml:121-125 (at 7c6024e :118-122): `- definition: drill-app`, "reason: the live-drill fixture, retired with pull request 378 (task 16.16)".
+- **Changed since 2026-12-03:** nothing that bears on it.
+  - docs/CONVENTIONS.md was edited by #474, #478, #491, #494, #495 and #499. `git diff 7c6024e origin/main -- docs/CONVENTIONS.md` has no hunk between :170 and :760. The sentence moved two lines down because the hunk at :154 (the npm signature retry text of #491, 64288ba) added two lines.
+  - catalogue-policy.yaml gained three comment lines at :8-10 with #494 (d247b73), which moved its lines by three.
+  - `git log -S'reference instance declares one' 7c6024e..origin/main` finds only #474 (7218129), which added the sheet that quotes the sentence.
+- **Options:**
+  - 1: doable, with two pointers out of date.
+    - It names "CONVENTIONS.md:222-226". Today the sentence is at :414-416, and :222-226 is the rule on unpinned apk packages ("names, never versions: the DHI model ships base fixes by rebuilding"). The number comes from the first reading (conductor/tracks/requirements-check_20261122/readings/r1.md:70).
+    - Both clusters it could "ride in" merged on 2026-12-03: conductor/tracks/requirements-check_20261122/plan.md:123 "[x] **3.15 Conventions checked** (F28) ... (merged, #469)" and :128 "[x] **3.17 Documents** ... (merged, #471)". The edit needs another pull request.
+  - 2: doable as written (nothing to do).
+- **New since 2026-12-03:**
+  - conductor/tracks/requirements-check_20261122/low-findings-suggestions.md:27-31 (in the repository since #474, 2026-12-05) holds a written suggestion for this finding: option 1, with cluster 3.15 as the reason, which has merged. That is the file's text, not a result of this reading.
+  - #494 added catalogue-policy.schema.yaml. Its :56 `proofs: map(include('proof'), key=str())` and :291 `kind: enum('chart', 'none')` hold the shape of a proofs entry. It checks the policy file, not the sentence.
+  - No new sentence repeats the claim. `grep -rn "reference instance declare"` over the tree finds CONVENTIONS.md:415, the policy file's past-tense comment (:138) and the review track's own files.
+- **Example today:** real.
+  - #286 (1b941ea) added the drill definition with the first none proof. docs/live-evidence.md:149 (row 5.9) records the lint printing `drill-app: proof none, live-drill fixture, never installed by design (task 16.2) (Req 5.9)` and counting `1 declared none`.
+  - #378 (b90900f) retired it (triage/LOG.md:4216 "## 2026-11-07: the drill definition retired, the drill program closed (task 16.16)").
+  - Today a reader who follows CONVENTIONS.md:415 to the policy file finds `proofs: {}` at :142, and the lint counts none.
+- **Run or read:** run.
+  - The tree was checked first: sha256 of five tree files (CONVENTIONS.md, catalogue-policy.yaml, design.md, user-manual.md, build.yml) equals `git show origin/main:<file>`, and `git rev-parse --short origin/main` prints f127ebf.
+  - The tree was copied to /tmp/claude-1000/s/601082316524/scratchpad/lows/scratch5/copy. `scripts/lint-probes.sh .` there printed `lint-probes: 7 active definition(s): 7 covered by 4 probe registration(s), each executed once per install, 0 declared none (Req 5.5, 5.8, 5.9)`, exit 0.
+  - `. scripts/definition-lib.sh; proof_entries .` printed nothing, exit 0.
+- **Not checked:** the log of validate run 39107650952 that the ledger cites (no network).
+
+## F42: The builder contract says nothing downstream reads a definition; several steps do
+- **Status today:** still open. The paragraph's wording is unchanged; it moved from :2752-2757 to :3235-3243. One more downstream reader was added by #485 (7ca2272).
+- **Evidence today:**
+  - docs/user-manual.md:3235 (was :2752): "**Downstream reads outputs only, already true by construction.**"
+  - docs/user-manual.md:3240 (was :2757): "None of them reads a definition to learn about an image."
+  - docs/user-manual.md:3241-3242: "a backend that produces these two outputs from that one input is a drop-in".
+  - docs/user-manual.md:3201-3210 (the sheet said :2719-2725): the Input paragraph names as readers "the build compiles it", "Renovate rewrites its `vars:` block", "the lints read its pins and its `# authenticity:` marker" and "the active set names it by directory (Req 1.13)". No downstream step is in that list.
+  - scripts/compile-vex.sh:66-67 (file unchanged): "The product name is the last path segment of the definition's `image:`, not the definition's directory name." :79 `DEF_FILE="$ROOT/image/${DEFINITION}/image.yaml"`, :81 `repo="$(published_repository "$DEF_FILE")"`.
+  - scripts/compile-vex.sh:85-89: the exception file is keyed by definition, `$ROOT/triage/accepted-risk/${DEFINITION}.yaml`.
+  - scripts/enumerate-catalogue.sh:10-11 (file unchanged): "Repositories are the distinct `image:` values across <root>/image/*/ definitions". :57-64: `for f in "$ROOT"/image/*/image.yaml; do`, `repo=$(published_repository "$f")`, `done < <(definition_tags "$f")`.
+  - scripts/scan-image.sh:53-54 (file unchanged): `accepted="triage/accepted-risk/${DEFINITION}.yaml"`.
+  - .github/workflows/rescan.yml:1139-1149 (was :1044-1055): the page's definition list, `"$(published_repository "image/$n/image.yaml")" "$(definition_tags "image/$n/image.yaml" | paste -sd,)"` (:1143).
+  - scripts/check-inactive-digests.sh:77-85 (file unchanged): `def="$ROOT/image/$name/image.yaml"`, `repo=$(published_repository "$def")`, then the `tags` list read with PyYAML.
+  - scripts/check-authenticity.sh:94-98 (was :90-94): `for f in "$ROOT"/image/*/image.yaml; do`, `class=$(authenticity_class "$f")`.
+  - Readers the entry's list does not name, all there on 2026-12-03 too (`git grep` at 7c6024e lists the same 18 files as the tree):
+    - scripts/check-visibility.sh:100-102, called at rescan.yml:504.
+    - scripts/check-removed.sh:73-75, called at rescan.yml:562.
+    - scripts/definition-of.sh:239-241, called at rescan.yml:271.
+  - The manual says the opposite of its own contract paragraph at docs/user-manual.md:2785-2793: "The directory is also what the daily rescan needs for those digests." and "the enumeration takes its repositories from the `image:` lines under `image/` (`scripts/enumerate-catalogue.sh`)". That passage was there on 2026-12-03 (its line "What happens otherwise depends on whether another definition directory still" was at :2312, today :2791).
+- **Changed since 2026-12-03:**
+  - The contract paragraph: no wording change. It moved 483 lines down; 13 commits (#474 to #499) edited the manual.
+  - #485 (7ca2272, 2026-12-06) added `removed_unpublished` at scripts/definition-lib.sh:375-391. It loops over `"$root"/image/*/image.yaml` and calls `published_repository`. The status step calls it at rescan.yml:1157: `removed_unpublished . > "$OUT/status/removed.txt"`.
+  - #476 (4a8d51c) changed check-authenticity.sh (a chart.yaml that does not parse); its definition loop is the same, four lines further down.
+  - compile-vex.sh, enumerate-catalogue.sh, scan-image.sh and check-inactive-digests.sh: no commit since 7c6024e.
+- **Options:**
+  - 1: doable as written; the paragraph is at docs/user-manual.md:3235-3243. Two facts beside its wording "three of its fields":
+    - The daily authenticity step reads more from a definition: the `git+https://...#<tag>` source ref (check-authenticity.sh:101), `checksum:` (:105), and for the repackage class the `url:` template (:123), the two sha256 pins (:124) and `SEMVER_VERSION` (:125).
+    - build.yml's own steps around the frontend read `.image` (:267), `.platforms[]` (:294) and `.tags[]` (:302) with yq.
+  - 2: doable as written. The list of steps is longer than "every step listed above": also check-visibility.sh, check-removed.sh, definition-of.sh and, since #485, `removed_unpublished`.
+  - 3: doable as written (nothing to do).
+- **New since 2026-12-03:**
+  - docs/decisions/rfc-0002-substrate-choice.md, merged with #473 (1786d88, 2026-12-07). Its status at :3 is "proposed: an RFC for discussion, not decided".
+    - It quotes this sentence at :92-94: "The manual says of the downstream steps "None of them reads a definition to learn about an image" (`docs/user-manual.md:3155`); for the 26 scripts above that does not hold."
+    - It counts "Scripts that touch a definition | 26 of 69" (:78) and lists six leaks (:86-110).
+    - Its own options start at :141 (A, "keep the swap point declared, not built") and :154 (B). They are not this entry's options. :415-416: "**If A is kept.** The six leaks stay as measured, and the manual's sentence on the drop-in backend stays a statement no run has tested."
+    - Its line numbers for the manual were measured at b04ef80; the two sentences are at :3240 and :3241-3242 today.
+  - low-findings-suggestions.md:33-37 (since #474) holds a written suggestion: option 1.
+  - No new check holds the sentence.
+- **Example today:**
+  - Real: valkey-compat. The directory is `valkey-compat`; its `image:` is `ghcr.io/mm-weber/dhc/valkey` (run below). compile-vex.sh:68-72 records what keying on the directory did: it "stamped `valkey-compat` into every product, which matches nothing and reports as a clean compile". The VEX compiler needs the definition's `image:` to write a correct document.
+  - Constructed: a definition file with no `image:` line makes the daily enumeration refuse (run below). RFC 0002:91-92 says "An apko file carries no image name and no tags."
+- **Run or read:** run, in /tmp/claude-1000/s/601082316524/scratchpad/lows/scratch5.
+  - In `copy` (the tree unchanged), a loop printing `published_repository` and `definition_tags` per definition gave seven lines, among them:
+    - `image/valkey-compat/image.yaml -> ghcr.io/mm-weber/dhc/valkey  tags: 9-alpine3.23-compat,9.2-alpine3.23-compat,9.2.1-alpine3.23-compat`
+    - `image/valkey/image.yaml -> ghcr.io/mm-weber/dhc/valkey  tags: 9-alpine3.23,9.2-alpine3.23,9.2.1-alpine3.23`
+  - Constructed, in `copy2`: line 4 `image: ghcr.io/mm-weber/dhc/cert-manager-cainjector` was deleted from image/cert-manager-cainjector/image.yaml, and a stub `crane` was put first on PATH so that no registry could be reached. `scripts/enumerate-catalogue.sh <copy2> <scratch5>/enum.tsv` printed `::error::enumerate-catalogue: no image: value in <copy2>/image/cert-manager-cainjector/image.yaml`, exit 1. The stub was never called.
+- **Not checked:** RFC 0002's count of 26 scripts was not recounted. The Go module triage/rescan was not searched for definition reads (RFC 0002:79 says 0 of 47 Go files name `image.yaml`). No workflow was run.
+
+## F50: Decision 6 says attestations use --recursive, and cites retired criteria
+- **Status today:** still open. `git log -L143,200:.specs/dhc-catalogue-mvp/design.md 7c6024e..origin/main` lists no commit.
+- **Evidence today:**
+  - .specs/dhc-catalogue-mvp/design.md:164-165 (same lines): "sign the index and every" / "platform manifest and attest to each (`--recursive`; one SBOM per platform manifest,".
+  - .github/workflows/build.yml:1276 (same): `cosign sign --yes --recursive "$index"`.
+  - build.yml:1259-1261 (same): "Attestations are made explicitly per target rather than relying on --recursive, whose coverage of children on v2.6.0 is unmeasured here".
+  - build.yml:1286-1300 (same): one `cosign attest` per reference. :1286-1288 on each platform manifest (spdxjson, cyclonedx, openvex), :1296 each platform's SPDX on the index, :1300 the OpenVEX document on the index.
+  - docs/lanes.md:637 (was :632) says it correctly: "`cosign sign --recursive` on the index; Syft's SBOMs and each `cosign attest` made per target, not by `--recursive`".
+  - design.md:143 (same): "(Req 2.7 to 2.25, 6.35, 6.36; review F3, F9, F6, 2026-08-21; ...". design.md:161 (same): "digest (and for every platform manifest digest, Req 6.36) as exactly one document per".
+  - .specs/dhc-catalogue-mvp/requirements.md:80 (was :64): "Retired: 1.5, 1.8, 2.6, 2.18, 2.19, 3.6, 6.2, 6.6, 6.18, 6.21, 6.23, 6.24, 6.31, 6.36, 6.48, and group 8 whole." Requirement 6 goes from criterion 35 (:239) to 37 (:240).
+  - design.md:183 (same): "every platform manifest (Req 2.20; 2.18 and 2.19 retired 2026-08-26; task 8.3 is absorbed by task 9.3)."
+  - requirements.md:132 (was :116): "20. THE Catalogue SHALL count toward criterion 2.10 only a signature and only attestations whose certificate identities criterion 2.23 admits for that signature or for that attestation type."
+  - Today the per-platform scans are criterion 2.8 (requirements.md:122, "once per platform manifest it contains") and 2.22 (:134, "every platform manifest of each tag-referenced digest").
+  - design.md:195-196 (same): "proven daily over every tag-referenced digest and one unsigned control (Req 2.20," / "2.23 to 2.25)". That sentence is about the roles as attestor lists of the verification policy; 2.20 today is about which identities count. Whether 2.20 belongs in that list was left open by the sheet and is not judged here.
+  - Two more places cite 2.20 in the scanning sense and are not in the entry's list. Both were there on 2026-12-03 (then :1288 and :2085):
+    - design.md:1355: "### Rescan flow (Req 2.20 to 2.24, 3.10, ...".
+    - design.md:2220: "Req 2.8, 2.20 and 2.22 make per-platform scanning in both".
+- **Changed since 2026-12-03:** nothing that bears on the sentence or the citations.
+  - design.md was edited by ten commits (#474, #476, #477, #480, #481, #483, #485, #492, #494, #498); none touched :143-200.
+  - requirements.md: the retired list and criterion 2.20 have the same text, 16 lines further down.
+  - build.yml was changed only by #495 (e2f28e8, pins); the sign and attest step has the same line numbers.
+- **Options:**
+  - 1: doable as written; :165 is still the line. The citations are at :143, :161 and :183; the same criterion numbers also stand at :195, :1355 and :2220.
+  - 2: doable, with the pointer moved. The note it cites as "design.md:317-322" (the D3 note, :324 on 2026-12-03) is at :359-372 today. Today :315-317 is the end of the daily-invariants bullet and :319 starts the task 9.2 note. Decision 6 has four such notes today, at :319, :331, :350 and :359.
+  - 3: doable as written (nothing to do).
+- **New since 2026-12-03:**
+  - #494 (d247b73) put one more dated note inside Decision 6, at design.md:281: "As built (2026-12-08): where no reader judges a value ...". It is written inline in a paragraph, not as a bullet of its own.
+  - Not new, but in the same sentence: design.md:168 carries an in-place dated insertion right after the `--recursive` clause, "(since cluster 3.17b, 2026-12-03, `scripts/apply-tags.sh`: only while the". It was there at 7c6024e. Both styles, in place and as a note, exist in this decision today.
+  - low-findings-suggestions.md:81-85 (since #474) holds a written suggestion: option 2. It cites "design.md:317-322 is the precedent", a pointer that is out of date as above.
+  - docs/live-evidence.md:76 (row 2.9) was not changed.
+- **Example today:** constructed from the code, for a definition with two platform manifests (the policy admits linux/amd64 and linux/arm64).
+  - The step "sign and attest (Req 2.9)" runs one `cosign sign --yes --recursive` on the index (build.yml:1276).
+  - It runs nine `cosign attest` calls: per platform manifest three on the manifest (:1286-1288) and one SPDX on the index (:1296), which is eight, then the OpenVEX document on the index (:1300).
+  - A reader of design.md:165 expects the attestations to come from `--recursive`.
+  - A recorded release through this step: docs/live-evidence.md:76, "main's run 39172583475 attested the platform manifests' reports, then signed and applied the three tags (LOG 2026-10-18)".
+- **Run or read:** read, not run (the step needs cosign, a registry and a signing identity).
+- **Not checked:** which criterion today carries what Req 6.36 said (the option leaves that lookup to the fix). Whether `cosign attest --recursive` would cover child manifests. Run 39172583475 itself.
+
+## F51: Decision 6 still says workflows read the switches with yq
+- **Status today:** still open. The sentence is unchanged and on the same line.
+- **Evidence today:**
+  - .specs/dhc-catalogue-mvp/design.md:259 (same line): "Workflows read the switches at run time with `yq`; the Kyverno policy and the README and".
+  - .github/workflows/build.yml (same lines):
+    - :259 `fail_closed=$(scripts/release-policy.sh . fail-closed)`
+    - :260 `publish_policy=$(scripts/release-policy.sh . publish-policy)`
+    - :264 `provenance=$(scripts/release-policy.sh . provenance)`
+    - :285 `admitted=$(scripts/release-policy.sh . platforms)`
+  - yq remains in build.yml at :258 `registry=$(yq '.verification.registry' catalogue-policy.yaml | tr -d '"')`, :267 `img=$(yq '.image' "$f" | tr -d '"')`, :294 `yq '.platforms[]' "$f"` and :302 `yq '.tags[]' "$f"`.
+  - .github/workflows/rescan.yml:148-149 (was :136-137): `echo "page=$(scripts/release-policy.sh . page)" >> "$GITHUB_OUTPUT"` and `echo "provenance=$(scripts/release-policy.sh . provenance)" >> "$GITHUB_OUTPUT"`.
+  - .github/workflows/validate.yml:140: `run: scripts/release-policy.sh . check`.
+  - `grep -rnE "yq .*\.release|\.release\." .github/workflows scripts` finds no yq read of the release section.
+  - design.md:359-362 (was :324-327), the D3 note: "The release switches were read by yq as raw strings and matched against `true` and `on-change`, so `yes`, `True` or `on_change` took the fail-open branch; they now come through one reader, `scripts/release-policy.sh`".
+- **Changed since 2026-12-03:** the sentence: nothing. The distance to its correction grew.
+  - On 2026-12-03 the D3 note began 65 lines after the sentence (:259 to :324). Today it begins 100 lines after (:259 to :359).
+  - `git log -L250,372:.specs/dhc-catalogue-mvp/design.md 7c6024e..origin/main` names #480 (2192365, two lines in the D1 note) and #492 (29557ee), #494 (d247b73), #498 (57a032d), which added the policy schema and addresses text at :270-303.
+- **Options:**
+  - 1: doable. The option says ":256"; the sentence is at :259, as the entry's own status line says. Its "see below" would point 100 lines down.
+  - 2: doable as written. Its ground, "a few dozen lines on", was 65 lines on 2026-12-03 and is 100 lines today.
+- **New since 2026-12-03:**
+  - The text added to the same bullet by #492, #494 and #498 (design.md:270-303) sits between the sentence and its correction. It does not say how workflows read the switches.
+  - RFC 0002 (#473), docs/decisions/rfc-0002-substrate-choice.md:90-91, says "with `yq`" of build.yml's reads of the definition, which is right. It does not repeat the claim about the switches.
+  - low-findings-suggestions.md:87-91 (since #474) holds a written suggestion: option 1.
+  - docs/live-evidence.md:226 (row 7.7) is unchanged: "`release-policy.sh check` on every validate run; the rescan's release-switches step (first run 34412914468)".
+- **Example today:** constructed and run. With `fail_closed: yes` in the policy file, a yq read returns the string "yes", the case the D3 note says took the fail-open branch; the reader refuses it by name.
+- **Run or read:** run, in /tmp/claude-1000/s/601082316524/scratchpad/lows/scratch5.
+  - In `copy` (the tree unchanged):
+    - `scripts/release-policy.sh . fail-closed` printed `false`.
+    - `publish-policy` printed `on-change`; `provenance` printed `report`; `page` printed `true`.
+    - `platforms` printed `linux/amd64` and `linux/arm64`.
+    - `yq '.verification.registry' catalogue-policy.yaml` printed `"ghcr.io/mm-weber/dhc"`.
+  - In `copy2`, catalogue-policy.yaml:22 was changed from `fail_closed: false` to `fail_closed: yes`:
+    - `yq '.release.fail_closed' catalogue-policy.yaml` printed `"yes"`.
+    - `scripts/release-policy.sh . fail-closed` printed `::error file=catalogue-policy.yaml::release-policy: fail_closed is 'yes'; write exactly true or false, unquoted (yes, on, True and 1 are read differently by the two YAML readers in play) (catalogue-policy.yaml release section, Req 7.7)`, exit 2.
+  - The local yq is the Python one (`yq --version` prints `yq 0.0.0`; it quotes strings). The runner's is mikefarah's, per build.yml:265-266.
+- **Not checked:** how workflows read the `triage` and `verification` sections (the sentence is about the release switches). No workflow was run.
+
+## F87: CONVENTIONS.md says the frontend compiles every definition on each PR build
+- **Status today:** still open. The sentence is unchanged.
+- **Evidence today:**
+  - docs/CONVENTIONS.md:368-370 (at 7c6024e :366-368 by `git show`; the sheet wrote :367-369): "it compiles every definition on each PR build (Req 7.2, which" (:369), "absorbed the retired Req 1.5 on 2026-08-26). Check: `.github/workflows/build.yml`." (:370).
+  - .specs/dhc-catalogue-mvp/requirements.md:279, the criterion the sentence cites: "2. WHEN a pull request opens or gains commits THE CI Pipeline SHALL run yamllint on changed YAML files and SHALL validate schema conformance and pinning conventions of every changed definition file before merge."
+  - .github/workflows/build.yml (same lines as on 2026-12-03):
+    - :105-108: `elif [ "$EVENT" = "pull_request" ]; then`, and `names=$(printf '%s\n' "$changed" | awk -F/ '$1=="image" && NF>=3 && $3=="image.yaml"{print $2}' | sort -u)`.
+    - :120-141 add the images that changed VEX statements name.
+    - :142-147: "Canary: a change to the gate itself touches no definition"; adds hardened-app, else the first active definition.
+    - :148-153: a changed accepted-risk file adds its image.
+    - :161-169: inactive ones leave, "inactive, not built".
+    - :179: `if: needs.changes.outputs.any == 'true'`, so an empty list skips the build job.
+  - docs/lanes.md:295 (was :290): "`build.yml` first works out which definitions the pull request touches, and builds only those."
+  - docs/lanes.md:156: "`build` builds and scans each definition the change touches".
+  - docs/lanes.md:280 (was :275): "The schema half of Req 7.2 is the frontend compiling the definition in `build.yml` (Decision 1)". :360 (was :355): "Req 7.2 (the frontend is the schema check)".
+  - .specs/dhc-catalogue-mvp/design.md:2293-2294: "validated by the frontend itself" / "compiling each changed definition in CI."
+- **Changed since 2026-12-03:** nothing that bears on it.
+  - docs/CONVENTIONS.md: no hunk near the sentence; it moved two lines down (#491).
+  - build.yml: only #495 (e2f28e8, pins); same line numbers.
+  - docs/lanes.md: the cited lines moved five lines down, text identical.
+- **Options:**
+  - 1: doable as written; the sentence is at :368-370. Two facts beside it:
+    - The vehicle it names is gone: cluster 3.15 merged as #469 on 2026-12-03 (plan.md:123), so the edit needs another pull request.
+    - Its wording "each changed definition on the pull request that changes it" covers build.yml:108. The code also builds definitions a pull request does not change: those named by changed VEX statements (:120-141), the canary on a build.yml change (:142-147) and the image of a changed accepted-risk file (:148-153).
+  - 2: doable as written (nothing to do).
+- **New since 2026-12-03:**
+  - low-findings-suggestions.md:303-307 (since #474) holds a written suggestion: option 1, with cluster 3.15 as the vehicle, which has merged.
+  - Nothing else. `grep -rn "compiles every definition"` over docs, .specs, README.md, SECURITY.md and CLAUDE.md finds only CONVENTIONS.md:369.
+- **Example today:** three real pull requests, replayed (run below).
+  - #490 (0f7abaa, 2026-12-07, the ledger and LOG): 4 files changed, none under image/. Result `affected: []`, `any=false`. The build job is skipped and the frontend compiles nothing.
+  - #499 (f127ebf, 2026-12-08, the PR body check): 5 files, none under image/. Same result.
+  - #495 (e2f28e8, 2026-12-08, the update round): 25 files, six definitions and build.yml itself. Result `affected: ["cert-manager-cainjector","cert-manager-controller","cert-manager-webhook","hardened-app","valkey","valkey-compat"]`. grafana, the seventh, is not compiled.
+- **Run or read:** run, as a replica.
+  - /tmp/claude-1000/s/601082316524/scratchpad/lows/scratch5/detect.sh holds build.yml:108-153 and :165-174 copied unchanged (dedented). It reads the changed-file list from a file instead of `git diff`. `git` is stubbed inside it; only the VEX branch calls it, and none of the three pull requests changes triage/vex.
+  - The file lists came from `git -C /workspace/repos/dhc-pipeline/main diff --name-only <commit>^ <commit>` for each squash commit.
+  - `detect.sh <scratch5>/copy changed-<n>.txt out-<n>.txt` printed the three results above, exit 0 each.
+  - Limits: the active set is today's tree's (none of the three changed catalogue-policy.yaml). The file list is the squash commit's, not the pull request's own diff against its base.
+- **Not checked:** the real runs of the three pull requests (their logs were not read).
+
+## F59: CONVENTIONS.md says there is no kyverno binary in the devcontainer
+- **Status today:** still open. The sentence is unchanged.
+- **Evidence today:**
+  - docs/CONVENTIONS.md:705-708 (was :703-706): "- Policy fixtures live in `policies/tests/` and run via `kyverno test` in CI" / "(no kyverno binary in the devcontainer: an operating convention, recorded in" / "the repository's CLAUDE.md and the design document's Development Process" / "section since Req 8 was retired on 2026-08-26)."
+  - The devcontainer, outside the repository: /usr/local/bin/kyverno exists and `kyverno version` prints `Version: 1.18.2`. /workspace/.devcontainer/Dockerfile:141 `ARG KYVERNO_VERSION=1.18.2`; :152 installs it into /usr/local/bin (same lines).
+  - scripts/install-tool.sh:62 (same line, same value): `KYVERNO_VERSION="1.19.2"`.
+  - CLAUDE.md:31: "Tools like kyverno/kind/trivy install fine from GitHub releases." `grep -n -i kyverno CLAUDE.md` finds this line only. The file (37 lines) has no sentence saying the devcontainer lacks the binary.
+  - The other record the sentence points to, design.md:2474-2475: "Heavy operations (builds, kind, pushes) run in GitHub Actions or on the operator host" and "never in" / "the restricted devcontainer (an operating convention; Req 8 retired 2026-08-26)". It does not mention kyverno.
+  - docs/user-manual.md:3014-3019 (on 2026-12-03 at :2532-2536) already gives the local way: "# Chart render + policy gate (kyverno via the pinned installer)", `scripts/install-tool.sh kyverno ~/.local/bin`, `kyverno test policies/tests/`.
+  - CI: .github/workflows/validate.yml:103-104, `scripts/install-tool.sh kyverno "${RUNNER_TEMP}/bin"` then `"${RUNNER_TEMP}/bin/kyverno" test policies/tests/`.
+- **Changed since 2026-12-03:** nothing that bears on it.
+  - docs/CONVENTIONS.md: the sentence moved two lines down (#491).
+  - #495 (e2f28e8) changed scripts/install-tool.sh (helm 4.3.1 to 4.3.2, syft 1.55.0 to 1.57.2) and left kyverno at 1.19.2.
+  - CLAUDE.md: no commit since 7c6024e.
+  - #478 (1149073) rewrote register row M5 in CONVENTIONS.md, which now names "the pins, kyverno 1.19.2 and trivy 0.76.1".
+- **Options:**
+  - 1: doable, with one detail on the command it quotes.
+    - `scripts/install-tool.sh kyverno` without a second argument installs into /usr/local/bin (install-tool.sh:6 "destdir defaults to /usr/local/bin", :51 `DEST_DIR="${2:-/usr/local/bin}"`).
+    - In this devcontainer that directory is not writable by the user (`[ -w /usr/local/bin ]` is false for user node) and holds the 1.18.2 copy.
+    - The manual's form passes `~/.local/bin` (user-manual.md:3015), which stands before /usr/local/bin on PATH here (entry 3, against entry 7).
+  - 2: doable as written. The Dockerfile still says 1.18.2 at :141 and CI's pin is still 1.19.2, the same gap as on 2026-12-03. The Dockerfile is outside the repository, as the option says.
+  - 3: doable as written (nothing to do).
+- **New since 2026-12-03:**
+  - low-findings-suggestions.md:135-139 (since #474) holds a written suggestion: option 1.
+  - Nothing in the tree records an open kyverno bump. A grep for "kyverno" near "1.20" in tasks/, triage/LOG.md, docs/CONVENTIONS.md and the track's plan.md finds nothing. CONVENTIONS.md:899 mentions "#411 on 2026-12-08" only as an example of a pull request body that Renovate cut.
+- **Example today:** real, run today. The policy tests ran in this devcontainer with the binary the sentence says is not there: 15 passed, 0 failed (below).
+- **Run or read:** run.
+  - `ls -la /usr/local/bin/kyverno` printed `-rwxr-xr-x 1 1001 docker 258777250 Jul  9 19:22 /usr/local/bin/kyverno`.
+  - `/usr/local/bin/kyverno version` printed `Version: 1.18.2`, `Time: 2026-07-10T01:17:50Z`, `Git commit ID: 945ac9ce8546ea6cd51370f24b615148c577da5e`.
+  - In /tmp/claude-1000/s/601082316524/scratchpad/lows/scratch5/copy, `/usr/local/bin/kyverno test policies/tests/` (HOME set to a scratch directory) printed "Applying 3 policies to 11 resources with 0 exceptions ...", 15 result rows, and "Test Summary: 15 tests passed and 0 tests failed", exit 0.
+  - That is version 1.18.2, not CI's 1.19.2.
+- **Not checked:** the same tests under 1.19.2 (installing it needs the network). `scripts/install-tool.sh kyverno` was not run. Other devcontainers built from another Dockerfile revision.
+
+## F63: design.md says e2e-framework creates the kind cluster; in CI the workflow does
+- **Status today:** still open. The sentence is unchanged; it moved from :1612 to :1743.
+- **Evidence today:**
+  - .specs/dhc-catalogue-mvp/design.md:1743 (was :1612): "Ginkgo v2 suites per component under `test/e2e/`; e2e-framework provisions kind; shared helpers".
+  - .github/workflows/e2e.yml:171-175 (same lines): `- name: create kind cluster`, `kind create cluster --name "$CLUSTER" --wait 120s`, `kind export kubeconfig --name "$CLUSTER"`, `echo "E2E_KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"`. The kind binary is installed at :168, `scripts/install-tool.sh kind "${RUNNER_TEMP}/bin"`.
+  - test/e2e/e2e_suite_test.go (no commit since 7c6024e):
+    - :52-54: "E2E_KUBECONFIG set (CI): attach to the kind cluster the workflow already created" ... "the suite only creates the component namespace and never tears the cluster down (the workflow owns it)."
+    - :75-79: `if kubeconfig := os.Getenv("E2E_KUBECONFIG"); kubeconfig != "" {` ... `testenv.Setup(envfuncs.CreateNamespace(comp.Namespace))`.
+    - :80-94, the local branch: `envfuncs.CreateCluster(provider, clusterName),` (:90) and `testenv.Finish(envfuncs.DestroyCluster(clusterName))` (:93).
+  - The sheet left open whether other design.md sentences say the same. `grep -nE "kind cluster|provision|e2e-framework|kind create|ephemeral|workflow owns"` on design.md finds e2e-framework at :89 (the tools table, "Go, Ginkgo v2 + Gomega, sigs.k8s.io/e2e-framework, kind, chart-testing (`ct`)") and at :1743 only. No other sentence in design.md says who creates the cluster.
+  - docs/lanes.md:487 says it correctly: "| Cluster | `e2e.yml`, job "e2e ${{ matrix.component }}", steps "install helm + kind", "create kind cluster", "give kind nodes ghcr pull credentials"".
+  - .specs/dhc-catalogue-mvp/requirements.md:194 (Req 5.1): "THE Test Suite SHALL use Ginkgo v2 with Gomega and sigs.k8s.io/e2e-framework against ephemeral kind clusters." It does not say who creates the cluster.
+- **Changed since 2026-12-03:** nothing that bears on it.
+  - design.md: the sentence is 131 lines further down; `git log -L1735,1750:.specs/dhc-catalogue-mvp/design.md 7c6024e..origin/main` lists no commit.
+  - e2e.yml: only #495 (e2f28e8, pins); the step has the same line numbers.
+  - e2e_suite_test.go: no commit.
+- **Options:**
+  - 1: doable as written; the sentence to change is at design.md:1743.
+  - 2: doable as written (nothing to do).
+- **New since 2026-12-03:**
+  - low-findings-suggestions.md:159-163 (since #474) holds a written suggestion: option 1.
+  - docs/live-evidence.md:141 (row 5.1) is unchanged since 2026-12-03.
+- **Example today:** real, as far as the repository records it.
+  - docs/live-evidence.md:141 names the first green e2e run 29928584693 (2026-07-22, job `e2e hardened-app`) and e2e 33692479682 (2026-09-02, grafana), and says of the first two runs "their step logs were not read".
+  - By today's code, a CI run of e2e.yml creates the cluster in the step "create kind cluster" with the kind binary and exports `E2E_KUBECONFIG`. The suite then takes the branch at e2e_suite_test.go:75-79, and e2e-framework creates only the namespace.
+  - e2e-framework creates the cluster only on a run with `DHC_E2E=1` and no `E2E_KUBECONFIG` (:80-94), which is a local run.
+- **Run or read:** read, not run (needs docker and kind).
+- **Not checked:** the runs' step logs. Whether e2e.yml already created the cluster itself at the time of run 29928584693 (its history before 7c6024e was not read).
+
+## Seen on the way
+- test/e2e/e2e_suite_test.go:52-53 and :76 say the workflow "loaded the private images into" the cluster ("has already loaded the images"). e2e.yml:177-178 says loading them with `kind load` "does not work" and pods pull from the registry; only the probe image is loaded (:213-221).
+- design.md:2474-2475 says kind runs "never in the restricted devcontainer". CLAUDE.md:35-37 says "Local kind runs are feasible (kindest/node via Docker Hub, our images via ghcr.io) and welcome for iteration speed", and :35 still cites "(Req 8)", a retired group (requirements.md:80).
+- docs/CONVENTIONS.md:165-166 pins the Renovate bot at `42.68.5` since #495 and still reads "default the major `41`". What the action's default is today was not checked.
+- docs/decisions/rfc-0002-substrate-choice.md:93 and :148 cite docs/user-manual.md:3155 and :3156 for two sentences that are at :3240 and :3241-3242 today.
