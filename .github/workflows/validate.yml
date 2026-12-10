@@ -45,6 +45,16 @@ jobs:
       - name: policy file schema (Req 7.12)
         run: scripts/lint-policy-schema.sh
 
+      # Req 7.15 (task 21.4): every definition's image: line is the registry
+      # namespace catalogue-policy.yaml declares (verification.registry), one
+      # slash and a name; a definition outside it, or one with no image: line,
+      # fails by name. build.yml's step meta calls the same script for the one
+      # definition its job builds, but a build job starts only for a definition
+      # whose own file changed, so a definition a pull request forgot to move
+      # was never looked at. PyYAML from the yamllint step above.
+      - name: every definition inside the declared registry namespace (Req 7.15)
+        run: scripts/lint-definition-registry.sh
+
       # Fast deterministic gate; the authoritative definition validator is
       # the dhi.io/build frontend compiling each changed definition (build.yml)
       - name: pin + definition lint against docs/CONVENTIONS.md (Req 1.6, 7.2, 7.4)
@@ -329,6 +339,9 @@ jobs:
 
       - name: policy file schema unit tests (Req 7.12)
         run: scripts/lint-policy-schema_test.sh
+
+      - name: definition registry lint unit tests (Req 7.15)
+        run: scripts/lint-definition-registry_test.sh
 
       - name: lint-governance-policy unit tests (Req 9.8)
         run: scripts/lint-governance-policy_test.sh

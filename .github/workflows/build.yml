@@ -280,11 +280,11 @@ jobs:
           # The definition names its published repository, the policy file names
           # the namespace. A definition pointing elsewhere would publish where
           # the rendered verification policy admits nothing, so it is a refusal
-          # rather than a surprise at consumption time.
-          case "$img" in
-            "${registry}/"*) ;;
-            *) echo "::error file=${f}::${NAME}: image '${img}' is outside the declared registry namespace '${registry}' (catalogue-policy.yaml, Req 2.2, 7.7)"; exit 1 ;;
-          esac
+          # rather than a surprise at consumption time. The rule stands in one
+          # script with a suite (Req 7.15, task 21.4): validate runs it over
+          # every definition, and this job calls it for its own, which names
+          # the definition in its own annotation and stops the step.
+          scripts/lint-definition-registry.sh . "$NAME"
           echo "image=$img" >> "$GITHUB_OUTPUT"
           echo "registry=$registry" >> "$GITHUB_OUTPUT"
           echo "fail_closed=$fail_closed" >> "$GITHUB_OUTPUT"

@@ -63,7 +63,7 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 
 ### After the merge
 
-- [ ] (2026-12-09: no rescan has run on main since the merge at 13:22 UTC; the one before it started on 2026-12-08 at 18:42 UTC. Read when it is there, and noted in ledger row 7.13) The first scheduled rescan on main is read: its enrich step and its re-attestation green, which is the first live run of the two run-time reads. Noted in the ledger row with the next small step's phase 0 pull request. If the owner dispatches a rescan right after the merge, that run is read instead
+- [x] (2026-12-10: the scheduled rescan 48407304558 on 00ca296, started 2026-12-09 at 21:16 UTC, green at both steps; noted in ledger row 7.13 by #507, task 21.4's pull request) The first scheduled rescan on main is read: its enrich step and its re-attestation green, which is the first live run of the two run-time reads. Noted in the ledger row with the next small step's phase 0 pull request. If the owner dispatches a rescan right after the merge, that run is read instead
 
 ## Final verification
 

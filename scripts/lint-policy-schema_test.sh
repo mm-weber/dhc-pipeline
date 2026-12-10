@@ -496,6 +496,32 @@ not_admitted "a grype database address without its scheme fails naming feeds.gry
 # too, and there it is text as any other, which a workflow's env admits: those two keys must not be named, so the ::error lines are counted and one is wanted
 not_admitted "an https:// address where trivy-db's image reference belongs fails naming feeds.trivy-db and no env entry that aliases it" '/^feeds:$/,/^[a-z]/ s|^  trivy-db: &trivy_db .*|  trivy-db: \&trivy_db https://ghcr.io/aquasecurity/trivy-db:2|' feeds.trivy-db 1
 
+# 14: the form of verification.registry, the registry namespace (task 21.4): a host, an optional port and path segments, with no scheme, no white space, no empty
+# segment and no closing slash. Until this task the key admitted any text that is not empty. Its readers build on the form and judge none of it: a definition's
+# image is held to this value followed by a slash, and scripts/check-visibility.sh takes for the host what stands before the value's first slash. So the form is
+# the schema's own rule, as an address's is in case 8: a namespace outside it fails on the pull request naming the key, and a registry on a port passes.
+# Each fault is one line inside verification and replaces whatever namespace is there, with a fork's namespace, ghcr.io/acme/dhc, that has one thing wrong with
+# it. The line carries no anchor: one fault, one violation, and the ::error lines are counted.
+# the scheme is the one thing wrong with this one: check-visibility.sh would take https: for the host
+not_admitted "a registry namespace with a scheme, https://, fails naming verification.registry" '/^verification:/,/^[a-z]/ s|^  registry: .*|  registry: https://ghcr.io/acme/dhc|' verification.registry 1
+# with the slash a definition is held to behind it, this value is a prefix that ends in two slashes, and no definition's image begins with that
+not_admitted "a registry namespace with a closing slash fails naming verification.registry" '/^verification:/,/^[a-z]/ s|^  registry: .*|  registry: ghcr.io/acme/dhc/|' verification.registry 1
+# a blank between two segments, which the parser keeps: the value is one text to it, and no image's address holds a blank
+not_admitted "a registry namespace with white space inside fails naming verification.registry" '/^verification:/,/^[a-z]/ s|^  registry: .*|  registry: ghcr.io/acme /dhc|' verification.registry 1
+# the segment acme with nothing in it: two slashes in a row, as the closing slash gives at the end, here in the middle of the value
+not_admitted "a registry namespace with an empty segment, two slashes in a row, fails naming verification.registry" '/^verification:/,/^[a-z]/ s|^  registry: .*|  registry: ghcr.io//dhc|' verification.registry 1
+# this assertion is green before the key is held to a form. It is here to refuse a schema stricter than the rule: a pattern written from today's value, with
+# ghcr.io for the host or with a host that carries no port, passes the four refusals above, and a fork that publishes to its own registry is then refused.
+# It was seen failing against each of the two in a fake repository (slice 1.1 of task 21.4)
+name="a registry on a port with two path segments passes: verification.registry is a fork's to set"
+fresh
+if edit "$name" '/^verification:/,/^[a-z]/ s|^  registry: .*|  registry: registry.example:5000/acme/dhc|'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-policy-schema tests passed"

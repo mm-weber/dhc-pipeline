@@ -68,10 +68,17 @@ compat_ceiling: regex(r'^[0-9]+d\Z')
 # renderer is the judge of that, and it ends on a Python trace that names
 # the role it did not find and no key.
 verification:
-  # No reader asks more than text that is not empty: build.yml holds each
-  # definition's image against it, scripts/check-visibility.sh cuts the host
-  # from it, the renderer writes it into the two policies.
-  registry: str(min=1)
+  # The schema's own rule, as at `triage.kev_feed`: a host, with or without
+  # a port, and path segments, with no scheme, no white space, no empty
+  # segment and no closing slash. The readers build on that form and judge
+  # none of it: a definition's image is held to this value followed by a
+  # slash (task 21.4), scripts/check-visibility.sh cuts the host from it at
+  # its first slash, the renderer writes it into the two policies. So a
+  # closing slash would give a prefix of two slashes that no definition
+  # begins with, and a scheme the host https:. The pattern asks no more: a
+  # host without a path passes, and the form of the host and of a segment
+  # is not judged.
+  registry: regex(r'^[^\s:/]+(:\d+)?(/[^\s/]+)*\Z')
   # The schema's own rule, as at `triage.kev_feed`: the address starts with
   # https://. The readers take any text that is not empty and hand it to
   # cosign, or write it into the policy, as it is.
