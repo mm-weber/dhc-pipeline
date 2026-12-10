@@ -50,8 +50,10 @@
 # one too: GitHub reads `permissions: {}` as no permissions, where the job
 # would otherwise inherit its workflow's. A job whose entry names `runs-on`
 # is held to it, equal as parsed YAML, as a permission is: `ubuntu-latest`
-# and `[ubuntu-latest]` differ here, though GitHub reads both the same. A
-# job without an entry is not held to the top-level `runner` yet.
+# and `[ubuntu-latest]` differ here, though GitHub reads both the same. Every
+# other job, one without an entry or whose entry names permissions only, is
+# held the same way to the top-level `runner`, so a change of that one line
+# names every job still on the old runner until its line follows.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -68,7 +70,9 @@ policy_path = os.path.join(root, "catalogue-policy.yaml")
 if not os.path.isfile(policy_path):
     print(f"lint-workflow-policy: no catalogue-policy.yaml under {root}", file=sys.stderr)
     sys.exit(1)
-declared = (yaml.safe_load(open(policy_path)) or {}).get("workflows") or {}
+policy = yaml.safe_load(open(policy_path)) or {}
+declared = policy.get("workflows") or {}
+default_runner = policy.get("runner")
 
 failures = 0
 def err(wf, msg):
@@ -225,19 +229,26 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             err(wf, f"declared job '{job}' permissions are not present in the workflow")
 
     # Runners (task 21.5, Req 7.10 as amended): GitHub reads a job's
-    # `runs-on:` as written, like a cron, so a job whose entry names `runs-on`
-    # is held to it, equal as parsed YAML, the rule a permission is held to.
-    # A job without an entry, a job without `runs-on` and an entry for a job
+    # `runs-on:` as written, like a cron, so each job is held to the runner
+    # declared for it, equal as parsed YAML, the rule a permission is held
+    # to. That runner is its entry's `runs-on` where the entry names one, and
+    # the top-level `runner` otherwise: a job without an entry, or whose entry
+    # names permissions only. A policy file without a top-level `runner` skips
+    # that second comparison for now; a later slice of task 21.5 makes it one
+    # failure naming the key. A job without `runs-on` and an entry for a job
     # the workflow does not carry are not judged on their runner here.
     for job, spec in (doc.get("jobs") or {}).items():
-        entry = decl_jobs.get(job)
-        if not isinstance(spec, dict) or "runs-on" not in spec or not isinstance(entry, dict) or "runs-on" not in entry:
+        if not isinstance(spec, dict) or "runs-on" not in spec:
             continue
-        if spec["runs-on"] != entry["runs-on"]:
-            err(wf, f"job '{job}' runs-on differs from its declaration in workflows.{wf}.jobs.{job}.runs-on: workflow says {spec['runs-on']!r}, declared {entry['runs-on']!r}")
+        entry = decl_jobs.get(job)
+        if isinstance(entry, dict) and "runs-on" in entry:
+            if spec["runs-on"] != entry["runs-on"]:
+                err(wf, f"job '{job}' runs-on differs from its declaration in workflows.{wf}.jobs.{job}.runs-on: workflow says {spec['runs-on']!r}, declared {entry['runs-on']!r}")
+        elif default_runner is not None and spec["runs-on"] != default_runner:
+            err(wf, f"job '{job}' runs-on differs from the top-level runner in catalogue-policy.yaml: workflow says {spec['runs-on']!r}, declared {default_runner!r}")
 
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)
     sys.exit(1)
-print("lint-workflow-policy: every workflow schedule, dispatch input, environment value and permissions block matches catalogue-policy.yaml")
+print("lint-workflow-policy: every workflow schedule, dispatch input, environment value, permissions block and job runner matches catalogue-policy.yaml")
 PY
