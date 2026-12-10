@@ -53,8 +53,10 @@
 # and `[ubuntu-latest]` differ here, though GitHub reads both the same. Every
 # other job, one without an entry or whose entry names permissions only, is
 # held the same way to the top-level `runner`, so a change of that one line
-# names every job still on the old runner until its line follows. The D3
-# direction holds for an entry too: one for a job the workflow does not
+# names every job still on the old runner until its line follows. A policy
+# file without that line, or with it left without a value, fails once in an
+# annotation of catalogue-policy.yaml naming the key, not once per job. The
+# D3 direction holds for an entry too: one for a job the workflow does not
 # carry fails, whatever it declares, and so does an entry that declares
 # neither `runs-on` nor `permissions`.
 #
@@ -81,6 +83,16 @@ failures = 0
 def err(wf, msg):
     global failures
     print(f"::error file=.github/workflows/{wf}::lint-workflow-policy: {wf}: {msg} (Req 7.10)")
+    failures += 1
+
+# The top-level `runner` (task 21.5, Req 7.10 as amended) is the runner of
+# every job without one of its own declared. A policy file without it, or
+# with the key left without a value, holds none of those jobs to anything.
+# The fault is one missing line of the policy file, so it is named once and
+# there, not at each job. The schema refuses such a file first in validate,
+# but this lint runs alone too.
+if default_runner is None:
+    print("::error file=catalogue-policy.yaml::lint-workflow-policy: catalogue-policy.yaml declares no top-level runner, so no job without a runner of its own declared is held to one (Req 7.10)")
     failures += 1
 
 for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")) + glob.glob(os.path.join(root, ".github", "workflows", "*.yaml"))):
@@ -251,8 +263,8 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # to. That runner is its entry's `runs-on` where the entry names one, and
     # the top-level `runner` otherwise: a job without an entry, or whose entry
     # names permissions only. A policy file without a top-level `runner` skips
-    # that second comparison for now; a later slice of task 21.5 makes it one
-    # failure naming the key. A job without `runs-on` is not judged on its
+    # that second comparison: it fails once, naming the key, before the walk
+    # over the workflows. A job without `runs-on` is not judged on its
     # runner here; an entry for a job the workflow does not carry fails in
     # the walk over the declared entries above.
     for job, spec in (doc.get("jobs") or {}).items():
