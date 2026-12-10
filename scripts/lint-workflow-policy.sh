@@ -53,7 +53,10 @@
 # and `[ubuntu-latest]` differ here, though GitHub reads both the same. Every
 # other job, one without an entry or whose entry names permissions only, is
 # held the same way to the top-level `runner`, so a change of that one line
-# names every job still on the old runner until its line follows.
+# names every job still on the old runner until its line follows. The D3
+# direction holds for an entry too: one for a job the workflow does not
+# carry fails, whatever it declares, and so does an entry that declares
+# neither `runs-on` nor `permissions`.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -217,14 +220,28 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             err(wf, f"job '{job}' carries an explicit permissions block that its declaration does not name")
             continue
         diff_perms(f"job '{job}'", spec.get("permissions"), (decl_jobs.get(job) or {}).get("permissions"))
-    # The D3 direction for a job: an entry that names permissions asks the job
-    # for a block. Since task 21.5 an entry may hold a runner alone, for a job
-    # that runs elsewhere than the top-level `runner`, and then asks for none:
-    # the job inherits its workflow's permissions.
+    # The D3 direction for a job, one walk over the declared entries (task
+    # 21.5, Req 7.10 as amended). An entry for a job the workflow does not
+    # carry fails once, whatever it declares: a job renamed or removed leaves
+    # its runner or permissions behind, and a reader would take them for a
+    # rule in force. An entry that declares neither `runs-on` nor
+    # `permissions` fails too: the schema admits `{}` since task 21.5, and an
+    # entry that declares nothing reads as if it held the job to something.
+    # An entry that names permissions asks the job for a block. Since task
+    # 21.5 an entry may hold a runner alone, for a job that runs elsewhere
+    # than the top-level `runner`, and then asks for none: the job inherits
+    # its workflow's permissions.
+    jobs = doc.get("jobs") or {}
     for job, entry in decl_jobs.items():
+        if job not in jobs:
+            err(wf, f"declares job '{job}' in catalogue-policy.yaml under workflows.{wf}.jobs, but the workflow carries no such job")
+            continue
+        if isinstance(entry, dict) and "runs-on" not in entry and "permissions" not in entry:
+            err(wf, f"job '{job}' has an entry under workflows.{wf}.jobs that declares neither a runner nor permissions")
+            continue
         if not isinstance(entry, dict) or "permissions" not in entry:
             continue
-        spec = (doc.get("jobs") or {}).get(job)
+        spec = jobs[job]
         if not isinstance(spec, dict) or "permissions" not in spec:
             err(wf, f"declared job '{job}' permissions are not present in the workflow")
 
@@ -235,8 +252,9 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # the top-level `runner` otherwise: a job without an entry, or whose entry
     # names permissions only. A policy file without a top-level `runner` skips
     # that second comparison for now; a later slice of task 21.5 makes it one
-    # failure naming the key. A job without `runs-on` and an entry for a job
-    # the workflow does not carry are not judged on their runner here.
+    # failure naming the key. A job without `runs-on` is not judged on its
+    # runner here; an entry for a job the workflow does not carry fails in
+    # the walk over the declared entries above.
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict) or "runs-on" not in spec:
             continue
