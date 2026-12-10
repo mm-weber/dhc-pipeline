@@ -22,7 +22,7 @@ Worktree `policy-runs-on` from main c8c1290.
 - [x] **0.1 The amendment** (Req 7.7, 7.10): requirements.md's 7.7 names every job's runner among the declared values and 7.10 a job's runner among the values held equal, with the amendment paragraph; design.md's policy-file paragraph names the runner and what was rejected, and its error-handling row gains the runner; tasks.md's entry 21.5 with its coverage, and the group's note corrected (21.5 amends 7.10 and brings no criterion of its own); ledger row 7.10 names its runner half, awaiting phase 1's pull request
 - [x] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
 - [x] **0.3 The closing ticks of track policy-registry_20261209**: its plan, its metadata, the registry and the index, after #507 merged on 2026-12-10 as c8c1290; the owner's answer A of that day on the name argument recorded in its deviations log and its LOG entry
-- [ ] **0.4 The pull request**: title `conductor: track policy-runs-on_20261210, each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open question with its options, costs and a recommendation, answered B by the owner on 2026-12-10; the owner merges (checkpoint)
+- [x] **0.4 The pull request**: title `conductor: track policy-runs-on_20261210, each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open question with its options, costs and a recommendation, answered B by the owner on 2026-12-10; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -36,23 +36,23 @@ Dependency: phase 0 merged; the open question is answered (B, 2026-12-10). Workt
 
 Each slice adds one case to one suite. The assertions of one slice are one refusal shape.
 
-- [ ] **1.1 RED and GREEN: the runner's form** (FR-1): RED in `scripts/lint-policy-schema_test.sh`: a copy without `runner` fails naming it; a copy whose `runner` is a number, an empty list or an empty text fails naming it; a label, a list of labels and a group with labels each pass, at `runner` and at a job's `runs-on`; a job entry with `runs-on` alone passes. GREEN: the key and the forms in the schema, its comment, and `runner: ubuntu-latest` in the policy file
-- [ ] **1.2 RED and GREEN: a job's entry without permissions** (FR-4): RED in `scripts/lint-workflow-policy_test.sh`: a declared job whose entry holds a runner alone passes without a permissions block; the same job carrying a block fails naming it; a job whose entry names permissions keeps today's two refusals. First, because the policy file's entry for e2e's job in 1.3 holds a runner alone
-- [ ] **1.3 RED and GREEN: a job with its own declared runner is held to it** (FR-2): a sandbox whose job carries another runner than its entry's `runs-on` fails naming the workflow, the job and both runners; equal passes. GREEN: the rule, and e2e's entry `runs-on: ubuntu-24.04` with its reason in the policy file
-- [ ] **1.4 RED and GREEN: a job without its own entry is held to the default** (FR-2): a job whose runner differs from `runner` fails naming both; a job equal to it passes; a job with an entry is not held to the default
-- [ ] **1.5 RED and GREEN: a declared runner for a job that is not there** (FR-3): an entry for a job the workflow does not carry fails naming the workflow and the job
-- [ ] **1.6 RED and GREEN: no default declared** (FR-3): a policy file without `runner` fails once naming the key, not once per job
-- [ ] **1.7 RED and GREEN: a job with no runner of its own** (FR-2): a job that calls a reusable workflow passes; a job with neither `runs-on` nor `uses:` fails naming it
-- [ ] **1.8 The documents** (FR-6): the key's comment in the policy file; the manual's script row, its forking passage and one troubleshooting row; `docs/lanes.md`'s row "Workflow values"
-- [ ] **1.9 The live exercise** (FR-5): the pull request opened as a draft, its first validate run green; one commit changes `runner` in the policy file alone, its validate run red at the workflow policy lint alone, naming each job that differs; the next commit restores it, its run green. Rehearsed locally first; each run read through the check run's annotations
-- [ ] **1.10 The record** (FR-5): ledger row 7.10's runner half with the runs; the LOG entry; `tasks.md` 21.5 ticked in the house shape
+- [x] **1.1 RED and GREEN: the runner's form** (FR-1): RED in `scripts/lint-policy-schema_test.sh`: a copy without `runner` fails naming it; a copy whose `runner` is a number, an empty list or an empty text fails naming it; a label, a list of labels and a group with labels each pass, at `runner` and at a job's `runs-on`; a job entry with `runs-on` alone passes. GREEN: the key and the forms in the schema, its comment, and `runner: ubuntu-latest` in the policy file
+- [x] **1.2 RED and GREEN: a job's entry without permissions** (FR-4): RED in `scripts/lint-workflow-policy_test.sh`: a declared job whose entry holds a runner alone passes without a permissions block; the same job carrying a block fails naming it; a job whose entry names permissions keeps today's two refusals. First, because the policy file's entry for e2e's job in 1.3 holds a runner alone
+- [x] **1.3 RED and GREEN: a job with its own declared runner is held to it** (FR-2): a sandbox whose job carries another runner than its entry's `runs-on` fails naming the workflow, the job and both runners; equal passes. GREEN: the rule, and e2e's entry `runs-on: ubuntu-24.04` with its reason in the policy file
+- [x] **1.4 RED and GREEN: a job without its own entry is held to the default** (FR-2): a job whose runner differs from `runner` fails naming both; a job equal to it passes; a job with an entry is not held to the default
+- [x] **1.5 RED and GREEN: a declared runner for a job that is not there** (FR-3): an entry for a job the workflow does not carry fails naming the workflow and the job
+- [x] **1.6 RED and GREEN: no default declared** (FR-3): a policy file without `runner` fails once naming the key, not once per job
+- [x] **1.7 RED and GREEN: a job with no runner of its own** (FR-2): a job that calls a reusable workflow passes; a job with neither `runs-on` nor `uses:` fails naming it
+- [x] **1.8 The documents** (FR-6): the key's comment in the policy file; the manual's script row, its forking passage and one troubleshooting row; `docs/lanes.md`'s row "Workflow values"
+- [x] **1.9 The live exercise** (FR-5): the pull request opened as a draft, its first validate run green; one commit changes `runner` in the policy file alone, its validate run red at the workflow policy lint alone, naming each job that differs; the next commit restores it, its run green. Rehearsed locally first; each run read through the check run's annotations
+- [x] **1.10 The record** (FR-5): ledger row 7.10's runner half with the runs; the LOG entry; `tasks.md` 21.5 ticked in the house shape
 - [ ] **1.11 The pull request**: title `feat: each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open pull requests that touch a workflow's `runs-on` listed in the body; ready for review once 1.9's last run is green, its mergeable state read after the checks; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The two suites green (`lint-policy-schema`, `lint-workflow-policy`), and every other suite
-- [ ] No workflow file in the diff (FR-7); `scripts/lint-workflow-policy.sh .` green on this repository with the declarations
-- [ ] `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
+- [x] (2026-12-10) The two suites green (`lint-policy-schema`, 90 assertions; `lint-workflow-policy`, 50), and every other suite
+- [x] (2026-12-10) No workflow file in the diff (FR-7); `scripts/lint-workflow-policy.sh .` green on this repository with the declarations
+- [x] (2026-12-10) `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
 - [ ] The pull request's validate run green on its last commit, and its mergeable state read after the checks
 
 ## Final verification
@@ -65,3 +65,8 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
+| 2026-12-10 | 1.1b | One slice added after 1.1: a group's `labels` written as one bare label passes | GitHub's own documentation of the group form writes `labels: ubuntu-20.04-16core`, one label; the schema of slice 1.1 held `labels` to a list and refused it, a schema stricter than GitHub | Its own RED and GREEN commits: `labels` is one label or a list |
+| 2026-12-10 | 1.1 | Case 9 of the schema suite changed: a misspelled `permisions` in a job's entry is one violation, not two | Since FR-1 a job's entry may leave `permissions` out, so nothing is missing when the field is misspelled; yamale names the field the shape does not name | Changed in slice 1.1's RED commit, before the GREEN; the case's header sentence says so |
+| 2026-12-10 | 1.2b | One slice added after 1.2: `permissions: {}` on a job whose entry names no permissions fails | Found by the GREEN of 1.2: the lint read the empty block and the missing declaration as equal and passed. GitHub reads `{}` as no permissions where the job would otherwise inherit its workflow's, so it is a block the declaration does not name (FR-4) | Its own RED and GREEN commits |
+| 2026-12-10 | 1.5 | An entry that declares neither `runs-on` nor `permissions` fails naming the job | Since slice 1.1 the schema admits `{}` as a job's entry; yamale cannot ask for at least one of two keys. Such an entry declares nothing and reads as if it held the job to something | Added to slice 1.5's RED, in the same walk over the declared entries. A job that carries a block and has an empty entry prints two lines, one for each fault: deleting the empty entry fixes only the second |
+| 2026-12-10 | 1.7 | A runner declared for a job that calls a reusable workflow fails naming the job | Such a job has no runner of its own, so the lint passed over it and never compared the entry: a declared runner holding the job to nothing | Added to slice 1.7's RED |

@@ -28,7 +28,11 @@ fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/  
 fresh() {
   SB=$(mktemp -d)
   mkdir -p "$SB/.github/workflows"
+  # The top-level `runner`, every job's runner unless its entry names its own:
+  # the repository's policy file has carried it since slice 1.1 of task 21.5,
+  # and the schema requires it. Every sandbox job runs on ubuntu-latest.
   cat > "$SB/catalogue-policy.yaml" <<'EOF'
+runner: ubuntu-latest
 workflows:
   cron.yml:
     schedule: "17 6 * * *"
@@ -583,6 +587,469 @@ if left_alone; then
   pass "a variable the workflow does not declare passes in a job's env block"
 else
   fail "a variable the workflow does not declare passes in a job's env block" "exit=$rc" "$out"
+fi
+
+# 15 (task 21.5, Req 7.10 as amended, the track's FR-4): a job's entry under
+# `workflows.<file>.jobs` used to exist only for a job with permissions of its
+# own, and the lint required the block of every declared job ("declared job
+# '<job>' permissions are not present in the workflow"). Since slice 1.1 an
+# entry may hold a runner, `runs-on`, alone (FR-1): the runner of a job that
+# runs elsewhere than the top-level `runner`. Slice 1.3 gives e2e.yml's job
+# `e2e` such an entry, `runs-on: ubuntu-24.04`, and that job carries no
+# permissions block of its own: it inherits its workflow's. So an entry that
+# holds a runner alone asks for no block; only an entry that names
+# permissions asks for one. Four runs, on cron.yml's job `scan`, which
+# carries no block, and its job `release`, which carries one:
+# 1. scan's entry holds `runs-on: ubuntu-latest` alone, the runner scan runs
+#    on, so that the later slices, which hold a job's runner equal to its
+#    entry's, leave this run as it is. It passes, with no annotation.
+# 2. the same entry, and scan now carries a block that its entry does not
+#    name. It fails naming cron.yml and scan.
+# 3. release's entry names permissions, and release loses its block. It
+#    fails naming cron.yml and release. No case held this refusal before.
+# 4. the same entry as in 2, and scan carries an empty block,
+#    `permissions: {}`. An empty block is a block too: GitHub reads it as no
+#    permissions at all, where the job would otherwise inherit its
+#    workflow's. So a block the entry does not name fails even when it is
+#    empty, naming cron.yml and scan. This run fails at slice 1.2 (5e7079e),
+#    where the empty block and an entry that names no permissions both read
+#    as empty and agree, and passes once the lint names a block on a job
+#    whose entry names no permissions. It stands in the code after run 2,
+#    whose entry it shares.
+# 2 and 3 are guards: they pass before the change and must pass after it, so
+# that the change cannot be met by dropping the permissions check of a
+# declared job. As in case 12, one fault is one annotation: the run prints
+# exactly one `::error` line, the one for cron.yml, and the job is looked for
+# on that line. Each edit of the sandbox is read back as parsed YAML before
+# the lint is judged, so an edit that matches nothing fails the run rather
+# than passing as a test.
+reads_as() {  # reads_as <file> <python expression over y, the file as parsed>: true when it holds
+  python3 -c '
+import sys, yaml
+try:
+    y = yaml.safe_load(open(sys.argv[1]))
+    ok = bool(eval(sys.argv[2]))
+except Exception:
+    ok = False
+sys.exit(0 if ok else 1)
+' "$1" "$2"
+}
+one_error_naming() {  # one_error_naming <workflow file> <needle>
+  local line
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  line=$(grep '^::error' <<<"$out")
+  [[ "$line" == "::error file=.github/workflows/$1::lint-workflow-policy: $1: "* ]] || return 1
+  grep -F -- "$2" <<<"$line" | grep -qF "(Req 7.10)"
+}
+scan_entry() {  # scan_entry: cron.yml's declaration gains an entry for job scan that holds a runner alone
+  sed -i 's|^    jobs:$|&\n      scan:\n        runs-on: ubuntu-latest|' "$SB/catalogue-policy.yaml"
+}
+scan_declared='y["workflows"]["cron.yml"]["jobs"]["scan"] == {"runs-on": "ubuntu-latest"}'
+t="a declared job whose entry holds a runner alone passes without a permissions block"
+fresh
+scan_entry
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" "$scan_declared"; then
+  fail "$t" "the sandbox edit did not go in: catalogue-policy.yaml has no entry for job scan that holds runs-on alone"
+elif left_alone; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose entry holds a runner alone and that carries a permissions block fails naming the workflow and the job"
+fresh
+scan_entry
+sed -i 's|^  scan:$|&\n    permissions:\n      contents: write|' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" "$scan_declared" \
+  || ! reads_as "$SB/.github/workflows/cron.yml" 'y["jobs"]["scan"]["permissions"] == {"contents": "write"}'; then
+  fail "$t" "the sandbox edit did not go in: no entry for job scan that holds runs-on alone, or job scan carries no block contents: write"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose entry holds a runner alone and that carries an empty permissions block fails naming the workflow and the job"
+fresh
+scan_entry
+sed -i 's|^  scan:$|&\n    permissions: {}|' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" "$scan_declared" \
+  || ! reads_as "$SB/.github/workflows/cron.yml" 'y["jobs"]["scan"]["permissions"] == {}'; then
+  fail "$t" "the sandbox edit did not go in: no entry for job scan that holds runs-on alone, or job scan carries no empty block"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose entry names permissions and that carries no permissions block fails naming the workflow and the job"
+fresh
+sed -i '/^    permissions:$/,/^      id-token: write$/d' "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/cron.yml" \
+  'y["jobs"]["release"] == {"runs-on": "ubuntu-latest", "steps": [{"run": "true"}]} and y["permissions"] == {"contents": "read", "packages": "read"}'; then
+  fail "$t" "the sandbox edit did not go in: job release in cron.yml still carries a permissions block, or more than it was taken"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'release'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
+# 16 (task 21.5, Req 7.10 as amended, the track's FR-2): GitHub reads a job's
+# `runs-on:` line as written, so it cannot come from the policy file at run
+# time, and the lint is what holds it to the declared runner. The runner
+# declared for a job is its own entry's `runs-on` where it has one; the
+# top-level `runner`, for a job without an entry, comes in slice 1.4 and is
+# left out here. A job whose runner differs from its entry's fails naming the
+# workflow, the job and both runners. Four runs on cron.yml's job `scan`,
+# whose workflow says `runs-on: ubuntu-latest`:
+# 1. scan's entry declares `[self-hosted, linux]` and the workflow keeps
+#    `ubuntu-latest`: a fork that moved the job in the policy file and not
+#    in the workflow, so the job still runs on GitHub's machines. It fails
+#    naming the job and both runners.
+# 2. the other direction: the entry keeps `ubuntu-latest` and the workflow's
+#    scan says `[self-hosted, linux]`, a job moved in the workflow and not in
+#    the policy file. It fails the same way.
+# 3. the entry and the workflow both say `[self-hosted, linux]`. Equal in the
+#    list form, it passes. A guard: it passes before the rule and must pass
+#    with it, so that the rule cannot be met by refusing every runner that is
+#    not one label.
+# 4. the entry says `[ubuntu-latest]` and the workflow `ubuntu-latest`.
+#    GitHub reads both the same, but equal means equal as the parser reads
+#    them, the rule the lint applies to a permission: the one is a list and
+#    the other a text, so it fails naming the job and both runners, the
+#    list form showing in the message, so the fix is plain.
+# The message says which runner is the workflow's and which is declared, in
+# the lint's own wording for its other differences (permissions, dispatch
+# inputs, env values): `workflow says <value>, declared <value>`, each value
+# as Python shows it, a text in single quotes and a list in brackets. As case
+# 12 holds for an env value, a message that swapped the two would send a
+# reader to the wrong file.
+# As in case 15, one fault is one annotation, cron.yml's, and the needles are
+# looked for on that line. Each edit is read back as parsed YAML before the
+# lint is judged: both sides of scan, and release's runner, which the edits
+# must leave as it is.
+scan_runners() {  # scan_runners <declared> <the workflow's>: scan's entry declares the first, cron.yml's job scan runs on the second
+  sed -i "s|^    jobs:\$|&\n      scan:\n        runs-on: $1|" "$SB/catalogue-policy.yaml"
+  sed -i "/^  scan:\$/,/^    steps:/s|^    runs-on: ubuntu-latest\$|    runs-on: $2|" "$SB/.github/workflows/cron.yml"
+}
+scan_runners_read() {  # scan_runners_read <declared> <the workflow's>, each a python literal of the parsed value
+  reads_as "$SB/catalogue-policy.yaml" "y['workflows']['cron.yml']['jobs']['scan'] == {'runs-on': $1}" \
+    && reads_as "$SB/.github/workflows/cron.yml" "y['jobs']['scan']['runs-on'] == $2 and y['jobs']['release']['runs-on'] == 'ubuntu-latest'"
+}
+t="a job whose declared runner is a list and whose workflow runner is one label fails naming the job and both runners"
+fresh
+scan_runners "[self-hosted, linux]" "ubuntu-latest"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! scan_runners_read "['self-hosted', 'linux']" "'ubuntu-latest'"; then
+  fail "$t" "the sandbox edit did not go in: scan's entry does not declare [self-hosted, linux], or cron.yml's runners moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'" \
+  && one_error_naming cron.yml "workflow says 'ubuntu-latest'" \
+  && one_error_naming cron.yml "declared ['self-hosted', 'linux']"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose workflow runner is a list and whose declared runner is one label fails naming the job and both runners"
+fresh
+scan_runners "ubuntu-latest" "[self-hosted, linux]"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! scan_runners_read "'ubuntu-latest'" "['self-hosted', 'linux']"; then
+  fail "$t" "the sandbox edit did not go in: cron.yml's job scan does not run on [self-hosted, linux], or its entry or release's runner differs"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'" \
+  && one_error_naming cron.yml "workflow says ['self-hosted', 'linux']" \
+  && one_error_naming cron.yml "declared 'ubuntu-latest'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose runner equals its declared runner in the list form passes"
+fresh
+scan_runners "[self-hosted, linux]" "[self-hosted, linux]"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! scan_runners_read "['self-hosted', 'linux']" "['self-hosted', 'linux']"; then
+  fail "$t" "the sandbox edit did not go in: scan's entry or cron.yml's job scan does not say [self-hosted, linux], or release's runner moved"
+elif left_alone; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job whose runner is one label and whose declared runner is a list of that label fails naming the job and both runners"
+fresh
+scan_runners "[ubuntu-latest]" "ubuntu-latest"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! scan_runners_read "['ubuntu-latest']" "'ubuntu-latest'"; then
+  fail "$t" "the sandbox edit did not go in: scan's entry does not declare [ubuntu-latest], or cron.yml's runners moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "'scan'" \
+  && one_error_naming cron.yml "workflow says 'ubuntu-latest'" \
+  && one_error_naming cron.yml "declared ['ubuntu-latest']"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
+# 17 (task 21.5, Req 7.10 as amended, the track's FR-2): the runner declared
+# for a job is its own entry's `runs-on` where it has one (case 16), and the
+# top-level `runner` otherwise: one line says where the catalogue runs, the
+# owner's option B of 2026-12-10. A job whose entry names no runner is held
+# to that default, release among them, whose entry names permissions only. A
+# job whose runner differs fails naming the workflow, the job and both
+# runners, in case 16's wording, and calls the declared one the top-level
+# runner, so that a reader edits that key and not a job's entry. A job with
+# its own entry is not held to the default: fresh() declares `ubuntu-latest`,
+# and case 16's runs 2 and 3, where scan runs on `[self-hosted, linux]` as
+# its entry says, hold that. Two runs:
+# 1. plain.yml's job `a` says `runs-on: [self-hosted, linux]`, plain.yml's
+#    declaration names no job, and the default is `ubuntu-latest`. It fails
+#    with one line, plain.yml's, naming `job 'a'`, both runners and `the
+#    top-level runner`. The job's name is one letter, so the needle is
+#    `job 'a'`, which a word holding an a does not satisfy. And the place is
+#    looked for as `the top-level runner`, which `runs-on` alone does not
+#    satisfy: a message about a job's own entry holds `runs-on` too.
+# 2. the default changed in the policy file alone: `runner` becomes
+#    `[self-hosted, linux]` and no workflow changes. This is the story the
+#    owner chose B for, and the shape of this task's live drill: one edit of
+#    the policy file, and every job still on the old runner named until its
+#    line follows. No job of the sandbox has a runner of its own declared,
+#    so the run prints exactly four lines, one per job, each on its own
+#    workflow's file and naming its job and both runners: cron.yml's scan
+#    and release, plain.yml's a and wired-later.yml's a.
+# Each edit is read back as parsed YAML before the lint is judged.
+every_job_named() {  # every_job_named <workflow file>:<job>...: one ::error line per job and no other, each its workflow's, naming its job, both runners and the top-level runner
+  local pair n line
+  [ "$(grep -c '^::error' <<<"$out")" -eq "$#" ] || return 1
+  for pair in "$@"; do
+    n=0
+    while IFS= read -r line; do
+      [[ "$line" == "::error file=.github/workflows/${pair%%:*}::lint-workflow-policy: ${pair%%:*}: "* ]] || continue
+      [[ "$line" == *"job '${pair#*:}'"* ]] || continue
+      [[ "$line" == *"workflow says 'ubuntu-latest'"* && "$line" == *"declared ['self-hosted', 'linux']"* \
+        && "$line" == *"the top-level runner"* && "$line" == *"(Req 7.10)"* ]] && n=$((n+1))
+    done < <(grep '^::error' <<<"$out")
+    [ "$n" -eq 1 ] || return 1
+  done
+}
+t="a job without a runner of its own declared whose runner differs from the top-level runner fails naming the job and both runners"
+fresh
+sed -i 's|^    runs-on: ubuntu-latest$|    runs-on: [self-hosted, linux]|' "$SB/.github/workflows/plain.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/plain.yml" 'y["jobs"]["a"]["runs-on"] == ["self-hosted", "linux"]' \
+  || ! reads_as "$SB/catalogue-policy.yaml" 'y["runner"] == "ubuntu-latest" and "jobs" not in y["workflows"]["plain.yml"]'; then
+  fail "$t" "the sandbox edit did not go in: plain.yml's job a does not run on [self-hosted, linux], or the policy file's runner or plain.yml's declaration differs"
+elif [ "$rc" -eq 1 ] && one_error_naming plain.yml "job 'a'" \
+  && one_error_naming plain.yml "workflow says ['self-hosted', 'linux']" \
+  && one_error_naming plain.yml "declared 'ubuntu-latest'" \
+  && one_error_naming plain.yml "the top-level runner"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="the top-level runner changed in the policy file alone fails naming every job without a runner of its own declared"
+fresh
+sed -i 's|^runner: ubuntu-latest$|runner: [self-hosted, linux]|' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" \
+  'y["runner"] == ["self-hosted", "linux"] and not any("runs-on" in (e or {}) for w in y["workflows"].values() for e in (w.get("jobs") or {}).values())'; then
+  fail "$t" "the sandbox edit did not go in: the policy file's runner is not [self-hosted, linux], or a job has a runner of its own declared"
+elif [ "$rc" -eq 1 ] && every_job_named cron.yml:scan cron.yml:release plain.yml:a wired-later.yml:a; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
+# 18 (task 21.5, Req 7.10 as amended, the track's FR-3): the direction review
+# D3 added for a schedule, taken to a job's entry. An entry declares a runner
+# or permissions for a job of its workflow, and an entry for a job the
+# workflow does not carry fails naming the workflow and the job. The story:
+# e2e.yml's job `e2e` is renamed and the new name gains its own entry; the old
+# entry, `runs-on: ubuntu-24.04` with its reason, stays behind in the policy
+# file, and nothing would say so. A reader of the policy file would take it
+# for a pin in force. Three runs on cron.yml, whose jobs are scan and release:
+# 1. the declaration gains an entry `ghost: {runs-on: ubuntu-latest}`, and the
+#    workflow carries no job ghost. It fails with one line, cron.yml's,
+#    naming `job 'ghost'`: the lint's own wording for a job, which pins the
+#    name as a job's where the bare name in quotes would not.
+# 2. an entry for a missing job that names permissions only,
+#    `ghost: {permissions: {contents: read}}`. A guard: it fails before the
+#    rule, as "declared job 'ghost' permissions are not present in the
+#    workflow", and must fail after it with still exactly one line naming
+#    `job 'ghost'`, so that a rule that names a missing job does not name it
+#    a second time.
+# 3. an empty entry, `scan: {}`, for a job that is there. Since task 21.5 a
+#    job's entry may leave out both `runs-on` and `permissions`, so the
+#    schema admits `{}`. Such an entry declares nothing, yet reads as if it
+#    held the job to something. The lint names it, so that every entry says
+#    what it holds: one line, cron.yml's, naming `job 'scan'`. This run was
+#    added at slice 1.5 beside FR-3, in the same loop over declared entries.
+# Each edit is read back as parsed YAML before the lint is judged: the entry
+# as written, release's entry as it was, and cron.yml's jobs as they were.
+cron_entry() {  # cron_entry <job> <entry in YAML flow style>: cron.yml's declaration gains that entry under its jobs
+  sed -i "s|^    jobs:\$|&\n      $1: $2|" "$SB/catalogue-policy.yaml"
+}
+cron_entry_read() {  # cron_entry_read <job> <entry as a python literal>: the entry is there as parsed, release's is as it was, cron.yml's jobs are as they were
+  reads_as "$SB/catalogue-policy.yaml" \
+    "y['workflows']['cron.yml']['jobs']['$1'] == $2 and y['workflows']['cron.yml']['jobs']['release'] == {'permissions': {'contents': 'read', 'id-token': 'write'}}" \
+    && reads_as "$SB/.github/workflows/cron.yml" 'set(y["jobs"]) == {"scan", "release"}'
+}
+t="an entry that declares a runner for a job its workflow does not carry fails naming the workflow and the job"
+fresh
+cron_entry ghost "{runs-on: ubuntu-latest}"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! cron_entry_read ghost "{'runs-on': 'ubuntu-latest'}"; then
+  fail "$t" "the sandbox edit did not go in: cron.yml's declaration has no entry ghost: {runs-on: ubuntu-latest}, or release's entry or cron.yml's jobs moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "job 'ghost'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="an entry that names permissions for a job its workflow does not carry fails with one line naming the job"
+fresh
+cron_entry ghost "{permissions: {contents: read}}"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! cron_entry_read ghost "{'permissions': {'contents': 'read'}}"; then
+  fail "$t" "the sandbox edit did not go in: cron.yml's declaration has no entry ghost: {permissions: {contents: read}}, or release's entry or cron.yml's jobs moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "job 'ghost'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="an empty entry for a job that is there fails naming the workflow and the job"
+fresh
+cron_entry scan "{}"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! cron_entry_read scan "{}"; then
+  fail "$t" "the sandbox edit did not go in: cron.yml's declaration has no empty entry scan: {}, or release's entry or cron.yml's jobs moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "job 'scan'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
+# 19 (task 21.5, Req 7.10 as amended, the track's FR-3 and its notes): the
+# top-level `runner` is the runner of every job without one of its own
+# declared, thirteen of the repository's fourteen. A policy file that lost
+# it would hold none of those jobs to anything, and pass. The schema refuses
+# such a file first in validate, but the lint runs alone too. So the lint
+# names the key once, instead of passing or naming every job: the fault is
+# one missing line, fixed in one place. It is in the policy file and not in
+# a workflow, so the annotation points there, as the schema lint's do:
+# `::error file=catalogue-policy.yaml::`. Two runs:
+# 1. fresh()'s `runner: ubuntu-latest` line removed, every job otherwise as
+#    declared.
+# 2. `runner:` left without a value. The parser hands it over as no value,
+#    None, as it would a key that is not there, and no job can be held to
+#    it.
+# Each fails with exactly one `::error` line in the whole run, the policy
+# file's, holding `runner` and `(Req 7.10)`. Each edit is read back as parsed
+# YAML before the lint is judged.
+policy_key_line() {  # policy_key_line <needle>...: exactly one ::error line in the run, the policy file's, holding every needle and (Req 7.10)
+  local line needle
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  line=$(grep '^::error' <<<"$out")
+  [[ "$line" == "::error file=catalogue-policy.yaml::lint-workflow-policy: "* ]] || return 1
+  for needle in "$@" "(Req 7.10)"; do
+    [[ "$line" == *"$needle"* ]] || return 1
+  done
+}
+t="a policy file without the top-level runner fails once naming the key"
+fresh
+sed -i '/^runner: ubuntu-latest$/d' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" \
+  "'runner' not in y and set(y['workflows']) == {'cron.yml', 'plain.yml', 'wired-later.yml'}"; then
+  fail "$t" "the sandbox edit did not go in: the policy file still has a top-level runner, or its workflows moved"
+elif [ "$rc" -eq 1 ] && policy_key_line runner; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a policy file whose top-level runner has no value fails once naming the key"
+fresh
+sed -i 's|^runner: ubuntu-latest$|runner:|' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/catalogue-policy.yaml" \
+  "'runner' in y and y['runner'] is None and set(y['workflows']) == {'cron.yml', 'plain.yml', 'wired-later.yml'}"; then
+  fail "$t" "the sandbox edit did not go in: the policy file's top-level runner is not there without a value, or its workflows moved"
+elif [ "$rc" -eq 1 ] && policy_key_line runner; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
+# 20 (task 21.5, slice 1.7, Req 7.10 as amended, the track's FR-2 and its
+# notes): a job is held to a runner only where it has one of its own. A job
+# that calls a reusable workflow, `uses:` at the job's level, has none:
+# GitHub refuses `runs-on` beside such a `uses:`, and the called workflow's
+# jobs run where their own `runs-on` lines say. Those jobs are held in their
+# own file, which needs its own declaration, so the calling job is passed
+# over. A job with neither `runs-on` nor `uses:` is one GitHub refuses to
+# run, and the lint names it as a job without a runner. Today the runner loop
+# passes over every job without `runs-on`, so runs 2 and 3 below pass before
+# the change and fail as tests. Three runs on plain.yml, whose declaration
+# names no jobs, each in a fresh sandbox:
+# 1. plain.yml's job `a` becomes `a: {uses: ./.github/workflows/called.yml}`,
+#    with no `runs-on` and no `steps`. It passes, with no annotation. A guard:
+#    it passes before the change and must pass after it, so that the rule for
+#    a job without a runner cannot be met by refusing every job without
+#    `runs-on`. The sandbox gains no called.yml: as a workflow file of its
+#    own the lint would then demand a declaration for it, and its jobs would
+#    be held there, in their own file, not here.
+# 2. plain.yml's job `a` loses its `runs-on` line and has no `uses:`. It
+#    fails with one line, plain.yml's, naming `job 'a'` and `runs-on`, so
+#    that the line says what the job is missing. This run fails before the
+#    change: the lint passes the job.
+# 3. the job of run 1, and plain.yml's declaration gains an entry
+#    `jobs: {a: {runs-on: ubuntu-latest}}`: a runner declared for a job that
+#    has none of its own. It fails with one line, plain.yml's, naming
+#    `job 'a'`. The declared runner holds the job to nothing, and a reader of
+#    the policy file would take it for a rule in force, as case 18 says of an
+#    entry left behind. This run fails before the change: the runner loop
+#    never compares the entry.
+# Each edit is read back as parsed YAML before the lint is judged: plain.yml's
+# jobs as written, and the policy file's runner and plain.yml's declaration.
+plain_calls() {  # plain_calls: plain.yml's job a calls a reusable workflow, with no runs-on and no steps
+  sed -i -e 's|^    runs-on: ubuntu-latest$|    uses: ./.github/workflows/called.yml|' -e '/^    steps: /d' "$SB/.github/workflows/plain.yml"
+}
+plain_calls_read='y["jobs"] == {"a": {"uses": "./.github/workflows/called.yml"}}'
+plain_no_entry='y["runner"] == "ubuntu-latest" and "jobs" not in y["workflows"]["plain.yml"]'
+t="a job that calls a reusable workflow, with no runner of its own and no entry, passes"
+fresh
+plain_calls
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/plain.yml" "$plain_calls_read" \
+  || ! reads_as "$SB/catalogue-policy.yaml" "$plain_no_entry"; then
+  fail "$t" "the sandbox edit did not go in: plain.yml's job a is not uses: ./.github/workflows/called.yml alone, or the policy file's runner or plain.yml's declaration differs"
+elif left_alone; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a job with neither runs-on nor uses fails naming the workflow, the job and runs-on"
+fresh
+sed -i '/^    runs-on: ubuntu-latest$/d' "$SB/.github/workflows/plain.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/plain.yml" 'y["jobs"] == {"a": {"steps": [{"run": "true"}]}}' \
+  || ! reads_as "$SB/catalogue-policy.yaml" "$plain_no_entry"; then
+  fail "$t" "the sandbox edit did not go in: plain.yml's job a still has a runs-on line, or more than it was taken, or the policy file's runner or plain.yml's declaration differs"
+elif [ "$rc" -eq 1 ] && one_error_naming plain.yml "job 'a'" \
+  && one_error_naming plain.yml "runs-on"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="a runner declared for a job that calls a reusable workflow fails naming the workflow and the job"
+fresh
+plain_calls
+sed -i 's|^  plain.yml:$|&\n    jobs:\n      a:\n        runs-on: ubuntu-latest|' "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/plain.yml" "$plain_calls_read" \
+  || ! reads_as "$SB/catalogue-policy.yaml" \
+    'y["runner"] == "ubuntu-latest" and y["workflows"]["plain.yml"]["jobs"] == {"a": {"runs-on": "ubuntu-latest"}}'; then
+  fail "$t" "the sandbox edit did not go in: plain.yml's job a is not uses: ./.github/workflows/called.yml alone, or plain.yml's declaration has no entry a: {runs-on: ubuntu-latest}"
+elif [ "$rc" -eq 1 ] && one_error_naming plain.yml "job 'a'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
 fi
 
 echo

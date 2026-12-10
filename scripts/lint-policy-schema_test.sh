@@ -316,10 +316,11 @@ added='    auditor: {identity: "https://github.com/example/repo/.github/workflow
 added_passes "an added role with an https:// identity passes: a new entry of verification.roles needs no schema line" "/^verification:/,/^[a-z]/ s|^  roles:\$|&\\n$added|" "$added"
 
 # 9: workflows: the section is keyed by a workflow's file name, and beneath a workflow inputs is keyed by an input's name, permissions by a permission's name and
-# jobs by a job's name. The keys of all four maps are data and each map has one shape for its entries. A misspelled permissions block fails twice by name, in a
-# workflow and in a job; a field an input's shape does not name fails by its path, and so do a permission, an input type and a cron GitHub does not take; a new
-# workflow passes. Each fault is one line inside workflows and inside the one workflow's block, and replaces whatever value is there. A block ends at the next key
-# of its own depth, whatever that key starts with: a file name need not start with a small letter. yamale writes a file name into the path with its dot.
+# jobs by a job's name. The keys of all four maps are data and each map has one shape for its entries. A misspelled permissions block fails twice by name in a
+# workflow, and once in a job, where since task 21.5 the block may be left out; a field an input's shape does not name fails by its path, and so do a
+# permission, an input type and a cron GitHub does not take; a new workflow passes. Each fault is one line inside workflows and inside the one workflow's block,
+# and replaces whatever value is there. A block ends at the next key of its own depth, whatever that key starts with: a file name need not start with a small
+# letter. yamale writes a file name into the path with its dot.
 # scripts/lint-workflow-policy.sh holds each workflow file equal to its declaration and judges no value: it reports every fault below as a difference, in an
 # annotation of the workflow file, and it passes the permission, the misspelled field, the type and the cron once the workflow file says the same.
 # validate.yml declares a schedule and this block and nothing else. Without the key the reader reads a declaration of no permissions
@@ -333,8 +334,11 @@ not_admitted "a dispatch input of type bool, no type GitHub takes, fails naming 
 # rescan.yml's schedule is written on its own line. build.yml's is the alias of release.schedule and takes that key's fault in case 5, so it is not the one
 # edited here. No line of this fault carries an anchor: one fault, one violation, and the ::error lines are counted
 not_admitted "a cron of four fields in a workflow's own schedule fails naming workflows.rescan.yml.schedule" '/^workflows:/,/^[a-z]/ { /^  rescan\.yml:$/,/^  [^ #]/ s/^    schedule: .*/    schedule: "17 6 * *"/ }' workflows.rescan.yml.schedule 1
-# a job is an entry of jobs, so its name stands in the path, and the block misspelled is the job's own and not the workflow's above it
-misspelled "permisions for permissions in the job release of build.yml fails twice by name: workflows.build.yml.jobs.release.permisions unexpected, workflows.build.yml.jobs.release.permissions missing" '/^workflows:/,/^[a-z]/ { /^  build\.yml:$/,/^  [^ #]/ { /^    jobs:$/,/^    [^ #]/ { /^      release:$/,/^      [^ #]/ s/^        permissions:/        permisions:/ } } }' workflows.build.yml.jobs.release.permisions workflows.build.yml.jobs.release.permissions
+# a job is an entry of jobs, so its name stands in the path, and the block misspelled is the job's own and not the workflow's above it. Since task 21.5 a job's
+# entry may leave permissions out, because it may hold a runner alone (FR-1), so the misspelling is one violation, as requried is in a dispatch input: the field
+# that is there is unexpected and none is missing. A job whose workflow carries a permissions block that its entry does not name is the workflow policy lint's
+# to refuse (FR-4, slice 1.2 of task 21.5)
+not_admitted "permisions for permissions in the job release of build.yml fails naming workflows.build.yml.jobs.release.permisions, a field the shape of a job's entry does not name" '/^workflows:/,/^[a-z]/ { /^  build\.yml:$/,/^  [^ #]/ { /^    jobs:$/,/^    [^ #]/ { /^      release:$/,/^      [^ #]/ s/^        permissions:/        permisions:/ } } }' workflows.build.yml.jobs.release.permisions 1
 # this assertion is green before the section is typed. It is here to refuse a schema that names today's seven workflows as its keys: a new workflow would then
 # need a schema line, and a map keyed by data needs none (FR-5). It was seen failing against such a schema in a fake repository (slice 1.8), and against one that
 # takes a file name ending in .yml alone: the reader reads .yml and .yaml (its header), and a workflow file it reads must be declared. The declaration is written
@@ -520,6 +524,100 @@ if edit "$name" '/^verification:/,/^[a-z]/ s|^  registry: .*|  registry: registr
   if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
   elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
   else expect "$name" 0 "$rc" "$out"; fi
+fi
+
+# 15: the runner, the machine a job runs on (task 21.5): a top-level key that the schema requires and that names the runner of every job, and, in a job's entry
+# under workflows.<file>.jobs, the job's own runs-on, for a job that runs elsewhere. Both are written as GitHub takes a workflow's runs-on: one label, a list of
+# labels, or a group written as a map of group and, where it wants them, labels. Until this task a job's entry held its permissions, required, and nothing else.
+# scripts/lint-workflow-policy.sh comes to hold each job's runs-on equal to the runner declared for it and judges no value, as it judges no permission (case 9),
+# so the form is the schema's own rule: a runner that is gone, a number, an empty list or an empty text fails naming runner; each of the three forms passes,
+# there and at a job's runs-on; and a number at a job's runs-on fails naming it.
+# Each fault at runner is one line, the top-level runner: line, and replaces whatever runner is there. A key that admits three forms is written with any(), and
+# yamale prints one line for each form the value is not, as it does for a dispatch input's default, so the ::error lines are not counted.
+# the key gone: its line emptied, as a feed's is in case 13; to yamale's parser an empty line is no key, and the annotation at runner is a required field that is
+# missing. Without the key no job has a runner declared for it, so the file is refused by name before a job is compared
+not_admitted "a policy file without its runner fails naming runner, a required field that is missing" 's/^runner: .*//' runner ''
+# none of these three names a machine: a bare 3 is a number to the parser and no label, and the list and the text are empty
+not_admitted "a runner that is a bare number fails naming runner" 's/^runner: .*/runner: 3/' runner ''
+not_admitted "a runner that is an empty list fails naming runner" 's/^runner: .*/runner: []/' runner ''
+not_admitted "a runner that is an empty text fails naming runner" 's/^runner: .*/runner: ""/' runner ''
+# one label is the policy file's own runner, ubuntu-latest, which case 1 passes. Each of the other two forms replaces it here: a list of labels, the way a fork on
+# machines of its own writes them, and a group with its labels
+name="a runner written as a list of labels passes: [self-hosted, linux], a fork on machines of its own"
+fresh
+if edit "$name" 's/^runner: .*/runner: [self-hosted, linux]/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+name="a runner written as a group with its labels passes: {group: acme-runners, labels: [linux]}"
+fresh
+if edit "$name" 's/^runner: .*/runner: {group: acme-runners, labels: [linux]}/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+# this assertion guards against a schema stricter than GitHub, as case 14's last assertion guards the registry: GitHub takes a group without labels, so a schema
+# that asks for labels would refuse a fork that runs on a group alone. Like every assertion of this case it failed at slice 1.1 of task 21.5, before the policy
+# file held a runner: line
+name="a runner written as a group alone, without labels, passes: {group: acme-runners}"
+fresh
+if edit "$name" 's/^runner: .*/runner: {group: acme-runners}/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+# this assertion too guards against a schema stricter than GitHub, as the one above guards the group alone: GitHub takes labels as one label or a list, and its
+# documentation's own example of a group writes one bare label, {group: ubuntu-runners, labels: ubuntu-20.04-16core}; a schema that asks for a list refuses a fork
+# that copies it. It was seen failing against the schema of slice 1.1, which held labels to a list (slice 1.1b of task 21.5)
+name="a runner written as a group with one bare label passes: {group: acme-runners, labels: linux}, the form of GitHub's own example"
+fresh
+if edit "$name" 's/^runner: .*/runner: {group: acme-runners, labels: linux}/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+  elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+# at a job's runs-on, each assertion puts ONE job's entry into build.yml's jobs map, on one line as a flow map, right behind build.yml's own jobs: line: the
+# section holds a second one, rescan.yml's, so the insertion is anchored to build.yml's block and goes in once. The jobs are changes and gate, two jobs of
+# build.yml that its declaration does not name, so each line is a new entry and no key written twice. No line put in starts with jobs: or runs-on: of its own:
+# the helpers count every line of the file that starts as the added one does, and e2e.yml's entry comes to hold a runs-on: line (slice 1.3)
+into_build_jobs='/^workflows:/,/^[a-z]/ { /^  build\.yml:$/,/^  [^ #]/ s|^    jobs:$|&\n'
+# a label alone and no permissions: an entry that holds a runner and nothing else, the shape e2e's job comes to have (slice 1.3), where until this task an entry
+# without permissions failed as a required field that is missing
+added='      changes: {runs-on: ubuntu-latest}'
+added_passes "a job's entry that holds a runner alone, one label and no permissions, passes: workflows.build.yml.jobs.changes" "$into_build_jobs$added| }" "$added"
+# a list of labels beside permissions: an entry with both, as a job with a block of its own that runs elsewhere would have
+added='      gate: {runs-on: [self-hosted, linux], permissions: {contents: read}}'
+added_passes "a job's entry with a list of labels beside its permissions passes: workflows.build.yml.jobs.gate" "$into_build_jobs$added| }" "$added"
+# the third form at a job: a group with its labels
+added='      changes: {runs-on: {group: acme-runners, labels: [linux]}}'
+added_passes "a job's runner written as a group with its labels passes: workflows.build.yml.jobs.changes" "$into_build_jobs$added| }" "$added"
+# a bare number at a job's runs-on fails naming it, as a value and not as a key the schema does not name: a job's runner is typed as runner is, and not left to
+# any value. yamale prints one line for each form the value is not, as at runner, so added_not_admitted, which wants exactly one ::error line, does not fit.
+# Its other checks are written out here: the copy differs from the policy file by the one added line and by no other, no other line starts as that one does,
+# and the key's annotation holds Req 7.12 and is no unexpected element. In place of the count, every ::error line is that key's, so the fault is judged at its key
+# and nowhere else. yamale writes the line of a shape the schema includes with a blank before the colon, so the key's lines start either way
+name="a job's runner that is a bare number fails naming workflows.build.yml.jobs.changes.runs-on, as a value and not as a key the schema does not name"
+added='      changes: {runs-on: 3}'
+at="::error file=catalogue-policy.yaml::lint-policy-schema: workflows.build.yml.jobs.changes.runs-on"
+fresh; copy="$SB/catalogue-policy.yaml"
+sed "$into_build_jobs$added| }" "$copy" > "$copy.added"; delta=$(diff "$copy" "$copy.added"); mv "$copy.added" "$copy"
+alike=$(awk -v start="${added%%:*}:" 'index($0, start) == 1 { n++ } END { print n + 0 }' "$copy")
+if [ "$(grep -c '^[<>]' <<<"$delta")" -ne 1 ] || ! grep -qxF -- "> $added" <<<"$delta"; then
+  fail "$name" "the fault did not go in: the copy must differ from the policy file by the one added line '$added' and by no other; fix the insertion in this case, the script was not run on it" "$(head -n 12 <<<"$delta")"
+elif [ "$alike" -ne 1 ]; then
+  fail "$name" "the entry is not new: $alike lines of the copy start with '${added%%:*}:', wanted the added one alone; add an entry the policy file does not hold, the script was not run on it"
+else
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  elsewhere=$(awk -v a="$at: " -v b="$at : " '/^::error/ && index($0, a) != 1 && index($0, b) != 1 { n++ } END { print n + 0 }' <<<"$out")
+  if ! one_line "$out" "$at: " "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$at: ' and holds 'Req 7.12'" "$out"
+  elif one_line "$out" "$at: Unexpected element"; then fail "$name" "exit=$rc; the line of 'workflows.build.yml.jobs.changes.runs-on' says 'Unexpected element': the key is refused as one the schema does not name, its value was not judged" "$out"
+  elif [ "$elsewhere" -ne 0 ]; then fail "$name" "exit=$rc; $elsewhere line(s) start with '::error' and name another key: one fault, its violations at its own key" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
 fi
 
 echo

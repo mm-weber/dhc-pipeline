@@ -5327,3 +5327,91 @@ and fix.
   segment. The one caller passes `matrix.name`, a directory under `image/`
   that the job "affected definitions" listed. The pull request put this
   to the owner, who chose on 2026-12-10 to leave it as it is.
+
+## 2026-12-10: each job's runner held to the declared one, refused by name (task 21.5)
+
+*Images: none (no rebuild: no workflow file and no definition changes).
+Live-evidence row 7.10; conductor track policy-runs-on_20261210; pull
+request #513; the fourth of the small steps of RFC 0003 that the owner
+placed in this repository on 2026-12-07, built as the owner's option B of
+2026-12-10 on #510.*
+
+**What changed.** Each of the fourteen jobs in seven workflow files names
+the machine it runs on in a `runs-on:` line that GitHub reads as written:
+thirteen say `ubuntu-latest`, e2e.yml's job `e2e` says `ubuntu-24.04`,
+pinned on 2026-11-02 for kind issue 3795. Until now no file declared them
+and nothing compared them. Now:
+
+- `catalogue-policy.yaml` declares `runner: ubuntu-latest`, the runner of
+  every job, and under `workflows.e2e.yml.jobs.e2e` the one exception,
+  `runs-on: ubuntu-24.04`, with the pin's reason.
+- `scripts/lint-workflow-policy.sh`, validate's step "workflow schedule +
+  permissions vs policy file (Req 7.10)", holds every job's `runs-on` to
+  its entry's `runs-on` where it has one and to `runner` otherwise,
+  compared as parsed YAML, and names each job that differs.
+- It also refuses an entry for a job the workflow does not carry, an entry
+  that declares nothing, a job with neither `runs-on` nor `uses:`, a runner
+  declared for a job that calls a reusable workflow, a permissions block
+  (an empty one too) on a job whose entry names none, and, once at the
+  policy file, a policy file without `runner`. A job that calls a reusable
+  workflow is passed over: it has no runner of its own.
+- The schema requires `runner` in one of GitHub's three forms (one label, a
+  list of labels, a group with its labels), and a job's entry may hold a
+  runner, permissions or both.
+
+No workflow file changed: every job runs where it ran.
+
+**The live exercise, on #513 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The checks green on this repository | 74c3906; validate 48641558967 | green |
+| The runner moved in the policy file alone | 6a2d6fd wrote `runner: [self-hosted, linux]`; validate 48643706167 | red at the step "workflow schedule + permissions vs policy file (Req 7.10)" alone, ten annotations, one per job, of this shape: `lint-workflow-policy: chart.yml: job 'gate' runs-on differs from the top-level runner in catalogue-policy.yaml: workflow says 'ubuntu-latest', declared ['self-hosted', 'linux'] (Req 7.10)`; e2e.yml's job `e2e`, on its own entry, not among them |
+| The line restored | 5a1bbdc; validate 48643965197 | green; the policy file is the file of 74c3906 |
+
+Three things about those runs, as they happened:
+
+- Thirteen jobs differ, and the run shows ten. GitHub keeps ten error
+  annotations of one step, and the three missing are validate.yml's
+  `conventions`, `go-unit` and `go-rescan`, which the local rehearsal of
+  the same commit printed with the other ten and the count "13 declaration
+  mismatch(es)". The step's log holds all thirteen; it was not read, as the
+  host that serves it is outside the devcontainer's allowlist. The manual's
+  troubleshooting row says to read the log when the annotations stop at ten.
+- The validate job stops at its first failed step, the seventeenth of its
+  list, so the 91 steps behind it were skipped. The build, e2e, chart and
+  PR body workflows were green on all three commits: no job ran anywhere
+  else, since no workflow line changed.
+- The same check run carries twenty warnings of the accepted-risk lint, the
+  grafana entries that lapse on 2026-12-12. They are another track's and do
+  not fail the run before that day.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations.
+
+**What only the suites hold.** A job that differs from its own entry, an
+entry left behind, an empty entry, a policy file without `runner`, a job
+without a runner, a runner declared for a reusable-workflow job and an empty
+permissions block were not induced live. They are held by
+`scripts/lint-workflow-policy_test.sh` cases 15 to 20, 50 assertions in all
+with the earlier cases, each in a sandbox of three workflows. The runner's
+form is held by case 15 of `scripts/lint-policy-schema_test.sh`.
+
+**What the build found, beyond its plan.** Each is a row of the track
+plan's deviations log, closed by its own failing case and fix or added to
+a slice's case.
+
+- GitHub's own example of a group writes `labels` as one bare label; the
+  first schema asked for a list and refused it.
+- `permissions: {}` on a job whose entry names no permissions passed: the
+  lint read the empty block and the missing declaration as equal, where
+  GitHub reads `{}` as no permissions at all.
+- The schema cannot ask for at least one of two keys, so it admits an
+  empty entry, `{}`; the lint names it.
+- A runner declared for a job that calls a reusable workflow was never
+  compared; the lint names it.
+
+**What follows.** A Renovate pull request that moves e2e's `ubuntu-24.04`
+now fails validate naming the job until the policy file's entry moves
+with it: the pin is held on purpose, so such a bump is a reviewed change
+either way.

@@ -199,6 +199,14 @@ feeds:
 consumers:
   list: list(include('consumer'), min=1)
   gating: bool()
+# `runner`: the runner of every job, written as GitHub takes a workflow's
+# `runs-on:`; a job that runs elsewhere declares its own at
+# `workflows.<file>.jobs.<job>.runs-on`. scripts/lint-workflow-policy.sh
+# holds a job's `runs-on` equal to its entry's `runs-on`, and every other
+# job's to this key. It judges no value there, as it judges no permission.
+# So the form is the schema's own rule, named at the shape `runner` in the
+# second document.
+runner: include('runner')
 # `workflows`: scripts/lint-workflow-policy.sh holds each workflow file equal
 # to its declaration here and judges no value: a permission worded admin, an
 # input of type bool and a cron of four fields pass it once the workflow
@@ -257,8 +265,8 @@ role:
 # reader ends on a Python trace there, and here it fails by its key.
 # `inputs` and `jobs` are maps keyed by an input's and a job's name; a
 # workflow without a dispatch input, or without a job that carries
-# permissions of its own, leaves the key out. In all three maps a name is
-# text, as at `verification.roles`.
+# permissions or a runner of its own, leaves the key out. In all three maps
+# a name is text, as at `verification.roles`.
 # `env` is the workflow file's top-level `env:` block, a map of a variable's
 # name to its value; a workflow without such a block leaves the key out. The
 # reader, scripts/lint-workflow-policy.sh, holds the block equal to the
@@ -291,11 +299,32 @@ dispatch_input:
   default: any(str(), bool(), num(), required=False)
   options: list(str(), required=False)
 # `job`: the shape of each entry of a workflow's `jobs`, a job that carries
-# a permissions block of its own. That block is all a declaration holds of
-# a job, and it is required and typed as the workflow's is. A job without
-# an entry inherits the workflow's permissions.
+# a permissions block of its own, runs elsewhere than the top-level
+# `runner`, or both. So an entry may hold a runner, permissions or both,
+# and each of the two may be left out. A block is typed as the workflow's
+# is, and `runs-on` as the top-level `runner` is. A job without an entry
+# inherits the workflow's permissions, and the runner declared for it is
+# the top-level `runner`.
 job:
-  permissions: map(enum('read', 'write', 'none'), key=str())
+  runs-on: include('runner', required=False)
+  permissions: map(enum('read', 'write', 'none'), key=str(), required=False)
+# `runner`: the shape of the top-level `runner` and of a job's `runs-on`,
+# in the three forms GitHub takes for a workflow's `runs-on:`: one label, a
+# list of labels, or a group. The schema's own rules: a label is text that
+# is not empty, so a bare 3, a number to the parser, needs its quotes; a
+# list names at least one label; a group has the shape `runner_group`. A
+# key that admits three forms is written with any(), so yamale prints one
+# line for each form a faulty value is not, as at a dispatch input's
+# `default`. What a schema cannot check: that a label or a group names a
+# machine that runs the job.
+runner: any(str(min=1), list(str(min=1), min=1), include('runner_group'))
+# `runner_group`: a runner written as a map, the group named by `group`
+# and the labels its machines must carry. As GitHub takes it, `labels` is
+# one label or a list of them, held to the same rules as the first two
+# forms of `runner`, and it may be left out, for a group alone.
+runner_group:
+  group: str(min=1)
+  labels: any(str(min=1), list(str(min=1), min=1), required=False)
 # `removed_entry`: the shape of each entry of `removed`. Its four keys and
 # the optional `served_by` are the ones definition-lib.sh's removed_entries
 # names, and each value mirrors what that reader refuses. `repository` is
