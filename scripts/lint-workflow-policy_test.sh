@@ -857,6 +857,74 @@ else
   fail "$t" "exit=$rc" "$out"
 fi
 
+# 18 (task 21.5, Req 7.10 as amended, the track's FR-3): the direction review
+# D3 added for a schedule, taken to a job's entry. An entry declares a runner
+# or permissions for a job of its workflow, and an entry for a job the
+# workflow does not carry fails naming the workflow and the job. The story:
+# e2e.yml's job `e2e` is renamed and the new name gains its own entry; the old
+# entry, `runs-on: ubuntu-24.04` with its reason, stays behind in the policy
+# file, and nothing would say so. A reader of the policy file would take it
+# for a pin in force. Three runs on cron.yml, whose jobs are scan and release:
+# 1. the declaration gains an entry `ghost: {runs-on: ubuntu-latest}`, and the
+#    workflow carries no job ghost. It fails with one line, cron.yml's,
+#    naming `job 'ghost'`: the lint's own wording for a job, which pins the
+#    name as a job's where the bare name in quotes would not.
+# 2. an entry for a missing job that names permissions only,
+#    `ghost: {permissions: {contents: read}}`. A guard: it fails before the
+#    rule, as "declared job 'ghost' permissions are not present in the
+#    workflow", and must fail after it with still exactly one line naming
+#    `job 'ghost'`, so that a rule that names a missing job does not name it
+#    a second time.
+# 3. an empty entry, `scan: {}`, for a job that is there. Since task 21.5 a
+#    job's entry may leave out both `runs-on` and `permissions`, so the
+#    schema admits `{}`. Such an entry declares nothing, yet reads as if it
+#    held the job to something. The lint names it, so that every entry says
+#    what it holds: one line, cron.yml's, naming `job 'scan'`. This run was
+#    added at slice 1.5 beside FR-3, in the same loop over declared entries.
+# Each edit is read back as parsed YAML before the lint is judged: the entry
+# as written, release's entry as it was, and cron.yml's jobs as they were.
+cron_entry() {  # cron_entry <job> <entry in YAML flow style>: cron.yml's declaration gains that entry under its jobs
+  sed -i "s|^    jobs:\$|&\n      $1: $2|" "$SB/catalogue-policy.yaml"
+}
+cron_entry_read() {  # cron_entry_read <job> <entry as a python literal>: the entry is there as parsed, release's is as it was, cron.yml's jobs are as they were
+  reads_as "$SB/catalogue-policy.yaml" \
+    "y['workflows']['cron.yml']['jobs']['$1'] == $2 and y['workflows']['cron.yml']['jobs']['release'] == {'permissions': {'contents': 'read', 'id-token': 'write'}}" \
+    && reads_as "$SB/.github/workflows/cron.yml" 'set(y["jobs"]) == {"scan", "release"}'
+}
+t="an entry that declares a runner for a job its workflow does not carry fails naming the workflow and the job"
+fresh
+cron_entry ghost "{runs-on: ubuntu-latest}"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! cron_entry_read ghost "{'runs-on': 'ubuntu-latest'}"; then
+  fail "$t" "the sandbox edit did not go in: cron.yml's declaration has no entry ghost: {runs-on: ubuntu-latest}, or release's entry or cron.yml's jobs moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "job 'ghost'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="an entry that names permissions for a job its workflow does not carry fails with one line naming the job"
+fresh
+cron_entry ghost "{permissions: {contents: read}}"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! cron_entry_read ghost "{'permissions': {'contents': 'read'}}"; then
+  fail "$t" "the sandbox edit did not go in: cron.yml's declaration has no entry ghost: {permissions: {contents: read}}, or release's entry or cron.yml's jobs moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "job 'ghost'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+t="an empty entry for a job that is there fails naming the workflow and the job"
+fresh
+cron_entry scan "{}"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! cron_entry_read scan "{}"; then
+  fail "$t" "the sandbox edit did not go in: cron.yml's declaration has no empty entry scan: {}, or release's entry or cron.yml's jobs moved"
+elif [ "$rc" -eq 1 ] && one_error_naming cron.yml "job 'scan'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
