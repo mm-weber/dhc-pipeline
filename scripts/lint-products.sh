@@ -12,12 +12,12 @@
 # grafana's pin sat at 13.0.4 while 13.1.1 shipped, its address matching no
 # Renovate rule, and nothing failed (ADR 0002). This script reads the active
 # set and the records in <root>/catalogue-policy.yaml, and the file
-# <root>/image/<name>/image.yaml of each active definition whose record it
-# can judge, where root defaults to the repository this script sits in. The
-# active set is read through active_definitions of definition-lib.sh, the
-# scripts' one reader of it; the records and the definitions with python3 +
-# PyYAML, not yq: the runner and the devcontainer ship different yq dialects
-# (check-visibility.sh precedent).
+# <root>/image/<name>/image.yaml of each active definition, where root
+# defaults to the repository this script sits in. The active set is read
+# through active_definitions of definition-lib.sh, the scripts' one reader of
+# it; the records and the definitions with python3 + PyYAML, not yq: the
+# runner and the devcontainer ship different yq dialects (check-visibility.sh
+# precedent).
 #
 # What it holds today: every active definition has its record, every record
 # is an active definition's, every record of an active definition names a
@@ -38,8 +38,9 @@
 # (catalogue-policy.schema.yaml, scripts/lint-policy-schema.sh), which
 # refuses an unknown word at its key too; this script names it by the
 # definition, since it runs alone as well.
-# The rest of Req 7.16, what cannot be judged, comes in slice 1.8 of task
-# 21.6 (conductor/tracks/product-record_20261211/plan.md).
+# With what it cannot judge (below), these are all the rules of Req 7.16,
+# slices 1.2 to 1.8 of task 21.6
+# (conductor/tracks/product-record_20261211/plan.md).
 #
 # Exit 0 with one all-green line naming how many active definitions were
 # held. Exit 1 with one annotation per active definition without its record,
@@ -57,12 +58,15 @@
 # these faults is named once for each. An active definition that fits its
 # record is not named. A definition whose record names a word this
 # script does not know is judged no further: the fix is in the record.
-# Exit 2, nothing judged, comes today from active_definitions alone: no
-# policy file, or an active set it refuses, in that reader's own words on
-# standard error. A policy file or a definition file that does not parse, a
-# `products` or a record that is no map, or a definition without
-# contents.builds[].contents.files ends this script on a Python trace with
-# exit 1; slice 1.8 makes each a refusal of this script's own.
+# Exit 2, nothing judged, with one line on standard error and no verdict on
+# standard output, `::error::lint-products: <the cause> (Req 7.16)`: no
+# policy file, or one that does not parse; a `products` or a record that is
+# no map; an active set active_definitions refuses, an empty one or an active
+# definition whose file is not there among them, in this script's line with
+# the reader's reason; an active definition's file that does not parse, or
+# holds no contents.builds[].contents.files to read its sources from. All of
+# it is read before the first verdict, so a refusal never stands beside a
+# fault already named.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -130,21 +134,87 @@ knows() { # word, the known words -> true when the word is one of them, whole
   return 1
 }
 
-active=$(active_definitions "$ROOT")
+# A refusal: what this script cannot judge, one line on standard error and
+# exit 2, nothing judged. refuse for the shell; PY_REFUSE, the same for the
+# Python readers below, with a parser's complaint folded onto that one line.
+refuse() { # the cause
+  echo "::error::lint-products: $1 (Req 7.16)" >&2
+  exit 2
+}
+PY_REFUSE='
+import sys, yaml
+def refuse(cause):
+    print("::error::lint-products: " + cause + " (Req 7.16)", file=sys.stderr)
+    sys.exit(2)
+def unparsed(e):
+    mark = getattr(e, "problem_mark", None)
+    where = " at line %d, column %d" % (mark.line + 1, mark.column + 1) if mark else ""
+    return " ".join(str(getattr(e, "problem", None) or e).split()) + where
+'
+
+# Everything that could leave the root unjudged is read and checked before
+# the first verdict, so a refusal never stands beside a fault already named:
+# the policy file and its records, the active set, then every active
+# definition's file.
+[ -f "$ROOT/catalogue-policy.yaml" ] || refuse "no catalogue-policy.yaml under ${ROOT}, so no active set and no product record to read"
 
 # Each record, one line: its name, its kind and its proof of origin, split by
 # the unit separator (\037), which no word holds, and not by a tab: read
 # folds two tabs into one, so a record without its kind would read its proof
 # as its kind. A value that is not there reads as empty text, a word this
-# script does not know. `.items()` and not a plain iteration: a `products`
-# written as a list of names would otherwise read as names that have their
-# records. A section written with no value has none.
-records=$(python3 -c '
-import sys, yaml
-doc = yaml.safe_load(open(sys.argv[1])) or {}
+# script does not know. A `products` or a record that is no map is refused:
+# a `products` written as a list of names would otherwise read as names that
+# have their records, and a record written as a bare word as a record with
+# no proof. A section written with no value has none.
+records=$(python3 -c "$PY_REFUSE"'
+try:
+    doc = yaml.safe_load(open(sys.argv[1]))
+except yaml.YAMLError as e:
+    refuse("catalogue-policy.yaml does not parse as YAML: " + unparsed(e))
+doc = doc or {}
+if not isinstance(doc, dict):
+    refuse("catalogue-policy.yaml is no map of sections but a " + type(doc).__name__)
+products = doc.get("products") or {}
+if not isinstance(products, dict):
+    refuse("products in catalogue-policy.yaml is no map but a " + type(products).__name__ + ", so no product record can be read from it")
 text = lambda v: "" if v is None else str(v)
-for name, record in (doc.get("products") or {}).items():
-    print("\037".join([text(name), text(record.get("kind")), text(record.get("origin_proof"))]))' "$ROOT/catalogue-policy.yaml")
+for name, record in products.items():
+    if not isinstance(record, dict):
+        refuse(text(name) + ": its product record under products in catalogue-policy.yaml is no map (" + repr(record) + "), so its kind and its proof of origin cannot be read")
+    print("\037".join([text(name), text(record.get("kind")), text(record.get("origin_proof"))]))' "$ROOT/catalogue-policy.yaml") || exit 2
+
+# The active set through its one reader. It refuses in its own words with
+# exit 2, an empty active set and an active definition whose file is not
+# there among its causes (Req 1.13, 1.19); its reason, the text behind its
+# ::error...:: prefix, is put in this script's line, so exit 2 has one shape.
+reader_err=$(mktemp)
+trap 'rm -f "$reader_err"' EXIT
+if ! active=$(active_definitions "$ROOT" 2>"$reader_err"); then
+  reason=$(tail -n 1 "$reader_err")
+  reason="${reason#::error*::}"
+  reason="${reason#active_definitions: }"
+  refuse "the active set could not be read: ${reason:-its reader gave no reason}"
+fi
+
+# Every active definition's file parsed, with the
+# contents.builds[].contents.files the source check below walks: a file that
+# does not parse, or holds no such list, leaves its sources unread.
+python3 -c "$PY_REFUSE"'
+import os
+for name in [n for n in sys.stdin.read().splitlines() if n]:
+    rel = "image/" + name + "/image.yaml"
+    try:
+        y = yaml.safe_load(open(os.path.join(sys.argv[1], rel)))
+    except yaml.YAMLError as e:
+        refuse(rel + " does not parse as YAML: " + unparsed(e))
+    contents = y.get("contents") if isinstance(y, dict) else None
+    builds = contents.get("builds") if isinstance(contents, dict) else None
+    if not isinstance(builds, list) or not all(
+            isinstance(b, dict) and isinstance(b.get("contents"), dict)
+            and isinstance(b["contents"].get("files"), list)
+            and all(isinstance(f, dict) for f in b["contents"]["files"])
+            for b in builds):
+        refuse(rel + " holds no contents.builds[].contents.files, a list of files in the contents of each build, so its sources cannot be read")' "$ROOT" <<<"$active" || exit 2
 
 declare -A has_record=() kind_of=() proof_of=()
 while IFS=$'\037' read -r name kind proof; do
