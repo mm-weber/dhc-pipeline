@@ -164,7 +164,7 @@ products:
   cert-manager-webhook: {kind: compile-from-source, origin_proof: signed-tag}
   grafana: {kind: tarball-repackage, origin_proof: cross-origin-checksum}
   hardened-app: {kind: compile-from-source, origin_proof: signed-commit}
-  valkey: {kind: tarball-repackage, origin_proof: signed-commit}
+  valkey: {kind: compile-from-source, origin_proof: signed-commit}
   valkey-compat: {kind: compile-from-source, origin_proof: signed-commit}
 
 # Finding F17 (requirements check; the owner's decision of 2026-11-24): how
