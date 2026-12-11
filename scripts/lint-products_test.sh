@@ -28,7 +28,9 @@
 # case 2 the second, a record for a definition outside the active set,
 # case 3 the third, a record that names a kind or a proof the script does not
 # know, and case 4 the fourth, a source address that does not fit the
-# record's kind. The other faults and the causes of exit 2 come case by case,
+# record's kind; case 5 holds the same fault in a source whose line is
+# written in a way the kind's Renovate rule does not read, its parsed value
+# fitting. The other faults and the causes of exit 2 come case by case,
 # slices 1.6 to 1.8 of the track's plan
 # (conductor/tracks/product-record_20261211/plan.md).
 #
@@ -301,6 +303,44 @@ green=$(grep -c '^lint-products: ' <<<"$out")
 if ! reads_as "$SB/root/image/alpha/image.yaml" "$SOURCES == ['git+https://github.com/acme/alpha.git#v1.0.0'] and y['os-release'] == {'name': 'acme hardened images', 'home-url': 'https://gitlab.com/acme/dhc', 'bug-report-url': 'https://gitlab.com/acme/dhc/issues'}"; then
   fail "$name" "the sandbox edit did not go in: alpha's home-url: and bug-report-url: are not on gitlab.com, or its source changed"
 elif grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line where every active definition fits its record and only alpha's home-url: and bug-report-url: moved" "$seen"
+elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-products: ', wanted 1" "$seen"
+elif ! grep '^lint-products: ' <<<"$out" | grep -qw 3; then fail "$name" "exit=$rc; the line that starts with 'lint-products: ' does not name the number 3, the active definitions held" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
+
+# 5: a source whose line its kind's Renovate rule does not read fails by name, though its parsed value fits the kind (Req 7.16).
+# Renovate's regex managers read the file's text, and the parsed YAML drops a quote. The source manager's match string takes a quote
+# before the address (renovate.json5:84, url:\s*["']?git\+https://github\.com/...); the grafana manager's takes none
+# (renovate.json5:124, url:\s*https://dl\.grafana\.com/...), and refresh-grafana.sh:70 finds no url line in a quoted one either. A
+# grafana address in quotes is one no rule reads and no update script rewrites, while its parsed value fits tarball-repackage: July's
+# silence through a quote, and FR-4's fault. Each fault is one change to one definition's file: its url: line written again with the
+# address in double quotes, read back as parsed YAML and as text, since the parsed YAML cannot show a quote
+# gamma's address in double quotes, the address itself as written. One line and no more: alpha and beta are not named
+fresh; sed -i 's|^          - url: \(.*\)$|          - url: "\1"|' "$SB/root/image/gamma/image.yaml"
+run
+name="a tarball-repackage source written in quotes, which the grafana rule does not read, fails by name: one annotation with its file, the address and Req 7.16, alpha and beta not named"
+# shellcheck disable=SC2016  # ${target.arch} is the definition's own expression, written as the real file writes it
+address='https://dl.grafana.com/grafana/release/1.0.0/gamma_1.0.0_linux_${target.arch}.tar.gz'
+start="::error file=image/gamma/image.yaml::lint-products: gamma: "
+errors=$(grep -c '^::error' <<<"$out")
+if ! reads_as "$SB/root/image/gamma/image.yaml" "$SOURCES == ['$address'] and y['os-release'] == $OS_RELEASE" \
+  || ! grep -qxF -- "          - url: \"$address\"" "$SB/root/image/gamma/image.yaml"; then
+  fail "$name" "the sandbox edit did not go in: gamma's source is not '$address', its os-release block changed, or its url: line does not hold the address in double quotes"
+elif ! one_line "$out" "$start" "$address" "Req 7.16"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$address' and 'Req 7.16'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: one source no rule reads, and alpha and beta fit their records" "$seen"
+elif grep -qwE 'alpha|beta' <<<"$out"; then fail "$name" "exit=$rc; alpha or beta, which fit their records, is named on standard output" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+# the guard: alpha's git address in double quotes. The source manager's match string takes a quote (renovate.json5:84, ["']?), so
+# Renovate reads it. Passes before the change and must after: a lint that refuses every quoted source, rather than mirroring each kind's
+# rule, fails here
+fresh; sed -i 's|^          - url: \(.*\)$|          - url: "\1"|' "$SB/root/image/alpha/image.yaml"
+run
+name="a compile-from-source source written in quotes, which the source rule reads, passes: the all-green line naming the 3 held, no ::error line"
+green=$(grep -c '^lint-products: ' <<<"$out")
+if ! reads_as "$SB/root/image/alpha/image.yaml" "$SOURCES == ['git+https://github.com/acme/alpha.git#v1.0.0'] and y['os-release'] == $OS_RELEASE" \
+  || ! grep -qxF -- '          - url: "git+https://github.com/acme/alpha.git#v1.0.0"' "$SB/root/image/alpha/image.yaml"; then
+  fail "$name" "the sandbox edit did not go in: alpha's source is not git+https://github.com/acme/alpha.git#v1.0.0, its os-release block changed, or its url: line does not hold the address in double quotes"
+elif grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line where every active definition fits its record and alpha's git address is in quotes the source rule reads" "$seen"
 elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-products: ', wanted 1" "$seen"
 elif ! grep '^lint-products: ' <<<"$out" | grep -qw 3; then fail "$name" "exit=$rc; the line that starts with 'lint-products: ' does not name the number 3, the active definitions held" "$seen"
 else expect "$name" 0 "$rc" "$seen"; fi
