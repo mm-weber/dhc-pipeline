@@ -21,14 +21,15 @@
 #
 # What it holds today: every active definition has its record, every record
 # is an active definition's, every record of an active definition names a
-# kind and a proof of origin this script knows, every source address of such
-# a definition fits its record's kind, its value and its url: line both in the
-# form the kind's Renovate rule reads, its record's kind admits its record's
-# proof of origin, a class the kind's daily origin check verifies, and its
-# `# authenticity:` comment states that same proof, as authenticity_class of
-# definition-lib.sh reads it. A source address is the url of each file under
-# contents.builds[].contents.files, every one and not the first; the
-# home-url: and bug-report-url: lines are no source. The record follows the
+# kind and a proof of origin this script knows, every such definition names a
+# source address, every source address of it fits its record's kind, its
+# value and its url: line both in the form the kind's Renovate rule reads,
+# its record's kind admits its record's proof of origin, a class the kind's
+# daily origin check verifies, and its `# authenticity:` comment states that
+# same proof, as authenticity_class of definition-lib.sh reads it. A source
+# address is the url of each file under contents.builds[].contents.files,
+# every one and not the first; the home-url: and bug-report-url: lines are
+# no source. The record follows the
 # active set, as a functional proof does (Req 5.10): Renovate and the daily
 # origin check reach active definitions alone, so a record for an inactive
 # one would describe machinery nothing runs. A deactivation takes the record
@@ -50,8 +51,10 @@
 # source address that does not fit its record's kind, or whose url: line the
 # kind's Renovate rule does not read, naming the definition's file, the
 # definition, the address and the kind; one source, one line at most; one
-# per record whose kind does not admit its proof of origin, naming the
-# definition's file, the definition, the proof and the kind; and one per
+# per definition that names no source address at all, naming the
+# definition's file, the definition and the kind; one per record whose kind
+# does not admit its proof of origin, naming the definition's file, the
+# definition, the proof and the kind; and one per
 # definition whose `# authenticity:` comment states a proof other than its
 # record's, naming the definition's file, the definition and both proofs, or
 # states none, naming the record's proof. A definition with more than one of
@@ -254,26 +257,33 @@ while IFS= read -r name; do
   # Every source address of the definition, each judged once: printed with
   # `value` when its parsed value does not fit the kind's pattern, else with
   # `line` when the file's text holds no url: line of it in the rule's form.
-  # A file entry without a url is no source.
+  # A file entry without a url is no source; a definition with no source at
+  # all is printed once with `none`, as its kind's rule reads nothing from it.
   kind="${kind_of[$name]}"
   misfits=$(python3 -c '
 import re, sys, yaml
 path, value_form, line_form = sys.argv[1:4]
 text = open(path).read()
 y = yaml.safe_load(text) or {}
+sources = 0
 for build in y["contents"]["builds"]:
     for f in build["contents"]["files"]:
         url = f.get("url")
         if url is None:
             continue
+        sources += 1
         url = str(url)
         if not re.fullmatch(value_form, url):
             print("value\037" + url)
         elif not re.search(line_form + re.escape(url), text):
-            print("line\037" + url)' "$ROOT/image/$name/image.yaml" "${SOURCE_PATTERN[$kind]}" "${SOURCE_LINE[$kind]}")
+            print("line\037" + url)
+if not sources:
+    print("none\037")' "$ROOT/image/$name/image.yaml" "${SOURCE_PATTERN[$kind]}" "${SOURCE_LINE[$kind]}")
   while IFS=$'\037' read -r misfit address; do
-    [ -n "$address" ] || continue
-    if [ "$misfit" = value ]; then
+    [ -n "$misfit" ] || continue
+    if [ "$misfit" = none ]; then
+      echo "::error file=image/${name}/image.yaml::lint-products: ${name}: names no source address under contents.builds[].contents.files, so the ${kind} Renovate rule reads nothing from it and no new version is noticed (Req 7.16)"
+    elif [ "$misfit" = value ]; then
       echo "::error file=image/${name}/image.yaml::lint-products: ${name}: source '${address}' does not fit kind ${kind}, whose sources are ${SOURCE_SHAPE[$kind]}: the kind's Renovate rule would not notice its new versions, nor its daily check verify its origin (Req 7.16)"
     else
       echo "::error file=image/${name}/image.yaml::lint-products: ${name}: source '${address}' is written in a form the ${kind} Renovate rule does not read (${SOURCE_LINE_SHAPE[$kind]}); write its url: line in that form (Req 7.16)"
