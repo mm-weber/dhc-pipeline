@@ -1,0 +1,54 @@
+name: f67 spike
+
+# Track go-function-presence_20261210, phase 1 (task 23.2), the owner's go of
+# 2026-12-11. This file lives on branch f67-spike only and is never merged.
+#
+# Read-only on the packages: it pulls the five digests released on 2026-12-11
+# and the superseded grafana 13.1.7 build, and builds nothing that ships.
+# govulncheck v1.6.0 (the pin of build.yml) reads every Go binary with Go's
+# vulnerability database, as shipped and with the one symbol go:func.* given
+# back by objcopy; one small program per Go release checks the address the
+# stripped route finds; the four kin-openapi advisories are read as a local
+# database. Each result goes to a check run on this commit, because the hosts
+# of the run's logs and artifacts are not reachable from where it is read.
+
+on:
+  push:
+    branches: [f67-spike]
+
+permissions: {}
+
+jobs:
+  measure:
+    name: f67 measurement
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+      checks: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GOVULNCHECK_VERSION: v1.6.0
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: tools
+        run: |
+          set -euo pipefail
+          go version
+          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          (cd spike/f67/probe && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/f67probe" .)
+          echo "::notice title=f67 tools::$(go version); $(objcopy --version | head -1); probe sha256 $(sha256sum "$RUNNER_TEMP/f67probe" | cut -c1-64)"
+
+      - name: the released binaries, as shipped and given the symbol back
+        run: bash spike/f67/images.sh
+
+      - name: one program per Go release
+        if: always()
+        run: bash spike/f67/control.sh
+
+      - name: the local database
+        if: always()
+        run: bash spike/f67/localdb.sh
