@@ -22,9 +22,16 @@
 #     other than the record's, or none stated. A definition that fits its
 #     record is not named.
 #     A record commented out, as a deactivation leaves it, is no record.
-#   Exit 2: nothing was judged. One line on standard error that starts with
-#     '::error::lint-products: ', names the cause and cites Req 7.16, and no
-#     line on standard output of the two shapes above.
+#   Exit 2: nothing was judged. One line on standard error and no other, that
+#     starts with '::error::lint-products: ', names the cause and cites
+#     Req 7.16, and no line on standard output of the two shapes above. The
+#     causes: no catalogue-policy.yaml under the root, or one that does not
+#     parse as YAML; an active set that active_definitions of definition-lib.sh
+#     refuses, an empty one among them, in this script's line and not the
+#     reader's; a products that is no map, or a record in it that is no map;
+#     an active definition whose file is not there, does not parse, or holds
+#     no contents.builds to read its sources from. A check that could not run
+#     reads as no verdict, neither exit 0 nor exit 1.
 # Case 1 holds the first fault, an active definition without its record,
 # case 2 the second, a record for a definition outside the active set,
 # case 3 the third, a record that names a kind or a proof the script does not
@@ -33,9 +40,8 @@
 # written in a way the kind's Renovate rule does not read, its parsed value
 # fitting; case 6 the fifth, a proof the kind does not admit, and case 7 the
 # sixth, a proof stated in the definition's '# authenticity:' comment other
-# than its record's, or none stated. The causes of exit 2 come case by case,
-# slice 1.8 of the track's plan
-# (conductor/tracks/product-record_20261211/plan.md).
+# than its record's, or none stated. Case 8 holds the causes of exit 2, one
+# run each.
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, with three active definitions and their three records, and the
@@ -259,6 +265,24 @@ misstated() { # name, the definition, the class its comment states (empty: no co
   elif grep -qwE -- "$others" <<<"$out"; then fail "$name" "exit=$rc; ${others/|/ or }, which fit their records, is named on standard output" "$seen"
   else expect "$name" 1 "$rc" "$seen"; fi
 }
+# cannot_judge: the shape of a root the lint cannot judge, modelled on the one of lint-definition-registry_test.sh, the fault made on a
+# fresh sandbox and read back before the call: exit 2, exactly one line on standard error, the refusal, that starts with its start and
+# holds every needle and Req 7.16, and on standard output no line of either verdict's shape, an annotation or the all-green line. Exit 2
+# alone is not enough: the library's reader of the active set refuses in its own words with exit 2 too, and a script that falls over
+# on what it cannot read may exit 2 with a message that names no cause. One line alone: a Python trace beside the refusal is a script
+# that fell over and then spoke, not one that refused
+cannot_judge() { # name, needles of the refusal's line...
+  local name="$1" start="::error::lint-products: " lines verdicts needles; shift
+  needles=$(printf "'%s', " "$@")
+  run
+  lines=$(grep -c '' "$SB/stderr")
+  verdicts=$(grep -cE '^(::error|lint-products: )' <<<"$out")
+  if ! one_line "$(<"$SB/stderr")" "$start" "$@" "Req 7.16"; then
+    fail "$name" "exit=$rc; no line of standard error starts with '$start' and holds ${needles%, } and 'Req 7.16'" "$seen"
+  elif [ "$lines" -ne 1 ]; then fail "$name" "exit=$rc; $lines lines on standard error, wanted 1: the refusal and nothing else" "$seen"
+  elif [ "$verdicts" -ne 0 ]; then fail "$name" "exit=$rc; $verdicts lines of standard output read as a verdict, where nothing could be judged" "$seen"
+  else expect "$name" 2 "$rc" "$seen"; fi
+}
 
 # 1: an active definition without its product record fails by name, and a root whose active definitions all fit their records passes (Req 7.16).
 # the three as fresh writes them: one of each kind and one with each git proof, every source fitting its kind and every stated proof its
@@ -443,6 +467,78 @@ misstated "a definition whose comment states signed-tag where its record says si
 fresh; sed -i '/^            # authenticity: /d' "$SB/root/image/alpha/image.yaml"
 misstated "a definition with no '# authenticity:' comment fails by name as stating no proof: one annotation with its file, 'authenticity', the record's proof and Req 7.16, beta and gamma not named" \
   alpha '' 'git+https://github.com/acme/alpha.git#v1.0.0' authenticity signed-tag
+
+# 8: a root the lint cannot judge gives exit 2 with its own refusal, and no verdict (Req 7.16).
+# validate runs the schema lint and this lint as separate steps, and this lint runs alone as well, so it meets a policy file or a
+# definition file the schema or the build would refuse, and refuses it itself. A check that could not run must not read as a verdict:
+# exit 0 would pass a root nobody held, and exit 1 would read as definitions judged and named. Each run is one fault on a fresh sandbox,
+# read back before the lint is judged, a missing file as missing. The parser's own words are not pinned, and the cause is named in
+# this lint's words, not left to the reader it calls or to a trace
+# no policy file under the root: no active set and no records to read. Today active_definitions of definition-lib.sh refuses in its
+# own words, '::error::active_definitions: ', which is that reader's refusal and not this lint's
+fresh; rm "$SB/root/catalogue-policy.yaml"
+name="no catalogue-policy.yaml under the root: exit 2, one refusal on standard error that names the file and cites Req 7.16, no verdict"
+if [ -e "$SB/root/catalogue-policy.yaml" ] || [ ! -f "$SB/root/image/alpha/image.yaml" ]; then
+  fail "$name" "the sandbox edit did not go in: catalogue-policy.yaml is still under the root, or the definitions are not"
+else cannot_judge "$name" "catalogue-policy.yaml"; fi
+# a policy file that does not parse as YAML, beta's record a flow map never closed: today the reader of the active set ends in the
+# parser's trace and exit 1, a verdict's exit with no verdict behind it
+fresh; sed -i 's|^  beta: {kind: compile-from-source, origin_proof: signed-commit}$|  beta: {kind: compile-from-source, origin_proof: signed-commit|' "$SB/root/catalogue-policy.yaml"
+name="a catalogue-policy.yaml that does not parse as YAML: exit 2, one refusal on standard error that names the file and says it does not parse, no verdict"
+if reads_as "$SB/root/catalogue-policy.yaml" "True" \
+  || ! grep -qxF -- '  beta: {kind: compile-from-source, origin_proof: signed-commit' "$SB/root/catalogue-policy.yaml"; then
+  fail "$name" "the sandbox edit did not go in: the policy file still parses, or beta's record is not the flow map without its closing brace"
+else cannot_judge "$name" "catalogue-policy.yaml" "does not parse"; fi
+# an empty active set, the three names taken out and active_set: [] in their place, the records as written: active_definitions refuses
+# it (Req 1.13), and today in its own words, '::error file=catalogue-policy.yaml::active_definitions: '. The run is there so that every
+# refusal of the active-set reader becomes this lint's own line, and the contract has one shape of exit 2: a lint that checks the policy
+# file and the definition files before it calls the reader closes the runs above and below, and still lets this one through in the
+# reader's words
+fresh; sed -i '/^  - alpha$/d; /^  - beta$/d; /^  - gamma$/d; s|^active_set:$|active_set: []|' "$SB/root/catalogue-policy.yaml"
+name="an empty active set, which the reader of the active set refuses: exit 2, one refusal on standard error in this lint's words that names active_set, no verdict"
+if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == [] and y['products'] == {'alpha': {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}, 'beta': {'kind': 'compile-from-source', 'origin_proof': 'signed-commit'}, 'gamma': {'kind': 'tarball-repackage', 'origin_proof': 'cross-origin-checksum'}}"; then
+  fail "$name" "the sandbox edit did not go in: active_set is not the empty list, or a record changed with it"
+else cannot_judge "$name" "active_set"; fi
+# products written as a list of the three names: no record to read. Today .items() ends in AttributeError and exit 1; a lint that
+# walked the list instead would read three names as three definitions with their records, each with no kind and no proof
+fresh; sed -i '/^products:$/,$ s|^  \([a-z]*\): {.*}$|  - \1|' "$SB/root/catalogue-policy.yaml"
+name="a products that is a list of names: exit 2, one refusal on standard error that names products and says it is no map, no verdict"
+if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta', 'gamma'] and y['products'] == ['alpha', 'beta', 'gamma']"; then
+  fail "$name" "the sandbox edit did not go in: products is not the list of the three names, or the active set changed with it"
+else cannot_judge "$name" "products" "no map"; fi
+# beta's record a bare word, its kind with no key: today record.get ends in AttributeError and exit 1; a lint that read the word as
+# the kind would judge a record with no proof, and name a fault the record does not have
+fresh; sed -i 's|^  beta: {.*}$|  beta: compile-from-source|' "$SB/root/catalogue-policy.yaml"
+name="a record that is a bare word, beta: compile-from-source: exit 2, one refusal on standard error that names beta's record and says it is no map, no verdict"
+if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta', 'gamma'] and y['products'] == {'alpha': {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}, 'beta': 'compile-from-source', 'gamma': {'kind': 'tarball-repackage', 'origin_proof': 'cross-origin-checksum'}}"; then
+  fail "$name" "the sandbox edit did not go in: beta's record is not the bare word compile-from-source, or the active set or another record changed with it"
+else cannot_judge "$name" "beta" "record" "no map"; fi
+# alpha's definition file taken away, alpha staying in the active set with its record: no source and no comment to read. Today
+# active_definitions refuses in its own words, on the policy file (Req 1.19), and not in this lint's
+fresh; rm "$SB/root/image/alpha/image.yaml"
+name="an active definition whose file is not there: exit 2, one refusal on standard error that names image/alpha/image.yaml, no verdict"
+if [ -e "$SB/root/image/alpha/image.yaml" ] \
+  || ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta', 'gamma'] and y['products']['alpha'] == {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}"; then
+  fail "$name" "the sandbox edit did not go in: image/alpha/image.yaml is still there, or alpha left the active set or lost its record"
+else cannot_judge "$name" "image/alpha/image.yaml"; fi
+# gamma's definition file that does not parse as YAML, its image: line a flow sequence never closed: today alpha and beta are judged
+# first and fit, then gamma's read ends in the parser's trace and exit 1
+fresh; sed -i 's|^image: ghcr.io/acme/dhc/gamma$|image: [ghcr.io/acme/dhc/gamma|' "$SB/root/image/gamma/image.yaml"
+name="an active definition whose file does not parse as YAML: exit 2, one refusal on standard error that names image/gamma/image.yaml and says it does not parse, no verdict"
+if reads_as "$SB/root/image/gamma/image.yaml" "True" \
+  || ! grep -qxF -- 'image: [ghcr.io/acme/dhc/gamma' "$SB/root/image/gamma/image.yaml"; then
+  fail "$name" "the sandbox edit did not go in: image/gamma/image.yaml still parses, or its image: line is not the flow sequence without its closing bracket"
+else cannot_judge "$name" "image/gamma/image.yaml" "does not parse"; fi
+# alpha's contents cut down to a packages list, its builds gone and so its sources, its '# authenticity:' comment kept and moved to
+# the contents level, so the missing builds is the one fault. Today y["contents"]["builds"] ends in KeyError and exit 1; a lint that
+# read a missing builds as no source would pass a definition whose sources it never saw
+fresh; sed -i '/^  builds:$/,/^            path: \/src\/alpha$/{/# authenticity:/!d}; s|^contents:$|contents:\n  packages:\n    - ca-certificates|; s|^            # authenticity:|  # authenticity:|' "$SB/root/image/alpha/image.yaml"
+# shellcheck disable=SC2016  # $1 and $2 are the inner shell's, the library's folder and the definition's file
+class=$(bash -c '. "$1/definition-lib.sh"; authenticity_class "$2"' _ "$HERE" "$SB/root/image/alpha/image.yaml")
+name="an active definition with no contents.builds to read its sources from: exit 2, one refusal on standard error that names image/alpha/image.yaml and contents.builds, no verdict"
+if ! reads_as "$SB/root/image/alpha/image.yaml" "y['contents'] == {'packages': ['ca-certificates']} and y['os-release'] == $OS_RELEASE" || [ "$class" != signed-tag ]; then
+  fail "$name" "the sandbox edit did not go in: alpha's contents is not the packages list alone, its os-release block changed, or its '# authenticity:' comment states '${class:-no class}', not 'signed-tag'"
+else cannot_judge "$name" "image/alpha/image.yaml" "contents.builds"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
