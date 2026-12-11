@@ -17,10 +17,10 @@
 #     the records: an active definition without its record, a record for a
 #     definition outside the active set, a kind or a proof the script does not
 #     know. It is image/<name>/image.yaml for a fault the definition's file
-#     shows: a source address that does not fit the record's kind, a proof
-#     the kind does not admit, a proof stated in its '# authenticity:' comment
-#     other than the record's, or none stated. A definition that fits its
-#     record is not named.
+#     shows: a source address that does not fit the record's kind, or no
+#     source address at all, a proof the kind does not admit, a proof stated
+#     in its '# authenticity:' comment other than the record's, or none
+#     stated. A definition that fits its record is not named.
 #     A record commented out, as a deactivation leaves it, is no record.
 #   Exit 2: nothing was judged. One line on standard error and no other, that
 #     starts with '::error::lint-products: ', names the cause and cites
@@ -41,7 +41,8 @@
 # fitting; case 6 the fifth, a proof the kind does not admit, and case 7 the
 # sixth, a proof stated in the definition's '# authenticity:' comment other
 # than its record's, or none stated. Case 8 holds the causes of exit 2, one
-# run each.
+# run each, and case 9 the fourth fault once more, in a definition whose
+# files list is empty, so it names no source address at all.
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, with three active definitions and their three records, and the
@@ -539,6 +540,34 @@ name="an active definition with no contents.builds to read its sources from: exi
 if ! reads_as "$SB/root/image/alpha/image.yaml" "y['contents'] == {'packages': ['ca-certificates']} and y['os-release'] == $OS_RELEASE" || [ "$class" != signed-tag ]; then
   fail "$name" "the sandbox edit did not go in: alpha's contents is not the packages list alone, its os-release block changed, or its '# authenticity:' comment states '${class:-no class}', not 'signed-tag'"
 else cannot_judge "$name" "image/alpha/image.yaml" "contents.builds"; fi
+
+# 9: a definition that names no source address at all fails by name and its kind, a fault of the definition and not a file the lint cannot read (Req 7.16).
+# a kind is how a definition's software arrives: its Renovate rule reads the source address for a new version, and its daily check
+# verifies the origin there. A definition whose one build holds files: [] is read whole, so the lint can judge it, but it names no
+# source address its kind's rule could read. Every source fits its kind then holds over nothing, and the lint passes it, while its
+# Renovate rule reads nothing from it and no new version is ever noticed: July's silence (ADR 0002), by omission this time and not by
+# an address of the wrong shape. The daily origin check finds no git ref to verify (check-authenticity.sh:102), but on main, after the
+# merge; this lint names it at the pull request. It is a fault of the definition, exit 1 naming it, and not a file the lint cannot
+# read: a definition with no contents.builds leaves its sources unread, exit 2 (case 8)
+# alpha's one build with files: [], its one entry taken away. Its '# authenticity:' comment went with the entry and is moved to the
+# build's contents level, as case 8's last run moves it, so the comment states the record's proof and is no second fault; the records
+# stay as written. One line and no more: beta and gamma fit their records and are not named
+fresh; sed -i 's|^        files:$|        files: []|; /^          - url: /d; /^            path: \/src\/alpha$/d; s|^            # authenticity:|        # authenticity:|' "$SB/root/image/alpha/image.yaml"
+# shellcheck disable=SC2016  # $1 and $2 are the inner shell's, the library's folder and the definition's file
+class=$(bash -c '. "$1/definition-lib.sh"; authenticity_class "$2"' _ "$HERE" "$SB/root/image/alpha/image.yaml")
+run
+name="a definition whose one build holds files: [] fails by name, naming no source: one annotation with its file, 'source', its kind and Req 7.16, beta and gamma not named"
+start="::error file=image/alpha/image.yaml::lint-products: alpha: "
+errors=$(grep -c '^::error' <<<"$out")
+if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta', 'gamma'] and y['products'] == {'alpha': {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}, 'beta': {'kind': 'compile-from-source', 'origin_proof': 'signed-commit'}, 'gamma': {'kind': 'tarball-repackage', 'origin_proof': 'cross-origin-checksum'}}" \
+  || ! reads_as "$SB/root/image/alpha/image.yaml" "$SOURCES == [] and y['contents']['builds'] == [{'name': 'alpha', 'contents': {'files': []}}] and y['os-release'] == $OS_RELEASE" \
+  || [ "$class" != signed-tag ]; then
+  fail "$name" "the sandbox edit did not go in: alpha's one build does not hold files: [] alone, its os-release block changed, its '# authenticity:' comment states '${class:-no class}', not 'signed-tag', or the active set or a record changed"
+elif ! one_line "$out" "$start" "source" "compile-from-source" "Req 7.16"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'source', 'compile-from-source' and 'Req 7.16'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: no source address is the one fault of alpha, its comment stating its record's proof, and beta and gamma fit their records" "$seen"
+elif grep -qwE 'beta|gamma' <<<"$out"; then fail "$name" "exit=$rc; beta or gamma, which fit their records, is named on standard output" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
