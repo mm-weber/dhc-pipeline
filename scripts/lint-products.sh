@@ -23,9 +23,10 @@
 # is an active definition's, every record of an active definition names a
 # kind and a proof of origin this script knows, every source address of such
 # a definition fits its record's kind, its value and its url: line both in the
-# form the kind's Renovate rule reads, and its record's kind admits its
-# record's proof of origin, a class the kind's daily origin check verifies.
-# A source address is the url of each file under
+# form the kind's Renovate rule reads, its record's kind admits its record's
+# proof of origin, a class the kind's daily origin check verifies, and its
+# `# authenticity:` comment states that same proof, as authenticity_class of
+# definition-lib.sh reads it. A source address is the url of each file under
 # contents.builds[].contents.files, every one and not the first; the
 # home-url: and bug-report-url: lines are no source. The record follows the
 # active set, as a functional proof does (Req 5.10): Renovate and the daily
@@ -37,10 +38,8 @@
 # (catalogue-policy.schema.yaml, scripts/lint-policy-schema.sh), which
 # refuses an unknown word at its key too; this script names it by the
 # definition, since it runs alone as well.
-# The rest of Req 7.16 comes in the later slices of task 21.6
-# (conductor/tracks/product-record_20261211/plan.md): a proof stated in the
-# definition's `# authenticity:` comment other than the record's (1.7), and
-# what cannot be judged (1.8).
+# The rest of Req 7.16, what cannot be judged, comes in slice 1.8 of task
+# 21.6 (conductor/tracks/product-record_20261211/plan.md).
 #
 # Exit 0 with one all-green line naming how many active definitions were
 # held. Exit 1 with one annotation per active definition without its record,
@@ -49,11 +48,14 @@
 # naming the policy file, the definition and the criterion; and one per
 # source address that does not fit its record's kind, or whose url: line the
 # kind's Renovate rule does not read, naming the definition's file, the
-# definition, the address and the kind; one source, one line at most; and one
+# definition, the address and the kind; one source, one line at most; one
 # per record whose kind does not admit its proof of origin, naming the
-# definition's file, the definition, the proof and the kind. A definition
-# with both faults is named once for each. An active definition that fits
-# its record is not named. A definition whose record names a word this
+# definition's file, the definition, the proof and the kind; and one per
+# definition whose `# authenticity:` comment states a proof other than its
+# record's, naming the definition's file, the definition and both proofs, or
+# states none, naming the record's proof. A definition with more than one of
+# these faults is named once for each. An active definition that fits its
+# record is not named. A definition whose record names a word this
 # script does not know is judged no further: the fix is in the record.
 # Exit 2, nothing judged, comes today from active_definitions alone: no
 # policy file, or an active set it refuses, in that reader's own words on
@@ -212,6 +214,19 @@ for build in y["contents"]["builds"]:
   proof="${proof_of[$name]}"
   if ! knows "$proof" "${ADMITTED_PROOFS[$kind]}"; then
     echo "::error file=image/${name}/image.yaml::lint-products: ${name}: product record names origin_proof '${proof}', which kind ${kind} does not admit (it admits ${ADMITTED_PROOFS[$kind]// /, }): the daily origin check has nothing of that class to verify for it (Req 7.16)"
+    faults=$((faults + 1))
+  fi
+  # The proof the definition's `# authenticity:` comment states, held to the
+  # record's. Read with authenticity_class of definition-lib.sh, the reader
+  # the update scripts and the daily origin check use
+  # (check-authenticity.sh:98), so this script reads the class they verify
+  # and write back; empty when the file holds no such comment.
+  stated=$(authenticity_class "$ROOT/image/$name/image.yaml")
+  if [ -z "$stated" ]; then
+    echo "::error file=image/${name}/image.yaml::lint-products: ${name}: states no proof of origin: no # authenticity: comment, where its product record names origin_proof '${proof}'; write it beside its source (Req 7.16)"
+    faults=$((faults + 1))
+  elif [ "$stated" != "$proof" ]; then
+    echo "::error file=image/${name}/image.yaml::lint-products: ${name}: its # authenticity: comment states '${stated}', where its product record names origin_proof '${proof}'; the two move together (Req 7.16)"
     faults=$((faults + 1))
   fi
 done <<<"$active"
