@@ -22,7 +22,8 @@
 # What it holds today: every active definition has its record, every record
 # is an active definition's, every record of an active definition names a
 # kind and a proof of origin this script knows, and every source address of
-# such a definition fits its record's kind. A source address is the url of
+# such a definition fits its record's kind, its value and its url: line both
+# in the form the kind's Renovate rule reads. A source address is the url of
 # each file under contents.builds[].contents.files, every one and not the
 # first; the home-url: and bug-report-url: lines are no source. The record
 # follows the active set, as a functional proof does (Req 5.10): Renovate
@@ -44,16 +45,18 @@
 # one per record of a definition outside the active set, and one per word a
 # record of an active definition names that this script does not know, each
 # naming the policy file, the definition and the criterion; and one per
-# source address that does not fit its record's kind, naming the
-# definition's file, the definition, the address and the kind. An active
-# definition that fits its record is not named. A definition whose record
-# names a word this script does not know is judged no further: the fix is in
-# the record. Exit 2, nothing judged, comes today from active_definitions
-# alone: no policy file, or an active set it refuses, in that reader's own
-# words on standard error. A policy file or a definition file that does not
-# parse, a `products` or a record that is no map, or a definition without
-# contents.builds[].contents.files ends this script on a Python trace with
-# exit 1; slice 1.8 makes each a refusal of this script's own.
+# source address that does not fit its record's kind, or whose url: line the
+# kind's Renovate rule does not read, naming the definition's file, the
+# definition, the address and the kind; one source, one line at most. An
+# active definition that fits its record is not named. A definition whose
+# record names a word this script does not know is judged no further: the
+# fix is in the record. Exit 2, nothing judged, comes today from
+# active_definitions alone: no policy file, or an active set it refuses, in
+# that reader's own words on standard error. A policy file or a definition
+# file that does not parse, a `products` or a record that is no map, or a
+# definition without contents.builds[].contents.files ends this script on a
+# Python trace with exit 1; slice 1.8 makes each a refusal of this script's
+# own.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -69,26 +72,39 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # check, so a kind not yet built is a refusal, never a silent pass: a kind no
 # Renovate rule sees is July's event again (ADR 0002).
 PRODUCT_KINDS="compile-from-source tarball-repackage"
-# The sources each kind admits, one per kind above, each held whole against a
-# source address (Python's re.fullmatch): what the kind's Renovate rule reads
-# from it, so an address outside them is one no rule notices. Both rules read
-# every image/<name>/image.yaml (managerFilePatterns, renovate.json5:82 and
-# :115). With each, its shape in words for the annotation.
-declare -A SOURCE_PATTERN=() SOURCE_SHAPE=()
+# The sources each kind admits, one per kind above: what the kind's Renovate
+# rule reads, so a source outside them is one no rule notices. Both rules
+# read every image/<name>/image.yaml (managerFilePatterns, renovate.json5:82
+# and :115). A rule reads the file's text, and the parsed YAML drops a
+# quote, so each source is judged once on two things in turn: its parsed
+# value, held whole against the kind's pattern (Python's re.fullmatch), and,
+# when that fits, the file's text, searched for its url: line in the form
+# the rule reads: url: and what the rule takes between it and the address,
+# then the address as written. With each, its shape in words for the
+# annotation.
+declare -A SOURCE_PATTERN=() SOURCE_SHAPE=() SOURCE_LINE=() SOURCE_LINE_SHAPE=()
 # compile-from-source: the source manager's match string, renovate.json5:84,
 # its depName and its currentValue; as there, the repository's name holds no
-# dot. The daily check reaches the same addresses: check-authenticity.sh:104
-# cuts https://github.com/ from a git source and asks GitHub's verification
-# for what is left.
+# dot, and the line is url:, white space, an optional quote, the address.
+# The daily check reaches the same addresses: check-authenticity.sh:104 cuts
+# https://github.com/ from a git source and asks GitHub's verification for
+# what is left.
 SOURCE_PATTERN[compile-from-source]='git\+https://github\.com/[^/]+/[^/.]+?(?:\.git)?#v?[0-9][^\s"'\'']*'
 SOURCE_SHAPE[compile-from-source]='git+https://github.com/<owner>/<repo>.git#<ref>, a git tag or commit on github.com'
+SOURCE_LINE[compile-from-source]='url:\s*["'\'']?'
+SOURCE_LINE_SHAPE[compile-from-source]='renovate.json5:84 reads url:, white space, an optional quote, then the address'
 # tarball-repackage: the grafana manager's match string, renovate.json5:124,
 # the version the path segment behind /grafana/release/; what follows it is
-# not read there, so not here. The daily check reaches the same host:
-# version_statement_url, definition-lib.sh:537-543, knows a version statement
-# for dl.grafana.com alone.
+# not read there, so not here. Its line is url:, white space, the address,
+# with no quote: a quoted address is one the rule does not read, and the
+# update script refresh-grafana.sh:70 finds no url line in it either. The
+# daily check reaches the same host: version_statement_url,
+# definition-lib.sh:537-543, knows a version statement for dl.grafana.com
+# alone.
 SOURCE_PATTERN[tarball-repackage]='https://dl\.grafana\.com/grafana/release/[0-9][^\s"'\''/]*/.*'
 SOURCE_SHAPE[tarball-repackage]='https://dl.grafana.com/grafana/release/<version>/..., a release download from dl.grafana.com'
+SOURCE_LINE[tarball-repackage]='url:\s*'
+SOURCE_LINE_SHAPE[tarball-repackage]='renovate.json5:124 reads url:, white space, then the address, and takes no quote'
 # The proofs of origin this script knows: the classes of
 # AUTHENTICITY_CLASSES in definition-lib.sh, read from the library sourced
 # above, so the two cannot differ.
@@ -150,20 +166,33 @@ while IFS= read -r name; do
   fi
   [ "$known" -eq 1 ] || continue
 
-  # Every source address of the definition, each that does not fit the
-  # kind's pattern printed. A file entry without a url is no source.
+  # Every source address of the definition, each judged once: printed with
+  # `value` when its parsed value does not fit the kind's pattern, else with
+  # `line` when the file's text holds no url: line of it in the rule's form.
+  # A file entry without a url is no source.
   kind="${kind_of[$name]}"
   misfits=$(python3 -c '
 import re, sys, yaml
-y = yaml.safe_load(open(sys.argv[1])) or {}
+path, value_form, line_form = sys.argv[1:4]
+text = open(path).read()
+y = yaml.safe_load(text) or {}
 for build in y["contents"]["builds"]:
     for f in build["contents"]["files"]:
         url = f.get("url")
-        if url is not None and not re.fullmatch(sys.argv[2], str(url)):
-            print(url)' "$ROOT/image/$name/image.yaml" "${SOURCE_PATTERN[$kind]}")
-  while IFS= read -r address; do
+        if url is None:
+            continue
+        url = str(url)
+        if not re.fullmatch(value_form, url):
+            print("value\037" + url)
+        elif not re.search(line_form + re.escape(url), text):
+            print("line\037" + url)' "$ROOT/image/$name/image.yaml" "${SOURCE_PATTERN[$kind]}" "${SOURCE_LINE[$kind]}")
+  while IFS=$'\037' read -r misfit address; do
     [ -n "$address" ] || continue
-    echo "::error file=image/${name}/image.yaml::lint-products: ${name}: source '${address}' does not fit kind ${kind}, whose sources are ${SOURCE_SHAPE[$kind]}: the kind's Renovate rule would not notice its new versions, nor its daily check verify its origin (Req 7.16)"
+    if [ "$misfit" = value ]; then
+      echo "::error file=image/${name}/image.yaml::lint-products: ${name}: source '${address}' does not fit kind ${kind}, whose sources are ${SOURCE_SHAPE[$kind]}: the kind's Renovate rule would not notice its new versions, nor its daily check verify its origin (Req 7.16)"
+    else
+      echo "::error file=image/${name}/image.yaml::lint-products: ${name}: source '${address}' is written in a form the ${kind} Renovate rule does not read (${SOURCE_LINE_SHAPE[$kind]}); write its url: line in that form (Req 7.16)"
+    fi
     faults=$((faults + 1))
   done <<<"$misfits"
 done <<<"$active"
