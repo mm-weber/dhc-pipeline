@@ -1,0 +1,10 @@
+{
+  "id": "product-record_20261211",
+  "type": "feature",
+  "status": "pending",
+  "created_at": "2026-12-11T00:30:00Z",
+  "updated_at": "2026-12-11T00:30:00Z",
+  "description": "One record per active definition in catalogue-policy.yaml, commented out on deactivation,, naming its kind (compile-from-source or tarball-repackage) and its proof of origin (signed-tag, signed-commit or cross-origin-checksum), and every active definition held to it in validation by one lint with a suite: a missing or stray record, a kind or proof the code does not know, a source address that does not fit the kind, and a stated proof other than the record's each fail naming the definition; Renovate's rules and the authenticity comment stay where they are (the owner's option A of 2026-12-11); the fifth of the small steps of RFC 0003 in this repository (Req 7.7 amended, 7.16 added; task 21.6)",
+  "spec_path": "conductor/tracks/product-record_20261211/spec.md",
+  "plan_path": "conductor/tracks/product-record_20261211/plan.md"
+}

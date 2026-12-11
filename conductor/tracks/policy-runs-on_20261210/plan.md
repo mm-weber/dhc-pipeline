@@ -3,7 +3,7 @@
 **Track ID:** policy-runs-on_20261210
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-10
-**Status:** [ ] phase 0 in review
+**Status:** [x] complete (phase 0 as #510, merged 2026-12-10 as 45ad1c5; phase 1 as #513, merged 2026-12-10 as 05e9a82)
 
 ## Overview
 
@@ -46,20 +46,20 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 - [x] **1.8 The documents** (FR-6): the key's comment in the policy file; the manual's script row, its forking passage and one troubleshooting row; `docs/lanes.md`'s row "Workflow values"
 - [x] **1.9 The live exercise** (FR-5): the pull request opened as a draft, its first validate run green; one commit changes `runner` in the policy file alone, its validate run red at the workflow policy lint alone, naming each job that differs; the next commit restores it, its run green. Rehearsed locally first; each run read through the check run's annotations
 - [x] **1.10 The record** (FR-5): ledger row 7.10's runner half with the runs; the LOG entry; `tasks.md` 21.5 ticked in the house shape
-- [ ] **1.11 The pull request**: title `feat: each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open pull requests that touch a workflow's `runs-on` listed in the body; ready for review once 1.9's last run is green, its mergeable state read after the checks; the owner merges (checkpoint)
+- [x] **1.11 The pull request**: title `feat: each job's runner declared in the policy file and held to it (Req 7.10, 7.7; task 21.5)`, a TL;DR, the open pull requests that touch a workflow's `runs-on` listed in the body; ready for review once 1.9's last run is green, its mergeable state read after the checks; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
 - [x] (2026-12-10) The two suites green (`lint-policy-schema`, 90 assertions; `lint-workflow-policy`, 50), and every other suite
 - [x] (2026-12-10) No workflow file in the diff (FR-7); `scripts/lint-workflow-policy.sh .` green on this repository with the declarations
 - [x] (2026-12-10) `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
-- [ ] The pull request's validate run green on its last commit, and its mergeable state read after the checks
+- [x] (2026-12-10) The pull request's validate run green on its last commit (run 48649213482 on b289bba), and its mergeable state read after the checks (mergeable, blocked on review only, base 45ad1c5); main's validate green on the merge, run 48667224883 on 05e9a82, after #511 and #512 had merged before it
 
 ## Final verification
 
-- [ ] FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG entry or this plan
-- [ ] Two pull requests merged by squash; no drill branch left open
-- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.6's by the order of RFC 0003 unless the owner picks another
+- [x] FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG entry or this plan
+- [x] Two pull requests merged by squash; no drill branch left open (the drill was two commits of #513's own branch)
+- [x] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next small step's phase 0 pull request, task 21.6's by the order of RFC 0003 unless the owner picks another
 
 ## Deviations log
 

@@ -8,19 +8,19 @@
 
 ## Active tracks
 
+### [ ] product-record_20261211: A record per product, its kind and its proof of origin, and each definition held to it
+
+**Description:** The software of the seven images arrives one of two ways, built from source on GitHub or Grafana's finished program from Grafana's own site, and each way, the kind, brings its own Renovate rule, its own daily origin check and its own merge rule; the kind is written nowhere and `lint-pins.sh` guesses it from the source address. Before ADR 0002 that let grafana's pin sit at 13.0.4 while 13.1.1 shipped, unseen. One record per active definition in `catalogue-policy.yaml` declares its kind and its proof of origin, and one lint holds every active definition to it in validation: a record missing or stray, a kind or a proof the code does not know, a source address the kind's rule and check do not reach, and a stated proof other than the record's each fail by name. The owner's choice A of 2026-12-11: the update track stays in renovate.json5 and the proof's comment in the definition; and the same day's answers: the manual's archetype names, and a deactivation comments the record out to compare later. The fifth of the small steps of RFC 0003 in this repository (Req 7.7 amended, 7.16 added; task 21.6).
+**Priority:** medium (no clock)
+**Folder:** [./tracks/product-record_20261211/](./tracks/product-record_20261211/)
+
+---
+
 ### [~] go-function-presence_20261210: Which vulnerable functions each Go binary contains, read from the binary itself
 
 **Description:** govulncheck in binary mode reads which functions are compiled into a binary, as a copy of their own or as an inlined copy, but only when the binary keeps its symbol table; on a stripped binary it prints every function an advisory names as found. Four of the five images with Go binaries are stripped, and Req 6.13 to 6.16 were written around govulncheck's level names. Every Go binary is now read precisely, stripped or not: a step of this repository's own finds, in the runtime's module record, the one address govulncheck needs and gives that symbol back to the exported copy, and govulncheck, unedited, reads (measured on three stripped binaries on 2026-12-10); advisories Go's database lacks are written as OSV records under `triage/go-advisories/`; the report says per finding whether a listed function is present, the package present without it, no listed package present, or not measured; a present function forbids "not affected, code never run" unless the log shows every call into it unrun. Measured first (ADR 0007), then the step, the folder and the report test-first, the texts last (6.13 to 6.16 reworded, 6.69 added; low finding F67; the owner's decision of 2026-12-10, route A with the caller clause; task group 23).
 **Priority:** medium (no clock; no statement rests on govulncheck today)
 **Folder:** [./tracks/go-function-presence_20261210/](./tracks/go-function-presence_20261210/)
-
----
-
-### [ ] policy-runs-on_20261210: Each job's runner declared in the policy file and held to it
-
-**Description:** Fourteen jobs in seven workflow files name their runner in a `runs-on:` line that GitHub reads as written, thirteen `ubuntu-latest` and e2e's job pinned to `ubuntu-24.04` for kind issue 3795, and the policy file names none. The runner is declared in `catalogue-policy.yaml`, as one default for every job and an exception for e2e's job with its reason, and `scripts/lint-workflow-policy.sh` holds every job's line to it both ways, the mechanism of the schedule; a job's entry may then carry a runner without permissions. No workflow file changes. 7.7 and 7.10 are amended, no criterion is added. The fourth of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07; the owner chose on 2026-12-10 how the runner is written down: one default and its exceptions (B).
-**Priority:** medium (no clock)
-**Folder:** [./tracks/policy-runs-on_20261210/](./tracks/policy-runs-on_20261210/)
 
 ---
 
@@ -49,6 +49,15 @@
 ---
 
 ## Completed tracks
+
+### [x] policy-runs-on_20261210: Each job's runner declared in the policy file and held to it
+
+**Description:** Fourteen jobs in seven workflow files name their runner in a `runs-on:` line that GitHub reads as written, thirteen `ubuntu-latest` and e2e's job pinned to `ubuntu-24.04` for kind issue 3795, and the policy file names none. The runner is declared in `catalogue-policy.yaml`, as one default for every job and an exception for e2e's job with its reason, and `scripts/lint-workflow-policy.sh` holds every job's line to it both ways, the mechanism of the schedule; a job's entry may then carry a runner without permissions. No workflow file changes. 7.7 and 7.10 are amended, no criterion is added. The fourth of the small steps of RFC 0003 that the owner placed in this repository on 2026-12-07; the owner chose on 2026-12-10 how the runner is written down: one default and its exceptions (B).
+**Priority:** medium (no clock)
+**Completed:** 2026-12-10 (phase 0 as #510, phase 1 as #513; the live refusal in the LOG entry of 2026-12-10, in validate run 48643706167, thirteen jobs differing and ten shown, GitHub's cap of error annotations per step; built beyond the plan, each in its deviations log: a group's labels as one label, an empty permissions block, an empty entry, a runner declared for a reusable-workflow job)
+**Folder:** [./tracks/policy-runs-on_20261210/](./tracks/policy-runs-on_20261210/)
+
+---
 
 ### [x] policy-registry_20261209: Each definition held to the declared registry namespace
 
