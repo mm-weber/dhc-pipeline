@@ -84,7 +84,8 @@ measure_bin() { # binary label out-file
       changed: [ $before[0] | to_entries[] | select(.value.level != ($after[0][.key].level // "none"))
                  | {osv: .key, before: .value.level, after: ($after[0][.key].level // "none"), n_functions: (.value.fns | length)} ],
       table: ($table | split("\n") | map(select(. != "") | split("\t") | {fn: .[0], table: .[1]})),
-      table_after_symbol: ($tablea | split("\n") | map(select(. != "") | split("\t") | {fn: .[0], table: .[1]})) }' > "$work/row.json"
+      table_after_symbol_counts: ($tablea | split("\n") | map(select(. != "") | split("\t") | .[1]) | group_by(.) | map({key: .[0], value: length}) | from_entries),
+      table_after_symbol_not_present: ($tablea | split("\n") | map(select(. != "") | split("\t") | select(.[1] == "absent") | .[0])) }' > "$work/row.json"
   cat "$work/row.json" >> "$out"
   post_check "f67 bin $label" "$label ($gover, symbol table $symtab)" "$work/row.json"
 }
