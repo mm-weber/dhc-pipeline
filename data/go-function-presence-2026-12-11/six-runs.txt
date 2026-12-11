@@ -1,0 +1,122 @@
+### grafana-1317/usr/share/grafana/bin/grafana
+go version: go1.26.6
+symbol table: true
+route A: go:func.* = 0x13e68460, at moduledata+320
+route B: moduledata at 0x15270cc0, go:func.* = 0x13e68460
+route B: go:func.* lies in .gopclntab
+route A: go:func.* lies in .gopclntab
+routes agree: true
+functions in function table: 418823; names seen inlined: 70327; inlined only (no standalone copy): 34215
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).before absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).validateRequest absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Middleware absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).ServeHTTP absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Load absent
+  github.com/getkin/kin-openapi/openapi3filter.ValidateRequest           absent
+  github.com/getkin/kin-openapi/openapi3filter.NewValidator              absent
+  github.com/getkin/kin-openapi/routers/legacy.NewRouter                 absent
+  github.com/getkin/kin-openapi/routers/legacy.(*Router).FindRoute       absent
+  github.com/getkin/kin-openapi/routers/gorillamux.NewRouter             absent
+  github.com/getkin/kin-openapi/openapi3filter.(*urlValuesDecoder).DecodeArray absent
+  github.com/getkin/kin-openapi/openapi3filter.buildResObj               absent
+  github.com/getkin/kin-openapi/openapi3filter.decodeStyledParameter     absent
+  github.com/getkin/kin-openapi/openapi3filter.ValidateResponse          absent
+  github.com/getkin/kin-openapi/openapi3.(*jsonSchemaValidator).validate standalone
+  github.com/getkin/kin-openapi/openapi3.EnableJSONSchema2020            absent
+  github.com/getkin/kin-openapi/openapi3.validateExampleValue.EnableJSONSchema2020.func4 standalone
+  github.com/getkin/kin-openapi/openapi3.(*T).Validate                   standalone
+  github.com/getkin/kin-openapi/openapi3.(*Schema).VisitJSON             standalone
+  github.com/santhosh-tekuri/jsonschema/v6.(*Schema).Validate            standalone
+  github.com/santhosh-tekuri/jsonschema/v6.(*validator).validate         standalone
+  google.golang.org/grpc/xds.NewGRPCServer                               absent
+  github.com/getkin/kin-openapi/openapi3.(*Schema).visitJSONArray        standalone
+### grafana/usr/share/grafana/bin/grafana
+go version: go1.26.11
+symbol table: true
+route A: go:func.* = 0x13f4bff0, at moduledata+320
+route B: moduledata at 0x15362d60, go:func.* = 0x13f4bff0
+route B: go:func.* lies in .gopclntab
+route A: go:func.* lies in .gopclntab
+routes agree: true
+functions in function table: 419805; names seen inlined: 70571; inlined only (no standalone copy): 34401
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).before absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).validateRequest absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Middleware absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).ServeHTTP absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Load absent
+  github.com/getkin/kin-openapi/openapi3filter.ValidateRequest           absent
+  github.com/getkin/kin-openapi/openapi3filter.NewValidator              absent
+  github.com/getkin/kin-openapi/routers/legacy.NewRouter                 absent
+  github.com/getkin/kin-openapi/routers/legacy.(*Router).FindRoute       absent
+  github.com/getkin/kin-openapi/routers/gorillamux.NewRouter             absent
+  github.com/getkin/kin-openapi/openapi3filter.(*urlValuesDecoder).DecodeArray absent
+  github.com/getkin/kin-openapi/openapi3filter.buildResObj               absent
+  github.com/getkin/kin-openapi/openapi3filter.decodeStyledParameter     absent
+  github.com/getkin/kin-openapi/openapi3filter.ValidateResponse          absent
+  github.com/getkin/kin-openapi/openapi3.(*jsonSchemaValidator).validate standalone
+  github.com/getkin/kin-openapi/openapi3.EnableJSONSchema2020            absent
+  github.com/getkin/kin-openapi/openapi3.validateExampleValue.EnableJSONSchema2020.func4 standalone
+  github.com/getkin/kin-openapi/openapi3.(*T).Validate                   standalone
+  github.com/getkin/kin-openapi/openapi3.(*Schema).VisitJSON             standalone
+  github.com/santhosh-tekuri/jsonschema/v6.(*Schema).Validate            standalone
+  github.com/santhosh-tekuri/jsonschema/v6.(*validator).validate         standalone
+  google.golang.org/grpc/xds.NewGRPCServer                               absent
+  github.com/getkin/kin-openapi/openapi3.(*Schema).visitJSONArray        standalone
+### grafana-1317/usr/share/grafana/data/plugins-bundled/zipkin/gpx_grafana-zipkin-datasource_linux_amd64
+go version: go1.26.7
+symbol table: false
+route B: moduledata at 0x1d82ce0, go:func.* = 0x1c06570
+route B: go:func.* lies in .gopclntab
+functions in function table: 36865; names seen inlined: 8803; inlined only (no standalone copy): 6025
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).before absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).validateRequest absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Middleware absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).ServeHTTP absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Load absent
+  github.com/getkin/kin-openapi/openapi3filter.ValidateRequest           absent
+  github.com/getkin/kin-openapi/openapi3filter.NewValidator              absent
+  github.com/getkin/kin-openapi/routers/legacy.NewRouter                 absent
+  github.com/getkin/kin-openapi/routers/legacy.(*Router).FindRoute       absent
+  github.com/getkin/kin-openapi/routers/gorillamux.NewRouter             absent
+  github.com/getkin/kin-openapi/openapi3filter.(*urlValuesDecoder).DecodeArray absent
+  github.com/getkin/kin-openapi/openapi3filter.buildResObj               absent
+  github.com/getkin/kin-openapi/openapi3filter.decodeStyledParameter     absent
+  github.com/getkin/kin-openapi/openapi3filter.ValidateResponse          absent
+  github.com/getkin/kin-openapi/openapi3.(*jsonSchemaValidator).validate absent
+  github.com/getkin/kin-openapi/openapi3.EnableJSONSchema2020            absent
+  github.com/getkin/kin-openapi/openapi3.validateExampleValue.EnableJSONSchema2020.func4 absent
+  github.com/getkin/kin-openapi/openapi3.(*T).Validate                   absent
+  github.com/getkin/kin-openapi/openapi3.(*Schema).VisitJSON             absent
+  github.com/santhosh-tekuri/jsonschema/v6.(*Schema).Validate            absent
+  github.com/santhosh-tekuri/jsonschema/v6.(*validator).validate         absent
+  google.golang.org/grpc/xds.NewGRPCServer                               absent
+  github.com/getkin/kin-openapi/openapi3.(*Schema).visitJSONArray        absent
+### grafana-1317/usr/share/grafana/data/plugins-bundled/elasticsearch/gpx_grafana_elasticsearch_datasource_linux_amd64
+go version: go1.26.7
+symbol table: false
+route B: moduledata at 0x2517900, go:func.* = 0x231eac0
+route B: go:func.* lies in .gopclntab
+functions in function table: 47184; names seen inlined: 10748; inlined only (no standalone copy): 7167
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).before absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).validateRequest absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Middleware absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).ServeHTTP absent
+  github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Load absent
+  github.com/getkin/kin-openapi/openapi3filter.ValidateRequest           absent
+  github.com/getkin/kin-openapi/openapi3filter.NewValidator              absent
+  github.com/getkin/kin-openapi/routers/legacy.NewRouter                 absent
+  github.com/getkin/kin-openapi/routers/legacy.(*Router).FindRoute       absent
+  github.com/getkin/kin-openapi/routers/gorillamux.NewRouter             absent
+  github.com/getkin/kin-openapi/openapi3filter.(*urlValuesDecoder).DecodeArray absent
+  github.com/getkin/kin-openapi/openapi3filter.buildResObj               absent
+  github.com/getkin/kin-openapi/openapi3filter.decodeStyledParameter     absent
+  github.com/getkin/kin-openapi/openapi3filter.ValidateResponse          absent
+  github.com/getkin/kin-openapi/openapi3.(*jsonSchemaValidator).validate absent
+  github.com/getkin/kin-openapi/openapi3.EnableJSONSchema2020            absent
+  github.com/getkin/kin-openapi/openapi3.validateExampleValue.EnableJSONSchema2020.func4 absent
+  github.com/getkin/kin-openapi/openapi3.(*T).Validate                   absent
+  github.com/getkin/kin-openapi/openapi3.(*Schema).VisitJSON             absent
+  github.com/santhosh-tekuri/jsonschema/v6.(*Schema).Validate            absent
+  github.com/santhosh-tekuri/jsonschema/v6.(*validator).validate         absent
+  google.golang.org/grpc/xds.NewGRPCServer                               absent
+  github.com/getkin/kin-openapi/openapi3.(*Schema).visitJSONArray        absent

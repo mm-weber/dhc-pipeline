@@ -1,0 +1,53 @@
+### hardened-app usr/local/bin/hardened-app (go1.27.4, stripped)
+go version: go1.27.4
+symbol table: false
+route B: moduledata at 0x946300, go:func.* = 0x8665b0
+route B: go:func.* lies in .gopclntab
+functions in function table: 6030; names seen inlined: 2752; inlined only (no standalone copy): 2472
+elapsed_ms: 0
+### cert-manager-controller usr/local/bin/cert-manager-controller (go1.27.4, stripped)
+go version: go1.27.4
+symbol table: false
+route B: moduledata at 0x51c4460, go:func.* = 0x448f028
+route B: go:func.* lies in .gopclntab
+functions in function table: 107430; names seen inlined: 15510; inlined only (no standalone copy): 9343
+elapsed_ms: 0
+### cert-manager-webhook usr/local/bin/cert-manager-webhook (go1.27.4, stripped)
+go version: go1.27.4
+symbol table: false
+route B: moduledata at 0x405d520, go:func.* = 0x36707e0
+route B: go:func.* lies in .gopclntab
+functions in function table: 89391; names seen inlined: 12909; inlined only (no standalone copy): 7605
+elapsed_ms: 0
+### cert-manager-cainjector usr/local/bin/cert-manager-cainjector (go1.27.4, stripped)
+go version: go1.27.4
+symbol table: false
+route B: moduledata at 0x2491de0, go:func.* = 0x1e9d518
+route B: go:func.* lies in .gopclntab
+functions in function table: 36114; names seen inlined: 7815; inlined only (no standalone copy): 6092
+elapsed_ms: 0
+### grafana usr/share/grafana/bin/grafana (go1.26.11, symtab)
+go version: go1.26.11
+symbol table: true
+route A: go:func.* = 0x13f4bff0, at moduledata+320
+debug: firstmoduledata 0x15362d60 in .go.module; [0]=0xd92d880 [8]=0xd92d8c8 pclntab=0xd92d880 size=0x797dde7
+route B: moduledata at 0x15362d60, go:func.* = 0x13f4bff0
+route B: go:func.* lies in .gopclntab
+route A: go:func.* lies in .gopclntab
+routes agree: true
+functions in function table: 419805; names seen inlined: 70571; inlined only (no standalone copy): 34401
+elapsed_ms: 0
+### grafana usr/share/grafana/data/plugins-bundled/elasticsearch/gpx_grafana_elasticsearch_datasource_linux_amd64 (go1.27.3, stripped)
+go version: go1.27.3
+symbol table: false
+route B: moduledata at 0x26e0a40, go:func.* = 0x2115950
+route B: go:func.* lies in .gopclntab
+functions in function table: 48535; names seen inlined: 11649; inlined only (no standalone copy): 7903
+elapsed_ms: 0
+### grafana usr/share/grafana/data/plugins-bundled/zipkin/gpx_grafana-zipkin-datasource_linux_amd64 (go1.27.3, stripped)
+go version: go1.27.3
+symbol table: false
+route B: moduledata at 0x1e3fdc0, go:func.* = 0x19dce28
+route B: go:func.* lies in .gopclntab
+functions in function table: 37524; names seen inlined: 9343; inlined only (no standalone copy): 6448
+elapsed_ms: 0

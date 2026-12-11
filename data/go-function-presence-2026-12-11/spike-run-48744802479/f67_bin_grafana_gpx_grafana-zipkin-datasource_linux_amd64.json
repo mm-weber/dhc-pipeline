@@ -1,0 +1,56 @@
+{
+  "label": "grafana/gpx_grafana-zipkin-datasource_linux_amd64",
+  "go": "go1.27.3",
+  "symtab": false,
+  "addr_found": "0x19dce28",
+  "addr_symtab": "",
+  "offset_symtab": "",
+  "probe_rc": 0,
+  "probe_ms": 89,
+  "gv_before_rc": 0,
+  "gv_before_ms": 429,
+  "gv_after_rc": 0,
+  "gv_after_ms": 434,
+  "restore_rc": "0",
+  "restore_ms": 22,
+  "inplace_rc": "0",
+  "inplace_ms": 39,
+  "size": 28209312,
+  "restored_size": "28206568",
+  "probe": [
+    "go version: go1.27.3",
+    "symbol table: false",
+    "route B: moduledata at 0x1e3fdc0, go:func.* = 0x19dce28",
+    "route B: go:func.* lies in .gopclntab",
+    "functions in function table: 37524; names seen inlined: 9343; inlined only (no standalone copy): 6448"
+  ],
+  "gv_before_err": "",
+  "gv_after_err": "",
+  "before": {
+    "GO-2026-6859": "symbol",
+    "GO-2026-7037": "symbol",
+    "GO-2026-7038": "symbol",
+    "GO-2026-7039": "symbol",
+    "GO-2026-7049": "symbol",
+    "GO-2026-7051": "symbol",
+    "GO-2026-7052": "symbol"
+  },
+  "after": {
+    "GO-2026-6859": "symbol",
+    "GO-2026-7037": "symbol",
+    "GO-2026-7038": "symbol",
+    "GO-2026-7039": "symbol",
+    "GO-2026-7049": "symbol",
+    "GO-2026-7051": "symbol",
+    "GO-2026-7052": "symbol"
+  },
+  "changed": [],
+  "changed_functions": {},
+  "changed_not_present": [],
+  "symbol_functions": {
+    "inlined only": 4,
+    "standalone": 174
+  },
+  "symbol_not_present": []
+}
+
