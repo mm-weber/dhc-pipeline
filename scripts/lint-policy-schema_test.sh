@@ -620,6 +620,63 @@ else
   else expect "$name" 1 "$rc" "$out"; fi
 fi
 
+# 16: the product record (task 21.6): a top-level key that the schema requires, a map keyed by an active definition's name, each entry a record of exactly two
+# keys: kind, one of compile-from-source and tarball-repackage, the manual's words for an archetype and the owner's answer of 2026-12-11 to the track's first
+# open question, and origin_proof, one of signed-tag, signed-commit and cross-origin-checksum, the three classes of AUTHENTICITY_CLASSES in
+# scripts/definition-lib.sh. The schema judges the record's form and nothing else: which definitions have a record, and whether a kind fits its definition's
+# source, scripts/lint-products.sh comes to judge (slices 1.2 to 1.7), as at proofs a reader judges whether a proof's definition is active (case 10). So a file
+# without the section fails by name, a kind or a proof the schema does not name fails at its key, a record without either key fails naming the key that is
+# missing, a key beside the two fails as one the shape does not name, and a new record of either kind passes. The policy file's own records pass in case 1.
+# Each fault is one line inside products, grafana's record, written on one line as a flow map, and replaces whatever record is there with one that has one
+# thing wrong with it: one fault, one violation, and the ::error lines are counted.
+# the section's key misspelled, products: to prodcuts:. A file without the section is held this way: the section is many lines and edit changes one, so its
+# key's line is the one changed, and the key the schema asks for is then missing beside the one it does not name
+misspelled "prodcuts for products fails twice by name: prodcuts unexpected, products missing" 's/^products:/prodcuts:/' prodcuts products
+# vendor-tarball is RFC 0003's sketch word for grafana's kind, which the owner did not take: the word that comes to mind first is the one to refuse. A kind the
+# code does not know is a refusal on the pull request and never a silent pass (FR-3), and the lint comes to refuse it again by the definition's name, as it runs alone too
+not_admitted "a kind the schema does not name, vendor-tarball, fails naming products.grafana.kind" '/^products:$/,/^[a-z]/ s/^  grafana: .*/  grafana: {kind: vendor-tarball, origin_proof: cross-origin-checksum}/' products.grafana.kind 1
+# signed-blob reads like a proof of origin and is none of the three classes, so no script that reads a definition's class knows what to verify for it
+not_admitted "a proof of origin the schema does not name, signed-blob, fails naming products.grafana.origin_proof" '/^products:$/,/^[a-z]/ s/^  grafana: .*/  grafana: {kind: tarball-repackage, origin_proof: signed-blob}/' products.grafana.origin_proof 1
+# a record without one of its two keys, the other written with grafana's value. Both are required: without its kind a record says nothing of how a new version
+# is noticed, and without its proof nothing of how the origin is checked. A key that is only missing is one violation where a misspelled one is two, so
+# misspelled does not fit, as in case 11: the annotation wanted is the key's own, from its start through yamale's reason behind the path
+for key in kind origin_proof; do
+  if [ "$key" = kind ]; then record='{origin_proof: cross-origin-checksum}'; else record='{kind: tarball-repackage}'; fi
+  name="a product record without its $key fails by name: products.grafana.$key missing"
+  missing="::error file=catalogue-policy.yaml::lint-policy-schema: products.grafana.$key: Required field missing"
+  fresh
+  if edit "$name" "/^products:\$/,/^[a-z]/ s/^  grafana: .*/  grafana: $record/"; then
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    errors=$(grep -c '^::error' <<<"$out")
+    if ! one_line "$out" "$missing" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$missing' and holds 'Req 7.12'" "$out"
+    elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one key missing, one violation" "$out"
+    else expect "$name" 1 "$rc" "$out"; fi
+  fi
+done
+# track: maintenance-line is the update track of RFC 0003's sketch, the line grafana rides. The owner's choice A of 2026-12-11: a record holds its kind and its
+# proof of origin and nothing else, and the Renovate rules that say who approves an update stay in renovate.json5 (option B, generating them from the record,
+# was not taken). So a third key fails as one the shape of a record does not name. yamale's reason behind the path is asserted, and not the path alone, so
+# not_admitted does not fit: a schema that named track with words of its own would refuse maintenance-line at the same path, and hold a track in the record
+name="a product record that holds a track fails naming products.grafana.track, a key the shape of a record does not name"
+unexpected="::error file=catalogue-policy.yaml::lint-policy-schema: products.grafana.track: Unexpected element"
+fresh
+if edit "$name" '/^products:$/,/^[a-z]/ s/^  grafana: .*/  grafana: {kind: tarball-repackage, origin_proof: cross-origin-checksum, track: maintenance-line}/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! one_line "$out" "$unexpected" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$unexpected' and holds 'Req 7.12'" "$out"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one key the shape does not name, one violation" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+fi
+# these two assertions are here to refuse a schema that names today's seven definitions as its keys: a new definition would then need a schema line, and a map
+# keyed by data needs none, as at proofs. Like every assertion of this case they failed at slice 1.1 of task 21.6, before the policy file held a products: line.
+# Each puts ONE record right behind the products: line, on one line as a flow map, under a name the policy file does not hold, one record of each kind, so that
+# each kind's word passes under a name the schema has never seen. drill-app left the tree (removed lists it), so its record is one the lint comes to refuse by
+# name (slice 1.3): the schema does not know the active set, the lint does
+added='  drill-app: {kind: compile-from-source, origin_proof: signed-commit}'
+added_passes "an added record of kind compile-from-source with signed-commit passes: a new entry of products needs no schema line" "s|^products:\$|&\\n$added|" "$added"
+added='  vendor-app: {kind: tarball-repackage, origin_proof: cross-origin-checksum}'
+added_passes "an added record of kind tarball-repackage with cross-origin-checksum passes: a new entry of products needs no schema line" "s|^products:\$|&\\n$added|" "$added"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-policy-schema tests passed"

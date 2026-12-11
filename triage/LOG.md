@@ -5519,3 +5519,85 @@ entry; without one, it is decided again by 2027-02-08. The issue's other
 options, put to the owner the same day: an accept (the same entry with the
 risk as our own call), the lane moved to 13.4.x (three minor lines skipped,
 not measured), or leaving it undecided (the 13.1.11 bump could not merge).
+
+## 2026-12-11: each product's kind and proof of origin declared, and a definition that does not fit refused by name (task 21.6)
+
+*Images: none (no rebuild: no definition and no Renovate rule changes).
+Live-evidence row 7.16; conductor track product-record_20261211; pull
+request #516; the fifth of the small steps of RFC 0003 in this repository,
+built as the owner's option A of 2026-12-11 and the two answers of that day
+on #515.*
+
+**What changed.** The software of the seven images arrives one of two ways,
+the kinds: built from source from a GitHub tag (cert-manager's three,
+hardened-app, valkey's two) or Grafana's finished program from Grafana's own
+site (grafana). Each kind brings its own Renovate rule, its own daily origin
+check and its own merge rule, and until now the kind was written nowhere:
+`scripts/lint-pins.sh` guessed it from the source address and accepts a git
+source on any host. That is how, before ADR 0002, grafana's pin sat at
+13.0.4 while 13.1.1 shipped: its address matched no Renovate rule. Now:
+
+- `catalogue-policy.yaml` declares one record per active definition under
+  `products`, its kind (compile-from-source or tarball-repackage, the
+  manual's archetype words) and its proof of origin (signed-tag,
+  signed-commit or cross-origin-checksum). The update track stays in
+  `renovate.json5`, and each definition's `# authenticity:` comment stays
+  beside its source, held equal to the record.
+- `scripts/lint-products.sh`, validate's step "every active definition held
+  to its product record (Req 7.16)", names a definition whose record is
+  missing or left after a deactivation, whose record names a word it does
+  not know, whose source its kind's Renovate rule does not read (by the
+  address's shape, by the way its `url:` line is written, or no source at
+  all), whose proof its kind does not admit, or whose comment states
+  another proof. Each kind's pattern is the match string of its Renovate
+  rule, `renovate.json5:84` and `:124`. It has three exits, and reads
+  everything before its first verdict.
+- A deactivation comments the record out where it stands, with the date and
+  the pull request, so it can be compared when the definition returns
+  (CONVENTIONS, the manual, register row M32).
+
+**The live exercise, on #516 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The checks green on this repository | c4c61e1; validate 48699088980 | green |
+| valkey's record given the wrong kind in the policy file alone | a8e370f wrote `valkey: {kind: tarball-repackage, origin_proof: signed-commit}`; validate 48701124446 | red at the step "every active definition held to its product record (Req 7.16)" alone, two annotations of `image/valkey/image.yaml`: its source `git+https://github.com/valkey-io/valkey.git#9.2.1` does not fit tarball-repackage, and tarball-repackage does not admit `signed-commit`; build, e2e and chart green |
+| The record restored | 87b75e4; validate 48701264319 | green; the policy file is that of c4c61e1 |
+
+Two things about those runs, as they happened:
+
+- The validate job stops at its first failed step, the eighth, so the 102
+  steps behind it were skipped. No definition changed, so no build job
+  built anything.
+- The drill was rehearsed locally first on the same commit: the schema lint
+  green, the new lint the same two lines.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations.
+
+**What only the suites hold.** A record missing, a record left for a
+definition outside the active set, a word the lint does not know, a git
+source on gitlab.com, a second vendor's tarball, a second source behind a
+fitting one, grafana's address in quotes, no source at all, a stated proof
+other than the record's or none, and the eight causes of exit 2 were not
+induced live. They are held by `scripts/lint-products_test.sh`: 9 cases,
+25 assertions, each in a sandbox of three definitions, one of each kind and
+one with each git proof. The record's form is held by case 16 of
+`scripts/lint-policy-schema_test.sh`.
+
+**What the build found, beyond its plan.** Each is a row of the track
+plan's deviations log, closed by its own failing case and fix.
+
+- Renovate reads the file's text, and the grafana rule takes no quote,
+  while the parsed YAML drops one: a grafana address in quotes was read by
+  no rule and no update script, and the first source check passed it.
+- A definition whose files list is empty has no source, so "every source
+  fits its kind" held over nothing.
+- The active set's reader refused in its own words; the lint now says it in
+  its own line, one shape of exit 2.
+
+**Also read, for task 21.4.** The scheduled build 48638409230 on main
+(45ad1c5, started 2026-12-10 at 20:18 UTC, hours after its 04:47 slot)
+built all seven definitions, each job green at its step `meta`, which since
+#507 calls `scripts/lint-definition-registry.sh` for its definition: the
+first run of that call on main. Noted in row 7.15.

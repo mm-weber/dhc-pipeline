@@ -78,7 +78,8 @@ release:
 # entry naming no image/<name>/image.yaml, a duplicate, or an
 # empty list is refused by name rather than read as "nothing to do".
 # Deactivating a definition means removing its line (and its proofs entry
-# below, if it declared one), and only that: no new
+# below, if it declared one, and its product record below, commented out
+# where it stands with the date and the pull request), and only that: no new
 # digest is pushed and no new tag applied for it (Req 1.15), a bump PR
 # touching it fails validation (Req 1.16), while its already-published tags
 # keep every tag-driven plane (enumeration, daily scans, attestations,
@@ -141,6 +142,30 @@ removed:
 # 16.16, LOG 2026-11-07); every active definition is chart-proved. A fork
 # adds entries here; onboarding adds one and removes it with the chart.
 proofs: {}
+
+# Req 7.16 (task 21.6): the product record of each active definition, keyed
+# by its name. A record holds two things and nothing else: its kind, how its
+# software arrives (compile-from-source or tarball-repackage, the manual's
+# archetypes), and its proof of origin, the class its `# authenticity:`
+# comment states. The update track stays in renovate.json5, and each
+# definition's `# authenticity:` comment stays beside its source, where the
+# update scripts write it (the owner's choice A of 2026-12-11). A definition
+# taken out of the active set takes its record along, commented out where it
+# stands with the date and the pull request, so the earlier record can be
+# compared with the definition when it returns (the owner's answer of
+# 2026-12-11). scripts/lint-products.sh holds every active definition to its
+# record in validation (Req 7.16): a record missing or stray, a word it does
+# not know, a source address the kind's Renovate rule does not read, and a
+# proof the kind does not admit or the definition's comment does not state
+# each fail by the definition's name.
+products:
+  cert-manager-cainjector: {kind: compile-from-source, origin_proof: signed-tag}
+  cert-manager-controller: {kind: compile-from-source, origin_proof: signed-tag}
+  cert-manager-webhook: {kind: compile-from-source, origin_proof: signed-tag}
+  grafana: {kind: tarball-repackage, origin_proof: cross-origin-checksum}
+  hardened-app: {kind: compile-from-source, origin_proof: signed-commit}
+  valkey: {kind: compile-from-source, origin_proof: signed-commit}
+  valkey-compat: {kind: compile-from-source, origin_proof: signed-commit}
 
 # Finding F17 (requirements check; the owner's decision of 2026-11-24): how
 # far a compat decision's review_by may run from its decided_at (Req 4.8),
