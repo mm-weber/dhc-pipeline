@@ -55,6 +55,20 @@ jobs:
       - name: every definition inside the declared registry namespace (Req 7.15)
         run: scripts/lint-definition-registry.sh
 
+      # Req 7.16 (task 21.6): every active definition is held to its record
+      # under products in catalogue-policy.yaml, its kind and its proof of
+      # origin. Each kind brings the Renovate rule that sees a new version
+      # and the daily check that the software is genuine; until the record
+      # nothing held a definition to a kind whose rules see it, and grafana's
+      # pin sat at 13.0.4 while no rule read its address (ADR 0002). A record
+      # missing or stray, a word the script does not know, a source address
+      # the kind's Renovate rule does not read (or none at all), a proof the
+      # kind does not admit or the definition's # authenticity: comment does
+      # not state fails by definition; a run that cannot judge exits 2 and
+      # says why. PyYAML from the yamllint step above.
+      - name: every active definition held to its product record (Req 7.16)
+        run: scripts/lint-products.sh
+
       # Fast deterministic gate; the authoritative definition validator is
       # the dhi.io/build frontend compiling each changed definition (build.yml)
       - name: pin + definition lint against docs/CONVENTIONS.md (Req 1.6, 7.2, 7.4)
@@ -342,6 +356,9 @@ jobs:
 
       - name: definition registry lint unit tests (Req 7.15)
         run: scripts/lint-definition-registry_test.sh
+
+      - name: product record lint unit tests (Req 7.16)
+        run: scripts/lint-products_test.sh
 
       - name: lint-governance-policy unit tests (Req 9.8)
         run: scripts/lint-governance-policy_test.sh
