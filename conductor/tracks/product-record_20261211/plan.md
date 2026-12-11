@@ -11,7 +11,7 @@ Two phases, two pull requests. Phase 0 is this pull request: the spec amendment 
 
 The orchestrator never implements (conductor/workflow.md, principle 3). For each slice it dispatches a RED agent, which writes exactly one failing case in the suite the slice names, runs it and reports the failure reason, and then a GREEN agent, which makes that case pass with the smallest change and runs the whole suite. The orchestrator reviews the diff, runs the suites and the lints against this repository itself, and commits, signed: two commits per slice, the failing case and then the change that passes it, so each case is on record failing.
 
-Every GREEN commit leaves this repository's own checks green. The slices below are drafted on the open questions' recommendations; under question 2's other answer, slice 1.3 holds every definition directory instead of the active set.
+Every GREEN commit leaves this repository's own checks green. The slices below are drafted on the open questions' recommendations; under question 2's other answer, the lint reads the active set instead of the definition directories, and a deactivation takes its record along.
 
 ## Phase 0: the spec amendment and the track (this pull request)
 
@@ -37,8 +37,8 @@ Dependency: phase 0 merged, and the owner's answers to the open questions, or no
 Each slice adds one case to one suite. The assertions of one slice are one refusal shape.
 
 - [ ] **1.1 RED and GREEN: the record's form** (FR-1, FR-3): RED in `scripts/lint-policy-schema_test.sh`: a copy without `products` fails naming it; a record whose `kind` or `origin_proof` is a word the schema does not name fails naming that key; a record without either key fails naming it; a new record of the two known kinds passes. GREEN: the key and the entry's shape in the schema, its comment, and the seven records in the policy file
-- [ ] **1.2 RED and GREEN: the lint's skeleton and an active definition without its record** (FR-2): RED in a new `scripts/lint-products_test.sh`, on a sandbox of three definitions (one of each kind, one with each git proof): the sandbox as written passes with one all-green line; a record removed fails naming the definition. Three exits, as `lint-definition-registry.sh` has: 0 a verdict, 1 definitions named, 2 could not judge. GREEN: `scripts/lint-products.sh [root]`, reading the active set with `definition-lib.sh`'s reader
-- [ ] **1.3 RED and GREEN: a record for a definition outside the active set** (FR-2): fails naming it
+- [ ] **1.2 RED and GREEN: the lint's skeleton and an active definition without its record** (FR-2): RED in a new `scripts/lint-products_test.sh`, on a sandbox of three definitions (one of each kind, one with each git proof): the sandbox as written passes with one all-green line; a record removed fails naming the definition. Three exits, as `lint-definition-registry.sh` has: 0 a verdict, 1 definitions named, 2 could not judge. GREEN: `scripts/lint-products.sh [root]`, reading every definition directory under `image/`, active or not
+- [ ] **1.3 RED and GREEN: a record that names no definition** (FR-2): a record with no directory under `image/` fails naming it; a definition outside the active set keeps its record and passes
 - [ ] **1.4 RED and GREEN: a kind or a proof the lint does not know** (FR-3): fails naming the definition and the word, the schema not consulted
 - [ ] **1.5 RED and GREEN: a source that does not fit its kind** (FR-4): a compile-from-source definition whose `url:` is a git source on another host than github.com fails naming it and the address; a tarball-repackage definition whose `url:` is not on dl.grafana.com fails the same way; a `home-url:` on any host is not a source and passes; every source of a definition is held, not the first
 - [ ] **1.6 RED and GREEN: a proof its kind does not admit** (FR-4): `signed-tag` on tarball-repackage, `cross-origin-checksum` on compile-from-source, each fails naming the definition and the proof

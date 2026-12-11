@@ -24,7 +24,7 @@ Each kind brings three things of its own: the Renovate rule that notices a new v
 
 What goes wrong, as it happened. ADR 0002 (2026-07-26): Renovate had never opened an update for grafana. Its download address had a shape no Renovate rule matched, so the pin sat at 13.0.4 while 13.1.1 shipped, and nothing failed. It could happen because a kind is written nowhere: `scripts/lint-pins.sh` guesses it from the shape of the address (`:565-577`), and no check holds an image to a kind whose rules see it. The same silence awaits the next image that arrives a way the rules do not know.
 
-This track declares each product's kind and its proof of origin in `catalogue-policy.yaml`, one record per active definition, and holds every active definition to its record in validation: a kind or a proof the code does not know, a source address that does not fit the record's kind, and a proof of origin the definition states other than its record's each fail naming the definition. Replayed on July's event: grafana's first pull request is red, naming a kind the code does not know, until its Renovate rule and its daily check are built.
+This track declares each product's kind and its proof of origin in `catalogue-policy.yaml`, one record per definition, active or not, and holds every definition to its record in validation: a kind or a proof the code does not know, a source address that does not fit the record's kind, and a proof of origin the definition states other than its record's each fail naming the definition. Replayed on July's event: grafana's first pull request is red, naming a kind the code does not know, until its Renovate rule and its daily check are built.
 
 The owner chose on 2026-12-11 what a record holds (option A): the kind and the proof of origin. The Renovate rules that say who approves an update stay in `renovate.json5`, held by `test/renovate/managers.test.mjs` as today (option B, generating them from the record, was not taken). The proof-of-origin comment in each definition stays where the update scripts write it, and is held equal to the record (option C, moving it into the record, was not taken).
 
@@ -50,7 +50,7 @@ Each requirement is one EARS statement that passes the repository's validator (`
 
 ### FR-1: The record declared (Req 7.7 as amended, 7.12)
 
-THE Repository SHALL declare in `catalogue-policy.yaml` one product record for each active definition, naming its kind and its proof of origin.
+THE Repository SHALL declare in `catalogue-policy.yaml` one product record for each definition under `image/`, naming its kind and its proof of origin.
 
 Notes: a top-level map `products`, keyed by the definition's name, each entry `kind` and `origin_proof`. The seven records, as the code finds them today:
 
@@ -67,11 +67,11 @@ products:
 
 The kind's names are the manual's archetype words (`docs/user-manual.md:3683-3686`, Req 1.3, 1.7, 1.17), drafted so (open question 1). The schema requires `products`, admits the two kinds and the three proofs by name, and refuses any other word at its key.
 
-### FR-2: Every active definition has its record, and every record its definition (Req 7.16)
+### FR-2: Every definition has its record, and every record its definition (Req 7.16)
 
-IF an active definition has no product record, or a product record names a definition outside the active set, THEN THE CI Pipeline SHALL fail validation naming that definition.
+IF a definition under `image/` has no product record, or a product record names no definition under `image/`, THEN THE CI Pipeline SHALL fail validation naming that definition.
 
-Notes: the rule `proofs` already follows (`definition-lib.sh:198-249`): an entry outside the active set is refused. A definition taken out of the active set loses its record in the same pull request, and gains it back when it returns (open question 2).
+Notes: a record per definition directory, active or not, so that deactivating a definition stays what `docs/CONVENTIONS.md:430` says it is, "removing its line, and only that": on 2026-10-19 grafana was deactivated by deleting `- grafana` from `active_set` (#290), and it returned on 2026-11-10 (#388); its record would have stayed through both, and neither pull request would have had to touch it. A directory under `image/` is a definition, as `scripts/lint-pins.sh` reads every one, active or not. `proofs` follows the active set instead (`definition-lib.sh:198-249`), and its CONVENTIONS rule has the exception that a `none` proof leaves with its line; holding the record to the active set would add that exception for every definition (open question 2).
 
 ### FR-3: A kind or a proof the code does not know (Req 7.16)
 
@@ -81,7 +81,7 @@ Notes: "a kind not yet built is a refusal, never a silent pass" (design Decision
 
 ### FR-4: The source fits its kind (Req 7.16)
 
-IF an active definition's source address does not fit its record's kind, or its record's kind does not admit its record's proof of origin, THEN THE CI Pipeline SHALL fail validation naming that definition and that address or that proof.
+IF a definition's source address does not fit its record's kind, or its record's kind does not admit its record's proof of origin, THEN THE CI Pipeline SHALL fail validation naming that definition and that address or that proof.
 
 Notes: a source address is the `url:` of each file under the definition's `builds[].contents.files`, not its `home-url:` or `bug-report-url:`. What each kind admits is what its Renovate rule and its daily check reach today:
 
@@ -94,7 +94,7 @@ So a git source on another host than github.com, which `lint-pins.sh` accepts to
 
 ### FR-5: The stated proof equals the record (Req 7.16)
 
-IF an active definition states in its `# authenticity:` comment a proof of origin other than its record's THEN THE CI Pipeline SHALL fail validation naming that definition and both proofs.
+IF a definition states in its `# authenticity:` comment a proof of origin other than its record's THEN THE CI Pipeline SHALL fail validation naming that definition and both proofs.
 
 Notes: the comment stays where the update scripts write it, with what was verified and when (the owner's choice A). The class is read with `authenticity_class` (`definition-lib.sh:405-412`), the reader the five scripts use. A definition without the comment is refused by `lint-pins.sh` today; here it is named as stating no proof.
 
@@ -137,7 +137,7 @@ Notes: no image is rebuilt; no Renovate rule moves; no script takes its behaviou
 | --- | --- | --- | --- |
 | The spec amendment: 7.7 amended, 7.16 added | spec | in this pull request | The criteria, ledger row 7.16 awaiting, the task entry |
 | The schema of task 21.2 | code | merged (#494) | `products` is a key of it |
-| `definition-lib.sh`'s readers | code | on main | `active_definitions`, `authenticity_class` |
+| `definition-lib.sh`'s readers | code | on main | `authenticity_class`; the definitions are the directories under `image/` |
 
 ## Risks
 
@@ -152,12 +152,12 @@ Notes: no image is rebuilt; no Renovate rule moves; no script takes its behaviou
 Each is put in the pull request that carries this spec, with its options and costs, drafted to its recommendation.
 
 - [ ] 1. The kinds' names: the manual's archetype words, `compile-from-source` and `tarball-repackage` (drafted), or RFC 0003's sketch, `git-tag` and `vendor-tarball`?
-- [ ] 2. Which definitions have a record: the active set (drafted, as `proofs`), or every definition directory under `image/`?
+- [ ] 2. Which definitions have a record: every definition directory under `image/`, active or not (drafted), or the active set only, as `proofs`?
 
 ## References
 
 - `.specs/dhc-catalogue-mvp/requirements.md` Req 7.7, 7.11, 7.12, 7.16; Req 1.3, 1.7, 1.10, 1.17; `.specs/dhc-catalogue-mvp/tasks.md` task group 21; `.specs/dhc-catalogue-mvp/design.md`, "Declared values live in one file", Decision 8 (b), Decision 14
-- `scripts/definition-lib.sh` (`active_definitions`, `authenticity_class`, `AUTHENTICITY_CLASSES`); `scripts/lint-pins.sh:506-669`; `scripts/check-authenticity.sh`
+- `scripts/definition-lib.sh` (`authenticity_class`, `AUTHENTICITY_CLASSES`); `scripts/lint-pins.sh:506-669`; `scripts/check-authenticity.sh`
 - `renovate.json5:81-87`, `:114-147`; `test/renovate/managers.test.mjs`
 - `catalogue-policy.yaml`, `active_set`, `proofs`; `catalogue-policy.schema.yaml`
 - [ADR 0002](../../../docs/decisions/0002-grafana-upstream-tracking.md); [RFC 0003](../../../docs/decisions/rfc-0003-configuration.md)
