@@ -56,6 +56,12 @@ measure_bin() { # binary label out-file
   if [ -s "$work/names.txt" ]; then
     "$RUNNER_TEMP/f67probe" "$bin" "$work/names.txt" 2>/dev/null | sed -n 's/^  \(\S*\) *\(standalone\|absent\|inlined only\)$/\1\t\2/p' > "$work/table.tsv"
   fi
+  # every row reported at symbol level after (or as shipped, with a symbol table): its functions and what the table says
+  jq -r 'to_entries[] | select(.value.level == "symbol") | .value.fns[]' "$work/after.lv" | sort -u > "$work/names-after.txt"
+  : > "$work/table-after.tsv"
+  if [ -s "$work/names-after.txt" ]; then
+    "$RUNNER_TEMP/f67probe" "$bin" "$work/names-after.txt" 2>/dev/null | sed -n 's/^  \(\S*\) *\(standalone\|absent\|inlined only\)$/\1\t\2/p' > "$work/table-after.tsv"
+  fi
   jq -n --arg lbl "$label" --arg gov "$gover" --argjson symtab "$symtab" \
     --arg addr_found "$addr_b" --arg addr_symtab "$addr_a" --arg offset "$off" \
     --argjson probe_rc "$prc" --argjson probe_ms "$(ms "$t0" "$t1")" \
@@ -66,7 +72,7 @@ measure_bin() { # binary label out-file
     --argjson size "$size" --arg restored_size "$rsize" \
     --rawfile probe "$work/probe.txt" --rawfile berr "$work/before.err" --rawfile aerr "$work/after.err" \
     --slurpfile before "$work/before.lv" --slurpfile after "$work/after.lv" \
-    --rawfile table "$work/table.tsv" \
+    --rawfile table "$work/table.tsv" --rawfile tablea "$work/table-after.tsv" \
     '{label: $lbl, go: $gov, symtab: $symtab, addr_found: $addr_found, addr_symtab: $addr_symtab,
       offset_symtab: $offset, probe_rc: $probe_rc, probe_ms: $probe_ms,
       gv_before_rc: $gv_before_rc, gv_before_ms: $gv_before_ms, gv_after_rc: $gv_after_rc, gv_after_ms: $gv_after_ms,
@@ -77,7 +83,8 @@ measure_bin() { # binary label out-file
       before: ($before[0] | map_values(.level)), after: ($after[0] | map_values(.level)),
       changed: [ $before[0] | to_entries[] | select(.value.level != ($after[0][.key].level // "none"))
                  | {osv: .key, before: .value.level, after: ($after[0][.key].level // "none"), n_functions: (.value.fns | length)} ],
-      table: ($table | split("\n") | map(select(. != "") | split("\t") | {fn: .[0], table: .[1]})) }' > "$work/row.json"
+      table: ($table | split("\n") | map(select(. != "") | split("\t") | {fn: .[0], table: .[1]})),
+      table_after_symbol: ($tablea | split("\n") | map(select(. != "") | split("\t") | {fn: .[0], table: .[1]})) }' > "$work/row.json"
   cat "$work/row.json" >> "$out"
   post_check "f67 bin $label" "$label ($gover, symbol table $symtab)" "$work/row.json"
 }
