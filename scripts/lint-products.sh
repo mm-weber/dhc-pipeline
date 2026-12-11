@@ -17,29 +17,35 @@
 # records with python3 + PyYAML, not yq: the runner and the devcontainer ship
 # different yq dialects (check-visibility.sh precedent).
 #
-# What it holds today: every active definition has its record, and every
-# record is an active definition's. The record follows the active set, as a
-# functional proof does (Req 5.10): Renovate and the daily origin check reach
-# active definitions alone, so a record for an inactive one would describe
-# machinery nothing runs. A deactivation takes the record along, commented
-# out where it stands; a comment is no record, and the records are read from
-# the parsed file, where a comment is not. The record's form, its two keys
-# and their words, is catalogue-policy.schema.yaml's
-# (scripts/lint-policy-schema.sh). The rest of Req 7.16 comes in the later
-# slices of task 21.6 (conductor/tracks/product-record_20261211/plan.md): a
-# kind or a proof this script does not know (1.4), a source address that
+# What it holds today: every active definition has its record, every record
+# is an active definition's, and every record of an active definition names
+# a kind and a proof of origin this script knows. The record follows the
+# active set, as a functional proof does (Req 5.10): Renovate and the daily
+# origin check reach active definitions alone, so a record for an inactive
+# one would describe machinery nothing runs. A deactivation takes the record
+# along, commented out where it stands; a comment is no record, and the
+# records are read from the parsed file, where a comment is not. The
+# record's form, its two keys and their words, is the schema's
+# (catalogue-policy.schema.yaml, scripts/lint-policy-schema.sh), which
+# refuses an unknown word at its key too; this script names it by the
+# definition, since it runs alone as well.
+# The rest of Req 7.16 comes in the later slices of task 21.6
+# (conductor/tracks/product-record_20261211/plan.md): a source address that
 # does not fit the record's kind (1.5), a proof the kind does not admit
 # (1.6), a proof stated in the definition's `# authenticity:` comment other
 # than the record's (1.7), and what cannot be judged (1.8).
 #
 # Exit 0 with one all-green line naming how many active definitions were
-# held. Exit 1 with one annotation per active definition without its record
-# and one per record of a definition outside the active set, each naming the
-# policy file, the definition and the criterion; an active definition with
-# its record is not named. Exit 2, nothing judged, comes today from
-# active_definitions alone: no policy file, or an active set it refuses, in
-# that reader's own words on standard error. A policy file that does not
-# parse, or a `products` that is no map, ends this script on a Python trace
+# held. Exit 1 with one annotation per active definition without its record,
+# one per record of a definition outside the active set, and one per word a
+# record of an active definition names that this script does not know, each
+# naming the policy file, the definition and the criterion; an active
+# definition that fits its record is not named. A definition whose record
+# names a word this script does not know is judged no further: the fix is in
+# the record. Exit 2, nothing judged, comes today from active_definitions
+# alone: no policy file, or an active set it refuses, in that reader's own
+# words on standard error. A policy file that does not parse, or a
+# `products` or a record that is no map, ends this script on a Python trace
 # with exit 1; slice 1.8 makes each a refusal of this script's own.
 set -euo pipefail
 
@@ -50,22 +56,45 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=definition-lib.sh
 . "$HERE/definition-lib.sh"
 
+# The kinds this script knows: the manual's archetype words
+# (docs/user-manual.md, glossary "Archetype"), the owner's answer of
+# 2026-12-11. Each kind brings its own Renovate rule and its own daily origin
+# check, so a kind not yet built is a refusal, never a silent pass: a kind no
+# Renovate rule sees is July's event again (ADR 0002).
+PRODUCT_KINDS="compile-from-source tarball-repackage"
+# The proofs of origin this script knows: the classes of
+# AUTHENTICITY_CLASSES in definition-lib.sh, read from the library sourced
+# above, so the two cannot differ.
+ORIGIN_PROOFS="$AUTHENTICITY_CLASSES"
+knows() { # word, the known words -> true when the word is one of them, whole
+  local w
+  for w in $2; do [ "$w" = "$1" ] && return 0; done
+  return 1
+}
+
 active=$(active_definitions "$ROOT")
 
-# The names that have a record, one per line. `.keys()` and not a plain
-# iteration: a `products` written as a list of names would otherwise read as
-# names that have their records. A section written with no value has none.
-recorded=$(python3 -c '
+# Each record, one line: its name, its kind and its proof of origin, split by
+# the unit separator (\037), which no word holds, and not by a tab: read
+# folds two tabs into one, so a record without its kind would read its proof
+# as its kind. A value that is not there reads as empty text, a word this
+# script does not know. `.items()` and not a plain iteration: a `products`
+# written as a list of names would otherwise read as names that have their
+# records. A section written with no value has none.
+records=$(python3 -c '
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1])) or {}
-for name in (doc.get("products") or {}).keys():
-    print(name)' "$ROOT/catalogue-policy.yaml")
+text = lambda v: "" if v is None else str(v)
+for name, record in (doc.get("products") or {}).items():
+    print("\037".join([text(name), text(record.get("kind")), text(record.get("origin_proof"))]))' "$ROOT/catalogue-policy.yaml")
 
-declare -A has_record=()
-while IFS= read -r name; do
+declare -A has_record=() kind_of=() proof_of=()
+while IFS=$'\037' read -r name kind proof; do
   [ -n "$name" ] || continue
   has_record["$name"]=1
-done <<<"$recorded"
+  kind_of["$name"]="$kind"
+  proof_of["$name"]="$proof"
+done <<<"$records"
 
 held=0
 faults=0
@@ -76,16 +105,32 @@ while IFS= read -r name; do
   if [ -z "${has_record[$name]:-}" ]; then
     echo "::error file=catalogue-policy.yaml::lint-products: ${name}: has no product record under products in catalogue-policy.yaml, so its kind and its proof of origin are declared nowhere (Req 7.16)"
     faults=$((faults + 1))
+    continue
   fi
+  # Each word of the record this script does not know is named; the
+  # definition is then judged no further, the fix being in the record, so a
+  # rule below adds no line for it.
+  known=1
+  if ! knows "${kind_of[$name]}" "$PRODUCT_KINDS"; then
+    echo "::error file=catalogue-policy.yaml::lint-products: ${name}: names kind '${kind_of[$name]}' in its product record, a kind this script does not know (it knows ${PRODUCT_KINDS// /, }) (Req 7.16)"
+    faults=$((faults + 1))
+    known=0
+  fi
+  if ! knows "${proof_of[$name]}" "$ORIGIN_PROOFS"; then
+    echo "::error file=catalogue-policy.yaml::lint-products: ${name}: names origin_proof '${proof_of[$name]}' in its product record, a proof of origin this script does not know (it knows ${ORIGIN_PROOFS// /, }) (Req 7.16)"
+    faults=$((faults + 1))
+    known=0
+  fi
+  [ "$known" -eq 1 ] || continue
 done <<<"$active"
 
-while IFS= read -r name; do
+while IFS=$'\037' read -r name _; do
   [ -n "$name" ] || continue
   if [ -z "${is_active[$name]:-}" ]; then
     echo "::error file=catalogue-policy.yaml::lint-products: ${name}: has a product record under products in catalogue-policy.yaml but is outside the active set; a deactivation takes its record along, commented out (Req 7.16)"
     faults=$((faults + 1))
   fi
-done <<<"$recorded"
+done <<<"$records"
 [ "$faults" -eq 0 ] || exit 1
 
 echo "lint-products: ${held} active definition(s), each with its product record (Req 7.16)"
