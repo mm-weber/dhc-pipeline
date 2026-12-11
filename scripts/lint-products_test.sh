@@ -30,9 +30,9 @@
 # know, and case 4 the fourth, a source address that does not fit the
 # record's kind; case 5 holds the same fault in a source whose line is
 # written in a way the kind's Renovate rule does not read, its parsed value
-# fitting. The other faults and the causes of exit 2 come case by case,
-# slices 1.6 to 1.8 of the track's plan
-# (conductor/tracks/product-record_20261211/plan.md).
+# fitting, and case 6 the fifth, a proof the kind does not admit. The other
+# faults and the causes of exit 2 come case by case, slices 1.7 and 1.8 of the
+# track's plan (conductor/tracks/product-record_20261211/plan.md).
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, with three active definitions and their three records, and the
@@ -198,6 +198,36 @@ misfit() { # name, the definition, its kind, the address that does not fit, the 
   elif grep -qwE -- "$others" <<<"$out"; then fail "$name" "exit=$rc; ${others/|/ or }, which fit their records, is named on standard output" "$seen"
   else expect "$name" 1 "$rc" "$seen"; fi
 }
+# unadmitted: the shape of a proof of origin its record's kind does not admit, the fault being one definition of a fresh sandbox given the
+# proof twice: its record line written again with its kind and the proof, and the class of its '# authenticity:' comment, the first word
+# after the colon, written again with the proof, the rest of the comment left as fresh writes it. Both, so the comment states the record's
+# proof: a comment that states another is the sixth fault (slice 1.7), which must not be what fails here. Each edit is read back first: the
+# policy file as parsed YAML, that definition's record the kind and the proof given and the active set and the other records as written;
+# the definition's file as parsed YAML, its source the one given and its os-release block as written; and its comment's class as
+# authenticity_class of definition-lib.sh reads it, the reader of the update scripts and the daily origin check. Then exit 1 and exactly
+# one ::error line on standard output, the annotation of that definition's own file, where the comment states the proof, from its start
+# through the colon behind its name, holding the proof and the kind that does not admit it, and Req 7.16. One line and no more: the source
+# fits the kind and the comment states the record's proof, and the two other definitions fit their records and are not named
+unadmitted() { # name, the definition, its kind, the proof written into its record and its comment, its source as fresh writes it
+  local name="$1" def="$2" kind="$3" proof="$4" source="$5" start="::error file=image/$2/image.yaml::lint-products: $2: " file class errors others
+  others=$(printf '%s\n' alpha beta gamma | grep -vx -- "$def" | paste -sd'|')
+  fresh; file="$SB/root/image/$def/image.yaml"
+  sed -i "s|^  $def: {.*}\$|  $def: {kind: $kind, origin_proof: $proof}|" "$SB/root/catalogue-policy.yaml"
+  sed -i "s|^\(            # authenticity: \)[a-z-]*,|\1$proof,|" "$file"
+  # shellcheck disable=SC2016  # $1 and $2 are the inner shell's, the library's folder and the definition's file
+  class=$(bash -c '. "$1/definition-lib.sh"; authenticity_class "$2"' _ "$HERE" "$file")
+  run
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta', 'gamma'] and y['products'] == dict({'alpha': {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}, 'beta': {'kind': 'compile-from-source', 'origin_proof': 'signed-commit'}, 'gamma': {'kind': 'tarball-repackage', 'origin_proof': 'cross-origin-checksum'}}, $def={'kind': '$kind', 'origin_proof': '$proof'})"; then
+    fail "$name" "the sandbox edit did not go in: $def's record is not {kind: $kind, origin_proof: $proof}, or the active set or another record changed with it"
+  elif ! reads_as "$file" "$SOURCES == ['$source'] and y['os-release'] == $OS_RELEASE" || [ "$class" != "$proof" ]; then
+    fail "$name" "the sandbox edit did not go in: image/$def/image.yaml's '# authenticity:' comment states '$class', not '$proof', or its source is not '$source', or its os-release block changed"
+  elif ! one_line "$out" "$start" "$proof" "$kind" "Req 7.16"; then
+    fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$proof', '$kind' and 'Req 7.16'" "$seen"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: one proof the kind does not admit, the source fitting and the comment stating the record's proof, and the two others fit their records" "$seen"
+  elif grep -qwE -- "$others" <<<"$out"; then fail "$name" "exit=$rc; ${others/|/ or }, which fit their records, is named on standard output" "$seen"
+  else expect "$name" 1 "$rc" "$seen"; fi
+}
 
 # 1: an active definition without its product record fails by name, and a root whose active definitions all fit their records passes (Req 7.16).
 # the three as fresh writes them: one of each kind and one with each git proof, every source fitting its kind and every stated proof its
@@ -344,6 +374,23 @@ elif grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error l
 elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-products: ', wanted 1" "$seen"
 elif ! grep '^lint-products: ' <<<"$out" | grep -qw 3; then fail "$name" "exit=$rc; the line that starts with 'lint-products: ' does not name the number 3, the active definitions held" "$seen"
 else expect "$name" 0 "$rc" "$seen"; fi
+
+# 6: a proof of origin its record's kind does not admit fails by the definition's name, the proof and the kind (Req 7.16).
+# a kind admits the classes its daily origin check verifies (check-authenticity.sh:100-148): compile-from-source signed-tag and
+# signed-commit, which GitHub's verification answers for a tag or a commit; tarball-repackage cross-origin-checksum, the checksum
+# sidecar and the version statement agreeing. Another class sends the daily check down the other kind's road, where it finds nothing to
+# verify: a git source has no per-architecture tarball to cross-check (:126), a tarball no git ref (:102). So the check fails on main
+# after the merge, every day, and this lint names the fault at the pull request. lint-pins.sh refuses a class that does not fit the
+# source's shape too, but by the definition's comment (:566-578), not by the record. The fault shows in the definition's file, where
+# its comment states the proof, so the annotation's file is the definition's. Each run gives one definition the proof in its record and
+# in its comment alike, its source as written: the source fits the kind and the comment equals the record, so the proof is the one fault
+# alpha, compile-from-source, given cross-origin-checksum: a git source with no tarball for the cross-origin check to read
+unadmitted "a compile-from-source definition whose record and comment name cross-origin-checksum fails by name: one annotation with its file, the proof, the kind and Req 7.16, beta and gamma not named" \
+  alpha compile-from-source cross-origin-checksum 'git+https://github.com/acme/alpha.git#v1.0.0'
+# gamma, tarball-repackage, given signed-tag: a tarball with no tag for GitHub's verification to answer
+# shellcheck disable=SC2016  # ${target.arch} is the definition's own expression, written as the real file writes it
+unadmitted "a tarball-repackage definition whose record and comment name signed-tag fails by name: one annotation with its file, the proof, the kind and Req 7.16, alpha and beta not named" \
+  gamma tarball-repackage signed-tag 'https://dl.grafana.com/grafana/release/1.0.0/gamma_1.0.0_linux_${target.arch}.tar.gz'
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
