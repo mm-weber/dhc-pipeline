@@ -428,15 +428,24 @@ authenticity re-check; the probe lint (Req 5.8 to 5.10).
   the manual's walkthrough). Check: `scripts/lint-probes.sh`.
 
 - **Deactivating a definition means removing its line, and only that** (a
-  definition that declared a `none` proof takes its `proofs:` entry along).
+  definition that declared a `none` proof takes its `proofs:` entry along,
+  and every definition takes its product record under `products` along,
+  commented out where it stands with the date and the pull request, so the
+  earlier record can be compared when the definition returns; Req 7.16, the
+  owner's answer of 2026-12-11).
   The directory stays (the reference demonstrates the switch; deleting it
   needs an entry in the removed list, under Pull requests below). Example:
   deactivating grafana is the one line `- grafana` removed from
-  `active_set`; deleting `image/grafana/` as well without a `removed:`
+  `active_set` and its record line made a comment,
+  `# grafana: {kind: tarball-repackage, origin_proof: cross-origin-checksum}  inactive since <date>, #<pr>`;
+  deleting `image/grafana/` as well without a `removed:`
   entry fails. From that moment the rules below hold for it. That nothing
   else changes is read at review.
   Check: `scripts/lint-probes.sh` (a `proofs:` entry left behind);
-  Check: `scripts/lint-removed.sh` (a deleted directory without its entry).
+  Check: `scripts/lint-removed.sh` (a deleted directory without its entry);
+  Check: `scripts/lint-products.sh` (a product record left for a definition
+  outside the active set). That the record is kept as a comment is read at
+  review.
 
 - No new digest is pushed and no new tag applied for it (Req 1.15); the
   nightly does not rebuild it, a dispatch naming it is refused, Renovate
@@ -487,11 +496,16 @@ publish stays complete and verifiable. Reactivation is adding the line back
   `npm` (`test/renovate/package.json` alone, review F29: a packageRule turns
   every other `package.json` off). Over `image/*/image.yaml` there is
   **one manager per archetype**, and adding an image means checking its
-  source shape is covered; the other pin surfaces (chart versions and chart
+  source shape is covered: its archetype is declared as `kind` in its
+  product record (`products` in `catalogue-policy.yaml`), and a source the
+  archetype's manager does not read, by its shape or by the way its `url:`
+  line is written, fails validation by the definition's name (Req 7.16); the other pin surfaces (chart versions and chart
   image pins, tool pins, workflow and CI dependency pins) carry one manager
   each, the definition and chart ones in the table below.
   Check: `test/renovate/managers.test.mjs` (the three built-ins enabled, each
-  manager capturing its own files and not the others). That no further
+  manager capturing its own files and not the others);
+  Check: `scripts/lint-products.sh` (a definition's source outside its
+  archetype's manager). That no further
   built-in is added is read at review.
 
 | Archetype | Source shape | Datasource | postUpgradeTask |
@@ -852,7 +866,7 @@ the step altogether.
 | M29 | Redraw a lane in the pull request that changes it: its Mermaid graph and the step table under it in `docs/lanes.md`, each new step naming its criterion and, where it rests on one, its design decision (Req 9.21) | deliberate | Nothing reads `docs/lanes.md` against the workflows: a lane graph can lie the way prose can, and review holds it, not a lint (design Decision 16, Consequences; the owner's option 3 on finding F38, 2026-11-29). Example: a step added to `build.yml`'s release job gets its box in the release lane's graph and its row in the table under it, in that pull request | none | none |
 | M30 | Merge a bump of `actions/attest-build-provenance` by hand and watch it: read the action's release notes for the bundle's media type, the number of log entries, the signed entry timestamp and the log it writes to; merge; read the four provenance steps of the next release (`docs/user-manual.md`, "A release stopped at the provenance steps", Req 2.27) | deliberate | A green pull request says nothing about the new version: the suites read a bundle recorded with v4.2.2, and the four steps run on `main` only. Renovate offers each bump after three days and never automerges an Action (the `github-actions` rule in `renovate.json5`). A release the new version stops is answered by reverting the bump, never by loosening a refusal | `release.provenance: off` in `catalogue-policy.yaml` skips the four steps | none |
 | M31 | Re-store a lost provenance statement: for a tagged digest that lost its provenance layer, read the statement from GitHub's attestation store (`gh api repos/<owner>/<repo>/attestations/sha256:<hex>`), store it with `scripts/unpack-provenance.sh store` and check it with `scripts/check-provenance.sh verify`, once per digest that lost it, the index and each platform manifest (`docs/user-manual.md`, "A release stopped at the provenance steps", Req 2.27) | deliberate | The statement is never lost, GitHub's store keeps it; only the layer beside the digest can be, when another writer pushes the attestation manifest in the instant between the store step's question and its push (the registry has no conditional write). Seen as a reference the status issue's provenance line names as not covered (Req 2.29) | `release.provenance: off` | none |
-| M32 | Activate or deactivate a definition: add or remove its directory name in `active_set:` of `catalogue-policy.yaml` and commit the re-rendered tracking block (`scripts/render-tracking.sh`) in the same pull request; a group moves whole (`docs/user-manual.md`, "Add an image definition" step 5 and "Deactivate a definition", Req 1.13 to 1.16, 1.18) | deliberate | Which images the catalogue stands behind is a decision; what follows it is mechanical: the nightly, a dispatch, Renovate's tracking, the e2e matrix and the daily re-checks all read the list. Example: grafana was deactivated on 2026-10-19 and active again from 2026-11-10 | `active_set` in `catalogue-policy.yaml` | none |
+| M32 | Activate or deactivate a definition: add or remove its directory name in `active_set:` of `catalogue-policy.yaml`, write its product record under `products` or comment it out where it stands with the date and the pull request (Req 7.16), and commit the re-rendered tracking block (`scripts/render-tracking.sh`) in the same pull request; a group moves whole (`docs/user-manual.md`, "Add an image definition" step 5 and "Deactivate a definition", Req 1.13 to 1.16, 1.18) | deliberate | Which images the catalogue stands behind is a decision; what follows it is mechanical: the nightly, a dispatch, Renovate's tracking, the e2e matrix and the daily re-checks all read the list. Example: grafana was deactivated on 2026-10-19 and active again from 2026-11-10 | `active_set` in `catalogue-policy.yaml` | none |
 | M33 | Renew `RENOVATE_TOKEN` and `DHI_TOKEN` (with `DHI_USERNAME`) before they expire and update the repository secrets; the Renovate token with every permission the manual's operator setup row lists (`docs/user-manual.md`, "Operator setup", Req 2.1, 3.14) | deliberate | A token is a credential only its holder can issue: the fine-grained PAT is the owner's, the DHI token a Docker Hub account's. A missed renewal shows by name: the `renovate` step "RENOVATE_TOKEN can read the Dependabot alerts (F14; Req 3.14)" fails with HTTP 401 on an expired token and with HTTP 403 on one renewed without "Dependabot alerts: read"; the `build` step "log in to dhi.io (frontend + builder pulls)" fails when the DHI credentials no longer log in | none: a fork issues its own | none: each token's expiry is read where it is issued (GitHub token settings, dhi.io) |
 | M34 | Move the catalogue to another registry than GitHub's: edit the registry's host at its three workflow places together with their credentials, the step "log in to ghcr.io" of `build.yml` and of `rescan.yml` (its `registry:`, `username:` and `password:`) and the step "give kind nodes ghcr pull credentials" of `e2e.yml`, beside `verification.registry` in `catalogue-policy.yaml` (Req 7.15, task 21.4) | deliberate | Each login passes GitHub's own token (`github.actor`, `GITHUB_TOKEN`), which only GitHub's registry accepts, so a host read from the policy file would move the logins and not the credentials: the owner's decision of 2026-12-09 on task 21.4. A fork that stays on GitHub's registry under its own name keeps the host `ghcr.io` and edits nothing here. A forgotten place shows on main: the first build fails at its push, the first rescan at its login. Another registry is also not measured for `scripts/check-visibility.sh`'s anonymous token path and ADR 0005's provenance storage | `verification.registry`; the three places follow it by hand | none |
 | P2 | Append VEX claims for the new tag on a grafana bump: a published claim stays at its tag (Req 6.22), so a person appends, in a triage session, a statement for the new tag where the claim holds, with its own later timestamp (2026-09-03 for 13.1.5 they were still moved in place, which finding F23 ended on 2026-12-01) | pending automation | The mechanical half is scriptable: a claim whose module version is unchanged by the bump is appended for the new tag; only a changed module version needs a person | none: the intended mechanism is a postUpgradeTask beside `refresh-grafana.sh` | none |

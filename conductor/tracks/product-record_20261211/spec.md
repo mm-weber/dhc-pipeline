@@ -89,7 +89,7 @@ Notes: "a kind not yet built is a refusal, never a silent pass" (design Decision
 
 IF an active definition's source address does not fit its record's kind, or its record's kind does not admit its record's proof of origin, THEN THE CI Pipeline SHALL fail validation naming that definition and that address or that proof.
 
-Notes: a source address is the `url:` of each file under the definition's `builds[].contents.files`, not its `home-url:` or `bug-report-url:`. What each kind admits is what its Renovate rule and its daily check reach today:
+Notes: a source address is the `url:` of each file under the definition's `contents.builds[].contents.files`, not its `home-url:` or `bug-report-url:`. What each kind admits is what its Renovate rule and its daily check reach today:
 
 | Kind | Every source address | Proofs it admits | New versions noticed by | Daily origin check |
 | --- | --- | --- | --- | --- |

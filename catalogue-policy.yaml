@@ -78,7 +78,8 @@ release:
 # entry naming no image/<name>/image.yaml, a duplicate, or an
 # empty list is refused by name rather than read as "nothing to do".
 # Deactivating a definition means removing its line (and its proofs entry
-# below, if it declared one), and only that: no new
+# below, if it declared one, and its product record below, commented out
+# where it stands with the date and the pull request), and only that: no new
 # digest is pushed and no new tag applied for it (Req 1.15), a bump PR
 # touching it fails validation (Req 1.16), while its already-published tags
 # keep every tag-driven plane (enumeration, daily scans, attestations,
@@ -152,8 +153,11 @@ proofs: {}
 # taken out of the active set takes its record along, commented out where it
 # stands with the date and the pull request, so the earlier record can be
 # compared with the definition when it returns (the owner's answer of
-# 2026-12-11). Nothing holds a definition to its record yet: task 21.6 adds
-# the lint.
+# 2026-12-11). scripts/lint-products.sh holds every active definition to its
+# record in validation (Req 7.16): a record missing or stray, a word it does
+# not know, a source address the kind's Renovate rule does not read, and a
+# proof the kind does not admit or the definition's comment does not state
+# each fail by the definition's name.
 products:
   cert-manager-cainjector: {kind: compile-from-source, origin_proof: signed-tag}
   cert-manager-controller: {kind: compile-from-source, origin_proof: signed-tag}

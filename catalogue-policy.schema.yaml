@@ -59,8 +59,9 @@ proofs: map(include('proof'), key=str())
 # record needs no line here; the shape of its entries is `product` in the
 # second document. What a schema cannot check: which definitions have a
 # record, and whether a record fits its definition, the kind its source
-# address and the proof the class its `# authenticity:` comment states. No
-# reader judges those yet; a lint of task 21.6 comes to.
+# address and the proof the class its `# authenticity:` comment states.
+# scripts/lint-products.sh is the judge of those (Req 7.16), and it refuses
+# a word it does not know by the definition's name too, since it runs alone.
 products: map(include('product'), key=str())
 # `compat_ceiling`: whole days written as <n>d with nothing around them, as
 # scripts/lint-compat.sh matches it. The durations of `triage` may stand
@@ -366,8 +367,9 @@ proof:
 # AUTHENTICITY_CLASSES in scripts/definition-lib.sh. The record holds these
 # two and nothing else, the owner's choice A of 2026-12-11: the update track
 # stays in renovate.json5, so a third field fails as one the shape does not
-# name. No reader takes the record yet, so its rules are the schema's own:
-# both fields are required, and each holds one of the words named here.
+# name. Both fields are required, and each holds one of the words named
+# here; scripts/lint-products.sh knows the same words, and judges whether a
+# record fits its definition.
 product:
   kind: enum('compile-from-source', 'tarball-repackage')
   origin_proof: enum('signed-tag', 'signed-commit', 'cross-origin-checksum')
