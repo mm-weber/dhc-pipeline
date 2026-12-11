@@ -1,0 +1,45 @@
+# Time-boxed risk decisions for the grafana image (Req 6.7-6.12, 6.23-6.27).
+#
+# A native Trivy ignorefile, handed to the same scan as --ignorefile. It answers
+# "what are we doing about it?", never "does this apply?": that second question
+# is VEX, and it lives in triage/vex/. Every unexpired entry here is published in
+# the image's OpenVEX document as an `affected` statement, never as not_affected
+# or fixed (Req 6.8, 6.38); it suppresses nothing beyond this scan, and it
+# expires.
+#
+# The filename is the image scope; `paths:` is the binary scope. Both matter:
+# one file per image stops grafana covering cert-manager, and one entry per
+# binary stops one plugin's upstream covering another's (Req 6.23).
+#
+# decided_at is the decision clock's start (Req 6.7): expired_at may run at
+# most the policy ceiling for the finding's tier from it (Req 6.11, 6.50).
+# The sixteen entries of 2026-10-13 and 2026-11-10 were retired on 2026-12-10:
+# grafana 13.1.11 fixes every finding they covered (triage/LOG.md 2026-12-10).
+# The entry below was decided on 2026-12-11.
+vulnerabilities:
+  # ---------------------------------------------------------------------------
+  # 2026-12-11: CVE-2026-137181 (#460), openfga v1.18.3 in the server binary
+  # of 13.1.11, fixed in openfga v1.23.0. Measured on the 13.1.11 amd64 release
+  # tarball with go tool nm: every function the fix (openfga 9b420733) changes
+  # is present, and the experimental zanzana toggle, off by default, runs them
+  # when an operator enables it. triage/LOG.md 2026-12-11 holds the list.
+  # Exit: the Renovate pull request of a 13.1.x release carrying openfga
+  # v1.23.0 or later drops this entry.
+  - id: CVE-2026-137181
+    purls: ["pkg:golang/github.com/openfga/openfga"]
+    paths: ["usr/share/grafana/bin/grafana"]
+    treatment: transfer
+    owner: mm-weber
+    issue: "https://github.com/grafana/grafana/issues/140218"
+    ref: "LOG.md#2026-12-11-cve-2026-137181-openfga-in-grafanas-server-transferred-to-grafana-460"
+    blocked: "avoidance would remove Grafana's server from the Grafana image.
+              Remediation is closed to us: the definition repackages the
+              official release tarball, so no fetch-phase bump reaches
+              bin/grafana. All seventeen functions the fix changes are in the
+              symbol table and run when an operator enables the zanzana
+              toggle, so not_affected is forbidden (Req 6.14). Fixed upstream
+              on main only (openfga v1.23.0, grafana/grafana#139301, milestone
+              13.4.x); no 13.1.x release carries it"
+    statement: "transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218)"
+    decided_at: 2026-12-11
+    expired_at: 2027-02-08

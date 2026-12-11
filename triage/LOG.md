@@ -5466,3 +5466,56 @@ build, the document carries both `fixed` statements and the two versionless
 **Not decided here: CVE-2026-137181** (#460, `github.com/openfga/openfga`
 v1.18.3 in `bin/grafana`, fixed in 1.23.0, first seen 2026-12-02 on 13.1.7).
 The pull request's gate stays red on it until the owner decides it.
+
+## 2026-12-11: CVE-2026-137181, openfga in grafana's server, transferred to Grafana (#460)
+
+**The owner's call of 2026-12-11:** option 1, a transfer with an expiry, and an
+issue on Grafana's tracker asking for what the transfer waits on. None existed:
+no issue or pull request of grafana/grafana named the CVE, its advisory or
+openfga v1.23.0 for a release line. The owner opened grafana/grafana#140218
+that day ("Dependencies: backport openfga v1.23.0 (CVE-2026-137181) to the
+13.1.x release line"), and the exception names it.
+
+**The finding.** GHSA-637h-v79h-mvqf: openfga from 1.10.3 to before 1.23.0 can
+answer Check, BatchCheck and, with its pipeline off, ListObjects wrongly when a
+request reaches its deadline or a cancelled check is cached, for models using
+`and`, `or` or `but not`. Grafana 13.1.11 pins openfga v1.18.3 (its
+`bin/grafana`, read with `go version -m` on 2026-12-10). The pull request
+gate of 13.1.11 (#514, 2026-12-10) names it as the one uncovered finding.
+
+**Measured on the 13.1.11 amd64 release tarball (2026-12-10).** The fix is
+openfga commit 9b420733. Every function it changes is in `bin/grafana`'s
+symbol table, read with `go tool nm`: in `internal/graph`, `union`,
+`intersection`, `fastPathUnion`, `fastPathIntersection`,
+`fastPathDifference`, `(*LocalChecker).profiledCheckHandler`,
+`(*LocalChecker).recursiveFastPath`, `(*LocalChecker).weight2` and
+`(*CachedCheckResolver).ResolveCheck`; in `internal/check`,
+`(*Resolver).executeStrategy`; in `internal/iterator`, `(*channelIterator).Next`
+and `.Head`, `(*Stream).Next`, `.Head`, `.Drain`, `.SkipToTargetObject`
+and `.fetchSource`. That is seventeen of seventeen, beside
+`pkg/server.NewServerWithOpts` and `(*Server).Check`. Grafana starts that
+server behind the feature toggle `zanzana` ("Use openFGA as authorization
+engine", experimental, default `false`, hidden from the docs:
+`pkg/services/featuremgmt/registry.go` at v13.1.11). The code is present and
+runs whenever an operator turns the toggle on, so a not_affected statement is
+forbidden (Req 6.14): for an operator who sets
+`GF_FEATURE_TOGGLES_ENABLE=zanzana` it would be false.
+
+**Where the fix is.** grafana/grafana#139301 moved main to openfga v1.23.0
+(merged 2026-12-01, milestone 13.4.x, no backport label). `go.mod` pins
+v1.18.3 at v13.1.11, v13.1.12 (released 2026-12-08), v13.2.8 and v13.3.3, and
+v1.23.0 at v13.4.0. Earlier openfga updates did reach the 13.1 line
+(#127664, v1.18.0; #133327, v1.18.3), which is what the issue asks for again.
+
+**The decision.** `triage/accepted-risk/grafana.yaml` holds one entry again:
+CVE-2026-137181 on `usr/share/grafana/bin/grafana`, treatment `transfer`,
+issue grafana/grafana#140218, decided 2026-12-11, `expired_at` 2027-02-08,
+sixty days of the ninety the policy allows a HIGH (the length of the transfers
+of 2026-10-13). It is published in the image's OpenVEX document as
+`affected` with its statement (Req 6.8), so an operator who enables the
+toggle reads that the code is there and why it stays. Exit: the Renovate pull
+request of a 13.1.x release carrying openfga v1.23.0 or later drops the
+entry; without one, it is decided again by 2027-02-08. The issue's other
+options, put to the owner the same day: an accept (the same entry with the
+risk as our own call), the lane moved to 13.4.x (three minor lines skipped,
+not measured), or leaving it undecided (the 13.1.11 bump could not merge).
