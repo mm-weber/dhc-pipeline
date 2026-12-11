@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Tests for scripts/lint-products.sh, the check that holds every active
+# definition to its product record (Req 7.16; task 21.6).
+# Contract: lint-products.sh [root] reads the active set and the product
+# records, active_set and products in <root>/catalogue-policy.yaml, and
+# <root>/image/<name>/image.yaml for each active definition; root defaults to
+# the repository the script sits in. A record is the entry of products keyed
+# by the definition's name: {kind: compile-from-source|tarball-repackage,
+# origin_proof: signed-tag|signed-commit|cross-origin-checksum}.
+#   Exit 0: every active definition fits its record. One line that starts with
+#     'lint-products: ' and names how many active definitions were held. No
+#     ::error line.
+#   Exit 1: one line per fault, on standard output, of the shape
+#     ::error file=<file>::lint-products: <name>: <what is wrong> (Req 7.16)
+#     <name> is the definition's name, its directory under image/, not the
+#     name: line of its file. <file> is catalogue-policy.yaml for a fault of
+#     the records: an active definition without its record, a record for a
+#     definition outside the active set, a kind or a proof the script does not
+#     know. It is image/<name>/image.yaml for a fault the definition's file
+#     shows: a source address that does not fit the record's kind, a proof
+#     the kind does not admit, a proof stated in its '# authenticity:' comment
+#     other than the record's. A definition that fits its record is not named.
+#   Exit 2: nothing was judged. One line on standard error that starts with
+#     '::error::lint-products: ', names the cause and cites Req 7.16, and no
+#     line on standard output of the two shapes above.
+# Case 1 holds the first fault, an active definition without its record. The
+# other faults and the causes of exit 2 come case by case, slices 1.3 to 1.8
+# of the track's plan (conductor/tracks/product-record_20261211/plan.md).
+#
+# Every case builds its sandbox from nothing: a root that holds a fork's
+# policy file, with three active definitions and their three records, and the
+# three definitions under image/, each cut down to what the script reads and
+# written in the shape of this repository's files. One of each kind, and one
+# with each git proof: alpha compile-from-source with signed-tag, beta
+# compile-from-source with signed-commit, gamma tarball-repackage with
+# cross-origin-checksum. A definition's source address is the url: of its one
+# file under contents.builds[].contents.files, with its '# authenticity:'
+# comment on the line below; the home-url: and bug-report-url: lines on
+# github.com that every definition carries are no source.
+# A fault is a line of the sandbox taken away or written again, and the edit
+# is read back as parsed YAML before the script is judged, so a failure says
+# whether the edit or the script is at fault. The script runs with the
+# sandbox's root as its root.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+LINT="$HERE/lint-products.sh"
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+expect() { # name, expected rc, actual rc, output, needles...
+  local name="$1" want="$2" rc="$3" out="$4"; shift 4
+  if [ "$rc" -ne "$want" ]; then fail "$name" "exit=$rc, wanted $want" "$out"; return; fi
+  local n; for n in "$@"; do
+    if ! grep -qF -- "$n" <<<"$out"; then fail "$name" "missing '$n'" "$out"; return; fi
+  done
+  pass "$name"
+}
+# one_line: true when ONE line of the output starts with the given start and
+# holds every needle. A definition on one line and its criterion on another is
+# no annotation that names the definition, so needles spread over the output
+# do not count.
+one_line() { # output, line start, needles...
+  local out="$1" start="$2" line n; shift 2
+  while IFS= read -r line; do
+    [[ "$line" == "$start"* ]] || continue
+    for n in "$@"; do [[ "$line" == *"$n"* ]] || continue 2; done
+    return 0
+  done <<<"$out"
+  return 1
+}
+# reads_as: true when the file parses as YAML and the expression holds over it, y being the file as parsed. Each edit of the sandbox is
+# read back with it before the script is judged
+reads_as() { # file, python expression over y
+  python3 -c '
+import sys, yaml
+try:
+    y = yaml.safe_load(open(sys.argv[1]))
+    ok = bool(eval(sys.argv[2]))
+except Exception:
+    ok = False
+sys.exit(0 if ok else 1)
+' "$1" "$2"
+}
+
+# definition: one definition of the sandbox, written new in the shape of this repository's files: a title on its name: line, as the real
+# files carry (so the directory, not that line, is the definition's name), its image: line, one build whose one file is the source with
+# its '# authenticity:' comment on the line below, and the os-release and annotations blocks with their addresses on github.com, which
+# are no source
+definition() { # the directory under image/, the source address, the text of its '# authenticity:' comment
+  mkdir -p "$SB/root/image/$1"
+  cat > "$SB/root/image/$1/image.yaml" <<EOF
+# a definition of the sandbox, cut down to what the lint reads
+name: ${1^} 1.x
+image: ghcr.io/acme/dhc/$1
+contents:
+  builds:
+    - name: $1
+      contents:
+        files:
+          - url: $2
+            # authenticity: $3
+            path: /src/$1
+os-release:
+  name: acme hardened images
+  home-url: https://github.com/acme/dhc
+  bug-report-url: https://github.com/acme/dhc/issues
+annotations:
+  org.opencontainers.image.source: https://github.com/acme/dhc
+EOF
+}
+# policy: the sandbox's policy file, written new: the three definitions active, in a block list as the real file writes active_set,
+# proofs empty as there, and the three records under products, one per line in flow style as the real file writes them. A fault in a
+# record is that line taken away or written again after the call
+policy() {
+  cat > "$SB/root/catalogue-policy.yaml" <<'EOF'
+# a policy file of the sandbox, cut down to what the lint reads
+active_set:
+  - alpha
+  - beta
+  - gamma
+
+proofs: {}
+
+products:
+  alpha: {kind: compile-from-source, origin_proof: signed-tag}
+  beta: {kind: compile-from-source, origin_proof: signed-commit}
+  gamma: {kind: tarball-repackage, origin_proof: cross-origin-checksum}
+EOF
+}
+# fresh: a sandbox whose root is a fork's repository as far as the script reads it: three active definitions, each fitting its record.
+# alpha and beta build from a signed tag and a signed commit on github.com; gamma repackages a vendor's tarball from dl.grafana.com, its
+# address holding the build tool's own ${target.arch}, as grafana's does
+fresh() {
+  SB=$(mktemp -d)
+  mkdir -p "$SB/root"
+  policy
+  definition alpha 'git+https://github.com/acme/alpha.git#v1.0.0' 'signed-tag, verified v1.0.0 (GitHub verification: valid), 2026-12-01'
+  definition beta 'git+https://github.com/acme/beta.git#v2.0.0' 'signed-commit, verified v2.0.0 at 0123456789ab (GitHub verification: valid), 2026-12-01'
+  # shellcheck disable=SC2016  # ${target.arch} is the definition's own expression, written as the real file writes it
+  definition gamma 'https://dl.grafana.com/grafana/release/1.0.0/gamma_1.0.0_linux_${target.arch}.tar.gz' 'cross-origin-checksum, verified 1.0.0 (grafana.com versions API and dl.grafana.com sidecars agree, amd64 0123456789ab, arm64 ba9876543210), 2026-12-01'
+}
+# run: the script on the sandbox's root. out is its standard output alone, where the contract puts every verdict asserted here. seen is
+# that with standard error behind it, each of its lines marked, and is what a failure shows: a script that is not there says so on
+# standard error alone
+run() {
+  out=$("$LINT" "$SB/root" 2>"$SB/stderr"); rc=$?
+  seen=$(printf '%s' "${out:+$out$'\n'}"; sed 's/^/stderr: /' "$SB/stderr")
+}
+
+# 1: an active definition without its product record fails by name, and a root whose active definitions all fit their records passes (Req 7.16).
+# the three as fresh writes them: one of each kind and one with each git proof, every source fitting its kind and every stated proof its
+# record's. A lint that takes any of them for a fault fails here, and so does one that holds nothing and says so with no count
+fresh
+run
+name="three active definitions that fit their records pass: the all-green line naming the 3 held, no ::error line"
+green=$(grep -c '^lint-products: ' <<<"$out")
+if grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line where every active definition fits its record" "$seen"
+elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-products: ', wanted 1" "$seen"
+elif ! grep '^lint-products: ' <<<"$out" | grep -qw 3; then fail "$name" "exit=$rc; the line that starts with 'lint-products: ' does not name the number 3, the active definitions held" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
+# beta's record taken away, its one line: beta stays in the active set, and alpha and gamma keep their records as written. A missing record
+# is a fault of the records, so the annotation's file is the policy file. One line and no more: alpha and gamma fit theirs and are not named
+fresh; sed -i '/^  beta: /d' "$SB/root/catalogue-policy.yaml"
+run
+name="an active definition without its product record fails by name: one annotation with the policy file, beta, 'product record' and Req 7.16, alpha and gamma not named"
+start="::error file=catalogue-policy.yaml::lint-products: beta: "
+errors=$(grep -c '^::error' <<<"$out")
+if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta', 'gamma'] and y['products'] == {'alpha': {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}, 'gamma': {'kind': 'tarball-repackage', 'origin_proof': 'cross-origin-checksum'}}"; then
+  fail "$name" "the sandbox edit did not go in: beta still has its record, or the active set or another record changed with it"
+elif ! one_line "$out" "$start" "product record" "Req 7.16"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'product record' and 'Req 7.16'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: one record missing, and alpha and gamma, which fit theirs, are not named" "$seen"
+elif grep -qwE 'alpha|gamma' <<<"$out"; then fail "$name" "exit=$rc; alpha or gamma, whose records are there, is named on standard output" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
+echo "all lint-products tests passed"
