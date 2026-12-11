@@ -20,11 +20,13 @@
 #     shows: a source address that does not fit the record's kind, a proof
 #     the kind does not admit, a proof stated in its '# authenticity:' comment
 #     other than the record's. A definition that fits its record is not named.
+#     A record commented out, as a deactivation leaves it, is no record.
 #   Exit 2: nothing was judged. One line on standard error that starts with
 #     '::error::lint-products: ', names the cause and cites Req 7.16, and no
 #     line on standard output of the two shapes above.
-# Case 1 holds the first fault, an active definition without its record. The
-# other faults and the causes of exit 2 come case by case, slices 1.3 to 1.8
+# Case 1 holds the first fault, an active definition without its record, and
+# case 2 the second, a record for a definition outside the active set. The
+# other faults and the causes of exit 2 come case by case, slices 1.4 to 1.8
 # of the track's plan (conductor/tracks/product-record_20261211/plan.md).
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
@@ -172,6 +174,42 @@ elif ! one_line "$out" "$start" "product record" "Req 7.16"; then
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: one record missing, and alpha and gamma, which fit theirs, are not named" "$seen"
 elif grep -qwE 'alpha|gamma' <<<"$out"; then fail "$name" "exit=$rc; alpha or gamma, whose records are there, is named on standard output" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
+
+# 2: a record for a definition outside the active set fails by name, and a deactivation that comments the record out where it stands passes (Req 7.16).
+# the record follows the active set, as a functional proof does (Req 5.10): a kind exists for tracking, and Renovate and the daily origin
+# check reach active definitions alone, so a record for an inactive one describes machinery nothing runs. gamma is deactivated twice over
+# a fresh sandbox, its line taken out of active_set; its directory stays under image/, as a deactivated definition's does
+# the deactivation that forgot the record: gamma's record stays as written. A stray record is a fault of the records, so the annotation's
+# file is the policy file, and its line says why: gamma is outside the active set. One line and no more: alpha and beta are not named
+fresh; sed -i '/^  - gamma$/d' "$SB/root/catalogue-policy.yaml"
+run
+name="a record for a definition outside the active set fails by name: one annotation with the policy file, gamma, 'active set' and Req 7.16, alpha and beta not named"
+start="::error file=catalogue-policy.yaml::lint-products: gamma: "
+errors=$(grep -c '^::error' <<<"$out")
+if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta'] and y['products'] == {'alpha': {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}, 'beta': {'kind': 'compile-from-source', 'origin_proof': 'signed-commit'}, 'gamma': {'kind': 'tarball-repackage', 'origin_proof': 'cross-origin-checksum'}}"; then
+  fail "$name" "the sandbox edit did not go in: gamma is still in the active set, or alpha or beta left it, or a record changed with it"
+elif ! one_line "$out" "$start" "active set" "Req 7.16"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'active set' and 'Req 7.16'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: one stray record, and alpha and beta, active with their records, are not named" "$seen"
+elif grep -qwE 'alpha|beta' <<<"$out"; then fail "$name" "exit=$rc; alpha or beta, active with their records, is named on standard output" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+# the guard, the deactivation as the owner practises it (2026-12-11): gamma's record line made a comment where it stands, with the date
+# and the pull request, so the earlier record can be compared with the definition when it returns. A comment is no record: it neither
+# fails nor passes anything by itself, and this run holds that the lint does not read it as one. Passes before the change and must after:
+# a lint that closes case 2's first run by finding gamma's name anywhere in the file fails here
+commented='  # gamma: {kind: tarball-repackage, origin_proof: cross-origin-checksum}  inactive since 2026-12-01, #1'
+fresh; sed -i '/^  - gamma$/d' "$SB/root/catalogue-policy.yaml"
+sed -i "s|^  gamma: {kind: tarball-repackage, origin_proof: cross-origin-checksum}\$|$commented|" "$SB/root/catalogue-policy.yaml"
+run
+name="a deactivation that comments the record out where it stands passes, a comment being no record: the all-green line naming the 2 held, no ::error line"
+green=$(grep -c '^lint-products: ' <<<"$out")
+if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta'] and y['products'] == {'alpha': {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}, 'beta': {'kind': 'compile-from-source', 'origin_proof': 'signed-commit'}}" \
+  || ! grep -qxF -- "$commented" "$SB/root/catalogue-policy.yaml"; then
+  fail "$name" "the sandbox edit did not go in: gamma is still in the active set or still has its record, alpha or beta changed, or gamma's record is not the comment where it stood"
+elif grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line where the two active definitions fit their records and gamma's record is a comment" "$seen"
+elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-products: ', wanted 1" "$seen"
+elif ! grep '^lint-products: ' <<<"$out" | grep -qw 2; then fail "$name" "exit=$rc; the line that starts with 'lint-products: ' does not name the number 2, the active definitions held" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
