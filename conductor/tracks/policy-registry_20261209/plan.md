@@ -60,7 +60,7 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 
 ### After the merge
 
-- [ ] (2026-12-10: the push build 48554350125 on c8c1290 built no definition, since none changed; the daily rebuild of 2026-12-11 at 04:47 UTC is the first) The first build on main that builds a definition is read: its step `meta`, which calls the script, green for each definition it builds. Noted in ledger row 7.15 with the next pull request that touches the ledger
+- [x] (2026-12-11: the scheduled build 48638409230 on 45ad1c5, started 2026-12-10 at 20:18 UTC, built all seven definitions, each job green at its step `meta`; the push build 48554350125 on c8c1290 had built none) (2026-12-10: the push build 48554350125 on c8c1290 built no definition, since none changed; the daily rebuild of 2026-12-11 at 04:47 UTC is the first) The first build on main that builds a definition is read: its step `meta`, which calls the script, green for each definition it builds. Noted in ledger row 7.15 with the next pull request that touches the ledger
 
 ## Final verification
 
