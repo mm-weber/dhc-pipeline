@@ -19,7 +19,8 @@
 #     know. It is image/<name>/image.yaml for a fault the definition's file
 #     shows: a source address that does not fit the record's kind, a proof
 #     the kind does not admit, a proof stated in its '# authenticity:' comment
-#     other than the record's. A definition that fits its record is not named.
+#     other than the record's, or none stated. A definition that fits its
+#     record is not named.
 #     A record commented out, as a deactivation leaves it, is no record.
 #   Exit 2: nothing was judged. One line on standard error that starts with
 #     '::error::lint-products: ', names the cause and cites Req 7.16, and no
@@ -30,9 +31,11 @@
 # know, and case 4 the fourth, a source address that does not fit the
 # record's kind; case 5 holds the same fault in a source whose line is
 # written in a way the kind's Renovate rule does not read, its parsed value
-# fitting, and case 6 the fifth, a proof the kind does not admit. The other
-# faults and the causes of exit 2 come case by case, slices 1.7 and 1.8 of the
-# track's plan (conductor/tracks/product-record_20261211/plan.md).
+# fitting; case 6 the fifth, a proof the kind does not admit, and case 7 the
+# sixth, a proof stated in the definition's '# authenticity:' comment other
+# than its record's, or none stated. The causes of exit 2 come case by case,
+# slice 1.8 of the track's plan
+# (conductor/tracks/product-record_20261211/plan.md).
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, with three active definitions and their three records, and the
@@ -228,6 +231,34 @@ unadmitted() { # name, the definition, its kind, the proof written into its reco
   elif grep -qwE -- "$others" <<<"$out"; then fail "$name" "exit=$rc; ${others/|/ or }, which fit their records, is named on standard output" "$seen"
   else expect "$name" 1 "$rc" "$seen"; fi
 }
+# misstated: the shape of a proof stated in a definition's '# authenticity:' comment other than its record's, the fault made in the
+# definition's file of a fresh sandbox before the call, its comment's line written again or taken away, the records as fresh writes them.
+# Each edit is read back first, as unadmitted reads its own: the policy file as parsed YAML, the active set and the three records as
+# written, so each kind admits its record's proof; the definition's file as parsed YAML, its source the one given and its os-release block
+# as written, so the source fits its kind; and its comment's class as authenticity_class of definition-lib.sh reads it, the class given,
+# empty for a definition with no comment. Then exit 1 and exactly one ::error line on standard output, the annotation of that
+# definition's own file, where the comment stands or is missing, from its start through the colon behind its name, holding the words
+# given and Req 7.16. One line and no more: the comment is the one fault, and the two other definitions fit their records and are not named
+misstated() { # name, the definition, the class its comment states (empty: no comment), its source as fresh writes it, the words the line holds...
+  local name="$1" def="$2" stated="$3" source="$4" start="::error file=image/$2/image.yaml::lint-products: $2: " file class errors others words
+  shift 4
+  words=$(printf "'%s', " "$@")
+  others=$(printf '%s\n' alpha beta gamma | grep -vx -- "$def" | paste -sd'|')
+  file="$SB/root/image/$def/image.yaml"
+  # shellcheck disable=SC2016  # $1 and $2 are the inner shell's, the library's folder and the definition's file
+  class=$(bash -c '. "$1/definition-lib.sh"; authenticity_class "$2"' _ "$HERE" "$file")
+  run
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta', 'gamma'] and y['products'] == {'alpha': {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}, 'beta': {'kind': 'compile-from-source', 'origin_proof': 'signed-commit'}, 'gamma': {'kind': 'tarball-repackage', 'origin_proof': 'cross-origin-checksum'}}"; then
+    fail "$name" "the sandbox edit did not go in: the active set or a record changed, where the comment alone was to change"
+  elif ! reads_as "$file" "$SOURCES == ['$source'] and y['os-release'] == $OS_RELEASE" || [ "$class" != "$stated" ]; then
+    fail "$name" "the sandbox edit did not go in: image/$def/image.yaml's '# authenticity:' comment states '${class:-no class}', not '${stated:-no class}', or its source is not '$source', or its os-release block changed"
+  elif ! one_line "$out" "$start" "$@" "Req 7.16"; then
+    fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds ${words%, } and 'Req 7.16'" "$seen"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: the comment is the one fault, the record's proof admitted by its kind and the source fitting, and the two others fit their records" "$seen"
+  elif grep -qwE -- "$others" <<<"$out"; then fail "$name" "exit=$rc; ${others/|/ or }, which fit their records, is named on standard output" "$seen"
+  else expect "$name" 1 "$rc" "$seen"; fi
+}
 
 # 1: an active definition without its product record fails by name, and a root whose active definitions all fit their records passes (Req 7.16).
 # the three as fresh writes them: one of each kind and one with each git proof, every source fitting its kind and every stated proof its
@@ -391,6 +422,27 @@ unadmitted "a compile-from-source definition whose record and comment name cross
 # shellcheck disable=SC2016  # ${target.arch} is the definition's own expression, written as the real file writes it
 unadmitted "a tarball-repackage definition whose record and comment name signed-tag fails by name: one annotation with its file, the proof, the kind and Req 7.16, alpha and beta not named" \
   gamma tarball-repackage signed-tag 'https://dl.grafana.com/grafana/release/1.0.0/gamma_1.0.0_linux_${target.arch}.tar.gz'
+
+# 7: a proof of origin stated in a definition's '# authenticity:' comment other than its record's fails by the definition's name and both proofs, and no comment fails as stating no proof (Req 7.16).
+# the comment stays where the update scripts write it, with what was verified and when, and the record holds it (the owner's choice A).
+# A refresh reads the class from the comment, verifies that class and writes the same class back (refresh-definition.sh:77-87 and :125,
+# refresh-grafana.sh:208-218 and :272), so a comment and a record that differ are a hand edit on one side, the class changed in the one
+# and not the other. And the daily origin check verifies the comment's class (check-authenticity.sh:98), so a record that differs
+# claims a proof nothing verifies. The record and the comment move together. The class is read as authenticity_class reads it
+# (definition-lib.sh:405-412): the first word after 'authenticity:' on the first such line. A definition without the comment is refused
+# by lint-pins.sh today (:665); here it is named as stating no proof. The records stay as fresh writes them, so each kind admits its
+# record's proof and each source fits: the comment is the one fault
+# beta's comment states signed-tag, its record signed-commit. compile-from-source admits both, so the difference alone can fail: a lint
+# that holds the comment only to the kind passes this one
+fresh; sed -i 's|^\(            # authenticity: \)signed-commit,|\1signed-tag,|' "$SB/root/image/beta/image.yaml"
+misstated "a definition whose comment states signed-tag where its record says signed-commit fails by name: one annotation with its file, both proofs and Req 7.16, alpha and gamma not named" \
+  beta signed-tag 'git+https://github.com/acme/beta.git#v2.0.0' signed-tag signed-commit
+# alpha's '# authenticity:' line taken away, its record signed-tag: authenticity_class reads no class, and the annotation names the
+# missing comment and the record's proof, so the line tells the reader which class to write back. A lint that compares a class only
+# when it finds one passes this one
+fresh; sed -i '/^            # authenticity: /d' "$SB/root/image/alpha/image.yaml"
+misstated "a definition with no '# authenticity:' comment fails by name as stating no proof: one annotation with its file, 'authenticity', the record's proof and Req 7.16, beta and gamma not named" \
+  alpha '' 'git+https://github.com/acme/alpha.git#v1.0.0' authenticity signed-tag
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
