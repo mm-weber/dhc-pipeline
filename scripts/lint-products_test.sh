@@ -24,10 +24,12 @@
 #   Exit 2: nothing was judged. One line on standard error that starts with
 #     '::error::lint-products: ', names the cause and cites Req 7.16, and no
 #     line on standard output of the two shapes above.
-# Case 1 holds the first fault, an active definition without its record, and
-# case 2 the second, a record for a definition outside the active set. The
-# other faults and the causes of exit 2 come case by case, slices 1.4 to 1.8
-# of the track's plan (conductor/tracks/product-record_20261211/plan.md).
+# Case 1 holds the first fault, an active definition without its record,
+# case 2 the second, a record for a definition outside the active set, and
+# case 3 the third, a record that names a kind or a proof the script does not
+# know. The other faults and the causes of exit 2 come case by case, slices
+# 1.5 to 1.8 of the track's plan
+# (conductor/tracks/product-record_20261211/plan.md).
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, with three active definitions and their three records, and the
@@ -148,6 +150,26 @@ run() {
   out=$("$LINT" "$SB/root" 2>"$SB/stderr"); rc=$?
   seen=$(printf '%s' "${out:+$out$'\n'}"; sed 's/^/stderr: /' "$SB/stderr")
 }
+# unknown: the shape of a record that names a word the lint does not know, the fault being that definition's record line of a fresh
+# sandbox written again with the kind and the proof given, and read back as parsed YAML: exit 1 and exactly one ::error line on standard
+# output, the policy file's annotation of that definition from its start through the colon behind its name, holding the word and Req 7.16.
+# One line and no more: a definition whose record names a word the lint does not know is not judged further, so the checks of its source
+# and of its stated proof (slices 1.5 to 1.7) add no line for it. The word is the one fault, and the fix is in the record. The two other
+# definitions fit their records and are not named
+unknown() { # name, the definition, the kind written into its record, the proof written into its record, the word the lint does not know
+  local name="$1" def="$2" kind="$3" proof="$4" word="$5" start="::error file=catalogue-policy.yaml::lint-products: $2: " errors others
+  others=$(printf '%s\n' alpha beta gamma | grep -vx -- "$def" | paste -sd'|')
+  fresh; sed -i "s|^  $def: {.*}\$|  $def: {kind: $kind, origin_proof: $proof}|" "$SB/root/catalogue-policy.yaml"
+  run
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! reads_as "$SB/root/catalogue-policy.yaml" "y['active_set'] == ['alpha', 'beta', 'gamma'] and y['products'] == dict({'alpha': {'kind': 'compile-from-source', 'origin_proof': 'signed-tag'}, 'beta': {'kind': 'compile-from-source', 'origin_proof': 'signed-commit'}, 'gamma': {'kind': 'tarball-repackage', 'origin_proof': 'cross-origin-checksum'}}, $def={'kind': '$kind', 'origin_proof': '$proof'})"; then
+    fail "$name" "the sandbox edit did not go in: $def's record is not {kind: $kind, origin_proof: $proof}, or the active set or another record changed with it"
+  elif ! one_line "$out" "$start" "$word" "Req 7.16"; then
+    fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$word' and 'Req 7.16'" "$seen"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: the word is the one fault of $def, which is not judged further, and the two others fit their records" "$seen"
+  elif grep -qwE -- "$others" <<<"$out"; then fail "$name" "exit=$rc; ${others/|/ or }, which fit their records, is named on standard output" "$seen"
+  else expect "$name" 1 "$rc" "$seen"; fi
+}
 
 # 1: an active definition without its product record fails by name, and a root whose active definitions all fit their records passes (Req 7.16).
 # the three as fresh writes them: one of each kind and one with each git proof, every source fitting its kind and every stated proof its
@@ -210,6 +232,16 @@ elif grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error l
 elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-products: ', wanted 1" "$seen"
 elif ! grep '^lint-products: ' <<<"$out" | grep -qw 2; then fail "$name" "exit=$rc; the line that starts with 'lint-products: ' does not name the number 2, the active definitions held" "$seen"
 else expect "$name" 0 "$rc" "$seen"; fi
+
+# 3: a record that names a kind or a proof of origin the lint does not know fails by the definition's name and the word (Req 7.16).
+# the schema refuses such a word at its key too, but validate runs the schema lint and this lint as separate steps, and this lint runs
+# alone as well, so it names the word by the definition itself. The words it knows: the kinds compile-from-source and tarball-repackage,
+# the proofs signed-tag, signed-commit and cross-origin-checksum. A kind not yet built is a refusal, never a silent pass: July's event,
+# a kind no Renovate rule saw, is this fault
+# a kind: vendor-tarball, RFC 0003's sketch word for gamma's kind, which the owner did not take; gamma's proof stays one the lint knows
+unknown "a record whose kind is a word the lint does not know fails by name: one annotation with the policy file, gamma, 'vendor-tarball' and Req 7.16, alpha and beta not named" gamma vendor-tarball cross-origin-checksum vendor-tarball
+# a proof: signed-blob, a class no daily origin check verifies; alpha's kind stays one the lint knows
+unknown "a record whose proof of origin is a word the lint does not know fails by name: one annotation with the policy file, alpha, 'signed-blob' and Req 7.16, beta and gamma not named" alpha compile-from-source signed-blob signed-blob
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
