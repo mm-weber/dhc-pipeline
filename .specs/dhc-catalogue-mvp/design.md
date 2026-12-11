@@ -330,6 +330,23 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      stays green); reading the runner at run time through a first job that hands it to the
      others (that job needs a runner of its own, and every workflow gains a job and a
      wait); and a criterion of its own beside 7.10 (the same check and the same refusal).
+     The product record follows with task 21.6 (7.7 as amended and 7.16, specified
+     2026-12-11). A definition's kind, how its payload arrives (compile-from-source from a
+     GitHub tag, or tarball-repackage from Grafana's own site), chooses its Renovate rule,
+     its daily origin check and its merge rule, and is written nowhere: `lint-pins.sh`
+     guesses it from the source address. So `products` declares, per active definition,
+     its kind and its proof of origin, and one lint holds each definition to it: a record
+     missing or stray, a word the code does not know, a source address the kind's rule and
+     check do not reach, and a stated proof other than the record's each fail by the
+     definition's name. The kinds and what they admit are code, written in the lint beside
+     the Renovate and check lines they mirror; a record is data. The owner's choice of
+     2026-12-11: the record holds the kind and the proof. Not taken: the update track in
+     the record, with `renovate.json5`'s rules generated from it (today's rules are held
+     by `managers.test.mjs`, and generating them changes how live tracking is configured);
+     the proof moved out of the definition's `# authenticity:` comment into the record
+     (five scripts read the comment and two update scripts write it); and no record with
+     a test that some Renovate rule matches every definition (it catches the address but
+     leaves the kind a guess).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -2450,6 +2467,7 @@ ports:
 | `catalogue-policy.yaml` declares no transparency log address, or no address for a feed a script asks (from task 21.3) | the script that reads the key stops naming it, sends no request and writes no artifact; no default is read | 7.13 |
 | A policy file carried from a third party under `policies/` differs from its recorded checksum, or has none (from task 22.5) | validate.yml fails naming the file | 7.14 |
 | A definition's `image:` names a repository outside the declared registry namespace, or the definition has no such line (from task 21.4) | validate.yml fails naming the definition, its image and the namespace; a build job refuses the same, through the same script, before anything is built | 7.15, 2.2 |
+| An active definition has no product record, a record names a definition outside the active set, a kind or a proof the code does not know, a source address that does not fit the record's kind, or a stated proof other than the record's (from task 21.6) | validate.yml fails naming the definition and the word, the address or both proofs | 7.16 |
 | A Go binary built by a Go release whose layout the restore step does not know, or whose own symbol table names another address than the one found (from task 23.5) | the binary is reported not measured with its Go version and is not read by govulncheck's fallback; the step "govulncheck evidence gate (Req 6.13)" fails the leg naming it | 6.13, 6.16 |
 | An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
