@@ -5415,3 +5415,107 @@ a slice's case.
 now fails validate naming the job until the policy file's entry moves
 with it: the pin is held on purpose, so such a bump is a reviewed change
 either way.
+
+## 2026-12-10: grafana 13.1.11, the sixteen exceptions retired as fixed, the two tempo statements carried
+
+**The owner's call of 2026-12-10:** option A for grafana, the bump to 13.1.11
+(Renovate's #397), and the findings looked into after the update. All sixteen
+exceptions in `triage/accepted-risk/grafana.yaml` carried `expired_at`
+2026-12-12, so from that day the exception lint would fail every pull request
+(measured on 2026-12-10: `DHC_TODAY=2026-12-12`, sixteen errors).
+
+**Measured on 2026-12-10, on the release itself.** The amd64 tarball the
+definition pins, `grafana_13.1.11_45404014012_linux_amd64.tar.gz`, downloaded
+from dl.grafana.com: its sha256 is the pinned `e8823afc…`, and both per-build
+sidecars, amd64 and arm64, carry the two pinned values. Trivy 0.77.0 (the pin)
+scanned the extracted tree offline, in a container without network, at
+severity HIGH and CRITICAL, with no ignore file and no configuration file,
+against the database of 2026-12-10 19:09Z:
+
+| Binary | Go | Findings (HIGH, CRITICAL) |
+|---|---|---|
+| `bin/grafana` | go1.26.11 | CVE-2026-137181 (`github.com/openfga/openfga` v1.18.3, fixed 1.23.0); CVE-2026-21728 and CVE-2026-28377 (`github.com/grafana/tempo` v1.5.1-0.20260427112133-525d1bab07e0) |
+| `data/plugins-bundled/zipkin/gpx_grafana-zipkin-datasource_linux_amd64` | go1.27.3 | none |
+| `data/plugins-bundled/elasticsearch/gpx_grafana_elasticsearch_datasource_linux_amd64` | go1.27.3 | none |
+
+The pull request gate on Renovate's #397 (2026-12-10 19:34Z, with the sixteen
+exceptions still live) named the same three as uncovered, and nothing else.
+
+**The sixteen exceptions, retired as fixed.** None of their six CVEs
+(CVE-2026-78667, -97031, -78669, -111943, -116587, -78661) is reported in any
+binary of 13.1.11: the server is on go1.26.11 with `golang.org/x/net` v0.62.0
+and `github.com/go-jose/go-jose/v4` v4.1.6, both plugins on go1.27.3 with
+`golang.org/x/net` v0.62.0, each read from the binary's build information.
+The transfers waited on exactly these upstream releases, and the two accepts
+on a fix 13.1.x did not carry until now. Each would suppress nothing on a
+13.1.11 build, so the file is removed whole; an image without a file has no
+exception, the normal state. The rescan closes their cve issues on the
+attested evidence once 13.1.11 is released.
+
+**The two tempo statements, carried.** `bin/grafana` of 13.1.11 carries
+`github.com/grafana/tempo` at `v1.5.1-0.20260427112133-525d1bab07e0`, with
+no replacement, the commit 13.1.1 to 13.1.7 pinned. So the commit-ancestry
+argument of 2026-08-05 holds unchanged, and each of
+`vex/CVE-2026-21728.openvex.json` and `vex/CVE-2026-28377.openvex.json` gains
+one `fixed` claim at `13.1.11-alpine3.23` with its own timestamp,
+2026-12-10T23:00:00Z, the document's version going to 2. The claims at
+`13.1.7-alpine3.23` stay as they are (Req 6.22). Compiled for a 13.1.11
+build, the document carries both `fixed` statements and the two versionless
+`not_affected` ones (CVE-2026-42151, CVE-2026-84445).
+
+**Not decided here: CVE-2026-137181** (#460, `github.com/openfga/openfga`
+v1.18.3 in `bin/grafana`, fixed in 1.23.0, first seen 2026-12-02 on 13.1.7).
+The pull request's gate stays red on it until the owner decides it.
+
+## 2026-12-11: CVE-2026-137181, openfga in grafana's server, transferred to Grafana (#460)
+
+**The owner's call of 2026-12-11:** option 1, a transfer with an expiry, and an
+issue on Grafana's tracker asking for what the transfer waits on. None existed:
+no issue or pull request of grafana/grafana named the CVE, its advisory or
+openfga v1.23.0 for a release line. The owner opened grafana/grafana#140218
+that day ("Dependencies: backport openfga v1.23.0 (CVE-2026-137181) to the
+13.1.x release line"), and the exception names it.
+
+**The finding.** GHSA-637h-v79h-mvqf: openfga from 1.10.3 to before 1.23.0 can
+answer Check, BatchCheck and, with its pipeline off, ListObjects wrongly when a
+request reaches its deadline or a cancelled check is cached, for models using
+`and`, `or` or `but not`. Grafana 13.1.11 pins openfga v1.18.3 (its
+`bin/grafana`, read with `go version -m` on 2026-12-10). The pull request
+gate of 13.1.11 (#514, 2026-12-10) names it as the one uncovered finding.
+
+**Measured on the 13.1.11 amd64 release tarball (2026-12-10).** The fix is
+openfga commit 9b420733. Every function it changes is in `bin/grafana`'s
+symbol table, read with `go tool nm`: in `internal/graph`, `union`,
+`intersection`, `fastPathUnion`, `fastPathIntersection`,
+`fastPathDifference`, `(*LocalChecker).profiledCheckHandler`,
+`(*LocalChecker).recursiveFastPath`, `(*LocalChecker).weight2` and
+`(*CachedCheckResolver).ResolveCheck`; in `internal/check`,
+`(*Resolver).executeStrategy`; in `internal/iterator`, `(*channelIterator).Next`
+and `.Head`, `(*Stream).Next`, `.Head`, `.Drain`, `.SkipToTargetObject`
+and `.fetchSource`. That is seventeen of seventeen, beside
+`pkg/server.NewServerWithOpts` and `(*Server).Check`. Grafana starts that
+server behind the feature toggle `zanzana` ("Use openFGA as authorization
+engine", experimental, default `false`, hidden from the docs:
+`pkg/services/featuremgmt/registry.go` at v13.1.11). The code is present and
+runs whenever an operator turns the toggle on, so a not_affected statement is
+forbidden (Req 6.14): for an operator who sets
+`GF_FEATURE_TOGGLES_ENABLE=zanzana` it would be false.
+
+**Where the fix is.** grafana/grafana#139301 moved main to openfga v1.23.0
+(merged 2026-12-01, milestone 13.4.x, no backport label). `go.mod` pins
+v1.18.3 at v13.1.11, v13.1.12 (released 2026-12-08), v13.2.8 and v13.3.3, and
+v1.23.0 at v13.4.0. Earlier openfga updates did reach the 13.1 line
+(#127664, v1.18.0; #133327, v1.18.3), which is what the issue asks for again.
+
+**The decision.** `triage/accepted-risk/grafana.yaml` holds one entry again:
+CVE-2026-137181 on `usr/share/grafana/bin/grafana`, treatment `transfer`,
+issue grafana/grafana#140218, decided 2026-12-11, `expired_at` 2027-02-08,
+sixty days of the ninety the policy allows a HIGH (the length of the transfers
+of 2026-10-13). It is published in the image's OpenVEX document as
+`affected` with its statement (Req 6.8), so an operator who enables the
+toggle reads that the code is there and why it stays. Exit: the Renovate pull
+request of a 13.1.x release carrying openfga v1.23.0 or later drops the
+entry; without one, it is decided again by 2027-02-08. The issue's other
+options, put to the owner the same day: an accept (the same entry with the
+risk as our own call), the lane moved to 13.4.x (three minor lines skipped,
+not measured), or leaving it undecided (the 13.1.11 bump could not merge).
