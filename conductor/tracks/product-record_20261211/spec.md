@@ -18,7 +18,7 @@ Seven images are built here, and their software arrives in one of two ways, whic
 | cert-manager-controller, -webhook, -cainjector | `git+https://github.com/cert-manager/cert-manager.git#v1.21.3`, built from source | compile-from-source |
 | hardened-app | `git+https://github.com/mm-weber/hardened-app.git#v0.1.1`, built from source | compile-from-source |
 | valkey, valkey-compat | `git+https://github.com/valkey-io/valkey.git#9.2.1`, built from source | compile-from-source |
-| grafana | `https://dl.grafana.com/grafana/release/13.1.7/...tar.gz`, Grafana's finished program from Grafana's own site | tarball-repackage |
+| grafana | `https://dl.grafana.com/grafana/release/13.1.11/...tar.gz` (13.1.7 until #514), Grafana's finished program from Grafana's own site | tarball-repackage |
 
 Each kind brings three things of its own: the Renovate rule that notices a new version, the daily check that the software is genuine, and whether an update may merge without a person.
 
@@ -151,7 +151,7 @@ Notes: no image is rebuilt; no Renovate rule moves; no script takes its behaviou
 | --- | --- | --- | --- |
 | An update script writes another class into a definition's comment | low | that Renovate pull request fails validation naming the definition, until the record follows | Measured: both scripts read the class before they verify and write the same class back (`refresh-definition.sh:77`, `refresh-grafana.sh:208-209`); a class changes only by hand, and then the record changes beside it |
 | A pull request open at the merge adds a definition | low | it fails naming the definition until its record is written | That is the check working; open pull requests that add a definition are listed in the second pull request's body |
-| The other session's grafana update (branch `grafana-13-1-11`) restamps grafana's comment | certain, separate | none: it keeps `cross-origin-checksum` | The record holds the class, not the verified version or date |
+| The other session's grafana update restamps grafana's comment | happened: #514, merged 2026-12-11, grafana 13.1.7 to 13.1.11 | none: `image/grafana/image.yaml:60` still says `cross-origin-checksum` | The record holds the class, not the verified version or date |
 
 ## Open questions (the owner's calls)
 
