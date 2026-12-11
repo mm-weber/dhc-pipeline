@@ -21,24 +21,26 @@
 #
 # What it holds today: every active definition has its record, every record
 # is an active definition's, every record of an active definition names a
-# kind and a proof of origin this script knows, and every source address of
-# such a definition fits its record's kind, its value and its url: line both
-# in the form the kind's Renovate rule reads. A source address is the url of
-# each file under contents.builds[].contents.files, every one and not the
-# first; the home-url: and bug-report-url: lines are no source. The record
-# follows the active set, as a functional proof does (Req 5.10): Renovate
-# and the daily origin check reach active definitions alone, so a record for
-# an inactive one would describe machinery nothing runs. A deactivation takes
-# the record along, commented out where it stands; a comment is no record,
-# and the records are read from the parsed file, where a comment is not. The
+# kind and a proof of origin this script knows, every source address of such
+# a definition fits its record's kind, its value and its url: line both in the
+# form the kind's Renovate rule reads, and its record's kind admits its
+# record's proof of origin, a class the kind's daily origin check verifies.
+# A source address is the url of each file under
+# contents.builds[].contents.files, every one and not the first; the
+# home-url: and bug-report-url: lines are no source. The record follows the
+# active set, as a functional proof does (Req 5.10): Renovate and the daily
+# origin check reach active definitions alone, so a record for an inactive
+# one would describe machinery nothing runs. A deactivation takes the record
+# along, commented out where it stands; a comment is no record, and the
+# records are read from the parsed file, where a comment is not. The
 # record's form, its two keys and their words, is the schema's
 # (catalogue-policy.schema.yaml, scripts/lint-policy-schema.sh), which
 # refuses an unknown word at its key too; this script names it by the
 # definition, since it runs alone as well.
 # The rest of Req 7.16 comes in the later slices of task 21.6
-# (conductor/tracks/product-record_20261211/plan.md): a proof the kind does
-# not admit (1.6), a proof stated in the definition's `# authenticity:`
-# comment other than the record's (1.7), and what cannot be judged (1.8).
+# (conductor/tracks/product-record_20261211/plan.md): a proof stated in the
+# definition's `# authenticity:` comment other than the record's (1.7), and
+# what cannot be judged (1.8).
 #
 # Exit 0 with one all-green line naming how many active definitions were
 # held. Exit 1 with one annotation per active definition without its record,
@@ -47,16 +49,18 @@
 # naming the policy file, the definition and the criterion; and one per
 # source address that does not fit its record's kind, or whose url: line the
 # kind's Renovate rule does not read, naming the definition's file, the
-# definition, the address and the kind; one source, one line at most. An
-# active definition that fits its record is not named. A definition whose
-# record names a word this script does not know is judged no further: the
-# fix is in the record. Exit 2, nothing judged, comes today from
-# active_definitions alone: no policy file, or an active set it refuses, in
-# that reader's own words on standard error. A policy file or a definition
-# file that does not parse, a `products` or a record that is no map, or a
-# definition without contents.builds[].contents.files ends this script on a
-# Python trace with exit 1; slice 1.8 makes each a refusal of this script's
-# own.
+# definition, the address and the kind; one source, one line at most; and one
+# per record whose kind does not admit its proof of origin, naming the
+# definition's file, the definition, the proof and the kind. A definition
+# with both faults is named once for each. An active definition that fits
+# its record is not named. A definition whose record names a word this
+# script does not know is judged no further: the fix is in the record.
+# Exit 2, nothing judged, comes today from active_definitions alone: no
+# policy file, or an active set it refuses, in that reader's own words on
+# standard error. A policy file or a definition file that does not parse, a
+# `products` or a record that is no map, or a definition without
+# contents.builds[].contents.files ends this script on a Python trace with
+# exit 1; slice 1.8 makes each a refusal of this script's own.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -105,6 +109,15 @@ SOURCE_PATTERN[tarball-repackage]='https://dl\.grafana\.com/grafana/release/[0-9
 SOURCE_SHAPE[tarball-repackage]='https://dl.grafana.com/grafana/release/<version>/..., a release download from dl.grafana.com'
 SOURCE_LINE[tarball-repackage]='url:\s*'
 SOURCE_LINE_SHAPE[tarball-repackage]='renovate.json5:124 reads url:, white space, then the address, and takes no quote'
+# The proofs of origin each kind admits: the classes its daily origin check
+# verifies, so a proof outside them sends that check down the other kind's
+# road, where it finds nothing to verify. compile-from-source: GitHub's
+# verification answers for a tag or a commit, check-authenticity.sh:111-119.
+# tarball-repackage: the checksum sidecar and the version statement agree,
+# check-authenticity.sh:121-148.
+declare -A ADMITTED_PROOFS=()
+ADMITTED_PROOFS[compile-from-source]='signed-tag signed-commit'
+ADMITTED_PROOFS[tarball-repackage]='cross-origin-checksum'
 # The proofs of origin this script knows: the classes of
 # AUTHENTICITY_CLASSES in definition-lib.sh, read from the library sourced
 # above, so the two cannot differ.
@@ -195,6 +208,12 @@ for build in y["contents"]["builds"]:
     fi
     faults=$((faults + 1))
   done <<<"$misfits"
+  # The record's proof of origin, judged against the classes its kind admits.
+  proof="${proof_of[$name]}"
+  if ! knows "$proof" "${ADMITTED_PROOFS[$kind]}"; then
+    echo "::error file=image/${name}/image.yaml::lint-products: ${name}: product record names origin_proof '${proof}', which kind ${kind} does not admit (it admits ${ADMITTED_PROOFS[$kind]// /, }): the daily origin check has nothing of that class to verify for it (Req 7.16)"
+    faults=$((faults + 1))
+  fi
 done <<<"$active"
 
 while IFS=$'\037' read -r name _; do
