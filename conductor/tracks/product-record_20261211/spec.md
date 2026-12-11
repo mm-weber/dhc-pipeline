@@ -24,7 +24,7 @@ Each kind brings three things of its own: the Renovate rule that notices a new v
 
 What goes wrong, as it happened. ADR 0002 (2026-07-26): Renovate had never opened an update for grafana. Its download address had a shape no Renovate rule matched, so the pin sat at 13.0.4 while 13.1.1 shipped, and nothing failed. It could happen because a kind is written nowhere: `scripts/lint-pins.sh` guesses it from the shape of the address (`:565-577`), and no check holds an image to a kind whose rules see it. The same silence awaits the next image that arrives a way the rules do not know.
 
-This track declares each product's kind and its proof of origin in `catalogue-policy.yaml`, one record per definition, active or not, and holds every definition to its record in validation: a kind or a proof the code does not know, a source address that does not fit the record's kind, and a proof of origin the definition states other than its record's each fail naming the definition. Replayed on July's event: grafana's first pull request is red, naming a kind the code does not know, until its Renovate rule and its daily check are built.
+This track declares each product's kind and its proof of origin in `catalogue-policy.yaml`, one record per active definition, and holds every active definition to its record in validation: a kind or a proof the code does not know, a source address that does not fit the record's kind, and a proof of origin the definition states other than its record's each fail naming the definition. Replayed on July's event: grafana's first pull request is red, naming a kind the code does not know, until its Renovate rule and its daily check are built.
 
 The owner chose on 2026-12-11 what a record holds (option A): the kind and the proof of origin. The Renovate rules that say who approves an update stay in `renovate.json5`, held by `test/renovate/managers.test.mjs` as today (option B, generating them from the record, was not taken). The proof-of-origin comment in each definition stays where the update scripts write it, and is held equal to the record (option C, moving it into the record, was not taken).
 
@@ -50,7 +50,7 @@ Each requirement is one EARS statement that passes the repository's validator (`
 
 ### FR-1: The record declared (Req 7.7 as amended, 7.12)
 
-THE Repository SHALL declare in `catalogue-policy.yaml` one product record for each definition under `image/`, naming its kind and its proof of origin.
+THE Repository SHALL declare in `catalogue-policy.yaml` one product record for each active definition, naming its kind and its proof of origin.
 
 Notes: a top-level map `products`, keyed by the definition's name, each entry `kind` and `origin_proof`. The seven records, as the code finds them today:
 
@@ -65,13 +65,19 @@ products:
   valkey-compat:           {kind: compile-from-source, origin_proof: signed-commit}
 ```
 
-The kind's names are the manual's archetype words (`docs/user-manual.md:3683-3686`, Req 1.3, 1.7, 1.17), drafted so (open question 1). The schema requires `products`, admits the two kinds and the three proofs by name, and refuses any other word at its key.
+The kind's names are the manual's archetype words (`docs/user-manual.md:3683-3686`, Req 1.3, 1.7, 1.17), the owner's answer of 2026-12-11 to open question 1. The schema requires `products`, admits the two kinds and the three proofs by name, and refuses any other word at its key.
 
-### FR-2: Every definition has its record, and every record its definition (Req 7.16)
+### FR-2: Every active definition has its record, and every record an active definition (Req 7.16)
 
-IF a definition under `image/` has no product record, or a product record names no definition under `image/`, THEN THE CI Pipeline SHALL fail validation naming that definition.
+IF an active definition has no product record, or a product record names a definition outside the active set, THEN THE CI Pipeline SHALL fail validation naming that definition.
 
-Notes: a record per definition directory, active or not, so that deactivating a definition stays what `docs/CONVENTIONS.md:430` says it is, "removing its line, and only that": on 2026-10-19 grafana was deactivated by deleting `- grafana` from `active_set` (#290), and it returned on 2026-11-10 (#388); its record would have stayed through both, and neither pull request would have had to touch it. A directory under `image/` is a definition, as `scripts/lint-pins.sh` reads every one, active or not. `proofs` follows the active set instead (`definition-lib.sh:198-249`), and its CONVENTIONS rule has the exception that a `none` proof leaves with its line; holding the record to the active set would add that exception for every definition (open question 2).
+Notes: the record follows the active set, the rule Req 5.10 gives a functional proof (`definition-lib.sh:198-249`). The kind exists for tracking: it picks the Renovate rule and the daily origin check, and Req 1.13 and 1.14 give both to the active set alone; Renovate ignores an inactive definition's folder (`scripts/render-tracking.sh`) and the daily check reads active definitions only (`check-authenticity.sh:57`, `:97`). A record for an inactive definition would describe machinery nothing runs. A deactivation takes the record along, commented out and not deleted (the owner's answer of 2026-12-11), so the earlier record stays in the file to compare with the definition when it returns. Grafana's deactivation of 2026-10-19 (#290) under this rule: `- grafana` leaves `active_set`, and grafana's record becomes a comment with the date and the pull request,
+
+```yaml
+  # grafana: {kind: tarball-repackage, origin_proof: cross-origin-checksum}  inactive since 2026-10-19, #290
+```
+
+and its return of 2026-11-10 (#388) makes it a record again, compared with the definition as it is then and checked by the lint. A comment is no record to the lint, so it neither fails nor passes anything; that a deactivation keeps it is read at review, written in CONVENTIONS' deactivation rule. The proof stated in a definition's `# authenticity:` comment stays required of every definition, active or not, under Req 1.10 and 1.11, held by `lint-pins.sh` as today.
 
 ### FR-3: A kind or a proof the code does not know (Req 7.16)
 
@@ -81,7 +87,7 @@ Notes: "a kind not yet built is a refusal, never a silent pass" (design Decision
 
 ### FR-4: The source fits its kind (Req 7.16)
 
-IF a definition's source address does not fit its record's kind, or its record's kind does not admit its record's proof of origin, THEN THE CI Pipeline SHALL fail validation naming that definition and that address or that proof.
+IF an active definition's source address does not fit its record's kind, or its record's kind does not admit its record's proof of origin, THEN THE CI Pipeline SHALL fail validation naming that definition and that address or that proof.
 
 Notes: a source address is the `url:` of each file under the definition's `builds[].contents.files`, not its `home-url:` or `bug-report-url:`. What each kind admits is what its Renovate rule and its daily check reach today:
 
@@ -94,7 +100,7 @@ So a git source on another host than github.com, which `lint-pins.sh` accepts to
 
 ### FR-5: The stated proof equals the record (Req 7.16)
 
-IF a definition states in its `# authenticity:` comment a proof of origin other than its record's THEN THE CI Pipeline SHALL fail validation naming that definition and both proofs.
+IF an active definition states in its `# authenticity:` comment a proof of origin other than its record's THEN THE CI Pipeline SHALL fail validation naming that definition and both proofs.
 
 Notes: the comment stays where the update scripts write it, with what was verified and when (the owner's choice A). The class is read with `authenticity_class` (`definition-lib.sh:405-412`), the reader the five scripts use. A definition without the comment is refused by `lint-pins.sh` today; here it is named as stating no proof.
 
@@ -108,7 +114,7 @@ Notes: the precedent is 7.10's runner half, drilled on #513 by changing the poli
 
 THE Repository SHALL name the product record in `catalogue-policy.yaml`'s comment at its key, in `docs/user-manual.md`, in `docs/CONVENTIONS.md` and in `docs/lanes.md`.
 
-Notes: the manual: the lint's row in the script table, a step of "Add an image definition" (its record in the same pull request), the glossary's "Archetype" pointing at the record, one troubleshooting row. CONVENTIONS: where it says one manager per archetype. `docs/lanes.md`: a row beside "Definition registry".
+Notes: the manual: the lint's row in the script table, a step of "Add an image definition" (its record in the same pull request), the glossary's "Archetype" pointing at the record, one troubleshooting row. CONVENTIONS: where it says one manager per archetype, and its rule "Deactivating a definition" (`:430`), whose exception for a `none` proof gains the record, commented out; the manual's "Deactivate a definition" and "Add an image definition" the same. `docs/lanes.md`: a row beside "Definition registry".
 
 ### FR-8: What stays as it is (Req 7.16)
 
@@ -151,8 +157,8 @@ Notes: no image is rebuilt; no Renovate rule moves; no script takes its behaviou
 
 Each is put in the pull request that carries this spec, with its options and costs, drafted to its recommendation.
 
-- [ ] 1. The kinds' names: the manual's archetype words, `compile-from-source` and `tarball-repackage` (drafted), or RFC 0003's sketch, `git-tag` and `vendor-tarball`?
-- [ ] 2. Which definitions have a record: every definition directory under `image/`, active or not (drafted), or the active set only, as `proofs`?
+- [x] 1. The kinds' names: the manual's archetype words, `compile-from-source` and `tarball-repackage` (drafted), or RFC 0003's sketch, `git-tag` and `vendor-tarball`? The owner's answer on #515, 2026-12-11: the manual's words.
+- [x] 2. Which definitions have a record: every definition directory under `image/`, active or not, or the active set only, as `proofs`? The owner's answer on #515, 2026-12-11: the active set only, and "in practical terms commenting out should be practiced to compare to later states": a deactivation comments the record out. The first draft was every directory, from CONVENTIONS' "removing its line, and only that"; Req 1.13, 1.14 and 5.10 point the other way, as FR-2's notes say.
 
 ## References
 
