@@ -407,9 +407,12 @@ track (`conductor/tracks.md`).
   2026-12-12). Noted 2026-12-01 with the expiry decision: `expired_at` is
   the first day without coverage, so validate fails on every pull request
   from 2026-12-12 (one day earlier than before that change, when it
-  failed from 2026-12-13) until they are re-decided or removed.
-- 2026-12-12: the nine grafana transfers of 2026-10-13 re-decided; grafana
-  inactive, no 13.1.8 build will fix them: accept, or level two.
+  failed from 2026-12-13) until they are re-decided or removed. Removed on
+  2026-12-10 with the bump to grafana 13.1.11, which fixes all sixteen
+  findings (triage/LOG.md 2026-12-10).
+- 2026-12-12: the nine grafana transfers of 2026-10-13 re-decided. Done the
+  same way on 2026-12-10: grafana is active again since 2026-11-10, and
+  13.1.11 fixes them.
 - 2027-01-13: the drill-app clone's PAT expires
   (`/workspace/repos/drill-app/.keys/90d_drill_app.pat`).
 - 2027-01-14: the ninety-day clocks of the five kin-openapi findings in
@@ -426,6 +429,10 @@ track (`conductor/tracks.md`).
   login, nothing built); rotated by the owner the same day, the re-run of
   20:45Z green. The new expiries are unknown here (secrets API 403): note
   them beside this line.
+- 2027-02-08: CVE-2026-137181's transfer expires (openfga in grafana's
+  server, #460; triage/LOG.md 2026-12-11). Decide it again before, unless a
+  13.1.x release carrying openfga v1.23.0 or later has dropped it; the
+  backport is asked in grafana/grafana#140218.
 - 2027-03-04: register row M6, re-verify the DHI terms memo. The
   2026-11-21 re-verification was done on 2026-12-04
   (`data/dhi-terms-2026-12-04.md`, finding F92); the product page and FAQ
