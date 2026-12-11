@@ -1,0 +1,48 @@
+# ADR 0007: Which vulnerable functions a Go binary contains, stripped or not
+
+Date: 2026-12-11 · Status: **proposed**, accepted when the owner merges task 23.2's pull request (measured 2026-12-11, spike runs 48742388964 to 48744802479) · Requirements: Req 6.13 to 6.16, 6.69, 7.5, 7.13; design Decision 7; conductor track `go-function-presence_20261210`, task 23.2
+
+## Context
+
+Req 6.13, reworded on 2026-12-10, asks the pull request's scan to report for every Go binary which of an advisory's vulnerable functions are compiled in, as a copy of their own or as an inlined copy, and to report as not measured what it cannot read that way. govulncheck v1.6.0, the pin, reads that only from a binary that keeps its symbol table: without one it reports every function an advisory names. Six of the seven Go binaries in the releases of 2026-12-11 are stripped (hardened-app, the three cert-manager images, grafana's two bundled plugins), and grafana's plugins come stripped from upstream. The track's spec left four questions to the owner, each drafted to a recommendation, and phase 1 was to measure each before anything is built.
+
+## What the measurement showed
+
+The record, with every command, table and what was not measured, is [`data/go-function-presence-2026-12-11.md`](../../data/go-function-presence-2026-12-11.md).
+
+| Question | Measured |
+|---|---|
+| Is the address govulncheck needs found without the symbol table? | Yes, in all ten Go binaries of today's releases and the superseded grafana 13.1.7 build. Where a symbol table exists it names the same address (both grafana servers), and for one program built by go1.25.14, go1.26.11, go1.27.3 and go1.27.4 the address found in a stripped copy and in a `-s -w` build equals the one its symbol table names |
+| Does govulncheck, unedited, then read the binary precisely? | Yes. With `go:func.*` given back by objcopy, every function in a row it stops reporting is absent from the function table (95 of 95), and every function of a row it still reports is present, 289 of them only as inlined copies on today's binaries. On the two servers, read as shipped, the same holds for 1,201 and 1,592 functions |
+| What does it cost? | On the runner: under 0.25 s to find the address in a stripped binary (1.2 s for the reader on the 518 MB server), 6 to 482 ms for objcopy, 0.35 to 0.85 s for govulncheck per stripped binary and 2.5 s for the server |
+| Where does the field sit? | At offset 320 of the runtime's module record from go1.20 to go1.26, 344 from go1.27 (`runtime/symtab.go`; measured on go1.25.14, go1.26.6, go1.26.11, go1.27.3, go1.27.4) |
+| Can advisories Go's database lacks be read the same way? | Yes. Four OSV records of our own (identifiers `DHC-…`), index files generated in the run, read alone or merged into Go's database (`vuln.go.dev/vulndb.zip`) in one run; on grafana 13.1.7 they give the answers of the four log entries |
+| Do the six statements read the same? | Yes, function by function on the build their entries measured |
+
+## Decision
+
+1. **A stripped binary is given back its one symbol, and govulncheck reads it unedited** (open question 1, as drafted).
+   - The step is a command of the `triage/rescan` module, standard library only (`debug/buildinfo`, `debug/elf`). For a binary without a symbol table it reads the Go version, finds the runtime's module record by the address of the function table, checks that the record's next field points inside the function table, reads the field at the offset its release uses and prints the address. The workflow gives the symbol back with `objcopy --add-symbol 'go:func.*=<address>,global'` in place, on the exported copy of the image the scan already reads, and runs the pinned govulncheck on it. A binary that keeps its symbol table is read as it is.
+   - The offsets are a table of Go minor releases: go1.20 to go1.26 at 320, go1.27 at 344. A binary of a release the table does not hold, or whose check fails, is reported as not measured and fails the evidence gate naming the binary and its Go version (FR-3).
+   - The step's suite proves each release in the table by building one program with that release in the test, through `GOTOOLCHAIN` (about 3 s per release on the runner, checked against the Go checksum database), and requires the address found in the stripped build to equal the one the unstripped build names. No binary is committed.
+   - Not taken: a reader carried from golang.org/x/vuln (the same answers, but carried code, a licence notice and a checksum criterion for it); a decoder of Go's format of our own (the most code of our own); keeping the symbol table in our builds (grafana's plugins would stay unmeasured).
+2. **An advisory Go's database lacks is an OSV record under `triage/go-advisories/`, merged into Go's database for one govulncheck run** (open question 2, as drafted, with the merge chosen over two runs).
+   - A record's identifier is `DHC-<year>-<number>` after its CVE, its aliases the CVE and the GHSA, its module and ranges those of the advisory, its functions those the fix changes and the entry points the advisory names, and its details name the fix commit (Req 6.69).
+   - The index files are generated in the run, not committed. One run with both sources gives the report one list to read; two runs would leave the report to join them.
+   - Not settled here: an advisory whose fix changes no function of its module. CVE-2026-100352's fix only moves a dependency, and its library's fix changes declarations, not a function. How govulncheck reports a record that names a package without functions is measured in phase 3, before such a record is written; until then such an advisory counts as one without a function list (Req 6.16).
+   - Not taken: a plain list per advisory turned into a database by a script; a line in the log entry read by the report.
+3. **No machine comparison of a statement with the report in this track** (open question 3, as drafted). Review holds Req 6.14, now with an exact table in front of it; the question is put again once the report has run on real pull requests.
+4. **govulncheck stays the source of Go's advisories and their functions** (open question 4, as drafted). The runners reach `vuln.go.dev`, and the merge of decision 2 reads Go's database from the same host. That this address is not declared under `feeds` (Req 7.13) stays named in the track's spec as outside its scope.
+
+## Consequences
+
+- On the next pull request that builds cert-manager, the webhook's and the controller's row for GO-2026-6975 reads "package present, functions absent" where it reads "symbol" today, and hardened-app's table changes in five of its six rows.
+- A new Go minor release reaches the catalogue as "not measured" on the pull requests of the images built by it, red at the evidence gate by name, until the table gains the release with its test case. Example: go1.28.0 in a cert-manager bump.
+- The scan reads a copy of each stripped binary rewritten by objcopy, a few kilobytes smaller; the image is not changed.
+- Phases 2 to 5 build on this: the step test-first (phase 2), the records (phase 3), the report and the workflow (phase 4), the triage texts (phase 5).
+
+## Not decided here
+
+- A call-site read (`go tool objdump`) on a stripped binary: not measured, and no statement needs one today.
+- arm64 binaries: the step runs on linux/amd64, as the scan does.
+- Output file names that could collide in the scan's `gv/` folder: today's paths are distinct; phase 4 writes the step that names them.

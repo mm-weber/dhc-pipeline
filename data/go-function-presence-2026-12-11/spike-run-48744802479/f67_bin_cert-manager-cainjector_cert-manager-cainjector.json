@@ -1,0 +1,81 @@
+{
+  "label": "cert-manager-cainjector/cert-manager-cainjector",
+  "go": "go1.27.4",
+  "symtab": false,
+  "addr_found": "0x1e9d518",
+  "addr_symtab": "",
+  "offset_symtab": "",
+  "probe_rc": 0,
+  "probe_ms": 100,
+  "gv_before_rc": 0,
+  "gv_before_ms": 355,
+  "gv_after_rc": 0,
+  "gv_after_ms": 535,
+  "restore_rc": "0",
+  "restore_ms": 28,
+  "inplace_rc": "0",
+  "inplace_ms": 77,
+  "size": 34762912,
+  "restored_size": "34761064",
+  "probe": [
+    "go version: go1.27.4",
+    "symbol table: false",
+    "route B: moduledata at 0x2491de0, go:func.* = 0x1e9d518",
+    "route B: go:func.* lies in .gopclntab",
+    "functions in function table: 36114; names seen inlined: 7815; inlined only (no standalone copy): 6092"
+  ],
+  "gv_before_err": "",
+  "gv_after_err": "",
+  "before": {
+    "GO-2026-6974": "symbol",
+    "GO-2026-6975": "symbol",
+    "GO-2026-7037": "symbol",
+    "GO-2026-7038": "symbol",
+    "GO-2026-7039": "symbol",
+    "GO-2026-7049": "symbol",
+    "GO-2026-7051": "symbol",
+    "GO-2026-7052": "symbol"
+  },
+  "after": {
+    "GO-2026-6974": "package",
+    "GO-2026-6975": "module",
+    "GO-2026-7037": "symbol",
+    "GO-2026-7038": "symbol",
+    "GO-2026-7039": "symbol",
+    "GO-2026-7049": "symbol",
+    "GO-2026-7051": "symbol",
+    "GO-2026-7052": "symbol"
+  },
+  "changed": [
+    {
+      "osv": "GO-2026-6974",
+      "before": "symbol",
+      "after": "package",
+      "n_functions": 5
+    },
+    {
+      "osv": "GO-2026-6975",
+      "before": "symbol",
+      "after": "module",
+      "n_functions": 2
+    }
+  ],
+  "changed_functions": {
+    "absent": 7
+  },
+  "changed_not_present": [
+    "go.opentelemetry.io/otel/baggage.Parse",
+    "go.opentelemetry.io/otel/propagation.Baggage.Extract",
+    "go.opentelemetry.io/otel/trace.autoSpan.AddEvent",
+    "go.opentelemetry.io/otel/trace.autoSpan.AddLink",
+    "go.opentelemetry.io/otel/trace.autoSpan.RecordError",
+    "go.opentelemetry.io/otel/trace.autoSpan.SetAttributes",
+    "go.opentelemetry.io/otel/trace.autoTracer.Start"
+  ],
+  "symbol_functions": {
+    "inlined only": 12,
+    "standalone": 58
+  },
+  "symbol_not_present": []
+}
+
