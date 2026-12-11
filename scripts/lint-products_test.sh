@@ -25,10 +25,11 @@
 #     '::error::lint-products: ', names the cause and cites Req 7.16, and no
 #     line on standard output of the two shapes above.
 # Case 1 holds the first fault, an active definition without its record,
-# case 2 the second, a record for a definition outside the active set, and
+# case 2 the second, a record for a definition outside the active set,
 # case 3 the third, a record that names a kind or a proof the script does not
-# know. The other faults and the causes of exit 2 come case by case, slices
-# 1.5 to 1.8 of the track's plan
+# know, and case 4 the fourth, a source address that does not fit the
+# record's kind. The other faults and the causes of exit 2 come case by case,
+# slices 1.6 to 1.8 of the track's plan
 # (conductor/tracks/product-record_20261211/plan.md).
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
@@ -41,10 +42,10 @@
 # file under contents.builds[].contents.files, with its '# authenticity:'
 # comment on the line below; the home-url: and bug-report-url: lines on
 # github.com that every definition carries are no source.
-# A fault is a line of the sandbox taken away or written again, and the edit
-# is read back as parsed YAML before the script is judged, so a failure says
-# whether the edit or the script is at fault. The script runs with the
-# sandbox's root as its root.
+# A fault is a line of the sandbox taken away, written again or added, and
+# the edit is read back as parsed YAML before the script is judged, so a
+# failure says whether the edit or the script is at fault. The script runs
+# with the sandbox's root as its root.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-products.sh"
@@ -170,6 +171,31 @@ unknown() { # name, the definition, the kind written into its record, the proof 
   elif grep -qwE -- "$others" <<<"$out"; then fail "$name" "exit=$rc; ${others/|/ or }, which fit their records, is named on standard output" "$seen"
   else expect "$name" 1 "$rc" "$seen"; fi
 }
+# SOURCES: a definition's source addresses as reads_as sees them, the url: of each file under contents.builds[].contents.files, in order.
+# OS_RELEASE: its os-release block as fresh writes it, the home-url: and bug-report-url: lines on github.com
+SOURCES="[f['url'] for b in y['contents']['builds'] for f in b['contents']['files']]"
+OS_RELEASE="{'name': 'acme hardened images', 'home-url': 'https://github.com/acme/dhc', 'bug-report-url': 'https://github.com/acme/dhc/issues'}"
+# misfit: the shape of a source address that does not fit its record's kind, the fault made in the definition's file of a fresh sandbox
+# before the call and read back first: the file parses, its sources are the ones given and its os-release block is as written. Then
+# exit 1 and exactly one ::error line on standard output, the annotation of that definition's own file, where the address stands, from
+# its start through the colon behind its name, holding the address and the kind it does not fit, and Req 7.16. One line and no more: the
+# records are as written, so the definition's proof stays admitted by its kind and equal to its comment, and the two other definitions
+# fit their records and are not named
+misfit() { # name, the definition, its kind, the address that does not fit, the definition's sources as its file now holds them...
+  local name="$1" def="$2" kind="$3" address="$4" start="::error file=image/$2/image.yaml::lint-products: $2: " errors others sources
+  shift 4
+  sources=$(printf "'%s', " "$@")
+  others=$(printf '%s\n' alpha beta gamma | grep -vx -- "$def" | paste -sd'|')
+  run
+  errors=$(grep -c '^::error' <<<"$out")
+  if ! reads_as "$SB/root/image/$def/image.yaml" "$SOURCES == [${sources%, }] and y['os-release'] == $OS_RELEASE"; then
+    fail "$name" "the sandbox edit did not go in: image/$def/image.yaml does not hold the sources ${sources%, }, or its os-release block changed"
+  elif ! one_line "$out" "$start" "$address" "$kind" "Req 7.16"; then
+    fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$address', '$kind' and 'Req 7.16'" "$seen"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines of standard output start with '::error', wanted 1: one address that does not fit, and the two others fit their records" "$seen"
+  elif grep -qwE -- "$others" <<<"$out"; then fail "$name" "exit=$rc; ${others/|/ or }, which fit their records, is named on standard output" "$seen"
+  else expect "$name" 1 "$rc" "$seen"; fi
+}
 
 # 1: an active definition without its product record fails by name, and a root whose active definitions all fit their records passes (Req 7.16).
 # the three as fresh writes them: one of each kind and one with each git proof, every source fitting its kind and every stated proof its
@@ -242,6 +268,42 @@ else expect "$name" 0 "$rc" "$seen"; fi
 unknown "a record whose kind is a word the lint does not know fails by name: one annotation with the policy file, gamma, 'vendor-tarball' and Req 7.16, alpha and beta not named" gamma vendor-tarball cross-origin-checksum vendor-tarball
 # a proof: signed-blob, a class no daily origin check verifies; alpha's kind stays one the lint knows
 unknown "a record whose proof of origin is a word the lint does not know fails by name: one annotation with the policy file, alpha, 'signed-blob' and Req 7.16, beta and gamma not named" alpha compile-from-source signed-blob signed-blob
+
+# 4: a source address that does not fit its record's kind fails by the definition's name and the address (Req 7.16).
+# July's event (ADR 0002): grafana's download address had a shape no Renovate rule matched, so its pin sat at 13.0.4 while 13.1.1
+# shipped, and nothing failed. The kind fixes which addresses its Renovate rule and its daily origin check reach: compile-from-source a
+# git source on github.com, git+https://github.com/<owner>/<repo>.git#<ref>; tarball-repackage an https:// address on dl.grafana.com.
+# An address outside them is one no rule sees and no check verifies. A second vendor's finished program is a new kind, as ADR 0002 and
+# RFC 0003 say: its addresses and its version statement are a kind's code, not a record's data. Each fault is one change to one
+# definition's file; the records stay as fresh writes them
+# a git source on another host: the pin lint accepts it, a git source on any host, but Renovate's source rule reads github.com alone
+fresh; sed -i 's|^          - url: .*$|          - url: git+https://gitlab.com/acme/alpha.git#v1.0.0|' "$SB/root/image/alpha/image.yaml"
+misfit "a compile-from-source definition whose git source is on another host than github.com fails by name: one annotation with its file, the address, the kind and Req 7.16, beta and gamma not named" \
+  alpha compile-from-source 'git+https://gitlab.com/acme/alpha.git#v1.0.0' 'git+https://gitlab.com/acme/alpha.git#v1.0.0'
+# a second vendor's finished program from its own site: a new kind, not tarball-repackage, whose rule and check know dl.grafana.com alone
+# shellcheck disable=SC2016  # ${target.arch} is the definition's own expression, written as the real file writes it
+gamma_elsewhere='https://downloads.example.com/gamma/1.0.0/gamma_1.0.0_linux_${target.arch}.tar.gz'
+fresh; sed -i "s|^          - url: .*\$|          - url: $gamma_elsewhere|" "$SB/root/image/gamma/image.yaml"
+misfit "a tarball-repackage definition whose tarball is not on dl.grafana.com fails by name: one annotation with its file, the address, the kind and Req 7.16, alpha and beta not named" \
+  gamma tarball-repackage "$gamma_elsewhere" "$gamma_elsewhere"
+# every source is held, not the first: alpha gains a second file on another host, its first source and its comment as written. A lint
+# that reads one source alone, as source_repository in definition-lib.sh reads the first git source on github.com, passes this one
+fresh; sed -i 's|^            path: /src/alpha$|&\n          - url: git+https://gitlab.com/acme/extra.git#v1.0.0\n            path: /src/extra|' "$SB/root/image/alpha/image.yaml"
+misfit "a definition's second source that does not fit its kind fails by name, its first fitting: one annotation with its file, the second address, the kind and Req 7.16, beta and gamma not named" \
+  alpha compile-from-source 'git+https://gitlab.com/acme/extra.git#v1.0.0' 'git+https://github.com/acme/alpha.git#v1.0.0' 'git+https://gitlab.com/acme/extra.git#v1.0.0'
+# the guard: home-url: and bug-report-url: are no sources, so moved off github.com they fail nothing. Passes before the change and must
+# after: a lint that takes every address of the file for a source and asks only for the host passes the fresh sandbox, whose two lines
+# are on github.com, and fails here (one that asks for the git+ shape fails case 1's first run already)
+fresh; sed -i 's|^  home-url: https://github.com/acme/dhc$|  home-url: https://gitlab.com/acme/dhc|; s|^  bug-report-url: https://github.com/acme/dhc/issues$|  bug-report-url: https://gitlab.com/acme/dhc/issues|' "$SB/root/image/alpha/image.yaml"
+run
+name="a definition whose home-url: and bug-report-url: are on another host than github.com passes, those being no sources: the all-green line naming the 3 held, no ::error line"
+green=$(grep -c '^lint-products: ' <<<"$out")
+if ! reads_as "$SB/root/image/alpha/image.yaml" "$SOURCES == ['git+https://github.com/acme/alpha.git#v1.0.0'] and y['os-release'] == {'name': 'acme hardened images', 'home-url': 'https://gitlab.com/acme/dhc', 'bug-report-url': 'https://gitlab.com/acme/dhc/issues'}"; then
+  fail "$name" "the sandbox edit did not go in: alpha's home-url: and bug-report-url: are not on gitlab.com, or its source changed"
+elif grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line where every active definition fits its record and only alpha's home-url: and bug-report-url: moved" "$seen"
+elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-products: ', wanted 1" "$seen"
+elif ! grep '^lint-products: ' <<<"$out" | grep -qw 3; then fail "$name" "exit=$rc; the line that starts with 'lint-products: ' does not name the number 3, the active definitions held" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
