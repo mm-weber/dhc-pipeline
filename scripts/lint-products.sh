@@ -11,42 +11,49 @@
 # no check held a definition to a kind whose rules see it. That is how
 # grafana's pin sat at 13.0.4 while 13.1.1 shipped, its address matching no
 # Renovate rule, and nothing failed (ADR 0002). This script reads the active
-# set and the records in <root>/catalogue-policy.yaml, where root defaults to
-# the repository this script sits in. The active set is read through
-# active_definitions of definition-lib.sh, the scripts' one reader of it; the
-# records with python3 + PyYAML, not yq: the runner and the devcontainer ship
-# different yq dialects (check-visibility.sh precedent).
+# set and the records in <root>/catalogue-policy.yaml, and the file
+# <root>/image/<name>/image.yaml of each active definition whose record it
+# can judge, where root defaults to the repository this script sits in. The
+# active set is read through active_definitions of definition-lib.sh, the
+# scripts' one reader of it; the records and the definitions with python3 +
+# PyYAML, not yq: the runner and the devcontainer ship different yq dialects
+# (check-visibility.sh precedent).
 #
 # What it holds today: every active definition has its record, every record
-# is an active definition's, and every record of an active definition names
-# a kind and a proof of origin this script knows. The record follows the
-# active set, as a functional proof does (Req 5.10): Renovate and the daily
-# origin check reach active definitions alone, so a record for an inactive
-# one would describe machinery nothing runs. A deactivation takes the record
-# along, commented out where it stands; a comment is no record, and the
-# records are read from the parsed file, where a comment is not. The
+# is an active definition's, every record of an active definition names a
+# kind and a proof of origin this script knows, and every source address of
+# such a definition fits its record's kind. A source address is the url of
+# each file under contents.builds[].contents.files, every one and not the
+# first; the home-url: and bug-report-url: lines are no source. The record
+# follows the active set, as a functional proof does (Req 5.10): Renovate
+# and the daily origin check reach active definitions alone, so a record for
+# an inactive one would describe machinery nothing runs. A deactivation takes
+# the record along, commented out where it stands; a comment is no record,
+# and the records are read from the parsed file, where a comment is not. The
 # record's form, its two keys and their words, is the schema's
 # (catalogue-policy.schema.yaml, scripts/lint-policy-schema.sh), which
 # refuses an unknown word at its key too; this script names it by the
 # definition, since it runs alone as well.
 # The rest of Req 7.16 comes in the later slices of task 21.6
-# (conductor/tracks/product-record_20261211/plan.md): a source address that
-# does not fit the record's kind (1.5), a proof the kind does not admit
-# (1.6), a proof stated in the definition's `# authenticity:` comment other
-# than the record's (1.7), and what cannot be judged (1.8).
+# (conductor/tracks/product-record_20261211/plan.md): a proof the kind does
+# not admit (1.6), a proof stated in the definition's `# authenticity:`
+# comment other than the record's (1.7), and what cannot be judged (1.8).
 #
 # Exit 0 with one all-green line naming how many active definitions were
 # held. Exit 1 with one annotation per active definition without its record,
 # one per record of a definition outside the active set, and one per word a
 # record of an active definition names that this script does not know, each
-# naming the policy file, the definition and the criterion; an active
+# naming the policy file, the definition and the criterion; and one per
+# source address that does not fit its record's kind, naming the
+# definition's file, the definition, the address and the kind. An active
 # definition that fits its record is not named. A definition whose record
 # names a word this script does not know is judged no further: the fix is in
 # the record. Exit 2, nothing judged, comes today from active_definitions
 # alone: no policy file, or an active set it refuses, in that reader's own
-# words on standard error. A policy file that does not parse, or a
-# `products` or a record that is no map, ends this script on a Python trace
-# with exit 1; slice 1.8 makes each a refusal of this script's own.
+# words on standard error. A policy file or a definition file that does not
+# parse, a `products` or a record that is no map, or a definition without
+# contents.builds[].contents.files ends this script on a Python trace with
+# exit 1; slice 1.8 makes each a refusal of this script's own.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -62,6 +69,26 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # check, so a kind not yet built is a refusal, never a silent pass: a kind no
 # Renovate rule sees is July's event again (ADR 0002).
 PRODUCT_KINDS="compile-from-source tarball-repackage"
+# The sources each kind admits, one per kind above, each held whole against a
+# source address (Python's re.fullmatch): what the kind's Renovate rule reads
+# from it, so an address outside them is one no rule notices. Both rules read
+# every image/<name>/image.yaml (managerFilePatterns, renovate.json5:82 and
+# :115). With each, its shape in words for the annotation.
+declare -A SOURCE_PATTERN=() SOURCE_SHAPE=()
+# compile-from-source: the source manager's match string, renovate.json5:84,
+# its depName and its currentValue; as there, the repository's name holds no
+# dot. The daily check reaches the same addresses: check-authenticity.sh:104
+# cuts https://github.com/ from a git source and asks GitHub's verification
+# for what is left.
+SOURCE_PATTERN[compile-from-source]='git\+https://github\.com/[^/]+/[^/.]+?(?:\.git)?#v?[0-9][^\s"'\'']*'
+SOURCE_SHAPE[compile-from-source]='git+https://github.com/<owner>/<repo>.git#<ref>, a git tag or commit on github.com'
+# tarball-repackage: the grafana manager's match string, renovate.json5:124,
+# the version the path segment behind /grafana/release/; what follows it is
+# not read there, so not here. The daily check reaches the same host:
+# version_statement_url, definition-lib.sh:537-543, knows a version statement
+# for dl.grafana.com alone.
+SOURCE_PATTERN[tarball-repackage]='https://dl\.grafana\.com/grafana/release/[0-9][^\s"'\''/]*/.*'
+SOURCE_SHAPE[tarball-repackage]='https://dl.grafana.com/grafana/release/<version>/..., a release download from dl.grafana.com'
 # The proofs of origin this script knows: the classes of
 # AUTHENTICITY_CLASSES in definition-lib.sh, read from the library sourced
 # above, so the two cannot differ.
@@ -122,6 +149,23 @@ while IFS= read -r name; do
     known=0
   fi
   [ "$known" -eq 1 ] || continue
+
+  # Every source address of the definition, each that does not fit the
+  # kind's pattern printed. A file entry without a url is no source.
+  kind="${kind_of[$name]}"
+  misfits=$(python3 -c '
+import re, sys, yaml
+y = yaml.safe_load(open(sys.argv[1])) or {}
+for build in y["contents"]["builds"]:
+    for f in build["contents"]["files"]:
+        url = f.get("url")
+        if url is not None and not re.fullmatch(sys.argv[2], str(url)):
+            print(url)' "$ROOT/image/$name/image.yaml" "${SOURCE_PATTERN[$kind]}")
+  while IFS= read -r address; do
+    [ -n "$address" ] || continue
+    echo "::error file=image/${name}/image.yaml::lint-products: ${name}: source '${address}' does not fit kind ${kind}, whose sources are ${SOURCE_SHAPE[$kind]}: the kind's Renovate rule would not notice its new versions, nor its daily check verify its origin (Req 7.16)"
+    faults=$((faults + 1))
+  done <<<"$misfits"
 done <<<"$active"
 
 while IFS=$'\037' read -r name _; do
