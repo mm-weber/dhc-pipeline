@@ -142,6 +142,27 @@ removed:
 # adds entries here; onboarding adds one and removes it with the chart.
 proofs: {}
 
+# Req 7.16 (task 21.6): the product record of each active definition, keyed
+# by its name. A record holds two things and nothing else: its kind, how its
+# software arrives (compile-from-source or tarball-repackage, the manual's
+# archetypes), and its proof of origin, the class its `# authenticity:`
+# comment states. The update track stays in renovate.json5, and each
+# definition's `# authenticity:` comment stays beside its source, where the
+# update scripts write it (the owner's choice A of 2026-12-11). A definition
+# taken out of the active set takes its record along, commented out where it
+# stands with the date and the pull request, so the earlier record can be
+# compared with the definition when it returns (the owner's answer of
+# 2026-12-11). Nothing holds a definition to its record yet: task 21.6 adds
+# the lint.
+products:
+  cert-manager-cainjector: {kind: compile-from-source, origin_proof: signed-tag}
+  cert-manager-controller: {kind: compile-from-source, origin_proof: signed-tag}
+  cert-manager-webhook: {kind: compile-from-source, origin_proof: signed-tag}
+  grafana: {kind: tarball-repackage, origin_proof: cross-origin-checksum}
+  hardened-app: {kind: compile-from-source, origin_proof: signed-commit}
+  valkey: {kind: compile-from-source, origin_proof: signed-commit}
+  valkey-compat: {kind: compile-from-source, origin_proof: signed-commit}
+
 # Finding F17 (requirements check; the owner's decision of 2026-11-24): how
 # far a compat decision's review_by may run from its decided_at (Req 4.8),
 # whole days written as <n>d. The accepted-risk pattern: an exception's

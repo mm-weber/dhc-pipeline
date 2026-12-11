@@ -54,6 +54,14 @@ removed: list(include('removed_entry'))
 # (definition-lib.sh's proof_entries is the judge) and that no chart
 # deploys a definition declared none (scripts/lint-probes.sh is).
 proofs: map(include('proof'), key=str())
+# `products`: the product record of each active definition (Req 7.16; task
+# 21.6). A map keyed by the definition's name, as `proofs` is, so a new
+# record needs no line here; the shape of its entries is `product` in the
+# second document. What a schema cannot check: which definitions have a
+# record, and whether a record fits its definition, the kind its source
+# address and the proof the class its `# authenticity:` comment states. No
+# reader judges those yet; a lint of task 21.6 comes to.
+products: map(include('product'), key=str())
 # `compat_ceiling`: whole days written as <n>d with nothing around them, as
 # scripts/lint-compat.sh matches it. The durations of `triage` may stand
 # between blanks, which their reader strips; this one may not.
@@ -352,6 +360,17 @@ removed_entry:
 proof:
   kind: enum('chart', 'none')
   reason: str(required=False)
+# `product`: the shape of each entry of `products`, one product record. The
+# two kinds are the manual's archetype words (docs/user-manual.md, glossary
+# "Archetype"), and the three proofs of origin are the classes of
+# AUTHENTICITY_CLASSES in scripts/definition-lib.sh. The record holds these
+# two and nothing else, the owner's choice A of 2026-12-11: the update track
+# stays in renovate.json5, so a third field fails as one the shape does not
+# name. No reader takes the record yet, so its rules are the schema's own:
+# both fields are required, and each holds one of the words named here.
+product:
+  kind: enum('compile-from-source', 'tarball-repackage')
+  origin_proof: enum('signed-tag', 'signed-commit', 'cross-origin-checksum')
 # `consumer`: the shape of each entry of `consumers.list`. The schema's own
 # rule: a name is text, where the reader makes text of a number written
 # there.
