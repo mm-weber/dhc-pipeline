@@ -1,4 +1,4 @@
-# syntax=dhi.io/build:2-alpine3.23@sha256:3ae554ff14eb7b9d89a1855b3b4237a6f60a9fa35b5e038f160c5a852d79040b
+# syntax=dhi.io/build:2-alpine3.23@sha256:9f36ae64dcde42f68ba19ebdf1d89d76f892b452c04fb76a711e43da633e7d18
 
 name: cert-manager webhook 1.21.x
 image: ghcr.io/mm-weber/dhc/cert-manager-webhook
@@ -14,7 +14,7 @@ dates:
   release: "2026-06-25"
 vars:
   COMMIT_SHA: 925c22283de556172d48d96a165dc2fa27f7a6ff
-  GOLANG_REFERENCE: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:23893a628593d17aa9df4e3331670736bad0ca35a8ce1886d0d4f30846b35a8e
+  GOLANG_REFERENCE: dhi.io/golang:1.27.5-alpine3.23-dev@sha256:8b95a5e0101b0561f92ebfeada8f19e3e699d778a70891a3927b4f3e0f329c37
   SEMVER_MAJOR_MINOR_VERSION: "1.21"
   SEMVER_MAJOR_VERSION: "1"
   SEMVER_VERSION: 1.21.3
@@ -32,7 +32,7 @@ contents:
     - tzdata
   builds:
     - name: cert-manager-webhook
-      uses: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:23893a628593d17aa9df4e3331670736bad0ca35a8ce1886d0d4f30846b35a8e
+      uses: dhi.io/golang:1.27.5-alpine3.23-dev@sha256:8b95a5e0101b0561f92ebfeada8f19e3e699d778a70891a3927b4f3e0f329c37
       work-dir: /go/src/github.com/cert-manager/cert-manager
       caches:
         - path: /go/pkg/mod
