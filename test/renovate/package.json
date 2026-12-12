@@ -2,7 +2,7 @@
   "name": "dhc-renovate-test",
   "private": true,
   "dependencies": {
-    "renovate": "42.68.5",
+    "renovate": "42.99.0",
     "json5": "2.2.3"
   }
 }
