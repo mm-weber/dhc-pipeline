@@ -27,7 +27,7 @@
 image:
   registry: ghcr.io
   repository: mm-weber/dhc/valkey
-  tag: 9.1.3-alpine3.23-compat@sha256:d98475002e53bfe49ba976f7c49e3b21c1294bdcc5f7f7be706460e54ce78d07
+  tag: 9.2.1-alpine3.23-compat@sha256:d061303d78af287e6d63889a0a0fc6fa8666416923865f6255eafe6167f3fd57
 
 # UID/GID 65532 (Req 4.3); the chart defaults to 1000, which no catalogue image
 # has an account for. runAsNonRoot is NOT a chart default at pod level and the
