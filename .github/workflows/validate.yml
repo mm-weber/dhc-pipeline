@@ -603,7 +603,7 @@ jobs:
     env:
       # The Go that runs here is the test/go.mod toolchain line, exactly
       # (review F30, Req 7.5; lint-pins.sh holds the two equal).
-      GOTOOLCHAIN: go1.26.11
+      GOTOOLCHAIN: go1.27.5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -617,7 +617,7 @@ jobs:
       # job env for every later step (actions/runner JobExtension.cs:245), so
       # this step writes the go.mod toolchain line back (review blocker 1, 3.14).
       - name: GOTOOLCHAIN after setup-go
-        run: echo "GOTOOLCHAIN=go1.26.11" >> "$GITHUB_ENV"
+        run: echo "GOTOOLCHAIN=go1.27.5" >> "$GITHUB_ENV"
 
       # setup-go only bootstraps (review F30 part 2b): go-version is the go.mod
       # go line, so the go command fetches the GOTOOLCHAIN version through the
@@ -690,7 +690,7 @@ jobs:
     env:
       # The Go that runs here is the triage/rescan/go.mod toolchain line, exactly
       # (review F30, Req 7.5; lint-pins.sh holds the two equal).
-      GOTOOLCHAIN: go1.25.14
+      GOTOOLCHAIN: go1.27.5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -704,7 +704,7 @@ jobs:
       # job env for every later step (actions/runner JobExtension.cs:245), so
       # this step writes the go.mod toolchain line back (review blocker 1, 3.14).
       - name: GOTOOLCHAIN after setup-go
-        run: echo "GOTOOLCHAIN=go1.25.14" >> "$GITHUB_ENV"
+        run: echo "GOTOOLCHAIN=go1.27.5" >> "$GITHUB_ENV"
 
       # setup-go only bootstraps (review F30 part 2b): go-version is the go.mod
       # go line, so the go command fetches the GOTOOLCHAIN version through the
