@@ -63,7 +63,7 @@ KYVERNO_VERSION="1.19.2"
 KYVERNO_SHA256="357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a"
 
 # renovate: datasource=github-releases depName=helm/helm
-HELM_VERSION="4.3.2"
+HELM_VERSION="4.3.3"
 HELM_SHA256="d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983"
 
 # renovate: datasource=github-releases depName=helm/chart-testing
