@@ -5694,3 +5694,32 @@ here as the answer to whether the released images were exposed: they were not.
 **What it unblocks.** This finding is the one uncovered thing the scan gate names
 on both open Renovate pull requests that build cert-manager, #431 (x/net v0.65.0)
 and #418 (the build layer), read from their check runs of 2026-12-14.
+
+## 2026-12-14: a held finding says since when and why (task 24.2, #526)
+
+**What was built.** On a day a repository is not looked at completely its
+findings keep their last published clocks (Req 6.63, 6.64). Each such row now
+carries `held_since`, the day those clocks were last computed, and
+`held_reason`, and the status issue and the page draw both after the row's
+status. A card counts its held findings and names the earliest day. The mark
+`not re-attested today` of a row read from a report alone, in the data since
+2026-12-06, is drawn in the same cell.
+
+**The event of 2026-12-11 replayed.** The status published 2026-12-10T23:21:58Z,
+grafana's fifteen rows with their attested texts, as the previous one; grafana
+13.1.11 not re-attested, its reports carrying three of them; run through
+main's tool (2d61c98) and the new one.
+
+| Compared | Result |
+| --- | --- |
+| The new status with the one published that morning, 08:44:50Z | the fifteen rows equal in status, decision, dates, age, ceiling, digests and attested texts |
+| The new status with main's tool on the same input | equal once the two keys are taken out; all fifteen rows marked, held since 2026-12-10, not re-attested today |
+| The issue | fifteen table rows differ, each by the mark alone |
+| The page | the same fifteen rows, grafana's card line (`; held 15, since 2026-12-10`) and one sentence of the introduction |
+| A good day, the same input with 13.1.11 re-attested | no row marked, twelve turn fixed; the issue is byte for byte main's, the page differs by that sentence |
+
+**What only the suites hold.** The other two reasons, a row held a second time
+keeping its first day, a row held on a month's first run, and the rows that
+carry no mark: computed again, fixed, removed, new on the failed digest. Not
+seen in a run yet: that takes a day a digest is not re-attested or not
+scanned, and no drill input reaches the transparency log or a scan.
