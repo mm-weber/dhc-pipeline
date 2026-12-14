@@ -57,6 +57,36 @@ func TestGofuncAddress_PrintsTheSameAddressForTheStrippedBuild(t *testing.T) {
 	}
 }
 
+// onePerGoMinor is a release of every Go minor the command knows.
+var onePerGoMinor = []string{
+	"go1.20.14",
+	"go1.21.13",
+	"go1.22.12",
+	"go1.23.12",
+	"go1.24.13",
+	"go1.25.14",
+	"go1.26.11",
+	"go1.27.5",
+}
+
+// Req 6.13, 6.16: an entry in gofuncPlaces that no build stands behind is a guess, and
+// its address looks like any other. The builds are skipped under -short; this is not.
+func TestGofuncPlaces_HoldsTheGoMinorsThatAreBuiltHereAndNoOther(t *testing.T) {
+	built := map[string]bool{}
+	for _, release := range onePerGoMinor {
+		minor := version.Lang(release)
+		built[minor] = true
+		if _, known := gofuncPlaces[minor]; !known {
+			t.Errorf("onePerGoMinor has %s, but gofuncPlaces has no entry %s", release, minor)
+		}
+	}
+	for minor := range gofuncPlaces {
+		if !built[minor] {
+			t.Errorf("gofuncPlaces has the entry %s, but onePerGoMinor has no release of it", minor)
+		}
+	}
+}
+
 // Req 6.13: the runtime's module record is not the same in every Go release, and
 // an address read from the wrong place in it looks like any other address. So
 // one release of every minor the command knows is built here for real. A Go
@@ -66,16 +96,7 @@ func TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows(t *testing.T)
 	if testing.Short() {
 		t.Skip("-short: needs the network to download Go releases; not proven now: that the address is right for stripped builds of every Go minor release the command knows")
 	}
-	for _, release := range []string{
-		"go1.20.14",
-		"go1.21.13",
-		"go1.22.12",
-		"go1.23.12",
-		"go1.24.13",
-		"go1.25.14",
-		"go1.26.11",
-		"go1.27.5",
-	} {
+	for _, release := range onePerGoMinor {
 		t.Run(release, func(t *testing.T) {
 			kept := buildProgram(t, release, "")
 			stripped := buildProgram(t, release, "-s -w")
@@ -194,10 +215,12 @@ func TestGofuncAddress_RefusesAnAddressOutsideTheSectionsGoPutsItIn(t *testing.T
 }
 
 // Req 6.16: each Go release puts go:func.* in one section, .rodata up to go1.25 and
-// .gopclntab from go1.26. From go1.26 the fields next to it in the module record hold
-// addresses in .rodata, so a read that is one field off finds a real address there,
-// and a stripped binary has no symbol table to contradict it. The section is named, so
-// that whoever corrects the offset sees where the address should have been.
+// .gopclntab from go1.26. From go1.26 the field before it in the module record and the
+// one two after it hold addresses in .rodata, and the one right after it holds the end of
+// .gopclntab, the first address that is no longer inside. So a read from the wrong field
+// finds a real address, and a stripped binary has no symbol table to contradict it. The
+// section is named, so that whoever corrects the offset sees where the address should
+// have been.
 func TestGofuncAddress_RefusesAnAddressInTheSectionOfOtherGoReleases(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short: needs the network to download Go releases; not proven now: that an address in the section where only other Go releases put go:func.* is refused")
@@ -238,32 +261,47 @@ func TestGofuncAddress_RefusesAnAddressInTheSectionOfOtherGoReleases(t *testing.
 // proof that it is the right one. How many were found is named, so that whoever reads
 // the refusal looks at the search and not at the offset.
 func TestGofuncAddress_RefusesABinaryWithTwoModuleRecords(t *testing.T) {
-	inRecord := nmAddress(t, buildSource(t, "local", "", sourceWithSpareRecord))
-	for _, tc := range []struct {
-		name   string
-		second func(t *testing.T, bin string) uint64
-	}{
-		{"giving different addresses", func(t *testing.T, bin string) uint64 {
-			// In the right section, so that the address itself is no reason to refuse.
-			other, _ := sectionRange(t, bin, ".rodata")
+	startOf := func(section string) func(t *testing.T, bin, inRecord string) uint64 {
+		return func(t *testing.T, bin, inRecord string) uint64 {
+			other, _ := sectionRange(t, bin, section)
 			if fmt.Sprintf("%#x", other) == inRecord {
 				t.Fatalf("both records would give %s; the second one must give another address", inRecord)
 			}
 			return other
-		}},
-		{"giving the same address", func(t *testing.T, bin string) uint64 {
+		}
+	}
+	for _, tc := range []struct {
+		name, toolchain string
+		// What the second record gives for go:func.*. It lies in the right section, so
+		// that the address itself is no reason to refuse.
+		second func(t *testing.T, bin, inRecord string) uint64
+	}{
+		{"giving different addresses", "local", startOf(".rodata")},
+		{"giving the same address", "local", func(t *testing.T, bin, inRecord string) uint64 {
 			same, err := strconv.ParseUint(inRecord, 0, 64)
 			if err != nil {
 				t.Fatal(err)
 			}
 			return same
 		}},
+		// From go1.26 the runtime's record has a section of its own, .go.module, so the
+		// search must not stop at the first section that holds one.
+		{"in different sections", "go1.26.11", startOf(".gopclntab")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			bin := buildSource(t, "local", "-s -w", sourceWithSpareRecord)
+			if tc.toolchain != "local" && testing.Short() {
+				t.Skip("-short: needs the network to download Go releases; not proven now: that all the writable data is searched for a second module record, and not only the first section that holds one")
+			}
+			inRecord := nmAddress(t, buildSource(t, tc.toolchain, "", sourceWithSpareRecord))
+			bin := buildSource(t, tc.toolchain, "-s -w", sourceWithSpareRecord)
 			requireNoSymbolTable(t, bin)
 			table, _ := sectionRange(t, bin, ".gopclntab")
-			second := tc.second(t, bin)
+			second := tc.second(t, bin, inRecord)
+			runtimes, _ := findAddress(t, bin, fmt.Sprintf("%#x", table))
+			planted, _ := findAddress(t, bin, "0xfa15e00000000000")
+			if tc.toolchain != "local" && runtimes.Name == planted.Name {
+				t.Fatalf("both records would lie in %s; they must lie in different sections", planted.Name)
+			}
 			overwriteAddress(t, bin, "0xfa15e00000000000", table)
 			overwriteAddress(t, bin, "0xfa15e00000000008", table+8)
 			overwriteAddress(t, bin, "0xfa15e00000000320", second)
@@ -284,12 +322,49 @@ func TestGofuncAddress_RefusesABinaryWithTwoModuleRecords(t *testing.T) {
 	}
 }
 
+// Req 6.13, 6.16: any pointer to the function table starts like a module record. What
+// tells them apart is the second field, which in a record points inside the table as
+// well. If a lone pointer counted, a good binary would be refused for a second record.
+func TestGofuncAddress_TellsAModuleRecordByItsSecondField(t *testing.T) {
+	inRecord := nmAddress(t, buildSource(t, "local", "", sourceWithSpareRecord))
+	for _, tc := range []struct {
+		name   string
+		second func(start, end uint64) uint64
+		record bool
+	}{
+		{"just before the function table", func(start, end uint64) uint64 { return start - 1 }, false},
+		{"start of the function table", func(start, end uint64) uint64 { return start }, true},
+		{"last byte of the function table", func(start, end uint64) uint64 { return end - 1 }, true},
+		{"just past the function table", func(start, end uint64) uint64 { return end }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := buildSource(t, "local", "-s -w", sourceWithSpareRecord)
+			requireNoSymbolTable(t, bin)
+			start, end := sectionRange(t, bin, ".gopclntab")
+			overwriteAddress(t, bin, "0xfa15e00000000000", start)
+			overwriteAddress(t, bin, "0xfa15e00000000008", tc.second(start, end))
+
+			exit, stdout, stderr := runGofuncAddress(t, bin)
+
+			if tc.record {
+				if exit != 1 || stdout != "" || !slices.Contains(strings.Fields(stderr), "2") {
+					t.Errorf("exit %d, stdout %q, stderr %q; want exit 1, nothing on stdout and a refusal that says 2 records were found", exit, stdout, stderr)
+				}
+				return
+			}
+			if exit != 0 || stdout != inRecord+"\n" || stderr != "" {
+				t.Errorf("exit %d, stdout %q, stderr %q; want exit 0 and only %s, the address in the one real record", exit, stdout, stderr, inRecord)
+			}
+		})
+	}
+}
+
 // Req 6.13, 6.16: whatever the command is given, it answers with an address it is sure
 // of or with a refusal that names the file. A crash names neither the file nor a reason,
-// and an address on stdout would be taken for an answer. A position-independent
-// build is a Go program like any other, but Go keeps its function table in another section
-// and its addresses change when it is loaded, so it is refused too, also where its
-// symbol table still offers an address.
+// and an address on stdout would be taken for an answer. Up to go1.25 Go keeps the
+// function table of a position-independent build in another section, where the command
+// does not look, so such a build is refused too, also where its symbol table still
+// offers an address.
 func TestGofuncAddress_RefusesWhatItCannotRead(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -301,13 +376,19 @@ func TestGofuncAddress_RefusesWhatItCannotRead(t *testing.T) {
 		{"text file", func(t *testing.T) string { return writeFile(t, "a text file, and not a binary\n") }},
 		{"empty file", func(t *testing.T) string { return writeFile(t, "") }},
 		{"ELF binary that is not a Go program", shellOfThisMachine},
-		{"position-independent build with its symbol table", func(t *testing.T) string {
-			bin := buildPositionIndependent(t, "")
+		{"position-independent build of go1.25 with its symbol table", func(t *testing.T) string {
+			if testing.Short() {
+				t.Skip("-short: needs the network to download Go releases; not proven now: that a position-independent build of go1.25 is refused although its symbol table offers an address")
+			}
+			bin := buildPositionIndependent(t, "go1.25.14", "", ".data.rel.ro.gopclntab")
 			nmAddress(t, bin)
 			return bin
 		}},
-		{"position-independent build, stripped", func(t *testing.T) string {
-			bin := buildPositionIndependent(t, "-s -w")
+		{"position-independent build of go1.25, stripped", func(t *testing.T) string {
+			if testing.Short() {
+				t.Skip("-short: needs the network to download Go releases; not proven now: that a stripped position-independent build of go1.25 is refused")
+			}
+			bin := buildPositionIndependent(t, "go1.25.14", "-s -w", ".data.rel.ro.gopclntab")
 			requireNoSymbolTable(t, bin)
 			return bin
 		}},
@@ -424,7 +505,9 @@ func TestGofuncAddress_NamesTheGoReleaseInEveryRefusalOnceItIsKnown(t *testing.T
 			return bin
 		}},
 		{"no section .gopclntab", func(t *testing.T) string {
-			return buildPositionIndependent(t, "-s -w")
+			bin := buildProgram(t, "local", "-s -w")
+			renameSection(t, bin, ".gopclntab", ".gopclnta_")
+			return bin
 		}},
 		{"no module record", func(t *testing.T) string {
 			bin := buildProgram(t, "local", "-s -w")
@@ -610,6 +693,101 @@ func TestGofuncAddress_PrintsTheAddressForABuildWithAGoExperiment(t *testing.T) 
 	}
 }
 
+// Req 6.13: from go1.26 a position-independent build keeps its function table in
+// .gopclntab like any other build, and its module record in the file holds the same
+// addresses its symbol table names. So it is read and not refused.
+func TestGofuncAddress_PrintsTheAddressForAPositionIndependentBuildOfGo127(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: needs the network to download Go releases; not proven now: that the address is right for a position-independent build of go1.27")
+	}
+	kept := buildPositionIndependent(t, "go1.27.5", "", ".gopclntab")
+	stripped := buildPositionIndependent(t, "go1.27.5", "-s -w", ".gopclntab")
+	requireNoSymbolTable(t, stripped)
+	want := nmAddress(t, kept) + "\n"
+	for _, tc := range []struct{ name, bin string }{
+		{"symbol table kept", kept},
+		{"stripped", stripped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exit, stdout, stderr := runGofuncAddress(t, tc.bin)
+
+			if exit != 0 {
+				t.Errorf("exit %d; want 0", exit)
+			}
+			if stdout != want {
+				t.Errorf("stdout is %q; want %q, the address go tool nm lists in the unstripped build", stdout, want)
+			}
+			if stderr != "" {
+				t.Errorf("stderr must stay empty; got %q", stderr)
+			}
+		})
+	}
+}
+
+// Req 6.16: where a part of the binary the answer rests on is damaged or missing, the
+// answer is a refusal. Passing over that part would print an address that one check less
+// stands behind, and nobody would see it. What is wrong is named, because each of these
+// is found by a check of its own and not by the one that catches a crash.
+func TestGofuncAddress_RefusesABinaryWithADamagedSection(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input func(t *testing.T) string
+		says  string
+	}{
+		{"symbol table that is not a whole number of entries", func(t *testing.T) string {
+			bin := buildProgram(t, "local", "")
+			start, end := sectionRange(t, bin, ".symtab")
+			overwriteInSectionHeader(t, bin, ".symtab", 32, end-start-1)
+			return bin
+		}, "symbol"},
+		{"writable section that cannot be read", func(t *testing.T) string {
+			bin := buildProgram(t, "local", "-s -w")
+			table, _ := sectionRange(t, bin, ".gopclntab")
+			if s, _ := findAddress(t, bin, fmt.Sprintf("%#x", table)); s.Name == ".data" {
+				t.Fatal("the module record lies in .data; it must lie in another section, so that passing over .data would still find it")
+			}
+			// More bytes than the file has.
+			overwriteInSectionHeader(t, bin, ".data", 32, 1<<40)
+			return bin
+		}, ".data"},
+		{"module record cut off by the end of its section", func(t *testing.T) string {
+			inRecord := nmAddress(t, buildProgram(t, "local", ""))
+			bin := buildProgram(t, "local", "-s -w")
+			s, place := findAddress(t, bin, inRecord)
+			// The last byte of the address is outside.
+			overwriteInSectionHeader(t, bin, s.Name, 32, place+7)
+			return bin
+		}, "no module record"},
+		{"no section where the release puts the address", func(t *testing.T) string {
+			if testing.Short() {
+				t.Skip("-short: needs the network to download Go releases; not proven now: that a binary without the section its Go release puts the address in is refused")
+			}
+			// From go1.26 that section is .gopclntab, without which no record is found at all.
+			bin := buildProgram(t, "go1.25.14", "-s -w")
+			requireBuiltBy(t, bin, "go1.25.14")
+			renameSection(t, bin, ".rodata", ".rodat_")
+			return bin
+		}, ".rodata"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := tc.input(t)
+
+			exit, stdout, stderr := runGofuncAddress(t, bin)
+
+			if exit != 1 {
+				t.Errorf("exit %d; want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q", stdout)
+			}
+			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+			if !named || !strings.Contains(reason, tc.says) || strings.Index(reason, "\n") != len(reason)-1 {
+				t.Errorf("stderr is %q; want one line that names the binary %s and then says %q", stderr, bin, tc.says)
+			}
+		})
+	}
+}
+
 // sourceWithSpareRecord is a program with room in its writable data for a second
 // module record. Each value there is found by itself and replaced: the one at offset
 // 0, at 8, and at 320 (40 times 8), where the record holds the address of go:func.*
@@ -630,19 +808,25 @@ func buildProgram(t *testing.T, toolchain, ldflags string, flags ...string) stri
 
 const tinySource = "package main\n\nfunc main() { println(\"tiny\") }\n"
 
-// buildPositionIndependent builds that program with -buildmode=pie. It stops the test
-// where Go no longer keeps the function table of such a build in a section of its own
-// name: what the command then has to do is a new question.
-func buildPositionIndependent(t *testing.T, ldflags string) string {
+// buildPositionIndependent builds that program with -buildmode=pie and stops the test
+// unless Go keeps its function table in the given section: .data.rel.ro.gopclntab up to
+// go1.25, .gopclntab as in any other build from go1.26.
+func buildPositionIndependent(t *testing.T, release, ldflags, functionTable string) string {
 	t.Helper()
-	bin := buildProgram(t, "local", ldflags, "-buildmode=pie")
+	bin := buildProgram(t, release, ldflags, "-buildmode=pie")
+	requireBuiltBy(t, bin, release)
 	f, err := elf.Open(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if f.Section(".gopclntab") != nil || f.Section(".data.rel.ro.gopclntab") == nil {
-		t.Fatal("the position-independent build must have its function table in .data.rel.ro.gopclntab and no section .gopclntab")
+	if f.Type != elf.ET_DYN {
+		t.Fatalf("the build is %s; want %s, a position-independent one", f.Type, elf.ET_DYN)
+	}
+	for _, name := range []string{".gopclntab", ".data.rel.ro.gopclntab"} {
+		if found := f.Section(name) != nil; found != (name == functionTable) {
+			t.Fatalf("the build of %s has a section %s: %t; want its function table in %s only", release, name, found, functionTable)
+		}
 	}
 	return bin
 }
@@ -953,11 +1137,28 @@ func sectionRange(t *testing.T, bin, name string) (start, end uint64) {
 }
 
 // overwriteAddress replaces the address old, 0x plus hex, in the binary's writable
-// data with another one. The place is found by the address itself and not by the
-// command's search for the module record, so it must be the only one.
+// data with another one.
 func overwriteAddress(t *testing.T, bin, old string, replacement uint64) {
 	t.Helper()
-	address, err := strconv.ParseUint(old, 0, 64)
+	s, place := findAddress(t, bin, old)
+	value := make([]byte, 8)
+	binary.LittleEndian.PutUint64(value, replacement)
+	out, err := os.OpenFile(bin, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if _, err := out.WriteAt(value, int64(s.Offset+place)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// findAddress is the section of the binary's writable data that holds the address, 0x
+// plus hex, and its place there. It is found by the address itself and not by the
+// command's search for the module record, so it must be the only one.
+func findAddress(t *testing.T, bin, address string) (section elf.SectionHeader, place uint64) {
+	t.Helper()
+	value, err := strconv.ParseUint(address, 0, 64)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -966,10 +1167,9 @@ func overwriteAddress(t *testing.T, bin, old string, replacement uint64) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	held, value := make([]byte, 8), make([]byte, 8)
-	f.ByteOrder.PutUint64(held, address)
-	f.ByteOrder.PutUint64(value, replacement)
-	found, place := 0, int64(0)
+	held := make([]byte, 8)
+	f.ByteOrder.PutUint64(held, value)
+	found := 0
 	for _, s := range f.Sections {
 		if s.Type != elf.SHT_PROGBITS || s.Flags&elf.SHF_WRITE == 0 {
 			continue
@@ -980,20 +1180,13 @@ func overwriteAddress(t *testing.T, bin, old string, replacement uint64) {
 		}
 		if n := bytes.Count(data, held); n > 0 {
 			found += n
-			place = int64(s.Offset) + int64(bytes.Index(data, held))
+			section, place = s.SectionHeader, uint64(bytes.Index(data, held))
 		}
 	}
 	if found != 1 {
-		t.Fatalf("the writable data holds the address %s %d times; want once, or the place to overwrite is not certain", old, found)
+		t.Fatalf("the writable data holds the address %s %d times; want once, or its place is not certain", address, found)
 	}
-	out, err := os.OpenFile(bin, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer out.Close()
-	if _, err := out.WriteAt(value, place); err != nil {
-		t.Fatal(err)
-	}
+	return section, place
 }
 
 // requireNoSymbolTable stops the test when the binary still has a symbol table:
