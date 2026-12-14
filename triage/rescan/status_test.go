@@ -5379,3 +5379,66 @@ func TestBuildStatus_RowHeldOnAMonthsFirstRunKeepsItsDay(t *testing.T) {
 		}
 	}
 }
+
+// The status issue's open table says after a row's status that it is held,
+// since when and why (Req 6.47, 6.63, 6.64 as amended 2026-12-11), and that
+// a row drawn from a report alone was not re-attested today, which Req 6.63
+// and 6.64 have asked for since 2026-12-06 and only the JSON said. On
+// 2026-12-11 the table showed grafana's CVE-2026-111943 as "decided
+// (affected)", like a row of that day. A row that is both held and marked
+// says the reason once, a held row whose day is not known says no day, and a
+// row computed that day reads as before. Invented, on the event's digest:
+// the morning with no row published before, the day after it, the previous
+// status whose time does not parse, and 13.1.11 re-attested that morning.
+func TestRenderStatusIssue_OpenRowSaysItIsHeldOrNotReattested(t *testing.T) {
+	// nothing published before: the reports' three findings are new
+	fresh := heldGrafanaMorning()
+	fresh.Previous.Findings = nil
+	fresh.Now = time.Date(2026, 12, 11, 8, 44, 50, 0, time.UTC)
+	first := BuildStatus(fresh)
+	// the day after, 13.1.11 failed again: the same three are held, marked
+	dayAfter := heldGrafanaMorning()
+	dayAfter.Today, dayAfter.Previous = "2026-12-12", readBack(t, first)
+	noDay := heldGrafanaMorning()
+	noDay.Previous.GeneratedAt = "n/a"
+	goodDay := heldGrafanaMorning()
+	goodDay.Digests[0].Attestation, goodDay.Digests[0].AttestationFailed = "attested", ""
+	goodDay.Digests[0].Document = doc(stmt("CVE-2026-21728", "fixed", "2026-12-10T23:00:00Z"))
+
+	const (
+		openfga = "| grafana | CVE-2026-137181 | golang/github.com/openfga/openfga |"
+		stdlib  = "| grafana | CVE-2026-111943 | golang/stdlib |"
+		tempo   = "| grafana | CVE-2026-21728 | golang/github.com/grafana/tempo |"
+	)
+	for _, c := range []struct {
+		name   string
+		status StatusData
+		row    string // how the row starts, up to its package
+		rest   string // the rest of it, its status cell third
+	}{
+		{"held, in no report", BuildStatus(heldGrafanaMorning()), stdlib,
+			" HIGH | no | decided (affected), held since 2026-12-10, not re-attested today | 2026-10-21 | 2026-11-10 | n/a | n/a |"},
+		{"held, in the failed digest's reports", BuildStatus(heldGrafanaMorning()), openfga,
+			" HIGH | no | undecided, held since 2026-12-10, not re-attested today | 2026-12-02 | n/a | 9 / 90 | n/a |"},
+		{"new on the failed digest, not held", first, openfga,
+			" HIGH | no | undecided, not re-attested today | 2026-12-11 | n/a | 0 / 90 | n/a |"},
+		{"held and marked, the reason once", BuildStatus(dayAfter), openfga,
+			" HIGH | no | undecided, held since 2026-12-11, not re-attested today | 2026-12-11 | n/a | 1 / 90 | n/a |"},
+		{"held, its day not known", BuildStatus(noDay), openfga,
+			" HIGH | no | undecided, held, not re-attested today | 2026-12-02 | n/a | 9 / 90 | n/a |"},
+		{"computed that day", BuildStatus(goodDay), tempo,
+			" HIGH | no | decided (fixed) | 2026-08-05 | 2026-12-10 | n/a | fixed, as attested |"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var rows []string
+			for _, line := range strings.Split(RenderStatusIssue(c.status), "\n") {
+				if strings.HasPrefix(line, c.row) {
+					rows = append(rows, line)
+				}
+			}
+			if want := []string{c.row + c.rest}; !reflect.DeepEqual(rows, want) {
+				t.Errorf("the open table's row reads\n  %s\ngot\n  %s", want[0], strings.Join(rows, "\n  "))
+			}
+		})
+	}
+}
