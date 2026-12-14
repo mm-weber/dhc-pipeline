@@ -38,6 +38,16 @@
 # scripts/lint-rescan-reads.sh, not here. The condition is compared as text
 # after stripping the ends: an equivalent written another way is refused.
 #
+# One name per attempt for the page's artifact (Req 6.61, 6.62): every
+# attempt of a run uploads into the same run, and actions/deploy-pages
+# refuses a run that holds two artifacts of the name it looks for. Example:
+# on 2026-12-11 rescan run 48740732431 was re-run twice, and both times the
+# page was not deployed: 'Multiple artifacts named "github-pages" were
+# unexpectedly found for this workflow run'. So each step of the scan's job
+# that uses actions/upload-pages-artifact gives a `with: name:` containing
+# ${{ github.run_attempt }}, compared as text; without a name the action
+# takes github-pages every time. A workflow without such a step is not judged.
+#
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing scan step or an unreadable file is a refusal, not a vacuous pass.
 # Exit 1 on any violation.
@@ -62,6 +72,7 @@ if scan_job is None:
 steps = jobs[scan_job].get("steps") or []
 scan = next(i for i, s in enumerate(steps) if s.get("id") == "scan")
 STATUS_PREV_IF = "always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')"  # step status_previous (F71, Req 6.63)
+ATTEMPT = "${{ github.run_attempt }}"  # in the name of the page's artifact (Req 6.61, 6.62)
 violations = 0
 others = 0
 conc = (wf or {}).get("concurrency")
@@ -97,6 +108,15 @@ if prev is not None:
     if cond != STATUS_PREV_IF:
         what = "declares no if:" if not cond else f"has if: '{cond}'"
         print(f"::error file={path}::lint-rescan-steps: step '{name}' (id status_previous) {what}; it needs exactly if: {STATUS_PREV_IF}, so the status is built after a failed re-attestation, its failed digests keeping their last known clocks, and never after a skipped or cancelled one, which wrote no record (F71, Req 6.63)")
+        violations += 1
+for s in steps:
+    if not str(s.get("uses") or "").startswith("actions/upload-pages-artifact@"):
+        continue
+    name = s.get("name") or s.get("uses")
+    artifact = str((s.get("with") or {}).get("name") or "")
+    if ATTEMPT not in artifact:
+        what = "gives its artifact no with: name: (the action then takes github-pages every time)" if not artifact else f"names its artifact '{artifact}'"
+        print(f"::error file={path}::lint-rescan-steps: step '{name}' {what}; it needs a with: name: containing {ATTEMPT}, because every attempt of a run uploads into the same run and actions/deploy-pages refuses two artifacts of one name, so a re-run could not publish the page (Req 6.61, 6.62)")
         violations += 1
 if violations:
     print(f"lint-rescan-steps: {violations} violation(s)")
