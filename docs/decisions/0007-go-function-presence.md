@@ -1,6 +1,6 @@
 # ADR 0007: Which vulnerable functions a Go binary contains, stripped or not
 
-Date: 2026-12-11 · Status: **proposed**, accepted when the owner merges task 23.2's pull request (measured 2026-12-11, spike runs 48742388964 to 48744802479) · Requirements: Req 6.13 to 6.16, 6.69, 7.5, 7.13; design Decision 7; conductor track `go-function-presence_20261210`, task 23.2
+Date: 2026-12-11 · Status: **accepted** 2026-12-11 by the merge of #517 (measured that day, spike runs 48742388964 to 48744802479), **amended 2026-12-14** (the table holds a section beside each offset; see the amendment below) · Requirements: Req 6.13 to 6.16, 6.69, 7.5, 7.13; design Decision 7; conductor track `go-function-presence_20261210`, task 23.2
 
 ## Context
 
@@ -46,3 +46,12 @@ The record, with every command, table and what was not measured, is [`data/go-fu
 - A call-site read (`go tool objdump`) on a stripped binary: not measured, and no statement needs one today.
 - arm64 binaries: the step runs on linux/amd64, as the scan does.
 - Output file names that could collide in the scan's `gv/` folder: today's paths are distinct; phase 4 writes the step that names them.
+
+## Amendment (2026-12-14): where the address may lie, found while building the step
+
+Phase 2 built decision 1 as `triage/rescan/cmd/gofunc-address` (task 23.3). Three points are sharper than the decision's text; none changes what it decided.
+
+1. **The table holds two values per Go minor: the offset and the section the address must lie in.** `.rodata` for go1.20 to go1.25, `.gopclntab` for go1.26 and go1.27, measured for all eight minors (spike run 49299227312; section 9 of the [note](../../data/go-function-presence-2026-12-11.md)). The plan's check "outside the function table" would have refused every go1.25 binary. The section matters most for a stripped binary, where no symbol table can contradict a wrong field: on go1.26.11 the fields at 312 and 336 point into `.rodata`, on go1.27.5 those at 336 and 360, close enough to the right one for a wrong offset to look right.
+2. **The record is always read, also in a binary that keeps its symbol table.** There the symbol table is the control: another address in it is a refusal naming both. More than one place that looks like the module record is a refusal too, never the first one found.
+3. **The suite compares builds made with `-trimpath`.** Without it the recorded linker flags can move the address between the kept and the stripped build.
+4. **A Go binary for another processor than amd64 is refused by name.** "Not decided here" named arm64 as unmeasured. The review of phase 2 found the right address on six further 64-bit processors, but the step runs on linux/amd64 images only, and the suite holds nothing for the others.
