@@ -373,3 +373,49 @@ func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
 		t.Errorf("the rendered page names drill-app's removed %s nowhere", removed)
 	}
 }
+
+// The catalogue page's clocks say what the status issue's open table says of
+// a row (Req 6.61, 6.63, 6.64 as amended 2026-12-11): that it is held, since
+// when and why, or that it was drawn from a report alone. On 2026-12-11 the
+// page showed grafana's CVE-2026-111943 as "decided (affected)" beside a card
+// naming 13.1.11, which does not carry it; only that card's digest line said
+// "not re-attested today". So the test reads the row's own status cell, not
+// the page. Invented, on the event's digest: the morning with no row
+// published before, so that CVE-2026-137181 is new on it, and 13.1.11
+// re-attested that morning, whose row reads as before.
+func TestRenderCataloguePage_ClockSaysItIsHeldOrNotReattested(t *testing.T) {
+	fresh := heldGrafanaMorning()
+	fresh.Previous.Findings = nil
+	goodDay := heldGrafanaMorning()
+	goodDay.Digests[0].Attestation, goodDay.Digests[0].AttestationFailed = "attested", ""
+	goodDay.Digests[0].Document = doc(stmt("CVE-2026-21728", "fixed", "2026-12-10T23:00:00Z"))
+	defs := []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.11-alpine3.23"}}}
+
+	for _, c := range []struct {
+		name    string
+		in      StatusInputs
+		id, pkg string
+		want    string
+	}{
+		{"held", heldGrafanaMorning(), "CVE-2026-111943", "golang/stdlib",
+			"<td>decided (affected), held since 2026-12-10, not re-attested today</td>"},
+		{"new on the failed digest, not held", fresh, "CVE-2026-137181", "golang/github.com/openfga/openfga",
+			"<td>undecided, not re-attested today</td>"},
+		{"computed that day", goodDay, "CVE-2026-21728", "golang/github.com/grafana/tempo",
+			"<td>decided (fixed)</td>"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			html := RenderCataloguePage(BuildPage(BuildStatus(c.in), defs, nil))
+			// the row up to its KEV cell; the status cell is the next one
+			row := "<tr><td>grafana</td><td>" + c.id + "</td><td>" + c.pkg + "</td><td>HIGH</td><td>no</td>"
+			if n := strings.Count(html, row); n != 1 {
+				t.Fatalf("the clocks have one row starting %s; got %d", row, n)
+			}
+			_, rest, _ := strings.Cut(html, row)
+			cell, _, _ := strings.Cut(rest, "</td>")
+			if got := cell + "</td>"; got != c.want {
+				t.Errorf("the status cell of %s is %s; got %s", c.id, c.want, got)
+			}
+		})
+	}
+}
