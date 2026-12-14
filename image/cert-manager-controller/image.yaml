@@ -101,6 +101,26 @@ contents:
               - github.com/go-jose/go-jose/v4@v4.1.9
             download: true
             tidy: true
+        # Added 2026-12-14 for CVE-2026-85280, a denial of service when the
+        # module converts a YAML document with nested aliases to JSON:
+        # upstream's go.mod in this cmd submodule pins
+        # github.com/go-openapi/swag/yamlutils v0.26.0 (indirect, read
+        # 2026-12-14), fixed in v0.27.1. Upstream took v0.27.1 on release-1.21
+        # (2026-12-13) and on master, and no release carries it. The released
+        # programs contain none of the module's functions (measured
+        # 2026-12-14), so this clears the finding and closes no hole that was
+        # open. Exit condition: drop the step when an upstream release pins
+        # v0.27.1 or newer, the Renovate release pull request being the
+        # reminder (triage/LOG.md 2026-12-14).
+        - name: bump swag/yamlutils (CVE-2026-85280)
+          uses: go/bump@v2
+          work-dir: /go/src/github.com/cert-manager/cert-manager/cmd/controller
+          with:
+            deps:
+              # renovate: datasource=go depName=github.com/go-openapi/swag/yamlutils
+              - github.com/go-openapi/swag/yamlutils@v0.27.1
+            download: true
+            tidy: true
         # No test step: cmd/* submodules share the monorepo's suite, which
         # needs upstream's make tooling; functional verification is the e2e
         # suite's job (Req 5.5). Upstream ldflags recipe: make/00_mod.mk.

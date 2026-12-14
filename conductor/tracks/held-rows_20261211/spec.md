@@ -102,7 +102,7 @@ Notes: the troubleshooting row starts from what a reader sees: "the page shows f
 
 - Which rows are held, and their clocks (FR-5); the issue lifecycle
 - The re-attestation's retries: three attempts 15 seconds apart, inside cosign's own four tries, met a log that still failed uploads two hours later. Waiting longer would stretch the run through an outage with nothing to gain; the run fails closed and the next one re-decides (Req 6.54)
-- The page's deployment on a re-run, which failed on both re-runs of the event because each attempt uploads one more artifact named `github-pages` (LOG 2026-12-11): a defect of its own, put to the owner apart from this track
+- The page's deployment on a re-run, which failed on both re-runs of the event because each attempt uploads one more artifact named `github-pages` (LOG 2026-12-11): a defect of its own, fixed by #524 on 2026-12-14
 - The step summary's line, which already names the digests not re-attested (`rescan.yml`, Req 6.63)
 - The `smoke` proof (task 17.5), open with the owner
 
