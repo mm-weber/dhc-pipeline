@@ -5021,3 +5021,70 @@ func TestBuildStatus_FindingInNoReportOfAFailedDigestSaysSinceWhenAndWhyItIsHeld
 		t.Errorf("grafana's card has fifteen rows, twelve without a digest and three with the 13.1.11 digest; got %d, %d and %d", len(s.Findings), inNoReport, in13111)
 	}
 }
+
+// A row held again keeps the day it was first held since (Req 6.63 as
+// amended 2026-12-11): its clocks were computed on that day, not on the day
+// of the status they are read back from. Example: on 2026-12-11 the rescan
+// was started again. Its second attempt read the status the first had
+// published at 08:44, with grafana's fifteen rows held since 2026-12-10, and
+// grafana 13.1.11 failed again, at "scan report attestation"; its reports
+// carried the same three findings. All fifteen rows still say 2026-12-10,
+// though the previous status is now one of 2026-12-11. Each status is read
+// back from the issue body's JSON, as the next run reads it. The last step
+// is made up: that digest failing on 2026-12-12 too, when the real run
+// re-attested it. The rows say 2026-12-10 for a second day.
+func TestBuildStatus_RowHeldAgainKeepsTheDayItIsHeldSince(t *testing.T) {
+	// publish renders the body and reads back the data the next run is given
+	publish := func(s StatusData) *StatusData {
+		t.Helper()
+		raw, ok := ExtractFencedJSON(RenderStatusIssue(s))
+		if !ok {
+			t.Fatalf("no fenced json block in:\n%s", RenderStatusIssue(s))
+		}
+		back, err := ParseStatus(raw)
+		if err != nil {
+			t.Fatalf("the data does not parse back: %v", err)
+		}
+		return &back
+	}
+	// held checks the fifteen rows of one published status
+	held := func(run string, s *StatusData) {
+		t.Helper()
+		if len(s.Findings) != 15 {
+			t.Errorf("%s: grafana's fifteen rows are published; got %d", run, len(s.Findings))
+		}
+		for _, r := range s.Findings {
+			if r.HeldSince != "2026-12-10" {
+				t.Errorf("%s: %s on %s is held since \"2026-12-10\", the day its clocks were computed; got %q", run, r.ID, r.Package, r.HeldSince)
+			}
+			if r.HeldReason != "not re-attested today" {
+				t.Errorf("%s: %s on %s is held as \"not re-attested today\"; got %q", run, r.ID, r.Package, r.HeldReason)
+			}
+		}
+	}
+
+	// the first attempt, published at 08:44
+	in := heldGrafanaMorning()
+	in.Now = time.Date(2026, 12, 11, 8, 44, 50, 0, time.UTC)
+	first := publish(BuildStatus(in))
+	if first.GeneratedAt != "2026-12-11T08:44:50Z" {
+		t.Fatalf("the first attempt's status is generated 2026-12-11T08:44:50Z; got %q", first.GeneratedAt)
+	}
+	held("the first attempt", first)
+
+	// the second attempt, the same day: its previous status is the first's
+	in = heldGrafanaMorning()
+	in.Now = time.Date(2026, 12, 11, 10, 47, 59, 0, time.UTC)
+	in.Previous = first
+	in.Digests[0].AttestationFailed = "scan report attestation"
+	second := publish(BuildStatus(in))
+	held("the second attempt", second)
+
+	// the next day, the digest failing once more: its previous status is the
+	// second attempt's
+	in = heldGrafanaMorning()
+	in.Today = "2026-12-12"
+	in.Now = time.Date(2026, 12, 12, 0, 4, 47, 0, time.UTC)
+	in.Previous = second
+	held("the next day", publish(BuildStatus(in)))
+}
