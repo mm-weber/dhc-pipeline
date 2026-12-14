@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"debug/elf"
 	"errors"
 	"os"
 	"os/exec"
@@ -23,6 +24,27 @@ func TestGofuncAddress_PrintsTheAddressTheSymbolTableNames(t *testing.T) {
 	}
 	if want := nmAddress(t, bin) + "\n"; stdout != want {
 		t.Errorf("stdout is %q; want %q, the address go tool nm lists for go:func.*", stdout, want)
+	}
+	if stderr != "" {
+		t.Errorf("stderr must stay empty; got %q", stderr)
+	}
+}
+
+// Req 6.13: most released binaries are stripped, and then only the Go runtime's
+// own module record still holds the address. Stripping does not move it, so the
+// same program built with its symbol table says what the answer must be.
+func TestGofuncAddress_PrintsTheSameAddressForTheStrippedBuild(t *testing.T) {
+	want := nmAddress(t, buildProgram(t, "local", "")) + "\n"
+	stripped := buildProgram(t, "local", "-s -w")
+	requireNoSymbolTable(t, stripped)
+
+	exit, stdout, stderr := runGofuncAddress(t, stripped)
+
+	if exit != 0 {
+		t.Errorf("exit %d; want 0", exit)
+	}
+	if stdout != want {
+		t.Errorf("stdout is %q; want %q, the address go tool nm lists in the unstripped build", stdout, want)
 	}
 	if stderr != "" {
 		t.Errorf("stderr must stay empty; got %q", stderr)
@@ -68,6 +90,20 @@ func runGofuncAddress(t *testing.T, args ...string) (exit int, stdout, stderr st
 		t.Fatal(err)
 	}
 	return cmd.ProcessState.ExitCode(), so.String(), se.String()
+}
+
+// requireNoSymbolTable stops the test when the binary still has a symbol table:
+// the command could then read the address there, and the test would prove nothing.
+func requireNoSymbolTable(t *testing.T, bin string) {
+	t.Helper()
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if s := f.SectionByType(elf.SHT_SYMTAB); s != nil {
+		t.Fatalf("the stripped build still has the symbol table %s", s.Name)
+	}
 }
 
 // nmAddress is the address go tool nm lists for go:func.*, as 0x plus hex. It
