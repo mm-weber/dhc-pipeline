@@ -5601,3 +5601,50 @@ plan's deviations log, closed by its own failing case and fix.
 built all seven definitions, each job green at its step `meta`, which since
 #507 calls `scripts/lint-definition-registry.sh` for its definition: the
 first run of that call on main. Noted in row 7.15.
+
+## 2026-12-14: fix by fetch-phase module bump, CVE-2026-85280, swag/yamlutils in the three cert-manager images (#520)
+
+*Images: cert-manager-controller, cert-manager-webhook, cert-manager-cainjector.*
+
+`yamlutils.YAMLToJSON` walks an aliased YAML node again on every reference, so a
+short document with nested aliases can crash the process that converts it: HIGH,
+EPSS 0.0056 (48th percentile), not in CISA KEV, filed by the rescan on
+2026-12-12 as #520 against all three images. v1.21.3's go.mod pins
+`github.com/go-openapi/swag/yamlutils` v0.26.0, indirect, in each of the three
+cmd submodules; the fix is in v0.27.1 (GHSA-hwp8-w8pv-xq8f).
+
+**The released programs do not contain the function.** Measured on 2026-12-14 on
+the six binaries of the 1.21.3-alpine3.23 release, with the reader of
+`data/go-function-presence-2026-12-11.md` (branch `f67-spike`), offline:
+
+| Image | amd64 | arm64 |
+|---|---|---|
+| controller | `sha256:e39405e61ce6ad81783ece7ca4cdfa9b80b649e2c6aecee278f17762af7c5194` | `sha256:9436e303b053d584d7491b2d96b4465162646ee260b3ec07264af92acb5615e0` |
+| webhook | `sha256:1b2aa1e806d7cb8b867542bcea53b5e0ae08705ad865999cd27be9451a149ae8` | `sha256:807cb5e934beda85672a60db0a8d2e3e46316efe2ccd25ae3536252449e895b3` |
+| cainjector | `sha256:fc0a19c617fefb3559c4bd270893db17186c3d2b039795e45e98115f7106a171` | `sha256:54012884824370018b3de1c1656ea44b22081a24392a9ae1ca9fabcad84462b4` |
+
+Absent from all six, as a copy of its own and as an inlined one: `YAMLToJSON`,
+six functions behind it, `BytesToYAMLDoc`, the package's two map methods, and
+the callers `swag.YAMLToJSON`, `swag.BytesToYAMLDoc`, `loading.YAMLDoc` and
+`loading.YAMLData`. The package's path stands in the module list and nowhere
+else in the six files, so no other function of it is there either. Found in
+all six, so the reading does see both kinds: `runtime.main` as a copy of its own,
+`swag/jsonname.NewNameProvider` and `sigs.k8s.io/yaml.YAMLToJSON` inlined. The
+scanners match the module list, which is why they report it.
+
+**Decision: fix** (the owner's call, 2026-12-14). A `go/bump@v2` step in each
+definition's fetch phase, `github.com/go-openapi/swag/yamlutils@v0.27.1` with its
+`# renovate:` marker, the lane of the 2026-11-09 entry. Upstream made the same
+change: v0.27.1 on release-1.21 (cert-manager 9738, merged 2026-12-13) and on
+master, and no release carries it, v1.21.3 being the latest stable one. Exit
+condition: drop the step when an upstream release pins v0.27.1 or newer.
+
+**Why not a `not_affected` statement, which the measurement would support.** A
+statement names one published tag (Req 6.20), so it would be measured again for
+every cert-manager release, and a scanner that does not read it goes on reporting
+HIGH. The pin clears the finding for every reader at once. The measurement stays
+here as the answer to whether the released images were exposed: they were not.
+
+**What it unblocks.** This finding is the one uncovered thing the scan gate names
+on both open Renovate pull requests that build cert-manager, #431 (x/net v0.65.0)
+and #418 (the build layer), read from their check runs of 2026-12-14.
