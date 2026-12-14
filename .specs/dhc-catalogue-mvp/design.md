@@ -1041,7 +1041,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      the time of the status build as a UTC timestamp to the second (RFC 3339), compared
      whole. Until cluster 3.4 it was the day alone, so a second run of one day could pass
      on the page the earlier run had deployed. The day the clocks count from stays a
-     separate date. The page is a
+     separate date. The artifact is named by the run's attempt (2026-12-14): every
+     attempt uploads into the same run and the deploy action refuses two of one name,
+     which left the page old after both re-runs of 2026-12-11. The name reaches the page
+     job as the rescan job's output, never computed there, since GitHub can re-run the
+     page job alone. The page is a
      fork switch, `release.page` in the policy file read through `release-policy.sh`: a
      fork without Pages turns it off and the rescan stays green. Enabling Pages (source:
      GitHub Actions) is an owner setting, register row M23. No arithmetic happens in the

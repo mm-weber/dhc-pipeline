@@ -136,6 +136,98 @@ fresh; status_wf "always() && steps.reattest.outcome != 'skipped'"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "status_previous letting a cancelled re-attestation through fails naming it and the condition" 1 "$rc" "$out" "step 'previous status issue'" "$STATUS_PREV_IF_GOOD"
 
+# 10: each attempt of a run uploads the catalogue page under a name of its
+#    own. On 2026-12-11 rescan run 48740732431 was re-run twice, and both
+#    times the job "publish the catalogue page" failed at actions/deploy-pages
+#    with 'Multiple artifacts named "github-pages" were unexpectedly found for
+#    this workflow run. Artifact count is 2' (then 3): every attempt uploads
+#    into the same run, actions/upload-pages-artifact names its artifact
+#    github-pages unless told otherwise, and deploy-pages refuses more than one
+#    of a name. So a step of the scan's job that uses
+#    actions/upload-pages-artifact gives a with: name: containing
+#    ${{ github.run_attempt }}. Here the step gives a path and no name:, the
+#    shape of that day, and fails naming the step and the missing expression
+fresh
+wf '      - name: scan' '        id: scan' '        run: true' \
+   '      - name: upload the catalogue page' "        if: always() && steps.scan.outcome == 'success'" '        uses: actions/upload-pages-artifact@abc' '        with:' '          path: rescan-out/site'
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page upload without a name of its own per attempt is refused naming the step" 1 "$rc" "$out" "step 'upload the catalogue page'" "github.run_attempt"
+# the same step with a name that is the run's and not the attempt's: run_id
+# stays the same when a run is re-run, so the second attempt uploads the name
+# a second time
+printf '          name: github-pages-${{ github.run_id }}\n' >> "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page upload named by the run and not by the attempt is refused naming the step and the name" 1 "$rc" "$out" "step 'upload the catalogue page'" 'github-pages-${{ github.run_id }}'
+
+# 11: the deploy step takes the artifact's name from the scan's job and does
+#    not compute it. GitHub's "Re-run failed jobs" can start the page job
+#    alone in attempt 2: there github-pages-${{ github.run_attempt }} says
+#    github-pages-2, while the rescan job uploaded github-pages-1 in attempt 1
+#    and did not run again, so the deployment looks for an artifact nobody
+#    uploaded. GitHub keeps the outputs of a job that is not run again, so a
+#    step using actions/deploy-pages gives with: artifact_name: as exactly an
+#    output of the scan's job, ${{ needs.<its id>.outputs.<key> }}. The rule is
+#    measured when the scan's job uploads a page; case 7's workflows deploy
+#    without an upload and are not judged. Here the upload is right, the output
+#    is there, and the deploy step computes the name all the same
+fresh
+wf '      - name: scan' '        id: scan' '        run: true' \
+   '      - name: upload the catalogue page' "        if: always() && steps.scan.outcome == 'success'" '        uses: actions/upload-pages-artifact@abc' '        with:' '          path: rescan-out/site' '          name: github-pages-${{ github.run_attempt }}'
+sed -i 's/^    runs-on: ubuntu-latest$/&\n    outputs:\n      page_artifact: github-pages-${{ github.run_attempt }}/' "$SB/rescan.yml"
+printf '  page:\n    needs: rescan\n    if: always() && needs.rescan.outputs.page_artifact != %s\n    runs-on: ubuntu-latest\n    steps:\n      - name: deploy the catalogue page\n        uses: actions/deploy-pages@abc\n        with:\n          artifact_name: github-pages-${{ github.run_attempt }}\n' "''" >> "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a deploy step that computes the artifact's name itself is refused naming the step and the scan job's outputs" 1 "$rc" "$out" "step 'deploy the catalogue page'" "needs.rescan.outputs"
+# the same step without a with:, the shape of rescan.yml on 2026-12-11: the
+# action then looks for github-pages, a name no attempt uploads any more
+sed -i '/^  page:$/,$ { /^        with:$/d; /^          artifact_name:/d }' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a deploy step without an artifact_name is refused naming the step" 1 "$rc" "$out" "step 'deploy the catalogue page'" "artifact_name"
+
+# 12: the output the deploy step names carries the name the upload used. An
+#    invented example: the upload says github-pages-${{ github.run_attempt }}
+#    and the output github-page-${{ github.run_attempt }}, one letter lost. The
+#    deploy step has the right form, and deploy-pages looks for an artifact
+#    nobody uploaded, every day and not only on a re-run. An output the scan's
+#    job does not declare is the same fault: GitHub hands over an empty text.
+#    So the key is one of the job's outputs, and its text is the upload's
+#    with: name:. Each fails naming the key; the first names both texts too
+page_wf() { # the text of output page_artifact, the deploy step's artifact_name:
+  wf '      - name: scan' '        id: scan' '        run: true' \
+     '      - name: upload the catalogue page' "        if: always() && steps.scan.outcome == 'success'" '        uses: actions/upload-pages-artifact@abc' '        with:' '          path: rescan-out/site' '          name: github-pages-${{ github.run_attempt }}'
+  sed -i "s/^    runs-on: ubuntu-latest\$/&\n    outputs:\n      page_artifact: $1/" "$SB/rescan.yml"
+  printf '  page:\n    needs: rescan\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - name: deploy the catalogue page\n        uses: actions/deploy-pages@abc\n        with:\n          artifact_name: %s\n' "$2" >> "$SB/rescan.yml"
+}
+fresh; page_wf 'github-page-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artifact }}'
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "an output whose text is not the upload's name is refused naming the output and both texts" 1 "$rc" "$out" "page_artifact" 'github-page-${{ github.run_attempt }}' 'github-pages-${{ github.run_attempt }}'
+fresh; page_wf 'github-pages-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artefact }}'
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a deploy step naming an output the scan's job does not declare is refused naming it" 1 "$rc" "$out" "page_artefact"
+
+# 13: a job whose deploy step takes the name from the scan's job lists that
+#    job in its needs:. An invented example: the line needs: rescan is lost
+#    from the page job. On GitHub needs.rescan is then empty, so the repo's own
+#    page job, keyed on needs.rescan.outputs.page == 'true', is skipped every
+#    day, and a skipped job is not red: the page grows old in silence. Fails
+#    naming the job and the line it needs. A needs: that lists the scan's job
+#    among others is as good and passes
+fresh; page_wf 'github-pages-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artifact }}'
+sed -i '/^    needs: rescan$/d' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page job that does not need the scan's job is refused naming it" 1 "$rc" "$out" "job 'page'" "needs: rescan"
+fresh; page_wf 'github-pages-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artifact }}'
+sed -i 's/^    needs: rescan$/    needs: [rescan, other]/' "$SB/rescan.yml"
+printf '  other:\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n' >> "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page job that needs the scan's job among others passes" 0 "$rc" "$out" "2 other job(s) conditioned on always()"
+# a job whose name only begins with the scan job's is another job: the names
+# are compared whole, not searched as text
+fresh; page_wf 'github-pages-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artifact }}'
+sed -i 's/^    needs: rescan$/    needs: rescan-other/' "$SB/rescan.yml"
+printf '  rescan-other:\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n' >> "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page job that needs only a job of a longer name is refused naming both" 1 "$rc" "$out" "job 'page'" "needs: rescan-other"
+
 out=$("$LINT" "$HERE/../.github/workflows/rescan.yml" 2>&1); rc=$?
 expect "the repo's rescan.yml passes the lint" 0 "$rc" "$out"
 
