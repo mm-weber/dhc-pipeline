@@ -9,10 +9,9 @@
 //	gofunc-address <binary>
 //
 // Exit 0: stdout is the address, 0x plus lowercase hex. Exit 1: the binary
-// cannot be read, holds the address in neither place, or has only the module
-// record and was built by a Go release whose record the command does not know;
-// stdout is empty and stderr gives the reason in one line. Exit 2: wrong number
-// of arguments.
+// cannot be read, was built by a Go release whose module record the command does
+// not know, or holds the address in neither place; stdout is empty and stderr
+// gives the reason in one line. Exit 2: wrong number of arguments.
 package main
 
 import (
@@ -54,13 +53,23 @@ func main() {
 }
 
 // gofuncAddress is the value of the symbol go:func.* where the binary's symbol
-// table names it, and the address in the module record where it does not.
+// table names it, and the address in the module record where it does not. A
+// release missing from gofuncOffsets is refused before either is read: nobody has
+// measured where it keeps that data, and a wrong address looks like any other.
 func gofuncAddress(path string) (uint64, error) {
 	f, err := elf.Open(path)
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
+	info, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	offset, known := gofuncOffsets[version.Lang(info.GoVersion)]
+	if !known {
+		return 0, fmt.Errorf("built by %q, a Go release whose module record this command does not know", info.GoVersion)
+	}
 	symbols, err := f.Symbols()
 	if err != nil && !errors.Is(err, elf.ErrNoSymbols) {
 		return 0, err
@@ -69,14 +78,6 @@ func gofuncAddress(path string) (uint64, error) {
 		if s.Name == "go:func.*" {
 			return s.Value, nil
 		}
-	}
-	info, err := buildinfo.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	offset, known := gofuncOffsets[version.Lang(info.GoVersion)]
-	if !known {
-		return 0, fmt.Errorf("no symbol go:func.* and no known offset for it in the module record of %q", info.GoVersion)
 	}
 	return addressInModuleRecord(f, offset)
 }
