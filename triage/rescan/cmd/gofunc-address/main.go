@@ -9,19 +9,36 @@
 //	gofunc-address <binary>
 //
 // Exit 0: stdout is the address, 0x plus lowercase hex. Exit 1: the binary
-// cannot be read or holds the address in neither place; stdout is empty and
-// stderr gives the reason in one line. Exit 2: wrong number of arguments.
+// cannot be read, holds the address in neither place, or has only the module
+// record and was built by a Go release whose record the command does not know;
+// stdout is empty and stderr gives the reason in one line. Exit 2: wrong number
+// of arguments.
 package main
 
 import (
+	"debug/buildinfo"
 	"debug/elf"
 	"errors"
 	"fmt"
+	"go/version"
 	"os"
 )
 
-// gofuncOffset is where the module record of go1.20 to go1.26 holds the address of go:func.*.
-const gofuncOffset = 320
+// gofuncOffsets is where the module record holds the address of go:func.*, by Go
+// minor release: the field gofunc of the struct moduledata in the release's
+// src/runtime/symtab.go. Every minor is written out, because a release nobody
+// measured must not inherit an offset. A new release needs its entry here and its
+// case in TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows.
+var gofuncOffsets = map[string]int{
+	"go1.20": 320,
+	"go1.21": 320,
+	"go1.22": 320,
+	"go1.23": 320,
+	"go1.24": 320,
+	"go1.25": 320,
+	"go1.26": 320,
+	"go1.27": 344,
+}
 
 func main() {
 	if len(os.Args) != 2 {
@@ -53,14 +70,22 @@ func gofuncAddress(path string) (uint64, error) {
 			return s.Value, nil
 		}
 	}
-	return addressInModuleRecord(f)
+	info, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	offset, known := gofuncOffsets[version.Lang(info.GoVersion)]
+	if !known {
+		return 0, fmt.Errorf("no symbol go:func.* and no known offset for it in the module record of %q", info.GoVersion)
+	}
+	return addressInModuleRecord(f, offset)
 }
 
 // addressInModuleRecord finds the runtime's module record in the writable data
-// and reads the address of go:func.* from it. The record starts with the address
-// of the function table, the section .gopclntab; its second field points inside
-// that section, which tells the record from a lone pointer to the table.
-func addressInModuleRecord(f *elf.File) (uint64, error) {
+// and reads the address of go:func.* at the given offset in it. The record starts
+// with the address of the function table, the section .gopclntab; its second field
+// points inside that section, which tells the record from a lone pointer to the table.
+func addressInModuleRecord(f *elf.File, offset int) (uint64, error) {
 	table := f.Section(".gopclntab")
 	if table == nil {
 		return 0, errors.New("no symbol go:func.* and no section .gopclntab")
@@ -73,10 +98,10 @@ func addressInModuleRecord(f *elf.File) (uint64, error) {
 		if err != nil {
 			return 0, fmt.Errorf("section %s: %w", s.Name, err)
 		}
-		for ; len(data) >= gofuncOffset+8; data = data[8:] {
+		for ; len(data) >= offset+8; data = data[8:] {
 			first, second := f.ByteOrder.Uint64(data), f.ByteOrder.Uint64(data[8:])
 			if first == table.Addr && second >= table.Addr && second < table.Addr+table.Size {
-				return f.ByteOrder.Uint64(data[gofuncOffset:]), nil
+				return f.ByteOrder.Uint64(data[offset:]), nil
 			}
 		}
 	}
