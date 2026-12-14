@@ -660,7 +660,7 @@ func BuildStatus(in StatusInputs) StatusData {
 	previous := map[findingKey]FindingClock{}
 	previousOrder := []findingKey{}
 	fixedSeen := map[findingKey]string{} // the published first seen of each fixed row a rollover leaves behind
-	previousDay := ""                    // the day the previous status was generated, the day a row held from it was last computed
+	previousDay := ""                    // the day the previous status was generated, the day its rows not held were last computed
 	if in.Previous != nil {
 		if t, ok := parseTime(in.Previous.GeneratedAt); ok {
 			previousDay = t.Format("2006-01-02")
@@ -851,6 +851,17 @@ func BuildStatus(in StatusInputs) StatusData {
 		}
 	}
 
+	// held marks a row that keeps the clocks of its previous row p: since the
+	// day p itself says it is held since, else the day of the previous status,
+	// so a row held again keeps its first day (Req 6.63, 6.64 as amended
+	// 2026-12-11).
+	held := func(f *FindingClock, p FindingClock) {
+		f.HeldSince, f.HeldReason = previousDay, DigestNotReattestedToday
+		if p.HeldSince != "" {
+			f.HeldSince = p.HeldSince
+		}
+	}
+
 	// rows: what is present today, then what the previous data knew and today does not list
 	rows := []FindingClock{}
 	seen := map[findingKey]bool{}
@@ -899,7 +910,7 @@ func BuildStatus(in StatusInputs) StatusData {
 			if ok && p.Status != "fixed" {
 				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
 				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested, f.Attestation = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested, p.Attestation
-				f.HeldSince, f.HeldReason = previousDay, DigestNotReattestedToday
+				held(&f, p)
 			} else {
 				f.Status, f.FirstSeen, f.Attestation = "undecided", earlier(a.untrustedSeen, fixedFirst), DigestNotReattestedToday
 				if ok {
@@ -970,7 +981,7 @@ func BuildStatus(in StatusInputs) StatusData {
 			// final (Req 6.63, 6.64 as amended 2026-12-11)
 			f.Attestation = p.Attestation
 			if p.Status != "fixed" {
-				f.HeldSince, f.HeldReason = previousDay, DigestNotReattestedToday
+				held(&f, p)
 			}
 		}
 		rows = append(rows, f)
