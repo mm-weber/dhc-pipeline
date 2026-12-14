@@ -965,8 +965,13 @@ func BuildStatus(in StatusInputs) StatusData {
 			}
 		default:
 			// not looked at completely today: carried as published, its
-			// "not re-attested today" mark included (Req 6.63, 6.64)
+			// "not re-attested today" mark included, and marked held since
+			// the day it was computed, unless it says fixed: a fix date is
+			// final (Req 6.63, 6.64 as amended 2026-12-11)
 			f.Attestation = p.Attestation
+			if p.Status != "fixed" {
+				f.HeldSince, f.HeldReason = previousDay, DigestNotReattestedToday
+			}
 		}
 		rows = append(rows, f)
 	}
