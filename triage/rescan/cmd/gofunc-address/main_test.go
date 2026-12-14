@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/buildinfo"
 	"debug/elf"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"go/version"
@@ -357,6 +358,31 @@ func TestGofuncAddress_RefusesWhatItCannotRead(t *testing.T) {
 	}
 }
 
+// Req 6.16: Go's ELF reader believes what a file says about itself, and a symbol table
+// that claims to have no bytes makes it crash. The crash exits with 2, the code for a
+// wrong number of arguments, so whoever runs the command would look for the fault in the
+// call and not in the file.
+func TestGofuncAddress_RefusesAMalformedELFFileWithoutACrash(t *testing.T) {
+	bin := buildProgram(t, "local", "")
+	claimEmptySymbolTable(t, bin)
+
+	exit, stdout, stderr := runGofuncAddress(t, bin)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1", exit)
+	}
+	if stdout != "" {
+		t.Errorf("stdout must stay empty; got %q", stdout)
+	}
+	reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+	if !named || strings.TrimSpace(reason) == "" || strings.Index(reason, "\n") != len(reason)-1 {
+		t.Errorf("stderr is %q; want one line that names the binary %s and then a reason", stderr, bin)
+	}
+	if strings.Contains(reason, "panic") || strings.Contains(reason, "runtime error") {
+		t.Errorf("stderr is %q; want a reason, not a crash", stderr)
+	}
+}
+
 // sourceWithSpareRecord is a program with room in its writable data for a second
 // module record. Each value there is found by itself and replaced: the one at offset
 // 0, at 8, and at 320 (40 times 8), where the record holds the address of go:func.*
@@ -537,6 +563,39 @@ func moveGofuncSymbol(t *testing.T, bin string) string {
 		t.Fatal(err)
 	}
 	return fmt.Sprintf("%#x", moved)
+}
+
+// claimEmptySymbolTable sets the size in the section header of .symtab to 0. The table
+// itself and everything else in the file stay as they were. debug/elf does not say where
+// a section header is, so its place is worked out from the ELF header.
+func claimEmptySymbolTable(t *testing.T, bin string) {
+	t.Helper()
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	i := slices.IndexFunc(f.Sections, func(s *elf.Section) bool { return s.Name == ".symtab" })
+	if i < 0 || f.Sections[i].Size == 0 {
+		t.Fatal("the program has no symbol table to start with; it must keep it")
+	}
+	file, err := os.OpenFile(bin, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	var header elf.Header64
+	if err := binary.Read(file, f.ByteOrder, &header); err != nil {
+		t.Fatal(err)
+	}
+	// The size is the 8 bytes at offset 32 of a section header.
+	place := int64(header.Shoff) + int64(i)*int64(header.Shentsize) + 32
+	if _, err := file.WriteAt(make([]byte, 8), place); err != nil {
+		t.Fatal(err)
+	}
+	if start, end := sectionRange(t, bin, ".symtab"); start != end {
+		t.Fatalf("the section header of .symtab still gives it %d bytes; want 0", end-start)
+	}
 }
 
 // startOfText is the address of the binary's first instruction section: a real
