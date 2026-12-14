@@ -220,6 +220,13 @@ sed -i 's/^    needs: rescan$/    needs: [rescan, other]/' "$SB/rescan.yml"
 printf '  other:\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n' >> "$SB/rescan.yml"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "a page job that needs the scan's job among others passes" 0 "$rc" "$out" "2 other job(s) conditioned on always()"
+# a job whose name only begins with the scan job's is another job: the names
+# are compared whole, not searched as text
+fresh; page_wf 'github-pages-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artifact }}'
+sed -i 's/^    needs: rescan$/    needs: rescan-other/' "$SB/rescan.yml"
+printf '  rescan-other:\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n' >> "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page job that needs only a job of a longer name is refused naming both" 1 "$rc" "$out" "job 'page'" "needs: rescan-other"
 
 out=$("$LINT" "$HERE/../.github/workflows/rescan.yml" 2>&1); rc=$?
 expect "the repo's rescan.yml passes the lint" 0 "$rc" "$out"
