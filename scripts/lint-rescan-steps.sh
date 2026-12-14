@@ -47,6 +47,12 @@
 # that uses actions/upload-pages-artifact gives a `with: name:` containing
 # ${{ github.run_attempt }}, compared as text; without a name the action
 # takes github-pages every time. A workflow without such a step is not judged.
+# With such a step, each step of any job that uses actions/deploy-pages takes
+# the name from the scan's job: `with: artifact_name:` is exactly
+# ${{ needs.<the scan job's id>.outputs.<key> }}, compared as text after
+# stripping the ends. Example: "Re-run failed jobs" starts the page job alone
+# in attempt 2; a name computed there says github-pages-2, while the rescan
+# job uploaded github-pages-1 and did not run again. Its outputs are kept.
 #
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing scan step or an unreadable file is a refusal, not a vacuous pass.
@@ -57,7 +63,7 @@ WF="${1:-$(cd "$(dirname "$0")/.." && pwd)/.github/workflows/rescan.yml}"
 [ -f "$WF" ] || { echo "::error::lint-rescan-steps: ${WF} does not exist"; exit 1; }
 
 python3 - "$WF" <<'PY'
-import sys, yaml
+import re, sys, yaml
 path = sys.argv[1]
 try:
     wf = yaml.safe_load(open(path))
@@ -109,14 +115,22 @@ if prev is not None:
         what = "declares no if:" if not cond else f"has if: '{cond}'"
         print(f"::error file={path}::lint-rescan-steps: step '{name}' (id status_previous) {what}; it needs exactly if: {STATUS_PREV_IF}, so the status is built after a failed re-attestation, its failed digests keeping their last known clocks, and never after a skipped or cancelled one, which wrote no record (F71, Req 6.63)")
         violations += 1
-for s in steps:
-    if not str(s.get("uses") or "").startswith("actions/upload-pages-artifact@"):
-        continue
+uploads = [s for s in steps if str(s.get("uses") or "").startswith("actions/upload-pages-artifact@")]
+for s in uploads:
     name = s.get("name") or s.get("uses")
     artifact = str((s.get("with") or {}).get("name") or "")
     if ATTEMPT not in artifact:
         what = "gives its artifact no with: name: (the action then takes github-pages every time)" if not artifact else f"names its artifact '{artifact}'"
         print(f"::error file={path}::lint-rescan-steps: step '{name}' {what}; it needs a with: name: containing {ATTEMPT}, because every attempt of a run uploads into the same run and actions/deploy-pages refuses two artifacts of one name, so a re-run could not publish the page (Req 6.61, 6.62)")
+        violations += 1
+output = f"${{{{ needs.{scan_job}.outputs."  # the deploy step's artifact_name, up to the output's key
+deploys = [s for j in jobs.values() for s in ((j or {}).get("steps") or []) if str(s.get("uses") or "").startswith("actions/deploy-pages@")]
+for s in deploys if uploads else []:
+    name = s.get("name") or s.get("uses")
+    artifact = str((s.get("with") or {}).get("artifact_name") or "").strip()
+    if not re.fullmatch(re.escape(output) + r"[A-Za-z0-9_-]+ \}\}", artifact):
+        what = "gives no with: artifact_name: (the action then looks for github-pages)" if not artifact else f"has artifact_name: '{artifact}'"
+        print(f"::error file={path}::lint-rescan-steps: step '{name}' {what}; it needs with: artifact_name: to be exactly {output}<key> }}}}, the name job '{scan_job}' uploaded under, because a re-run can start this job alone, where its own attempt number names an artifact nobody uploaded (Req 6.61, 6.62)")
         violations += 1
 if violations:
     print(f"lint-rescan-steps: {violations} violation(s)")
