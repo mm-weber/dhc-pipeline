@@ -318,6 +318,16 @@ type FindingClock struct {
 	// otherwise.
 	Attestation string `json:"attestation,omitempty"`
 
+	// HeldSince and HeldReason mark a row held at its last published clocks
+	// because its repository was not looked at completely today (Req 6.63,
+	// 6.64 as amended 2026-12-11): the day those clocks were last computed
+	// (YYYY-MM-DD) and why they were not computed today. Example: on
+	// 2026-12-11 the re-attestation of grafana 13.1.11 failed, so its
+	// CVE-2026-137181 kept the row of the status of 2026-12-10: held since
+	// "2026-12-10", "not re-attested today". Absent on every other row.
+	HeldSince  string `json:"held_since,omitempty"`
+	HeldReason string `json:"held_reason,omitempty"`
+
 	// Attested is the decision as the statement the clock was read from
 	// states it (Req 6.47 as amended; task 15.9); carried forward for a
 	// finding absent today, absent for one that never had a statement.
@@ -650,7 +660,11 @@ func BuildStatus(in StatusInputs) StatusData {
 	previous := map[findingKey]FindingClock{}
 	previousOrder := []findingKey{}
 	fixedSeen := map[findingKey]string{} // the published first seen of each fixed row a rollover leaves behind
+	previousDay := ""                    // the day the previous status was generated, the day a row held from it was last computed
 	if in.Previous != nil {
+		if t, ok := parseTime(in.Previous.GeneratedAt); ok {
+			previousDay = t.Format("2006-01-02")
+		}
 		for _, f := range in.Previous.Findings {
 			k := findingKey{f.Repository, f.ID, f.Package}
 			if in.Rollover && f.Status == "fixed" {
@@ -873,7 +887,8 @@ func BuildStatus(in StatusInputs) StatusData {
 			// Carried only by digests not trusted today, failed or skipped
 			// (Req 6.63, 6.64): no document of theirs was read, so the row
 			// last published is held as it was, decision and clocks alike,
-			// rather than read undecided from a report alone. With no
+			// rather than read undecided from a report alone, and marked held
+			// since the day it was computed (as amended 2026-12-11). With no
 			// previous row it is undecided from today's report, marked not
 			// re-attested today. A previous row that says fixed is not kept
 			// (Req 6.63 and 6.64 as amended 2026-12-06): the report carries
@@ -884,6 +899,7 @@ func BuildStatus(in StatusInputs) StatusData {
 			if ok && p.Status != "fixed" {
 				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
 				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested, f.Attestation = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested, p.Attestation
+				f.HeldSince, f.HeldReason = previousDay, DigestNotReattestedToday
 			} else {
 				f.Status, f.FirstSeen, f.Attestation = "undecided", earlier(a.untrustedSeen, fixedFirst), DigestNotReattestedToday
 				if ok {
