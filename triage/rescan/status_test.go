@@ -4870,3 +4870,106 @@ func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *t
 		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |",
 		noRecord)
 }
+
+// -----------------------------------------------------------------------------
+// Req 6.63 as amended 2026-12-11: a held row says since when and why
+// -----------------------------------------------------------------------------
+
+// The digests of the event of 2026-12-11: grafana 13.1.7, the supported one
+// when the status of the evening before was computed, and 13.1.11, the
+// supported one the next morning, with its two platform manifests.
+const (
+	grafana1317Idx    = "sha256:617c90bfc75e820fa1af5d11325c7f483dae7a0e49b4d528b7e84d02c4a35655"
+	grafana13111Idx   = "sha256:b6974949418cbd4c8dc2a8178fd9449a8072ce3ba050ad7c1b5d384eef9b3991"
+	grafana13111Amd64 = "sha256:b2ce3f12aabe499707298e184b631a12571b2bc29abe34c94865be976713e3e3"
+	grafana13111Arm64 = "sha256:00ff7767071e28e1b941d22339b708900024aca6e8d32db4c6c54f9170ac062e"
+)
+
+// heldGrafanaMorning is what the status was built from on the morning of
+// 2026-12-11 (rescan run 48740732431), grafana alone. The previous status is
+// the one generated 2026-12-10T23:21:58Z: fifteen rows computed on 13.1.7,
+// as published but without their attested texts. Today's one supported digest
+// is 13.1.11, scanned on both platforms, its re-attestation failed at
+// "openvex attestation" while the transparency log failed its uploads; its
+// reports carry three of the fifteen findings, the one on openfga and the
+// two on tempo. The reports' time is set to the run's first minutes: no
+// published status states it, and no held row reads it.
+func heldGrafanaMorning() StatusInputs {
+	const (
+		kinOpenAPI = "pkg:golang/github.com/getkin/kin-openapi"
+		goJose     = "pkg:golang/github.com/go-jose/go-jose/v4"
+		openfga    = "pkg:golang/github.com/openfga/openfga"
+		tempo      = "pkg:golang/github.com/grafana/tempo"
+		xNet       = "pkg:golang/golang.org/x/net"
+		stdlib     = "pkg:golang/stdlib"
+	)
+	row := func(id, pkg, status, decision, firstSeen, decided string) FindingClock {
+		return FindingClock{Repository: grafanaRepo, ID: id, Package: pkg, Severity: "HIGH", Digests: []string{grafana1317Idx},
+			Status: status, Decision: decision, FirstSeen: firstSeen, Decided: decided}
+	}
+	in := policyInputs("2026-12-11")
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-10T23:21:58Z", Findings: []FindingClock{
+		row("CVE-2026-100349", kinOpenAPI, "decided", "not_affected", "2026-10-18T11:20:17.263009915Z", "2026-10-21T00:00:00Z"),
+		row("CVE-2026-100351", kinOpenAPI, "decided", "not_affected", "2026-10-16T11:34:25.476940571Z", "2026-10-21T00:00:00Z"),
+		row("CVE-2026-100352", kinOpenAPI, "decided", "not_affected", "2026-10-16T11:34:25.476940571Z", "2026-10-23T00:00:00Z"),
+		row("CVE-2026-100353", kinOpenAPI, "decided", "not_affected", "2026-10-16T11:34:25.476940571Z", "2026-10-21T00:00:00Z"),
+		row("CVE-2026-100354", kinOpenAPI, "decided", "not_affected", "2026-10-16T11:34:25.476940571Z", "2026-10-23T00:00:00Z"),
+		row("CVE-2026-111943", stdlib, "decided", "affected", "2026-10-21T12:02:12.16127734Z", "2026-11-10T00:00:00Z"),
+		row("CVE-2026-116587", goJose, "decided", "affected", "2026-10-28T13:10:15.997757576Z", "2026-11-10T00:00:00Z"),
+		row("CVE-2026-137181", openfga, "undecided", "", "2026-12-02T02:56:54.032357888Z", ""),
+		row("CVE-2026-21728", tempo, "decided", "fixed", "2026-08-05T00:00:00Z", "2026-08-05T00:00:00Z"),
+		row("CVE-2026-28377", tempo, "decided", "fixed", "2026-08-05T00:00:00Z", "2026-08-05T00:00:00Z"),
+		row("CVE-2026-78661", xNet, "decided", "affected", "2026-11-07T10:10:45.774750446Z", "2026-11-10T00:00:00Z"),
+		row("CVE-2026-78667", stdlib, "decided", "affected", "2026-10-09T13:28:12.337955667Z", "2026-10-13T00:00:00Z"),
+		row("CVE-2026-78669", xNet, "decided", "affected", "2026-10-10T12:42:56.133077298Z", "2026-10-13T00:00:00Z"),
+		row("CVE-2026-78669", stdlib, "decided", "affected", "2026-10-10T12:42:56.133077298Z", "2026-10-13T00:00:00Z"),
+		row("CVE-2026-97031", stdlib, "decided", "affected", "2026-10-09T13:28:12.337955667Z", "2026-10-13T00:00:00Z"),
+	}}
+	report := func(manifest string) TrivyReport {
+		r := present("2026-12-11T08:00:00Z", []TrivyVuln{
+			highOn("CVE-2026-137181", openfga+"@v1.18.3"),
+			highOn("CVE-2026-21728", tempo+"@v1.5.1-0.20260427112133-525d1bab07e0"),
+			highOn("CVE-2026-28377", tempo+"@v1.5.1-0.20260427112133-525d1bab07e0"),
+		}, nil)
+		r.ArtifactName = grafanaRepo + "@" + manifest
+		return r
+	}
+	in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafana13111Idx,
+		Tags:      []string{"13-alpine3.23", "13.1-alpine3.23", "13.1.11-alpine3.23"},
+		Manifests: []string{grafana13111Amd64, grafana13111Arm64}, Platforms: []string{"linux/amd64", "linux/arm64"},
+		Reports:     []TrivyReport{report(grafana13111Amd64), report(grafana13111Arm64)},
+		Attestation: "not re-attested today", AttestationFailed: "openvex attestation"}}
+	return in
+}
+
+// A finding only a digest not re-attested today carries is held at its last
+// published clocks, and its row says so in the published JSON (Req 6.63 as
+// amended 2026-12-11): "held_since", the day the previous status was
+// generated, the day those clocks were computed, and "held_reason", "not
+// re-attested today". Its status, first seen and decision stay the published
+// ones. Example: on 2026-12-11 the re-attestation of grafana 13.1.11 failed;
+// its reports carry CVE-2026-137181 (openfga), which the status of
+// 2026-12-10T23:21:58Z, computed on 13.1.7, shows undecided. The row under
+// the 13.1.11 digest read as that day's, though the finding had been
+// transferred that night; it now says held since 2026-12-10.
+func TestBuildStatus_FindingHeldOnAFailedDigestSaysSinceWhenAndWhy(t *testing.T) {
+	const (
+		cve     = "CVE-2026-137181"
+		openfga = "pkg:golang/github.com/openfga/openfga"
+	)
+	s := BuildStatus(heldGrafanaMorning())
+	f, ok := packageClock(s, grafanaRepo, cve, openfga)
+	if !ok {
+		t.Fatalf("no row for %s on %s in %+v", cve, openfga, s.Findings)
+	}
+	if f.Status != "undecided" || f.FirstSeen != "2026-12-02T02:56:54.032357888Z" || f.Decision != "" || f.Decided != "" {
+		t.Errorf("the row is held as published: undecided, first seen 2026-12-02T02:56:54.032357888Z, no decision; got %+v", f)
+	}
+	row := rowJSON(t, f)
+	if got := row["held_since"]; got != "2026-12-10" {
+		t.Errorf("the held row says \"held_since\": \"2026-12-10\" in the JSON, the day of the previous status; got %v", got)
+	}
+	if got := row["held_reason"]; got != "not re-attested today" {
+		t.Errorf("the held row says \"held_reason\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+}
