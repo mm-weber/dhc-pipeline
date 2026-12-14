@@ -1,0 +1,88 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Req 6.13: govulncheck reads which functions a Go binary contains from the
+// one symbol go:func.*. Where the binary still names that symbol, the address
+// the command prints can be checked against the binary's own word for it.
+func TestGofuncAddress_PrintsTheAddressTheSymbolTableNames(t *testing.T) {
+	bin := buildProgram(t, "local", "")
+
+	exit, stdout, stderr := runGofuncAddress(t, bin)
+
+	if exit != 0 {
+		t.Errorf("exit %d; want 0", exit)
+	}
+	if want := nmAddress(t, bin) + "\n"; stdout != want {
+		t.Errorf("stdout is %q; want %q, the address go tool nm lists for go:func.*", stdout, want)
+	}
+	if stderr != "" {
+		t.Errorf("stderr must stay empty; got %q", stderr)
+	}
+}
+
+// buildProgram builds a tiny linux/amd64 program with the given GOTOOLCHAIN
+// and -ldflags and returns its path.
+func buildProgram(t *testing.T, toolchain, ldflags string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"go.mod":  "module tiny\n\ngo 1.20\n",
+		"main.go": "package main\n\nfunc main() { println(\"tiny\") }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(dir, "tiny")
+	cmd := exec.Command("go", "build", "-ldflags="+ldflags, "-o", bin, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN="+toolchain, "GOFLAGS=",
+		"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build with GOTOOLCHAIN=%s: %v\n%s", toolchain, err, out)
+	}
+	return bin
+}
+
+// runGofuncAddress builds the command and runs it with the given arguments.
+func runGofuncAddress(t *testing.T, args ...string) (exit int, stdout, stderr string) {
+	t.Helper()
+	command := filepath.Join(t.TempDir(), "gofunc-address")
+	if out, err := exec.Command("go", "build", "-o", command, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	cmd := exec.Command(command, args...)
+	var so, se bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &so, &se
+	var exited *exec.ExitError
+	if err := cmd.Run(); err != nil && !errors.As(err, &exited) {
+		t.Fatal(err)
+	}
+	return cmd.ProcessState.ExitCode(), so.String(), se.String()
+}
+
+// nmAddress is the address go tool nm lists for go:func.*, as 0x plus hex. It
+// reads the symbol table only, so it shares nothing with the command's method.
+func nmAddress(t *testing.T, bin string) string {
+	t.Helper()
+	out, err := exec.Command("go", "tool", "nm", bin).CombinedOutput()
+	if err != nil {
+		t.Fatalf("go tool nm: %v\n%s", err, out)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if f := strings.Fields(line); len(f) == 3 && f[2] == "go:func.*" {
+			return "0x" + f[0]
+		}
+	}
+	t.Fatal("go tool nm lists no go:func.*; the program must keep its symbol table")
+	return ""
+}
