@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"go/version"
 	"os"
+	"strings"
 )
 
 // gofuncPlaces is, by Go minor release, the offset at which the module record holds
@@ -103,7 +104,10 @@ func gofuncAddress(path string) (_ uint64, err error) {
 	if f.Machine != elf.EM_X86_64 {
 		return 0, fmt.Errorf("a binary for %s; this command reads %s only", f.Machine, elf.EM_X86_64)
 	}
-	place, known := gofuncPlaces[version.Lang(release)]
+	// A build with a Go experiment says so after its release: up to go1.25 after a space,
+	// which is cut off here, from go1.26 as "-X:", which go/version reads.
+	plain, _, _ := strings.Cut(release, " ")
+	place, known := gofuncPlaces[version.Lang(plain)]
 	if !known {
 		return 0, errors.New("a Go release whose module record this command does not know")
 	}
