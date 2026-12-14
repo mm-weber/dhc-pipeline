@@ -42,26 +42,27 @@ What every later phase rests on, measured before anything is built. Local where 
 ### Verification (orchestrator)
 
 - [x] Every table row in the note comes from a run whose command is in the note; the Actions runs are read through their check runs and uploaded results
-- [ ] The link check and `scripts/lint-conventions.sh` green; no file outside `data/`, `docs/decisions/` and this folder changed
+- [x] The link check and `scripts/lint-conventions.sh` green; no file outside `data/`, `docs/decisions/` and this folder changed (#517, merged 2026-12-11 as bc3b7f0)
 
 ## Phase 2: the restore step (one pull request)
 
 ### Tasks (RED agent, GREEN agent, orchestrator commits)
 
-One slice per behaviour, in the module phase 1 names (drafted: `triage/rescan`):
+The owner's go: 2026-12-14. One slice per behaviour, in the module phase 1 names: `triage/rescan`, command `cmd/gofunc-address`. Agents ran the pinned go1.25.14 offline, in a container without network, with the eight Go releases of the table beside it; CI downloads them through the Go proxy.
 
-- [ ] **2.1** A binary that keeps its symbol table: the step prints the address that table names for `go:func.*`
-- [ ] **2.2** The same program stripped: the step prints the same address, found through the runtime's module record
-- [ ] **2.3** One case per further Go release the step knows, as phase 1 decided to build it
-- [ ] **2.4** A binary of a Go release the step does not know: a refusal naming the binary and the release, nothing printed as an address (FR-3)
-- [ ] **2.5** A binary whose symbol table names another address than the one found: a refusal naming both (FR-3)
-- [ ] **2.6** A found address outside the function table, a file that is not a Go binary, a file that cannot be read: a refusal each, by name
-- [ ] **2.7 The wiring of the suite**: the module's job runs it; `scripts/lint-pins.sh` and the Renovate tests untouched or adjusted in the same slice, with the reason
-- [ ] **2.8 The pull request**; the owner merges (checkpoint)
+- [x] **2.1** A binary that keeps its symbol table: the step prints the address that table names for `go:func.*` (385ff34)
+- [x] **2.2** The same program stripped: the step prints the same address, found through the runtime's module record (0b2cb24)
+- [x] **2.3** One case per further Go release the step knows, as phase 1 decided to build it: go1.20 to go1.27, one release each, built through `GOTOOLCHAIN` (f756c77; the test's builds with `-trimpath`, c5d22af)
+- [x] **2.4** A binary of a Go release the step does not know: a refusal naming the binary and the release, nothing printed as an address (FR-3) (a51fe99)
+- [x] **2.5** A binary whose symbol table names another address than the one found: a refusal naming both (FR-3) (7e471f7)
+- [x] **2.6** A found address outside the section its Go release uses (3274f67, 799addb), more than one module record (7f3150e), a file that is not a Go binary, a file that cannot be read (e1814f8): a refusal each, by name
+- [x] **2.6b The review round**: a read-only reviewer with files of its own (405 builds, 55 linked by gcc, the ten released binaries of phase 1, 324,000 corrupted files); no wrong address with exit 0 but where the corruption hit the address field itself. Ten points, all taken: a malformed file no longer ends in a Go panic (a60bbd9); only data the program loads is searched (f1f04df); every refusal names the Go release once it is known (928e026); a section's name is printed quoted, so text from the file cannot start a line in the log (0966ef1); a binary for another processor is refused by name (592a659); a build with a Go experiment is read like any other of its release (101e52c); four points that only needed a test or a true comment. The limit on memory and time around the command is phase 4's (4.4)
+- [x] **2.7 The wiring of the suite**: the module's job runs it; `scripts/lint-pins.sh` and the Renovate tests untouched or adjusted in the same slice, with the reason
+- [x] **2.8 The pull request**: #523; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The module's suite green under its pinned toolchain; the step run by hand on the four binaries of 0.2 gives the addresses of 0.2
+- [x] The module's suite green under its pinned toolchain; the step run by hand gives the recorded address on the ten released binaries of phase 1's note, section 1 (they replace the four of 0.2), in 3 to 160 ms each
 
 ## Phase 3: the hand-written advisories (one pull request)
 
@@ -80,7 +81,7 @@ One slice per behaviour, in the module phase 1 names (drafted: `triage/rescan`):
 - [ ] **4.1 RED and GREEN, the report's four answers** (FR-4), one slice each: listed functions present, naming each; the package present with no listed function; no listed package present; not measured because the advisory names no function
 - [ ] **4.2 RED and GREEN, a binary the step refused**: rendered not measured with the step's reason, whatever govulncheck printed for it (FR-3)
 - [ ] **4.3 RED and GREEN, both databases joined**: a finding from Go's database and one from the local folder in one table, each naming its source
-- [ ] **4.4 The step in `build.yml`**: the restore step before govulncheck on every stripped Go binary, objcopy on the exported copy, the second run with the local folder, the outputs the evidence gate reads; the evidence gate red on a refused binary; the legend; the trust table's row names objcopy; `scripts/lint-workflow-policy.sh` and the step lints green
+- [ ] **4.4 The step in `build.yml`**: the restore step before govulncheck on every stripped Go binary, objcopy on the exported copy, the second run with the local folder, the outputs the evidence gate reads; the evidence gate red on a refused binary; `gofunc-address` run under a limit of memory and time, any exit but 0 read as "not measured" (phase 2's review: a small crafted file can make Go's ELF reader unpack gigabytes before the command sees it; grafana's server needs 153 MB); the legend; the trust table's row names objcopy; `scripts/lint-workflow-policy.sh` and the step lints green
 - [ ] **4.5 The live exercises** (FR-9): the pull request builds cert-manager and grafana (a definition comment touched if nothing else builds them), and the summaries show a stripped binary's absent function as absent and the kin-openapi entries measured; one drill commit makes the step meet an unknown layout, the evidence gate red naming the binary, the next commit restores it; run ids in the pull request
 - [ ] **4.6 The record**: ledger rows 6.13, 6.16 and 6.69; one log entry; `tasks.md` 23.5
 - [ ] **4.7 The pull request**; the owner merges (checkpoint)
@@ -110,3 +111,6 @@ One slice per behaviour, in the module phase 1 names (drafted: `triage/rescan`):
 | Date | Phase | What | Why |
 | --- | --- | --- | --- |
 | 2026-12-10 | 0 | The two readings are kept as `.txt`, not `.md` | Each quotes one link relative to the file it quoted, and the link check reads every tracked `.md` file; the bytes are as written and the checksums are of those bytes |
+| 2026-12-14 | 2 | Slice 2.6 checks the section each Go release uses, `.rodata` up to go1.25 and `.gopclntab` from go1.26, where the plan said "outside the function table" | Measured for all eight minors of ADR 0007's table (spike run 49299227312): up to go1.25 the address never lies in the function table, so the plan's check would have refused every such binary |
+| 2026-12-14 | 2 | A binary that keeps its symbol table is read through the module record too, and refused when no record is found | FR-3 asks for the comparison; without the record there is none to make |
+| 2026-12-14 | 2 | The suite needs the Go proxy for seven of its eight releases; `go test -short` leaves those cases out and says so | ADR 0007, decision 1: no binary is committed. CI runs without `-short` |

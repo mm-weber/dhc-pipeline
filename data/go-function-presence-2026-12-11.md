@@ -167,3 +167,23 @@ From `readings/documents.txt`:
 - `go tool objdump` on a stripped binary.
 - A positive control with a constructed advisory on today's binaries (done on 2026-12-10 on three older ones; today the servers' 1,201 and 1,592 present functions serve as the control).
 - The runner's time for a second run of the same binary (each number above is one run).
+
+## 9. Added on 2026-12-14: every Go minor of the table, and two facts corrected
+
+Before phase 2 built the step, spike run 49299227312 (commit 7467028 on `f67-spike`) repeated the control of section 4 for one release of every minor that ADR 0007's table names; section 4 had measured go1.25, go1.26 and go1.27 only. Built with `-trimpath` and without cgo; raw text in `go-function-presence-2026-12-11/spike-run-49299227312/`.
+
+| Release | Offset in the symbol table | Address the symbol table names | Found in the stripped copy | Found in the `-s -w` build | Section it lies in |
+|---|---|---|---|---|---|
+| go1.20.14 | 320 | `0x6b1380` | `0x6b1380` | `0x6b1380` | `.rodata` |
+| go1.21.13 | 320 | `0x6a7720` | `0x6a7720` | `0x6a7720` | `.rodata` |
+| go1.22.12 | 320 | `0x6bcea0` | `0x6bcea0` | `0x6bcea0` | `.rodata` |
+| go1.23.12 | 320 | `0x6ed440` | `0x6ed440` | `0x6ed440` | `.rodata` |
+| go1.24.13 | 320 | `0x70d950` | `0x70d950` | `0x70d950` | `.rodata` |
+| go1.25.14 | 320 | `0x713140` | `0x713140` | `0x713140` | `.rodata` |
+| go1.26.11 | 320 | `0x8e6af0` | `0x8e6af0` | `0x8e6af0` | `.gopclntab` |
+| go1.27.5 | 344 | `0x8727e0` | `0x8727e0` | `0x8727e0` | `.gopclntab` |
+
+- **Where the address lies depends on the release:** in `.rodata` up to go1.25, in the function table `.gopclntab` from go1.26. Section 4 noted it for one go1.25 build and section 1 only for the binaries of go1.26 and go1.27.
+- **A kept and a stripped build are laid out alike only with `-trimpath`.** Without it the go command records the `-ldflags` text in the binary, which can move what follows: a program of one line built by go1.27.5 names `0x4f2798` when kept and has the address at `0x4f27b8` when built with `-s -w`. The control of section 4 was built with `-trimpath`, so its numbers stand; a comparison without it would not.
+- **A position-independent build** (`-buildmode=pie`) keeps its function table in `.data.rel.ro.gopclntab` up to go1.25, where the step finds no `.gopclntab` and refuses by name. From go1.26 the section is `.gopclntab` there too, and the address found is the one the symbol table names (go1.26.11 and go1.27.5, Go's own linker). No binary of the catalogue is built so.
+- **govulncheck v1.11.0** (offered by Renovate's #509, seen on 2026-12-14) reads a stripped binary as v1.6.0 and v1.10.0 do: `internal/vulncheck/binary.go`, `internal/buildinfo/additions_scan.go`, `internal/buildinfo/additions_buildinfo.go` and `internal/gosym/additions.go` are the same files, byte for byte, at the three tags.

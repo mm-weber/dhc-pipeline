@@ -1,0 +1,265 @@
+{
+  "release": "go1.20.14",
+  "go_version": "go: downloading go1.20.14 (linux/amd64)\ngo version go1.20.14 linux/amd64",
+  "toolchain_ms": 5011,
+  "download_rc": 0,
+  "build_rc": 0,
+  "routeA_full": "0x6b1380 320",
+  "routeB_full": "0x6b1380",
+  "routeB_stripcopy": "0x6b1380",
+  "routeB_sw": "0x6b1380",
+  "agree_stripcopy": true,
+  "agree_full": true,
+  "build_log": "",
+  "probe_full": [
+    "symbol table: true",
+    "route A: go:func.* = 0x6b1380, at moduledata+320",
+    "route B: moduledata at 0x835fe0, go:func.* = 0x6b1380",
+    "route B: go:func.* lies in .rodata",
+    "route A: go:func.* lies in .rodata",
+    "routes agree: true",
+    "functions in function table: 4585; names seen inlined: 1863; inlined only (no standalone copy): 1676"
+  ],
+  "probe_sw": [
+    "route B: moduledata at 0x834fe0, go:func.* = 0x6b1380",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 4585; names seen inlined: 1863; inlined only (no standalone copy): 1676"
+  ],
+  "probe_stripcopy": [
+    "route B: moduledata at 0x835fe0, go:func.* = 0x6b1380",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 4585; names seen inlined: 1863; inlined only (no standalone copy): 1676"
+  ]
+}
+{
+  "release": "go1.21.13",
+  "go_version": "go: downloading go1.21.13 (linux/amd64)\ngo version go1.21.13 linux/amd64",
+  "toolchain_ms": 4992,
+  "download_rc": 0,
+  "build_rc": 0,
+  "routeA_full": "0x6a7720 320",
+  "routeB_full": "0x6a7720",
+  "routeB_stripcopy": "0x6a7720",
+  "routeB_sw": "0x6a7720",
+  "agree_stripcopy": true,
+  "agree_full": true,
+  "build_log": "",
+  "probe_full": [
+    "symbol table: true",
+    "route A: go:func.* = 0x6a7720, at moduledata+320",
+    "route B: moduledata at 0x83db60, go:func.* = 0x6a7720",
+    "route B: go:func.* lies in .rodata",
+    "route A: go:func.* lies in .rodata",
+    "routes agree: true",
+    "functions in function table: 4909; names seen inlined: 2020; inlined only (no standalone copy): 1823"
+  ],
+  "probe_sw": [
+    "route B: moduledata at 0x83db60, go:func.* = 0x6a7720",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 4909; names seen inlined: 2020; inlined only (no standalone copy): 1823"
+  ],
+  "probe_stripcopy": [
+    "route B: moduledata at 0x83db60, go:func.* = 0x6a7720",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 4909; names seen inlined: 2020; inlined only (no standalone copy): 1823"
+  ]
+}
+{
+  "release": "go1.22.12",
+  "go_version": "go: downloading go1.22.12 (linux/amd64)\ngo version go1.22.12 linux/amd64",
+  "toolchain_ms": 4158,
+  "download_rc": 0,
+  "build_rc": 0,
+  "routeA_full": "0x6bcea0 320",
+  "routeB_full": "0x6bcea0",
+  "routeB_stripcopy": "0x6bcea0",
+  "routeB_sw": "0x6bcea0",
+  "agree_stripcopy": true,
+  "agree_full": true,
+  "build_log": "",
+  "probe_full": [
+    "symbol table: true",
+    "route A: go:func.* = 0x6bcea0, at moduledata+320",
+    "route B: moduledata at 0x863b40, go:func.* = 0x6bcea0",
+    "route B: go:func.* lies in .rodata",
+    "route A: go:func.* lies in .rodata",
+    "routes agree: true",
+    "functions in function table: 5122; names seen inlined: 2079; inlined only (no standalone copy): 1866"
+  ],
+  "probe_sw": [
+    "route B: moduledata at 0x863b40, go:func.* = 0x6bcea0",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 5122; names seen inlined: 2079; inlined only (no standalone copy): 1866"
+  ],
+  "probe_stripcopy": [
+    "route B: moduledata at 0x863b40, go:func.* = 0x6bcea0",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 5122; names seen inlined: 2079; inlined only (no standalone copy): 1866"
+  ]
+}
+{
+  "release": "go1.23.12",
+  "go_version": "go: downloading go1.23.12 (linux/amd64)\ngo version go1.23.12 linux/amd64",
+  "toolchain_ms": 4822,
+  "download_rc": 0,
+  "build_rc": 0,
+  "routeA_full": "0x6ed440 320",
+  "routeB_full": "0x6ed440",
+  "routeB_stripcopy": "0x6ed440",
+  "routeB_sw": "0x6ed440",
+  "agree_stripcopy": true,
+  "agree_full": true,
+  "build_log": "",
+  "probe_full": [
+    "symbol table: true",
+    "route A: go:func.* = 0x6ed440, at moduledata+320",
+    "route B: moduledata at 0x8b1f60, go:func.* = 0x6ed440",
+    "route B: go:func.* lies in .rodata",
+    "route A: go:func.* lies in .rodata",
+    "routes agree: true",
+    "functions in function table: 5419; names seen inlined: 2223; inlined only (no standalone copy): 1998"
+  ],
+  "probe_sw": [
+    "route B: moduledata at 0x8b1f60, go:func.* = 0x6ed440",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 5419; names seen inlined: 2223; inlined only (no standalone copy): 1998"
+  ],
+  "probe_stripcopy": [
+    "route B: moduledata at 0x8b1f60, go:func.* = 0x6ed440",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 5419; names seen inlined: 2223; inlined only (no standalone copy): 1998"
+  ]
+}
+{
+  "release": "go1.24.13",
+  "go_version": "go: downloading go1.24.13 (linux/amd64)\ngo version go1.24.13 linux/amd64",
+  "toolchain_ms": 4979,
+  "download_rc": 0,
+  "build_rc": 0,
+  "routeA_full": "0x70d950 320",
+  "routeB_full": "0x70d950",
+  "routeB_stripcopy": "0x70d950",
+  "routeB_sw": "0x70d950",
+  "agree_stripcopy": true,
+  "agree_full": true,
+  "build_log": "",
+  "probe_full": [
+    "symbol table: true",
+    "route A: go:func.* = 0x70d950, at moduledata+320",
+    "route B: moduledata at 0x909a00, go:func.* = 0x70d950",
+    "route B: go:func.* lies in .rodata",
+    "route A: go:func.* lies in .rodata",
+    "routes agree: true",
+    "functions in function table: 5805; names seen inlined: 2494; inlined only (no standalone copy): 2254"
+  ],
+  "probe_sw": [
+    "route B: moduledata at 0x909a00, go:func.* = 0x70d950",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 5805; names seen inlined: 2494; inlined only (no standalone copy): 2254"
+  ],
+  "probe_stripcopy": [
+    "route B: moduledata at 0x909a00, go:func.* = 0x70d950",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 5805; names seen inlined: 2494; inlined only (no standalone copy): 2254"
+  ]
+}
+{
+  "release": "go1.25.14",
+  "go_version": "go: downloading go1.25.14 (linux/amd64)\ngo version go1.25.14 linux/amd64",
+  "toolchain_ms": 3553,
+  "download_rc": 0,
+  "build_rc": 0,
+  "routeA_full": "0x713140 320",
+  "routeB_full": "0x713140",
+  "routeB_stripcopy": "0x713140",
+  "routeB_sw": "0x713140",
+  "agree_stripcopy": true,
+  "agree_full": true,
+  "build_log": "",
+  "probe_full": [
+    "symbol table: true",
+    "route A: go:func.* = 0x713140, at moduledata+320",
+    "route B: moduledata at 0x916a00, go:func.* = 0x713140",
+    "route B: go:func.* lies in .rodata",
+    "route A: go:func.* lies in .rodata",
+    "routes agree: true",
+    "functions in function table: 5912; names seen inlined: 2564; inlined only (no standalone copy): 2314"
+  ],
+  "probe_sw": [
+    "route B: moduledata at 0x916a00, go:func.* = 0x713140",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 5912; names seen inlined: 2564; inlined only (no standalone copy): 2314"
+  ],
+  "probe_stripcopy": [
+    "route B: moduledata at 0x916a00, go:func.* = 0x713140",
+    "route B: go:func.* lies in .rodata",
+    "functions in function table: 5912; names seen inlined: 2564; inlined only (no standalone copy): 2314"
+  ]
+}
+{
+  "release": "go1.26.11",
+  "go_version": "go version go1.26.11 linux/amd64",
+  "toolchain_ms": 5,
+  "download_rc": 0,
+  "build_rc": 0,
+  "routeA_full": "0x8e6af0 320",
+  "routeB_full": "0x8e6af0",
+  "routeB_stripcopy": "0x8e6af0",
+  "routeB_sw": "0x8e6af0",
+  "agree_stripcopy": true,
+  "agree_full": true,
+  "build_log": "",
+  "probe_full": [
+    "symbol table: true",
+    "route A: go:func.* = 0x8e6af0, at moduledata+320",
+    "route B: moduledata at 0x944440, go:func.* = 0x8e6af0",
+    "route B: go:func.* lies in .gopclntab",
+    "route A: go:func.* lies in .gopclntab",
+    "routes agree: true",
+    "functions in function table: 6203; names seen inlined: 2696; inlined only (no standalone copy): 2420"
+  ],
+  "probe_sw": [
+    "route B: moduledata at 0x944440, go:func.* = 0x8e6af0",
+    "route B: go:func.* lies in .gopclntab",
+    "functions in function table: 6203; names seen inlined: 2696; inlined only (no standalone copy): 2420"
+  ],
+  "probe_stripcopy": [
+    "route B: moduledata at 0x944440, go:func.* = 0x8e6af0",
+    "route B: go:func.* lies in .gopclntab",
+    "functions in function table: 6203; names seen inlined: 2696; inlined only (no standalone copy): 2420"
+  ]
+}
+{
+  "release": "go1.27.5",
+  "go_version": "go: downloading go1.27.5 (linux/amd64)\ngo version go1.27.5 linux/amd64",
+  "toolchain_ms": 3993,
+  "download_rc": 0,
+  "build_rc": 0,
+  "routeA_full": "0x8727e0 344",
+  "routeB_full": "0x8727e0",
+  "routeB_stripcopy": "0x8727e0",
+  "routeB_sw": "0x8727e0",
+  "agree_stripcopy": true,
+  "agree_full": true,
+  "build_log": "",
+  "probe_full": [
+    "symbol table: true",
+    "route A: go:func.* = 0x8727e0, at moduledata+344",
+    "route B: moduledata at 0x955400, go:func.* = 0x8727e0",
+    "route B: go:func.* lies in .gopclntab",
+    "route A: go:func.* lies in .gopclntab",
+    "routes agree: true",
+    "functions in function table: 6143; names seen inlined: 2776; inlined only (no standalone copy): 2486"
+  ],
+  "probe_sw": [
+    "route B: moduledata at 0x955400, go:func.* = 0x8727e0",
+    "route B: go:func.* lies in .gopclntab",
+    "functions in function table: 6143; names seen inlined: 2776; inlined only (no standalone copy): 2486"
+  ],
+  "probe_stripcopy": [
+    "route B: moduledata at 0x955400, go:func.* = 0x8727e0",
+    "route B: go:func.* lies in .gopclntab",
+    "functions in function table: 6143; names seen inlined: 2776; inlined only (no standalone copy): 2486"
+  ]
+}
+
