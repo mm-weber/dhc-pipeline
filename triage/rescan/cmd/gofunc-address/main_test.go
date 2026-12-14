@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"debug/buildinfo"
 	"debug/elf"
 	"errors"
 	"os"
@@ -51,6 +52,47 @@ func TestGofuncAddress_PrintsTheSameAddressForTheStrippedBuild(t *testing.T) {
 	}
 }
 
+// Req 6.13: the runtime's module record is not the same in every Go release, and
+// an address read from the wrong place in it looks like any other address. So
+// one release of every minor the command knows is built here for real. A Go
+// release that changes the runtime's layout is added here and in the command
+// together.
+func TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: needs the network to download Go releases; not proven now: that the address is right for stripped builds of every Go minor release the command knows")
+	}
+	for _, release := range []string{
+		"go1.20.14",
+		"go1.21.13",
+		"go1.22.12",
+		"go1.23.12",
+		"go1.24.13",
+		"go1.25.14",
+		"go1.26.11",
+		"go1.27.5",
+	} {
+		t.Run(release, func(t *testing.T) {
+			kept := buildProgram(t, release, "")
+			stripped := buildProgram(t, release, "-s -w")
+			requireBuiltBy(t, kept, release)
+			requireBuiltBy(t, stripped, release)
+			requireNoSymbolTable(t, stripped)
+
+			exit, stdout, stderr := runGofuncAddress(t, stripped)
+
+			if exit != 0 {
+				t.Errorf("exit %d; want 0", exit)
+			}
+			if want := nmAddress(t, kept) + "\n"; stdout != want {
+				t.Errorf("stdout is %q; want %q, the address go tool nm lists in the unstripped build", stdout, want)
+			}
+			if stderr != "" {
+				t.Errorf("stderr must stay empty; got %q", stderr)
+			}
+		})
+	}
+}
+
 // buildProgram builds a tiny linux/amd64 program with the given GOTOOLCHAIN
 // and -ldflags and returns its path.
 func buildProgram(t *testing.T, toolchain, ldflags string) string {
@@ -90,6 +132,19 @@ func runGofuncAddress(t *testing.T, args ...string) (exit int, stdout, stderr st
 		t.Fatal(err)
 	}
 	return cmd.ProcessState.ExitCode(), so.String(), se.String()
+}
+
+// requireBuiltBy stops the test when another Go release made the binary: the
+// result would then be reported for a release that was never tried.
+func requireBuiltBy(t *testing.T, bin, release string) {
+	t.Helper()
+	info, err := buildinfo.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.GoVersion != release {
+		t.Fatalf("the program was built by %s; want %s", info.GoVersion, release)
+	}
 }
 
 // requireNoSymbolTable stops the test when the binary still has a symbol table:
