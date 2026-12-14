@@ -204,6 +204,23 @@ fresh; page_wf 'github-pages-${{ github.run_attempt }}' '${{ needs.rescan.output
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "a deploy step naming an output the scan's job does not declare is refused naming it" 1 "$rc" "$out" "page_artefact"
 
+# 13: a job whose deploy step takes the name from the scan's job lists that
+#    job in its needs:. An invented example: the line needs: rescan is lost
+#    from the page job. On GitHub needs.rescan is then empty, so the repo's own
+#    page job, keyed on needs.rescan.outputs.page == 'true', is skipped every
+#    day, and a skipped job is not red: the page grows old in silence. Fails
+#    naming the job and the line it needs. A needs: that lists the scan's job
+#    among others is as good and passes
+fresh; page_wf 'github-pages-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artifact }}'
+sed -i '/^    needs: rescan$/d' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page job that does not need the scan's job is refused naming it" 1 "$rc" "$out" "job 'page'" "needs: rescan"
+fresh; page_wf 'github-pages-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artifact }}'
+sed -i 's/^    needs: rescan$/    needs: [rescan, other]/' "$SB/rescan.yml"
+printf '  other:\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n' >> "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page job that needs the scan's job among others passes" 0 "$rc" "$out" "2 other job(s) conditioned on always()"
+
 out=$("$LINT" "$HERE/../.github/workflows/rescan.yml" 2>&1); rc=$?
 expect "the repo's rescan.yml passes the lint" 0 "$rc" "$out"
 
