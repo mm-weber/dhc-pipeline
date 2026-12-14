@@ -8,11 +8,11 @@
 
 ## Active tracks
 
-### [ ] product-record_20261211: A record per product, its kind and its proof of origin, and each definition held to it
+### [ ] held-rows_20261211: The status says which findings it held from an earlier day
 
-**Description:** The software of the seven images arrives one of two ways, built from source on GitHub or Grafana's finished program from Grafana's own site, and each way, the kind, brings its own Renovate rule, its own daily origin check and its own merge rule; the kind is written nowhere and `lint-pins.sh` guesses it from the source address. Before ADR 0002 that let grafana's pin sit at 13.0.4 while 13.1.1 shipped, unseen. One record per active definition in `catalogue-policy.yaml` declares its kind and its proof of origin, and one lint holds every active definition to it in validation: a record missing or stray, a kind or a proof the code does not know, a source address the kind's rule and check do not reach, and a stated proof other than the record's each fail by name. The owner's choice A of 2026-12-11: the update track stays in renovate.json5 and the proof's comment in the definition; and the same day's answers: the manual's archetype names, and a deactivation comments the record out to compare later. The fifth of the small steps of RFC 0003 in this repository (Req 7.7 amended, 7.16 added; task 21.6).
+**Description:** On a day a supported digest is not re-attested or not scanned completely, the status keeps its repository's findings at their last published clocks, and only the digest line says so. On 2026-12-11 the transparency log failed uploads and grafana's card showed under the 13.1.11 digest fifteen rows computed on 13.1.7 the day before. Each held row is marked held since the day its clocks were last computed, with the reason, in the status data, the status issue and the page; which rows are held, and their clocks, stay as they are (Req 6.63, 6.64 amended; task group 24)
 **Priority:** medium (no clock)
-**Folder:** [./tracks/product-record_20261211/](./tracks/product-record_20261211/)
+**Folder:** [./tracks/held-rows_20261211/](./tracks/held-rows_20261211/)
 
 ---
 
@@ -49,6 +49,15 @@
 ---
 
 ## Completed tracks
+
+### [x] product-record_20261211: A record per product, its kind and its proof of origin, and each definition held to it
+
+**Description:** The software of the seven images arrives one of two ways, built from source on GitHub or Grafana's finished program from Grafana's own site, and each way, the kind, brings its own Renovate rule, its own daily origin check and its own merge rule; the kind is written nowhere and `lint-pins.sh` guesses it from the source address. Before ADR 0002 that let grafana's pin sit at 13.0.4 while 13.1.1 shipped, unseen. One record per active definition in `catalogue-policy.yaml` declares its kind and its proof of origin, and one lint holds every active definition to it in validation: a record missing or stray, a kind or a proof the code does not know, a source address the kind's rule and check do not reach, and a stated proof other than the record's each fail by name. The owner's choice A of 2026-12-11: the update track stays in renovate.json5 and the proof's comment in the definition; and the same day's answers: the manual's archetype names, and a deactivation comments the record out to compare later. The fifth of the small steps of RFC 0003 in this repository (Req 7.7 amended, 7.16 added; task 21.6).
+**Priority:** medium (no clock)
+**Completed:** 2026-12-11 (phase 0 as #515, phase 1 as #516; the live refusal in the LOG entry of 2026-12-11, in validate run 48701124446, valkey's record given the other kind; built beyond the plan, each in its deviations log: an address in quotes no Renovate rule reads, a definition that names no source, everything read before the first verdict)
+**Folder:** [./tracks/product-record_20261211/](./tracks/product-record_20261211/)
+
+---
 
 ### [x] policy-runs-on_20261210: Each job's runner declared in the policy file and held to it
 
