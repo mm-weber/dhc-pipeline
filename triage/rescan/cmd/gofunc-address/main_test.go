@@ -5,6 +5,7 @@ import (
 	"debug/buildinfo"
 	"debug/elf"
 	"errors"
+	"go/version"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,6 +94,39 @@ func TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows(t *testing.T)
 	}
 }
 
+// Req 6.16: a Go release nobody measured may keep its data elsewhere, and a wrong
+// address looks like any other. So the command refuses such a binary and names the
+// release, also where the symbol table still offers an address.
+func TestGofuncAddress_RefusesABinaryOfAGoReleaseItDoesNotKnow(t *testing.T) {
+	for _, tc := range []struct {
+		name, ldflags string
+		premise       func(t *testing.T, bin string)
+	}{
+		{"stripped", "-s -w", requireNoSymbolTable},
+		{"symbol table kept", "", func(t *testing.T, bin string) { nmAddress(t, bin) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := buildProgram(t, "local", tc.ldflags)
+			release := claimUnknownRelease(t, bin)
+			requireBuiltBy(t, bin, release)
+			tc.premise(t, bin)
+
+			exit, stdout, stderr := runGofuncAddress(t, bin)
+
+			if exit != 1 {
+				t.Errorf("exit %d; want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q", stdout)
+			}
+			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+			if !named || !strings.Contains(reason, release) || strings.Index(reason, "\n") != len(reason)-1 {
+				t.Errorf("stderr is %q; want one line that names the binary %s and then the release %s", stderr, bin, release)
+			}
+		})
+	}
+}
+
 // buildProgram builds a tiny linux/amd64 program with the given GOTOOLCHAIN
 // and -ldflags and returns its path. Without -trimpath Go records the -ldflags
 // text in the binary and that text moves what comes after it. The kept and the
@@ -148,6 +182,31 @@ func requireBuiltBy(t *testing.T, bin, release string) {
 	if info.GoVersion != release {
 		t.Fatalf("the program was built by %s; want %s", info.GoVersion, release)
 	}
+}
+
+// claimUnknownRelease makes the binary say it was built by a Go minor no release
+// has, and returns that release. Nothing else in the file changes: the new text is
+// as long as the old one, so every address stays where it was.
+func claimUnknownRelease(t *testing.T, bin string) string {
+	t.Helper()
+	info, err := buildinfo.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := info.GoVersion
+	unknown := strings.Replace(built, version.Lang(built), "go1.99", 1)
+	if unknown == built || len(unknown) != len(built) {
+		t.Fatalf("no unknown release of the same length can be made from %q", built)
+	}
+	content, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content = bytes.ReplaceAll(content, []byte(built), []byte(unknown))
+	if err := os.WriteFile(bin, content, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return unknown
 }
 
 // requireNoSymbolTable stops the test when the binary still has a symbol table:
