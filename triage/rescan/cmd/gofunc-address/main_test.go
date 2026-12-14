@@ -232,35 +232,128 @@ func TestGofuncAddress_RefusesAnAddressInTheSectionOfOtherGoReleases(t *testing.
 }
 
 // Req 6.16: the command knows the module record by its first two fields only. Where
-// a second place in the writable data starts the same way and gives another address,
-// nothing tells which one is the runtime's, and taking the first is a guess. How many
-// were found is named, so that whoever reads the refusal looks at the search and not
-// at the offset.
-func TestGofuncAddress_RefusesABinaryWithTwoModuleRecordsThatDisagree(t *testing.T) {
+// a second place in the writable data starts the same way, nothing tells which one is
+// the runtime's, and taking the first is a guess. That both give the same address is no
+// proof that it is the right one. How many were found is named, so that whoever reads
+// the refusal looks at the search and not at the offset.
+func TestGofuncAddress_RefusesABinaryWithTwoModuleRecords(t *testing.T) {
 	inRecord := nmAddress(t, buildSource(t, "local", "", sourceWithSpareRecord))
-	bin := buildSource(t, "local", "-s -w", sourceWithSpareRecord)
-	requireNoSymbolTable(t, bin)
-	table, _ := sectionRange(t, bin, ".gopclntab")
-	// In the right section, so that the address itself is no reason to refuse.
-	other, _ := sectionRange(t, bin, ".rodata")
-	if fmt.Sprintf("%#x", other) == inRecord {
-		t.Fatalf("both records would give %s; the second one must give another address", inRecord)
-	}
-	overwriteAddress(t, bin, "0xfa15e00000000000", table)
-	overwriteAddress(t, bin, "0xfa15e00000000008", table+8)
-	overwriteAddress(t, bin, "0xfa15e00000000320", other)
+	for _, tc := range []struct {
+		name   string
+		second func(t *testing.T, bin string) uint64
+	}{
+		{"giving different addresses", func(t *testing.T, bin string) uint64 {
+			// In the right section, so that the address itself is no reason to refuse.
+			other, _ := sectionRange(t, bin, ".rodata")
+			if fmt.Sprintf("%#x", other) == inRecord {
+				t.Fatalf("both records would give %s; the second one must give another address", inRecord)
+			}
+			return other
+		}},
+		{"giving the same address", func(t *testing.T, bin string) uint64 {
+			same, err := strconv.ParseUint(inRecord, 0, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return same
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := buildSource(t, "local", "-s -w", sourceWithSpareRecord)
+			requireNoSymbolTable(t, bin)
+			table, _ := sectionRange(t, bin, ".gopclntab")
+			second := tc.second(t, bin)
+			overwriteAddress(t, bin, "0xfa15e00000000000", table)
+			overwriteAddress(t, bin, "0xfa15e00000000008", table+8)
+			overwriteAddress(t, bin, "0xfa15e00000000320", second)
 
-	exit, stdout, stderr := runGofuncAddress(t, bin)
+			exit, stdout, stderr := runGofuncAddress(t, bin)
 
-	if exit != 1 {
-		t.Errorf("exit %d; want 1", exit)
+			if exit != 1 {
+				t.Errorf("exit %d; want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q, where one record gives %s and the other %#x", stdout, inRecord, second)
+			}
+			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+			if !named || !slices.Contains(strings.Fields(reason), "2") || strings.Index(reason, "\n") != len(reason)-1 {
+				t.Errorf("stderr is %q; want one line that names the binary %s and then says that 2 records were found", stderr, bin)
+			}
+		})
 	}
-	if stdout != "" {
-		t.Errorf("stdout must stay empty; got %q, where one record gives %s and the other %#x", stdout, inRecord, other)
+}
+
+// Req 6.13, 6.16: whatever the command is given, it answers with an address it is sure
+// of or with a refusal that names the file. A crash names neither the file nor a reason,
+// and an address on stdout would be taken for an answer. A position-independent
+// build is a Go program like any other, but Go keeps its function table in another section
+// and its addresses change when it is loaded, so it is refused too, also where its
+// symbol table still offers an address.
+func TestGofuncAddress_RefusesWhatItCannotRead(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input func(t *testing.T) string
+	}{
+		{"file that does not exist", func(t *testing.T) string { return filepath.Join(t.TempDir(), "missing") }},
+		{"directory", func(t *testing.T) string { return t.TempDir() }},
+		// Longer than the 16 bytes an ELF file starts with, or it fails like the empty one.
+		{"text file", func(t *testing.T) string { return writeFile(t, "a text file, and not a binary\n") }},
+		{"empty file", func(t *testing.T) string { return writeFile(t, "") }},
+		{"ELF binary that is not a Go program", shellOfThisMachine},
+		{"position-independent build with its symbol table", func(t *testing.T) string {
+			bin := buildPositionIndependent(t, "")
+			nmAddress(t, bin)
+			return bin
+		}},
+		{"position-independent build, stripped", func(t *testing.T) string {
+			bin := buildPositionIndependent(t, "-s -w")
+			requireNoSymbolTable(t, bin)
+			return bin
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := tc.input(t)
+
+			exit, stdout, stderr := runGofuncAddress(t, path)
+
+			if exit != 1 {
+				t.Errorf("exit %d; want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q", stdout)
+			}
+			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+path+": ")
+			if !named || strings.TrimSpace(reason) == "" || strings.Index(reason, "\n") != len(reason)-1 {
+				t.Errorf("stderr is %q; want one line that names the file %s and then a reason", stderr, path)
+			}
+			if strings.Contains(reason, "panic") || strings.Contains(reason, "runtime error") {
+				t.Errorf("stderr is %q; want a reason, not a crash", stderr)
+			}
+		})
 	}
-	reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
-	if !named || !slices.Contains(strings.Fields(reason), "2") || strings.Index(reason, "\n") != len(reason)-1 {
-		t.Errorf("stderr is %q; want one line that names the binary %s and then says that 2 records were found", stderr, bin)
+
+	// A binary the command can read, so that only the number of arguments is wrong.
+	good := buildProgram(t, "local", "")
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"no argument", nil},
+		{"two arguments", []string{good, good}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exit, stdout, stderr := runGofuncAddress(t, tc.args...)
+
+			if exit != 2 {
+				t.Errorf("exit %d; want 2", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q", stdout)
+			}
+			if want := "usage: gofunc-address <binary>\n"; stderr != want {
+				t.Errorf("stderr is %q; want %q", stderr, want)
+			}
+		})
 	}
 }
 
@@ -277,17 +370,34 @@ func main() { spare[2]++; println(spare[2]) }
 
 // buildProgram builds the smallest program, for every test that needs nothing
 // special in it.
-func buildProgram(t *testing.T, toolchain, ldflags string) string {
+func buildProgram(t *testing.T, toolchain, ldflags string, flags ...string) string {
 	t.Helper()
-	return buildSource(t, toolchain, ldflags, "package main\n\nfunc main() { println(\"tiny\") }\n")
+	return buildSource(t, toolchain, ldflags, "package main\n\nfunc main() { println(\"tiny\") }\n", flags...)
 }
 
-// buildSource builds a tiny linux/amd64 program with the given GOTOOLCHAIN
-// and -ldflags and returns its path. Without -trimpath Go records the -ldflags
+// buildPositionIndependent builds that program with -buildmode=pie. It stops the test
+// where Go no longer keeps the function table of such a build in a section of its own
+// name: what the command then has to do is a new question.
+func buildPositionIndependent(t *testing.T, ldflags string) string {
+	t.Helper()
+	bin := buildProgram(t, "local", ldflags, "-buildmode=pie")
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if f.Section(".gopclntab") != nil || f.Section(".data.rel.ro.gopclntab") == nil {
+		t.Fatal("the position-independent build must have its function table in .data.rel.ro.gopclntab and no section .gopclntab")
+	}
+	return bin
+}
+
+// buildSource builds a tiny linux/amd64 program with the given GOTOOLCHAIN,
+// -ldflags and further build flags and returns its path. Without -trimpath Go records the -ldflags
 // text in the binary and that text moves what comes after it. The kept and the
 // stripped build must be laid out alike, or the address the kept one names is
 // not the stripped one's.
-func buildSource(t *testing.T, toolchain, ldflags, source string) string {
+func buildSource(t *testing.T, toolchain, ldflags, source string, flags ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
@@ -299,7 +409,8 @@ func buildSource(t *testing.T, toolchain, ldflags, source string) string {
 		}
 	}
 	bin := filepath.Join(dir, "tiny")
-	cmd := exec.Command("go", "build", "-trimpath", "-ldflags="+ldflags, "-o", bin, ".")
+	args := append([]string{"build", "-trimpath", "-ldflags=" + ldflags, "-o", bin}, flags...)
+	cmd := exec.Command("go", append(args, ".")...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOTOOLCHAIN="+toolchain, "GOFLAGS=",
 		"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64")
@@ -307,6 +418,35 @@ func buildSource(t *testing.T, toolchain, ldflags, source string) string {
 		t.Fatalf("go build with GOTOOLCHAIN=%s: %v\n%s", toolchain, err, out)
 	}
 	return bin
+}
+
+// writeFile writes a file with the given content and returns its path.
+func writeFile(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// shellOfThisMachine is the path of sh: a real ELF binary that is no Go program. Both
+// are checked, or the refusal would show something else.
+func shellOfThisMachine(t *testing.T) string {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := elf.Open(sh)
+	if err != nil {
+		t.Fatalf("%s must be an ELF binary: %v", sh, err)
+	}
+	f.Close()
+	if info, err := buildinfo.ReadFile(sh); err == nil {
+		t.Fatalf("%s must not be a Go program; it was built by %s", sh, info.GoVersion)
+	}
+	return sh
 }
 
 // runGofuncAddress builds the command and runs it with the given arguments.
