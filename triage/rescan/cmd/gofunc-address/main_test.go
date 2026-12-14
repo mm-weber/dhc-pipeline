@@ -94,7 +94,10 @@ func TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows(t *testing.T)
 }
 
 // buildProgram builds a tiny linux/amd64 program with the given GOTOOLCHAIN
-// and -ldflags and returns its path.
+// and -ldflags and returns its path. Without -trimpath Go records the -ldflags
+// text in the binary and that text moves what comes after it. The kept and the
+// stripped build must be laid out alike, or the address the kept one names is
+// not the stripped one's.
 func buildProgram(t *testing.T, toolchain, ldflags string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -107,7 +110,7 @@ func buildProgram(t *testing.T, toolchain, ldflags string) string {
 		}
 	}
 	bin := filepath.Join(dir, "tiny")
-	cmd := exec.Command("go", "build", "-ldflags="+ldflags, "-o", bin, ".")
+	cmd := exec.Command("go", "build", "-trimpath", "-ldflags="+ldflags, "-o", bin, ".")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOTOOLCHAIN="+toolchain, "GOFLAGS=",
 		"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64")
