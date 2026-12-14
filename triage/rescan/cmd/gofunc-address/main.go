@@ -3,19 +3,20 @@
 // which functions a binary contains, inlined copies included, from that symbol.
 // The address is read from the Go runtime's module record, which a stripped binary
 // still has. Where the binary's symbol table names go:func.*, it is the control:
-// the two must give the same address.
+// the two must give the same address. The command is for linux/amd64, the only
+// platform its answers are tested on.
 //
 // Usage:
 //
 //	gofunc-address <binary>
 //
 // Exit 0: stdout is the address, 0x plus lowercase hex. Exit 1: the binary
-// cannot be read, was built by a Go release whose module record the command does
-// not know, has no module record the command can find or more than one, names
-// another address in its symbol table, or has an address in the record that lies
-// outside the section its Go release puts go:func.* in; stdout is empty and stderr
-// gives the reason in one line, with the Go release once that is known. Exit 2: wrong
-// number of arguments.
+// cannot be read, is for another processor than amd64, was built by a Go release
+// whose module record the command does not know, has no module record the command
+// can find or more than one, names another address in its symbol table, or has an
+// address in the record that lies outside the section its Go release puts go:func.*
+// in; stdout is empty and stderr gives the reason in one line, with the Go release
+// once that is known. Exit 2: wrong number of arguments.
 package main
 
 import (
@@ -97,6 +98,11 @@ func gofuncAddress(path string) (_ uint64, err error) {
 		return 0, err
 	}
 	release = info.GoVersion
+	// Only now, so that the refusal names the release too and a file that is no Go
+	// program is refused as that.
+	if f.Machine != elf.EM_X86_64 {
+		return 0, fmt.Errorf("a binary for %s; this command reads %s only", f.Machine, elf.EM_X86_64)
+	}
 	place, known := gofuncPlaces[version.Lang(release)]
 	if !known {
 		return 0, errors.New("a Go release whose module record this command does not know")
