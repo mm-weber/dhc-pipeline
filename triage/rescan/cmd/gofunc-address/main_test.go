@@ -536,6 +536,46 @@ func TestGofuncAddress_KeepsARefusalOnOneLineWhateverTheBinarySays(t *testing.T)
 	}
 }
 
+// Req 6.13: only linux/amd64 binaries are measured, and every build in this suite that
+// gets an address is one. For another processor the address may well be right, but
+// nothing here would notice if it were not. The machine is named, or whoever reads the
+// refusal would look for the fault in the module record.
+func TestGofuncAddress_RefusesABinaryForAnotherProcessor(t *testing.T) {
+	for _, tc := range []struct {
+		goarch  string
+		machine elf.Machine
+	}{
+		{"arm64", elf.EM_AARCH64},
+		{"386", elf.EM_386},
+	} {
+		t.Run(tc.goarch, func(t *testing.T) {
+			bin := buildSourceFor(t, tc.goarch, "local", "", tinySource)
+			f, err := elf.Open(bin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if f.Machine != tc.machine {
+				t.Fatalf("the program is for %s; want %s", f.Machine, tc.machine)
+			}
+			inTable := nmAddress(t, bin)
+
+			exit, stdout, stderr := runGofuncAddress(t, bin)
+
+			if exit != 1 {
+				t.Errorf("exit %d; want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q, where go tool nm lists %s", stdout, inTable)
+			}
+			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+			if !named || !strings.Contains(reason, tc.machine.String()) || strings.Index(reason, "\n") != len(reason)-1 {
+				t.Errorf("stderr is %q; want one line that names the binary %s and then the machine %s", stderr, bin, tc.machine)
+			}
+		})
+	}
+}
+
 // sourceWithSpareRecord is a program with room in its writable data for a second
 // module record. Each value there is found by itself and replaced: the one at offset
 // 0, at 8, and at 320 (40 times 8), where the record holds the address of go:func.*
@@ -551,8 +591,10 @@ func main() { spare[2]++; println(spare[2]) }
 // special in it.
 func buildProgram(t *testing.T, toolchain, ldflags string, flags ...string) string {
 	t.Helper()
-	return buildSource(t, toolchain, ldflags, "package main\n\nfunc main() { println(\"tiny\") }\n", flags...)
+	return buildSource(t, toolchain, ldflags, tinySource, flags...)
 }
+
+const tinySource = "package main\n\nfunc main() { println(\"tiny\") }\n"
 
 // buildPositionIndependent builds that program with -buildmode=pie. It stops the test
 // where Go no longer keeps the function table of such a build in a section of its own
@@ -578,6 +620,12 @@ func buildPositionIndependent(t *testing.T, ldflags string) string {
 // not the stripped one's.
 func buildSource(t *testing.T, toolchain, ldflags, source string, flags ...string) string {
 	t.Helper()
+	return buildSourceFor(t, "amd64", toolchain, ldflags, source, flags...)
+}
+
+// buildSourceFor is buildSource for the given GOARCH.
+func buildSourceFor(t *testing.T, goarch, toolchain, ldflags, source string, flags ...string) string {
+	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"go.mod":  "module tiny\n\ngo 1.20\n",
@@ -592,7 +640,7 @@ func buildSource(t *testing.T, toolchain, ldflags, source string, flags ...strin
 	cmd := exec.Command("go", append(args, ".")...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOTOOLCHAIN="+toolchain, "GOFLAGS=",
-		"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64")
+		"CGO_ENABLED=0", "GOOS=linux", "GOARCH="+goarch)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build with GOTOOLCHAIN=%s: %v\n%s", toolchain, err, out)
 	}
