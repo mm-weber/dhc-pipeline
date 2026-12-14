@@ -1,8 +1,9 @@
 // Command gofunc-address prints the address of the symbol go:func.* of a Go
 // binary, for the pull request's govulncheck step (Req 6.13): govulncheck reads
 // which functions a binary contains, inlined copies included, from that symbol.
-// The address is read from the binary's symbol table or, where that does not
-// name the symbol, as in a stripped binary, from the Go runtime's module record.
+// The address is read from the Go runtime's module record, which a stripped binary
+// still has. Where the binary's symbol table names go:func.*, it is the control:
+// the two must give the same address.
 //
 // Usage:
 //
@@ -10,8 +11,9 @@
 //
 // Exit 0: stdout is the address, 0x plus lowercase hex. Exit 1: the binary
 // cannot be read, was built by a Go release whose module record the command does
-// not know, or holds the address in neither place; stdout is empty and stderr
-// gives the reason in one line. Exit 2: wrong number of arguments.
+// not know, has no module record the command can find, or names another address in
+// its symbol table; stdout is empty and stderr gives the reason in one line.
+// Exit 2: wrong number of arguments.
 package main
 
 import (
@@ -52,10 +54,11 @@ func main() {
 	fmt.Printf("%#x\n", addr)
 }
 
-// gofuncAddress is the value of the symbol go:func.* where the binary's symbol
-// table names it, and the address in the module record where it does not. A
-// release missing from gofuncOffsets is refused before either is read: nobody has
-// measured where it keeps that data, and a wrong address looks like any other.
+// gofuncAddress is the address of go:func.* in the module record. A symbol table
+// that names another address is a refusal: the offset for that release is then
+// wrong, or the binary is, and nothing here tells which. A release missing from
+// gofuncOffsets is refused before either is read: nobody has measured where it
+// keeps that data, and a wrong address looks like any other.
 func gofuncAddress(path string) (uint64, error) {
 	f, err := elf.Open(path)
 	if err != nil {
@@ -70,16 +73,20 @@ func gofuncAddress(path string) (uint64, error) {
 	if !known {
 		return 0, fmt.Errorf("built by %q, a Go release whose module record this command does not know", info.GoVersion)
 	}
+	addr, err := addressInModuleRecord(f, offset)
+	if err != nil {
+		return 0, err
+	}
 	symbols, err := f.Symbols()
 	if err != nil && !errors.Is(err, elf.ErrNoSymbols) {
 		return 0, err
 	}
 	for _, s := range symbols {
-		if s.Name == "go:func.*" {
-			return s.Value, nil
+		if s.Name == "go:func.*" && s.Value != addr {
+			return 0, fmt.Errorf("the symbol table names %#x for go:func.*, the module record %#x", s.Value, addr)
 		}
 	}
-	return addressInModuleRecord(f, offset)
+	return addr, nil
 }
 
 // addressInModuleRecord finds the runtime's module record in the writable data
@@ -89,7 +96,7 @@ func gofuncAddress(path string) (uint64, error) {
 func addressInModuleRecord(f *elf.File, offset int) (uint64, error) {
 	table := f.Section(".gopclntab")
 	if table == nil {
-		return 0, errors.New("no symbol go:func.* and no section .gopclntab")
+		return 0, errors.New("no section .gopclntab, so no module record of the Go runtime can be found")
 	}
 	for _, s := range f.Sections {
 		if s.Type != elf.SHT_PROGBITS || s.Flags&elf.SHF_WRITE == 0 {
@@ -106,5 +113,5 @@ func addressInModuleRecord(f *elf.File, offset int) (uint64, error) {
 			}
 		}
 	}
-	return 0, errors.New("no symbol go:func.* and no module record of the Go runtime")
+	return 0, errors.New("no module record of the Go runtime found")
 }
