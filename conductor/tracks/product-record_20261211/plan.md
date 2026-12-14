@@ -3,7 +3,7 @@
 **Track ID:** product-record_20261211
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-11
-**Status:** [ ] phase 0 in review
+**Status:** [x] complete (phase 0 as #515, merged 2026-12-11 as 7c83ab6; phase 1 as #516, merged 2026-12-11 as afbfec0)
 
 ## Overview
 
@@ -22,7 +22,7 @@ Worktree `product-record` from main 05e9a82.
 - [x] **0.1 The amendment** (Req 7.7, 7.16): requirements.md's 7.7 names each active definition's kind and proof of origin among the declared values, 7.16 added, with the amendment paragraph; design.md's policy-file paragraph names the record and what was not taken, and its error-handling row gains it; tasks.md's entry 21.6 with its coverage, and the group's note; ledger row 7.16 added, awaiting phase 1's pull request
 - [x] **0.2 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
 - [x] **0.3 The closing ticks of track policy-runs-on_20261210**: its plan, its metadata, the registry and the index, after #513 merged on 2026-12-10 as 05e9a82
-- [ ] **0.4 The pull request**: title `conductor: track product-record_20261211, each product's kind and proof of origin declared and held (Req 7.16, 7.7; task 21.6)`, a TL;DR, the open questions with their options, costs and recommendations; the owner merges (checkpoint)
+- [x] **0.4 The pull request**: title `conductor: track product-record_20261211, each product's kind and proof of origin declared and held (Req 7.16, 7.7; task 21.6)`, a TL;DR, the open questions with their options, costs and recommendations; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -48,20 +48,20 @@ Each slice adds one case to one suite. The assertions of one slice are one refus
 - [x] **1.10 The documents** (FR-7): the key's comment in the policy file; CONVENTIONS' rule "Deactivating a definition" (`:430`) and the manual's "Deactivate a definition": the record is commented out with the line, with the date and the pull request, and on return made a record again and compared; the manual's script row, its "Add an image definition" step, the glossary's "Archetype", one troubleshooting row; CONVENTIONS where it says one manager per archetype; `docs/lanes.md`'s row
 - [x] **1.11 The live exercise** (FR-6): the pull request opened as a draft, its first validate run green; one commit changes valkey's record to `kind: tarball-repackage` in the policy file alone, its validate run red at the new step alone, naming valkey; the next commit restores it, its run green. Rehearsed locally first; each run read through the check run's annotations
 - [x] **1.12 The record** (FR-6): ledger row 7.16 with the runs; the LOG entry; `tasks.md` 21.6 ticked in the house shape
-- [ ] **1.13 The pull request**: title `feat: each product's kind and proof of origin declared and held (Req 7.16, 7.7; task 21.6)`, a TL;DR, the open pull requests that add a definition listed in the body; ready for review once 1.11's last run is green, its mergeable state read after the checks; the owner merges (checkpoint)
+- [x] **1.13 The pull request**: title `feat: each product's kind and proof of origin declared and held (Req 7.16, 7.7; task 21.6)`, a TL;DR, the open pull requests that add a definition listed in the body; ready for review once 1.11's last run is green, its mergeable state read after the checks; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The two suites green (`lint-policy-schema`, `lint-products`), and every other suite
-- [ ] No definition file, no `renovate.json5` change and no change to `active_set` or `proofs` in the diff (FR-8); `scripts/lint-products.sh .` green on this repository with the seven records
-- [ ] `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
-- [ ] The pull request's validate run green on its last commit, and its mergeable state read after the checks
+- [x] (2026-12-11) The two suites green (`lint-policy-schema`, `lint-products`), and every other suite, in validate run 48702748739
+- [x] (2026-12-11, read again over 7c83ab6..afbfec0 on 2026-12-14) No definition file, no `renovate.json5` change and no change to `active_set` or `proofs` in the diff (FR-8); `scripts/lint-products.sh .` green on this repository with the seven records
+- [x] (2026-12-11) `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
+- [x] (2026-12-11) The pull request's validate run green on its last commit (run 48702748739 on 5bc0b67), and its mergeable state read after the checks; main's validate green on the merge, run 48740617360 on afbfec0
 
 ## Final verification
 
-- [ ] FR-1 to FR-8 each have their evidence in a suite, the ledger, the LOG entry or this plan
-- [ ] Two pull requests merged by squash; no drill branch left open
-- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next track's phase 0 pull request
+- [x] FR-1 to FR-8 each have their evidence in a suite, the ledger, the LOG entry or this plan
+- [x] Two pull requests merged by squash; no drill branch left open (the drill was two commits of #516's own branch)
+- [x] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next track's phase 0 pull request, held-rows_20261211's
 
 ## Deviations log
 

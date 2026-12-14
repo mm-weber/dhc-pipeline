@@ -5602,6 +5602,52 @@ built all seven definitions, each job green at its step `meta`, which since
 #507 calls `scripts/lint-definition-registry.sh` for its definition: the
 first run of that call on main. Noted in row 7.15.
 
+## 2026-12-11: six digests not re-attested, grafana's rows held from the day before (run 48740732431)
+
+**What happened.** Sigstore's transparency log failed attestation uploads
+(`POST https://rekor.sigstore.dev/api/v1/log/entries giving up after 4
+attempt(s)`). The re-attestation tries a write up to three times, 15 seconds
+apart; a digest whose write fails three times fails by name. The four
+scheduled rescans before it, 2026-12-07 to 2026-12-10, carry no such retry
+among their annotations, and `scripts/reattest.sh`, `rescan.yml` and the
+cosign pin are the same at the last of them (05e9a82) and here (afbfec0).
+
+| Attempt, started | Re-attestation | Status and page |
+| --- | --- | --- |
+| 1, 07:58 UTC | six digests failed, 53 writes tried again; grafana 13.1.11 (`b6974949418c`) at `openvex attestation`; one close withheld | status generated 08:44:50Z, page deployed; grafana's fifteen rows held |
+| 2, 10:10 UTC | five digests failed, 13.1.11 at `scan report attestation`; one close withheld | status generated 10:47:59Z, the same fifteen rows held; page deployment failed |
+| 3, 19:56 UTC | none failed; #460 closed at 20:12:56Z, `resolved:accepted` | status generated 20:23:00Z: twelve rows fixed 2026-12-11, three decided; page deployment failed |
+
+The scheduled run 48899929318 of that night was green throughout and
+deployed the page (status generated 2026-12-12T00:04:47Z).
+
+**Req 6.63, live for the first time.** With a supported digest not
+re-attested, the status, the issue and the page were built for every
+definition, the digest line read `not re-attested today (openvex
+attestation)`, its repository wrote no fix date, its rows kept their last
+published clocks, and the run was red naming the digests. The fix dates are
+right because the third attempt ran before midnight UTC.
+
+**What it showed.** The fifteen rows had been computed on 2026-12-10 on
+grafana 13.1.7; #514 released 13.1.11 between the two runs. Twelve of them
+are findings 13.1.11 does not carry, and CVE-2026-137181 read undecided
+after its transfer. Under the 13.1.11 digest they read as that day's: no
+row says it is held. The owner's decision of 2026-12-11, option A: a held
+row says since which day and why. Req 6.63 and 6.64 amended, task 24.2
+builds it (conductor track held-rows_20261211).
+
+**Also found: a re-run cannot deploy the page.** Both re-runs failed at the
+deploy step with `Multiple artifacts named "github-pages" were unexpectedly
+found for this workflow run`, the count 2 and then 3: each attempt uploads
+one more artifact of that name to the same run. The page kept attempt 1's
+data until the scheduled run. The run was red by the deploy step, as Req
+6.62 asks. The owner decided on 2026-12-14 to fix it: since #524 each attempt
+uploads the page under a name of its own.
+
+Read through GitHub's API: the three attempts, their steps and annotations,
+the artifacts of the run and the edit history of the status issue #479,
+which keeps each published status.
+
 ## 2026-12-14: fix by fetch-phase module bump, CVE-2026-85280, swag/yamlutils in the three cert-manager images (#520)
 
 *Images: cert-manager-controller, cert-manager-webhook, cert-manager-cainjector.*
