@@ -141,7 +141,7 @@ func addressInModuleRecord(f *elf.File, offset int) (uint64, error) {
 		}
 		data, err := s.Data()
 		if err != nil {
-			return 0, fmt.Errorf("section %s: %w", s.Name, err)
+			return 0, fmt.Errorf("section %q: %w", s.Name, err)
 		}
 		for ; len(data) >= offset+8; data = data[8:] {
 			first, second := f.ByteOrder.Uint64(data), f.ByteOrder.Uint64(data[8:])
