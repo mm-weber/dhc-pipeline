@@ -906,8 +906,11 @@ check(
 // definition's own shape (the x/crypto and grpc instance, retired with 1.21.2,
 // LOG 2026-09-18), and the live definitions are held to exactly what the LOG
 // says they carry: since 2026-10-12 one marked pin each, golang.org/x/net
-// v0.60.0 (CVE-2026-78669), and nothing else. A step that comes back has to
-// come back with its marker, and a step that is dropped has to take it along.
+// v0.60.0 (CVE-2026-78669), since 2026-11-09 go-jose on the controller too,
+// since 2026-12-14 a further one each, github.com/go-openapi/swag/yamlutils
+// v0.27.1 (CVE-2026-85280, LOG 2026-12-14), and nothing else. A step that
+// comes back has to come back with its marker, and a step that is dropped has
+// to take it along.
 {
   const fixture = [
     "      pipeline:",
@@ -974,21 +977,28 @@ check(
         atLeast(dep(live, { depName: "golang.org/x/net" })?.currentValue, "v0.62.0"),
       JSON.stringify(live),
     );
+    check(
+      `go-bump pins: cert-manager-${role} carries the yamlutils pin of 2026-12-14 (CVE-2026-85280) at or above its floor of v0.27.1, the version fixing that finding, tracked via the go datasource`,
+      has(live, { depName: "github.com/go-openapi/swag/yamlutils", datasource: "go" }) &&
+        atLeast(dep(live, { depName: "github.com/go-openapi/swag/yamlutils" })?.currentValue, "v0.27.1"),
+      JSON.stringify(live),
+    );
     // The controller gained a second pin on 2026-11-09, go-jose v4.1.6 for
-    // CVE-2026-116587 (LOG 2026-11-09); the other two roles carry the x/net
-    // pin alone, x/crypto and grpc having gone with 1.21.2 (LOG 2026-09-18).
+    // CVE-2026-116587 (LOG 2026-11-09), and yamlutils is its third; the other
+    // two roles carry the x/net and yamlutils pins (LOG 2026-12-14), x/crypto
+    // and grpc having gone with 1.21.2 (LOG 2026-09-18).
     if (role === "controller") {
       check(
-        `go-bump pins: cert-manager-${role} carries the go-jose pin of 2026-11-09 (CVE-2026-116587) at or above its floor of v4.1.6, the version fixing that finding, and those two pins only`,
-        live.length === 2 &&
+        `go-bump pins: cert-manager-${role} carries the go-jose pin of 2026-11-09 (CVE-2026-116587) at or above its floor of v4.1.6, the version fixing that finding, and beside it the x/net and yamlutils pins only (three in all, LOG 2026-12-14)`,
+        live.length === 3 &&
           atLeast(dep(live, { depName: "github.com/go-jose/go-jose/v4" })?.currentValue, "v4.1.6") &&
           dep(live, { depName: "github.com/go-jose/go-jose/v4" })?.datasource === "go",
         JSON.stringify(live),
       );
     } else {
       check(
-        `go-bump pins: cert-manager-${role} carries that one pin and no other (x/crypto and grpc went with 1.21.2, LOG 2026-09-18)`,
-        live.length === 1,
+        `go-bump pins: cert-manager-${role} carries those two pins and no other (LOG 2026-12-14; x/crypto and grpc went with 1.21.2, LOG 2026-09-18)`,
+        live.length === 2,
         JSON.stringify(live),
       );
     }
