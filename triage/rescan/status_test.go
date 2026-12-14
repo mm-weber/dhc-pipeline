@@ -5386,10 +5386,12 @@ func TestBuildStatus_RowHeldOnAMonthsFirstRunKeepsItsDay(t *testing.T) {
 // and 6.64 have asked for since 2026-12-06 and only the JSON said. On
 // 2026-12-11 the table showed grafana's CVE-2026-111943 as "decided
 // (affected)", like a row of that day. A row that is both held and marked
-// says the reason once, a held row whose day is not known says no day, and a
-// row computed that day reads as before. Invented, on the event's digest:
-// the morning with no row published before, the day after it, the previous
-// status whose time does not parse, and 13.1.11 re-attested that morning.
+// says the held words alone, its mark being of an earlier day, a held row
+// whose day is not known says no day, and a row computed that day reads as
+// before. Invented, on the event's digest: the morning with no row published
+// before, the day after it, 13.1.11 failed again or its arm64 scan missing,
+// the previous status whose time does not parse, and 13.1.11 re-attested
+// that morning.
 func TestRenderStatusIssue_OpenRowSaysItIsHeldOrNotReattested(t *testing.T) {
 	// nothing published before: the reports' three findings are new
 	fresh := heldGrafanaMorning()
@@ -5399,6 +5401,11 @@ func TestRenderStatusIssue_OpenRowSaysItIsHeldOrNotReattested(t *testing.T) {
 	// the day after, 13.1.11 failed again: the same three are held, marked
 	dayAfter := heldGrafanaMorning()
 	dayAfter.Today, dayAfter.Previous = "2026-12-12", readBack(t, first)
+	// the day after, its arm64 report missing instead
+	halfScanned := heldGrafanaMorning()
+	halfScanned.Today, halfScanned.Previous = "2026-12-12", readBack(t, first)
+	halfScanned.Digests[0].Reports = halfScanned.Digests[0].Reports[:1]
+	halfScanned.Digests[0].Attestation, halfScanned.Digests[0].AttestationFailed = "attested earlier, not re-checked today", ""
 	noDay := heldGrafanaMorning()
 	noDay.Previous.GeneratedAt = "n/a"
 	goodDay := heldGrafanaMorning()
@@ -5424,6 +5431,8 @@ func TestRenderStatusIssue_OpenRowSaysItIsHeldOrNotReattested(t *testing.T) {
 			" HIGH | no | undecided, not re-attested today | 2026-12-11 | n/a | 0 / 90 | n/a |"},
 		{"held and marked, the reason once", BuildStatus(dayAfter), openfga,
 			" HIGH | no | undecided, held since 2026-12-11, not re-attested today | 2026-12-11 | n/a | 1 / 90 | n/a |"},
+		{"marked the day before, held for another reason", BuildStatus(halfScanned), openfga,
+			" HIGH | no | undecided, held since 2026-12-11, not scanned completely today | 2026-12-11 | n/a | 1 / 90 | n/a |"},
 		{"held, its day not known", BuildStatus(noDay), openfga,
 			" HIGH | no | undecided, held, not re-attested today | 2026-12-02 | n/a | 9 / 90 | n/a |"},
 		{"computed that day", BuildStatus(goodDay), tempo,
