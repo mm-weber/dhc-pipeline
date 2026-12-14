@@ -177,6 +177,32 @@ sed -i 's/^    runs-on: ubuntu-latest$/&\n    outputs:\n      page_artifact: git
 printf '  page:\n    needs: rescan\n    if: always() && needs.rescan.outputs.page_artifact != %s\n    runs-on: ubuntu-latest\n    steps:\n      - name: deploy the catalogue page\n        uses: actions/deploy-pages@abc\n        with:\n          artifact_name: github-pages-${{ github.run_attempt }}\n' "''" >> "$SB/rescan.yml"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "a deploy step that computes the artifact's name itself is refused naming the step and the scan job's outputs" 1 "$rc" "$out" "step 'deploy the catalogue page'" "needs.rescan.outputs"
+# the same step without a with:, the shape of rescan.yml on 2026-12-11: the
+# action then looks for github-pages, a name no attempt uploads any more
+sed -i '/^  page:$/,$ { /^        with:$/d; /^          artifact_name:/d }' "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a deploy step without an artifact_name is refused naming the step" 1 "$rc" "$out" "step 'deploy the catalogue page'" "artifact_name"
+
+# 12: the output the deploy step names carries the name the upload used. An
+#    invented example: the upload says github-pages-${{ github.run_attempt }}
+#    and the output github-page-${{ github.run_attempt }}, one letter lost. The
+#    deploy step has the right form, and deploy-pages looks for an artifact
+#    nobody uploaded, every day and not only on a re-run. An output the scan's
+#    job does not declare is the same fault: GitHub hands over an empty text.
+#    So the key is one of the job's outputs, and its text is the upload's
+#    with: name:. Each fails naming the key; the first names both texts too
+page_wf() { # the text of output page_artifact, the deploy step's artifact_name:
+  wf '      - name: scan' '        id: scan' '        run: true' \
+     '      - name: upload the catalogue page' "        if: always() && steps.scan.outcome == 'success'" '        uses: actions/upload-pages-artifact@abc' '        with:' '          path: rescan-out/site' '          name: github-pages-${{ github.run_attempt }}'
+  sed -i "s/^    runs-on: ubuntu-latest\$/&\n    outputs:\n      page_artifact: $1/" "$SB/rescan.yml"
+  printf '  page:\n    needs: rescan\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - name: deploy the catalogue page\n        uses: actions/deploy-pages@abc\n        with:\n          artifact_name: %s\n' "$2" >> "$SB/rescan.yml"
+}
+fresh; page_wf 'github-page-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artifact }}'
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "an output whose text is not the upload's name is refused naming the output and both texts" 1 "$rc" "$out" "page_artifact" 'github-page-${{ github.run_attempt }}' 'github-pages-${{ github.run_attempt }}'
+fresh; page_wf 'github-pages-${{ github.run_attempt }}' '${{ needs.rescan.outputs.page_artefact }}'
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a deploy step naming an output the scan's job does not declare is refused naming it" 1 "$rc" "$out" "page_artefact"
 
 out=$("$LINT" "$HERE/../.github/workflows/rescan.yml" 2>&1); rc=$?
 expect "the repo's rescan.yml passes the lint" 0 "$rc" "$out"
