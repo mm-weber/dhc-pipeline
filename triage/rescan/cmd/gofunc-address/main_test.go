@@ -410,6 +410,73 @@ func TestGofuncAddress_IgnoresAModuleRecordInASectionThatIsNotLoaded(t *testing.
 	}
 }
 
+// Req 6.16: a binary that is refused is reported as not measured, by its name and its Go
+// release. The release is what somebody needs first: most refusals mean that the command
+// does not know that release well enough, so the refusal has to say which one it was.
+func TestGofuncAddress_NamesTheGoReleaseInEveryRefusalOnceItIsKnown(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input func(t *testing.T) string
+	}{
+		{"symbol table names another address", func(t *testing.T) string {
+			bin := buildProgram(t, "local", "")
+			moveGofuncSymbol(t, bin)
+			return bin
+		}},
+		{"no section .gopclntab", func(t *testing.T) string {
+			return buildPositionIndependent(t, "-s -w")
+		}},
+		{"no module record", func(t *testing.T) string {
+			bin := buildProgram(t, "local", "-s -w")
+			// The record starts with the address of the function table.
+			table, _ := sectionRange(t, bin, ".gopclntab")
+			overwriteAddress(t, bin, fmt.Sprintf("%#x", table), 0)
+			return bin
+		}},
+		{"two module records", func(t *testing.T) string {
+			bin := buildSource(t, "local", "-s -w", sourceWithSpareRecord)
+			table, _ := sectionRange(t, bin, ".gopclntab")
+			other, _ := sectionRange(t, bin, ".rodata")
+			overwriteAddress(t, bin, "0xfa15e00000000000", table)
+			overwriteAddress(t, bin, "0xfa15e00000000008", table+8)
+			overwriteAddress(t, bin, "0xfa15e00000000320", other)
+			return bin
+		}},
+		{"address outside its section", func(t *testing.T) string {
+			inRecord := nmAddress(t, buildProgram(t, "local", ""))
+			bin := buildProgram(t, "local", "-s -w")
+			overwriteAddress(t, bin, inRecord, startOfText(t, bin))
+			return bin
+		}},
+		{"malformed symbol table", func(t *testing.T) string {
+			bin := buildProgram(t, "local", "")
+			claimEmptySymbolTable(t, bin)
+			return bin
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := tc.input(t)
+			info, err := buildinfo.ReadFile(bin)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			exit, stdout, stderr := runGofuncAddress(t, bin)
+
+			if exit != 1 {
+				t.Errorf("exit %d; want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q", stdout)
+			}
+			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+			if !named || !strings.Contains(reason, info.GoVersion) || strings.Index(reason, "\n") != len(reason)-1 {
+				t.Errorf("stderr is %q; want one line that names the binary %s and then the Go release %s", stderr, bin, info.GoVersion)
+			}
+		})
+	}
+}
+
 // sourceWithSpareRecord is a program with room in its writable data for a second
 // module record. Each value there is found by itself and replaced: the one at offset
 // 0, at 8, and at 320 (40 times 8), where the record holds the address of go:func.*
