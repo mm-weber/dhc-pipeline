@@ -4973,3 +4973,51 @@ func TestBuildStatus_FindingHeldOnAFailedDigestSaysSinceWhenAndWhy(t *testing.T)
 		t.Errorf("the held row says \"held_reason\": \"not re-attested today\" in the JSON; got %v", got)
 	}
 }
+
+// A finding no report of the day carries is carried forward as published
+// while its repository is not looked at completely, and says since when and
+// why it is held too (Req 6.63 as amended 2026-12-11): the day the previous
+// status was generated and "not re-attested today". It keeps its decision
+// and both dates, gets no fix date, and names no digest, since none carries
+// it. Example: on 2026-12-11 the re-attestation of grafana 13.1.11 failed.
+// CVE-2026-111943 (stdlib), decided affected on 13.1.7, is not in 13.1.11 at
+// all; its row stood on the page under the 13.1.11 digest with nothing to
+// say it was the evening before's. So did all fifteen rows: twelve in no
+// report of the morning, three in those of 13.1.11. Each is held since
+// 2026-12-10.
+func TestBuildStatus_FindingInNoReportOfAFailedDigestSaysSinceWhenAndWhyItIsHeld(t *testing.T) {
+	const (
+		cve    = "CVE-2026-111943"
+		stdlib = "pkg:golang/stdlib"
+		since  = "2026-12-10"
+		reason = "not re-attested today"
+	)
+	s := BuildStatus(heldGrafanaMorning())
+	f, ok := packageClock(s, grafanaRepo, cve, stdlib)
+	if !ok {
+		t.Fatalf("no row for %s on %s in %+v", cve, stdlib, s.Findings)
+	}
+	if f.Status != "decided" || f.Decision != "affected" || f.FirstSeen != "2026-10-21T12:02:12.16127734Z" || f.Decided != "2026-11-10T00:00:00Z" {
+		t.Errorf("the row is carried as published: decided (affected), first seen 2026-10-21T12:02:12.16127734Z, decided 2026-11-10; got %+v", f)
+	}
+	if f.Fixed != "" || len(f.Digests) != 0 {
+		t.Errorf("the row has no fix date and names no digest; got fixed %q, digests %v", f.Fixed, f.Digests)
+	}
+
+	// the whole card: every row is held, whether a report carries it or not
+	inNoReport, in13111 := 0, 0
+	for _, r := range s.Findings {
+		if r.HeldSince != since || r.HeldReason != reason {
+			t.Errorf("%s on %s (digests %v) is held since %q, %q; got %q, %q", r.ID, r.Package, r.Digests, since, reason, r.HeldSince, r.HeldReason)
+		}
+		switch {
+		case len(r.Digests) == 0:
+			inNoReport++
+		case reflect.DeepEqual(r.Digests, []string{grafana13111Idx}):
+			in13111++
+		}
+	}
+	if len(s.Findings) != 15 || inNoReport != 12 || in13111 != 3 {
+		t.Errorf("grafana's card has fifteen rows, twelve without a digest and three with the 13.1.11 digest; got %d, %d and %d", len(s.Findings), inNoReport, in13111)
+	}
+}
