@@ -106,6 +106,12 @@ jobs:
       # it, so a fork without Pages turns the page off and stays green.
       page: ${{ steps.switches.outputs.page }}
       generated: ${{ steps.status.outputs.generated }}
+      # The name of the page's artifact (Req 6.61). The page job takes it from
+      # here and does not compute it: "Re-run failed jobs" can start the page
+      # job alone in a later attempt, where its own attempt number names an
+      # artifact nobody uploaded. GitHub keeps the outputs of a job that is
+      # not run again.
+      page_artifact: github-pages-${{ github.run_attempt }}
     defaults:
       run:
         # Plain bash, no injected flags (#73): the default shell is
@@ -1250,6 +1256,9 @@ jobs:
         if: always() && steps.status.outcome == 'success' && steps.switches.outputs.page == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
+          # One name per attempt: a re-run uploads into the same run, and
+          # deploy-pages refuses two artifacts of one name.
+          name: github-pages-${{ github.run_attempt }}
           path: rescan-out/site
 
       # Tasks 13.2 and 13.3 (Req 9.3, 9.7, 9.9): the posture invariants,
@@ -1458,6 +1467,8 @@ jobs:
       - name: deploy the catalogue page (Req 6.61)
         id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.rescan.outputs.page_artifact }}
 
       # Req 6.62: the served data is the run's. Pages serves through a CDN
       # that can lag the deployment by a minute; the read-back retries, and
