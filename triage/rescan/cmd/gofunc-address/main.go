@@ -12,9 +12,9 @@
 // Exit 0: stdout is the address, 0x plus lowercase hex. Exit 1: the binary
 // cannot be read, was built by a Go release whose module record the command does
 // not know, has no module record the command can find, names another address in
-// its symbol table, or has an address in the record that lies outside the sections
-// Go puts go:func.* in; stdout is empty and stderr gives the reason in one line.
-// Exit 2: wrong number of arguments.
+// its symbol table, or has an address in the record that lies outside the section
+// its Go release puts go:func.* in; stdout is empty and stderr gives the reason in
+// one line. Exit 2: wrong number of arguments.
 package main
 
 import (
@@ -26,20 +26,24 @@ import (
 	"os"
 )
 
-// gofuncOffsets is where the module record holds the address of go:func.*, by Go
-// minor release: the field gofunc of the struct moduledata in the release's
+// gofuncPlaces is, by Go minor release, the offset at which the module record holds
+// the address of go:func.*, and the section that address lies in. The offset is that
+// of the field gofunc of the struct moduledata in the release's
 // src/runtime/symtab.go. Every minor is written out, because a release nobody
-// measured must not inherit an offset. A new release needs its entry here and its
+// measured must not inherit either. A new release needs its entry here and its
 // case in TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows.
-var gofuncOffsets = map[string]int{
-	"go1.20": 320,
-	"go1.21": 320,
-	"go1.22": 320,
-	"go1.23": 320,
-	"go1.24": 320,
-	"go1.25": 320,
-	"go1.26": 320,
-	"go1.27": 344,
+var gofuncPlaces = map[string]struct {
+	offset  int
+	section string
+}{
+	"go1.20": {320, ".rodata"},
+	"go1.21": {320, ".rodata"},
+	"go1.22": {320, ".rodata"},
+	"go1.23": {320, ".rodata"},
+	"go1.24": {320, ".rodata"},
+	"go1.25": {320, ".rodata"},
+	"go1.26": {320, ".gopclntab"},
+	"go1.27": {344, ".gopclntab"},
 }
 
 func main() {
@@ -58,12 +62,13 @@ func main() {
 // gofuncAddress is the address of go:func.* in the module record. A symbol table
 // that names another address is a refusal: the offset for that release is then
 // wrong, or the binary is, and nothing here tells which. A release missing from
-// gofuncOffsets is refused before either is read: nobody has measured where it
+// gofuncPlaces is refused before either is read: nobody has measured where it
 // keeps that data, and a wrong address looks like any other.
 //
-// Go puts go:func.* in .rodata up to go1.25 and in .gopclntab from go1.26; either
-// is accepted for every release. An address outside both was read from the wrong
-// field. One inside is no proof of the right field: others point there too.
+// An address outside the section its release puts go:func.* in is refused too. One
+// inside is no proof of the right field: up to go1.25 the fields on both sides of
+// it also point into .rodata, so there the suite's build per Go minor is what
+// proves the offset.
 func gofuncAddress(path string) (uint64, error) {
 	f, err := elf.Open(path)
 	if err != nil {
@@ -74,11 +79,11 @@ func gofuncAddress(path string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	offset, known := gofuncOffsets[version.Lang(info.GoVersion)]
+	place, known := gofuncPlaces[version.Lang(info.GoVersion)]
 	if !known {
 		return 0, fmt.Errorf("built by %q, a Go release whose module record this command does not know", info.GoVersion)
 	}
-	addr, err := addressInModuleRecord(f, offset)
+	addr, err := addressInModuleRecord(f, place.offset)
 	if err != nil {
 		return 0, err
 	}
@@ -91,12 +96,10 @@ func gofuncAddress(path string) (uint64, error) {
 			return 0, fmt.Errorf("the symbol table names %#x for go:func.*, the module record %#x", s.Value, addr)
 		}
 	}
-	for _, name := range []string{".rodata", ".gopclntab"} {
-		if s := f.Section(name); s != nil && addr >= s.Addr && addr < s.Addr+s.Size {
-			return addr, nil
-		}
+	if s := f.Section(place.section); s == nil || addr < s.Addr || addr >= s.Addr+s.Size {
+		return 0, fmt.Errorf("the module record gives %#x for go:func.*, which is not in %s, where a binary built by %q has it", addr, place.section, info.GoVersion)
 	}
-	return 0, fmt.Errorf("the module record gives %#x for go:func.*, which is in neither .rodata nor .gopclntab, where Go puts it", addr)
+	return addr, nil
 }
 
 // addressInModuleRecord finds the runtime's module record in the writable data
