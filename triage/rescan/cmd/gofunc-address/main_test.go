@@ -477,6 +477,65 @@ func TestGofuncAddress_NamesTheGoReleaseInEveryRefusalOnceItIsKnown(t *testing.T
 	}
 }
 
+// Req 6.16: a refusal is printed in the log of a GitHub Actions job, where a line that
+// starts with "::error" is a command to GitHub. Section names and the Go release are text
+// out of the binary, so a line break in them must not start a line of its own.
+func TestGofuncAddress_KeepsARefusalOnOneLineWhateverTheBinarySays(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		inject func(t *testing.T, bin string)
+	}{
+		{"section name", func(t *testing.T, bin string) {
+			const injected = "\n::error::"
+			// More bytes than the file has, so that the section cannot be read and is named.
+			overwriteInSectionHeader(t, bin, ".noptrdata", 32, 1<<40)
+			renameSection(t, bin, ".noptrdata", injected)
+			f, err := elf.Open(bin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			s := f.Section(injected)
+			if s == nil || s.Type != elf.SHT_PROGBITS || s.Flags != elf.SHF_WRITE|elf.SHF_ALLOC {
+				t.Fatalf("the binary must have a writable, loaded section named %q; got %+v", injected, s)
+			}
+			if _, err := s.Data(); err == nil {
+				t.Fatalf("the data of the section %q must not be readable", injected)
+			}
+		}},
+		{"Go release", func(t *testing.T, bin string) {
+			info, err := buildinfo.ReadFile(bin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const injected = "\n::error"
+			padding := len(info.GoVersion) - len(injected)
+			if padding < 0 {
+				t.Fatalf("%q has no room for %q", info.GoVersion, injected)
+			}
+			overwriteRelease(t, bin, info.GoVersion, injected+strings.Repeat(":", padding))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := buildProgram(t, "local", "-s -w")
+			tc.inject(t, bin)
+
+			exit, stdout, stderr := runGofuncAddress(t, bin)
+
+			if exit != 1 {
+				t.Errorf("exit %d; want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q", stdout)
+			}
+			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+			if !named || strings.TrimSpace(reason) == "" || strings.Index(reason, "\n") != len(reason)-1 {
+				t.Errorf("stderr is %q; want one line that names the binary %s and then a reason", stderr, bin)
+			}
+		})
+	}
+}
+
 // sourceWithSpareRecord is a program with room in its writable data for a second
 // module record. Each value there is found by itself and replaced: the one at offset
 // 0, at 8, and at 320 (40 times 8), where the record holds the address of go:func.*
@@ -613,15 +672,55 @@ func claimUnknownRelease(t *testing.T, bin string) string {
 	if unknown == built || len(unknown) != len(built) {
 		t.Fatalf("no unknown release of the same length can be made from %q", built)
 	}
+	overwriteRelease(t, bin, built, unknown)
+	return unknown
+}
+
+// overwriteRelease replaces the Go release the binary says it was built by with another
+// text of the same length.
+func overwriteRelease(t *testing.T, bin, built, claimed string) {
+	t.Helper()
 	content, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	content = bytes.ReplaceAll(content, []byte(built), []byte(unknown))
+	content = bytes.ReplaceAll(content, []byte(built), []byte(claimed))
 	if err := os.WriteFile(bin, content, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return unknown
+	requireBuiltBy(t, bin, claimed)
+}
+
+// renameSection overwrites the name of a section in the section name table with another
+// one of the same length.
+func renameSection(t *testing.T, bin, old, name string) {
+	t.Helper()
+	if len(name) != len(old) {
+		t.Fatalf("the new name %q must be as long as the old one, %q", name, old)
+	}
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	names := f.Section(".shstrtab")
+	content, err := names.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With the zero byte on both sides, so that it is this name and not part of another.
+	entry := []byte("\x00" + old + "\x00")
+	if n := bytes.Count(content, entry); n != 1 {
+		t.Fatalf("the section name table holds %s %d times; want once", old, n)
+	}
+	out, err := os.OpenFile(bin, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if _, err := out.WriteAt([]byte(name), int64(names.Offset)+int64(bytes.Index(content, entry))+1); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // moveGofuncSymbol adds 8 to the address the binary's symbol table gives go:func.*
