@@ -69,7 +69,15 @@ func main() {
 // inside is no proof of the right field: up to go1.25 the fields on both sides of
 // it also point into .rodata, so there the suite's build per Go minor is what
 // proves the offset.
-func gofuncAddress(path string) (uint64, error) {
+func gofuncAddress(path string) (_ uint64, err error) {
+	// debug/elf checks little of what a file says about itself, and its documentation
+	// says that a malformed file may make it panic. Uncaught, that would exit with 2,
+	// the code for a wrong number of arguments.
+	defer func() {
+		if recover() != nil {
+			err = errors.New("malformed ELF file")
+		}
+	}()
 	f, err := elf.Open(path)
 	if err != nil {
 		return 0, err
