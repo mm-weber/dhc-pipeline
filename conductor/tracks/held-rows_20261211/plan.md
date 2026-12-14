@@ -7,7 +7,7 @@
 
 ## Overview
 
-Two phases, two pull requests. Phase 0 is this pull request: the spec amendment (6.63 and 6.64), the record of the event of 2026-12-11 and the track; the owner confirms by merging, and answers the open question by review or leaves it as drafted. Phase 1 is one pull request built by TDD: the mark in the status data, then its words in the issue and on the page, the card's count, the documents and the record. This pull request also carries the closing ticks of track product-record_20261211.
+Two phases, two pull requests. Phase 0 is this pull request: the spec amendment (6.63 and 6.64), the record of the event of 2026-12-11 and the track; the owner confirms by merging; the open question was answered on 2026-12-14, the card says it. Phase 1 is one pull request built by TDD: the mark in the status data, then its words in the issue and on the page, the card's count, the documents and the record. This pull request also carries the closing ticks of track product-record_20261211.
 
 The orchestrator never implements (conductor/workflow.md, principle 3). For each slice it dispatches a RED agent, which writes exactly one failing test, runs it and reports the failure reason, and then a GREEN agent, which makes that test pass with the smallest change and runs the whole suite. The orchestrator reviews the diff, runs the suites itself and commits, signed: two commits per slice.
 
@@ -21,7 +21,7 @@ Worktree `held-rows`, from main afbfec0 and brought to main add4b12 before its f
 - [x] **0.2 The record of the event** (Req 7.11): the LOG entry of 2026-12-11; ledger row 6.63 exercised by it, the mark named as not built yet
 - [x] **0.3 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
 - [x] **0.4 The closing ticks of track product-record_20261211**: its plan, its metadata, the registry and the index, after #516 merged on 2026-12-11 as afbfec0
-- [ ] **0.5 The pull request**: title `conductor: track held-rows_20261211, the status says which findings it held from an earlier day (Req 6.63, 6.64; task 24.1)`, a TL;DR, the open question with its options, costs and recommendation; the owner merges (checkpoint)
+- [ ] **0.5 The pull request**: title `conductor: track held-rows_20261211, the status says which findings it held from an earlier day (Req 6.63, 6.64; task 24.1)`, a TL;DR, the open question with the owner's answer; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -29,7 +29,7 @@ Worktree `held-rows`, from main afbfec0 and brought to main add4b12 before its f
 
 ## Phase 1: the mark, its words, the documents, the record (one pull request)
 
-Dependency: phase 0 merged, and the owner's answer to the open question, or none, which means as drafted. Worktree from the new main.
+Dependency: phase 0 merged. Worktree from the new main.
 
 ### Tasks (slices 1.1 to 1.9: RED agent, GREEN agent, orchestrator commits)
 
@@ -42,7 +42,7 @@ Tests in `triage/rescan/status_test.go` and `page_test.go`. The fixture is the e
 - [ ] **1.5 The rows that carry no mark** (FR-1, FR-5): a row computed from a trusted digest the day after, the twelve turned fixed, a row last published as fixed, a removed repository's row, a row new on an untrusted digest; and a row held on a month's first run keeps its day. A guard that passes at once is proved by a mutation, named in the commit
 - [ ] **1.6 RED and GREEN: the issue's words** (FR-2, FR-3): the status cell of a held row, and of a row marked `not re-attested today` that is not held
 - [ ] **1.7 RED and GREEN: the page's words** (FR-2, FR-3): the same two cells
-- [ ] **1.8 RED and GREEN: the card's count** (FR-4, if the owner keeps it): "held 15, since 2026-12-10"; a card with none held reads as before
+- [ ] **1.8 RED and GREEN: the card's count** (FR-4): "held 15, since 2026-12-10"; a card with none held reads as before
 - [ ] **1.9 The event replayed** (FR-5): the fixture through `rescan-status`, issue and page rendered; every number and every row but the mark equal to what main's tool renders from the same input
 - [ ] **1.10 The documents** (FR-7): the manual's paragraphs on a failed and on a skipped digest, one troubleshooting row; `docs/lanes.md`'s box on Req 6.63; design.md's "from task 24.2" made present
 - [ ] **1.11 The record** (FR-6): ledger rows 6.63 and 6.64, the mark awaiting a day a digest is held; one LOG entry; `tasks.md` 24.1 and 24.2 ticked

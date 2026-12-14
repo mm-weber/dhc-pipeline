@@ -67,11 +67,11 @@ WHEN a status issue or a catalogue page shows a finding marked not re-attested t
 
 Notes: the example of the 6.64 amendment of 2026-12-06, valkey's CVE-2026-31005 back on a skipped digest after its fix: "undecided, not re-attested today". Today the mark reaches `metrics.json` and the issue's JSON block only.
 
-### FR-4: The card counts its held findings (Req 6.61; open question 1)
+### FR-4: The card counts its held findings (Req 6.61; the owner's answer to open question 1)
 
 WHEN a catalogue page shows a definition's findings within that decision aperture THE Scan Pipeline SHALL name how many of them are held and their earliest held-since day.
 
-Notes: drafted. On the event grafana's card would read "HIGH 15; undecided 1, over ceiling 0; fixed 0; held 15, since 2026-12-10". A card with none held reads as today. Open question 1 asks whether the card says it or the rows alone.
+Notes: on the event grafana's card would read "HIGH 15; undecided 1, over ceiling 0; fixed 0; held 15, since 2026-12-10". A card with none held reads as today.
 
 ### FR-5: What stays as it is (Req 6.63, 6.64)
 
@@ -95,7 +95,7 @@ Notes: the troubleshooting row starts from what a reader sees: "the page shows f
 
 ### In scope
 
-- The two keys in the status data (FR-1), the words in the issue and on the page (FR-2, FR-3), the card's count if the owner keeps it (FR-4)
+- The two keys in the status data (FR-1), the words in the issue and on the page (FR-2, FR-3), the card's count (FR-4)
 - The LOG entry and ledger row 6.63 of the event, in this pull request; the documents and the ledger's next rows in task 24.2
 
 ### Out of scope
@@ -126,7 +126,7 @@ Notes: the troubleshooting row starts from what a reader sees: "the page shows f
 
 Each is put in the pull request that carries this spec, with its options and costs, drafted to its recommendation.
 
-- [ ] 1. The card's count (FR-4): does a definition's card name how many of its findings are held and since when, or do the rows alone say it? Drafted: the card says it, because the card is what a reader reads first, and on 2026-12-11 it read "HIGH 15" under the 13.1.11 digest.
+- [x] 1. The card's count (FR-4): does a definition's card name how many of its findings are held and since when, or do the rows alone say it? Drafted: the card says it, because the card is what a reader reads first, and on 2026-12-11 it read "HIGH 15" under the 13.1.11 digest. The owner's answer, 2026-12-14: the card says it.
 
 ## References
 
