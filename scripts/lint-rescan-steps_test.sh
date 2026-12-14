@@ -136,6 +136,23 @@ fresh; status_wf "always() && steps.reattest.outcome != 'skipped'"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "status_previous letting a cancelled re-attestation through fails naming it and the condition" 1 "$rc" "$out" "step 'previous status issue'" "$STATUS_PREV_IF_GOOD"
 
+# 10: each attempt of a run uploads the catalogue page under a name of its
+#    own. On 2026-12-11 rescan run 48740732431 was re-run twice, and both
+#    times the job "publish the catalogue page" failed at actions/deploy-pages
+#    with 'Multiple artifacts named "github-pages" were unexpectedly found for
+#    this workflow run. Artifact count is 2' (then 3): every attempt uploads
+#    into the same run, actions/upload-pages-artifact names its artifact
+#    github-pages unless told otherwise, and deploy-pages refuses more than one
+#    of a name. So a step of the scan's job that uses
+#    actions/upload-pages-artifact gives a with: name: containing
+#    ${{ github.run_attempt }}. Here the step gives a path and no name:, the
+#    shape of that day, and fails naming the step and the missing expression
+fresh
+wf '      - name: scan' '        id: scan' '        run: true' \
+   '      - name: upload the catalogue page' "        if: always() && steps.scan.outcome == 'success'" '        uses: actions/upload-pages-artifact@abc' '        with:' '          path: rescan-out/site'
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page upload without a name of its own per attempt is refused naming the step" 1 "$rc" "$out" "step 'upload the catalogue page'" "github.run_attempt"
+
 out=$("$LINT" "$HERE/../.github/workflows/rescan.yml" 2>&1); rc=$?
 expect "the repo's rescan.yml passes the lint" 0 "$rc" "$out"
 
