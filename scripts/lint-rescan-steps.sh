@@ -53,6 +53,9 @@
 # stripping the ends. Example: "Re-run failed jobs" starts the page job alone
 # in attempt 2; a name computed there says github-pages-2, while the rescan
 # job uploaded github-pages-1 and did not run again. Its outputs are kept.
+# The key is one the scan's job declares under `outputs:`, and that output's
+# text is the `with: name:` of an upload step of that job: one letter lost in
+# either, and the deployment looks for an artifact nobody uploaded, every day.
 #
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing scan step or an unreadable file is a refusal, not a vacuous pass.
@@ -125,12 +128,23 @@ for s in uploads:
         violations += 1
 output = f"${{{{ needs.{scan_job}.outputs."  # the deploy step's artifact_name, up to the output's key
 deploys = [s for j in jobs.values() for s in ((j or {}).get("steps") or []) if str(s.get("uses") or "").startswith("actions/deploy-pages@")]
+outputs = jobs[scan_job].get("outputs") or {}
+uploaded = [str((s.get("with") or {}).get("name") or "github-pages").strip() for s in uploads]  # github-pages: the action's own default
 for s in deploys if uploads else []:
     name = s.get("name") or s.get("uses")
     artifact = str((s.get("with") or {}).get("artifact_name") or "").strip()
-    if not re.fullmatch(re.escape(output) + r"[A-Za-z0-9_-]+ \}\}", artifact):
+    form = re.fullmatch(re.escape(output) + r"([A-Za-z0-9_-]+) \}\}", artifact)
+    if not form:
         what = "gives no with: artifact_name: (the action then looks for github-pages)" if not artifact else f"has artifact_name: '{artifact}'"
         print(f"::error file={path}::lint-rescan-steps: step '{name}' {what}; it needs with: artifact_name: to be exactly {output}<key> }}}}, the name job '{scan_job}' uploaded under, because a re-run can start this job alone, where its own attempt number names an artifact nobody uploaded (Req 6.61, 6.62)")
+        violations += 1
+        continue
+    key = form.group(1)
+    text = str(outputs.get(key) or "").strip()
+    if key not in outputs or text not in uploaded:
+        names = "' and '".join(uploaded)
+        what = f"job '{scan_job}' declares no such output" if key not in outputs else f"that output is '{text}', while the page is uploaded as '{names}'"
+        print(f"::error file={path}::lint-rescan-steps: step '{name}' takes its artifact_name from output '{key}', but {what}; it needs an output of job '{scan_job}' whose text is the upload step's with: name:, or the deployment looks for an artifact nobody uploaded, on every run (Req 6.61, 6.62)")
         violations += 1
 if violations:
     print(f"lint-rescan-steps: {violations} violation(s)")
