@@ -192,6 +192,45 @@ func TestGofuncAddress_RefusesAnAddressOutsideTheSectionsGoPutsItIn(t *testing.T
 	}
 }
 
+// Req 6.16: each Go release puts go:func.* in one section, .rodata up to go1.25 and
+// .gopclntab from go1.26. From go1.26 the fields next to it in the module record hold
+// addresses in .rodata, so a read that is one field off finds a real address there,
+// and a stripped binary has no symbol table to contradict it. The section is named, so
+// that whoever corrects the offset sees where the address should have been.
+func TestGofuncAddress_RefusesAnAddressInTheSectionOfOtherGoReleases(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: needs the network to download Go releases; not proven now: that an address in the section where only other Go releases put go:func.* is refused")
+	}
+	for _, tc := range []struct{ release, right, wrong string }{
+		{"go1.25.14", ".rodata", ".gopclntab"},
+		{"go1.27.5", ".gopclntab", ".rodata"},
+	} {
+		t.Run(tc.release, func(t *testing.T) {
+			kept := buildProgram(t, tc.release, "")
+			bin := buildProgram(t, tc.release, "-s -w")
+			requireBuiltBy(t, kept, tc.release)
+			requireBuiltBy(t, bin, tc.release)
+			requireNoSymbolTable(t, bin)
+			wrong, _ := sectionRange(t, bin, tc.wrong)
+			overwriteAddress(t, bin, nmAddress(t, kept), wrong)
+
+			exit, stdout, stderr := runGofuncAddress(t, bin)
+
+			if exit != 1 {
+				t.Errorf("exit %d; want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q", stdout)
+			}
+			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+			if !named || !strings.Contains(reason, fmt.Sprintf("%#x", wrong)) || !strings.Contains(reason, tc.right) ||
+				strings.Index(reason, "\n") != len(reason)-1 {
+				t.Errorf("stderr is %q; want one line that names the binary %s and then the address %#x and the section %s it should be in", stderr, bin, wrong, tc.right)
+			}
+		})
+	}
+}
+
 // buildProgram builds a tiny linux/amd64 program with the given GOTOOLCHAIN
 // and -ldflags and returns its path. Without -trimpath Go records the -ldflags
 // text in the binary and that text moves what comes after it. The kept and the
