@@ -6,7 +6,7 @@
 set -uo pipefail
 . spike/f67/lib.sh
 w="$RUNNER_TEMP/f67/control"; mkdir -p "$w"; : > "$w/control.jsonl"
-for v in go1.25.14 go1.26.11 go1.27.3 go1.27.4; do
+for v in go1.20.14 go1.21.13 go1.22.12 go1.23.12 go1.24.13 go1.25.14 go1.26.11 go1.27.5; do
   t0=$(now); GOTOOLCHAIN=$v go version > "$w/$v.version" 2>&1; drc=$?; t1=$(now)
   ( cd spike/f67/ctl && GOTOOLCHAIN=$v CGO_ENABLED=0 go build -trimpath -o "$w/$v-full" . \
     && GOTOOLCHAIN=$v CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$w/$v-sw" . ) > "$w/$v.build" 2>&1; brc=$?

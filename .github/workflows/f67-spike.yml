@@ -42,13 +42,6 @@ jobs:
           (cd spike/f67/probe && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/f67probe" .)
           echo "::notice title=f67 tools::$(go version); $(objcopy --version | head -1); probe sha256 $(sha256sum "$RUNNER_TEMP/f67probe" | cut -c1-64)"
 
-      - name: the released binaries, as shipped and given the symbol back
-        run: bash spike/f67/images.sh
-
       - name: one program per Go release
         if: always()
         run: bash spike/f67/control.sh
-
-      - name: the local database
-        if: always()
-        run: bash spike/f67/localdb.sh
