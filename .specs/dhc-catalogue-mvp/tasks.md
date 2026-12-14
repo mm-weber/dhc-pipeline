@@ -627,7 +627,7 @@
     - 2026-12-11 done (#517): every one of ten Go binaries read (seven of that day's releases, three of grafana 13.1.7); with the symbol given back govulncheck reports exactly what the function table holds; ADR 0007 answers the four open questions as drafted
     - _Requirements: Req 6.13, Req 6.69, Req 7.11_
   - [x] 23.3 The restore step, test-first: the address of `go:func.*` from the symbol table or from the runtime's module record, the same for one program stripped and unstripped, a refusal by name for an unknown Go release, for an address the binary's symbol table contradicts, for an address outside the section its Go release uses and for a file that is not a Go binary
-    - 2026-12-14 done (#PRNUM): `triage/rescan/cmd/gofunc-address`, standard library only, go1.20 to go1.27, linux/amd64; not called by any workflow yet (23.5)
+    - 2026-12-14 done (#523): `triage/rescan/cmd/gofunc-address`, standard library only, go1.20 to go1.27, linux/amd64; not called by any workflow yet (23.5)
     - _Requirements: Req 6.13, Req 6.16_
   - [ ] 23.4 The hand-written advisories: `triage/go-advisories/` with its check, test-first, and the four kin-openapi entries, each naming its fix
     - _Requirements: Req 6.69_

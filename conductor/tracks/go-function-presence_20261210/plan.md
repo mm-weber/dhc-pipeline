@@ -57,8 +57,8 @@ The owner's go: 2026-12-14. One slice per behaviour, in the module phase 1 names
 - [x] **2.5** A binary whose symbol table names another address than the one found: a refusal naming both (FR-3) (7e471f7)
 - [x] **2.6** A found address outside the section its Go release uses (3274f67, 799addb), more than one module record (7f3150e), a file that is not a Go binary, a file that cannot be read (e1814f8): a refusal each, by name
 - [x] **2.6b The review round**: a read-only reviewer with files of its own (405 builds, 55 linked by gcc, the ten released binaries of phase 1, 324,000 corrupted files); no wrong address with exit 0 but where the corruption hit the address field itself. Ten points, all taken: a malformed file no longer ends in a Go panic (a60bbd9); only data the program loads is searched (f1f04df); every refusal names the Go release once it is known (928e026); a section's name is printed quoted, so text from the file cannot start a line in the log (0966ef1); a binary for another processor is refused by name (592a659); a build with a Go experiment is read like any other of its release (101e52c); four points that only needed a test or a true comment. The limit on memory and time around the command is phase 4's (4.4)
-- [ ] **2.7 The wiring of the suite**: the module's job runs it; `scripts/lint-pins.sh` and the Renovate tests untouched or adjusted in the same slice, with the reason
-- [ ] **2.8 The pull request**; the owner merges (checkpoint)
+- [x] **2.7 The wiring of the suite**: the module's job runs it; `scripts/lint-pins.sh` and the Renovate tests untouched or adjusted in the same slice, with the reason
+- [x] **2.8 The pull request**: #523; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
