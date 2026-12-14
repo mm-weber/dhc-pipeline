@@ -110,11 +110,13 @@ func gofuncAddress(path string) (_ uint64, err error) {
 	return addr, nil
 }
 
-// addressInModuleRecord finds the runtime's module record in the writable data
-// and reads the address of go:func.* at the given offset in it. The record starts
+// addressInModuleRecord finds the runtime's module record in the writable data the
+// program loads and reads the address of go:func.* at the given offset in it. The
+// runtime reads the record from memory, so a section that is never loaded cannot hold
+// it, and is passed over before its data is read or unpacked. The record starts
 // with the address of the function table, the section .gopclntab; its second field
 // points inside that section, which tells the record from a lone pointer to the table.
-// All the writable data is searched: a second place that starts the same way is a
+// All the loaded writable data is searched: a second place that starts the same way is a
 // refusal, also where it gives the same address, because nothing here tells which one
 // is the runtime's.
 func addressInModuleRecord(f *elf.File, offset int) (uint64, error) {
@@ -124,7 +126,7 @@ func addressInModuleRecord(f *elf.File, offset int) (uint64, error) {
 	}
 	var found []uint64
 	for _, s := range f.Sections {
-		if s.Type != elf.SHT_PROGBITS || s.Flags&elf.SHF_WRITE == 0 {
+		if s.Type != elf.SHT_PROGBITS || s.Flags&elf.SHF_WRITE == 0 || s.Flags&elf.SHF_ALLOC == 0 {
 			continue
 		}
 		data, err := s.Data()
