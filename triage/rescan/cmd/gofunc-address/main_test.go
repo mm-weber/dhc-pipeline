@@ -549,7 +549,7 @@ func TestGofuncAddress_RefusesABinaryForAnotherProcessor(t *testing.T) {
 		{"386", elf.EM_386},
 	} {
 		t.Run(tc.goarch, func(t *testing.T) {
-			bin := buildSourceFor(t, tc.goarch, "local", "", tinySource)
+			bin := buildSourceWith(t, "GOARCH="+tc.goarch, "local", "", tinySource)
 			f, err := elf.Open(bin)
 			if err != nil {
 				t.Fatal(err)
@@ -571,6 +571,40 @@ func TestGofuncAddress_RefusesABinaryForAnotherProcessor(t *testing.T) {
 			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
 			if !named || !strings.Contains(reason, tc.machine.String()) || strings.Index(reason, "\n") != len(reason)-1 {
 				t.Errorf("stderr is %q; want one line that names the binary %s and then the machine %s", stderr, bin, tc.machine)
+			}
+		})
+	}
+}
+
+// Req 6.13: a program built with a Go experiment is a build of its release like any other,
+// and its module record is laid out the same. Go adds the experiment to the release it
+// records in the binary, up to go1.25 after a space and from go1.26 after a hyphen, so
+// both spellings must be read as the release they start with.
+func TestGofuncAddress_PrintsTheAddressForABuildWithAGoExperiment(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: needs the network to download Go releases; not proven now: that a binary built with a Go experiment is read like any other build of its release")
+	}
+	for _, tc := range []struct{ release, recorded string }{
+		{"go1.25.14", "go1.25.14 X:jsonv2"},
+		{"go1.26.11", "go1.26.11-X:jsonv2"},
+	} {
+		t.Run(tc.release, func(t *testing.T) {
+			kept := buildSourceWith(t, "GOEXPERIMENT=jsonv2", tc.release, "", tinySource)
+			stripped := buildSourceWith(t, "GOEXPERIMENT=jsonv2", tc.release, "-s -w", tinySource)
+			requireBuiltBy(t, kept, tc.recorded)
+			requireBuiltBy(t, stripped, tc.recorded)
+			requireNoSymbolTable(t, stripped)
+
+			exit, stdout, stderr := runGofuncAddress(t, stripped)
+
+			if exit != 0 {
+				t.Errorf("exit %d; want 0", exit)
+			}
+			if want := nmAddress(t, kept) + "\n"; stdout != want {
+				t.Errorf("stdout is %q; want %q, the address go tool nm lists in the unstripped build", stdout, want)
+			}
+			if stderr != "" {
+				t.Errorf("stderr must stay empty; got %q", stderr)
 			}
 		})
 	}
@@ -620,11 +654,12 @@ func buildPositionIndependent(t *testing.T, ldflags string) string {
 // not the stripped one's.
 func buildSource(t *testing.T, toolchain, ldflags, source string, flags ...string) string {
 	t.Helper()
-	return buildSourceFor(t, "amd64", toolchain, ldflags, source, flags...)
+	return buildSourceWith(t, "GOARCH=amd64", toolchain, ldflags, source, flags...)
 }
 
-// buildSourceFor is buildSource for the given GOARCH.
-func buildSourceFor(t *testing.T, goarch, toolchain, ldflags, source string, flags ...string) string {
+// buildSourceWith is buildSource with one more setting in the environment of go build,
+// as NAME=value. It also replaces one that buildSource makes.
+func buildSourceWith(t *testing.T, setting, toolchain, ldflags, source string, flags ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
@@ -640,7 +675,7 @@ func buildSourceFor(t *testing.T, goarch, toolchain, ldflags, source string, fla
 	cmd := exec.Command("go", append(args, ".")...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOTOOLCHAIN="+toolchain, "GOFLAGS=",
-		"CGO_ENABLED=0", "GOOS=linux", "GOARCH="+goarch)
+		"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64", setting)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build with GOTOOLCHAIN=%s: %v\n%s", toolchain, err, out)
 	}
