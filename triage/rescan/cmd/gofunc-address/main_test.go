@@ -5,10 +5,12 @@ import (
 	"debug/buildinfo"
 	"debug/elf"
 	"errors"
+	"fmt"
 	"go/version"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -127,6 +129,33 @@ func TestGofuncAddress_RefusesABinaryOfAGoReleaseItDoesNotKnow(t *testing.T) {
 	}
 }
 
+// Req 6.13, 6.16: a binary that keeps its symbol table checks the command itself.
+// If the table and the module record name different addresses, the offset the
+// command has for that release is wrong, and neither address is safe to print. Both
+// are named, so that whoever corrects the offset sees how far apart they are.
+func TestGofuncAddress_RefusesABinaryWhoseSymbolTableNamesAnotherAddress(t *testing.T) {
+	bin := buildProgram(t, "local", "")
+	inRecord := nmAddress(t, bin)
+	inTable := moveGofuncSymbol(t, bin)
+	if got := nmAddress(t, bin); got != inTable || got == inRecord {
+		t.Fatalf("go tool nm lists %s for go:func.*; want %s, moved from %s", got, inTable, inRecord)
+	}
+
+	exit, stdout, stderr := runGofuncAddress(t, bin)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1", exit)
+	}
+	if stdout != "" {
+		t.Errorf("stdout must stay empty; got %q", stdout)
+	}
+	reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+	if !named || !strings.Contains(reason, inTable) || !strings.Contains(reason, inRecord) ||
+		strings.Index(reason, "\n") != len(reason)-1 {
+		t.Errorf("stderr is %q; want one line that names the binary %s and then both addresses, %s of the symbol table and %s of the module record", stderr, bin, inTable, inRecord)
+	}
+}
+
 // buildProgram builds a tiny linux/amd64 program with the given GOTOOLCHAIN
 // and -ldflags and returns its path. Without -trimpath Go records the -ldflags
 // text in the binary and that text moves what comes after it. The kept and the
@@ -207,6 +236,41 @@ func claimUnknownRelease(t *testing.T, bin string) string {
 		t.Fatal(err)
 	}
 	return unknown
+}
+
+// moveGofuncSymbol adds 8 to the address the binary's symbol table gives go:func.*
+// and returns the new address, as 0x plus hex. Nothing else in the file changes, so
+// the module record still holds the old one.
+func moveGofuncSymbol(t *testing.T, bin string) string {
+	t.Helper()
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	symbols, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(symbols, func(s elf.Symbol) bool { return s.Name == "go:func.*" })
+	if i < 0 {
+		t.Fatal("the symbol table names no go:func.*; the program must keep its symbol table")
+	}
+	moved := symbols[i].Value + 8
+	value := make([]byte, 8)
+	f.ByteOrder.PutUint64(value, moved)
+	// Symbols leaves out the table's empty first entry, hence i+1. The value is
+	// the 8 bytes at offset 8 of an entry.
+	entry := f.SectionByType(elf.SHT_SYMTAB).Offset + uint64(i+1)*elf.Sym64Size
+	out, err := os.OpenFile(bin, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if _, err := out.WriteAt(value, int64(entry)+8); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%#x", moved)
 }
 
 // requireNoSymbolTable stops the test when the binary still has a symbol table:
