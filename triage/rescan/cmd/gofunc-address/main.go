@@ -11,8 +11,9 @@
 //
 // Exit 0: stdout is the address, 0x plus lowercase hex. Exit 1: the binary
 // cannot be read, was built by a Go release whose module record the command does
-// not know, has no module record the command can find, or names another address in
-// its symbol table; stdout is empty and stderr gives the reason in one line.
+// not know, has no module record the command can find, names another address in
+// its symbol table, or has an address in the record that lies outside the sections
+// Go puts go:func.* in; stdout is empty and stderr gives the reason in one line.
 // Exit 2: wrong number of arguments.
 package main
 
@@ -59,6 +60,10 @@ func main() {
 // wrong, or the binary is, and nothing here tells which. A release missing from
 // gofuncOffsets is refused before either is read: nobody has measured where it
 // keeps that data, and a wrong address looks like any other.
+//
+// Go puts go:func.* in .rodata up to go1.25 and in .gopclntab from go1.26; either
+// is accepted for every release. An address outside both was read from the wrong
+// field. One inside is no proof of the right field: others point there too.
 func gofuncAddress(path string) (uint64, error) {
 	f, err := elf.Open(path)
 	if err != nil {
@@ -86,7 +91,12 @@ func gofuncAddress(path string) (uint64, error) {
 			return 0, fmt.Errorf("the symbol table names %#x for go:func.*, the module record %#x", s.Value, addr)
 		}
 	}
-	return addr, nil
+	for _, name := range []string{".rodata", ".gopclntab"} {
+		if s := f.Section(name); s != nil && addr >= s.Addr && addr < s.Addr+s.Size {
+			return addr, nil
+		}
+	}
+	return 0, fmt.Errorf("the module record gives %#x for go:func.*, which is in neither .rodata nor .gopclntab, where Go puts it", addr)
 }
 
 // addressInModuleRecord finds the runtime's module record in the writable data
