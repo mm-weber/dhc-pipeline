@@ -160,6 +160,21 @@ const (
 	DigestAttestationUnknown = "not re-checked, attestation unknown"
 )
 
+// The other reasons a finding is held at its last published clocks, beside
+// DigestNotReattestedToday (FindingClock.HeldReason; Req 6.63, 6.64 as
+// amended 2026-12-11). The reason is the repository's, whichever of its
+// digests carries the finding.
+const (
+	// HeldNotScannedCompletely: a supported digest of the repository was not
+	// scanned completely today. Where the re-attestation of one failed too,
+	// it follows that reason: "not re-attested today, not scanned completely
+	// today".
+	HeldNotScannedCompletely = "not scanned completely today"
+	// HeldNoSupportedDigest: the enumeration lists no supported digest of the
+	// repository today, so nothing of it was looked at.
+	HeldNoSupportedDigest = "no supported digest today"
+)
+
 // ---- the published data (metrics.json) ----
 
 const StatusSchemaVersion = 1
@@ -723,6 +738,8 @@ func BuildStatus(in StatusInputs) StatusData {
 	accs := map[findingKey]*acc{}
 	order := []findingKey{}
 	repoScanned := map[string]bool{}
+	// why a repository was not looked at completely, read by held below
+	repoNotReattested, repoNotScanned := map[string]bool{}, map[string]bool{}
 	repoOrder := []string{}
 	repos := map[string]*RepoStatus{}
 
@@ -754,6 +771,15 @@ func BuildStatus(in StatusInputs) StatusData {
 		untrusted := d.Attestation != "" && d.Attestation != DigestAttested
 		if untrusted {
 			repoScanned[d.Repository] = false
+		}
+		// A failed digest is usually scanned completely; any other word but
+		// "attested" is a skip's, which means it was not.
+		failed := d.Attestation == DigestNotReattestedToday
+		if failed {
+			repoNotReattested[d.Repository] = true
+		}
+		if !complete || untrusted && !failed {
+			repoNotScanned[d.Repository] = true
 		}
 		// present today: reported or suppressed alike, within the aperture
 		// per package: the same id on two packages is two findings, each
@@ -854,12 +880,24 @@ func BuildStatus(in StatusInputs) StatusData {
 	// held marks a row that keeps the clocks of its previous row p: since the
 	// day p itself says it is held since, else the day of the previous status,
 	// so a row held again keeps its first day (Req 6.63, 6.64 as amended
-	// 2026-12-11).
+	// 2026-12-11). The reason is today's and its repository's; one with
+	// neither of the first two has no digest listed today.
 	held := func(f *FindingClock, p FindingClock) {
-		f.HeldSince, f.HeldReason = previousDay, DigestNotReattestedToday
+		f.HeldSince = previousDay
 		if p.HeldSince != "" {
 			f.HeldSince = p.HeldSince
 		}
+		var why []string
+		if repoNotReattested[f.Repository] {
+			why = append(why, DigestNotReattestedToday)
+		}
+		if repoNotScanned[f.Repository] {
+			why = append(why, HeldNotScannedCompletely)
+		}
+		if len(why) == 0 {
+			why = append(why, HeldNoSupportedDigest)
+		}
+		f.HeldReason = strings.Join(why, ", ")
 	}
 
 	// rows: what is present today, then what the previous data knew and today does not list
