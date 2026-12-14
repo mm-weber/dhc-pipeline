@@ -383,6 +383,33 @@ func TestGofuncAddress_RefusesAMalformedELFFileWithoutACrash(t *testing.T) {
 	}
 }
 
+// Req 6.13, 6.16: the runtime reads its module record from memory, so a section that is
+// never loaded cannot hold it, whatever it looks like. Counting such a section would
+// refuse a good binary, and reading it would let a small compressed one fill the memory.
+func TestGofuncAddress_IgnoresAModuleRecordInASectionThatIsNotLoaded(t *testing.T) {
+	// Go compresses its debug sections, and a compressed one has no plain bytes to overwrite.
+	bin := buildProgram(t, "local", "-compressdwarf=false")
+	want := nmAddress(t, bin)
+	// In the right section, so that the address itself is no reason to refuse.
+	other, _ := sectionRange(t, bin, ".rodata")
+	if fmt.Sprintf("%#x", other) == want {
+		t.Fatalf("both records would give %s; the one that is not loaded must give another address", want)
+	}
+	addUnloadedRecord(t, bin, other)
+
+	exit, stdout, stderr := runGofuncAddress(t, bin)
+
+	if exit != 0 {
+		t.Errorf("exit %d; want 0", exit)
+	}
+	if stdout != want+"\n" {
+		t.Errorf("stdout is %q; want %q, the address go tool nm lists for go:func.*", stdout, want+"\n")
+	}
+	if stderr != "" {
+		t.Errorf("stderr must stay empty; got %q", stderr)
+	}
+}
+
 // sourceWithSpareRecord is a program with room in its writable data for a second
 // module record. Each value there is found by itself and replaced: the one at offset
 // 0, at 8, and at 320 (40 times 8), where the record holds the address of go:func.*
@@ -566,18 +593,62 @@ func moveGofuncSymbol(t *testing.T, bin string) string {
 }
 
 // claimEmptySymbolTable sets the size in the section header of .symtab to 0. The table
-// itself and everything else in the file stay as they were. debug/elf does not say where
-// a section header is, so its place is worked out from the ELF header.
+// itself and everything else in the file stay as they were.
 func claimEmptySymbolTable(t *testing.T, bin string) {
+	t.Helper()
+	if start, end := sectionRange(t, bin, ".symtab"); start == end {
+		t.Fatal("the program has no symbol table to start with; it must keep it")
+	}
+	overwriteInSectionHeader(t, bin, ".symtab", 32, 0)
+	if start, end := sectionRange(t, bin, ".symtab"); start != end {
+		t.Fatalf("the section header of .symtab still gives it %d bytes; want 0", end-start)
+	}
+}
+
+// addUnloadedRecord writes the start of a module record, with the given address for
+// go:func.*, over the debug section .debug_info and marks that section writable. It
+// stays a section that is not loaded, so the program never sees the record.
+func addUnloadedRecord(t *testing.T, bin string, address uint64) {
+	t.Helper()
+	const section = ".debug_info"
+	overwriteInSectionHeader(t, bin, section, 8, uint64(elf.SHF_WRITE))
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	table, _ := sectionRange(t, bin, ".gopclntab")
+	record := make([]byte, 328)
+	f.ByteOrder.PutUint64(record, table)
+	f.ByteOrder.PutUint64(record[8:], table+8)
+	f.ByteOrder.PutUint64(record[320:], address)
+	s := f.Section(section)
+	if s.Type != elf.SHT_PROGBITS || s.Flags != elf.SHF_WRITE || s.Size < uint64(len(record)) {
+		t.Fatalf("%s is %s with the flags %s and %d bytes; want SHT_PROGBITS, writable and not loaded, with room for %d", section, s.Type, s.Flags, s.Size, len(record))
+	}
+	out, err := os.OpenFile(bin, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if _, err := out.WriteAt(record, int64(s.Offset)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// overwriteInSectionHeader replaces the 8 bytes at the given offset in the header of
+// the named section: the flags are at 8, the size is at 32. debug/elf does not say where
+// a section header is, so its place is worked out from the ELF header.
+func overwriteInSectionHeader(t *testing.T, bin, section string, offset int64, replacement uint64) {
 	t.Helper()
 	f, err := elf.Open(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	i := slices.IndexFunc(f.Sections, func(s *elf.Section) bool { return s.Name == ".symtab" })
-	if i < 0 || f.Sections[i].Size == 0 {
-		t.Fatal("the program has no symbol table to start with; it must keep it")
+	i := slices.IndexFunc(f.Sections, func(s *elf.Section) bool { return s.Name == section })
+	if i < 0 {
+		t.Fatalf("the program has no section %s", section)
 	}
 	file, err := os.OpenFile(bin, os.O_RDWR, 0)
 	if err != nil {
@@ -588,13 +659,10 @@ func claimEmptySymbolTable(t *testing.T, bin string) {
 	if err := binary.Read(file, f.ByteOrder, &header); err != nil {
 		t.Fatal(err)
 	}
-	// The size is the 8 bytes at offset 32 of a section header.
-	place := int64(header.Shoff) + int64(i)*int64(header.Shentsize) + 32
-	if _, err := file.WriteAt(make([]byte, 8), place); err != nil {
+	value := make([]byte, 8)
+	f.ByteOrder.PutUint64(value, replacement)
+	if _, err := file.WriteAt(value, int64(header.Shoff)+int64(i)*int64(header.Shentsize)+offset); err != nil {
 		t.Fatal(err)
-	}
-	if start, end := sectionRange(t, bin, ".symtab"); start != end {
-		t.Fatalf("the section header of .symtab still gives it %d bytes; want 0", end-start)
 	}
 }
 
