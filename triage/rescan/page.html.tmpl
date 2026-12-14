@@ -58,7 +58,7 @@ Findings {{.Aggregates.Findings}}, undecided {{.Aggregates.Undecided}} (over cei
   {{if .Unpublished}}<li class="warn">declared, no digest today: <span class="mono">{{join .Unpublished}}</span></li>{{end}}
   {{if not .Digests}}{{if not .Unpublished}}<li class="na">no tags declared</li>{{end}}{{end}}
   </ul>
-  <div>findings within the aperture: {{range $i, $s := .Severities}}{{if $i}} &middot; {{end}}{{$s.Severity}} {{$s.Count}}{{end}}; undecided {{.Undecided}}{{if .OverCeiling}}, <span class="no">over ceiling {{.OverCeiling}}</span>{{else}}, over ceiling 0{{end}}; fixed {{.Fixed}}</div>
+  <div>findings within the aperture: {{range $i, $s := .Severities}}{{if $i}} &middot; {{end}}{{$s.Severity}} {{$s.Count}}{{end}}; undecided {{.Undecided}}{{if .OverCeiling}}, <span class="no">over ceiling {{.OverCeiling}}</span>{{else}}, over ceiling 0{{end}}; fixed {{.Fixed}}{{if .Held}}; held {{.Held}}{{if .HeldSince}}, since {{.HeldSince}}{{end}}{{end}}</div>
   {{if .Expiries}}<ul>{{range .Expiries}}<li class="{{if .Lapsed}}no{{else}}warn{{end}}">exception {{if .Lapsed}}lapsed{{else}}lapsing{{end}}: {{.Message}}</li>{{end}}</ul>{{end}}
 </section>
 {{end}}
