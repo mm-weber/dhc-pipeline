@@ -5088,3 +5088,98 @@ func TestBuildStatus_RowHeldAgainKeepsTheDayItIsHeldSince(t *testing.T) {
 	in.Previous = second
 	held("the next day", publish(BuildStatus(in)))
 }
+
+// The reason a row is held is its repository's, not that of the digest that
+// carries it: what kept the repository from being looked at completely that
+// day (Req 6.63, 6.64 as amended 2026-12-11). "not re-attested today" when
+// the re-attestation of a supported digest of it failed, "not scanned
+// completely today" when a supported digest of it was not scanned
+// completely, both in that order when both hold, "no supported digest today"
+// when the enumeration lists none for it. A finding a re-attested digest
+// carries is computed that day and is not held, whatever the other digest
+// did. The rows held are those of the event, grafana's of 2026-12-10, and
+// the failed digest is its 13.1.11. The rest is invented: a supported 13.0.4
+// beside it, its arm64 scan missing or itself re-attested, and a morning on
+// which the enumeration lists no grafana digest at all.
+func TestBuildStatus_HeldReasonIsTheRepositorys(t *testing.T) {
+	const (
+		kinOpenAPI = "pkg:golang/github.com/getkin/kin-openapi"
+		goJose     = "pkg:golang/github.com/go-jose/go-jose/v4"
+		openfga    = "pkg:golang/github.com/openfga/openfga"
+		tempo      = "pkg:golang/github.com/grafana/tempo"
+		stdlib     = "pkg:golang/stdlib"
+
+		notReattested = "not re-attested today"
+		notScanned    = "not scanned completely today"
+	)
+	// 13.1.11, not re-attested: carries openfga's finding and tempo's two
+	failed := heldGrafanaMorning().Digests[0]
+	// 13.0.4, its arm64 report missing: its amd64 report carries go-jose's
+	skipped := skippedGrafana("attested earlier, not re-checked today",
+		present("2026-12-11T08:00:00Z", []TrivyVuln{highOn("CVE-2026-116587", goJose+"@v4.1.4")}, nil))
+	skipped.Tags = []string{"13.0-alpine3.23", "13.0.4-alpine3.23"}
+	// 13.0.4, re-attested: its document decides tempo's CVE-2026-21728
+	tempoAffected := affected("CVE-2026-21728", "2026-08-05T00:00:00Z", "2026-08-05T00:00:00Z")
+	tempoAffected.Products[0].Subcomponents = []VEXSubcomponent{{ID: tempo + "@v1.5.0"}}
+	reattested := SupportedDigest{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.0-alpine3.23", "13.0.4-alpine3.23"},
+		Attestation: "attested", Document: doc(tempoAffected),
+		Reports: []TrivyReport{present("2026-12-11T08:00:00Z", []TrivyVuln{highOn("CVE-2026-21728", tempo+"@v1.5.0")}, nil)}}
+	valkey := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{"9-alpine3.23"},
+		Attestation: "attested", Document: doc(), Reports: []TrivyReport{present("2026-12-11T08:00:00Z", nil, nil)}}
+
+	type row struct {
+		carried    string // which report of the day carries it
+		id, pkg    string
+		status     string
+		decision   string
+		heldSince  string
+		heldReason string
+	}
+	for _, c := range []struct {
+		name    string
+		digests []SupportedDigest
+		rows    []row
+	}{
+		{"a digest not scanned completely", []SupportedDigest{skipped}, []row{
+			{"the amd64 report", "CVE-2026-116587", goJose, "decided", "affected", "2026-12-10", notScanned},
+			{"no report", "CVE-2026-111943", stdlib, "decided", "affected", "2026-12-10", notScanned},
+		}},
+		// the digest not scanned completely is listed first: the order of
+		// the reasons is not that of the digests
+		{"one digest of each kind", []SupportedDigest{skipped, failed}, []row{
+			{"13.1.11, not re-attested", "CVE-2026-137181", openfga, "undecided", "", "2026-12-10", notReattested + ", " + notScanned},
+			{"13.0.4, not scanned completely", "CVE-2026-116587", goJose, "decided", "affected", "2026-12-10", notReattested + ", " + notScanned},
+			{"no report", "CVE-2026-111943", stdlib, "decided", "affected", "2026-12-10", notReattested + ", " + notScanned},
+		}},
+		{"no supported digest", []SupportedDigest{valkey}, []row{
+			{"no report", "CVE-2026-137181", openfga, "undecided", "", "2026-12-10", "no supported digest today"},
+			{"no report", "CVE-2026-100349", kinOpenAPI, "decided", "not_affected", "2026-12-10", "no supported digest today"},
+		}},
+		{"a re-attested digest beside the failed one", []SupportedDigest{reattested, failed}, []row{
+			{"13.1.11, not re-attested", "CVE-2026-137181", openfga, "undecided", "", "2026-12-10", notReattested},
+			{"both, so computed from 13.0.4", "CVE-2026-21728", tempo, "decided", "affected", "", ""},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := heldGrafanaMorning()
+			in.Digests = c.digests
+			s := BuildStatus(in)
+			for _, w := range c.rows {
+				f, ok := packageClock(s, grafanaRepo, w.id, w.pkg)
+				if !ok {
+					t.Errorf("no row for %s on %s in %+v", w.id, w.pkg, s.Findings)
+					continue
+				}
+				if f.Status != w.status || f.Decision != w.decision || f.Fixed != "" {
+					t.Errorf("%s (carried by %s) reads %s, decision %q, no fix date; got %+v", w.id, w.carried, w.status, w.decision, f)
+				}
+				if f.HeldSince != w.heldSince {
+					t.Errorf("%s (carried by %s) is held since %q; got %q", w.id, w.carried, w.heldSince, f.HeldSince)
+				}
+				if f.HeldReason != w.heldReason {
+					t.Errorf("%s (carried by %s) is held for the reason %q; got %q", w.id, w.carried, w.heldReason, f.HeldReason)
+				}
+			}
+		})
+	}
+}
