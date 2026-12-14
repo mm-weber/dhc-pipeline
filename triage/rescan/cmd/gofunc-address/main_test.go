@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -156,6 +157,41 @@ func TestGofuncAddress_RefusesABinaryWhoseSymbolTableNamesAnotherAddress(t *test
 	}
 }
 
+// Req 6.16: a stripped binary has no symbol table to contradict a wrong offset, and
+// the field read by mistake may hold a real address. Go puts go:func.* in .rodata,
+// from go1.26 in .gopclntab, so an address outside both comes from the wrong field.
+// It is named, so that whoever corrects the offset sees what was read.
+func TestGofuncAddress_RefusesAnAddressOutsideTheSectionsGoPutsItIn(t *testing.T) {
+	inRecord := nmAddress(t, buildProgram(t, "local", ""))
+	for _, tc := range []struct {
+		name  string
+		wrong func(t *testing.T, bin string) uint64
+	}{
+		{"start of .text", startOfText},
+		{"just past the end of the section", justPastRodata},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := buildProgram(t, "local", "-s -w")
+			requireNoSymbolTable(t, bin)
+			wrong := tc.wrong(t, bin)
+			overwriteAddress(t, bin, inRecord, wrong)
+
+			exit, stdout, stderr := runGofuncAddress(t, bin)
+
+			if exit != 1 {
+				t.Errorf("exit %d; want 1", exit)
+			}
+			if stdout != "" {
+				t.Errorf("stdout must stay empty; got %q", stdout)
+			}
+			reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+			if !named || !strings.Contains(reason, fmt.Sprintf("%#x", wrong)) || strings.Index(reason, "\n") != len(reason)-1 {
+				t.Errorf("stderr is %q; want one line that names the binary %s and then the address %#x", stderr, bin, wrong)
+			}
+		})
+	}
+}
+
 // buildProgram builds a tiny linux/amd64 program with the given GOTOOLCHAIN
 // and -ldflags and returns its path. Without -trimpath Go records the -ldflags
 // text in the binary and that text moves what comes after it. The kept and the
@@ -273,8 +309,89 @@ func moveGofuncSymbol(t *testing.T, bin string) string {
 	return fmt.Sprintf("%#x", moved)
 }
 
+// startOfText is the address of the binary's first instruction section: a real
+// address, in a place that never holds go:func.*.
+func startOfText(t *testing.T, bin string) uint64 {
+	t.Helper()
+	start, _ := sectionRange(t, bin, ".text")
+	return start
+}
+
+// justPastRodata is the first address after .rodata, so that a check that is off by
+// one shows. Where .gopclntab begins right there, the address is a good one from
+// go1.26 on, and the first address after .gopclntab is taken instead.
+func justPastRodata(t *testing.T, bin string) uint64 {
+	t.Helper()
+	_, past := sectionRange(t, bin, ".rodata")
+	if start, end := sectionRange(t, bin, ".gopclntab"); past >= start && past < end {
+		t.Logf("the address just past .rodata, %#x, belongs to .gopclntab; taken instead: %#x, just past .gopclntab", past, end)
+		return end
+	}
+	return past
+}
+
+// sectionRange is the section's first address and the first one after it, as its
+// section header gives them.
+func sectionRange(t *testing.T, bin, name string) (start, end uint64) {
+	t.Helper()
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	s := f.Section(name)
+	if s == nil {
+		t.Fatalf("the program has no section %s", name)
+	}
+	return s.Addr, s.Addr + s.Size
+}
+
+// overwriteAddress replaces the address old, 0x plus hex, in the binary's writable
+// data with another one. The place is found by the address itself and not by the
+// command's search for the module record, so it must be the only one.
+func overwriteAddress(t *testing.T, bin, old string, replacement uint64) {
+	t.Helper()
+	address, err := strconv.ParseUint(old, 0, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	held, value := make([]byte, 8), make([]byte, 8)
+	f.ByteOrder.PutUint64(held, address)
+	f.ByteOrder.PutUint64(value, replacement)
+	found, place := 0, int64(0)
+	for _, s := range f.Sections {
+		if s.Type != elf.SHT_PROGBITS || s.Flags&elf.SHF_WRITE == 0 {
+			continue
+		}
+		data, err := s.Data()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := bytes.Count(data, held); n > 0 {
+			found += n
+			place = int64(s.Offset) + int64(bytes.Index(data, held))
+		}
+	}
+	if found != 1 {
+		t.Fatalf("the writable data holds the address %s %d times; want once, or the place to overwrite is not certain", old, found)
+	}
+	out, err := os.OpenFile(bin, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if _, err := out.WriteAt(value, place); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // requireNoSymbolTable stops the test when the binary still has a symbol table:
-// the command could then read the address there, and the test would prove nothing.
+// the test would then not show that the command works without one.
 func requireNoSymbolTable(t *testing.T, bin string) {
 	t.Helper()
 	f, err := elf.Open(bin)
