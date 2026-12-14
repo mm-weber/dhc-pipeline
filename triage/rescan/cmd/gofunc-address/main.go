@@ -14,7 +14,8 @@
 // not know, has no module record the command can find or more than one, names
 // another address in its symbol table, or has an address in the record that lies
 // outside the section its Go release puts go:func.* in; stdout is empty and stderr
-// gives the reason in one line. Exit 2: wrong number of arguments.
+// gives the reason in one line, with the Go release once that is known. Exit 2: wrong
+// number of arguments.
 package main
 
 import (
@@ -73,9 +74,17 @@ func gofuncAddress(path string) (_ uint64, err error) {
 	// debug/elf checks little of what a file says about itself, and its documentation
 	// says that a malformed file may make it panic. Uncaught, that would exit with 2,
 	// the code for a wrong number of arguments.
+	//
+	// The Go release is added here and not in each refusal, so that none can leave it
+	// out. It is quoted, because it is text from the binary: a line break in it must not
+	// break the one line.
+	var release string
 	defer func() {
 		if recover() != nil {
 			err = errors.New("malformed ELF file")
+		}
+		if err != nil && release != "" {
+			err = fmt.Errorf("built by %q: %w", release, err)
 		}
 	}()
 	f, err := elf.Open(path)
@@ -87,9 +96,10 @@ func gofuncAddress(path string) (_ uint64, err error) {
 	if err != nil {
 		return 0, err
 	}
-	place, known := gofuncPlaces[version.Lang(info.GoVersion)]
+	release = info.GoVersion
+	place, known := gofuncPlaces[version.Lang(release)]
 	if !known {
-		return 0, fmt.Errorf("built by %q, a Go release whose module record this command does not know", info.GoVersion)
+		return 0, errors.New("a Go release whose module record this command does not know")
 	}
 	addr, err := addressInModuleRecord(f, place.offset)
 	if err != nil {
@@ -105,7 +115,7 @@ func gofuncAddress(path string) (_ uint64, err error) {
 		}
 	}
 	if s := f.Section(place.section); s == nil || addr < s.Addr || addr >= s.Addr+s.Size {
-		return 0, fmt.Errorf("the module record gives %#x for go:func.*, which is not in %s, where a binary built by %q has it", addr, place.section, info.GoVersion)
+		return 0, fmt.Errorf("the module record gives %#x for go:func.*, which is not in %s, where that Go release puts it", addr, place.section)
 	}
 	return addr, nil
 }
