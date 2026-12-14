@@ -56,6 +56,9 @@
 # The key is one the scan's job declares under `outputs:`, and that output's
 # text is the `with: name:` of an upload step of that job: one letter lost in
 # either, and the deployment looks for an artifact nobody uploaded, every day.
+# Each other job with such a deploy step names the scan's job in its `needs:`,
+# alone or in a list: without it those outputs are empty there, and a job keyed
+# on them is skipped every day without being red.
 #
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing scan step or an unreadable file is a refusal, not a vacuous pass.
@@ -145,6 +148,15 @@ for s in deploys if uploads else []:
         names = "' and '".join(uploaded)
         what = f"job '{scan_job}' declares no such output" if key not in outputs else f"that output is '{text}', while the page is uploaded as '{names}'"
         print(f"::error file={path}::lint-rescan-steps: step '{name}' takes its artifact_name from output '{key}', but {what}; it needs an output of job '{scan_job}' whose text is the upload step's with: name:, or the deployment looks for an artifact nobody uploaded, on every run (Req 6.61, 6.62)")
+        violations += 1
+for name, job in jobs.items() if uploads else []:
+    if name == scan_job or not any(s in deploys for s in ((job or {}).get("steps") or [])):
+        continue
+    needs = job.get("needs") or []
+    needs = [needs] if isinstance(needs, str) else needs
+    if scan_job not in needs:
+        what = "declares no needs:" if not needs else f"has needs: {', '.join(needs)}"
+        print(f"::error file={path}::lint-rescan-steps: job '{name}' {what}; it deploys the page job '{scan_job}' uploads and needs the line needs: {scan_job} (or that name in its list), because without it the outputs of job '{scan_job}' are empty there, and a job keyed on them is skipped every day without being red (Req 6.61, 6.62)")
         violations += 1
 if violations:
     print(f"lint-rescan-steps: {violations} violation(s)")
