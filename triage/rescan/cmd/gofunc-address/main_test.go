@@ -231,17 +231,68 @@ func TestGofuncAddress_RefusesAnAddressInTheSectionOfOtherGoReleases(t *testing.
 	}
 }
 
-// buildProgram builds a tiny linux/amd64 program with the given GOTOOLCHAIN
+// Req 6.16: the command knows the module record by its first two fields only. Where
+// a second place in the writable data starts the same way and gives another address,
+// nothing tells which one is the runtime's, and taking the first is a guess. How many
+// were found is named, so that whoever reads the refusal looks at the search and not
+// at the offset.
+func TestGofuncAddress_RefusesABinaryWithTwoModuleRecordsThatDisagree(t *testing.T) {
+	inRecord := nmAddress(t, buildSource(t, "local", "", sourceWithSpareRecord))
+	bin := buildSource(t, "local", "-s -w", sourceWithSpareRecord)
+	requireNoSymbolTable(t, bin)
+	table, _ := sectionRange(t, bin, ".gopclntab")
+	// In the right section, so that the address itself is no reason to refuse.
+	other, _ := sectionRange(t, bin, ".rodata")
+	if fmt.Sprintf("%#x", other) == inRecord {
+		t.Fatalf("both records would give %s; the second one must give another address", inRecord)
+	}
+	overwriteAddress(t, bin, "0xfa15e00000000000", table)
+	overwriteAddress(t, bin, "0xfa15e00000000008", table+8)
+	overwriteAddress(t, bin, "0xfa15e00000000320", other)
+
+	exit, stdout, stderr := runGofuncAddress(t, bin)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1", exit)
+	}
+	if stdout != "" {
+		t.Errorf("stdout must stay empty; got %q, where one record gives %s and the other %#x", stdout, inRecord, other)
+	}
+	reason, named := strings.CutPrefix(stderr, "gofunc-address: "+bin+": ")
+	if !named || !slices.Contains(strings.Fields(reason), "2") || strings.Index(reason, "\n") != len(reason)-1 {
+		t.Errorf("stderr is %q; want one line that names the binary %s and then says that 2 records were found", stderr, bin)
+	}
+}
+
+// sourceWithSpareRecord is a program with room in its writable data for a second
+// module record. Each value there is found by itself and replaced: the one at offset
+// 0, at 8, and at 320 (40 times 8), where the record holds the address of go:func.*
+// up to go1.26. The program writes to the array, so that it stays writable data.
+const sourceWithSpareRecord = `package main
+
+var spare = [50]uint64{0: 0xfa15e00000000000, 1: 0xfa15e00000000008, 40: 0xfa15e00000000320}
+
+func main() { spare[2]++; println(spare[2]) }
+`
+
+// buildProgram builds the smallest program, for every test that needs nothing
+// special in it.
+func buildProgram(t *testing.T, toolchain, ldflags string) string {
+	t.Helper()
+	return buildSource(t, toolchain, ldflags, "package main\n\nfunc main() { println(\"tiny\") }\n")
+}
+
+// buildSource builds a tiny linux/amd64 program with the given GOTOOLCHAIN
 // and -ldflags and returns its path. Without -trimpath Go records the -ldflags
 // text in the binary and that text moves what comes after it. The kept and the
 // stripped build must be laid out alike, or the address the kept one names is
 // not the stripped one's.
-func buildProgram(t *testing.T, toolchain, ldflags string) string {
+func buildSource(t *testing.T, toolchain, ldflags, source string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"go.mod":  "module tiny\n\ngo 1.20\n",
-		"main.go": "package main\n\nfunc main() { println(\"tiny\") }\n",
+		"main.go": source,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
