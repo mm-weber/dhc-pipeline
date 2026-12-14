@@ -974,7 +974,7 @@ flowchart TB
     NOLOOK(["The step fails by name; no status, no page<br/>and no check of the inactive definitions today;<br/>no second status issue is opened"])
     PFAIL(["The page job fails by name · Req 6.62"])
     GAIN(["The run fails, the definition<br/>and tag named · Req 1.15"])
-    HELD(["The status still built; a digest whose re-attestation<br/>failed keeps its last published clocks, drawn<br/>not re-attested today; the run red by its name · Req 6.63"])
+    HELD(["The status still built; a digest whose re-attestation<br/>failed keeps its last published clocks, drawn<br/>not re-attested today, each held row marked since when<br/>and why; the run red by its name · Req 6.63"])
     IN --> PREV --> CLK --> PUB
     PREV --> INACT
     TRI --> CLK
