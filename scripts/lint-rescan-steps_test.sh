@@ -152,6 +152,31 @@ wf '      - name: scan' '        id: scan' '        run: true' \
    '      - name: upload the catalogue page' "        if: always() && steps.scan.outcome == 'success'" '        uses: actions/upload-pages-artifact@abc' '        with:' '          path: rescan-out/site'
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "a page upload without a name of its own per attempt is refused naming the step" 1 "$rc" "$out" "step 'upload the catalogue page'" "github.run_attempt"
+# the same step with a name that is the run's and not the attempt's: run_id
+# stays the same when a run is re-run, so the second attempt uploads the name
+# a second time
+printf '          name: github-pages-${{ github.run_id }}\n' >> "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a page upload named by the run and not by the attempt is refused naming the step and the name" 1 "$rc" "$out" "step 'upload the catalogue page'" 'github-pages-${{ github.run_id }}'
+
+# 11: the deploy step takes the artifact's name from the scan's job and does
+#    not compute it. GitHub's "Re-run failed jobs" can start the page job
+#    alone in attempt 2: there github-pages-${{ github.run_attempt }} says
+#    github-pages-2, while the rescan job uploaded github-pages-1 in attempt 1
+#    and did not run again, so the deployment looks for an artifact nobody
+#    uploaded. GitHub keeps the outputs of a job that is not run again, so a
+#    step using actions/deploy-pages gives with: artifact_name: as exactly an
+#    output of the scan's job, ${{ needs.<its id>.outputs.<key> }}. The rule is
+#    measured when the scan's job uploads a page; case 7's workflows deploy
+#    without an upload and are not judged. Here the upload is right, the output
+#    is there, and the deploy step computes the name all the same
+fresh
+wf '      - name: scan' '        id: scan' '        run: true' \
+   '      - name: upload the catalogue page' "        if: always() && steps.scan.outcome == 'success'" '        uses: actions/upload-pages-artifact@abc' '        with:' '          path: rescan-out/site' '          name: github-pages-${{ github.run_attempt }}'
+sed -i 's/^    runs-on: ubuntu-latest$/&\n    outputs:\n      page_artifact: github-pages-${{ github.run_attempt }}/' "$SB/rescan.yml"
+printf '  page:\n    needs: rescan\n    if: always() && needs.rescan.outputs.page_artifact != %s\n    runs-on: ubuntu-latest\n    steps:\n      - name: deploy the catalogue page\n        uses: actions/deploy-pages@abc\n        with:\n          artifact_name: github-pages-${{ github.run_attempt }}\n' "''" >> "$SB/rescan.yml"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "a deploy step that computes the artifact's name itself is refused naming the step and the scan job's outputs" 1 "$rc" "$out" "step 'deploy the catalogue page'" "needs.rescan.outputs"
 
 out=$("$LINT" "$HERE/../.github/workflows/rescan.yml" 2>&1); rc=$?
 expect "the repo's rescan.yml passes the lint" 0 "$rc" "$out"
