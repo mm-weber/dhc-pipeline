@@ -1319,10 +1319,6 @@ func RenderStatusIssue(s StatusData) string {
 		b.WriteString("| n/a | nothing undecided or decided-and-present today | | | | | | | | |\n")
 	}
 	for _, f := range open {
-		status := f.Status
-		if f.Decision != "" {
-			status = fmt.Sprintf("%s (%s)", f.Status, f.Decision)
-		}
 		ageCell := "n/a"
 		if f.AgeDays != nil {
 			ceiling := "n/a"
@@ -1335,7 +1331,7 @@ func RenderStatusIssue(s StatusData) string {
 			}
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
-			shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, yesNo(f.KEV), status, day(f.FirstSeen), day(f.Decided), ageCell, decisionCell(f.Attested))
+			shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, yesNo(f.KEV), f.StatusCell(), day(f.FirstSeen), day(f.Decided), ageCell, decisionCell(f.Attested))
 	}
 	b.WriteString("\n")
 
@@ -1449,6 +1445,28 @@ func num(f *float64) string {
 		return "n/a"
 	}
 	return fmt.Sprintf("%g", *f)
+}
+
+// StatusCell is the Status column of the open findings: the status with its
+// decision, then for a held row since when and why, "decided (affected),
+// held since 2026-12-10, not re-attested today", and for a row that is not
+// held its mark, "undecided, not re-attested today" (Req 6.47, 6.63, 6.64 as
+// amended 2026-12-11). A held row's mark is not written: it is of an earlier
+// day, the reason is today's. Without a known day a held row names none.
+func (f FindingClock) StatusCell() string {
+	cell := f.Status
+	if f.Decision != "" {
+		cell += " (" + f.Decision + ")"
+	}
+	switch {
+	case f.HeldReason != "" && f.HeldSince != "":
+		cell += ", held since " + f.HeldSince + ", " + f.HeldReason
+	case f.HeldReason != "":
+		cell += ", held, " + f.HeldReason
+	case f.Attestation != "":
+		cell += ", " + f.Attestation
+	}
+	return cell
 }
 
 // packageCell is the Package column of the issue's tables: the package as
