@@ -11,10 +11,10 @@
 //
 // Exit 0: stdout is the address, 0x plus lowercase hex. Exit 1: the binary
 // cannot be read, was built by a Go release whose module record the command does
-// not know, has no module record the command can find, names another address in
-// its symbol table, or has an address in the record that lies outside the section
-// its Go release puts go:func.* in; stdout is empty and stderr gives the reason in
-// one line. Exit 2: wrong number of arguments.
+// not know, has no module record the command can find or more than one, names
+// another address in its symbol table, or has an address in the record that lies
+// outside the section its Go release puts go:func.* in; stdout is empty and stderr
+// gives the reason in one line. Exit 2: wrong number of arguments.
 package main
 
 import (
@@ -106,11 +106,15 @@ func gofuncAddress(path string) (uint64, error) {
 // and reads the address of go:func.* at the given offset in it. The record starts
 // with the address of the function table, the section .gopclntab; its second field
 // points inside that section, which tells the record from a lone pointer to the table.
+// All the writable data is searched: a second place that starts the same way is a
+// refusal, also where it gives the same address, because nothing here tells which one
+// is the runtime's.
 func addressInModuleRecord(f *elf.File, offset int) (uint64, error) {
 	table := f.Section(".gopclntab")
 	if table == nil {
 		return 0, errors.New("no section .gopclntab, so no module record of the Go runtime can be found")
 	}
+	var found []uint64
 	for _, s := range f.Sections {
 		if s.Type != elf.SHT_PROGBITS || s.Flags&elf.SHF_WRITE == 0 {
 			continue
@@ -122,9 +126,15 @@ func addressInModuleRecord(f *elf.File, offset int) (uint64, error) {
 		for ; len(data) >= offset+8; data = data[8:] {
 			first, second := f.ByteOrder.Uint64(data), f.ByteOrder.Uint64(data[8:])
 			if first == table.Addr && second >= table.Addr && second < table.Addr+table.Size {
-				return f.ByteOrder.Uint64(data[offset:]), nil
+				found = append(found, f.ByteOrder.Uint64(data[offset:]))
 			}
 		}
 	}
-	return 0, errors.New("no module record of the Go runtime found")
+	switch len(found) {
+	case 0:
+		return 0, errors.New("no module record of the Go runtime found")
+	case 1:
+		return found[0], nil
+	}
+	return 0, fmt.Errorf("%d module records of the Go runtime found, and nothing tells which one is right", len(found))
 }
