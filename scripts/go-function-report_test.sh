@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Tests for scripts/go-function-report.sh, the report of the govulncheck step (Req 6.13; FR-4,
+# task 23.5), which replaces scripts/govulncheck-report.sh.
+# Contract: go-function-report.sh <label>=<directory> [<label>=<directory> ...] writes markdown for
+# the job summary on stdout: one section per binary, in argument order, opened by a line that
+# carries the label (the binary's path inside the image), then one row per advisory with at least
+# one finding in that binary's scan. <directory> holds, for that one binary:
+#   extract.json  what govulncheck -mode=extract writes: a header, then a body {path, main,
+#                 goVersion, goos, goarch, modules, pkgSymbols: [{pkg, name}]}, every function
+#                 the binary holds, inlined copies included
+#   scan.json     what govulncheck -mode=binary -format json writes for extract.json: a stream of
+#                 {config}, {SBOM}, {progress}, {osv} and {finding} values
+#   refused, unverified  only when the step wrote them
+# A row's answer is computed from the extract and the advisory's OSV entry
+# (affected[].ecosystem_specific.imports), not from govulncheck's findings: those hide the
+# unexported functions of a package where an exported one is found (uniqueVulns).
+#
+# Every case builds its own sandbox from scratch under mktemp -d and reads the exit code, stdout
+# and stderr. The layout of a row is the script's to choose; a case reads the answer, the id and
+# the functions named within the one line of that row.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPORT="$HERE/go-function-report.sh"
+FAILURES=0
+TOTAL=0
+SANDBOXES=()
+trap 'rm -rf "${SANDBOXES[@]}"' EXIT
+pass() { TOTAL=$((TOTAL+1)); echo "ok   $1"; }
+fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+
+# run: the report on the arguments given; stdout in OUT, stderr in ERR, the exit code in RC.
+# stdout is the job summary, so the rows are read there and nowhere else.
+run() {
+  OUT=$("$REPORT" "$@" 2>"$SB/.stderr"); RC=$?
+  ERR=$(cat "$SB/.stderr")
+}
+
+# section: the lines after the first line that carries the label, to the end of the report.
+section() { # label
+  awk -v s="$1" 'f { print } index($0, s) { f = 1 }' <<<"$OUT"
+}
+
+# offset: the byte offset in the row of the first match of a function name as a whole word, so that
+# union is not found inside another name. Empty when the row does not name it.
+offset() { # row, function
+  grep -obwF -- "$2" <<<"$1" | head -n1 | cut -d: -f1
+}
+
+# extract_json: what govulncheck -mode=extract writes, two JSON values one after the other: the
+# header, then the body with the pkgSymbols given. The rest of the body is shaped like a real
+# extract: a linux/amd64 binary carrying openfga v1.18.3, the version grafana 13.1.11 ships.
+extract_json() { # pkgSymbols as a JSON array of {pkg, name}
+  printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}'
+  printf '{"path":"github.com/grafana/grafana/pkg/cmd/grafana","main":{"Path":"github.com/grafana/grafana","Version":"(devel)","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null},"goVersion":"go1.25.9","goos":"linux","goarch":"amd64","modules":[{"Path":"github.com/openfga/openfga","Version":"v1.18.3","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null}],"pkgSymbols":%s}\n' "$1"
+}
+
+# scan_head: the values a scan opens with, none of which is a finding: the config, the SBOM (the
+# binary's Go version and modules) and a progress line.
+scan_head() {
+  printf '%s\n' \
+    '{"config":{"protocol_version":"v1.0.0","scanner_name":"govulncheck","scanner_version":"v1.6.0","db":"file:///k/fulldb","db_last_modified":"2026-12-15T00:00:00Z","scan_level":"symbol","scan_mode":"binary"}}' \
+    '{"SBOM":{"go_version":"go1.25.9","modules":[{"path":"stdlib","version":"v1.25.9"},{"path":"github.com/openfga/openfga","version":"v1.18.3"}]}}' \
+    '{"progress":{"message":"Scanning your binary for known vulnerabilities..."}}'
+}
+
+# osv_openfga_graph: openfga's entry x_DHC-2026-137181 as govulncheck prints it, cut to one import,
+# internal/graph, with three of its nine functions, in the order given (not sorted).
+osv_openfga_graph() {
+  printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"x_DHC-2026-137181","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"],"summary":"OpenFGA: request timeouts can grant unauthorized access; the functions its fix changes","details":"Written by hand because Go'"'"'s entry GO-2026-7047 names no function.","affected":[{"package":{"name":"github.com/openfga/openfga","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.10.3"},{"fixed":"1.23.0"}]}],"ecosystem_specific":{"imports":[{"path":"github.com/openfga/openfga/internal/graph","symbols":["union","LocalChecker.weight2","fastPathUnion"]}]}}],"references":[{"type":"ADVISORY","url":"https://github.com/advisories/GHSA-637h-v79h-mvqf"},{"type":"FIX","url":"https://github.com/openfga/openfga/commit/9b420733fc2ef7607e3287405ebaad144c90775e"}]}}'
+}
+
+# finding_module: a finding at module level, which names no package and no function.
+finding_module() { # osv id, module, version, fixed version
+  printf '{"finding":{"osv":"%s","fixed_version":"%s","trace":[{"module":"%s","version":"%s"}]}}\n' "$1" "$4" "$2" "$3"
+}
+
+OPENFGA="github.com/openfga/openfga"
+GRAPH="$OPENFGA/internal/graph"
+GRAFANA_BIN="usr/share/grafana/bin/grafana"
+
+# 1: listed functions present (FR-4). openfga's entry, cut to internal/graph: union,
+# LocalChecker.weight2 and fastPathUnion, with one finding at module level only, so the answer
+# cannot come from govulncheck's finding. The extract holds union and LocalChecker.weight2 of
+# internal/graph, NewLocalChecker of the same package (not listed), and, made up for this case,
+# a fastPathUnion of internal/check: a listed name, but under another package. The row names the
+# two listed functions the binary holds, sorted, and neither of the other two.
+name="listed functions present: the row for x_DHC-2026-137181 names LocalChecker.weight2 and union, sorted, not fastPathUnion, not NewLocalChecker"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"LocalChecker.weight2"},{"pkg":"'"$GRAPH"'","name":"NewLocalChecker"},{"pkg":"'"$OPENFGA"'/internal/check","name":"fastPathUnion"}]' > "$SB/grafana/extract.json"
+{ scan_head; osv_openfga_graph; finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0; } > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "x_DHC-2026-137181" <<<"$sec")
+nrows=$(grep -cF -- "x_DHC-2026-137181" <<<"$sec")
+at_weight2=$(offset "$rows" "LocalChecker.weight2")
+at_union=$(offset "$rows" "union")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry x_DHC-2026-137181, wanted 1" "$sec"
+elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the row does not answer 'listed functions present'" "$rows"
+elif [ -z "$at_weight2" ] || [ -z "$at_union" ]; then fail "$name" "the row does not name both LocalChecker.weight2 and union" "$rows"
+elif grep -qF -- "fastPathUnion" <<<"$rows"; then fail "$name" "the row names fastPathUnion, which the binary holds only under another package" "$rows"
+elif grep -qF -- "NewLocalChecker" <<<"$rows"; then fail "$name" "the row names NewLocalChecker, which the entry does not list" "$rows"
+elif [ "$at_weight2" -ge "$at_union" ]; then fail "$name" "the row names union before LocalChecker.weight2, wanted them sorted" "$rows"
+else pass "$name"; fi
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
+echo "all $TOTAL go-function-report tests passed"
