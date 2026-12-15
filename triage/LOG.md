@@ -5881,6 +5881,93 @@ govulncheck. The two that mattered most:
 golang.org/x/net, severity unrated) affects the cert-manager images at x/net
 v0.63.0; its fix is v0.64.0, and Renovate's #431 moves the pin to v0.65.0.
 
+## 2026-12-15: correcting the readings of govulncheck on stripped binaries, and the six execute-path statements read with the step (task 23.6)
+
+**What was wrong.** govulncheck in binary mode names a listed function as found
+when it is compiled into the binary, as a copy of its own or inlined; it does
+not say whether anything calls it. On a stripped binary it names every function
+an advisory lists as found, never a module-only result. A module-only result on
+a binary it reads precisely is a measured absence. Since #533 the build gives a
+stripped binary its symbol back first and reports per advisory and binary
+`listed functions present`, `package present, no listed function`, `no listed
+package present` or `not measured` (ADR 0007; Req 6.13 to 6.16 as reworded
+2026-12-10). Log entries are not edited; this one names the readings that took
+govulncheck's answers for more than they measure.
+
+**The readings, by section.** None of them led to a `not_affected` statement:
+each ended in an acceptance, a transfer, a fix or a retraction, and the
+reworded 6.14 forbids the same `not_affected` for a present function unless its
+callers are read, so no decision taken on them changes.
+
+| Section | What it read into govulncheck |
+| --- | --- |
+| 2026-07-26, UNDER INVESTIGATION, kin-openapi (#30) | "a symbol-level reachability question" |
+| 2026-07-26, Post-bump rescan, what 13.1.1 changed | a reachability distinction govulncheck would settle |
+| 2026-07-26, Evidence gap, stated plainly | that `-w -s` may degrade govulncheck to module level; it names every function instead |
+| 2026-07-30, RETRACTED, CVE-2026-28377 (#27) | "a reachable symbol may not be excused" |
+| 2026-07-30, Still open | "module-level results when it cannot resolve symbols" |
+| 2026-08-04, TRANSFER, stdlib CVE-2026-27145, two plugins (#22) | `symbol` level as reachability, on two stripped plugins |
+| 2026-08-05, FIXED, tempo (#23), and "This does not reopen the 2026-07-30 retraction" | "still linked and still called" |
+| 2026-08-05, the other two stdlib findings (#24, #26) | both at `symbol` level on the same stripped plugins |
+| 2026-08-07, TRANSFER, the zipkin plugin's own dependencies (#28, #39); 2026-08-13, TRANSFER, CVE-2026-46600 (#56) | "no symbol-level measurement backs these" |
+| 2026-09-03, TRANSFER, the zipkin plugin again, nine findings | "govulncheck stops at module level" on a stripped plugin |
+| 2026-09-03, TRANSFER, the server binary's own pins, thrift and grpc | a symbol- or package-level citation as the bar |
+| 2026-10-12, CVE-2026-78669, x/net (#263) | "a reachable symbol forbids" |
+| 2026-10-13, TRANSFER, the server binary, four findings; TRANSFER, the two plugins, stdlib HTTP/2 and ECH | presence read as all that can be said on a stripped plugin |
+| 2026-10-13, Measured, and what govulncheck says about a stripped binary | the fact stated right, then mapped to the report's `not measured` row |
+| 2026-10-18, ACCEPT, golang-jwt `ParseUnverified`; 2026-10-25, RE-DECIDED; 2026-10-29, the regression; 2026-11-05, the private report | "reachable": it is present, and `/whoami` calls it, so the acceptance stands under the caller clause |
+| 2026-10-21, not affected, CVE-2026-100351 (#274), CVE-2026-100353 (#276), CVE-2026-100349 (#287); 2026-10-23, CVE-2026-100352 (#275) | a reading of the server's function table, or of its disassembly, filed under 6.15's structural basis; under 6.15 as reworded it is an absence basis, and for #275 a call-site basis |
+| 2026-12-02, the six execute-path statements name their evidence kind (F22) | the kind `govulncheck` as "finds no reachable vulnerable symbol"; since this day it means every listed function absent, and `callers` is a fourth kind |
+
+**The six statements, read with the step.** The step's two scripts at main
+94f63b7, run here with govulncheck v1.6.0 and Go's database at
+golang/vulndb e5e51932 (2026-12-11), on the published grafana builds. Today's
+13.1.11 (index b6974949, amd64 b2ce3f12) carries none of the six advisories'
+module versions, so its report has no row for any of them; the counts of its
+binaries equal those of build run 49549494201. The builds the entries measured
+were read instead: 13.1.7 (amd64 e4f626e9), 13.1.5 (amd64 8c047d86) and 13.0.4
+(amd64 46607ae2).
+
+| Statement | Kind | Build | The step's answer | Agrees with its entry |
+| --- | --- | --- | --- | --- |
+| CVE-2026-100351, GO-2026-6769 | function-table | 13.1.7 | no listed package present | yes: `ValidationHandler.ServeHTTP` and `.validateRequest` absent, as read |
+| CVE-2026-100353, GO-2026-6800 | function-table | 13.1.7 | no listed package present | yes: all nine named functions absent |
+| CVE-2026-100349, GO-2026-6804 | function-table | 13.1.7 | no listed package present | yes: `ValidateResponse`, `decodeValue` absent |
+| CVE-2026-100352, GO-2026-6795 | function-table | 13.1.7 | listed functions present, 24 | yes on presence; the caller clause's first case: `Schema.VisitJSON` runs on every alerting-rule write, and the 2020-12 validator inside it is chosen only by an option set in a function nothing calls |
+| CVE-2026-42151, GO-2026-5710 | structural | 13.0.4 | not measured: Go's entry names no function | nothing to compare (Req 6.16); the structural basis stands alone |
+| CVE-2026-84445, GO-2026-6443 | function-table | 13.1.5 | listed functions present: `internal/transport.http2Server.HandleStreams` and `.operateHeaders`, in the server and both plugins | **no**: the entry read the xDS packages and `grpc.NewServer`, not these two transport functions or their callers |
+
+**Each listed function, as the step answered** (13.1.7's server for the
+four kin-openapi statements, 13.1.5's three binaries for CVE-2026-84445):
+
+- CVE-2026-100351, two listed, both absent: `openapi3filter.ValidationHandler.ServeHTTP`, `.validateRequest`.
+- CVE-2026-100353, fourteen listed, all absent: `openapi3filter.MultipartBodyDecoder`, `UrlencodedBodyDecoder`, `ValidateParameter`, `ValidateRequest`, `ValidateRequestBody`, `ValidateResponse`, `ValidationHandler.ServeHTTP`, `buildResObj`, `cookieParamDecoder.DecodeObject`, `headerParamDecoder.DecodeObject`, `pathParamDecoder.DecodeObject`, `urlValuesDecoder.DecodeArray`, `.DecodeObject`, `.parseArray`. The entry named nine of them; the other five lie in the package it read as holding no function.
+- CVE-2026-100349, eight listed, all absent: the first seven of the list above, and `decodeValue`.
+- CVE-2026-100352, twenty-four listed, all present: `openapi3.Schema.VisitJSON`, `T.ValidateSchemaJSON`, and the `Validate` method of `Callback`, `CallbackRef`, `Components`, `Content`, `Encoding`, `Header`, `HeaderRef`, `MediaType`, `Operation`, `Parameter`, `ParameterRef`, `Parameters`, `PathItem`, `Paths`, `RequestBody`, `RequestBodyRef`, `Response`, `ResponseRef`, `Responses`, `Schema`, `SchemaRef`, `T`. The entry read the callers of `VisitJSON`, `T.Validate`, `MediaType.Validate` and `Parameter.Validate`, and for the rest the two calls from outside the module and the spec-time validation nothing calls.
+- CVE-2026-42151: Go's entry lists none.
+- CVE-2026-84445, three listed: `internal/transport.http2Server.HandleStreams` and `.operateHeaders` present, `internal/xds/server.RouteAndProcess` absent, in the server and in both plugins alike.
+
+The same run on 13.1.11 answers the hand-written openfga entry
+(`x_DHC-2026-137181`, triage/go-advisories) in the server as `listed functions
+present`, naming all seventeen of its functions, the answer the hand
+measurement of 2026-12-10 gave; build run 49549494201's notice gives the answer
+without the count.
+
+**CVE-2026-84445.** Its statement names the version-independent product
+`pkg:oci/grafana`. Under 6.14 as reworded, two listed functions present forbid
+`not_affected` by execute path unless every call into them is read in code the
+entrypoint never runs; these are the gRPC server's request path, which the entry
+says the server and both plugins serve. No published build of the supported set
+carries grpc in the advisory's range today (13.1.11: v1.83.2 in the server,
+v1.85.0 in the plugins), so the statement suppresses nothing now; it would on a
+build that brings grpc back into the range. Put to the owner on 2026-12-15 in
+the pull request of task 23.6: what is appended for it.
+
+**Raw outputs.** The step's reports, the per-function lists, the digests and
+the harness are kept outside the repository, under
+`/workspace/tmp/dhc-f67-phase5-20261215/` (runs/, six-rows.txt,
+per-function.tsv).
+
 ## 2026-12-15: Trivy starts with none of its own suppression inputs, one id with one statement refused, the fix box names its issue (batch 3 pull request A, #536)
 
 *Images: grafana (the drill's build). Conductor track requirements-check_20261122,

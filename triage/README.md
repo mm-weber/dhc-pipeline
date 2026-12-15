@@ -85,7 +85,7 @@ case: its `vulnerabilities` must be a non-empty list and the feed's own
 ### Authoring an exception
 
 ```yaml
-# triage/accepted-risk/grafana.yaml (one live entry, quoted whole; comments added)
+# triage/accepted-risk/grafana.yaml (an entry as it stood until 2026-12-10, quoted whole; comments added)
 vulnerabilities:
   - id: CVE-2026-78667
     purls: ["pkg:golang/stdlib"]                  # versionless, survives rebuilds
@@ -207,9 +207,18 @@ published digests keep their scans, attestations and statuses.
 ## Reachability evidence (govulncheck)
 
 Trivy and Grype answer "is this module linked?". `govulncheck -mode=binary`
-reads the symbol table and answers "is the vulnerable code *called*?": the
-only question that can settle an advisory whose applicability turns on one
-symbol. It runs on every PR build over every Go binary in the linux/amd64
+reads the binary's function table and answers a finer question: "is the
+vulnerable function *compiled in*?", as a copy of its own or as an inlined
+copy. It measures no call: whether a present function runs is the question of
+the caller clause below (Req 6.14). On a stripped binary govulncheck alone
+names every function the advisory lists as found, so the step first gives the
+binary back the one symbol it needs, `go:func.*`, at the address the runtime's
+own module record holds (`triage/rescan/cmd/gofunc-address`,
+[ADR 0007](../docs/decisions/0007-go-function-presence.md)); govulncheck then
+reads it as precisely as a binary that keeps its symbol table. A binary the
+step cannot read that way, for example one built by a Go release whose layout
+the step does not know, is not measured and fails the evidence gate by name
+(Req 6.16). It runs on every PR build over every Go binary in the linux/amd64
 image: every ELF file of the exported filesystem, found by its first four
 bytes whatever its size (`scripts/go-candidates.sh`), that `go version -m`
 reads. For example, a Go helper of 800 KiB was never tried while only files
@@ -224,19 +233,27 @@ Its **findings** are non-gating (evidence, never a second gate; Req 6.13).
 That the evidence exists is gated: the step "govulncheck evidence gate
 (Req 6.13)" fails the leg by name when govulncheck did not install after
 three attempts, the image filesystem could not be exported, the ELF files
-could not all be listed, or a Go binary produced no output (finding F21,
-2026-12-02). For example, a reachable symbol in grafana's binary leaves the
-pull request green and shows in the table below; a govulncheck that crashed
+could not all be listed, a Go binary produced no output (finding F21,
+2026-12-02), or the scan could not read a Go binary precisely (Req 6.16). For example, a listed function present in grafana's binary leaves
+the pull request green and shows in the table below; a govulncheck that crashed
 on that binary turns it red, naming the binary. The JSON govulncheck wrote
-per binary is uploaded with the scan reports (`gv/*.json` in the
-`scan-<image>` artifact), so the evidence outlives the run. The table's
-level column carries the rules:
+per binary is uploaded with the scan reports (`gv/` in the
+`scan-<image>` artifact, per Go binary its extract, its scans and any refusal, with the report), so the evidence outlives the run. The table's
+answer column carries the rules:
 
-| Level         | Meaning                                          | Consequence |
-|---------------|--------------------------------------------------|-------------|
-| `symbol`      | The vulnerable function is reachable in this binary | **Forbids** `not_affected` / `vulnerable_code_not_in_execute_path` for this image (Req 6.14) |
-| `package`     | The package is imported; the symbol is not reached | Citable evidence for a `not_affected` statement (Req 6.15) |
-| `module` only | Rendered as *not measured*                        | Never citable as evidence of unreachability (Req 6.16): silence, not absence (a stripped binary looks the same) |
+| Answer | Meaning | Consequence |
+|---|---|---|
+| listed functions present | A function the advisory lists is compiled into this binary, as a copy of its own or inlined; the row names each. Presence is not a call | **Forbids** `not_affected` / `vulnerable_code_not_in_execute_path` for this image unless the log shows every call into it in code the image's entrypoint never runs (Req 6.14, the caller clause; evidence kind `callers`) |
+| package present, no listed function | A listed package is in the binary, none of its listed functions | Citable evidence for a `not_affected` statement (Req 6.15; evidence kind `govulncheck`) |
+| no listed package present | None of the listed packages is in the binary: a measured absence | Citable evidence for a `not_affected` statement (Req 6.15; evidence kind `govulncheck`) |
+| not measured, with its reason | The advisory names no function, the binary could not be read precisely, or a hand-written entry's names could not be checked at the binary's module version | Never citable as evidence (Req 6.16) |
+
+The caller clause at work: CVE-2026-100352's vulnerable code, kin-openapi's
+JSON Schema 2020-12 validator, is present in grafana's server, and the switch
+that turns it on sits only in a function nothing calls (LOG 2026-10-23), so the
+`not_affected` statement stands. The clause refusing: the drill's
+`ParseUnverified` was present and `/whoami` called it (LOG 2026-10-18), so the
+finding was accepted, never `not_affected`.
 
 ## `go-advisories/`: hand-written Go advisories (Req 6.69)
 
@@ -509,17 +526,22 @@ finding F22).** A statement with
 `--justification="vulnerable_code_not_in_execute_path"` claims the vulnerable
 code never runs in this image, and the claim is only as strong as what was
 measured. So the `LOG.md` entry it cites carries a line
-`Evidence kind: <kind>`, one of three kinds:
+`Evidence kind: <kind>`, one of four kinds:
 
-- `govulncheck`: govulncheck's binary-mode report for the CVE, read on the
-  shipped binary, finds no reachable vulnerable symbol (a `package`-level
-  result in [the table above](#reachability-evidence-govulncheck)). The JSON
-  is in the pull request's `scan-<image>` artifact (`gv/*.json`).
+- `govulncheck`: the govulncheck step's report (Req 6.13), read on the
+  shipped binary, shows every function the advisory lists absent: "package
+  present, no listed function" or "no listed package present" in
+  [the table above](#reachability-evidence-govulncheck). The JSON
+  is in the pull request's `scan-<image>` artifact (`gv/`, with the report).
+- `callers`: a listed function is present, and the entry shows every call
+  into it, with the code that holds the call and why that code never runs in
+  this image (Req 6.14, the caller clause above).
 - `function-table`: the binary's own tables (the pclntab function and file
   table, the symbol table, a disassembly), read with a named instrument or
-  script, show the vulnerable functions absent or never called. This is the
-  kind for a stripped binary, where govulncheck reports every known symbol and
-  cannot tell.
+  script, show the vulnerable functions absent or never called. The five
+  statements written before the step read stripped binaries precisely carry
+  it; since then it is the kind for a hand reading of a binary the step cannot
+  read, not for a new statement on a binary the report measures.
 - `structural`: what the image runs, its shipped entrypoint against the
   advisory's affected component, shows that component is never started. It
   holds for every version and measures no binary.
@@ -531,7 +553,7 @@ for a dated citation, that day's section), or anywhere in the log as
 `Evidence kind (<CVE id>): <kind>`, the form a later entry uses for a
 statement whose own entry predates the rule (entries already written are not
 edited). `scripts/lint-log-anchors.sh` refuses by name a statement with this
-justification whose kind is missing or not one of the three; other
+justification whose kind is missing or not one of the four; other
 justifications are not asked. The lint checks that a kind is named, not that
 the measurement behind it is right: that stays with the reviewer (Req 6.14,
 design Decision 7), who now has the kind and the uploaded govulncheck JSON in

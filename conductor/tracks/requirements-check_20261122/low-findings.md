@@ -881,6 +881,8 @@ Decided 2026-12-10 (owner): option 2. In lint-log-anchors.sh, the section a not-
 
 ## F67: "Never cite a module-level result" is not enforced
 
+**Done 2026-12-15** by track go-function-presence_20261210 (#511, #517, #523, #530, #533 and the pull request of task 23.6): every Go binary read for the functions an advisory names, stripped or not; the evidence kinds follow the measurement, `callers` added; the texts corrected, the earlier readings named in LOG 2026-12-15.
+
 **Status 2026-12-10 (main c8c1290): still open, put again twice that day.** govulncheck v1.6.0, the pin, reports a stripped binary at symbol level for every function an advisory names (its own test, `testdata/strip`), and four of the five images with Go binaries are stripped. Decided the same day: the track `go-function-presence_20261210` (#511) reads which listed functions each binary contains, inlined copies included; its pull request records the decision below.
 
 **Status 2026-12-03 (main 7c6024e): still open.** #463 added evidence kinds but does not define `govulncheck` as a symbol- or package-level result. No check reads a statement or its LOG entry against govulncheck levels. govulncheck-report.sh was not touched in the range. Confidence: high. Not verified here: re-run the probe.

@@ -560,7 +560,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      whose report carries a binary column. Req 6.15 admits the structural basis a claim may
      rest on (the shipped entrypoint and the component it never starts), the basis of the
      catalogue's one such statement (CVE-2026-42151), beside the reachability basis that
-     cites govulncheck; either way the LOG entry names its evidence, and the anchor lint
+     cites govulncheck (since 2026-12-10 three bases, absence, call sites and structure,
+     finding F67); either way the LOG entry names its evidence, and the anchor lint
      holds the citation. Req 6.14 and 6.22 stay as written: their subject is THE Triage
      Process, and criteria with that subject are held by the maintainer at review, the
      shape, citation and scope of a statement being what CI holds (lint-vex-product,
@@ -590,13 +591,18 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
    - **As built, 2026-12-02 (finding F22 of the requirements check, cluster 3.9)**: Req
      6.14 stays held by the maintainer at review, as above; what changed is the evidence in
      front of that review. The LOG entry behind every `vulnerable_code_not_in_execute_path`
-     statement names its evidence kind, `govulncheck` (no reachable symbol in govulncheck's
-     report on the shipped binary), `function-table` (the binary's own tables, pclntab,
-     symbol table or disassembly, read with a named instrument) or `structural` (the
-     shipped entrypoint never starts the affected component, Req 6.15), and
+     statement names its evidence kind, `govulncheck` (every function the advisory lists
+     absent from the shipped binary in the report of Req 6.13; worded as govulncheck's
+     levels until task 23.6), `callers` (since task 23.6: a present function and every
+     call into it, with the code that holds the call and why it never runs, Req 6.14),
+     `function-table` (the binary's own tables, pclntab, symbol table or disassembly,
+     read with a named instrument; since task 23.6 kept for the five entries that use it
+     and for a hand reading of a binary the step cannot read, not the kind for a new
+     statement on a binary the report measures) or `structural` (the shipped entrypoint
+     never starts the affected component, Req 6.15), and
      `lint-log-anchors.sh` refuses such a statement without one; where an entry names an
      instrument and a structural basis, the kind is the instrument. The govulncheck JSON
-     per binary is uploaded with the PR scan reports (`gv/*.json` in `scan-<image>`), so
+     per binary is uploaded with the PR scan reports (`gv/` in `scan-<image>`, with the report), so
      it outlives the run. For example, the statement on CVE-2026-100349 reads as
      `function-table`: its entry measured the server's pclntab with `debug/gosym`, and
      govulncheck had no report for the CVE. CI still compares no govulncheck result to a
@@ -1987,8 +1993,11 @@ module linked", never "is the vulnerable code called". Every `not_affected`
 statement in this catalogue rested on architectural argument instead — sound and
 checkable, but weaker than a measurement, and useless against an advisory like
 kin-openapi's fail-open `ValidationHandler`, where applicability turns entirely
-on whether one symbol is wired in. `govulncheck -mode=binary` reads the Go
-binary's symbol table and distinguishes the two, so it runs on the PR path
+on whether one symbol is wired in. `govulncheck -mode=binary` answers a
+question between the two: which functions the Go binary holds, as a copy of
+their own or as an inlined copy. A module can be linked without the vulnerable
+function, and a function compiled in is not yet called; it measures no call.
+It runs on the PR path
 against every Go binary in the linux/amd64 image: every ELF file of the
 exported filesystem, by its first four bytes and whatever its size, that
 `go version -m` reads (`scripts/go-candidates.sh`, finding F21, 2026-12-02;
@@ -1999,31 +2008,39 @@ linux/amd64 only, and building arm64 under QEMU on every image pull request
 was rejected for a rare per-architecture difference.
 
 Its findings are **evidence, not a gate**: Trivy remains the only thing that
-fails a build on a finding. A reachability tool whose findings can also break
+fails a build on a finding. A measuring tool whose findings can also break
 CI is a second gate nobody designed, and its false negatives would then
 silently pass images. That the evidence exists is gated (finding F21): the
 step "govulncheck evidence gate (Req 6.13)" fails the leg by name when the
 tool did not install after three attempts, the image could not be exported,
-its ELF files could not all be listed, or a Go binary produced no output. For
-example, a symbol-level finding in grafana's binary leaves the pull request
+its ELF files could not all be listed, a Go binary produced no output, or a
+Go binary could not be read precisely (a refusal of the scan, for example a Go
+release whose layout the restore step does not know; Req 6.16). For
+example, a listed function present in grafana's binary leaves the pull request
 green; a govulncheck that wrote nothing for that binary turns it red, naming
 the binary. The JSON per binary is uploaded with the scan reports.
 
-Split like `triage/rescan/`: `scripts/govulncheck-report.sh` is the pure,
-unit-tested part (govulncheck JSON → per-binary table of OSV, module and
-`symbol` / `package` / `module` level) and the workflow is the I/O around it
-(export the container rootfs, list its ELF files, keep the Go binaries, run
-govulncheck, print). The
-level is the discriminator: a finding whose trace names a function is reachable;
-one reported at module level only proves nothing either way — which is also what
-a stripped binary looks like, so the report says which it was.
+Split like `triage/rescan/`: `scripts/go-function-report.sh` is the pure,
+unit-tested part (each binary's list of functions and govulncheck's findings →
+per-binary table, one answer per advisory) and the workflow with
+`scripts/go-function-scan.sh` is the I/O around it (export the container
+rootfs, list its ELF files, keep the Go binaries, give a stripped one its
+symbol back, run govulncheck, print). The
+answer is the discriminator: listed functions present (compiled in, which is
+not a call); the package present with no listed function; no listed package
+present, on a binary read precisely a measured absence; or not measured, with
+the reason. A stripped binary is read as precisely as any other once its one
+symbol is back; govulncheck alone would name every listed function as found in
+it, never a module-only result.
 
-Req 6.14 makes the direction one-way on purpose. A reachable symbol *forbids*
-`not_affected`; an unreachable one does not compel it, because govulncheck sees
-only Go call graphs and not reflection, plugins or `exec`.
+Req 6.14 makes the direction one-way on purpose. A present function *forbids*
+`not_affected` unless the LOG entry shows every call into it in code the
+image's entrypoint never runs (the caller clause); an absent one does not
+compel it, because govulncheck reads the functions of one binary and not what
+that binary loads or starts (plugins, `exec`).
 
 **Function presence (Req 6.13 to 6.16, 6.69; specified 2026-12-10, task group
-23, conductor track go-function-presence_20261210).** Three sentences above are
+23, conductor track go-function-presence_20261210).** Three sentences above were
 wrong, measured on 2026-12-10 and corrected in task 23.6. govulncheck's binary
 mode reads which functions are compiled into a binary, as a copy of their own or
 as an inlined copy, and measures no call. A module-only result on a binary with
@@ -2033,8 +2050,8 @@ symbol table govulncheck prints every function the advisory names as found. What
 it needs from the symbol table is one symbol, `go:func.*`, the start of the
 records of inlined copies, and the runtime keeps that address in its own module
 record, which a stripped binary keeps too. So the govulncheck step gains a
-restore step of this repository's own, standard library only (drafted, the
-track's open question 1): it finds the module record by the address of the
+restore step of this repository's own, standard library only (ADR 0007,
+decision 1): it finds the module record by the address of the
 function table, reads the field at the offset the binary's Go release uses (320
 up to go1.26, 344 from go1.27), and prints the address; objcopy gives the symbol
 back to the exported copy, and govulncheck, pinned and unedited, reads that
