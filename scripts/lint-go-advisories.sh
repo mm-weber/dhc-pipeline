@@ -29,9 +29,11 @@
 # does not is named in one annotation with jq's message, and yamale never
 # reads it: yamale would end on a Python error that names no entry.
 # An entry yamale accepts must also hold a reference of type FIX, the fix its
-# functions were derived from, so review can read the one against the other.
-# The schema reads one value at a time and cannot ask for one of a kind, so
-# jq is asked, and an entry without one is named in one annotation.
+# functions were derived from, so review can read the one against the other,
+# and be stored as <its id>.json, the name Go's database form gives it
+# (ID/<id>.json), so the file an entry came from is known by its id. The
+# schema reads one value at a time and never the file's name, so jq is
+# asked, and each of the two faults is one annotation.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -55,6 +57,11 @@ for f in "$ROOT/$DIR"/*.json; do
   if out=$(yamale -s "$ROOT/$SCHEMA" "$f"); then
     if ! jq -e 'any(.references[]; .type == "FIX")' "$f" >/dev/null; then
       echo "::error file=${rel}::lint-go-advisories: no reference of type FIX names the fix the functions were derived from (Req 6.69)"
+      refused=$((refused + 1))
+    fi
+    id=$(jq -r '.id' "$f")
+    if [ "${f##*/}" != "${id}.json" ]; then
+      echo "::error file=${rel}::lint-go-advisories: the file is named ${f##*/} and its id is ${id}; name it ${id}.json (Req 6.69)"
       refused=$((refused + 1))
     fi
     continue
