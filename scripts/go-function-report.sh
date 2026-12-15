@@ -26,8 +26,9 @@
 #                                        the advisory's names are in unverified
 # Presence is not a call: a function held says the code is in the binary, not that it runs.
 # Each row names its source, Go's database or triage/go-advisories for an id starting x_
-# (Req 6.69); Go's entry naming no function and an x_ entry sharing an alias make one row, the
-# x_ entry's. A reporter, not a gate: findings leave the exit status at 0.
+# (Req 6.69). Go's entry and an x_ entry sharing an id or alias make one row: the x_ entry's while
+# Go's names no function; Go's once it names some, its source cell naming the x_ file to delete.
+# A reporter, not a gate: findings leave the exit status at 0.
 set -euo pipefail
 
 # One jq run per binary. --slurpfile reads a stream of bare JSON values, which is what both files
@@ -38,6 +39,9 @@ JQ=$(cat <<'JQ'
 def for_binary($b):
   def fits($list; $v): ($list // []) | length == 0 or any(.[]; . == $v);
   fits(.goos; $b.goos) and fits(.goarch; $b.goarch);
+# Two rows are one advisory when they share an id or an alias.
+def shares($r): any(.names[]; . as $n | $r.names | any(.[]; . == $n));
+def is_x: .id | startswith("x_");
 # The extract's body is the value that carries pkgSymbols; the header before it does not.
 ($ex | map(select(type == "object" and has("pkgSymbols"))) | .[0]) as $body
 | ([$scan[] | .osv? // empty | {key: .id, value: .}] | from_entries) as $osv
@@ -50,11 +54,16 @@ def for_binary($b):
 | map({ id: .[0].osv, module: (.[0].trace[0].module // ""), version: (.[0].trace[0].version // ""),
         imports: [ $osv[.[0].osv].affected[]?.ecosystem_specific.imports[]? | select(for_binary($body)) ],
         names: ([.[0].osv] + ($osv[.[0].osv].aliases // [])) })
-# The folder's entry exists only because Go's names no function (Req 6.69), so where both have a
-# finding and share an id or alias they are one advisory: one row, the folder's.
-| ([ .[] | select(.id | startswith("x_")) | .names[] | {key: ., value: true} ] | from_entries) as $xnames
-| map(select((.id | startswith("x_")) or (.imports | length) > 0
-             or (any(.names[]; . as $n | $xnames | has($n)) | not)))
+# The folder's entry exists only while Go's names no function (Req 6.69). Where both have a finding
+# and are one advisory, one row: the folder's while Go's names none; once Go's names functions,
+# Go's, saying which file of the folder can be deleted.
+| . as $all
+| [ .[] | select(is_x) ] as $x
+| map(. as $r
+      | if is_x then select(any($all[]; (is_x | not) and (.imports | length) > 0 and shares($r)) | not)
+        else select((.imports | length) > 0 or (any($x[]; shares($r)) | not))
+             | .delete = (if (.imports | length) > 0 then [ $x[] | select(shares($r)) | .id ] else [] end)
+        end)
 | . as $rows
 # The extract can hold hundreds of thousands of functions, so it is walked once, keeping only
 # the packages some advisory lists. An item without pkg is kept out, never an error.
@@ -78,7 +87,8 @@ def for_binary($b):
    elif (.imports | length) > 0 then "no listed package present"
    else "not measured: the advisory names no function" end) as $answer
 | [ $answer, .id, (($osv[.id].aliases // []) | join(", ")),
-    (if (.id | startswith("x_")) then "triage/go-advisories" else "Go's database" end),
+    (if is_x then "triage/go-advisories"
+     else "Go's database" + ((.delete // []) | map("; delete triage/go-advisories/" + . + ".json") | join("")) end),
     .module, .version, (if $why != null then "" else $present | join(", ") end) ]
 | "| " + join(" | ") + " |"
 JQ
