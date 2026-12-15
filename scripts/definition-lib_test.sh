@@ -698,5 +698,27 @@ else check "smoke_check: the entrypoint's refusal is one ::error line naming gra
 if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the entrypoint's refusal is no Python trace" "ok" "ok"
 else check "smoke_check: the entrypoint's refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
 
+# --- the definitions whose smoke check changed (Req 5.14; task 17.5) ---------
+# smoke_changed <base policy file> <head policy file> names, one per line,
+# sorted, each definition whose smoke check differs between the two files:
+# added in the head, removed from it, or edited in any of its text, arguments
+# and entrypoint. build.yml's affected-definitions step builds them on a pull
+# request, as it builds the image an accepted-risk file names (Req 6.9). It
+# takes two files, not a root: the build hands it the base's text through
+# `git show` into a file.
+
+# 45: valkey's text edited and hardened-app's check added are named, sorted, though the head declares hardened-app after valkey;
+#     grafana's real check, the same in both files, is not. Exit 0, compared whole
+fresh
+printf '%s\n' 'active_set: [grafana, valkey]' 'smoke:' \
+  '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '" \
+  '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" > "$SB/base.yaml"
+printf '%s\n' 'active_set: [grafana, hardened-app, valkey]' 'smoke:' \
+  '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" \
+  '  valkey:' '    args: [--version]' "    text: 'Valkey server v=\${VERSION} '" \
+  '  hardened-app:' "    text: 'hardened-app \${VERSION} listening on :8080'" > "$SB/head.yaml"
+check "smoke_changed: an edited text and an added check are named, sorted; an unchanged check is not" \
+  "$(printf 'hardened-app\nvalkey\nrc=0')" "$(smoke_changed "$SB/base.yaml" "$SB/head.yaml" 2>&1; echo "rc=$?")"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
