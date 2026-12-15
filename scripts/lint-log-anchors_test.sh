@@ -121,10 +121,11 @@ out=$(run all); rc=$?
 [ "$rc" -eq 2 ] && grep -q "no triage/LOG.md" <<<"$out" && pass "a missing LOG refuses" || fail "missing LOG" "rc=$rc" "$out"
 
 # 9: F22 (Req 6.14, option 2, the owner's option A of 2026-12-02): a statement whose justification
-#    is vulnerable_code_not_in_execute_path needs an evidence kind, one of govulncheck,
-#    function-table, structural, found either in the LOG section it cites (the cited heading up to
-#    the next heading of the same or a higher level) as 'Evidence kind: <kind>', or in any LOG
-#    section as 'Evidence kind (<CVE id>): <kind>'. Statements with other justifications are not asked.
+#    is vulnerable_code_not_in_execute_path needs an evidence kind, one of govulncheck, callers
+#    (F67's FR-7, Req 6.15), function-table, structural, found either in the LOG section it cites
+#    (the cited heading up to the next heading of the same or a higher level) as
+#    'Evidence kind: <kind>', or in any LOG section as 'Evidence kind (<CVE id>): <kind>'.
+#    Statements with other justifications are not asked.
 H349='2026-10-21: not affected, CVE-2026-100349, the grafana server links no response validator (#287)'
 S349='2026-10-21-not-affected-cve-2026-100349-the-grafana-server-links-no-response-validator-287'
 nie_log() { # line in the cited section, line in its subsection, line in the next same-level section
@@ -226,6 +227,13 @@ nie_log "Evidence kind: callers" "" ""
 nie vulnerable_code_not_in_execute_path "$cite349"
 out=$(run statements); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" && pass "an execute-path statement with 'Evidence kind: callers' in its cited section passes" || fail "callers in cited section" "rc=$rc" "$out"
+
+# 9k: FR-7 (Req 6.15; task 5.1): callers in the second form, a kind line naming this CVE in a later
+#     section, passes as 9c's structural does
+nie_log "" "" "Evidence kind (CVE-2026-100349): callers"
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" && pass "'Evidence kind (CVE-2026-100349): callers' in a later section counts" || fail "callers in CVE form" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
