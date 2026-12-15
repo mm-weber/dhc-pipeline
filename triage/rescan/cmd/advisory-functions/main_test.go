@@ -595,6 +595,56 @@ func TestAdvisoryFunctions_KeepsTheGoCommandsReasonWhenItPrintsNoJSON(t *testing
 	}
 }
 
+// Req 6.69: in the build the binary carries its own version of the module,
+// and a function renamed in a later release would read as absent there though
+// the entry's names were right at functions_read_at. -version checks the names
+// in the source of the version given instead: union, read at v1.18.3, is
+// unionAll at v1.20.0, and is refused there by name.
+func TestAdvisoryFunctions_ChecksTheNamesAtTheVersionGiven(t *testing.T) {
+	files := map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	}
+	proxy := moduleProxy(t, "example.com/fga", "v1.18.3", files)
+	renamed := strings.ReplaceAll(graphGo, "union()", "unionAll()")
+	if !strings.Contains(renamed, "func unionAll()") {
+		t.Fatalf("graphGo no longer declares union(); the rename did nothing:\n%s", renamed)
+	}
+	publish(t, proxy, "example.com/fga", "v1.20.0", "1.21", map[string]string{
+		"internal/graph/graph.go": renamed,
+		"internal/graph/cache.go": cacheGo,
+	})
+	entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union")
+
+	// Without -version the names are read at functions_read_at, where union is.
+	if exit, stdout, stderr := runAdvisoryFunctions(t, proxy, entry); exit != 0 {
+		t.Fatalf("without -version: exit %d; want 0, union is in v1.18.3 (stdout: %q, stderr: %q)", exit, stdout, stderr)
+	}
+
+	exit, stdout, stderr := runAdvisoryFunctions(t, proxy, "-version", "v1.20.0", entry)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1 (stdout: %q, stderr: %q)", exit, stdout, stderr)
+	}
+	if strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q has a line for the refused entry", stdout)
+	}
+	if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+		t.Errorf("stderr is %q; want one line for the one missing name", stderr)
+	}
+	for _, want := range []string{"x_DHC-2026-90001", "example.com/fga@v1.20.0"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q does not name %q", stderr, want)
+		}
+	}
+	// union on its own, not as part of unionAll.
+	if !regexp.MustCompile(`(^|\W)union(\W|$)`).MatchString(stderr) {
+		t.Errorf("stderr %q does not name union", stderr)
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
@@ -696,6 +746,14 @@ func moduleProxy(t *testing.T, module, version string, files map[string]string) 
 func moduleProxyForGo(t *testing.T, module, version, goVersion string, files map[string]string) string {
 	t.Helper()
 	proxy := t.TempDir()
+	publish(t, proxy, module, version, goVersion, files)
+	return proxy
+}
+
+// publish adds the module at one more version to the proxy, its go.mod asking
+// for goVersion.
+func publish(t *testing.T, proxy, module, version, goVersion string, files map[string]string) {
+	t.Helper()
 	dir := filepath.Join(proxy, filepath.FromSlash(module), "@v")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -721,7 +779,6 @@ func moduleProxyForGo(t *testing.T, module, version, goVersion string, files map
 		t.Fatal(err)
 	}
 	for name, content := range map[string][]byte{
-		"list":            []byte(version + "\n"),
 		version + ".info": []byte(`{"Version":"` + version + `","Time":"2026-01-01T00:00:00Z"}`),
 		version + ".mod":  []byte(gomod),
 		version + ".zip":  zipped.Bytes(),
@@ -730,7 +787,17 @@ func moduleProxyForGo(t *testing.T, module, version, goVersion string, files map
 			t.Fatal(err)
 		}
 	}
-	return proxy
+	// The list names every version the proxy holds, one per line.
+	list, err := os.OpenFile(filepath.Join(dir, "list"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := list.WriteString(version + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := list.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // runAdvisoryFunctions builds the command and runs it on the entries. The go
