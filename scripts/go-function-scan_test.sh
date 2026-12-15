@@ -519,6 +519,30 @@ else
   else pass "$name"; fi
 fi
 
+# 10: fewer than three arguments is a usage error. Without a database there is nothing to scan
+# against, and a scan that ran against none would read as a binary nothing affects. So with no
+# argument, with the rootfs alone, and with the rootfs and the output directory but no database:
+# exit 2, a usage line on stderr naming "<rootfs> <output directory> <database>...", nothing on
+# stdout, no tool called, nothing written. The rootfs holds a Go binary, so a call would show.
+name="fewer than three arguments (none; rootfs; rootfs and output directory): exit 2, a usage line on stderr, nothing on stdout, no tool called, nothing written"
+fresh
+elf "$ROOT/usr/bin/app"
+problems=()
+for n in 0 1 2; do
+  args=("$ROOT" "$OUTDIR"); args=("${args[@]:0:$n}")
+  : > "$CALLS"
+  OUT=$(PATH="$SB/bin:$PATH" ADVISORIES="$ADV" "$SCAN" ${args[@]+"${args[@]}"} 2>"$SB/.stderr"); RC=$?
+  ERR=$(cat "$SB/.stderr")
+  if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then problems+=("$n argument(s): exit=$RC: $SCAN is missing or cannot be run")
+  elif [ "$RC" -ne 2 ]; then problems+=("$n argument(s): exit=$RC, wanted 2")
+  elif [ -n "$OUT" ]; then problems+=("$n argument(s): stdout is not empty: $OUT")
+  elif ! grep -i -- "usage" <<<"$ERR" | grep -qF -- "<rootfs> <output directory> <database>..."; then problems+=("$n argument(s): no stderr line gives the usage with <rootfs> <output directory> <database>...: $ERR")
+  elif [ -s "$CALLS" ]; then problems+=("$n argument(s): a tool was called: $(tr '\n' ';' < "$CALLS")")
+  elif [ -n "$(ls -A "$OUTDIR")" ]; then problems+=("$n argument(s): the output directory is not empty: $(ls -A "$OUTDIR" | tr '\n' ' ')")
+  fi
+done
+if [ "${#problems[@]}" -gt 0 ]; then fail "$name" "${problems[@]}"; else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
