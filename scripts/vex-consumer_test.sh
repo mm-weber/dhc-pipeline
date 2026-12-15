@@ -139,5 +139,16 @@ follows "trivy --scan: --config gets an empty argument" --config ""
 follows "and --ignorefile an empty argument" --ignorefile ""
 follows "and --ignore-policy an empty argument" --ignore-policy ""
 
+# 9: a Trivy setting in the environment stops the consumer's scan before Trivy
+#    starts (Req 6.70, the owner's decision B of 2026-12-15), as it stops
+#    scan-image.sh's. Measured on Trivy 0.77.0 offline that day: with the three
+#    flags of case 8 given, TRIVY_SKIP_DIRS still took a report from 22
+#    findings to 0, so the portability block would compare an empty scan.
+out=$(TRIVY_SKIP_DIRS=usr/share/grafana run trivy "$SB/out-trivy5.jsonl" --root "$SB/root" --scan "registry.example/acme/grafana@sha256:aaaa" --vex-dir "$SB/vex"); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_SKIP_DIRS set: the consumer's scan fails" || fail "TRIVY_SKIP_DIRS set: the consumer's scan fails" "rc=$rc" "$out"
+grep -qF "TRIVY_SKIP_DIRS" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
+grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
+[ ! -s "$STUB_TRIVY_ARGS" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$STUB_TRIVY_ARGS")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all vex-consumer tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
