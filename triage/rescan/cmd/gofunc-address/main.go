@@ -46,6 +46,7 @@ var gofuncPlaces = map[string]struct {
 	"go1.24": {320, ".rodata"},
 	"go1.25": {320, ".rodata"},
 	"go1.26": {320, ".gopclntab"},
+	"go1.27": {344, ".gopclntab"},
 }
 
 func main() {
