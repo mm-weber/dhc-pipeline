@@ -373,6 +373,34 @@ elif [ "$nx" -ne 1 ]; then fail "$name" "the row names x_DHC-2026-137181 $nx tim
 elif ! grep -qE -- 'x_DHC-2026-137181[^|]*[Dd]elet|[Dd]elet[^|]*x_DHC-2026-137181' <<<"$rows"; then fail "$name" "the row does not say, in the cell naming x_DHC-2026-137181, that it can be deleted" "$rows"
 else pass "$name"; fi
 
+# 12: input that cannot be read is named in place (FR-4). Two binaries: usr/bin/alpha, whose
+# directory holds an extract and no scan.json, then case 1's good directory. A scan that is not
+# there is not a clean scan, so the first section says which file is missing, an ::error:: line
+# on stderr says it as an annotation, and the exit is 1. The walk goes on: the second binary was
+# measured and its row is the reason the step ran.
+name="a missing scan.json: named in its own section and in an ::error:: line, exit 1, the next binary still reported"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/alpha" "$SB/grafana"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"union"}]' > "$SB/alpha/extract.json"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"LocalChecker.weight2"},{"pkg":"'"$GRAPH"'","name":"NewLocalChecker"},{"pkg":"'"$OPENFGA"'/internal/check","name":"fastPathUnion"}]' > "$SB/grafana/extract.json"
+{ scan_head; osv_openfga_graph; finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0; } > "$SB/grafana/scan.json"
+ALPHA_BIN="usr/bin/alpha"
+run "$ALPHA_BIN=$SB/alpha" "$GRAFANA_BIN=$SB/grafana"
+# The first section: the lines after the label of alpha, up to the label of the second binary.
+first=$(awk -v s="$ALPHA_BIN" -v e="$GRAFANA_BIN" 'index($0, e) { exit } f { print } index($0, s) { f = 1 }' <<<"$OUT")
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "x_DHC-2026-137181" <<<"$sec")
+nrows=$(grep -cF -- "x_DHC-2026-137181" <<<"$sec")
+annot=$(grep '^::error::' <<<"$ERR" | grep -F -- "$ALPHA_BIN" | grep -F -- "scan.json")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$ALPHA_BIN" <<<"$OUT" || ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "the report does not carry both labels, $ALPHA_BIN and $GRAFANA_BIN" "$OUT"
+elif ! grep -qF -- "scan.json" <<<"$first"; then fail "$name" "the section of $ALPHA_BIN does not name the missing scan.json" "$OUT"
+elif [ -z "$annot" ]; then fail "$name" "no ::error:: line on stderr names $ALPHA_BIN and scan.json" "$ERR"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the section of $GRAFANA_BIN carry x_DHC-2026-137181, wanted 1" "$OUT"
+elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the row for x_DHC-2026-137181 in the section of $GRAFANA_BIN does not answer 'listed functions present'" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
