@@ -5,7 +5,10 @@
 // is therefore looked up in the module's source at the version the entry was
 // read from, database_specific.functions_read_at. The go command fetches the
 // module (go mod download, which the Go checksum database verifies) and
-// go/parser reads each named package's files, tests left out. Names follow Go's
+// go/parser reads each named package's files, tests left out. A module whose
+// go.mod asks for a newer Go than the one running is read from its zip, which
+// the go command has fetched and checked but will not unpack: the check builds
+// nothing, so that Go version does not matter to it. Names follow Go's
 // vulnerability database: Func, and Type.Method for a method, with no asterisk
 // for a pointer receiver and no type parameters for a generic type.
 //
@@ -20,16 +23,18 @@
 // fetched), a module that cannot be fetched at that version, with the go
 // command's reason, a package path govulncheck would not match (neither the
 // module nor the module, a slash and a clean path), a package the module lacks
-// at that version, or a name its package lacks. A refused entry gets no line on stdout, and the entries after
-// it are still checked, so that one refusal hides no other. Exit 1 also when a
-// package of a fetched module cannot be read; stderr names the entry and the
-// reason in one line. Exit 2: no entry given, or an entry that cannot be read,
-// one stderr line naming the file, before anything is fetched. Its dates count:
-// modified and published are read as govulncheck reads them, RFC 3339 into a
-// time.Time, since one date it cannot parse fails its whole database.
+// at that version, or a name its package lacks. A refused entry gets no line
+// on stdout, and the entries after it are still checked, so that one refusal
+// hides no other. Exit 1 also when a package of a fetched module cannot be
+// read; stderr names the entry and the reason in one line. Exit 2: no entry
+// given, or an entry that cannot be read, one stderr line naming the file,
+// before anything is fetched. Its dates count: modified and published are read
+// as govulncheck reads them, RFC 3339 into a time.Time, since one date it
+// cannot parse fails its whole database.
 package main
 
 import (
+	"archive/zip"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -40,7 +45,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -81,9 +86,9 @@ func main() {
 		os.Exit(2)
 	}
 	refused := false
-	for _, path := range os.Args[1:] {
+	for _, file := range os.Args[1:] {
 		var e entry
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(file)
 		if err == nil {
 			err = json.Unmarshal(data, &e)
 		}
@@ -91,7 +96,7 @@ func main() {
 			err = dates(e)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "advisory-functions: %s: %v\n", path, err)
+			fmt.Fprintf(os.Stderr, "advisory-functions: %s: %v\n", file, err)
 			os.Exit(2)
 		}
 		total, missing, err := check(e)
@@ -155,7 +160,7 @@ func check(e entry) (total int, missing []string, err error) {
 		return 0, missing, nil
 	}
 	for _, a := range e.Affected {
-		dir, err := download(a.Package.Name, a.DatabaseSpecific.FunctionsReadAt)
+		source, err := download(a.Package.Name, a.DatabaseSpecific.FunctionsReadAt)
 		if err != nil {
 			// The go command names the module itself; the line names it once.
 			at := a.Package.Name + "@" + a.DatabaseSpecific.FunctionsReadAt
@@ -174,8 +179,11 @@ func check(e entry) (total int, missing []string, err error) {
 					imp.Path, a.Package.Name))
 				continue
 			}
-			pkgDir := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(imp.Path, a.Package.Name)))
-			funcs, err := functions(pkgDir)
+			pkg := "."
+			if under {
+				pkg = sub
+			}
+			funcs, err := functions(source, pkg)
 			// The module's own coordinates name it, not the cache it was read from.
 			if errors.Is(err, fs.ErrNotExist) {
 				missing = append(missing, a.Package.Name+"@"+a.DatabaseSpecific.FunctionsReadAt+" has no package "+imp.Path)
@@ -196,24 +204,39 @@ func check(e entry) (total int, missing []string, err error) {
 }
 
 // download fetches the module at the version through the go command, in the
-// environment this command was given, and returns the directory of its source,
-// or the go command's reason why it could not.
-func download(module, version string) (string, error) {
-	out, err := exec.Command("go", "mod", "download", "-json", module+"@"+version).Output()
-	var got struct{ Dir, Error string }
-	if jerr := json.Unmarshal(out, &got); jerr == nil && got.Error != "" {
-		return "", errors.New(got.Error)
+// environment this command was given, and returns its source as a file system
+// rooted at the module, or the go command's reason why it could not.
+func download(module, version string) (fs.FS, error) {
+	at := module + "@" + version
+	out, err := exec.Command("go", "mod", "download", "-json", at).Output()
+	var got struct{ Dir, Zip, Sum, Error string }
+	jerr := json.Unmarshal(out, &got)
+	// A module whose go.mod asks for a newer Go than the one running is fetched
+	// and its zip checked as any other (Zip and Sum are set before the go command
+	// reads that version), but it is not unpacked: Dir stays empty. The check
+	// builds nothing, so it reads the zip itself. Only that one error is read
+	// around; any other, a checksum mismatch above all, stays a refusal.
+	if jerr == nil && got.Dir == "" && got.Zip != "" && got.Sum != "" && strings.HasPrefix(got.Error, at+" requires go >= ") {
+		z, err := zip.OpenReader(got.Zip)
+		if err != nil {
+			return nil, err
+		}
+		// Every path in a module's zip starts with <module>@<version>/.
+		return fs.Sub(z, at)
+	}
+	if jerr == nil && got.Error != "" {
+		return nil, errors.New(got.Error)
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return got.Dir, nil
+	return os.DirFS(got.Dir), nil
 }
 
-// functions is the set of names the package in dir declares, in the form of Go's
-// vulnerability database.
-func functions(dir string) (map[string]bool, error) {
-	files, err := os.ReadDir(dir)
+// functions is the set of names the package in dir of the module's source
+// declares, in the form of Go's vulnerability database.
+func functions(source fs.FS, dir string) (map[string]bool, error) {
+	files, err := fs.ReadDir(source, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +246,12 @@ func functions(dir string) (map[string]bool, error) {
 		if f.IsDir() || !strings.HasSuffix(f.Name(), ".go") || strings.HasSuffix(f.Name(), "_test.go") {
 			continue
 		}
-		src, err := parser.ParseFile(fset, filepath.Join(dir, f.Name()), nil, parser.SkipObjectResolution)
+		file := path.Join(dir, f.Name())
+		text, err := fs.ReadFile(source, file)
+		if err != nil {
+			return nil, err
+		}
+		src, err := parser.ParseFile(fset, file, text, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
