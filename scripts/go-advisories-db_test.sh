@@ -127,6 +127,154 @@ good_entry() {
 JSON
 }
 
+# go_7047, go_6609: two real entries of Go's database, as golang/vulndb's data/osv holds them
+# (e5e5193, 2026-12-11), byte for byte; those files end without a newline, so none is added.
+# GO-2026-7047 is Go's entry for openfga's advisory and names no function: its ecosystem_specific is
+# empty. GO-2026-6609 is one of another module, stdlib. Their modified is the zero time the repository
+# holds; the served database fills it from its history.
+go_7047() {
+  printf '%s' "$(cat <<'JSON'
+{
+  "schema_version": "1.3.1",
+  "id": "GO-2026-7047",
+  "modified": "0001-01-01T00:00:00Z",
+  "published": "0001-01-01T00:00:00Z",
+  "aliases": [
+    "CVE-2026-137181",
+    "GHSA-637h-v79h-mvqf"
+  ],
+  "summary": "OpenFGA: Request timeouts can cause OpenFGA to grant unauthorized access in github.com/openfga/openfga",
+  "details": "OpenFGA: Request timeouts can cause OpenFGA to grant unauthorized access in github.com/openfga/openfga",
+  "affected": [
+    {
+      "package": {
+        "name": "github.com/openfga/openfga",
+        "ecosystem": "Go"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "1.10.3"
+            },
+            {
+              "fixed": "1.23.0"
+            }
+          ]
+        }
+      ],
+      "ecosystem_specific": {}
+    }
+  ],
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://github.com/openfga/openfga/security/advisories/GHSA-637h-v79h-mvqf"
+    },
+    {
+      "type": "ADVISORY",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-137181"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/openfga/openfga/commit/9b420733fc2ef7607e3287405ebaad144c90775e"
+    },
+    {
+      "type": "WEB",
+      "url": "https://github.com/openfga/openfga/releases/tag/v1.23.0"
+    }
+  ],
+  "database_specific": {
+    "url": "https://pkg.go.dev/vuln/GO-2026-7047",
+    "review_status": "UNREVIEWED"
+  }
+}
+JSON
+)"
+}
+go_6609() {
+  printf '%s' "$(cat <<'JSON'
+{
+  "schema_version": "1.3.1",
+  "id": "GO-2026-6609",
+  "modified": "0001-01-01T00:00:00Z",
+  "published": "0001-01-01T00:00:00Z",
+  "aliases": [
+    "CVE-2026-78667"
+  ],
+  "summary": "Lack of limit on size of parsed Range headers in net/http",
+  "details": "When parsing a Range header containing a large number of small ranges, FileServer(FS), ServeContent, and ServeFile(FS) can consume an excessive amount of CPU.",
+  "affected": [
+    {
+      "package": {
+        "name": "stdlib",
+        "ecosystem": "Go"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "1.26.9"
+            },
+            {
+              "introduced": "1.27.0-0"
+            },
+            {
+              "fixed": "1.27.2"
+            }
+          ]
+        }
+      ],
+      "ecosystem_specific": {
+        "imports": [
+          {
+            "path": "net/http",
+            "symbols": [
+              "ServeContent",
+              "ServeFile",
+              "ServeFileFS",
+              "fileHandler.ServeHTTP",
+              "fileTransport.RoundTrip",
+              "parseRange"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "references": [
+    {
+      "type": "FIX",
+      "url": "https://go.dev/cl/847309"
+    },
+    {
+      "type": "REPORT",
+      "url": "https://go.dev/issue/81858"
+    },
+    {
+      "type": "WEB",
+      "url": "https://groups.google.com/g/golang-announce/c/U2fTuyDJznI"
+    }
+  ],
+  "credits": [
+    {
+      "name": "Jakub Ciolek (https://ciolek.dev)"
+    }
+  ],
+  "database_specific": {
+    "url": "https://pkg.go.dev/vuln/GO-2026-6609",
+    "review_status": "REVIEWED"
+  }
+}
+JSON
+)"
+}
+
 # 1: the good entry merged into an empty database directory: exit 0, no ::error line, the entry
 # under ID/ and the three index files holding exactly what Go's database writes for it. The
 # values are the good entry's: modified 2026-12-15T00:00:00Z, one range fixed at 1.23.0, the
@@ -144,6 +292,35 @@ elif ! holds "$SB/db/ID/x_DHC-2026-137181.json" "$(good_entry)"; then fail "$nam
 elif ! holds "$SB/db/index/db.json" "$db_want"; then fail "$name" "exit=$rc; index/db.json is not there or does not hold $db_want" "$out" "--- index/db.json:" "$(cat "$SB/db/index/db.json" 2>&1)"
 elif ! holds "$SB/db/index/modules.json" "$modules_want"; then fail "$name" "exit=$rc; index/modules.json is not there or does not hold $modules_want" "$out" "--- index/modules.json:" "$(cat "$SB/db/index/modules.json" 2>&1)"
 elif ! holds "$SB/db/index/vulns.json" "$vulns_want"; then fail "$name" "exit=$rc; index/vulns.json is not there or does not hold $vulns_want" "$out" "--- index/vulns.json:" "$(cat "$SB/db/index/vulns.json" 2>&1)"
+else expect "$name" 0 "$rc" "$out"; fi
+
+# 2: into a database that holds the module, openfga's case (Req 6.69): Go's entry for the same
+# advisory, GO-2026-7047, names no function, so ours goes in beside it. The database is small but in
+# Go's form: GO-2026-7047, GO-2026-6609 of stdlib, and the three index files Go's database writes for
+# the two (compact, as json.Marshal writes them). db.json stands for the whole database and is later
+# than our entry. After the merge: our entry under ID/, theirs byte for byte as they were;
+# modules.json sorted by path, openfga's vulns both entries sorted by id, stdlib's untouched;
+# vulns.json all three sorted by id; db.json keeps the later modified; exit 0, no ::error line.
+name="into a database that holds openfga: ours added beside GO-2026-7047, theirs unchanged, the index merged, db.json keeps the later modified"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/go-advisories" "$SB/db/ID" "$SB/db/index"
+good_entry > "$SB/go-advisories/x_DHC-2026-137181.json"
+go_7047 > "$SB/db/ID/GO-2026-7047.json"
+go_6609 > "$SB/db/ID/GO-2026-6609.json"
+printf '%s' '{"modified":"2026-12-15T12:00:00Z"}' > "$SB/db/index/db.json"
+printf '%s' '[{"path":"github.com/openfga/openfga","vulns":[{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","fixed":"1.23.0"}]},{"path":"stdlib","vulns":[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","fixed":"1.27.2"}]}]' > "$SB/db/index/modules.json"
+printf '%s' '[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-78667"]},{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"]}]' > "$SB/db/index/vulns.json"
+out=$("$MERGE" "$SB/go-advisories" "$SB/db" 2>&1); rc=$?
+db_want='{"modified": "2026-12-15T12:00:00Z"}'
+modules_want='[{"path": "github.com/openfga/openfga", "vulns": [{"id": "GO-2026-7047", "modified": "0001-01-01T00:00:00Z", "fixed": "1.23.0"}, {"id": "x_DHC-2026-137181", "modified": "2026-12-15T00:00:00Z", "fixed": "1.23.0"}]}, {"path": "stdlib", "vulns": [{"id": "GO-2026-6609", "modified": "0001-01-01T00:00:00Z", "fixed": "1.27.2"}]}]'
+vulns_want='[{"id": "GO-2026-6609", "modified": "0001-01-01T00:00:00Z", "aliases": ["CVE-2026-78667"]}, {"id": "GO-2026-7047", "modified": "0001-01-01T00:00:00Z", "aliases": ["CVE-2026-137181", "GHSA-637h-v79h-mvqf"]}, {"id": "x_DHC-2026-137181", "modified": "2026-12-15T00:00:00Z", "aliases": ["CVE-2026-137181", "GHSA-637h-v79h-mvqf"]}]'
+if grep -q '^::error' <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the entry merges" "$out"
+elif ! holds "$SB/db/ID/x_DHC-2026-137181.json" "$(good_entry)"; then fail "$name" "exit=$rc; ID/x_DHC-2026-137181.json is not there or is not the entry" "$out"
+elif ! cmp -s <(go_7047) "$SB/db/ID/GO-2026-7047.json"; then fail "$name" "exit=$rc; ID/GO-2026-7047.json is not byte for byte as it was" "$out"
+elif ! cmp -s <(go_6609) "$SB/db/ID/GO-2026-6609.json"; then fail "$name" "exit=$rc; ID/GO-2026-6609.json is not byte for byte as it was" "$out"
+elif ! holds "$SB/db/index/modules.json" "$modules_want"; then fail "$name" "exit=$rc; index/modules.json is not there or does not hold $modules_want" "$out" "--- index/modules.json:" "$(cat "$SB/db/index/modules.json" 2>&1)"
+elif ! holds "$SB/db/index/vulns.json" "$vulns_want"; then fail "$name" "exit=$rc; index/vulns.json is not there or does not hold $vulns_want" "$out" "--- index/vulns.json:" "$(cat "$SB/db/index/vulns.json" 2>&1)"
+elif ! holds "$SB/db/index/db.json" "$db_want"; then fail "$name" "exit=$rc; index/db.json is not there or does not hold $db_want" "$out" "--- index/db.json:" "$(cat "$SB/db/index/db.json" 2>&1)"
 else expect "$name" 0 "$rc" "$out"; fi
 
 echo
