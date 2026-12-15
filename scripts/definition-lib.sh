@@ -269,8 +269,9 @@ proof_of() { # root, definition
 # must print, `${VERSION}` standing for the definition's version, the
 # arguments it is started with, and its entrypoint where the image's own must
 # be replaced (Req 5.11 to 5.13; task 17.5). Its form is held by
-# catalogue-policy.schema.yaml (Req 7.12). This is the map's one reader, used
-# by the lint and the start alike: one line per field, key and value separated
+# catalogue-policy.schema.yaml (Req 7.12). smoke_check is the map's one reader
+# of a check, used by the lint and the start alike (smoke_names, below it,
+# reads the map's names): one line per field, key and value separated
 # by a tab, `text` first, then one `arg` line per argument, then one
 # `entrypoint` line per part of the entrypoint, each in declared order. The
 # order is the reader's, whatever order the keys are written in. The text is
@@ -314,6 +315,22 @@ for value in check.get("args") or []:
     print(f"arg\t{value}")
 for part in check.get("entrypoint") or []:
     print(f"entrypoint\t{part}")
+PY
+}
+
+# smoke_names <root>: the names the `smoke:` map holds, one per line, in
+# declared order, for the lint to hold against the active set: a check for a
+# definition outside it is a stale record, which leaves with the deactivation,
+# commented out where it stands (Req 5.13). A policy file without a `smoke:`
+# map, or with an empty one, prints nothing: it names no definition. A check
+# commented out is no name, since the file is read parsed, where a comment is
+# not.
+smoke_names() { # root -> the names under smoke:, one per line, declared order
+  python3 - "${1%/}" <<'PY'
+import os, sys, yaml
+doc = yaml.safe_load(open(os.path.join(sys.argv[1], "catalogue-policy.yaml")))
+for name in doc.get("smoke") or {}:
+    print(name)
 PY
 }
 
