@@ -3321,11 +3321,13 @@ func skippedGrafana(word string, amd64 TrivyReport) SupportedDigest {
 }
 
 // A finding carried only by a digest the re-attestation skipped keeps its
-// previous row unchanged (PR D item 22, Req 6.64 as amended 2026-12-06):
-// status, decision, first seen, decided date and the attested decision, as
-// the last published status had them, with no mark added, whichever of the
-// record's three words for a skipped digest it carries. The skipped digest
-// has no document that day; its remaining report is no reason to read the
+// previous row (PR D item 22, Req 6.64 as amended 2026-12-06): status,
+// decision, first seen, decided date and the attested decision, as the last
+// published status had them, whichever of the record's three words for a
+// skipped digest it carries. It gets no "attestation" mark, that of a row
+// read from a report alone; since when and why it is held is marked apart
+// from it (Req 6.64 as amended 2026-12-11). The skipped digest has no
+// document that day; its remaining report is no reason to read the
 // finding undecided. The status counts it decided, not undecided and not
 // over its ceiling. Example: grafana@sha256:9f8e... misses its arm64 report
 // on 2026-12-06; its amd64 report carries CVE-2026-32001, a HIGH first seen
@@ -4869,4 +4871,583 @@ func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *t
 	check("without an attested record",
 		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |",
 		noRecord)
+}
+
+// -----------------------------------------------------------------------------
+// Req 6.63 as amended 2026-12-11: a held row says since when and why
+// -----------------------------------------------------------------------------
+
+// The digests of the event of 2026-12-11: grafana 13.1.7, the supported one
+// when the status of the evening before was computed, and 13.1.11, the
+// supported one the next morning, with its two platform manifests.
+const (
+	grafana1317Idx    = "sha256:617c90bfc75e820fa1af5d11325c7f483dae7a0e49b4d528b7e84d02c4a35655"
+	grafana13111Idx   = "sha256:b6974949418cbd4c8dc2a8178fd9449a8072ce3ba050ad7c1b5d384eef9b3991"
+	grafana13111Amd64 = "sha256:b2ce3f12aabe499707298e184b631a12571b2bc29abe34c94865be976713e3e3"
+	grafana13111Arm64 = "sha256:00ff7767071e28e1b941d22339b708900024aca6e8d32db4c6c54f9170ac062e"
+)
+
+// heldGrafanaMorning is what the status was built from on the morning of
+// 2026-12-11 (rescan run 48740732431), grafana alone. The previous status is
+// the one generated 2026-12-10T23:21:58Z: fifteen rows computed on 13.1.7,
+// as published but without their attested texts. Today's one supported digest
+// is 13.1.11, scanned on both platforms, its re-attestation failed at
+// "openvex attestation" while the transparency log failed its uploads; its
+// reports carry three of the fifteen findings, the one on openfga and the
+// two on tempo. The reports' time is set to the run's first minutes: no
+// published status states it, and no held row reads it.
+func heldGrafanaMorning() StatusInputs {
+	const (
+		kinOpenAPI = "pkg:golang/github.com/getkin/kin-openapi"
+		goJose     = "pkg:golang/github.com/go-jose/go-jose/v4"
+		openfga    = "pkg:golang/github.com/openfga/openfga"
+		tempo      = "pkg:golang/github.com/grafana/tempo"
+		xNet       = "pkg:golang/golang.org/x/net"
+		stdlib     = "pkg:golang/stdlib"
+	)
+	row := func(id, pkg, status, decision, firstSeen, decided string) FindingClock {
+		return FindingClock{Repository: grafanaRepo, ID: id, Package: pkg, Severity: "HIGH", Digests: []string{grafana1317Idx},
+			Status: status, Decision: decision, FirstSeen: firstSeen, Decided: decided}
+	}
+	in := policyInputs("2026-12-11")
+	in.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-10T23:21:58Z", Findings: []FindingClock{
+		row("CVE-2026-100349", kinOpenAPI, "decided", "not_affected", "2026-10-18T11:20:17.263009915Z", "2026-10-21T00:00:00Z"),
+		row("CVE-2026-100351", kinOpenAPI, "decided", "not_affected", "2026-10-16T11:34:25.476940571Z", "2026-10-21T00:00:00Z"),
+		row("CVE-2026-100352", kinOpenAPI, "decided", "not_affected", "2026-10-16T11:34:25.476940571Z", "2026-10-23T00:00:00Z"),
+		row("CVE-2026-100353", kinOpenAPI, "decided", "not_affected", "2026-10-16T11:34:25.476940571Z", "2026-10-21T00:00:00Z"),
+		row("CVE-2026-100354", kinOpenAPI, "decided", "not_affected", "2026-10-16T11:34:25.476940571Z", "2026-10-23T00:00:00Z"),
+		row("CVE-2026-111943", stdlib, "decided", "affected", "2026-10-21T12:02:12.16127734Z", "2026-11-10T00:00:00Z"),
+		row("CVE-2026-116587", goJose, "decided", "affected", "2026-10-28T13:10:15.997757576Z", "2026-11-10T00:00:00Z"),
+		row("CVE-2026-137181", openfga, "undecided", "", "2026-12-02T02:56:54.032357888Z", ""),
+		row("CVE-2026-21728", tempo, "decided", "fixed", "2026-08-05T00:00:00Z", "2026-08-05T00:00:00Z"),
+		row("CVE-2026-28377", tempo, "decided", "fixed", "2026-08-05T00:00:00Z", "2026-08-05T00:00:00Z"),
+		row("CVE-2026-78661", xNet, "decided", "affected", "2026-11-07T10:10:45.774750446Z", "2026-11-10T00:00:00Z"),
+		row("CVE-2026-78667", stdlib, "decided", "affected", "2026-10-09T13:28:12.337955667Z", "2026-10-13T00:00:00Z"),
+		row("CVE-2026-78669", xNet, "decided", "affected", "2026-10-10T12:42:56.133077298Z", "2026-10-13T00:00:00Z"),
+		row("CVE-2026-78669", stdlib, "decided", "affected", "2026-10-10T12:42:56.133077298Z", "2026-10-13T00:00:00Z"),
+		row("CVE-2026-97031", stdlib, "decided", "affected", "2026-10-09T13:28:12.337955667Z", "2026-10-13T00:00:00Z"),
+	}}
+	report := func(manifest string) TrivyReport {
+		r := present("2026-12-11T08:00:00Z", []TrivyVuln{
+			highOn("CVE-2026-137181", openfga+"@v1.18.3"),
+			highOn("CVE-2026-21728", tempo+"@v1.5.1-0.20260427112133-525d1bab07e0"),
+			highOn("CVE-2026-28377", tempo+"@v1.5.1-0.20260427112133-525d1bab07e0"),
+		}, nil)
+		r.ArtifactName = grafanaRepo + "@" + manifest
+		return r
+	}
+	in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafana13111Idx,
+		Tags:      []string{"13-alpine3.23", "13.1-alpine3.23", "13.1.11-alpine3.23"},
+		Manifests: []string{grafana13111Amd64, grafana13111Arm64}, Platforms: []string{"linux/amd64", "linux/arm64"},
+		Reports:     []TrivyReport{report(grafana13111Amd64), report(grafana13111Arm64)},
+		Attestation: "not re-attested today", AttestationFailed: "openvex attestation"}}
+	return in
+}
+
+// readBack renders a status's issue body and reads its data back, as the next
+// run is given it.
+func readBack(t *testing.T, s StatusData) *StatusData {
+	t.Helper()
+	raw, ok := ExtractFencedJSON(RenderStatusIssue(s))
+	if !ok {
+		t.Fatalf("no fenced json block in:\n%s", RenderStatusIssue(s))
+	}
+	back, err := ParseStatus(raw)
+	if err != nil {
+		t.Fatalf("the data does not parse back: %v", err)
+	}
+	return &back
+}
+
+// A finding only a digest not re-attested today carries is held at its last
+// published clocks, and its row says so in the published JSON (Req 6.63 as
+// amended 2026-12-11): "held_since", the day the previous status was
+// generated, the day those clocks were computed, and "held_reason", "not
+// re-attested today". Its status, first seen and decision stay the published
+// ones. Example: on 2026-12-11 the re-attestation of grafana 13.1.11 failed;
+// its reports carry CVE-2026-137181 (openfga), which the status of
+// 2026-12-10T23:21:58Z, computed on 13.1.7, shows undecided. The row under
+// the 13.1.11 digest read as that day's, though the finding had been
+// transferred that night; it now says held since 2026-12-10.
+func TestBuildStatus_FindingHeldOnAFailedDigestSaysSinceWhenAndWhy(t *testing.T) {
+	const (
+		cve     = "CVE-2026-137181"
+		openfga = "pkg:golang/github.com/openfga/openfga"
+	)
+	s := BuildStatus(heldGrafanaMorning())
+	f, ok := packageClock(s, grafanaRepo, cve, openfga)
+	if !ok {
+		t.Fatalf("no row for %s on %s in %+v", cve, openfga, s.Findings)
+	}
+	if f.Status != "undecided" || f.FirstSeen != "2026-12-02T02:56:54.032357888Z" || f.Decision != "" || f.Decided != "" {
+		t.Errorf("the row is held as published: undecided, first seen 2026-12-02T02:56:54.032357888Z, no decision; got %+v", f)
+	}
+	row := rowJSON(t, f)
+	if got := row["held_since"]; got != "2026-12-10" {
+		t.Errorf("the held row says \"held_since\": \"2026-12-10\" in the JSON, the day of the previous status; got %v", got)
+	}
+	if got := row["held_reason"]; got != "not re-attested today" {
+		t.Errorf("the held row says \"held_reason\": \"not re-attested today\" in the JSON; got %v", got)
+	}
+}
+
+// A finding no report of the day carries is carried forward as published
+// while its repository is not looked at completely, and says since when and
+// why it is held too (Req 6.63 as amended 2026-12-11): the day the previous
+// status was generated and "not re-attested today". It keeps its decision
+// and both dates, gets no fix date, and names no digest, since none carries
+// it. Example: on 2026-12-11 the re-attestation of grafana 13.1.11 failed.
+// CVE-2026-111943 (stdlib), decided affected on 13.1.7, is not in 13.1.11 at
+// all; its row stood on the page under the 13.1.11 digest with nothing to
+// say it was the evening before's. So did all fifteen rows: twelve in no
+// report of the morning, three in those of 13.1.11. Each is held since
+// 2026-12-10.
+func TestBuildStatus_FindingInNoReportOfAFailedDigestSaysSinceWhenAndWhyItIsHeld(t *testing.T) {
+	const (
+		cve    = "CVE-2026-111943"
+		stdlib = "pkg:golang/stdlib"
+		since  = "2026-12-10"
+		reason = "not re-attested today"
+	)
+	s := BuildStatus(heldGrafanaMorning())
+	f, ok := packageClock(s, grafanaRepo, cve, stdlib)
+	if !ok {
+		t.Fatalf("no row for %s on %s in %+v", cve, stdlib, s.Findings)
+	}
+	if f.Status != "decided" || f.Decision != "affected" || f.FirstSeen != "2026-10-21T12:02:12.16127734Z" || f.Decided != "2026-11-10T00:00:00Z" {
+		t.Errorf("the row is carried as published: decided (affected), first seen 2026-10-21T12:02:12.16127734Z, decided 2026-11-10; got %+v", f)
+	}
+	if f.Fixed != "" || len(f.Digests) != 0 {
+		t.Errorf("the row has no fix date and names no digest; got fixed %q, digests %v", f.Fixed, f.Digests)
+	}
+
+	// the whole card: every row is held, whether a report carries it or not
+	inNoReport, in13111 := 0, 0
+	for _, r := range s.Findings {
+		if r.HeldSince != since || r.HeldReason != reason {
+			t.Errorf("%s on %s (digests %v) is held since %q, %q; got %q, %q", r.ID, r.Package, r.Digests, since, reason, r.HeldSince, r.HeldReason)
+		}
+		switch {
+		case len(r.Digests) == 0:
+			inNoReport++
+		case reflect.DeepEqual(r.Digests, []string{grafana13111Idx}):
+			in13111++
+		}
+	}
+	if len(s.Findings) != 15 || inNoReport != 12 || in13111 != 3 {
+		t.Errorf("grafana's card has fifteen rows, twelve without a digest and three with the 13.1.11 digest; got %d, %d and %d", len(s.Findings), inNoReport, in13111)
+	}
+}
+
+// A row held again keeps the day it was first held since (Req 6.63 as
+// amended 2026-12-11): its clocks were computed on that day, not on the day
+// of the status they are read back from. Example: on 2026-12-11 the rescan
+// was started again. Its second attempt read the status the first had
+// published at 08:44, with grafana's fifteen rows held since 2026-12-10, and
+// grafana 13.1.11 failed again, at "scan report attestation"; its reports
+// carried the same three findings. All fifteen rows still say 2026-12-10,
+// though the previous status is now one of 2026-12-11. Each status is read
+// back from the issue body's JSON, as the next run reads it. The last step
+// is made up: that digest failing on 2026-12-12 too, when the real run
+// re-attested it. The rows say 2026-12-10 for a second day.
+func TestBuildStatus_RowHeldAgainKeepsTheDayItIsHeldSince(t *testing.T) {
+	// held checks the fifteen rows of one published status
+	held := func(run string, s *StatusData) {
+		t.Helper()
+		if len(s.Findings) != 15 {
+			t.Errorf("%s: grafana's fifteen rows are published; got %d", run, len(s.Findings))
+		}
+		for _, r := range s.Findings {
+			if r.HeldSince != "2026-12-10" {
+				t.Errorf("%s: %s on %s is held since \"2026-12-10\", the day its clocks were computed; got %q", run, r.ID, r.Package, r.HeldSince)
+			}
+			if r.HeldReason != "not re-attested today" {
+				t.Errorf("%s: %s on %s is held as \"not re-attested today\"; got %q", run, r.ID, r.Package, r.HeldReason)
+			}
+		}
+	}
+
+	// the first attempt, published at 08:44
+	in := heldGrafanaMorning()
+	in.Now = time.Date(2026, 12, 11, 8, 44, 50, 0, time.UTC)
+	first := readBack(t, BuildStatus(in))
+	if first.GeneratedAt != "2026-12-11T08:44:50Z" {
+		t.Fatalf("the first attempt's status is generated 2026-12-11T08:44:50Z; got %q", first.GeneratedAt)
+	}
+	held("the first attempt", first)
+
+	// the second attempt, the same day: its previous status is the first's
+	in = heldGrafanaMorning()
+	in.Now = time.Date(2026, 12, 11, 10, 47, 59, 0, time.UTC)
+	in.Previous = first
+	in.Digests[0].AttestationFailed = "scan report attestation"
+	second := readBack(t, BuildStatus(in))
+	held("the second attempt", second)
+
+	// the next day, the digest failing once more: its previous status is the
+	// second attempt's
+	in = heldGrafanaMorning()
+	in.Today = "2026-12-12"
+	in.Now = time.Date(2026, 12, 12, 0, 4, 47, 0, time.UTC)
+	in.Previous = second
+	held("the next day", readBack(t, BuildStatus(in)))
+}
+
+// The reason a row is held is its repository's, not that of the digest that
+// carries it: what kept the repository from being looked at completely that
+// day (Req 6.63, 6.64 as amended 2026-12-11). "not re-attested today" when
+// the re-attestation of a supported digest of it failed, "not scanned
+// completely today" when a supported digest of it was not scanned
+// completely, both in that order when both hold, "no supported digest today"
+// when the enumeration lists none for it. A finding a re-attested digest
+// carries is computed that day and is not held, whatever the other digest
+// did. The rows held are those of the event, grafana's of 2026-12-10, and
+// the failed digest is its 13.1.11. The rest is invented: a supported 13.0.4
+// beside it, its arm64 scan missing or itself re-attested, and a morning on
+// which the enumeration lists no grafana digest at all. Either sign that a
+// digest was not scanned completely is enough, a platform without a report
+// or the record's word for a skipped digest, and a failed digest can be one
+// of those too.
+func TestBuildStatus_HeldReasonIsTheRepositorys(t *testing.T) {
+	const (
+		kinOpenAPI = "pkg:golang/github.com/getkin/kin-openapi"
+		goJose     = "pkg:golang/github.com/go-jose/go-jose/v4"
+		openfga    = "pkg:golang/github.com/openfga/openfga"
+		tempo      = "pkg:golang/github.com/grafana/tempo"
+		stdlib     = "pkg:golang/stdlib"
+
+		notReattested = "not re-attested today"
+		notScanned    = "not scanned completely today"
+	)
+	// 13.1.11, not re-attested: carries openfga's finding and tempo's two
+	failed := heldGrafanaMorning().Digests[0]
+	// 13.0.4, its arm64 report missing: its amd64 report carries go-jose's
+	skipped := skippedGrafana("attested earlier, not re-checked today",
+		present("2026-12-11T08:00:00Z", []TrivyVuln{highOn("CVE-2026-116587", goJose+"@v4.1.4")}, nil))
+	skipped.Tags = []string{"13.0-alpine3.23", "13.0.4-alpine3.23"}
+	// the same digest with no word of the record; and skipped by the
+	// record, though both its platforms have a report
+	noWord, allReports := skipped, skipped
+	noWord.Attestation = ""
+	arm64 := skipped.Reports[0]
+	arm64.ArtifactName = grafanaRepo + "@" + skippedGrafanaArm64
+	allReports.Reports = []TrivyReport{skipped.Reports[0], arm64}
+	// 13.1.11, not re-attested and its arm64 report missing
+	failedHalf := failed
+	failedHalf.Reports = failed.Reports[:1]
+	// 13.0.4, re-attested: its document decides tempo's CVE-2026-21728
+	tempoAffected := affected("CVE-2026-21728", "2026-08-05T00:00:00Z", "2026-08-05T00:00:00Z")
+	tempoAffected.Products[0].Subcomponents = []VEXSubcomponent{{ID: tempo + "@v1.5.0"}}
+	reattested := SupportedDigest{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.0-alpine3.23", "13.0.4-alpine3.23"},
+		Attestation: "attested", Document: doc(tempoAffected),
+		Reports: []TrivyReport{present("2026-12-11T08:00:00Z", []TrivyVuln{highOn("CVE-2026-21728", tempo+"@v1.5.0")}, nil)}}
+	valkey := SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{"9-alpine3.23"},
+		Attestation: "attested", Document: doc(), Reports: []TrivyReport{present("2026-12-11T08:00:00Z", nil, nil)}}
+
+	type row struct {
+		carried    string // which report of the day carries it
+		id, pkg    string
+		status     string
+		decision   string
+		heldSince  string
+		heldReason string
+	}
+	for _, c := range []struct {
+		name    string
+		digests []SupportedDigest
+		rows    []row
+	}{
+		{"a digest not scanned completely", []SupportedDigest{skipped}, []row{
+			{"the amd64 report", "CVE-2026-116587", goJose, "decided", "affected", "2026-12-10", notScanned},
+			{"no report", "CVE-2026-111943", stdlib, "decided", "affected", "2026-12-10", notScanned},
+		}},
+		// the digest not scanned completely is listed first: the order of
+		// the reasons is not that of the digests
+		{"one digest of each kind", []SupportedDigest{skipped, failed}, []row{
+			{"13.1.11, not re-attested", "CVE-2026-137181", openfga, "undecided", "", "2026-12-10", notReattested + ", " + notScanned},
+			{"13.0.4, not scanned completely", "CVE-2026-116587", goJose, "decided", "affected", "2026-12-10", notReattested + ", " + notScanned},
+			{"no report", "CVE-2026-111943", stdlib, "decided", "affected", "2026-12-10", notReattested + ", " + notScanned},
+		}},
+		{"a report missing and no word of the record", []SupportedDigest{noWord}, []row{
+			{"no report", "CVE-2026-111943", stdlib, "decided", "affected", "2026-12-10", notScanned},
+		}},
+		{"skipped by the record, every report there", []SupportedDigest{allReports}, []row{
+			{"both reports", "CVE-2026-116587", goJose, "decided", "affected", "2026-12-10", notScanned},
+			{"no report", "CVE-2026-111943", stdlib, "decided", "affected", "2026-12-10", notScanned},
+		}},
+		{"one digest failed and a report of it missing", []SupportedDigest{failedHalf}, []row{
+			{"the amd64 report", "CVE-2026-137181", openfga, "undecided", "", "2026-12-10", notReattested + ", " + notScanned},
+			{"no report", "CVE-2026-111943", stdlib, "decided", "affected", "2026-12-10", notReattested + ", " + notScanned},
+		}},
+		{"no supported digest", []SupportedDigest{valkey}, []row{
+			{"no report", "CVE-2026-137181", openfga, "undecided", "", "2026-12-10", "no supported digest today"},
+			{"no report", "CVE-2026-100349", kinOpenAPI, "decided", "not_affected", "2026-12-10", "no supported digest today"},
+		}},
+		{"a re-attested digest beside the failed one", []SupportedDigest{reattested, failed}, []row{
+			{"13.1.11, not re-attested", "CVE-2026-137181", openfga, "undecided", "", "2026-12-10", notReattested},
+			{"both, so computed from 13.0.4", "CVE-2026-21728", tempo, "decided", "affected", "", ""},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := heldGrafanaMorning()
+			in.Digests = c.digests
+			s := BuildStatus(in)
+			for _, w := range c.rows {
+				f, ok := packageClock(s, grafanaRepo, w.id, w.pkg)
+				if !ok {
+					t.Errorf("no row for %s on %s in %+v", w.id, w.pkg, s.Findings)
+					continue
+				}
+				if f.Status != w.status || f.Decision != w.decision || f.Fixed != "" {
+					t.Errorf("%s (carried by %s) reads %s, decision %q, no fix date; got %+v", w.id, w.carried, w.status, w.decision, f)
+				}
+				if f.HeldSince != w.heldSince {
+					t.Errorf("%s (carried by %s) is held since %q; got %q", w.id, w.carried, w.heldSince, f.HeldSince)
+				}
+				if f.HeldReason != w.heldReason {
+					t.Errorf("%s (carried by %s) is held for the reason %q; got %q", w.id, w.carried, w.heldReason, f.HeldReason)
+				}
+			}
+		})
+	}
+}
+
+// Only a row kept at its last published clocks is held (Req 6.63, 6.64 as
+// amended 2026-12-11): one computed that day, one that says fixed, one drawn
+// from a report alone and one of a removed repository carry neither key. The
+// rows are grafana's of the event of 2026-12-11 and drill-app's one row, on
+// the removed list since 2026-11-08. What follows the event is invented:
+// 13.1.11 re-attested on 2026-12-12 (the real run managed it the evening
+// before) and failed once more on 2026-12-13.
+func TestBuildStatus_RowsThatAreNotHeldCarryNoHeldKey(t *testing.T) {
+	const (
+		goJose  = "pkg:golang/github.com/go-jose/go-jose/v4"
+		openfga = "pkg:golang/github.com/openfga/openfga"
+		stdlib  = "pkg:golang/stdlib"
+		drill   = "ghcr.io/mm-weber/dhc/drill-app"
+	)
+	// morning is the event's, 13.1.11 not re-attested, on another day and
+	// after another status
+	morning := func(today string, previous *StatusData) StatusInputs {
+		in := heldGrafanaMorning()
+		in.Today, in.Previous = today, previous
+		in.Now, _ = parseTime(today + "T08:44:50Z")
+		return in
+	}
+	rowOf := func(t *testing.T, s StatusData, repo, cve, pkg string) FindingClock {
+		t.Helper()
+		f, ok := packageClock(s, repo, cve, pkg)
+		if !ok {
+			t.Fatalf("no row for %s on %q in %+v", cve, pkg, s.Findings)
+		}
+		return f
+	}
+	notHeld := func(t *testing.T, f FindingClock) {
+		t.Helper()
+		row := rowJSON(t, f)
+		for _, key := range []string{"held_since", "held_reason"} {
+			if got, has := row[key]; has {
+				t.Errorf("%s on %q, %s, carries no %q; got %v", f.ID, f.Package, f.Status, key, got)
+			}
+		}
+	}
+
+	// 2026-12-11, all fifteen held; 2026-12-12, 13.1.11 re-attested
+	event := readBack(t, BuildStatus(morning("2026-12-11", heldGrafanaMorning().Previous)))
+	in := morning("2026-12-12", event)
+	in.Digests[0].Attestation, in.Digests[0].AttestationFailed = "attested", ""
+	in.Digests[0].Document = doc(
+		affected("CVE-2026-137181", "2026-12-02T02:56:54.032357888Z", "2026-12-11T00:00:00Z"),
+		stmt("CVE-2026-21728", "fixed", "2026-12-10T23:00:00Z"),
+		stmt("CVE-2026-28377", "fixed", "2026-12-10T23:00:00Z"))
+	after := BuildStatus(in)
+
+	t.Run("the digest re-attested the day after", func(t *testing.T) {
+		for _, f := range event.Findings {
+			if f.HeldSince != "2026-12-10" {
+				t.Fatalf("the previous status holds every row since 2026-12-10; got %+v", f)
+			}
+		}
+		fixed, computed := 0, 0
+		for _, f := range after.Findings {
+			notHeld(t, f)
+			switch {
+			case f.Status == "fixed" && f.Fixed == "2026-12-12" && len(f.Digests) == 0:
+				fixed++
+			case f.Status == "decided" && len(f.Digests) == 1:
+				computed++
+			}
+		}
+		if len(after.Findings) != 15 || fixed != 12 || computed != 3 {
+			t.Errorf("of the fifteen rows twelve turn fixed on 2026-12-12 and three are decided by 13.1.11's document; got %d, %d and %d", len(after.Findings), fixed, computed)
+		}
+		if f := rowOf(t, after, grafanaRepo, "CVE-2026-137181", openfga); f.Decision != "affected" || f.Decided != "2026-12-11T00:00:00Z" {
+			t.Errorf("CVE-2026-137181 reads its transfer of 2026-12-11; got %+v", f)
+		}
+	})
+	t.Run("a fixed row in no report", func(t *testing.T) {
+		s := BuildStatus(morning("2026-12-13", readBack(t, after)))
+		f := rowOf(t, s, grafanaRepo, "CVE-2026-116587", goJose)
+		if f.Status != "fixed" || f.Fixed != "2026-12-12" {
+			t.Errorf("a row fixed on 2026-12-12 stays so while 13.1.11 is not re-attested; got %+v", f)
+		}
+		notHeld(t, f)
+	})
+	t.Run("a fixed row the failed digest's report carries again", func(t *testing.T) {
+		in := morning("2026-12-13", readBack(t, after))
+		again := &in.Digests[0].Reports[0].Results[0]
+		again.Vulnerabilities = append(again.Vulnerabilities, highOn("CVE-2026-111943", stdlib+"@v1.26.11"))
+		f := rowOf(t, BuildStatus(in), grafanaRepo, "CVE-2026-111943", stdlib)
+		if f.Status != "undecided" || f.Fixed != "" || f.Attestation != "not re-attested today" {
+			t.Errorf("a fixed finding the failed digest's report carries again is undecided, marked \"not re-attested today\"; got %+v", f)
+		}
+		notHeld(t, f)
+	})
+	t.Run("a finding new on the failed digest, held from the day after", func(t *testing.T) {
+		// the evening before without openfga's finding
+		before := heldGrafanaMorning().Previous
+		known := before.Findings[:0:0]
+		for _, f := range before.Findings {
+			if f.ID != "CVE-2026-137181" {
+				known = append(known, f)
+			}
+		}
+		before.Findings = known
+		first := BuildStatus(morning("2026-12-11", before))
+		f := rowOf(t, first, grafanaRepo, "CVE-2026-137181", openfga)
+		if f.Status != "undecided" || f.FirstSeen != "2026-12-11T08:00:00Z" || f.Attestation != "not re-attested today" {
+			t.Errorf("a finding new on the failed digest is undecided from its report, marked \"not re-attested today\"; got %+v", f)
+		}
+		notHeld(t, f)
+
+		// 2026-12-12, the digest failed again: that row is held now
+		f = rowOf(t, BuildStatus(morning("2026-12-12", readBack(t, first))), grafanaRepo, "CVE-2026-137181", openfga)
+		if f.Status != "undecided" || f.FirstSeen != "2026-12-11T08:00:00Z" {
+			t.Errorf("the day after the row is kept as published; got %+v", f)
+		}
+		if f.HeldSince != "2026-12-11" || f.HeldReason != "not re-attested today" {
+			t.Errorf("the day after the row is held since \"2026-12-11\", the day it was drawn, \"not re-attested today\"; got %q, %q", f.HeldSince, f.HeldReason)
+		}
+		if f.Attestation != "not re-attested today" {
+			t.Errorf("the day after the row keeps its attestation mark; got %q", f.Attestation)
+		}
+	})
+	t.Run("a removed repository's row", func(t *testing.T) {
+		in := heldGrafanaMorning()
+		in.Removed = map[string]bool{drill: true}
+		in.Previous.Findings = append(in.Previous.Findings, FindingClock{Repository: drill, ID: "CVE-2025-30204", Severity: "HIGH",
+			Status: "removed", FirstSeen: "2026-10-18T22:38:56.822143423Z"})
+		f := rowOf(t, BuildStatus(in), drill, "CVE-2025-30204", "")
+		if f.Status != "removed" {
+			t.Errorf("drill-app's row stays removed; got %+v", f)
+		}
+		notHeld(t, f)
+	})
+}
+
+// A month's first run holds rows like any other (Req 6.63, 6.66): its
+// previous status is the last one of the month before, so a row held there
+// already keeps its day, and one computed there is held since that status's
+// day. Invented, on the rows of the event: grafana 13.1.11 fails on
+// 2026-12-31 and on 2027-01-01, the run that opens "Catalogue status
+// 2027-01". December's last status holds CVE-2026-137181, in the digest's
+// reports, and CVE-2026-111943, in none, since 2026-12-30; January's says so
+// too, and 2026-12-31 for the thirteen others.
+func TestBuildStatus_RowHeldOnAMonthsFirstRunKeepsItsDay(t *testing.T) {
+	in := heldGrafanaMorning()
+	in.Today, in.Month = "2027-01-01", "2027-01"
+	in.Rollover = true
+	in.PreviousIssue = 479
+	in.Previous.GeneratedAt, in.Previous.Month = "2026-12-31T23:21:58Z", "2026-12"
+	heldInDecember := map[string]bool{"CVE-2026-137181": true, "CVE-2026-111943": true}
+	for i := range in.Previous.Findings {
+		if f := &in.Previous.Findings[i]; heldInDecember[f.ID] {
+			f.HeldSince, f.HeldReason = "2026-12-30", "not re-attested today"
+		}
+	}
+	s := BuildStatus(in)
+	if len(s.Findings) != 15 {
+		t.Errorf("January's first status carries the fifteen rows; got %d", len(s.Findings))
+	}
+	for _, f := range s.Findings {
+		want := "2026-12-31"
+		if heldInDecember[f.ID] {
+			want = "2026-12-30"
+		}
+		if f.HeldSince != want || f.HeldReason != "not re-attested today" {
+			t.Errorf("%s on %s is held since %q, \"not re-attested today\"; got %q, %q", f.ID, f.Package, want, f.HeldSince, f.HeldReason)
+		}
+	}
+}
+
+// The status issue's open table says after a row's status that it is held,
+// since when and why (Req 6.47, 6.63, 6.64 as amended 2026-12-11), and that
+// a row drawn from a report alone was not re-attested today, which Req 6.63
+// and 6.64 have asked for since 2026-12-06 and only the JSON said. On
+// 2026-12-11 the table showed grafana's CVE-2026-111943 as "decided
+// (affected)", like a row of that day. A row that is both held and marked
+// says the held words alone, its mark being of an earlier day, a held row
+// whose day is not known says no day, and a row computed that day reads as
+// before. Invented, on the event's digest: the morning with no row published
+// before, the day after it, 13.1.11 failed again or its arm64 scan missing,
+// the previous status whose time does not parse, and 13.1.11 re-attested
+// that morning.
+func TestRenderStatusIssue_OpenRowSaysItIsHeldOrNotReattested(t *testing.T) {
+	// nothing published before: the reports' three findings are new
+	fresh := heldGrafanaMorning()
+	fresh.Previous.Findings = nil
+	fresh.Now = time.Date(2026, 12, 11, 8, 44, 50, 0, time.UTC)
+	first := BuildStatus(fresh)
+	// the day after, 13.1.11 failed again: the same three are held, marked
+	dayAfter := heldGrafanaMorning()
+	dayAfter.Today, dayAfter.Previous = "2026-12-12", readBack(t, first)
+	// the day after, its arm64 report missing instead
+	halfScanned := heldGrafanaMorning()
+	halfScanned.Today, halfScanned.Previous = "2026-12-12", readBack(t, first)
+	halfScanned.Digests[0].Reports = halfScanned.Digests[0].Reports[:1]
+	halfScanned.Digests[0].Attestation, halfScanned.Digests[0].AttestationFailed = "attested earlier, not re-checked today", ""
+	noDay := heldGrafanaMorning()
+	noDay.Previous.GeneratedAt = "n/a"
+	goodDay := heldGrafanaMorning()
+	goodDay.Digests[0].Attestation, goodDay.Digests[0].AttestationFailed = "attested", ""
+	goodDay.Digests[0].Document = doc(stmt("CVE-2026-21728", "fixed", "2026-12-10T23:00:00Z"))
+
+	const (
+		openfga = "| grafana | CVE-2026-137181 | golang/github.com/openfga/openfga |"
+		stdlib  = "| grafana | CVE-2026-111943 | golang/stdlib |"
+		tempo   = "| grafana | CVE-2026-21728 | golang/github.com/grafana/tempo |"
+	)
+	for _, c := range []struct {
+		name   string
+		status StatusData
+		row    string // how the row starts, up to its package
+		rest   string // the rest of it, its status cell third
+	}{
+		{"held, in no report", BuildStatus(heldGrafanaMorning()), stdlib,
+			" HIGH | no | decided (affected), held since 2026-12-10, not re-attested today | 2026-10-21 | 2026-11-10 | n/a | n/a |"},
+		{"held, in the failed digest's reports", BuildStatus(heldGrafanaMorning()), openfga,
+			" HIGH | no | undecided, held since 2026-12-10, not re-attested today | 2026-12-02 | n/a | 9 / 90 | n/a |"},
+		{"new on the failed digest, not held", first, openfga,
+			" HIGH | no | undecided, not re-attested today | 2026-12-11 | n/a | 0 / 90 | n/a |"},
+		{"held and marked, the reason once", BuildStatus(dayAfter), openfga,
+			" HIGH | no | undecided, held since 2026-12-11, not re-attested today | 2026-12-11 | n/a | 1 / 90 | n/a |"},
+		{"marked the day before, held for another reason", BuildStatus(halfScanned), openfga,
+			" HIGH | no | undecided, held since 2026-12-11, not scanned completely today | 2026-12-11 | n/a | 1 / 90 | n/a |"},
+		{"held, its day not known", BuildStatus(noDay), openfga,
+			" HIGH | no | undecided, held, not re-attested today | 2026-12-02 | n/a | 9 / 90 | n/a |"},
+		{"computed that day", BuildStatus(goodDay), tempo,
+			" HIGH | no | decided (fixed) | 2026-08-05 | 2026-12-10 | n/a | fixed, as attested |"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var rows []string
+			for _, line := range strings.Split(RenderStatusIssue(c.status), "\n") {
+				if strings.HasPrefix(line, c.row) {
+					rows = append(rows, line)
+				}
+			}
+			if want := []string{c.row + c.rest}; !reflect.DeepEqual(rows, want) {
+				t.Errorf("the open table's row reads\n  %s\ngot\n  %s", want[0], strings.Join(rows, "\n  "))
+			}
+		})
+	}
 }

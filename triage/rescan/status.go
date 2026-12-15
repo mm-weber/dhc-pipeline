@@ -160,6 +160,21 @@ const (
 	DigestAttestationUnknown = "not re-checked, attestation unknown"
 )
 
+// The other reasons a finding is held at its last published clocks, beside
+// DigestNotReattestedToday (FindingClock.HeldReason; Req 6.63, 6.64 as
+// amended 2026-12-11). The reason is the repository's, whichever of its
+// digests carries the finding.
+const (
+	// HeldNotScannedCompletely: a supported digest of the repository was not
+	// scanned completely today. Where the re-attestation of one failed too,
+	// it follows that reason: "not re-attested today, not scanned completely
+	// today".
+	HeldNotScannedCompletely = "not scanned completely today"
+	// HeldNoSupportedDigest: the enumeration lists no supported digest of the
+	// repository today, so nothing of it was looked at.
+	HeldNoSupportedDigest = "no supported digest today"
+)
+
 // ---- the published data (metrics.json) ----
 
 const StatusSchemaVersion = 1
@@ -317,6 +332,16 @@ type FindingClock struct {
 	// completely today; a row that turns fixed carries none. Absent
 	// otherwise.
 	Attestation string `json:"attestation,omitempty"`
+
+	// HeldSince and HeldReason mark a row held at its last published clocks
+	// because its repository was not looked at completely today (Req 6.63,
+	// 6.64 as amended 2026-12-11): the day those clocks were last computed
+	// (YYYY-MM-DD) and why they were not computed today. Example: on
+	// 2026-12-11 the re-attestation of grafana 13.1.11 failed, so its
+	// CVE-2026-137181 kept the row of the status of 2026-12-10: held since
+	// "2026-12-10", "not re-attested today". Absent on every other row.
+	HeldSince  string `json:"held_since,omitempty"`
+	HeldReason string `json:"held_reason,omitempty"`
 
 	// Attested is the decision as the statement the clock was read from
 	// states it (Req 6.47 as amended; task 15.9); carried forward for a
@@ -650,7 +675,11 @@ func BuildStatus(in StatusInputs) StatusData {
 	previous := map[findingKey]FindingClock{}
 	previousOrder := []findingKey{}
 	fixedSeen := map[findingKey]string{} // the published first seen of each fixed row a rollover leaves behind
+	previousDay := ""                    // the day the previous status was generated, the day its rows not held were last computed
 	if in.Previous != nil {
+		if t, ok := parseTime(in.Previous.GeneratedAt); ok {
+			previousDay = t.Format("2006-01-02")
+		}
 		for _, f := range in.Previous.Findings {
 			k := findingKey{f.Repository, f.ID, f.Package}
 			if in.Rollover && f.Status == "fixed" {
@@ -709,6 +738,8 @@ func BuildStatus(in StatusInputs) StatusData {
 	accs := map[findingKey]*acc{}
 	order := []findingKey{}
 	repoScanned := map[string]bool{}
+	// why a repository was not looked at completely, read by held below
+	repoNotReattested, repoNotScanned := map[string]bool{}, map[string]bool{}
 	repoOrder := []string{}
 	repos := map[string]*RepoStatus{}
 
@@ -740,6 +771,15 @@ func BuildStatus(in StatusInputs) StatusData {
 		untrusted := d.Attestation != "" && d.Attestation != DigestAttested
 		if untrusted {
 			repoScanned[d.Repository] = false
+		}
+		// A failed digest is usually scanned completely; any other word but
+		// "attested" is a skip's, which means it was not.
+		failed := d.Attestation == DigestNotReattestedToday
+		if failed {
+			repoNotReattested[d.Repository] = true
+		}
+		if !complete || untrusted && !failed {
+			repoNotScanned[d.Repository] = true
 		}
 		// present today: reported or suppressed alike, within the aperture
 		// per package: the same id on two packages is two findings, each
@@ -837,6 +877,29 @@ func BuildStatus(in StatusInputs) StatusData {
 		}
 	}
 
+	// held marks a row that keeps the clocks of its previous row p: since the
+	// day p itself says it is held since, else the day of the previous status,
+	// so a row held again keeps its first day (Req 6.63, 6.64 as amended
+	// 2026-12-11). The reason is today's and its repository's; one with
+	// neither of the first two has no digest listed today.
+	held := func(f *FindingClock, p FindingClock) {
+		f.HeldSince = previousDay
+		if p.HeldSince != "" {
+			f.HeldSince = p.HeldSince
+		}
+		var why []string
+		if repoNotReattested[f.Repository] {
+			why = append(why, DigestNotReattestedToday)
+		}
+		if repoNotScanned[f.Repository] {
+			why = append(why, HeldNotScannedCompletely)
+		}
+		if len(why) == 0 {
+			why = append(why, HeldNoSupportedDigest)
+		}
+		f.HeldReason = strings.Join(why, ", ")
+	}
+
 	// rows: what is present today, then what the previous data knew and today does not list
 	rows := []FindingClock{}
 	seen := map[findingKey]bool{}
@@ -873,7 +936,8 @@ func BuildStatus(in StatusInputs) StatusData {
 			// Carried only by digests not trusted today, failed or skipped
 			// (Req 6.63, 6.64): no document of theirs was read, so the row
 			// last published is held as it was, decision and clocks alike,
-			// rather than read undecided from a report alone. With no
+			// rather than read undecided from a report alone, and marked held
+			// since the day it was computed (as amended 2026-12-11). With no
 			// previous row it is undecided from today's report, marked not
 			// re-attested today. A previous row that says fixed is not kept
 			// (Req 6.63 and 6.64 as amended 2026-12-06): the report carries
@@ -884,6 +948,7 @@ func BuildStatus(in StatusInputs) StatusData {
 			if ok && p.Status != "fixed" {
 				f.Severity, f.KEV = p.Severity, f.KEV || p.KEV
 				f.Status, f.Decision, f.FirstSeen, f.Decided, f.Fixed, f.Attested, f.Attestation = p.Status, p.Decision, p.FirstSeen, p.Decided, p.Fixed, p.Attested, p.Attestation
+				held(&f, p)
 			} else {
 				f.Status, f.FirstSeen, f.Attestation = "undecided", earlier(a.untrustedSeen, fixedFirst), DigestNotReattestedToday
 				if ok {
@@ -949,8 +1014,13 @@ func BuildStatus(in StatusInputs) StatusData {
 			}
 		default:
 			// not looked at completely today: carried as published, its
-			// "not re-attested today" mark included (Req 6.63, 6.64)
+			// "not re-attested today" mark included, and marked held since
+			// the day it was computed, unless it says fixed: a fix date is
+			// final (Req 6.63, 6.64 as amended 2026-12-11)
 			f.Attestation = p.Attestation
+			if p.Status != "fixed" {
+				held(&f, p)
+			}
 		}
 		rows = append(rows, f)
 	}
@@ -1249,10 +1319,6 @@ func RenderStatusIssue(s StatusData) string {
 		b.WriteString("| n/a | nothing undecided or decided-and-present today | | | | | | | | |\n")
 	}
 	for _, f := range open {
-		status := f.Status
-		if f.Decision != "" {
-			status = fmt.Sprintf("%s (%s)", f.Status, f.Decision)
-		}
 		ageCell := "n/a"
 		if f.AgeDays != nil {
 			ceiling := "n/a"
@@ -1265,7 +1331,7 @@ func RenderStatusIssue(s StatusData) string {
 			}
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
-			shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, yesNo(f.KEV), status, day(f.FirstSeen), day(f.Decided), ageCell, decisionCell(f.Attested))
+			shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, yesNo(f.KEV), f.StatusCell(), day(f.FirstSeen), day(f.Decided), ageCell, decisionCell(f.Attested))
 	}
 	b.WriteString("\n")
 
@@ -1379,6 +1445,28 @@ func num(f *float64) string {
 		return "n/a"
 	}
 	return fmt.Sprintf("%g", *f)
+}
+
+// StatusCell is the Status column of the open findings: the status with its
+// decision, then for a held row since when and why, "decided (affected),
+// held since 2026-12-10, not re-attested today", and for a row that is not
+// held its mark, "undecided, not re-attested today" (Req 6.47, 6.63, 6.64 as
+// amended 2026-12-11). A held row's mark is not written: it is of an earlier
+// day, the reason is today's. Without a known day a held row names none.
+func (f FindingClock) StatusCell() string {
+	cell := f.Status
+	if f.Decision != "" {
+		cell += " (" + f.Decision + ")"
+	}
+	switch {
+	case f.HeldReason != "" && f.HeldSince != "":
+		cell += ", held since " + f.HeldSince + ", " + f.HeldReason
+	case f.HeldReason != "":
+		cell += ", held, " + f.HeldReason
+	case f.Attestation != "":
+		cell += ", " + f.Attestation
+	}
+	return cell
 }
 
 // packageCell is the Package column of the issue's tables: the package as
