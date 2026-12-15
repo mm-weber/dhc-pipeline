@@ -127,6 +127,27 @@ elif grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the r
 elif grep -qF -e "union" -e "LocalChecker.weight2" -e "fastPathUnion" <<<"$rows"; then fail "$name" "the row names a listed function the binary does not hold" "$rows"
 else pass "$name"; fi
 
+# 3: no listed package present (FR-4). The same entry and finding; the extract holds no function
+# of internal/graph. It holds Parse of otel/baggage and, made up for this case, a union of
+# internal/check: a listed name under another package, which must not count as the package.
+name="no listed package present: the row for x_DHC-2026-137181 says so and names none of union, LocalChecker.weight2, fastPathUnion"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"go.opentelemetry.io/otel/baggage","name":"Parse"},{"pkg":"'"$OPENFGA"'/internal/check","name":"union"}]' > "$SB/grafana/extract.json"
+{ scan_head; osv_openfga_graph; finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0; } > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "x_DHC-2026-137181" <<<"$sec")
+nrows=$(grep -cF -- "x_DHC-2026-137181" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry x_DHC-2026-137181, wanted 1" "$sec"
+elif ! grep -qF -- "no listed package present" <<<"$rows"; then fail "$name" "the row does not answer 'no listed package present'" "$rows"
+elif grep -qF -e "listed functions present" -e "package present, no listed function" <<<"$rows"; then fail "$name" "the row also gives another answer" "$rows"
+elif grep -qF -e "union" -e "LocalChecker.weight2" -e "fastPathUnion" <<<"$rows"; then fail "$name" "the row names a listed function the binary does not hold under its package" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
