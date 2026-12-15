@@ -820,7 +820,9 @@ rewrites the catalogue status issue with every finding's clocks (Req 6.46,
   come from. Example: `x_DHC-2026-137181` names the seventeen functions
   openfga's fix 9b420733 changes, read at v1.18.3, because Go's
   GO-2026-7047 names none. Check: `scripts/lint-go-advisories.sh` (the
-  form, the fix, the file's name). That the functions are the ones the fix
+  form, the fix, the file's name); Check: `.github/workflows/validate.yml`
+  (its step "hand-written Go advisories name functions their modules have",
+  which runs `triage/rescan/cmd/advisory-functions`). That the functions are the ones the fix
   changes is read at review, against the fix.
 
 ## Manual controls (Req 9.14)

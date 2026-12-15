@@ -367,6 +367,9 @@ jobs:
       - name: hand-written Go advisories unit tests (Req 6.69)
         run: scripts/lint-go-advisories_test.sh
 
+      - name: hand-written Go advisories merged into Go's database, unit tests (Req 6.69)
+        run: scripts/go-advisories-db_test.sh
+
       - name: definition registry lint unit tests (Req 7.15)
         run: scripts/lint-definition-registry_test.sh
 
@@ -754,3 +757,20 @@ jobs:
       - name: rescan tool go test
         working-directory: triage/rescan
         run: go test ./...
+
+      # Req 6.69 (task 23.4): every function a hand-written Go advisory names
+      # is in its package's source at functions_read_at, the module fetched
+      # through the module proxy and checked against the Go checksum database.
+      # govulncheck reads a name its package lacks as absent, without a word
+      # (measured 2026-12-15), so a misspelt name would read as "not there".
+      - name: hand-written Go advisories name functions their modules have (Req 6.69)
+        working-directory: triage/rescan
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          entries=(../go-advisories/*.json)
+          if [ "${#entries[@]}" -eq 0 ]; then
+            echo "advisory-functions: no entry under triage/go-advisories/"
+            exit 0
+          fi
+          go run ./cmd/advisory-functions "${entries[@]}"

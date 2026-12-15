@@ -1,0 +1,82 @@
+{
+  "schema_version": "1.3.1",
+  "id": "x_DHC-2026-137181",
+  "modified": "2026-12-15T00:00:00Z",
+  "published": "2026-12-15T00:00:00Z",
+  "aliases": [
+    "CVE-2026-137181",
+    "GHSA-637h-v79h-mvqf"
+  ],
+  "summary": "OpenFGA: request timeouts can grant unauthorized access; the functions its fix changes",
+  "details": "Written by hand because Go's entry GO-2026-7047 (review status UNREVIEWED on 2026-12-15) names no function, so govulncheck reports every function of the module it finds. The functions are the seventeen that fix 9b420733 changes in internal/check, internal/graph and internal/iterator, read in the source of v1.18.3, the version grafana 13.1.11 ships (triage/LOG.md 2026-12-11). Delete this file once Go's entry names functions; scripts/go-advisories-db.sh then leaves it out with a notice.",
+  "affected": [
+    {
+      "package": {
+        "name": "github.com/openfga/openfga",
+        "ecosystem": "Go"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "1.10.3"
+            },
+            {
+              "fixed": "1.23.0"
+            }
+          ]
+        }
+      ],
+      "ecosystem_specific": {
+        "imports": [
+          {
+            "path": "github.com/openfga/openfga/internal/check",
+            "symbols": [
+              "Resolver.executeStrategy"
+            ]
+          },
+          {
+            "path": "github.com/openfga/openfga/internal/graph",
+            "symbols": [
+              "CachedCheckResolver.ResolveCheck",
+              "LocalChecker.profiledCheckHandler",
+              "LocalChecker.recursiveFastPath",
+              "LocalChecker.weight2",
+              "fastPathDifference",
+              "fastPathIntersection",
+              "fastPathUnion",
+              "intersection",
+              "union"
+            ]
+          },
+          {
+            "path": "github.com/openfga/openfga/internal/iterator",
+            "symbols": [
+              "Stream.Drain",
+              "Stream.Head",
+              "Stream.Next",
+              "Stream.SkipToTargetObject",
+              "Stream.fetchSource",
+              "channelIterator.Head",
+              "channelIterator.Next"
+            ]
+          }
+        ]
+      },
+      "database_specific": {
+        "functions_read_at": "v1.18.3"
+      }
+    }
+  ],
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://github.com/advisories/GHSA-637h-v79h-mvqf"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/openfga/openfga/commit/9b420733fc2ef7607e3287405ebaad144c90775e"
+    }
+  ]
+}
