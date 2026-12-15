@@ -25,6 +25,9 @@
 # and none of yamale's other lines stands on its own: where it refuses and
 # names no violation, its output is shown with each line behind `yamale: `,
 # so that none of them can start an annotation of its own.
+# Before yamale, jq is asked whether the entry parses (`jq empty`). One that
+# does not is named in one annotation with jq's message, and yamale never
+# reads it: yamale would end on a Python error that names no entry.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -39,12 +42,18 @@ n=0
 refused=0
 for f in "$ROOT/$DIR"/*.json; do
   n=$((n + 1))
+  rel="${DIR}/${f##*/}"
+  if ! err=$(jq empty "$f" 2>&1); then
+    echo "::error file=${rel}::lint-go-advisories: the entry does not parse as JSON: $(head -n 1 <<<"$err") (Req 6.69)"
+    refused=$((refused + 1))
+    continue
+  fi
   if out=$(yamale -s "$ROOT/$SCHEMA" "$f"); then continue; fi
   refused=$((refused + 1))
   violations=0
   while IFS= read -r line; do
     case "$line" in
-      "$TAB"*) echo "::error file=${DIR}/${f##*/}::lint-go-advisories: ${line#"$TAB"} (Req 6.69)"; violations=$((violations + 1)) ;;
+      "$TAB"*) echo "::error file=${rel}::lint-go-advisories: ${line#"$TAB"} (Req 6.69)"; violations=$((violations + 1)) ;;
     esac
   done <<<"$out"
   [ "$violations" -gt 0 ] || sed 's/^/yamale: /' <<<"$out"
