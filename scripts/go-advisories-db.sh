@@ -41,8 +41,14 @@
 # directory, also 0: an empty folder, the usual state once Go's database
 # names the functions of every advisory, or every entry left out, leaves the
 # database as it was.
+# Exit 2, with one ::error:: line and nothing written, when it is not given
+# exactly two arguments.
 set -euo pipefail
 
+if [ "$#" -ne 2 ]; then
+  echo "::error::go-advisories-db: usage: go-advisories-db.sh <folder> <database directory> (Req 6.69)"
+  exit 2
+fi
 FOLDER="$1"
 DB="$2"
 
