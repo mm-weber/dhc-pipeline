@@ -49,6 +49,37 @@ func TestAdvisoryFunctions_AcceptsAnEntryWhoseEveryFunctionExists(t *testing.T) 
 	}
 }
 
+// Req 6.69: a misspelt name is the case the check exists for, since govulncheck
+// would read it as absent without a word. It is refused by name, on one stderr
+// line naming the entry, the package and the name, and the entry gets no line
+// on stdout, which holds only the entries that passed.
+func TestAdvisoryFunctions_RefusesAMisspeltNameByName(t *testing.T) {
+	proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	})
+	entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union", "unoin", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+
+	exit, stdout, stderr := runAdvisoryFunctions(t, proxy, entry)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1 (stdout: %q, stderr: %q)", exit, stdout, stderr)
+	}
+	if strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q has a line for x_DHC-2026-90001; want none for a refused entry", stdout)
+	}
+	if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+		t.Errorf("stderr is %q; want one line for the one missing name", stderr)
+	}
+	for _, want := range []string{"x_DHC-2026-90001", "example.com/fga/internal/graph", "unoin"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q does not name %q", stderr, want)
+		}
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
