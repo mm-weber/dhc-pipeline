@@ -3079,19 +3079,26 @@ check each mark before merging.
 ### Policies
 
 Three Kyverno policies gate every rendered chart: `require-image-digest`
-(foreach + regex over containers, initContainers, *and* ephemeralContainers:
-a full 64-hex digest, so `@sha256:PENDING` fails), `restrict-registries`,
+(a `ValidatingPolicy` since 2026-12-15, the kind Kyverno 1.20 runs: one CEL
+expression over containers, initContainers *and* ephemeralContainers, each
+image `^[^@]+@sha256:[a-f0-9]{64}$`, so `@sha256:PENDING` fails), `restrict-registries`,
 `require-nonroot` (Kyverno's `validate.podSecurity`, level restricted,
 version v1.32: the pod and every container; finding F16). Fixtures live in `policies/tests/` and run via
-`kyverno test` in validate. `restrict-registries` is rendered, not edited:
+`kyverno test` in validate; a policy moved to the new kind also has its rows
+in `policies/tests/next/`, which validate runs a second time under Kyverno
+1.20 (`install-tool.sh kyverno-next`). Under the 1.19 pin a row passes
+against either kind, because a new-kind policy has no rule names; 1.20
+refuses the old kind, so that run is the one that holds a moved policy in its
+kind until phase 6 of the Kyverno track moves the pin. `restrict-registries` is rendered, not edited:
 its allowed-image glob is `verification.registry` from
 `catalogue-policy.yaml`, and validate fails on a hand edit (Req 7.9); change
 the namespace there and re-run `scripts/render-verification.sh`.
 
 Fixture discipline: when you change a policy, the load-bearing fixture is the
-one that must *fail* — and for Deployment-shaped workloads that means a
-failing fixture against the **autogen** rule (charts render Deployments, so
-`autogen-*` is what the gate actually runs). A passing fixture cannot
+one that must *fail*, and for Deployment-shaped workloads that means a
+failing Deployment fixture (charts render Deployments: an old-kind policy
+reaches them through its `autogen-*` rule, a new-kind policy through the pod
+template it matches by default, task 1.2 of the Kyverno track). A passing fixture cannot
 distinguish a working rule from one that resolved to empty. This is how a
 placeholder digest passed the old pattern-based rule — reproduce the hole
 first, then close it.
@@ -3410,7 +3417,7 @@ there.
 | Upstream charts (jetstack cert-manager, grafana community, valkey project) | upstream-inherited, none declared | exact version pinned in `chart.yaml`, tracked by the helm datasource, never automerged; templates never edited | a fork's chart source; the overlay is the only delta |
 | Definitions, overlays, Kyverno policies, triage records (VEX, exceptions, LOG), scripts, workflows, the rescan tool, tests | own | git history under the committed ruleset; every change a pull request | the operating model is the product; forks change declared values in `catalogue-policy.yaml` |
 | Trivy (authoritative scanner and VEX consumer) | upstream-inherited, exact version plus recorded sha256 (Req 7.5) | the PR gate and the rescan | Grype as the measured second consumer and the daily consumer smoke test as migration insurance (task 13.4); a fork flips the authoritative consumer in the policy file |
-| Grype, syft, kind, kyverno, helm, ct, crane, cosign, vexctl, lychee (CI tools of `scripts/install-scanners.sh` and `scripts/install-tool.sh`) | upstream-inherited, exact version plus a sha256 recorded in the script (Req 7.5, 7.6) | each download is checked against that sha256 before it is installed; a Renovate custom manager bumps the version, the checksum half is human (a bump without it fails). Example: `install-tool.sh lychee` refuses an archive whose sha256 differs from the one recorded beside `LYCHEE_VERSION` | each is a rendering of a declared value: cosign to notation and Kyverno to policy-controller are declared renderings, not built |
+| Grype, syft, kind, kyverno, kyverno-next (Kyverno 1.20 beside the pin until phase 6 of the Kyverno track), helm, ct, crane, cosign, vexctl, lychee (CI tools of `scripts/install-scanners.sh` and `scripts/install-tool.sh`) | upstream-inherited, exact version plus a sha256 recorded in the script (Req 7.5, 7.6) | each download is checked against that sha256 before it is installed; a Renovate custom manager bumps the version, the checksum half is human (a bump without it fails). Example: `install-tool.sh lychee` refuses an archive whose sha256 differs from the one recorded beside `LYCHEE_VERSION` | each is a rendering of a declared value: cosign to notation and Kyverno to policy-controller are declared renderings, not built |
 | Go toolchain (`toolchain` line of `test/go.mod` and `triage/rescan/go.mod`) and govulncheck | upstream-inherited, exact version, checked against the Go checksum database (Req 7.5; review F30, F84) | `actions/setup-go` installs only a bootstrap Go at the module's `go` line from its own download, which nothing here checks, and it writes `GOTOOLCHAIN=local` to `GITHUB_ENV` (setup-go v7.0.0 `src/main.ts:190-195`, read 2026-12-03), which overrides the job's `GOTOOLCHAIN` for every later step. So each Go job writes `GOTOOLCHAIN=go1.x.y` back in the step right after setup-go; `lint-pins.sh` requires that step and holds it, and the job's `GOTOOLCHAIN`, equal to the `toolchain` line. The go command then fetches that toolchain through the module proxy, verified by sum.golang.org, and a step fails unless `go version` names it. Example: `toolchain go1.26.11` in `test/go.mod`, `GOTOOLCHAIN: go1.26.11` on the go-unit job of `validate.yml` and its step `echo "GOTOOLCHAIN=go1.26.11" >> "$GITHUB_ENV"`; Renovate moves all three in one pull request (the toolchain group). govulncheck is `go install golang.org/x/vuln/cmd/govulncheck@v1.6.0`, the module checked against the same database, but it is NOT covered by the toolchain switch: its step in `build.yml` (the release job's pull-request leg, around `build.yml:830`) has no setup-go and no `GOTOOLCHAIN`, so it compiles and runs on the Go preinstalled on the `ubuntu-latest` runner, a version this repository neither names nor checks | none needed; another toolchain source would need its own checksum |
 | GNU binutils of the runner image: `objcopy` and `readelf` (the build's govulncheck step) | runner-provided, not pinned (the ubuntu-24.04 image's package) | `readelf -s` tells a binary that keeps `go:func.*` from one that does not; `objcopy --add-symbol` gives that one symbol back to a copy of a stripped binary, never to the image. A wrong result shows as a refusal or a broken binary at the evidence gate, never as an answer: the address comes from `gofunc-address`, which a symbol table, where there is one, confirms (ADR 0007) | none; the runner image |
 | Validator npm tree: renovate, json5 and their dependencies (about 830 packages, `test/renovate/package.json`) | upstream-inherited, exact versions in `test/renovate/package-lock.json` (Req 7.5; review F29) | `npm ci --ignore-scripts` installs every package at its locked version and checks its sha512 from the lockfile, then `npm audit signatures` fails on an invalid npm registry signature and verifies the provenance attestations present (renovate carries one, json5 2.2.3 none). Renovate's npm manager rewrites the lockfile in the bump's pull request. Example: renovate 41.173.1 and json5 2.2.3 | the bot image below holds the same renovate version |
@@ -3444,7 +3451,7 @@ documentation — each states what it enforces and why it exists.
 | `refresh-grafana.sh` | `<dir>` | postUpgradeTask, repackage archetype: three-source build-id resolution, per-arch sha re-pin, existence-gated (ADR 0002) |
 | `verify-arch-pins.sh` | `<dir>` | Fetch + verify every per-arch pin against upstream's actual bytes (Req 1.3); a `cross-origin-checksum` definition with no per-arch url and pin fails by name instead of "nothing to verify" (review F6) |
 | `install-scanners.sh` | `[destdir]` | trivy + grype, exact version + recorded sha256, both verified before either installs (Req 7.5) |
-| `install-tool.sh` | `<kind\|kyverno\|helm\|ct\|syft\|crane\|vexctl\|cosign\|lychee> [destdir]` | One pinned, verified tool per call (deliberate sibling, not a generalisation) |
+| `install-tool.sh` | `<kind\|kyverno\|kyverno-next\|helm\|ct\|syft\|crane\|vexctl\|cosign\|lychee> [destdir]` | One pinned, verified tool per call (deliberate sibling, not a generalisation); `kyverno-next` is Kyverno 1.20, installed as `kyverno` into its own directory |
 | `scan-image.sh` | `<ref> <definition> <vex-dir> <out.json> [--remote] [--platform P]` | The one Trivy invocation both arms call: compiled VEX + accepted-risk file, `--show-suppressed`, refuses on a failed scan or a missing report (Req 2.8, 2.26) |
 | `package-set-diff.sh` | `<definition> <published-ref> <local-index-digest\|-> <verdict-out> <platform>=<cdx.json>…` | Publish-on-change comparator: canonical package set (purl + pull checksum) of the local build vs the attested CycloneDX; `equal` or `different` with a named reason, never raw bytes (Req 2.15–2.17) |
 | `enumerate-catalogue.sh` | `<root> <out.tsv>` | Every catalogue tag in every repository via crane, resolved to platform manifests, classified supported or superseded; refuses a partial world (Req 2.22) |
@@ -3521,7 +3528,7 @@ surface; every regex manager is fixture-tested in both directions:
 | Build layer | `syntax=` / `uses:` / `GOLANG_REFERENCE` tag@digest | docker (dhi.io, authenticated) | none — reviewed by hand |
 | Chart image pins | digest-keyed values (cert-manager ×3, hardened-app) and tag@digest values (grafana, valkey), capturing tag *and* digest so same-tag rebuilds propagate | docker (ghcr.io) | none; digest-only bumps automerge (Req 3.12) |
 | Chart versions | `upstream:` block in `chart/<name>/chart.yaml` (name, repository, version, and `sha256` captured as the digest, so it moves with the version; a block without it is not matched) | helm (the chart repository; its index digest for the new version) | none; never automerged (Req 3.11) |
-| Tool pins | `*_VERSION=` blocks in the two install scripts (trivy, grype; kind, kyverno, helm, ct, syft, crane, vexctl, cosign, lychee) | github-releases | none: the sha256 refresh is human |
+| Tool pins | `*_VERSION=` blocks in the two install scripts (trivy, grype; kind, kyverno twice, the pin and kyverno-next, helm, ct, syft, crane, vexctl, cosign, lychee) | github-releases | none: the sha256 refresh is human |
 | Workflow env pins | `# renovate:`-marked `*_VERSION:` (govulncheck) | go | none |
 | Validator npm tree | `test/renovate/package.json` (renovate, json5; built-in `npm`, the lockfile rewritten in the same pull request), grouped with the bot image below, whose version `lint-pins.sh` holds equal (review F29) | npm | none; reviewed |
 | Images the Actions run (review F30) | `image=moby/buildkit:<tag>@<digest>` and `image: tonistiigi/binfmt:<tag>@<digest>` in `build.yml`; `renovate-version: <version>@<digest>` in `renovate.yml`, looked up as `renovate/renovate` on Docker Hub so its release date is known; each waits three days | docker | none; reviewed |
