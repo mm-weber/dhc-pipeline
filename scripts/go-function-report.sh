@@ -32,6 +32,12 @@
 # that binary's section and on stderr, the other binaries are still reported, and the exit is 1.
 set -euo pipefail
 
+# An empty report would read as a step that found nothing, so no argument is a usage error.
+if [ "$#" -eq 0 ]; then
+  echo "usage: go-function-report.sh <label>=<directory> [<label>=<directory> ...]" >&2
+  exit 2
+fi
+
 # One jq run per binary. --slurpfile reads a stream of bare JSON values, which is what both files
 # are, also when scan.json holds several streams one after the other.
 JQ=$(cat <<'JQ'
