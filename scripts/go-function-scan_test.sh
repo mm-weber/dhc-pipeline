@@ -490,6 +490,35 @@ elif [ "$last" != "$want" ]; then fail "$name" "the last three lines of stdout a
 elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
+# 9: the ELF files could not all be listed (FR-3, Req 6.13). go-candidates.sh exits 1 when it cannot
+# read a file, after printing the ELF files it could read; a Go binary may hide in the file it could
+# not read, so the evidence is incomplete and must say so. The rootfs holds a readable Go binary,
+# usr/bin/server, and a file of mode 000, usr/share/locked. The readable binary is read; a fourth
+# line listed=false comes among the last lines beside the three counts, still printed; one ::error::
+# line says the ELF files could not all be listed; the exit is 1. Skipped where a mode-000 file can
+# be read all the same (root), since the case would then show nothing.
+name="the ELF files could not all be listed: the readable binary read, listed=false among the last lines with the counts, one ::error:: line, exit 1"
+fresh
+elf "$ROOT/usr/bin/server"
+mkdir -p "$ROOT/usr/share"; printf 'unreadable\n' > "$ROOT/usr/share/locked"; chmod 000 "$ROOT/usr/share/locked"
+if [ -r "$ROOT/usr/share/locked" ]; then
+  echo "skip $name: a mode-000 file is readable all the same here (root?), so the case would show nothing"
+else
+  run file:///db1
+  chmod 600 "$ROOT/usr/share/locked"
+  dir="$OUTDIR/usr_bin_server"
+  want=$(printf '%s\n' broken=0 go_binaries=1 listed=false refused=0)
+  last=$(tail -n 4 <<<"$OUT" | LC_ALL=C sort)
+  nerr=$(grep '^::error::' <<<"$ERR" | grep -cF -- "could not all be listed")
+  if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+  elif ! called "govulncheck -mode=extract $ROOT/usr/bin/server"; then fail "$name" "the readable binary was not read: no call: govulncheck -mode=extract $ROOT/usr/bin/server" "--- stdout:" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+  elif ! cmp -s "$FIX/extract.json" "$dir/extract.json" || ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir does not hold the extract and scan govulncheck printed" "$(ls -la "$dir" 2>&1)"
+  elif [ "$last" != "$want" ]; then fail "$name" "the last four lines of stdout are not go_binaries=1, refused=0, broken=0 and listed=false" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+  elif [ "$nerr" -ne 1 ]; then fail "$name" "$nerr ::error:: line(s) say the ELF files could not all be listed, wanted 1" "--- stderr:" "$ERR"
+  elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+  else pass "$name"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
