@@ -80,7 +80,12 @@ while IFS= read -r rel; do
   go_binaries=$((go_binaries + 1))
   dir="$out/${rel//\//_}"
   mkdir -p "$dir"
-  sections=$(readelf -S -W "$bin")
+  # Its sections unknown, a binary is neither read as it is nor taken for stripped.
+  sections=$(readelf -S -W "$bin" 2>"$tmp/err") && code=0 || code=$?
+  if [ "$code" -ne 0 ]; then
+    broken readelf "$code"
+    continue
+  fi
   read_from=$bin
   if ! grep -qE '[[:space:]]\.symtab([[:space:]]|$)' <<<"$sections"; then
     # Stripped: without go:func.* govulncheck reads no function (FR-2), so a copy gets it back.
@@ -129,11 +134,21 @@ while IFS= read -r rel; do
   # Each hand-written entry is checked at the version of its module this binary carries: a name
   # missing there would read as absent in govulncheck without a word (FR-5, Req 6.69).
   modules=$(jq -r 'select(type == "object" and has("modules")) | .modules[]? | .Path + "\t" + .Version' \
-    "$dir/extract.json")
+    "$dir/extract.json" 2>"$tmp/err") && code=0 || code=$?
+  if [ "$code" -ne 0 ]; then
+    broken "jq on extract.json" "$code"
+    continue
+  fi
   for entry in "$ADVISORIES"/*.json; do
     [ -e "$entry" ] || continue
-    id=$(jq -r '.id' "$entry")
-    module=$(jq -r '.affected[0].package.name' "$entry")
+    # An entry that cannot be read cannot be checked: it is named by its file, which
+    # scripts/lint-go-advisories.sh keeps as <id>.json, so the report finds it by its id.
+    if ! id=$(jq -r '.id' "$entry" 2>/dev/null) ||
+      ! module=$(jq -r '.affected[0].package.name' "$entry" 2>/dev/null); then
+      name=${entry##*/}
+      printf '%s\t%s\n' "${name%.json}" "the entry could not be read" >>"$dir/unverified"
+      continue
+    fi
     version=$(awk -F'\t' -v m="$module" '$1 == m { print $2; exit }' <<<"$modules")
     [ -n "$version" ] || continue
     advisory-functions -version "$version" "$entry" >/dev/null 2>"$tmp/err" && code=0 || code=$?
