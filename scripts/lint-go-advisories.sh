@@ -25,9 +25,11 @@
 # and none of yamale's other lines stands on its own: where it refuses and
 # names no violation, its output is shown with each line behind `yamale: `,
 # so that none of them can start an annotation of its own.
-# Before yamale, jq is asked whether the entry parses (`jq empty`). One that
-# does not is named in one annotation with jq's message, and yamale never
-# reads it: yamale would end on a Python error that names no entry.
+# Before yamale, jq is asked whether the entry parses (`jq empty`) and how
+# many JSON values the file holds, since an entry is one OSV record. A file
+# that does not parse is named in one annotation with jq's message, one that
+# holds more than one value in one annotation saying so, and yamale never
+# reads either: it would end on a Python error that names no entry.
 # An entry yamale accepts must also hold a reference of type FIX, the fix its
 # functions were derived from, so review can read the one against the other,
 # and be stored as <its id>.json, the name Go's database form gives it
@@ -60,6 +62,12 @@ for f in "$ROOT/$DIR"/*.json; do
   rel="${DIR}/${f##*/}"
   if ! err=$(jq empty "$f" 2>&1); then
     echo "::error file=${rel}::lint-go-advisories: the entry does not parse as JSON: $(head -n 1 <<<"$err") (Req 6.69)"
+    refused=$((refused + 1))
+    continue
+  fi
+  values=$(jq -n '[inputs] | length' "$f")
+  if [ "$values" -gt 1 ]; then
+    echo "::error file=${rel}::lint-go-advisories: the file holds ${values} JSON values, not one JSON document (Req 6.69)"
     refused=$((refused + 1))
     continue
   fi
