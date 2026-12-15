@@ -39,6 +39,8 @@ gofunc_seconds=${GOFUNC_ADDRESS_SECONDS:-60}
 # GOFUNC_ADDRESS_MEGABYTES overrides it; govulncheck, which needs far more, runs without it.
 gofunc_megabytes=${GOFUNC_ADDRESS_MEGABYTES:-2048}
 
+ADVISORIES=${ADVISORIES:-$(dirname "$HERE")/triage/go-advisories}
+
 list=$("$HERE/go-candidates.sh" "$root")
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
@@ -76,4 +78,22 @@ while IFS= read -r rel; do
   for db in "$@"; do
     govulncheck -mode=binary -db "$db" -format json "$dir/extract.json"
   done >"$dir/scan.json"
+  # Each hand-written entry is checked at the version of its module this binary carries: a name
+  # missing there would read as absent in govulncheck without a word (FR-5, Req 6.69).
+  modules=$(jq -r 'select(type == "object" and has("modules")) | .modules[]? | .Path + "\t" + .Version' \
+    "$dir/extract.json")
+  for entry in "$ADVISORIES"/*.json; do
+    [ -e "$entry" ] || continue
+    id=$(jq -r '.id' "$entry")
+    module=$(jq -r '.affected[0].package.name' "$entry")
+    version=$(awk -F'\t' -v m="$module" '$1 == m { print $2; exit }' <<<"$modules")
+    [ -n "$version" ] || continue
+    advisory-functions -version "$version" "$entry" >/dev/null 2>"$tmp/err" && code=0 || code=$?
+    if [ "$code" -ne 0 ]; then
+      reason=$(head -n1 "$tmp/err")
+      reason=${reason#"advisory-functions: $id: "}
+      [ -n "$reason" ] || reason="advisory-functions exited $code"
+      printf '%s\t%s\n' "$id" "$reason" >>"$dir/unverified"
+    fi
+  done
 done <<<"$list"
