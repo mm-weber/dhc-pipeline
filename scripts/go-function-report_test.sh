@@ -401,6 +401,30 @@ elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the section of $GR
 elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the row for x_DHC-2026-137181 in the section of $GRAFANA_BIN does not answer 'listed functions present'" "$rows"
 else pass "$name"; fi
 
+# 13: a binary no advisory affects says so (FR-4). A good extract, and a scan that holds the config,
+# SBOM and progress lines and the entries of the binary's modules, GO-2026-7047 and
+# x_DHC-2026-137181, but no finding: govulncheck prints an entry for every advisory of a module it
+# sees and a finding only where the range holds the version. The section is one line that says no
+# advisory affects the modules, no table and no advisory id, so "looked and found nothing" never
+# reads like an empty table or like "never looked".
+name="no finding: the section is one line saying no advisory affects the binary's modules, no table, no advisory id, exit 0"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"NewLocalChecker"}]' > "$SB/grafana/extract.json"
+{ scan_head; osv_go_7047; osv_openfga_graph; } > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+nsay=$(grep -ciF -- "no advisory affects" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nsay" -ne 1 ]; then fail "$name" "$nsay line(s) in the binary's section say no advisory affects it, wanted 1" "$sec"
+elif grep -q '^[[:space:]]*|' <<<"$sec"; then fail "$name" "the section holds a table, where no advisory affects the binary" "$sec"
+elif grep -qF -e "GO-2026-7047" -e "x_DHC-2026-137181" <<<"$sec"; then fail "$name" "the section names an advisory that has no finding" "$sec"
+elif grep -qF -- "not measured" <<<"$sec"; then fail "$name" "the section says not measured, where the scan ran and found nothing" "$sec"
+elif grep -q '^::error::' <<<"$ERR"; then fail "$name" "an ::error:: line, where the input is good" "$ERR"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
