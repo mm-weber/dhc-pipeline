@@ -126,9 +126,20 @@ input_fault() { # file
 }
 
 for arg in "$@"; do
+  # An argument that names no binary is not read: its files would be reported under a name nobody
+  # gave, or under none. It is named as given, where its section would stand.
+  case "$arg" in
+    *=*) ;;
+    *) report_error "$arg" "argument \`$arg\` is not \`<label>=<directory>\`, so nothing was read for it"
+       continue ;;
+  esac
   # Split on the first '=', so the directory may hold one; the label may not.
   label=${arg%%=*}
   dir=${arg#*=}
+  if [ -z "$label" ]; then
+    report_error "$arg" "argument \`$arg\` has an empty label, the binary's path inside the image, so nothing was read for it"
+    continue
+  fi
   printf '#### `%s`\n\n' "$label"
   # A binary the step could not read precisely proves nothing either way (FR-3, Req 6.16): its
   # section is the reason alone, and nothing else in its directory is read.
