@@ -96,11 +96,12 @@ expect "a workflow it cannot judge is refused, never a vacuous pass" 0 "$accepte
   "no-relscan: traceback: none" \
   "no-relscan: success summary: absent"
 
-# 3 and 4 read a whole release job: a workflow-level block, the job's
-# concurrency block, the step that installs crane, and the tag step, each
-# given as text so a case can change one part and keep the others. The
-# default parts are the release job as Req 2.33 to 2.36 want it; release_wf
-# with no arguments is a workflow the lint accepts.
+# 3 to 5 read a whole release job: a workflow-level block, the job's
+# concurrency block, the step that installs crane, the tag step, and the steps
+# before the scan, each given as text so a case can change one part and keep
+# the others. The default parts are the release job as Req 2.33 to 2.36,
+# 5.11 and 5.12 want it; release_wf with no arguments is a workflow the lint
+# accepts.
 GOOD_TOP=""
 # The release group (Req 2.33, cluster 3.17b): per definition for runs on
 # refs/heads/main, unique per run otherwise, so a pull request's leg never
@@ -121,8 +122,18 @@ TAG_ENV=$'        env:\n          IMAGE: ${{ steps.meta.outputs.image }}\n      
 TAG_SHA=$'          RUN_SHA: ${{ github.sha }}\n'
 TAG_NAME=$'      - name: apply definition-derived tags (Req 2.7, 2.9)\n'
 GOOD_TAG="$TAG_NAME$TAG_IF$TAG_ENV$TAG_SHA"$'        run: scripts/apply-tags.sh\n'
-release_wf() { # [top] [job concurrency] [crane step] [tag step] [crane step after the tag step]
-  local top="${1-$GOOD_TOP}" conc="${2-$GOOD_CONC}" crane="${3-$GOOD_CRANE}" tag="${4-$GOOD_TAG}" late="${5-}"
+# The steps before the scan, in the real job's order: the metadata, the
+# build, on a pull request the start of the image the build loaded (Req 5.11,
+# 5.12), the local registry, the platform manifests and the scan.
+STEP_META=$'      - name: resolve the definition metadata\n        id: meta\n        run: true\n'
+STEP_BUILD=$'      - name: build and push by digest\n        id: build\n        run: true\n'
+SMOKE_PR=$'      - name: start the image once, before it is scanned (Req 5.11, 5.12)\n        id: smoke\n        if: github.event_name == \'pull_request\'\n        env:\n          NAME: ${{ matrix.name }}\n          REF: ${{ steps.build.outputs.imageid }}\n        run: scripts/smoke.sh . "$NAME" "$REF" linux/amd64\n'
+STEP_LOCALREG=$'      - name: local registry\n        id: localreg\n        if: github.event_name == \'pull_request\'\n        run: true\n'
+STEP_MANIFESTS=$'      - name: enumerate platform manifests\n        id: manifests\n        run: true\n'
+STEP_RELSCAN=$'      - name: release-time scan of the pushed digest (Req 2.8)\n        id: relscan\n        run: true\n'
+GOOD_STEPS="$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN"
+release_wf() { # [top] [job concurrency] [crane step] [tag step] [crane step after the tag step] [steps before the scan, relscan included]
+  local top="${1-$GOOD_TOP}" conc="${2-$GOOD_CONC}" crane="${3-$GOOD_CRANE}" tag="${4-$GOOD_TAG}" late="${5-}" before="${6-$GOOD_STEPS}"
   {
     printf 'name: build\non:\n  pull_request:\n  push:\n    branches: [main]\n  schedule:\n    - cron: "47 4 * * *"\n'
     printf '%s' "$top"
@@ -130,9 +141,7 @@ release_wf() { # [top] [job concurrency] [crane step] [tag step] [crane step aft
     printf '%s' "$conc"
     printf '    strategy:\n      fail-fast: false\n      matrix:\n        name: [valkey, grafana]\n    steps:\n'
     printf '%s' "$crane"
-    printf '%s\n' '      - name: resolve the definition metadata' '        id: meta' '        run: true' \
-      '      - name: build and push by digest' '        id: build' '        run: true' \
-      '      - name: release-time scan of the pushed digest (Req 2.8)' '        id: relscan' '        run: true'
+    printf '%s' "$before"
     printf '%s' "$tag"
     printf '%s' "$late"
   } > "$SB/build.yml"
@@ -303,6 +312,28 @@ expect "the tag step runs scripts/apply-tags.sh with its env, on main, after cra
   "image-literal: exit 1" "image-literal: names IMAGE: yes" "image-literal: names Req 2.34: yes" \
   "digest-elsewhere: exit 1" "digest-elsewhere: names DIGEST: yes" "digest-elsewhere: names Req 2.34: yes" \
   "name-elsewhere: exit 1" "name-elsewhere: names NAME: yes" "name-elsewhere: names Req 2.34: yes"
+
+# 5: Req 5.11, 5.12, the pull request's start (task 17.5, slice 1.9). On a
+#    pull request the release job starts the image its build loaded once,
+#    before the local registry hands it to the scans, and holds it to the
+#    text its definition's check declares (scripts/smoke.sh, held by
+#    scripts/smoke_test.sh). The contract: a step with id smoke, after the
+#    step with id build and before the step with id localreg; its condition
+#    is exactly github.event_name == 'pull_request'; its env holds NAME
+#    ${{ matrix.name }} and REF ${{ steps.build.outputs.imageid }}, the
+#    image the build loaded, by its id, so docker can never pull a published
+#    image of the same tag instead; its run is exactly
+#    scripts/smoke.sh . "$NAME" "$REF" linux/amd64, no expression spliced
+#    into the shell, and linux/amd64 because a pull request builds that
+#    platform alone. A release job without the step is refused by name:
+#    exit 1 and one ::error line naming smoke and Req 5.11, matched as a
+#    line, so the two spread over the output do not count. The shape is
+#    otherwise the accepted one of 3 and 4.
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$STEP_META$STEP_BUILD$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN"
+out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+if grep -qE '^::error file=.*::lint-release-steps: .*smoke.*Req 5\.11' <<<"$out"; then named=yes; else named=no; fi
+expect "a release job without the step smoke, the pull request's start, is refused by name (Req 5.11)" 1 "$rc" "$out
+an ::error line names smoke and Req 5.11: $named" "an ::error line names smoke and Req 5.11: yes"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
