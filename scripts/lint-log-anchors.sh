@@ -106,7 +106,7 @@ slugs = {s for s, _ in headings}
 failures = 0
 no_kind = 0  # the failures that are a missing or unknown evidence kind (F22); the rest are citations
 no_cve = 0  # the failures that are a cited section not naming the CVE (F66)
-malformed = 0  # the failures that are a statement whose vulnerability cannot be read
+malformed = 0  # the failures that are a statement, or its vulnerability, that cannot be read
 def error(rel, msg):
     global failures
     failures += 1
@@ -166,6 +166,10 @@ if mode in ("statements", "all"):
         except Exception as e:  # noqa: BLE001
             error(rel, f"unreadable ({e})"); continue
         for n, s in enumerate(doc.get("statements") or []):
+            if not isinstance(s, dict):
+                error(rel, f"statement {n} is malformed: a statement must be an object, found {json.dumps(s)[:80]}")
+                malformed += 1
+                continue
             # A vulnerability that is not an object, or a name that is not a string, cannot be read: named, not a traceback.
             v = s.get("vulnerability") or {}
             vuln = (v.get("name") or v.get("@id") or "?") if isinstance(v, dict) else None
@@ -208,7 +212,7 @@ if failures:
     if no_cve:
         said.append(f"{no_cve} vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)")
     if malformed:
-        said.append(f"{malformed} statement(s) are malformed, their vulnerability not an object whose name is a string, so nothing in them was checked")
+        said.append(f"{malformed} statement(s) are malformed, not an object or their vulnerability not an object whose name is a string, so nothing in them was checked")
     print("lint-log-anchors: " + "; ".join(said))
     sys.exit(1)
 parts = []
