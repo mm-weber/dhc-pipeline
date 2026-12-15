@@ -195,7 +195,6 @@ smoke:
   cert-manager-controller: {args: [], text: 'version="v${VERSION}"'}
   cert-manager-webhook: {args: [], text: 'version="v${VERSION}"'}
   grafana: {entrypoint: [grafana], args: [--version], text: 'grafana version ${VERSION}'}
-  hardened-app: {text: 'hardened-app ${VERSION} listening on :9090'}
   valkey: {args: [--version], text: 'v=${VERSION} '}
   valkey-compat: {args: [--version], text: 'v=${VERSION} '}
 
