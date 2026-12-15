@@ -618,7 +618,7 @@ for a in "$@"; do
   case "$a" in
     -mode=extract)
       printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}'
-      printf '{"path":"%s","goVersion":"go1.25.9","goos":"linux","goarch":"amd64","modules":[],"pkgSymbols":[]}\n' "${@: -1}"
+      printf '{"path":"%s","goVersion":"go1.25.9","goos":"linux","goarch":"amd64","modules":[],"pkgSymbols":[{"pkg":"main","name":"main"}]}\n' "${@: -1}"
       exit 0 ;;
     -mode=binary)
       printf '{"progress":{"message":"scanned %s"}}\n' "$(jq -r 'select(has("path")) | .path' "${@: -1}")"
@@ -755,6 +755,49 @@ elif grep -E '^govulncheck ' "$CALLS" | grep -qF -- "$bin"; then fail "$name" "g
 elif ! cmp -s "$FIX/extract.json" "$dir/extract.json" || ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir does not hold the extract and scan govulncheck printed" "$(ls -la "$dir" 2>&1)"
 elif ! grep -qFx -- "broken=0" <<<"$last" || ! grep -qFx -- "refused=0" <<<"$last" || ! grep -qFx -- "go_binaries=1" <<<"$last"; then fail "$name" "the counts are not go_binaries=1, refused=0, broken=0" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 16: an extract that lists no function is no result (FR-2, Req 6.16). govulncheck -mode=extract
+# exits 0 on a binary whose functions it cannot read, and writes a body without pkgSymbols, or with
+# an empty list. Read on, every advisory of that binary would answer no listed package present, an
+# all-clear nobody measured. Three binaries that keep go:func.*: usr/bin/alpha, whose body has no
+# pkgSymbols; usr/bin/beta, whose pkgSymbols is []; usr/bin/gamma, read as usual. alpha and beta
+# count as broken, each named in one ::error:: line saying the extract lists no function, with no
+# extract.json or scan.json left; gamma is read; the exit is 1.
+name="an extract that lists no function (pkgSymbols missing, or []): broken, one ::error:: line each, no extract or scan left, the scan goes on, exit 1"
+fresh
+standin govulncheck <<'SH'
+for a in "$@"; do
+  case "$a" in
+    -mode=extract)
+      body='"path":"example.com/app","main":{"Path":"example.com/app","Version":"(devel)","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null},"goVersion":"go1.25.9","goos":"linux","goarch":"amd64","modules":[]'
+      case "${@: -1}" in
+        */usr/bin/alpha) printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}' "{$body}"; exit 0 ;;
+        */usr/bin/beta) printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}' "{$body,\"pkgSymbols\":[]}"; exit 0 ;;
+      esac
+      cat "$FIX/extract.json"; exit 0 ;;
+    -mode=binary) cat "$FIX/scan.json"; exit 0 ;;
+  esac
+done
+exit 2
+SH
+elf "$ROOT/usr/bin/alpha"; elf "$ROOT/usr/bin/beta"; elf "$ROOT/usr/bin/gamma"
+run file:///db1
+gdir="$OUTDIR/usr_bin_gamma"
+problems=()
+for b in alpha beta; do
+  d="$OUTDIR/usr_bin_$b"
+  if [ -e "$d/extract.json" ] || [ -e "$d/scan.json" ]; then problems+=("$d holds an extract or a scan, where the extract lists no function: $(ls "$d" | tr '\n' ' ')"); fi
+  n=$(grep '^::error::' <<<"$ERR" | grep -F -- "usr/bin/$b" | grep -cF -- "no function")
+  if [ "$n" -ne 1 ]; then problems+=("$n ::error:: line(s) name usr/bin/$b and say the extract lists no function, wanted 1"); fi
+done
+last=$(tail -n 4 <<<"$OUT")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif ! called "govulncheck -mode=extract $ROOT/usr/bin/gamma"; then fail "$name" "the scan stopped: no call: govulncheck -mode=extract $ROOT/usr/bin/gamma" "--- calls:" "$(cat "$CALLS")" "--- stderr:" "$ERR"
+elif ! cmp -s "$FIX/extract.json" "$gdir/extract.json" || ! cmp -s "$FIX/scan.json" "$gdir/scan.json"; then fail "$name" "$gdir does not hold the extract and scan govulncheck printed" "$(ls -la "$gdir" 2>&1)"
+elif [ "${#problems[@]}" -gt 0 ]; then fail "$name" "${problems[@]}" "--- stderr:" "$ERR"
+elif ! grep -qFx -- "broken=2" <<<"$last" || ! grep -qFx -- "go_binaries=3" <<<"$last"; then fail "$name" "the counts are not go_binaries=3 and broken=2" "--- stdout:" "$OUT"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo
