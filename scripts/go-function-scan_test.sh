@@ -393,6 +393,43 @@ elif [ -e "$dir/refused" ]; then fail "$name" "$dir holds refused" "$(cat "$dir/
 elif ! cmp -s "$FIX/extract.json" "$dir/extract.json" || ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir does not hold the extract and scan govulncheck printed" "$(ls -la "$dir" 2>&1)"
 else pass "$name"; fi
 
+# 7: govulncheck fails on one binary (FR-3): the scan goes on and says so. Two binaries that keep
+# .symtab. For usr/bin/alpha, govulncheck -mode=extract exits 1, prints nothing on stdout and
+# "govulncheck: boom" on stderr; usr/bin/beta is read as usual. An empty or partial extract.json or
+# scan.json left in alpha's directory would read as a result, so none is left; it is not refused
+# either, since nothing said the binary cannot be read precisely: the tool broke. One stderr line
+# names alpha and govulncheck's reason, beta is read, and the exit is 1 at the end.
+name="govulncheck -mode=extract fails on one of two binaries: one stderr line names it and the reason, no extract or scan left for it, the other read as usual, exit 1"
+fresh
+standin govulncheck <<'SH'
+for a in "$@"; do
+  case "$a" in
+    -mode=extract)
+      case "${@: -1}" in
+        */usr/bin/alpha) echo 'govulncheck: boom' >&2; exit 1 ;;
+      esac
+      cat "$FIX/extract.json"; exit 0 ;;
+    -mode=binary) cat "$FIX/scan.json"; exit 0 ;;
+  esac
+done
+exit 2
+SH
+alpha="$ROOT/usr/bin/alpha"; beta="$ROOT/usr/bin/beta"
+elf "$alpha"; elf "$beta"
+run file:///db1
+adir="$OUTDIR/usr_bin_alpha"; bdir="$OUTDIR/usr_bin_beta"
+named=$(grep -F -- "usr/bin/alpha" <<<"$ERR" | grep -F -- "boom")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif ! called "govulncheck -mode=extract $beta"; then fail "$name" "the scan stopped: no call: govulncheck -mode=extract $beta" "--- calls:" "$(cat "$CALLS")" "--- stderr:" "$ERR"
+elif ! called "govulncheck -mode=binary -db file:///db1 -format json $bdir/extract.json"; then fail "$name" "no call: govulncheck -mode=binary -db file:///db1 -format json $bdir/extract.json" "--- calls:" "$(cat "$CALLS")"
+elif ! cmp -s "$FIX/extract.json" "$bdir/extract.json" || ! cmp -s "$FIX/scan.json" "$bdir/scan.json"; then fail "$name" "$bdir does not hold the extract and scan govulncheck printed" "$(ls -la "$bdir" 2>&1)"
+elif [ -e "$adir/extract.json" ] || [ -e "$adir/scan.json" ]; then fail "$name" "$adir holds an extract or a scan, where govulncheck produced nothing" "$(ls -la "$adir" 2>&1)"
+elif grep -E '^govulncheck .*-mode=binary' "$CALLS" | grep -qF -- "$adir"; then fail "$name" "govulncheck -mode=binary run on alpha's failed extract" "--- calls:" "$(cat "$CALLS")"
+elif [ -e "$adir/refused" ]; then fail "$name" "$adir holds refused, where the tool broke" "$(cat "$adir/refused")"
+elif [ "$(grep -c . <<<"$named")" -ne 1 ]; then fail "$name" "not exactly one stderr line names usr/bin/alpha and govulncheck's reason, boom" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
