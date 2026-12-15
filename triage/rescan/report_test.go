@@ -282,6 +282,60 @@ func TestBuildIssues_BodyHasMarkerAndRequiredSections(t *testing.T) {
 	}
 }
 
+// The fix box of the Triage list asks for a pull request that names this
+// issue by number, in its description or in a comment, with no closing keyword
+// (Req 6.5). The issue's page then lists the pull request that carried the fix
+// out, while the issue still closes only on the rescan's evidence (6.52 to
+// 6.54). Of the three issues closed as fixed since September, only #112 lists
+// its fix.
+func TestBuildIssues_FixCheckboxAsksThePullRequestToNameTheIssue(t *testing.T) {
+	in := Inputs{
+		Aperture: defaultAperture,
+		Reports: []TrivyReport{
+			rep(grafanaRef, vuln("CVE-2024-0001", "libcrypto3", "3.1.4-r5", "3.1.4-r6", "CRITICAL", "t", "https://x/1")),
+		},
+		EPSS:     map[string]EPSSScore{},
+		KEV:      map[string]bool{},
+		Existing: map[string]bool{},
+	}
+
+	iss, ok := findIssue(BuildIssues(in), "CVE-2024-0001")
+	if !ok {
+		t.Fatalf("expected an issue for CVE-2024-0001")
+	}
+	_, triage, found := strings.Cut(iss.Body, "### Triage\n")
+	if !found {
+		t.Fatalf("body has no Triage section\n---body---\n%s", iss.Body)
+	}
+	var fixBoxes []string
+	for _, line := range strings.Split(triage, "\n") {
+		if strings.HasPrefix(line, "- [ ] ") && strings.Contains(line, "fix") {
+			fixBoxes = append(fixBoxes, line)
+		}
+	}
+	if len(fixBoxes) != 1 {
+		t.Fatalf("want one Triage checkbox about a fix, got %d: %q\n---body---\n%s", len(fixBoxes), fixBoxes, iss.Body)
+	}
+	box := fixBoxes[0]
+
+	// Each part a reader of the box needs, checked on its own.
+	for _, want := range []string{
+		"version-bump", // the two kinds of fix pull request
+		"rebuild",
+		"pull request",
+		"names this issue", // by its number
+		"number",
+		"description", // where: the description or a comment
+		"comment",
+		"no closing keyword", // the issue closes on the rescan's evidence only
+		"Req 6.5",
+	} {
+		if !strings.Contains(box, want) {
+			t.Errorf("fix checkbox lacks %q\nbox: %s", want, box)
+		}
+	}
+}
+
 func TestBuildIssues_TitleAndLabels(t *testing.T) {
 	in := Inputs{
 		Aperture: defaultAperture,
