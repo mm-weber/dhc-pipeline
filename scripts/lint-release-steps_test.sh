@@ -335,6 +335,65 @@ if grep -qE '^::error file=.*::lint-release-steps: .*smoke.*Req 5\.11' <<<"$out"
 expect "a release job without the step smoke, the pull request's start, is refused by name (Req 5.11)" 1 "$rc" "$out
 an ::error line names smoke and Req 5.11: $named" "an ::error line names smoke and Req 5.11: yes"
 
+# 6: Req 5.11, 5.12, the pull request's start held to the contract of 5
+#    (slice 1.9). A smoke step that deviates from it in exactly one way is
+#    refused by name, each shape below on its own: exit 1 and exactly one
+#    ::error line, which names smoke and ends with the requirement the
+#    deviation breaks, matched as a line as in 5. Req 5.11, which image is
+#    started, when and on which platform, for every shape but no-name;
+#    Req 5.12 for no-name, since NAME picks the check whose text, its
+#    ${VERSION} the definition's version, the start must print, and the
+#    definition its failure names. The shapes, each a change of GOOD_STEPS:
+#      after-localreg     the step after localreg: the local registry and the scans read an image nobody started
+#      before-build       the step before build: there is no image to start yet
+#      always             if: always(): it runs on every event, after a failed build too
+#      no-condition       no if: it runs on main too, where the build loads no image
+#      ref-from-tags      REF ${{ steps.meta.outputs.tags }}: docker may pull a published image of that tag, not the one built
+#      no-name            no NAME in env: smoke.sh is handed no definition, so no check
+#      expression-in-run  ${{ matrix.name }} spliced into the shell in place of "$NAME"
+#      arm64              linux/arm64: a pull request builds and loads linux/amd64 alone
+#    GOOD_STEPS itself is the shape 3 and 4 accept.
+report=""; wrong=0
+PR_IF=$'        if: github.event_name == \'pull_request\'\n'
+PR_NAME=$'          NAME: ${{ matrix.name }}\n'
+amd64=linux/amd64; arm64=linux/arm64
+for shape in after-localreg before-build always no-condition ref-from-tags no-name expression-in-run arm64; do
+  smoke=$SMOKE_PR; req=5.11
+  case "$shape" in
+    after-localreg)    before="$STEP_META$STEP_BUILD$STEP_LOCALREG$SMOKE_PR$STEP_MANIFESTS$STEP_RELSCAN" ;;
+    before-build)      before="$STEP_META$SMOKE_PR$STEP_BUILD$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN" ;;
+    always)            smoke=${SMOKE_PR/"$PR_IF"/$'        if: always()\n'} ;;
+    no-condition)      smoke=${SMOKE_PR/"$PR_IF"/} ;;
+    ref-from-tags)     smoke=${SMOKE_PR/steps.build.outputs.imageid/steps.meta.outputs.tags} ;;
+    no-name)           smoke=${SMOKE_PR/"$PR_NAME"/}; req=5.12 ;;
+    expression-in-run) smoke=${SMOKE_PR/'"$NAME"'/'${{ matrix.name }}'} ;;
+    arm64)             smoke=${SMOKE_PR/"$amd64"/"$arm64"} ;;
+  esac
+  case "$shape" in
+    after-localreg|before-build) ;;
+    *) before="$STEP_META$STEP_BUILD$smoke$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN" ;;
+  esac
+  fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$before"
+  out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+  [ "$rc" -eq 1 ] || wrong=$((wrong+1))
+  if grep -qE "^::error file=.*::lint-release-steps: .*smoke.*\(Req $req\)\$" <<<"$out"; then named=yes; else named=no; fi
+  report="$report
+$shape: exit $rc
+$shape: ::error lines: $(grep -c '^::error' <<<"$out")
+$shape: the line names smoke and Req $req: $named
+$shape: said: $out"
+done
+# The exit slot carries how many shapes got an exit other than 1, so it is 0.
+expect "a smoke step that deviates from the contract in one way is refused by name (Req 5.11, 5.12)" 0 "$wrong" "$report" \
+  "after-localreg: exit 1" "after-localreg: ::error lines: 1" "after-localreg: the line names smoke and Req 5.11: yes" \
+  "before-build: exit 1" "before-build: ::error lines: 1" "before-build: the line names smoke and Req 5.11: yes" \
+  "always: exit 1" "always: ::error lines: 1" "always: the line names smoke and Req 5.11: yes" \
+  "no-condition: exit 1" "no-condition: ::error lines: 1" "no-condition: the line names smoke and Req 5.11: yes" \
+  "ref-from-tags: exit 1" "ref-from-tags: ::error lines: 1" "ref-from-tags: the line names smoke and Req 5.11: yes" \
+  "no-name: exit 1" "no-name: ::error lines: 1" "no-name: the line names smoke and Req 5.12: yes" \
+  "expression-in-run: exit 1" "expression-in-run: ::error lines: 1" "expression-in-run: the line names smoke and Req 5.11: yes" \
+  "arm64: exit 1" "arm64: ::error lines: 1" "arm64: the line names smoke and Req 5.11: yes"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-release-steps tests passed"
