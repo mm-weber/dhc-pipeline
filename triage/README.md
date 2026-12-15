@@ -209,8 +209,8 @@ Its **findings** are non-gating (evidence, never a second gate; Req 6.13).
 That the evidence exists is gated: the step "govulncheck evidence gate
 (Req 6.13)" fails the leg by name when govulncheck did not install after
 three attempts, the image filesystem could not be exported, the ELF files
-could not all be listed, or a Go binary produced no output (finding F21,
-2026-12-02). For example, a listed function present in grafana's binary leaves
+could not all be listed, a Go binary produced no output (finding F21,
+2026-12-02), or the scan could not read a Go binary precisely (Req 6.16). For example, a listed function present in grafana's binary leaves
 the pull request green and shows in the table below; a govulncheck that crashed
 on that binary turns it red, naming the binary. The JSON govulncheck wrote
 per binary is uploaded with the scan reports (`gv/` in the

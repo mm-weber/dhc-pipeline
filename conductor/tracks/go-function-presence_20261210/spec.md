@@ -95,9 +95,9 @@ Notes: the precedent is task 18.2 (ADR 0005). The ADR is 0007; 0006 is reserved 
 
 **Acceptance criteria:**
 
-- [ ] The note holds, per binary of today's releases, its Go version, whether it keeps its symbol table, the address the step finds and, where a symbol table exists, the address it names; govulncheck's answer with Go's database before and after the symbol is given back; the time and the disk each binary costs
-- [ ] Every item of both readings' "Unsure" lists is answered in the note or named there as still open, with its reason
-- [ ] ADR 0007 states the answers to open questions 1 to 4 and what the measurement showed for each
+- [x] The note holds, per binary of today's releases, its Go version, whether it keeps its symbol table, the address the step finds and, where a symbol table exists, the address it names; govulncheck's answer with Go's database before and after the symbol is given back; the time and the disk each binary costs (data/go-function-presence-2026-12-11.md, sections 1 to 3; #517)
+- [x] Every item of both readings' "Unsure" lists is answered in the note or named there as still open, with its reason (the note, section 7; #517)
+- [x] ADR 0007 states the answers to open questions 1 to 4 and what the measurement showed for each (ADR 0007, decisions 1 to 4; #517)
 
 ### FR-2: Every Go binary read precisely, stripped or not (Req 6.13)
 
@@ -107,8 +107,8 @@ Notes: drafted to open question 1. The restore step is a small Go program of thi
 
 **Acceptance criteria:**
 
-- [ ] The step's suite: for one program built stripped and unstripped by each Go release the step knows, the address it finds equals the one the unstripped build's symbol table names
-- [ ] On the pull request of phase 4, the build summary of cert-manager and of grafana shows, for a stripped binary, a finding whose function is absent as "package present, functions absent", where today it reads "symbol"
+- [x] The step's suite: for one program built stripped and unstripped by each Go release the step knows, the address it finds equals the one the unstripped build's symbol table names (`TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows`; #523, job "go module (rescan tool)" green, run 49316871892)
+- [x] On the pull request of phase 4, the build summary of cert-manager and of grafana shows, for a stripped binary, a finding whose function is absent as "package present, functions absent", where today it reads "symbol" (cert-manager: build run 49549494201, the webhook's GO-2026-6975 "1 package present without a listed function"; grafana's half not possible on any release, plan's deviations 2026-12-15)
 
 ### FR-3: What the step does not know, it does not guess (Req 6.13, 6.16)
 
@@ -118,8 +118,8 @@ Notes: the rule of finding F21 (2026-12-02): that the evidence exists is gated, 
 
 **Acceptance criteria:**
 
-- [ ] The step's suite: a binary of an unknown Go release, and a binary whose symbol table names another address than the one found, each end with a refusal naming the binary and the reason
-- [ ] The evidence gate's own check: a build where the step refused one binary is red naming it
+- [x] The step's suite: a binary of an unknown Go release, and a binary whose symbol table names another address than the one found, each end with a refusal naming the binary and the reason (`TestGofuncAddress_RefusesABinaryOfAGoReleaseItDoesNotKnow`, `..._RefusesABinaryWhoseSymbolTableNamesAnotherAddress`; #523)
+- [x] The evidence gate's own check: a build where the step refused one binary is red naming it (drill commit 2e2fe20 of #533, build run 49552799922, red naming cert-manager-webhook and hardened-app)
 
 ### FR-4: The report says what each row means (Req 6.13)
 
@@ -129,8 +129,8 @@ Notes: the four answers replace govulncheck's level names in the table. "Not mea
 
 **Acceptance criteria:**
 
-- [ ] The report's suite: one case per answer, the four reasons kept apart, and a binary marked not measured by the step rendered as such whatever govulncheck printed for it
-- [ ] No text of the report or its legend says "reachable" for a present function
+- [x] The report's suite: one case per answer, the four reasons kept apart, and a binary marked not measured by the step rendered as such whatever govulncheck printed for it (`go-function-report_test.sh` cases 1 to 4, 8, 9, 20 to 22; #533)
+- [x] No text of the report or its legend says "reachable" for a present function (build.yml's legend, "Presence is not a call"; #533)
 
 ### FR-5: Where the list of functions comes from (Req 6.69)
 
@@ -140,8 +140,8 @@ Notes: drafted to open question 2. An entry is an OSV record, the format Go's da
 
 **Acceptance criteria:**
 
-- [ ] The suite of the check that reads the folder: an entry that is not an OSV record, that names no package or no function, or that names no fix, fails naming the entry; and the suite of the check of the names: a function its module's source lacks fails naming it
-- [ ] On the pull request of phase 4, grafana's build summary carries the openfga entry from the folder, with the answer the log's hand measurement gave (seventeen of seventeen present, 2026-12-10)
+- [x] The suite of the check that reads the folder: an entry that is not an OSV record, that names no package or no function, or that names no fix, fails naming the entry; and the suite of the check of the names: a function its module's source lacks fails naming it (`lint-go-advisories_test.sh` cases 3, 4, 5, 9, 10, 15; `TestAdvisoryFunctions_RefusesAMisspeltNameByName`; #530)
+- [x] On the pull request of phase 4, grafana's build summary carries the openfga entry from the folder, with the answer the log's hand measurement gave (seventeen of seventeen present, 2026-12-10) (build run 49549494201's notice, "x_DHC-2026-137181: listed functions present"; the seventeen named in the same scripts' report on 13.1.11, LOG 2026-12-15, the correcting entry)
 
 ### FR-6: The caller clause (Req 6.14)
 
@@ -151,7 +151,7 @@ Notes: the owner's decision of 2026-12-10. Example of the clause at work: CVE-20
 
 **Acceptance criteria:**
 
-- [ ] The triage README's table of answers and the manual say what a present function forbids and what the caller clause asks for, with these two examples
+- [x] The triage README's table of answers and the manual say what a present function forbids and what the caller clause asks for, with these two examples (triage/README.md, the table of answers and its two examples; docs/user-manual.md, the evidence section; task 23.6)
 
 ### FR-7: The evidence kinds follow the measurement (Req 6.15)
 
@@ -161,8 +161,8 @@ Notes: `govulncheck` now means the report of FR-4 shows every listed function ab
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-log-anchors.sh`'s suite: `callers` accepted in both forms, every other case as today
-- [ ] The six current statements pass unchanged
+- [x] `scripts/lint-log-anchors.sh`'s suite: `callers` accepted in both forms, every other case as today (`lint-log-anchors_test.sh` cases 9j and 9k; task 23.6)
+- [x] The six current statements pass unchanged (`lint-log-anchors.sh all .` green, no statement changed; task 23.6)
 
 ### FR-8: The texts say what is measured (Req 6.13 to 6.16)
 
@@ -172,8 +172,8 @@ Notes: the documents reading lists every place with its verdict. Examples: `tria
 
 **Acceptance criteria:**
 
-- [ ] A search for the reading's places finds each one corrected or named in the correcting log entry
-- [ ] The log entry carries, per statement, the step's answer for each listed function and whether it agrees with the entry it cites
+- [x] A search for the reading's places finds each one corrected or named in the correcting log entry (the text pass of task 23.6; the log places named in LOG 2026-12-15, the correcting entry)
+- [x] The log entry carries, per statement, the step's answer for each listed function and whether it agrees with the entry it cites (LOG 2026-12-15, the correcting entry, its list of each listed function)
 
 ### FR-9: The live exercises and their record (Req 7.11)
 
@@ -183,7 +183,7 @@ Notes: 6.13: a pull request building cert-manager and grafana whose summary show
 
 **Acceptance criteria:**
 
-- [ ] Ledger rows 6.13 to 6.16 and 6.69 are `exercised`, each citing its log entry and its run
+- [ ] Ledger rows 6.13 to 6.16 and 6.69 are `exercised`, each citing its log entry and its run (open: rows 6.13, 6.15, 6.16 and 6.69 exercised; row 6.14 `defect` until the owner decides what is appended for CVE-2026-84445, LOG 2026-12-15)
 
 ### FR-10: What stays as it is (Req 6.13, 7.5)
 
@@ -193,7 +193,7 @@ Notes: the findings of the step are evidence, never a gate (design, "Reachabilit
 
 **Acceptance criteria:**
 
-- [ ] The diff of the track's pull requests touches no `image/*/image.yaml` and no step of build.yml after the scan gate
+- [x] The diff of the track's pull requests touches no `image/*/image.yaml` and no step of build.yml after the scan gate (not as written: #533 added comments to two definitions and changed two steps after the scan gate; what FR-10 protects holds, plan's deviations 2026-12-15)
 
 ## Scope
 

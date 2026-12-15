@@ -5916,6 +5916,7 @@ callers are read, so no decision taken on them changes.
 | 2026-10-13, TRANSFER, the server binary, four findings; TRANSFER, the two plugins, stdlib HTTP/2 and ECH | presence read as all that can be said on a stripped plugin |
 | 2026-10-13, Measured, and what govulncheck says about a stripped binary | the fact stated right, then mapped to the report's `not measured` row |
 | 2026-10-18, ACCEPT, golang-jwt `ParseUnverified`; 2026-10-25, RE-DECIDED; 2026-10-29, the regression; 2026-11-05, the private report | "reachable": it is present, and `/whoami` calls it, so the acceptance stands under the caller clause |
+| 2026-10-21, not affected, CVE-2026-100351 (#274), CVE-2026-100353 (#276), CVE-2026-100349 (#287); 2026-10-23, CVE-2026-100352 (#275) | a reading of the server's function table, or of its disassembly, filed under 6.15's structural basis; under 6.15 as reworded it is an absence basis, and for #275 a call-site basis |
 | 2026-12-02, the six execute-path statements name their evidence kind (F22) | the kind `govulncheck` as "finds no reachable vulnerable symbol"; since this day it means every listed function absent, and `callers` is a fourth kind |
 
 **The six statements, read with the step.** The step's two scripts at main
@@ -5935,6 +5936,22 @@ were read instead: 13.1.7 (amd64 e4f626e9), 13.1.5 (amd64 8c047d86) and 13.0.4
 | CVE-2026-100352, GO-2026-6795 | function-table | 13.1.7 | listed functions present, 24 | yes on presence; the caller clause's first case: `Schema.VisitJSON` runs on every alerting-rule write, and the 2020-12 validator inside it is chosen only by an option set in a function nothing calls |
 | CVE-2026-42151, GO-2026-5710 | structural | 13.0.4 | not measured: Go's entry names no function | nothing to compare (Req 6.16); the structural basis stands alone |
 | CVE-2026-84445, GO-2026-6443 | function-table | 13.1.5 | listed functions present: `internal/transport.http2Server.HandleStreams` and `.operateHeaders`, in the server and both plugins | **no**: the entry read the xDS packages and `grpc.NewServer`, not these two transport functions or their callers |
+
+**Each listed function, as the step answered** (13.1.7's server for the
+four kin-openapi statements, 13.1.5's three binaries for CVE-2026-84445):
+
+- CVE-2026-100351, two listed, both absent: `openapi3filter.ValidationHandler.ServeHTTP`, `.validateRequest`.
+- CVE-2026-100353, fourteen listed, all absent: `openapi3filter.MultipartBodyDecoder`, `UrlencodedBodyDecoder`, `ValidateParameter`, `ValidateRequest`, `ValidateRequestBody`, `ValidateResponse`, `ValidationHandler.ServeHTTP`, `buildResObj`, `cookieParamDecoder.DecodeObject`, `headerParamDecoder.DecodeObject`, `pathParamDecoder.DecodeObject`, `urlValuesDecoder.DecodeArray`, `.DecodeObject`, `.parseArray`. The entry named nine of them; the other five lie in the package it read as holding no function.
+- CVE-2026-100349, eight listed, all absent: the first seven of the list above, and `decodeValue`.
+- CVE-2026-100352, twenty-four listed, all present: `openapi3.Schema.VisitJSON`, `T.ValidateSchemaJSON`, and the `Validate` method of `Callback`, `CallbackRef`, `Components`, `Content`, `Encoding`, `Header`, `HeaderRef`, `MediaType`, `Operation`, `Parameter`, `ParameterRef`, `Parameters`, `PathItem`, `Paths`, `RequestBody`, `RequestBodyRef`, `Response`, `ResponseRef`, `Responses`, `Schema`, `SchemaRef`, `T`. The entry read the callers of `VisitJSON`, `T.Validate`, `MediaType.Validate` and `Parameter.Validate`, and for the rest the two calls from outside the module and the spec-time validation nothing calls.
+- CVE-2026-42151: Go's entry lists none.
+- CVE-2026-84445, three listed: `internal/transport.http2Server.HandleStreams` and `.operateHeaders` present, `internal/xds/server.RouteAndProcess` absent, in the server and in both plugins alike.
+
+The same run on 13.1.11 answers the hand-written openfga entry
+(`x_DHC-2026-137181`, triage/go-advisories) in the server as `listed functions
+present`, naming all seventeen of its functions, the answer the hand
+measurement of 2026-12-10 gave; build run 49549494201's notice gives the answer
+without the count.
 
 **CVE-2026-84445.** Its statement names the version-independent product
 `pkg:oci/grafana`. Under 6.14 as reworded, two listed functions present forbid
