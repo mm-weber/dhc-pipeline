@@ -15,15 +15,17 @@
 # affected range holds the binary's module version. The answer is computed here, from the
 # extract and the advisory's OSV entry (affected[].ecosystem_specific.imports), not from
 # govulncheck's findings: those hide the unexported functions of a package where an exported
-# one is found. An import limited to another goos or goarch than the binary's does not count.
+# one is found. Only the parts (affected[]) whose module has a finding count, and an import limited
+# to another goos or goarch than the binary's does not count.
 # A row's answer is one of four:
 #   listed functions present             some listed function is in the extract under its
 #                                        package; the row names every one held, sorted
 #   package present, no listed function  no listed function is held, a listed package is
 #   no listed package present            none of the listed packages is held
-#   not measured, with its reason        the advisory names no function; the step refused the
-#                                        binary (Req 6.16: what was not read proves nothing);
-#                                        the advisory's names are in unverified
+#   not measured, with its reason        a part that counts, or the advisory, names no function;
+#                                        the step refused the binary (Req 6.16: what was not
+#                                        read proves nothing); the advisory's names are in
+#                                        unverified
 # Presence is not a call: a function held says the code is in the binary, not that it runs.
 # Each row names its source, Go's database or triage/go-advisories for an id starting x_
 # (Req 6.69). Go's entry and an x_ entry sharing an id or alias make one row: the x_ entry's while
@@ -60,12 +62,18 @@ $ex[1] as $body
 | ($unverified | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join("\t"))})
    | from_entries) as $unv
 # One row per advisory with a finding. It names every module its findings name, each once with its
-# version: one advisory can affect a dependency and the standard library at once.
+# version: one advisory can affect a dependency and the standard library at once. Only the parts
+# (affected[]) whose module has a finding apply: another module's functions say nothing about the
+# code of the module found, and a part that applies but lists no function leaves it unmeasured.
 | [ $scan[] | .finding? // empty ]
 | group_by(.osv)
-| map({ id: .[0].osv, modules: ([ .[].trace[0] | (.module // "") + " " + (.version // "") ] | unique),
-        imports: [ $osv[.[0].osv].affected[]?.ecosystem_specific.imports[]? | select(for_binary($body)) ],
-        names: ([.[0].osv] + ($osv[.[0].osv].aliases // [])) })
+| map(([ .[].trace[0].module // empty ] | unique) as $found
+      | [ $osv[.[0].osv].affected[]? | select(.package.name as $m | any($found[]; . == $m)) ] as $parts
+      | { id: .[0].osv, modules: ([ .[].trace[0] | (.module // "") + " " + (.version // "") ] | unique),
+          imports: [ $parts[].ecosystem_specific.imports[]? | select(for_binary($body)) ],
+          bare: ([ $parts[] | select(((.ecosystem_specific.imports // []) | length) == 0) | .package.name ]
+                 | unique),
+          names: ([.[0].osv] + ($osv[.[0].osv].aliases // [])) })
 # The folder's entry exists only while Go's names no function (Req 6.69). Where both have a finding
 # and are one advisory, one row: the folder's while Go's names none; once Go's names functions,
 # Go's, saying which file of the folder can be deleted.
@@ -93,6 +101,7 @@ $ex[1] as $body
 # A name the step could not find in the module's source makes the whole list untrusted (Req 6.69),
 # so the row is not measured and names no function, whatever the extract holds.
 | (if $why != null then "not measured: " + $why
+   elif (.bare | length) > 0 then "not measured: the part for " + (.bare | join(", ")) + " names no function"
    elif ($present | length) > 0 then "listed functions present"
    elif any(.imports[].path; . as $p | $held | has($p)) then "package present, no listed function"
    elif (.imports | length) > 0 then "no listed package present"
