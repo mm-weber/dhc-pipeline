@@ -69,6 +69,18 @@ if [ -n "$REPORT" ]; then
 else
   case "$CONSUMER" in
     trivy)
+      # Any TRIVY_ variable stops the consumer's scan before Trivy starts (Req 6.70;
+      # the owner's decision B of 2026-12-15). Measured on Trivy 0.77.0 offline that
+      # day, with the three flags below given, TRIVY_SKIP_DIRS and three more still
+      # emptied a report, so the portability block would compare an empty scan.
+      trivy_env=()
+      for name in $(compgen -e); do
+        case "$name" in TRIVY_*) trivy_env+=("$name") ;; esac
+      done
+      if [ "${#trivy_env[@]}" -gt 0 ]; then
+        err "the environment sets ${trivy_env[*]}, which Trivy reads as its own settings and which can hide findings, so ${REF} was not scanned (Req 6.70)"
+        exit 1
+      fi
       # None of Trivy's own inputs (Req 6.70). Measured on 0.77.0 offline: a
       # trivy.yaml in the working directory is loaded unasked, a .trivyignore is
       # read by default, and TRIVY_IGNORE_POLICY still hid CVE-2022-28346 with
