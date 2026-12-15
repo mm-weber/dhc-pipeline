@@ -148,10 +148,16 @@ while IFS= read -r rel; do
   done
   # Each hand-written entry is checked at the version of its module this binary carries: a name
   # missing there would read as absent in govulncheck without a word (FR-5, Req 6.69).
-  # A module replaced in go.mod by the same path at another version holds that version's code, the
-  # one govulncheck matches, so its names are checked there.
+  # Lines <module><TAB><version><TAB><replacement>. A module replaced in go.mod by the same path at
+  # another version holds that version's code, the one govulncheck matches, so its names are checked
+  # there. One replaced by another path or a local directory holds code that is not the module's at
+  # any version: the third field names the replacement, and its names cannot be checked.
   modules=$(jq -r 'select(type == "object" and has("modules")) | .modules[]?
-      | .Path + "\t" + (if (.Replace // {}).Path == .Path then (.Replace.Version // .Version) else .Version end)' \
+      | .Path + "\t" + ((.Replace // {}) as $r
+        | if $r.Path == null then .Version + "\t"
+          elif $r.Path == .Path and ($r.Version // "") != "" then $r.Version + "\t"
+          else .Version + "\t" + $r.Path + (if ($r.Version // "") != "" then "@" + $r.Version else "" end)
+          end)' \
     "$dir/extract.json" 2>"$tmp/err") && code=0 || code=$?
   if [ "$code" -ne 0 ]; then
     broken "jq on extract.json" "$code"
@@ -169,6 +175,12 @@ while IFS= read -r rel; do
     fi
     version=$(awk -F'\t' -v m="$module" '$1 == m { print $2; exit }' <<<"$modules")
     [ -n "$version" ] || continue
+    replaced=$(awk -F'\t' -v m="$module" '$1 == m { print $3; exit }' <<<"$modules")
+    if [ -n "$replaced" ]; then
+      printf '%s\t%s\n' "$id" "$module is replaced by $replaced, so its source is not that module's at any version" \
+        >>"$dir/unverified"
+      continue
+    fi
     advisory-functions -version "$version" "$entry" >/dev/null 2>"$tmp/err" && code=0 || code=$?
     if [ "$code" -ne 0 ]; then
       reason=$(head -n1 "$tmp/err")
