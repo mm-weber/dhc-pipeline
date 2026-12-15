@@ -313,6 +313,53 @@ func TestAdvisoryFunctions_LeavesTheModuleItRunsFromUntouched(t *testing.T) {
 	}
 }
 
+// Req 6.69: a module the proxy cannot serve leaves its names unchecked. It is
+// refused by name, on one stderr line naming the entry and the module at its
+// version, and the entries after it are still checked. v1.18.3 lies inside the
+// suite's range, so the range check lets the entry through to the fetch.
+func TestAdvisoryFunctions_RefusesAModuleThatCannotBeFetched(t *testing.T) {
+	proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	})
+	refused := writeEntry(t, "x_DHC-2026-90001", "example.com/nosuch", "v1.18.3",
+		"example.com/nosuch/internal/graph",
+		"union")
+	good := writeEntry(t, "x_DHC-2026-90002", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+
+	exit, stdout, stderr := runAdvisoryFunctions(t, proxy, refused, good)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1 (stdout: %q, stderr: %q)", exit, stdout, stderr)
+	}
+	if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+		t.Errorf("stderr is %q; want one line for the one module", stderr)
+	}
+	for _, want := range []string{"x_DHC-2026-90001", "example.com/nosuch@v1.18.3", "could not be fetched"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q does not name %q", stderr, want)
+		}
+	}
+	if strings.Contains(stderr, "x_DHC-2026-90002") {
+		t.Errorf("stderr %q names the good entry x_DHC-2026-90002", stderr)
+	}
+	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, "\n") {
+		t.Errorf("stdout is %q; want one line, for the good entry", stdout)
+	}
+	if !strings.Contains(stdout, "x_DHC-2026-90002") {
+		t.Errorf("stdout %q does not name the good entry x_DHC-2026-90002", stdout)
+	}
+	if strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q has a line for the refused entry x_DHC-2026-90001", stdout)
+	}
+	// The count stands on its own, not as a digit of the id or the version.
+	if !regexp.MustCompile(`(^|[^\w.])4([^\w.]|$)`).MatchString(stdout) {
+		t.Errorf("stdout %q does not say that 4 functions were found", stdout)
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
@@ -461,7 +508,14 @@ func runAdvisoryFunctionsIn(t *testing.T, work, proxy string, entries ...string)
 	}
 	sandbox := t.TempDir()
 	home := filepath.Join(sandbox, "home")
-	if err := os.MkdirAll(home, 0o755); err != nil {
+	// The go command keeps telemetry counters under HOME, written by a child
+	// process that can outlive it and race t.TempDir's removal. Off, it writes
+	// nothing there.
+	telemetry := filepath.Join(home, ".config", "go", "telemetry")
+	if err := os.MkdirAll(telemetry, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(telemetry, "mode"), []byte("off"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	modcache := filepath.Join(sandbox, "modcache")
