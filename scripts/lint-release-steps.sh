@@ -81,6 +81,19 @@
 # one fails (GitHub's default shell is bash -e), and the step fails if any
 # did.
 #
+# Req 5.14: on a pull request a changed check builds its definition, as an
+# accepted-risk file builds its image (Req 6.9). The job holding the step
+# whose id is `detect` (the affected definitions) must have, as one line of
+# that step's run, blanks around it stripped, exactly
+#   names="$names $(smoke_changed "${RUNNER_TEMP}/base-policy.yaml" catalogue-policy.yaml)"
+# which adds the definitions whose check differs between the base's policy
+# file and the head's (scripts/definition-lib.sh). Without it a pull request
+# that only edits a check builds nothing, and a text the image never prints
+# is found at that image's next build, on main. The line is held whole, not
+# as a substring, so a line commented out, or a call that compares the head
+# with itself (smoke_changed "catalogue-policy.yaml" catalogue-policy.yaml),
+# is refused by name. A workflow with no step `detect` is refused too.
+#
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing `relscan` step or an unreadable file is a refusal, not a vacuous
 # pass, because a lint that cannot find the boundary it measures from has
@@ -256,6 +269,16 @@ else:
         err(f"step '{rname}' (id: smokerel) sets NAME to '{renv.get('NAME') or ''}'; it is ${{{{ matrix.name }}}}, the definition whose check the start must print and whose name its failure carries (Req 5.12)")
     if str(rel.get("run") or "").strip() != REL_RUN:
         err(f"step '{rname}' (id: smokerel) must run exactly the three lines {REL_RUN!r}, so every declared platform is started, even after one fails, and the step fails if any did (Req 5.11)")
+
+# Req 5.14: on a pull request a changed check builds its definition.
+SMOKE_CHANGED = 'names="$names $(smoke_changed "${RUNNER_TEMP}/base-policy.yaml" catalogue-policy.yaml)"'
+detect_job = next((n for n, j in jobs.items() if any(s.get("id") == "detect" for s in ((j or {}).get("steps") or []))), None)
+if detect_job is None:
+    err(f"no job has a step with id: detect, so nothing adds to a pull request's build the definitions whose smoke check it changed; the affected-definitions step needs the line {SMOKE_CHANGED} (Req 5.14)")
+else:
+    detect = next(s for s in jobs[detect_job].get("steps") if s.get("id") == "detect")
+    if SMOKE_CHANGED not in [line.strip() for line in str(detect.get("run") or "").splitlines()]:
+        err(f"step with id: detect in job '{detect_job}' has no line {SMOKE_CHANGED}, so a pull request that only edits a smoke check builds nothing and a text the image never prints is found at that image's next build, on main; it builds the definitions whose check changed, as an accepted-risk file builds its image (Req 5.14)")
 if violations:
     print(f"lint-release-steps: {violations} violation(s)")
     sys.exit(1)
@@ -264,4 +287,5 @@ print(f"lint-release-steps: job '{scan_job}' releases one definition at a time o
 print(f"lint-release-steps: step '{steps[ti].get('name')}' runs scripts/apply-tags.sh only on main with IMAGE, DIGEST and TAGS from steps.meta and steps.build, NAME from matrix.name and RUN_SHA from github.sha, after crane is installed (Req 2.34 to 2.36)")
 print(f"lint-release-steps: step '{steps[si].get('name')}' starts the image the build loaded, by its id, on a pull request alone, after the build and before the local registry, running scripts/smoke.sh with NAME from matrix.name on linux/amd64 (Req 5.11, 5.12)")
 print(f"lint-release-steps: step '{steps[ri].get('name')}' starts every declared platform of the pushed digest on main, after the manifests and before the release-time scan, under the manifests step's condition, each platform tried and the step failing if any did (Req 5.11, 5.12)")
+print(f"lint-release-steps: step with id: detect in job '{detect_job}' adds to a pull request's build the definitions whose smoke check differs from the base's, through smoke_changed, as an accepted-risk file adds its image (Req 5.14, 6.9)")
 PY
