@@ -287,7 +287,9 @@ proof_of() { # root, definition
 # per field, so the start would take the text's first line for the whole and
 # ask less than the check says. So is an argument holding one, named in the
 # refusal: the start would cut it in two and start the image with arguments
-# nobody declared. Every refusal comes before any line is printed.
+# nobody declared. So is a part of the entrypoint holding one, named too: the
+# image would be started with a program nobody declared. Every refusal comes
+# before any line is printed.
 smoke_check() { # root, definition -> "text\t<text>", then "arg\t<value>" per argument, then "entrypoint\t<part>" per part
   python3 - "${1%/}" "$2" <<'PY'
 import os, sys, yaml
@@ -304,6 +306,9 @@ if "\n" in check["text"]:
 for value in check.get("args") or []:
     if "\n" in str(value):
         refuse(f"the smoke check of '{name}' holds a line break in its argument {str(value)!r}; the output is one line per field, so the start would cut the argument in two and start the image with arguments nobody declared: write each argument on one line")
+for part in check.get("entrypoint") or []:
+    if "\n" in str(part):
+        refuse(f"the smoke check of '{name}' holds a line break in its entrypoint's part {str(part)!r}; the output is one line per field, so the start would cut the part in two and start the image with a program nobody declared: write each part on one line")
 print(f"text\t{check['text']}")
 for value in check.get("args") or []:
     print(f"arg\t{value}")
