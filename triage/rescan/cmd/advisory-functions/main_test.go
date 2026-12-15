@@ -557,6 +557,44 @@ func TestAdvisoryFunctions_ReadsAModuleThatAsksForANewerGo(t *testing.T) {
 	}
 }
 
+// Req 6.69: when the go command fails before it prints any JSON, its reason is
+// on its own stderr, and "exit status 1" alone says nothing about what to fix
+// (review finding 6). Run from a module, as CI runs it from triage/rescan, a
+// GOFLAGS naming a go.mod that does not exist makes it fail so, with the one
+// line "go: open nope.mod: ...". The refusal carries that reason on the
+// entry's line.
+func TestAdvisoryFunctions_KeepsTheGoCommandsReasonWhenItPrintsNoJSON(t *testing.T) {
+	proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	})
+	entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+	module := t.TempDir()
+	if err := os.WriteFile(filepath.Join(module, "go.mod"), []byte("module example.com/caller\n\ngo 1.25\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	exit, stdout, stderr := runAdvisoryFunctionsWith(t, module, proxy, []string{"GOFLAGS=-modfile=nope.mod"}, entry)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1 (stdout: %q, stderr: %q)", exit, stdout, stderr)
+	}
+	if strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q has a line for the refused entry", stdout)
+	}
+	if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+		t.Errorf("stderr is %q; want one line", stderr)
+	}
+	// nope.mod is named only by the go command's own message.
+	for _, want := range []string{"x_DHC-2026-90001", "nope.mod"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q does not name %q", stderr, want)
+		}
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
@@ -711,6 +749,13 @@ func runAdvisoryFunctions(t *testing.T, proxy string, entries ...string) (exit i
 // runAdvisoryFunctionsIn is runAdvisoryFunctions run from the directory work.
 func runAdvisoryFunctionsIn(t *testing.T, work, proxy string, entries ...string) (exit int, stdout, stderr string) {
 	t.Helper()
+	return runAdvisoryFunctionsWith(t, work, proxy, nil, entries...)
+}
+
+// runAdvisoryFunctionsWith is runAdvisoryFunctionsIn with env added after the
+// suite's own settings, so a variable named in both takes env's value.
+func runAdvisoryFunctionsWith(t *testing.T, work, proxy string, env []string, entries ...string) (exit int, stdout, stderr string) {
+	t.Helper()
 	command := filepath.Join(t.TempDir(), "advisory-functions")
 	if out, err := exec.Command("go", "build", "-o", command, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
@@ -737,6 +782,7 @@ func runAdvisoryFunctionsIn(t *testing.T, work, proxy string, entries ...string)
 		"GOPROXY=file://"+filepath.ToSlash(proxy), "GOSUMDB=off", "GOFLAGS=-mod=mod",
 		"GOMODCACHE="+modcache, "GOCACHE="+filepath.Join(sandbox, "gocache"),
 		"GOTOOLCHAIN=local", "HOME="+home)
+	cmd.Env = append(cmd.Env, env...)
 	var so, se bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &so, &se
 	var exited *exec.ExitError
