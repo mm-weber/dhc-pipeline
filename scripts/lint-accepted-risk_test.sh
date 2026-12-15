@@ -339,6 +339,25 @@ else
   FAILURES=$((FAILURES+1))
 fi
 
+# 25c: that error is written at the id line of the entry that repeats, not at
+#      the first entry's: a pull request that adds the copy changes the copy's
+#      lines, and an annotation on an unchanged line is easy to miss. On the
+#      drill commit 692eeb9 the copy stood at line 48 and the error said line=28.
+fresh
+printf '\n## Transfer: the two plugins\n\nreasoning\n' >> "$SB/triage/LOG.md"
+{ echo "vulnerabilities:"
+  plugin_entry zipkin "https://github.com/grafana/grafana-zipkin-datasource/issues/94"
+  plugin_entry elasticsearch "https://github.com/grafana/grafana-elasticsearch-datasource/issues/450"; } \
+  > "$SB/triage/accepted-risk/grafana.yaml"
+copy_line=$(grep -n '^  - id: ' "$SB/triage/accepted-risk/grafana.yaml" | sed -n 2p | cut -d: -f1)
+out=$("$LINT" "$SB" 2>&1)
+if grep -F "Req 6.25" <<<"$out" | grep -qF "::error file=triage/accepted-risk/grafana.yaml,line=${copy_line}::"; then
+  echo "ok   the Req 6.25 statement error is anchored at the copy's id line ($copy_line)"
+else
+  echo "FAIL the Req 6.25 statement error is anchored at the copy's id line ($copy_line)"; echo "$out" | sed 's/^/    /'
+  FAILURES=$((FAILURES+1))
+fi
+
 # 26: the case the whole rule exists to permit — one CVE, two binaries, two
 #     upstreams, two decisions. CVE-2026-27145 (#22) is exactly this shape.
 fresh
