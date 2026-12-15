@@ -205,12 +205,15 @@ for index, entry in enumerate(entries):
 
     # Req 6.25 as well: the report of Req 6.26 tells the entries of a file apart
     # by id and statement alone, so two entries sharing both cannot be told apart.
-    pair = (str(ident), str(entry.get("statement")))
-    if pair in seen_statements:
-        print(f"::error file={rel},line={own_id_line(index)}::risk treatment (Req 6.25): entry {index} repeats the id '{ident}' and the statement of entry {seen_statements[pair]}; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart")
-        errors += 1
-    else:
-        seen_statements[pair] = index
+    # A missing or blank statement is the missing-field error's (Req 6.11).
+    statement = entry.get("statement")
+    if statement is not None and str(statement).strip():
+        pair = (str(ident), str(statement))
+        if pair in seen_statements:
+            print(f"::error file={rel},line={own_id_line(index)}::risk treatment (Req 6.25): entry {index} repeats the id '{ident}' and the statement of entry {seen_statements[pair]}; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart")
+            errors += 1
+        else:
+            seen_statements[pair] = index
 
     treatment = entry.get("treatment")
     if treatment is not None and treatment not in TREATMENTS:
