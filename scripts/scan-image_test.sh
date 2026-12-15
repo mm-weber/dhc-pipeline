@@ -144,17 +144,32 @@ printf 'ignorefile: hack/scan-ignores.yaml\n' > "$SB/trivy.yaml"
 follows "without, beside a trivy.yaml: --config gets an empty argument" --config ""
 follows "and --ignorefile an empty argument" --ignorefile ""
 
-# 9: an ignore policy named in the environment hides nothing (Req 6.70).
-#    Measured on Trivy 0.77.0 offline on 2026-12-15: with --config '' and
-#    --ignorefile '', a Rego policy named by TRIVY_IGNORE_POLICY still hid
-#    CVE-2022-28346; --ignore-policy '' showed it again.
+# 9: Trivy gets --ignore-policy '', so no ignore policy hides anything
+#    (Req 6.70). Measured on Trivy 0.77.0 offline on 2026-12-15: with
+#    --config '' and --ignorefile '', a Rego policy named by TRIVY_IGNORE_POLICY
+#    still hid CVE-2022-28346; --ignore-policy '' showed it again. The variable
+#    itself is refused before Trivy starts (case 10), so it is not set here.
 fresh
 printf 'exceptions: []\n' > "$SB/triage/accepted-risk/grafana.yaml"
-(cd "$SB" && TRIVY_IGNORE_POLICY=policy.rego run) >/dev/null
-follows "with exceptions and TRIVY_IGNORE_POLICY set: --ignore-policy gets an empty argument" --ignore-policy ""
+(cd "$SB" && run) >/dev/null
+follows "with exceptions: --ignore-policy gets an empty argument" --ignore-policy ""
 fresh
-(cd "$SB" && TRIVY_IGNORE_POLICY=policy.rego run) >/dev/null
+(cd "$SB" && run) >/dev/null
 follows "without them: --ignore-policy gets an empty argument" --ignore-policy ""
+
+# 10: a Trivy setting in the environment stops the scan before Trivy starts
+#     (Req 6.70), and a scan that did not run has no usable result (Req 2.26).
+#     Measured on Trivy 0.77.0 offline on 2026-12-15: with --config '',
+#     --ignorefile and --ignore-policy '' given, TRIVY_SKIP_DIRS,
+#     TRIVY_SKIP_FILES, TRIVY_IGNORE_STATUS and TRIVY_SCANNERS each still took a
+#     report from 22 findings to 0. One line TRIVY_SKIP_DIRS: usr/share/grafana
+#     in the env of build.yml's scan step would empty grafana's scan.
+fresh
+out=$(cd "$SB" && TRIVY_SKIP_DIRS=usr/share/grafana run); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_SKIP_DIRS set: the scan fails" || fail "TRIVY_SKIP_DIRS set: the scan fails" "$out"
+grep -qF "TRIVY_SKIP_DIRS" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
+grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
+[ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$SB/argv")"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
