@@ -822,7 +822,7 @@ Decided 2026-12-10 (owner): option 4. Req 6.5 reworded, and triage/README.md say
 
 ## F65: Only files named .trivyignore* count as Trivy ignore files, and temp/ and node_modules/ are skipped at any depth
 
-**Status 2026-12-15: fixed by #536 (batch 3's pull request A), option 4.** scripts/scan-image.sh and scripts/vex-consumer.sh start Trivy with `--config ''`, `--ignore-policy ''` and an explicit `--ignorefile`. Measured on Trivy 0.77.0 offline: `TRIVY_IGNORE_POLICY` was the route left open by the first two flags, hence the third. Other `TRIVY_*` variables (`TRIVY_SKIP_DIRS` and three more) still change a scan; put to the owner in #536. LOG 2026-12-15.
+**Status 2026-12-15: fixed by #536 (batch 3's pull request A), option 4 and the owner's decision B.** scripts/scan-image.sh and scripts/vex-consumer.sh start Trivy with `--config ''`, `--ignore-policy ''` and an explicit `--ignorefile`, and refuse to start it while a `TRIVY_*` variable other than `TRIVY_DB_REPOSITORY` is set, naming it (Req 6.70 reworded in #539). Measured on Trivy 0.77.0 offline: `TRIVY_IGNORE_POLICY` was the route the first two flags left open, and `TRIVY_SKIP_DIRS` and three more variables the route all three left open. Build run 49656576035 red on the drill. LOG 2026-12-15.
 
 **Status 2026-12-10 (main c8c1290): still open.** Measured on Trivy 0.77.0 in a container: a `trivy.yaml` in the working directory is loaded by default and its `ignorefile:` key followed; `--config ''` stops the load, and `--ignorefile ''` overrides `TRIVY_IGNOREFILE`. Trivy runs in two scripts: scripts/scan-image.sh:71 (gate, release, rescan) and scripts/vex-consumer.sh:80 (portability).
 
@@ -853,6 +853,8 @@ Decided 2026-12-10 (owner): option 4. Req 6.5 reworded, and triage/README.md say
 Decided 2026-12-10 (owner): option 4. Req 6.70 (new). Pull request A passes `--config ''` and an explicit ignore file in both scripts, and measures `--ignore-policy` before deciding whether it needs the same; the by-name check of 6.12 stays as it is. Plan: spec.md, "Plan 2.4, batch 3".
 
 ## F66: The LOG citation is checked for existence, not for its evidence
+
+**Status 2026-12-15: fixed by #536 (batch 3's pull request A), option 2.** scripts/lint-log-anchors.sh refuses a `vulnerable_code_not_in_execute_path` statement when no section it cites names its CVE id or one of its aliases, naming the citation and the CVE; the six statements of today pass. LOG 2026-12-15.
 
 **Status 2026-12-10 (main c8c1290): partly fixed by #463, as before.** All six not-in-execute-path statements cite a section that names their CVE id; none of the six cited sections holds the `Evidence kind` line itself (it sits in the entry of 2026-12-02). A statement re-pointed to an unrelated entry still passes.
 

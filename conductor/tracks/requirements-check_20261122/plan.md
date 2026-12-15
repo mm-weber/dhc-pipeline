@@ -100,7 +100,7 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR A, slice 54: F65, vex-consumer.sh the same, with no ignore file (RED/GREEN-189); with `--ignore-policy ''` too, measured before this slice ran ([spec](./spec.md#pull-request-a-the-code-f65-f68-f66-f64))
     - [x] PR A, slice 55: F65, `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and `--ignore-policy` measured on Trivy 0.77.0; a route still open gets its own test and flag (RED/GREEN-190 if needed): `TRIVY_IGNORE_POLICY` was open, scan-image.sh passes `--ignore-policy ''` (RED/GREEN-190)
     - [x] PR A, slice 56: F68, the exception lint refuses two entries in one file with one id and one statement, naming both (RED/GREEN-191)
-    - [ ] PR A, slice 57: F66, the section a not-in-execute-path statement cites names its CVE id or an alias (RED/GREEN-192)
+    - [x] PR A, slice 57: F66, the section a not-in-execute-path statement cites names its CVE id or an alias (RED/GREEN-192, and 192b for the alias)
     - [x] PR A, slice 58: F64, the cve issue's checkbox asks the fix pull request to name the issue, with no closing keyword (RED/GREEN-193)
     - [ ] PR A, slice 59: the documents of the code, ledger rows 6.25 and 6.70 to the code, a review round
 

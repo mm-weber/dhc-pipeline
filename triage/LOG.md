@@ -5968,11 +5968,11 @@ the harness are kept outside the repository, under
 `/workspace/tmp/dhc-f67-phase5-20261215/` (runs/, six-rows.txt,
 per-function.tsv).
 
-## 2026-12-15: Trivy starts with none of its own suppression inputs, one id with one statement refused, the fix box names its issue (batch 3 pull request A, #536)
+## 2026-12-15: Trivy starts with none of its own suppression inputs and no setting of its own, one id with one statement refused, the cited section names its CVE, the fix box names its issue (batch 3 pull request A, #536)
 
 *Images: grafana (the drill's build). Conductor track requirements-check_20261122,
 plan 2.4, batch 3, pull request A: the owner's decisions of 2026-12-10 on F64,
-F65 and F68; F66 follows in the same pull request.*
+F65, F66 and F68, and the owner's decision B of 2026-12-15 on the review.*
 
 **What the scan applies now (F65, Req 6.70).** `scripts/scan-image.sh` (the
 gate, the release, the rescan) starts Trivy with `--config ''`,
@@ -6017,12 +6017,35 @@ its own, the consumer's flags on the `--vex-oci` path, the fix box's exact
 line); the new error now points at the copy's own line, and two entries
 without a statement are not called one statement written twice; four
 document sentences that said more than was measured were narrowed. The
-ninth is put to the owner: environment variables for options the scripts
-do not pass still change a scan. With all three flags given,
+ninth went to the owner: environment variables for options the scripts do
+not pass still changed a scan. With all three flags given,
 `TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`, `TRIVY_IGNORE_STATUS` and
 `TRIVY_SCANNERS` each took the reviewer's report from 22 findings to 0, and
-`TRIVY_VEX` applies a document of its own to an image with no compiled
-one. Nothing in this repository sets one; only `TRIVY_DB_REPOSITORY` is set.
+`TRIVY_VEX` applied a document of its own to an image with no compiled
+one; a variable in a step's `env:` block passes every lint.
+
+**The owner's decision B of 2026-12-15.** Of four options (leave it; refuse
+where Trivy starts; override the measured options one by one; lint the job
+and step blocks), the owner chose the refusal: both scripts refuse to start
+Trivy while a `TRIVY_*` variable other than `TRIVY_DB_REPOSITORY`, the
+database's address, is set, and fail naming it. Req 6.70 was reworded
+first, in #539. On #536: the drill commit d9e7c05 set
+`TRIVY_SKIP_DIRS: usr/local/bin` in the env of build.yml's step "Trivy scan
+(VEX + accepted risk)"; validate stayed green, and build run 49656576035 was
+red at that step on hardened-app with `scan-image: the environment sets
+TRIVY_SKIP_DIRS, Trivy settings other than TRIVY_DB_REPOSITORY, which can hide
+findings, so localhost:5000/mm-weber/dhc/hardened-app:scan was not scanned (Req
+6.70)`. The control commit 0f315d5 removed the setting and kept a comment, so
+the canary built once more: build run 49658482179 scanned hardened-app with
+`TRIVY_DB_REPOSITORY` set, as every workflow sets it, and passed. Commit
+b191598 put build.yml back as on main.
+
+**The cited section names its CVE (F66).** A statement with
+`vulnerable_code_not_in_execute_path` must cite at least one section that
+names its CVE id or one of the aliases its `vulnerability` lists; a
+statement pointed at an unrelated entry is refused, naming the citation and
+the CVE. The six statements of today pass: each cited section names its own
+CVE.
 
 **Found by the pull request's own checks.** Validate run 49589238806 failed
 at "consumer-smoke unit tests (Req 9.13)": that suite read the order of

@@ -150,11 +150,14 @@ vulnerabilities:
   loaded unasked and its `ignorefile:` and `ignore-policy:` keys hide a
   finding, and so do `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and
   `TRIVY_IGNORE_POLICY` in the environment and the `.trivyignore` above; with
-  them none of these does. Other `TRIVY_*` variables are outside these flags
-  (`TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`, `TRIVY_IGNORE_STATUS` and
-  `TRIVY_SCANNERS` each still emptied a report, and `TRIVY_VEX` applied a VEX
-  document of its own to an image with no compiled one); nothing in this
-  repository sets one but `TRIVY_DB_REPOSITORY`.
+  them none of these does. Nor may Trivy's environment: the scan refuses to
+  start Trivy while any `TRIVY_*` variable other than `TRIVY_DB_REPOSITORY`,
+  the database's address the workflows set from the policy file, is set, and
+  fails naming it (Req 6.70, the owner's decision B of 2026-12-15). With the
+  three flags given, `TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`,
+  `TRIVY_IGNORE_STATUS` and `TRIVY_SCANNERS` each still emptied a report, and
+  `TRIVY_VEX` applied a VEX document of its own to an image with no compiled
+  one; one line in a step's `env:` block sets any of them unseen by the lints.
 
 ## The scan gate (Req 6.1, 6.6)
 
@@ -554,7 +557,10 @@ for a dated citation, that day's section), or anywhere in the log as
 statement whose own entry predates the rule (entries already written are not
 edited). `scripts/lint-log-anchors.sh` refuses by name a statement with this
 justification whose kind is missing or not one of the four; other
-justifications are not asked. The lint checks that a kind is named, not that
+justifications are not asked. It also refuses such a statement when no section
+it cites names the statement's CVE id, or one of the aliases its
+`vulnerability` lists (finding F66): a statement pointed at an unrelated entry
+names the citation and the CVE. The lint checks that a kind is named, not that
 the measurement behind it is right: that stays with the reviewer (Req 6.14,
 design Decision 7), who now has the kind and the uploaded govulncheck JSON in
 front of the review.

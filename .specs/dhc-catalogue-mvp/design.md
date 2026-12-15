@@ -1896,8 +1896,10 @@ image's file or nothing, because Trivy 0.77.0 otherwise loads a `trivy.yaml` fro
 working directory and follows its `ignorefile:` and `ignore-policy:` keys, and reads
 `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and `TRIVY_IGNORE_POLICY` (measured offline on
 2026-12-15, every one of them hiding a finding without the flags and none with them).
-Other `TRIVY_*` variables are outside these flags (`TRIVY_SKIP_DIRS` still emptied a
-report with all three given); no workflow or script sets one but `TRIVY_DB_REPOSITORY`.
+Nor any other `TRIVY_*` variable: `TRIVY_SKIP_DIRS` still emptied a report with all
+three flags given, so both scripts refuse to start Trivy while a `TRIVY_*` variable other
+than `TRIVY_DB_REPOSITORY`, the database's address, is set, naming it (the owner's
+decision B of 2026-12-15).
 
 **The time rule (2026-12-01).** One rule for every time the repository writes or
 reads. An instant is an RFC 3339 UTC timestamp to the second. A calendar day
