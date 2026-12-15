@@ -204,6 +204,30 @@ if fresh "$name" && fault "$name" '/internal\/check",$/{n;s/"symbols":/"symbol":
   else expect "$name" 1 "$rc" "$out"; fi
 fi
 
+# 4: an entry that is not JSON at all is named (Req 6.69): a file holding only '{ "id": ', beside the
+# good entry. yamale cannot read it and ends on a Python error with no violation line, so the script
+# itself must say which file does not parse: one annotation naming that file, with a reason holding
+# the word "parse", and none naming the good entry, which holds. No line of stdout or stderr starts
+# with "Traceback": yamale's Python error is no message for the author of the entry.
+name="an entry that does not parse is named in one ::error line, the good entry beside it is not, no all-green line"
+if fresh "$name"; then
+  good_entry > "$SB/triage/go-advisories/x_DHC-2026-137181.json"
+  printf '{ "id": ' > "$SB/triage/go-advisories/x_DHC-2026-2.json"
+  start="::error file=triage/go-advisories/x_DHC-2026-2.json::lint-go-advisories: "
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  parse=0
+  while IFS= read -r line; do
+    [[ "$line" == "$start"*[Pp]arse*" (Req 6.69)" ]] && parse=$((parse + 1))
+  done <<<"$out"
+  if grep '^::error' <<<"$out" | grep -qF 'x_DHC-2026-137181'; then fail "$name" "exit=$rc; an ::error line names the good entry, which holds" "$out"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one entry that does not parse" "$out"
+  elif [ "$parse" -ne 1 ]; then fail "$name" "exit=$rc; no line starts with '$start', says 'parse' and ends with ' (Req 6.69)'" "$out"
+  elif grep -q '^lint-go-advisories: ' <<<"$out"; then fail "$name" "exit=$rc; an all-green line where an entry does not parse" "$out"
+  elif grep -q '^Traceback' <<<"$out"; then fail "$name" "exit=$rc; a line of stdout or stderr starts with 'Traceback'" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-go-advisories tests passed"
