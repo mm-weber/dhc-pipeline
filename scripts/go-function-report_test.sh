@@ -69,6 +69,12 @@ osv_openfga_graph() {
   printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"x_DHC-2026-137181","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"],"summary":"OpenFGA: request timeouts can grant unauthorized access; the functions its fix changes","details":"Written by hand because Go'"'"'s entry GO-2026-7047 names no function.","affected":[{"package":{"name":"github.com/openfga/openfga","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.10.3"},{"fixed":"1.23.0"}]}],"ecosystem_specific":{"imports":[{"path":"github.com/openfga/openfga/internal/graph","symbols":["union","LocalChecker.weight2","fastPathUnion"]}]}}],"references":[{"type":"ADVISORY","url":"https://github.com/advisories/GHSA-637h-v79h-mvqf"},{"type":"FIX","url":"https://github.com/openfga/openfga/commit/9b420733fc2ef7607e3287405ebaad144c90775e"}]}}'
 }
 
+# osv_go_7047: Go's entry for openfga's advisory as govulncheck prints it, the real line of
+# 2026-12-15. Its ecosystem_specific is empty: it names no package and no function.
+osv_go_7047() {
+  printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","published":"0001-01-01T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"],"summary":"OpenFGA: Request timeouts can cause OpenFGA to grant unauthorized access in github.com/openfga/openfga","details":"OpenFGA: Request timeouts can cause OpenFGA to grant unauthorized access in github.com/openfga/openfga","affected":[{"package":{"name":"github.com/openfga/openfga","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.10.3"},{"fixed":"1.23.0"}]}],"ecosystem_specific":{}}],"references":[{"type":"ADVISORY","url":"https://github.com/openfga/openfga/security/advisories/GHSA-637h-v79h-mvqf"},{"type":"ADVISORY","url":"https://nvd.nist.gov/vuln/detail/CVE-2026-137181"},{"type":"FIX","url":"https://github.com/openfga/openfga/commit/9b420733fc2ef7607e3287405ebaad144c90775e"},{"type":"WEB","url":"https://github.com/openfga/openfga/releases/tag/v1.23.0"}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-7047","review_status":"UNREVIEWED"}}}'
+}
+
 # finding_module: a finding at module level, which names no package and no function.
 finding_module() { # osv id, module, version, fixed version
   printf '{"finding":{"osv":"%s","fixed_version":"%s","trace":[{"module":"%s","version":"%s"}]}}\n' "$1" "$4" "$2" "$3"
@@ -146,6 +152,28 @@ elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's secti
 elif ! grep -qF -- "no listed package present" <<<"$rows"; then fail "$name" "the row does not answer 'no listed package present'" "$rows"
 elif grep -qF -e "listed functions present" -e "package present, no listed function" <<<"$rows"; then fail "$name" "the row also gives another answer" "$rows"
 elif grep -qF -e "union" -e "LocalChecker.weight2" -e "fastPathUnion" <<<"$rows"; then fail "$name" "the row names a listed function the binary does not hold under its package" "$rows"
+else pass "$name"; fi
+
+# 4: not measured, the advisory names no function (FR-4). Go's entry GO-2026-7047 with a finding at
+# module level, and an extract that holds openfga's functions, union and LocalChecker.weight2 of
+# internal/graph among them. With nothing listed there is nothing to look for, so the row is not
+# measured, and says why; it must not read as absent nor as present.
+name="not measured, the advisory names no function: the row for GO-2026-7047 says so, and gives no other answer"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"LocalChecker.weight2"},{"pkg":"'"$OPENFGA"'/internal/check","name":"Resolver.executeStrategy"}]' > "$SB/grafana/extract.json"
+{ scan_head; osv_go_7047; finding_module GO-2026-7047 "$OPENFGA" v1.18.3 v1.23.0; } > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2026-7047" <<<"$sec")
+nrows=$(grep -cF -- "GO-2026-7047" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2026-7047, wanted 1" "$sec"
+elif ! grep -qF -- "not measured" <<<"$rows"; then fail "$name" "the row does not answer 'not measured'" "$rows"
+elif ! grep -qF -- "names no function" <<<"$rows"; then fail "$name" "the row does not give the reason, that the advisory names no function" "$rows"
+elif grep -qF -e "listed functions present" -e "package present, no listed function" -e "no listed package present" <<<"$rows"; then fail "$name" "the row also gives another answer" "$rows"
 else pass "$name"; fi
 
 echo
