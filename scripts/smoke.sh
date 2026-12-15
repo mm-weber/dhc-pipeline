@@ -35,7 +35,9 @@
 # the mark '| ': they are text the image prints, which nobody here wrote, and
 # the runner reads a line of a step's output that opens with '::' as a
 # workflow command, so an unmarked line could add an annotation of its own or
-# mask text in the log. Exit 2: a usage error, a
+# mask text in the log. A carriage return counts as a line break here, since
+# the runner may end a line at one too, so every piece stands behind the mark
+# and the last 20 are the last 20 pieces. Exit 2: a usage error, a
 # definition smoke_check refuses (its own line on standard error), or an
 # image.yaml without vars.VERSION.
 set -euo pipefail
@@ -91,5 +93,5 @@ while :; do
 done
 
 echo "::error title=smoke::${DEF} ${PLATFORM}: did not print '${text}' (Req 5.12)"
-tail -n 20 <<<"$output" | sed 's/^/| /'
+tr '\r' '\n' <<<"$output" | tail -n 20 | sed 's/^/| /'
 exit 1
