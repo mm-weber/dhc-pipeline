@@ -400,6 +400,27 @@ if fresh "$name" \
   named "$name" "$rc" "$out" "x_DHC-2026-1.json affected.0.ecosystem_specific.imports.0.symbols" "x_DHC-2026-2.json affected.0.database_specific.functions_read_at"
 fi
 
+# 15: a file holding two JSON objects one after the other is named (Req 6.69): an entry is one OSV record.
+# jq reads the two as a stream and passes them, and yamale ends on a Python error that names no entry. So
+# exactly one annotation for that file, its reason holding "JSON", no all-green line, and no line of stdout
+# or stderr starting with "Traceback".
+name="a file holding two JSON objects is named in one ::error line, never a Python traceback, no all-green line"
+if fresh "$name"; then
+  { good_entry; good_entry; } > "$SB/triage/go-advisories/x_DHC-2026-137181.json"
+  start="::error file=triage/go-advisories/x_DHC-2026-137181.json::lint-go-advisories: "
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  said=0
+  while IFS= read -r line; do
+    [[ "$line" == "$start"*JSON*" (Req 6.69)" ]] && said=$((said + 1))
+  done <<<"$out"
+  if [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one file that is not one JSON document" "$out"
+  elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; no line starts with '$start', holds 'JSON' and ends with ' (Req 6.69)'" "$out"
+  elif grep -q '^lint-go-advisories: ' <<<"$out"; then fail "$name" "exit=$rc; an all-green line where a file holds two JSON objects" "$out"
+  elif grep -q '^Traceback' <<<"$out"; then fail "$name" "exit=$rc; a line of stdout or stderr starts with 'Traceback'" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-go-advisories tests passed"
