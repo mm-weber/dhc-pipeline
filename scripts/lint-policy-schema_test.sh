@@ -693,6 +693,19 @@ errors=$(grep -c '^::error' <<<"$out")
 if ! one_line "$out" "$missing" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$missing' and holds 'Req 7.12'" "$out"
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one key missing, one violation" "$out"
 else expect "$name" 1 "$rc" "$out"; fi
+# an empty text is found in every output, so a check that holds one passes the start whatever the image printed, an error included (FR-3; Req 5.12, 5.13).
+# The fault is appended as above, the text written '' and nothing else wrong with the entry. The annotation wanted is the key's own, from its start through the
+# colon behind its path, holding Req 7.12, as not_admitted asks of runner's empty text in case 15: yamale's words for the reason are not asserted. yamale names a
+# key its schema does not know by the same path, as an unexpected element, so that reason is refused, as added_not_admitted refuses it: the value must be judged
+name="a smoke check whose text is empty fails naming smoke.valkey.text: an empty text is found in every output"
+at="::error file=catalogue-policy.yaml::lint-policy-schema: smoke.valkey.text: "
+fresh; printf "smoke: {valkey: {args: [--version], text: ''}}\n" >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+errors=$(grep -c '^::error' <<<"$out")
+if ! one_line "$out" "$at" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$at' and holds 'Req 7.12'" "$out"
+elif one_line "$out" "${at}Unexpected element"; then fail "$name" "exit=$rc; the line of 'smoke.valkey.text' says 'Unexpected element': the key is refused as one the schema does not name, its value was not judged" "$out"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one violation" "$out"
+else expect "$name" 1 "$rc" "$out"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
