@@ -18,8 +18,9 @@
 // refusal, naming the entry: functions_read_at outside the module's affected
 // range (introduced <= version < fixed, read from the entry before anything is
 // fetched), a module that cannot be fetched at that version, with the go
-// command's reason, a package the module lacks at that version, or a name its
-// package lacks. A refused entry gets no line on stdout, and the entries after
+// command's reason, a package path govulncheck would not match (neither the
+// module nor the module, a slash and a clean path), a package the module lacks
+// at that version, or a name its package lacks. A refused entry gets no line on stdout, and the entries after
 // it are still checked, so that one refusal hides no other. Exit 1 also when a
 // package of a fetched module cannot be read; stderr names the entry and the
 // reason in one line. Exit 2: no entry given, or an entry that cannot be read.
@@ -103,8 +104,9 @@ func main() {
 }
 
 // check is how many names the entry lists, and each refusal: a reading outside
-// the affected range, a module that cannot be fetched, a package its module
-// lacks, a name its package lacks.
+// the affected range, a module that cannot be fetched, a package path
+// govulncheck would not match, a package its module lacks, a name its package
+// lacks.
 func check(e entry) (total int, missing []string, err error) {
 	// Names read in a version the advisory does not cover say nothing about the
 	// ones it does. The range is in the entry, so nothing is fetched to say so.
@@ -135,6 +137,16 @@ func check(e entry) (total int, missing []string, err error) {
 			continue
 		}
 		for _, imp := range a.EcosystemSpecific.Imports {
+			// govulncheck matches a package by its exact import path, while joined to
+			// the module's directory a path like internal/graph or a/../a/b would
+			// still find the source. fs.ValidPath is path.Clean's form, unrooted, with
+			// no "." or ".." element and no empty one, so no doubled slash either.
+			sub, under := strings.CutPrefix(imp.Path, a.Package.Name+"/")
+			if imp.Path != a.Package.Name && (!under || sub == "." || !fs.ValidPath(sub)) {
+				missing = append(missing, fmt.Sprintf("package path %s is neither the module %s nor a clean path under it, so govulncheck would match no package by it",
+					imp.Path, a.Package.Name))
+				continue
+			}
 			pkgDir := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(imp.Path, a.Package.Name)))
 			funcs, err := functions(pkgDir)
 			// The module's own coordinates name it, not the cache it was read from.
