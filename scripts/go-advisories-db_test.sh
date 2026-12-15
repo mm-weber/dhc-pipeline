@@ -358,6 +358,34 @@ elif [ "$notices" -ne 1 ]; then fail "$name" "exit=$rc; $notices lines start wit
 elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; no line starts with '::notice::go-advisories-db: ', holds x_DHC-2026-137181, GO-2026-7047 and 'delete', and ends with ' (Req 6.69)'" "$out"
 else expect "$name" 0 "$rc" "$out"; fi
 
+# 4: an id the database already holds is refused (Req 6.69): a second run on the same directory, or a
+# clash with an entry of that id. The database is the one case 2 ends with: GO-2026-7047, GO-2026-6609,
+# ours, and the index files holding all three. The run must not overwrite ours, nor add it to the index
+# a second time: exit 1, exactly one line starting with ::error, of the shape
+# ::error::go-advisories-db: ..., naming the id and the database directory, and every file of the
+# database byte for byte as it was, none added (diff -r), so that nothing is left half merged.
+name="an id the database already holds is refused: exit 1, one ::error line naming the id and the directory, the database byte for byte as it was"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/go-advisories" "$SB/db/ID" "$SB/db/index"
+good_entry > "$SB/go-advisories/x_DHC-2026-137181.json"
+good_entry > "$SB/db/ID/x_DHC-2026-137181.json"
+go_7047 > "$SB/db/ID/GO-2026-7047.json"
+go_6609 > "$SB/db/ID/GO-2026-6609.json"
+printf '%s' '{"modified":"2026-12-15T12:00:00Z"}' > "$SB/db/index/db.json"
+printf '%s' '[{"path":"github.com/openfga/openfga","vulns":[{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","fixed":"1.23.0"},{"id":"x_DHC-2026-137181","modified":"2026-12-15T00:00:00Z","fixed":"1.23.0"}]},{"path":"stdlib","vulns":[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","fixed":"1.27.2"}]}]' > "$SB/db/index/modules.json"
+printf '%s' '[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-78667"]},{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"]},{"id":"x_DHC-2026-137181","modified":"2026-12-15T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"]}]' > "$SB/db/index/vulns.json"
+cp -R "$SB/db" "$SB/before"
+out=$("$MERGE" "$SB/go-advisories" "$SB/db" 2>&1); rc=$?
+errors=$(grep -c '^::error' <<<"$out")
+said=0
+while IFS= read -r line; do
+  [[ "$line" == "::error::go-advisories-db: "* && "$line" == *x_DHC-2026-137181* && "$line" == *"$SB/db"* ]] && said=$((said + 1))
+done <<<"$out"
+if [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one id the database already holds" "$out"
+elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; the ::error line does not start with '::error::go-advisories-db: ' and hold both x_DHC-2026-137181 and $SB/db" "$out"
+elif ! d=$(diff -r "$SB/before" "$SB/db" 2>&1); then fail "$name" "exit=$rc; the database is not byte for byte as it was:" "$d" "--- the output:" "$out"
+else expect "$name" 1 "$rc" "$out"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all go-advisories-db tests passed"
