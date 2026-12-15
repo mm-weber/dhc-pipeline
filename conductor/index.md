@@ -24,7 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
-| smoke-proof_20261215 | pending | medium | [spec](./tracks/smoke-proof_20261215/spec.md) | [plan](./tracks/smoke-proof_20261215/plan.md) |
+| smoke-proof_20261215 | completed | medium | [spec](./tracks/smoke-proof_20261215/spec.md) | [plan](./tracks/smoke-proof_20261215/plan.md) |
 | go-function-presence_20261210 | in progress | medium | [spec](./tracks/go-function-presence_20261210/spec.md) | [plan](./tracks/go-function-presence_20261210/plan.md) |
 | held-rows_20261211 | in progress | medium | [spec](./tracks/held-rows_20261211/spec.md) | [plan](./tracks/held-rows_20261211/plan.md) |
 | product-record_20261211 | completed | medium | [spec](./tracks/product-record_20261211/spec.md) | [plan](./tracks/product-record_20261211/plan.md) |
@@ -112,3 +112,4 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-11 | product-record_20261211 | Track completed: one record per active definition under `products`, its kind and its proof of origin, and every active definition held to it in validation by `scripts/lint-products.sh`; drilled live on #516, valkey's record given the other kind and refused by name (#515, #516) |
 | 2026-12-14 | held-rows_20261211 | Track created after the rescan of 2026-12-11, whose held grafana rows read as that day's (the owner's option A of that day): each held row marked since when and why (6.63 and 6.64 amended in the same pull request) |
 | 2026-12-15 | smoke-proof_20261215 | Track created at the owner's option B of 2026-12-15, after valkey 9.2.2 was published on 2026-12-14 without being started: every image of an active definition started once before it is published, on a pull request and on every platform of a release, its check declared per definition and held in validation (Req 5.11 to 5.14 added, 7.7 amended; task 17.5) |
+| 2026-12-15 | smoke-proof_20261215 | Track completed: every image of an active definition started once before it is published, by `scripts/smoke.sh` on the image a pull request built and on every platform of a release, held to its declared text and its version, the check declared under `smoke:` and held in validation; seen live the same day in #531's build (all seven), drill #532 (a failing start, a missing check) and a release dispatched by the owner (linux/amd64 and linux/arm64) |
