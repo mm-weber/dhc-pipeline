@@ -23,7 +23,10 @@
 // at that version, or a name its package lacks. A refused entry gets no line on stdout, and the entries after
 // it are still checked, so that one refusal hides no other. Exit 1 also when a
 // package of a fetched module cannot be read; stderr names the entry and the
-// reason in one line. Exit 2: no entry given, or an entry that cannot be read.
+// reason in one line. Exit 2: no entry given, or an entry that cannot be read,
+// one stderr line naming the file, before anything is fetched. Its dates count:
+// modified and published are read as govulncheck reads them, RFC 3339 into a
+// time.Time, since one date it cannot parse fails its whole database.
 package main
 
 import (
@@ -41,12 +44,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // entry is the part of an OSV record the check reads.
 type entry struct {
-	ID       string `json:"id"`
-	Affected []struct {
+	ID string `json:"id"`
+	// Kept raw, to be read the way govulncheck reads them (dates).
+	Modified  json.RawMessage `json:"modified"`
+	Published json.RawMessage `json:"published"`
+	Affected  []struct {
 		Package struct {
 			Name string `json:"name"`
 		} `json:"package"`
@@ -80,6 +87,9 @@ func main() {
 		if err == nil {
 			err = json.Unmarshal(data, &e)
 		}
+		if err == nil {
+			err = dates(e)
+		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "advisory-functions: %s: %v\n", path, err)
 			os.Exit(2)
@@ -101,6 +111,23 @@ func main() {
 	if refused {
 		os.Exit(1)
 	}
+}
+
+// dates reads modified and published into a time.Time, as govulncheck does:
+// RFC 3339, strictly, so 2026-02-30 is refused though its form is right. An
+// absent date is refused too, as the schema of scripts/lint-go-advisories.sh
+// refuses it.
+func dates(e entry) error {
+	for _, d := range []struct {
+		field string
+		raw   json.RawMessage
+	}{{"modified", e.Modified}, {"published", e.Published}} {
+		var t time.Time
+		if err := json.Unmarshal(d.raw, &t); err != nil {
+			return fmt.Errorf("%s: %v", d.field, err)
+		}
+	}
+	return nil
 }
 
 // check is how many names the entry lists, and each refusal: a reading outside
