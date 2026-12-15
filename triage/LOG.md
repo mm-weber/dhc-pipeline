@@ -5997,3 +5997,29 @@ reference, which neither `restrict-registries` (the registry is the declared
 namespace) nor `require-nonroot` reads, and the same `kyverno apply` call on
 the same rendering here names `require-image-digest`, fail 1. Commit 7f133d0
 restored the chart.
+
+## 2026-12-15: CVE-2026-84445's not_affected statement corrected, the owner's option A (task 23.6)
+
+**What was decided.** The correcting entry of task 23.6 read the statement on
+CVE-2026-84445 with the Go step: two functions Go's entry lists,
+`internal/transport.http2Server.HandleStreams` and `.operateHeaders`, are
+compiled into grafana 13.1.5's server and both plugins, the gRPC server's
+request path, and the entry of 2026-09-18 read neither them nor their callers.
+Under Req 6.14 as reworded on 2026-12-10 that forbids `not_affected` by execute
+path. The owner chose option A on 2026-12-15: the claim is corrected, not read
+again. The other choices were to read the callers on a build no longer shipped
+(B) or to keep the claim with ledger row 6.14 `defect` (C).
+
+**What is appended.** `triage/vex/CVE-2026-84445.openvex.json` gains a second
+statement on the same product, `pkg:oci/grafana` with the subcomponent
+`pkg:golang/google.golang.org/grpc`, status `under_investigation`, timestamp
+2026-12-15T21:24:00Z. VEX here is additive (Req 6.22; finding F23, the owner's decision of
+2026-12-01): the claim of 2026-09-18 stays, and the newest statement decides
+(`scripts/compile-vex.sh`). This is the first correction of a published claim
+under that rule.
+
+**What it changes.** Nothing today: no supported grafana build carries gRPC in
+the advisory's range (13.1.11: v1.83.2 in the server, v1.85.0 in the plugins).
+On a build that brought an affected gRPC back, the finding would no longer be
+suppressed by this statement: it would stand in the scan gate and ask for a
+decision. Ledger row 6.14 is `exercised` again.

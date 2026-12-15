@@ -3,7 +3,7 @@
 **Track ID:** go-function-presence_20261210
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-10
-**Status:** [~] In progress
+**Status:** [x] Complete (2026-12-15; the last phase #535, the closing ticks with CVE-2026-84445's correction)
 
 ## Overview
 
@@ -22,7 +22,7 @@ Code is written by agents: for each slice a RED agent writes exactly one failing
 
 ### Verification (orchestrator)
 
-- [ ] The ten FR statements and criteria 6.13 to 6.16 and 6.69 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .` and `scripts/lint-register-dates.sh` green; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number; the readings' checksums verify
+- [x] (2026-12-15, at the close, on main 5230852) The ten FR statements and criteria 6.13 to 6.16 and 6.69 pass the EARS validator in its acceptance-criteria shape; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .` and `scripts/lint-register-dates.sh` green; the link check green over every tracked Markdown file; no em-dashes in the added lines; no closing keyword before an issue number; the readings' checksums verify
 
 ## Phase 1: the measurement, its note and ADR 0007 (one pull request, documents only)
 
@@ -110,14 +110,14 @@ Re-planned on 2026-12-15, at the owner's go, from what phase 3 measured. The rep
 - [x] **5.1 RED and GREEN, the kind `callers`** (FR-7) in `scripts/lint-log-anchors.sh`: accepted in the cited section and in the `Evidence kind (<CVE>):` form; the six current statements pass unchanged
 - [x] **5.2 The texts** (FR-8, orchestrator; the lints are the test): every place the documents reading lists, corrected: the triage README's table and kinds, the manual, the lane graphs, the design's passage and Decision 7, `tasks.md` task 7.5, the README's sentence on reachability evidence, the comments of `scripts/govulncheck-report.sh` and its suite, the hand-run scripts' headers
 - [x] **5.3 The correcting log entry** (FR-8): the readings of 2026-07-26 to 2026-10-13 that read govulncheck's results on a stripped binary, each named; the six statements read with the step, per function, against their entries
-- [~] **5.4 The record and the closing ticks** (2026-12-15: ledger rows 6.14 and 6.15, F67 marked done in the sheet, the spec's criteria ticked with their evidence; the closing ticks wait for the owner's call on CVE-2026-84445, which leaves row 6.14 `defect` and FR-9 open): ledger rows 6.14 and 6.15; finding F67 in the low-findings sheet marked done; `tasks.md` group 23; this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`
-- [ ] **5.5 The pull request**; the owner merges (checkpoint)
+- [x] **5.4 The record and the closing ticks** (2026-12-15: ledger rows 6.14 and 6.15, F67 marked done, the criteria ticked; the closing ticks with CVE-2026-84445's correction, the owner's option A): ledger rows 6.14 and 6.15; finding F67 in the low-findings sheet marked done; `tasks.md` group 23; this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`
+- [x] **5.5 The pull request**; the owner merges (checkpoint): #535, merged 2026-12-15 as 5230852
 
 ## Final verification
 
-- [~] Every FR's acceptance criteria ticked with the pull request or run that shows it (2026-12-15: seventeen of eighteen, FR-10 and FR-2's second with their deviations; FR-9 open on row 6.14)
-- [ ] Ledger rows 6.13 to 6.16 and 6.69 `exercised`
-- [ ] The track's deviations, if any, listed below with their reason
+- [x] Every FR's acceptance criteria ticked with the pull request or run that shows it (eighteen of eighteen, FR-2's second and FR-10 with their deviations)
+- [x] Ledger rows 6.13 to 6.16 and 6.69 `exercised`
+- [x] The track's deviations, if any, listed below with their reason
 
 ## Deviations
 
@@ -135,3 +135,4 @@ Re-planned on 2026-12-15, at the owner's go, from what phase 3 measured. The rep
 | 2026-12-15 | 4 | FR-10 as written is not met: #533 added comments to `image/cert-manager-webhook/image.yaml` and `image/grafana/image.yaml`, and changed two steps after the scan gate, the govulncheck evidence gate and the upload of the scan reports | Task 4.5 planned the comments; the gate reads the scan's refusals and the upload carries `gv/`. What FR-10 protects holds: no flag of a definition changed, govulncheck stays v1.6.0, and Trivy stays the only gate on a finding. Found by the read-only check of the criteria at the close |
 | 2026-12-15 | 5 | Six statements read on the builds their entries measured, not on today's | grafana 13.1.11 carries none of the six advisories' module versions, so the step gives no row (build run 49549494201); the scripts of main 94f63b7 were run here on 13.1.7, 13.1.5 and 13.0.4 (LOG 2026-12-15) |
 | 2026-12-15 | 5 | CVE-2026-84445's statement does not meet 6.14 as reworded; ledger row 6.14 set to `defect` | Two listed gRPC transport functions present in the three 13.1.5 binaries, their callers unread; no supported build carries grpc in range today. What is appended for it is the owner's call |
+| 2026-12-15 | close | CVE-2026-84445's claim corrected by a later `under_investigation` statement, row 6.14 `exercised` again | The owner's option A of 2026-12-15, after #535 put it; the first correction under the F23 rule |
