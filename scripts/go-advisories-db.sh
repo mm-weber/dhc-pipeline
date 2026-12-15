@@ -23,13 +23,45 @@
 # directory gets the form created. Entries are read with jq and are taken to
 # hold to scripts/lint-go-advisories.sh. Any jq, cp or mv that fails ends
 # the script with its exit code.
+#
+# Before the merge, an entry of ours is left out when an entry of the
+# database shares one of its aliases and names at least one function: the
+# functions come from Go's entry where it has them (FR-5), and ours is then
+# to be deleted. One ::notice:: line names both ids and says so. The
+# database's entries are found through the aliases of index/vulns.json and
+# read from their ID files. Where every entry is left out, the database
+# stays as it was.
 set -euo pipefail
 
 FOLDER="$1"
 DB="$2"
 
-mkdir -p "$DB/ID" "$DB/index"
+kept=()
 for f in "$FOLDER"/*.json; do
+  id=$(jq -r '.id' "$f")
+  named=""
+  if [ -f "$DB/index/vulns.json" ]; then
+    for theirs in $(jq -r --slurpfile ours "$f" \
+        '.[] | select(any(.aliases[]?; IN($ours[0].aliases[]))) | .id' "$DB/index/vulns.json"); do
+      if jq -e 'any(.affected[]?.ecosystem_specific.imports[]?; (.symbols // []) | length > 0)' \
+          "$DB/ID/$theirs.json" >/dev/null; then
+        named="$theirs"
+        break
+      fi
+    done
+  fi
+  if [ -n "$named" ]; then
+    echo "::notice::go-advisories-db: Go's entry ${named} shares an alias with ${id} and names its functions, so ${id} is left out; delete ${f} (Req 6.69)"
+    continue
+  fi
+  kept+=("$f")
+done
+# With every entry left out there is nothing to merge, and jq given no file
+# would read standard input.
+[ "${#kept[@]}" -gt 0 ] || exit 0
+
+mkdir -p "$DB/ID" "$DB/index"
+for f in "${kept[@]}"; do
   cp "$f" "$DB/ID/$(jq -r '.id' "$f").json"
 done
 
@@ -47,7 +79,7 @@ put() { local f="$DB/index/$1"; shift; "$@" > "$f.new"; mv "$f.new" "$f"; }
 # second.
 put db.json jq -n --slurpfile old "$(old db.json)" \
   '{modified: ([($old[0] // {}).modified // empty, (inputs | .modified)] | max)}' \
-  "$FOLDER"/*.json
+  "${kept[@]}"
 
 # A fix is a version without a leading v, as the ranges write it, compared by
 # its numbers; Go's database leaves "fixed" out where a module has no fix.
@@ -61,8 +93,8 @@ put modules.json jq -n --slurpfile old "$(old modules.json)" '
         vulns: [{id: $e.id, modified: $e.modified} + (latest_fixed | if . then {fixed: .} else {} end)]}]
   | group_by(.path)
   | map({path: .[0].path, vulns: (map(.vulns[]) | sort_by(.id))})
-' "$FOLDER"/*.json
+' "${kept[@]}"
 
 put vulns.json jq -n --slurpfile old "$(old vulns.json)" \
   '($old[0] // []) + [inputs | {id, modified, aliases}] | sort_by(.id)' \
-  "$FOLDER"/*.json
+  "${kept[@]}"
