@@ -33,9 +33,11 @@
 # An entry yamale accepts must also hold a reference of type FIX, the fix its
 # functions were derived from, so review can read the one against the other,
 # and be stored as <its id>.json, the name Go's database form gives it
-# (ID/<id>.json), so the file an entry came from is known by its id. The
-# schema reads one value at a time and never the file's name, so jq is
-# asked, and each of the two faults is one annotation.
+# (ID/<id>.json), so the file an entry came from is known by its id; and
+# each event of its ranges must hold exactly one of introduced and fixed, as
+# OSV reads an event. The schema reads one value at a time and never the
+# file's name, so jq is asked, and each fault is one annotation, an event's
+# naming its dotted path.
 # Exit 2 when nothing could be judged, with one annotation naming the cause:
 # the schema is not a file in the root, or yamale is not on PATH. Both are
 # checked before any entry is read, so a check that could not run never
@@ -81,6 +83,13 @@ for f in "$ROOT/$DIR"/*.json; do
       echo "::error file=${rel}::lint-go-advisories: the file is named ${f##*/} and its id is ${id}; name it ${id}.json (Req 6.69)"
       refused=$((refused + 1))
     fi
+    while IFS= read -r line; do
+      echo "::error file=${rel}::lint-go-advisories: ${line} (Req 6.69)"
+      refused=$((refused + 1))
+    done < <(jq -r '
+      path(.affected[].ranges[].events[] | select(has("introduced") == has("fixed"))) as $p
+      | "\($p | map(tostring) | join(".")): the event holds \(if getpath($p) | has("fixed")
+          then "both introduced and fixed" else "neither introduced nor fixed" end); OSV reads one of the two"' "$f")
     continue
   fi
   refused=$((refused + 1))

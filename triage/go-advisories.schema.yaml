@@ -6,11 +6,16 @@
 # govulncheck reads the folder as a second, local database. JSON is YAML, so
 # yamale reads an entry as it is. yamale is strict: a key this schema does not
 # name fails, so a misspelt key that govulncheck would pass over without a
-# word (`symbol` for `symbols`) is refused by name. Every key is required.
+# word (`symbol` for `symbols`) is refused by name. Every key is required
+# but the two of a range's event.
+# Each version is held to SemVer 2.0.0's own pattern (semver.org), so a
+# number with a leading zero fails: govulncheck drops an entry whose fix is
+# 1.023.0 without a word.
 # What a schema cannot say, since it reads one value at a time and no
 # module: that the file is named <id>.json; that one reference is of type
-# FIX, the fix the functions were derived from; that the module, its package
-# and each function exist at `functions_read_at`.
+# FIX, the fix the functions were derived from; that an event holds exactly
+# one of introduced and fixed; that the module, its package and each
+# function exist at `functions_read_at`.
 schema_version: enum('1.3.1')
 # `x_` is the prefix the OSV schema (v1.9.3) reserves for a local database,
 # and govulncheck reads it; then DHC, the year and a number.
@@ -37,17 +42,19 @@ affected:
   database_specific:
     # The module's version, with Go's leading v, whose source holds every
     # function the entry names.
-    functions_read_at: regex(r'^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?\Z')
+    functions_read_at: regex(r'^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\Z')
 # `range`: SEMVER versions without a leading v, as OSV writes them; two
 # events, the one that introduced the flaw (0 for the first version) and the
-# fix. A schema cannot hold their order: each event is one or the other.
+# fix. A schema cannot hold their order.
 range:
   type: enum('SEMVER')
-  events: list(include('introduced'), include('fixed'), min=2, max=2)
-introduced:
-  introduced: regex(r'^(0|[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)\Z')
-fixed:
-  fixed: regex(r'^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?\Z')
+  events: list(include('event'), min=2, max=2)
+# `event`: one shape with both keys optional, so that a faulty version is
+# one line naming its key; scripts/lint-go-advisories.sh refuses an event
+# holding both or neither.
+event:
+  introduced: regex(r'^(0|(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)\Z', required=False)
+  fixed: regex(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\Z', required=False)
 # `import`: a package and at least one of its functions, named as Go's
 # database names them: Func or Type.Method, without an asterisk for a
 # pointer receiver. Each part is a Go identifier (`\w` is Python's: letters,
