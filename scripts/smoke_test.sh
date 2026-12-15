@@ -22,8 +22,13 @@
 #     ::notice title=smoke::<definition> <platform>: started, printed '<the output line holding the text>' (Req 5.11)
 #   Exit 1: otherwise. On standard output, one line
 #     ::error title=smoke::<definition> <platform>: ... (Req 5.12)
-#     naming what was expected, followed by the last lines of the
-#     container's output. When docker run itself fails there is no
+#     naming what was expected, followed by the container's output, split
+#     at carriage returns as well as line breaks, each piece behind the mark
+#     '| ': whole when it holds 20 pieces or fewer, otherwise its first 10
+#     pieces and its last 10, with one line
+#       | ... <n> lines left out ...
+#     between them, n the count of pieces not shown (a loader's error comes
+#     first, a crash's last). When docker run itself fails there is no
 #     container: docker's own output follows the line instead, and no
 #     further docker call is made.
 # Case 1 holds a start that prints its text: valkey's check as the spec's
@@ -44,6 +49,10 @@
 # read as written, 1.10 staying 1.10 (10); further entrypoint parts follow
 # the image reference (11); a wrong argument count (12) and an image.yaml
 # without vars.VERSION (13) are refused with exit 2 before anything starts.
+# Case 14 holds a failed start that printed more lines than are shown: case
+# 2's fault as measured in full the same day, 31 lines with the cause on the
+# first, so the first 10 and the last 10 are shown with one line counting
+# those left out between them.
 #
 # No case runs the real docker. Every case puts a fake docker first on PATH,
 # a script written into its sandbox. It appends each call's arguments to the
@@ -817,6 +826,87 @@ elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both s
 elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
 elif [ -n "$calls" ]; then fail "$name" "exit=$rc; the fake recorded calls, wanted none: without a version nothing starts" "$seen"
 else expect "$name" 2 "$rc" "$seen"; fi
+
+# 14: a failed start that printed more than 20 lines shows its first 10 and its last 10 (Req 5.12).
+# Case 2's fault, measured in full on 2026-12-15 with the real smoke.sh and
+# the real docker: the valkey 9.2.2 image with libssl.so.3 removed, started
+# with --version, printed 31 lines, the loader's line naming the missing
+# library first, then 30 lines 'Error relocating
+# /usr/local/bin/valkey-server: <symbol>: symbol not found'. smoke.sh showed
+# the last 20, so the one line that names the cause was not shown. From the
+# measurement: the count, 31; the first line, word for word; the form of the
+# other 30; and six of their symbols, SSL_CTX_use_PrivateKey_file (the
+# relocation line case 2 holds), SSL_CTX_use_certificate_chain_file,
+# SSL_CTX_ctrl, SSL_new, TLS_method and SSL_write. Their places among the 30
+# are made up, and the other 24 lines are filled in the same form, made up,
+# each naming another libssl function once. valkey's check and version as in
+# case 2, the container stopped, so the start fails. A loader's error comes
+# first and a crash's last, so an output of more than 20 pieces is shown as
+# its first 10 and its last 10, each behind the mark '| ', with one line
+# '| ... <n> lines left out ...' between them, n the count not shown: here
+# 31 - 20 = 11. Exit 1. Exactly one ::error line over both streams, the
+# script's own, on standard output, of valkey on linux/amd64, holding Req
+# 5.12. On standard output after it: the libssl line behind '| ' first, the
+# line '| ... 11 lines left out ...', the last relocation line behind '| '
+# last, 21 lines in all; and those 21 are, line for line, the first 10 of the
+# 31, the count line and the last 10, so the split is 10 and 10. No Python
+# trace
+fresh
+def valkey 9.2.2
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+fault1='Error loading shared library libssl.so.3: No such file or directory (needed by /usr/local/bin/valkey-server)'
+symbols=(SSL_CTX_use_PrivateKey_file SSL_CTX_use_certificate_chain_file SSL_CTX_ctrl SSL_new TLS_method SSL_write
+  SSL_CTX_new SSL_CTX_free SSL_free SSL_read SSL_get_error SSL_set_fd SSL_accept SSL_connect SSL_shutdown SSL_pending
+  SSL_CTX_set_options SSL_CTX_load_verify_locations SSL_CTX_set_verify SSL_CTX_set_cipher_list SSL_CTX_set_ciphersuites
+  SSL_get1_peer_certificate SSL_get_verify_result SSL_set_connect_state SSL_set_accept_state
+  SSL_CTX_set_session_id_context SSL_CTX_use_certificate_file SSL_CTX_check_private_key SSL_get_shutdown SSL_set_ex_data)
+fixture=("$fault1")
+for each in "${symbols[@]}"; do fixture+=("Error relocating /usr/local/bin/valkey-server: $each: symbol not found"); done
+logs "${fixture[@]}"
+running=false
+ref=ghcr.io/acme/imgs/valkey@sha256:5f0c1e2d3b4a59687766554433221100ffeeddccbbaa99887766554433221100
+run valkey "$ref" linux/amd64
+name="a failed start that printed more than 20 lines shows its first 10 and its last 10: exit 1, one error of valkey on linux/amd64, the libssl line first after it, '| ... 11 lines left out ...', the last relocation line last, 21 lines in all"
+start="::error title=smoke::valkey linux/amd64: "
+marker='| ... 11 lines left out ...'
+last_line="${fixture[30]}"
+errors=$(grep -c '^::error' <<<"$all")
+under=(); found=0
+while IFS= read -r each; do
+  if [ "$found" -eq 0 ]; then [[ "$each" == "$start"* ]] && found=1; continue; fi
+  under+=("$each")
+done <<<"$out"
+first_under="${under[0]:-}"; last_under=""
+[ "${#under[@]}" -gt 0 ] && last_under="${under[${#under[@]}-1]}"
+want_under=()
+for each in "${fixture[@]:0:10}"; do want_under+=("| $each"); done
+want_under+=("$marker")
+for each in "${fixture[@]:21:10}"; do want_under+=("| $each"); done
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
+  || [ "${#fixture[@]}" -ne 31 ] || [ "$(printf '%s\n' "${symbols[@]}" | sort -u | wc -l)" -ne 30 ] \
+  || [ "$(wc -l <"$SB/logs")" -ne 31 ] || ! [ "$(cat "$SB/logs")" = "$(printf '%s\n' "${fixture[@]}")" ] \
+  || ! [ "$(head -n 1 "$SB/logs")" = "$fault1" ] \
+  || [ "$(grep -c '^Error relocating /usr/local/bin/valkey-server: [A-Za-z0-9_]*: symbol not found$' "$SB/logs")" -ne 30 ]; then
+  fail "$name" "the sandbox is not as written: the smoke map is not valkey's check alone, valkey's image.yaml does not read as its image: line and VERSION 9.2.2, or the fake's logs are not 31 lines, the libssl line first and then 30 relocation lines, each naming its own symbol"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$seen"
+elif ! one_line "$out" "$start" "Req 5.12"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'Req 5.12'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: valkey's start is the one failure" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+elif [ "$first_under" != "| $fault1" ]; then
+  fail "$name" "exit=$rc; the first line on standard output after the ::error line is not the libssl line behind the mark '| ': the line that names the cause comes first in the output and must be shown" "want: | $fault1" "$seen"
+elif ! printf '%s\n' "${under[@]}" | grep -qxF -- "$marker"; then
+  fail "$name" "exit=$rc; no line on standard output after the ::error line is the count of the lines left out, 31 - 20 = 11" "want: $marker" "$seen"
+elif [ "$last_under" != "| $last_line" ]; then
+  fail "$name" "exit=$rc; the last line on standard output after the ::error line is not the last relocation line behind the mark '| '" "want: | $last_line" "$seen"
+elif [ "${#under[@]}" -ne 21 ]; then
+  fail "$name" "exit=$rc; ${#under[@]} lines on standard output after the ::error line, wanted 21: the first 10, the count line, the last 10" "$seen"
+elif [ "$(printf '%s\n' "${under[@]}")" != "$(printf '%s\n' "${want_under[@]}")" ]; then
+  fail "$name" "exit=$rc; the 21 lines after the ::error line are not, line for line, the first 10 of the 31 behind '| ', the count line and the last 10 behind '| '" \
+    "$(printf '%s\n' "${want_under[@]}" | sed 's/^/want: /')" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
