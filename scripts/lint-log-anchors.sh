@@ -106,6 +106,7 @@ slugs = {s for s, _ in headings}
 failures = 0
 no_kind = 0  # the failures that are a missing or unknown evidence kind (F22); the rest are citations
 no_cve = 0  # the failures that are a cited section not naming the CVE (F66)
+malformed = 0  # the failures that are a statement whose vulnerability cannot be read
 def error(rel, msg):
     global failures
     failures += 1
@@ -170,6 +171,7 @@ if mode in ("statements", "all"):
             vuln = (v.get("name") or v.get("@id") or "?") if isinstance(v, dict) else None
             if not isinstance(vuln, str):
                 error(rel, f"statement {n} is malformed: its vulnerability must be an object whose name is a string, found {json.dumps(v)[:80]}")
+                malformed += 1
                 continue
             status = s.get("status") or "?"
             notes = " ".join(str(s.get(k) or "") for k in ("status_notes", "impact_statement", "action_statement", "justification"))
@@ -199,12 +201,14 @@ if mode in ("statements", "all"):
 
 if failures:
     said = []
-    if failures - no_kind - no_cve:
-        said.append(f"{failures - no_kind - no_cve} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
+    if failures - no_kind - no_cve - malformed:
+        said.append(f"{failures - no_kind - no_cve - malformed} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
     if no_kind:
         said.append(f"{no_kind} vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, callers, function-table or structural (Req 6.14, 6.15)")
     if no_cve:
         said.append(f"{no_cve} vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)")
+    if malformed:
+        said.append(f"{malformed} statement(s) are malformed, their vulnerability not an object whose name is a string, so nothing in them was checked")
     print("lint-log-anchors: " + "; ".join(said))
     sys.exit(1)
 parts = []
