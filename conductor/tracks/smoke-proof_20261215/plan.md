@@ -20,7 +20,7 @@ Worktree `smoke-proof`, from main 2d61c98.
 - [x] **0.1 The amendment** (Req 5.11 to 5.14, 7.7): requirements.md's four criteria, 7.7 amended and the amendment note; design.md's Decision 14 amended and the onboarding flow; tasks.md's task 17.5 with its steps
 - [x] **0.2 The ledger** (Req 7.11): rows 5.11 to 5.14, unexercised, each naming what will exercise it
 - [x] **0.3 The stale lines**: `docs/CONVENTIONS.md`'s active-set rule named the drill definition as the reference instance of a `none` entry, retired on 2026-11-08 (task 16.16)
-- [x] **0.4 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
+- [x] **0.4 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there. Track held-rows_20261211 marked in progress, #526 merged on 2026-12-15; its closing ticks wait for the first rescan after that merge and go into phase 1's pull request
 - [ ] **0.5 The pull request**: title `conductor: track smoke-proof_20261215, every image started once before it is published (Req 5.11 to 5.14; task 17.5)`, a TL;DR, open question 1 with its options and the owner's answer; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
@@ -46,7 +46,7 @@ Suites in `scripts/*_test.sh`, as every script here has one. The start is tested
 - [ ] **1.9 RED and GREEN: the wiring** (FR-1): `scripts/lint-release-steps.sh` holds the two steps in `build.yml`: on a pull request after the step `build` and before the local registry, on main after `manifests` and before `relscan`, each keeping the default condition, each running `scripts/smoke.sh` and nothing spliced into its command
 - [ ] **1.10 The seven checks** (FR-3): `smoke:` in `catalogue-policy.yaml` with the table of the spec; `scripts/lint-smoke.sh` green on it; validate runs it beside `lint-products.sh`, and its suite beside the others
 - [ ] **1.11 The documents** (FR-7): the manual (what a check is, the onboarding walkthrough's first pull request, one troubleshooting row), the pull request lane and the release lane of `docs/lanes.md`, one CONVENTIONS rule, the policy file's comment block, design.md's present tense
-- [ ] **1.12 The record**: the plan's ticks and deviations; `tasks.md` 17.5's step 2; the ledger rows stay unexercised, the pull request's own run named in row 5.11 as the first start on a pull request once it is green
+- [ ] **1.12 The record**: the plan's ticks and deviations; the closing ticks of track held-rows_20261211 once the first rescan after #526 is read; `tasks.md` 17.5's step 2; the ledger rows stay unexercised, the pull request's own run named in row 5.11 as the first start on a pull request once it is green
 - [ ] **1.13 The pull request**: title `feat: every image started once before it is published (Req 5.11 to 5.14; task 17.5)`, a TL;DR; its own build starts hardened-app (the canary); its mergeable state read after the checks; the owner merges (checkpoint)
 
 ### Verification (orchestrator)

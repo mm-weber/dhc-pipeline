@@ -136,7 +136,7 @@ Notes: the manual says what a check is and how to write one; the onboarding walk
 | The spec amendment: 5.11 to 5.14 added, 7.7 amended, Decision 14 amended | spec | in this pull request | With task 17.5, the ledger rows and the track |
 | binfmt in the release job | code | on main | `build.yml:232`, registered for the arm64 build |
 | The product records (21.6) | code | merged (#516) | The pattern the `smoke:` map follows: a map keyed by name, its schema, one reader, one lint |
-| Held rows (task 24.2, #526) | code | open | Independent; its closing ticks go into the first pull request opened after its merge |
+| Held rows (task 24.2, #526) | code | merged 2026-12-15 (80b322e) | Independent; its closing ticks follow the first rescan on main after it, in this track's next pull request |
 
 ## Risks
 

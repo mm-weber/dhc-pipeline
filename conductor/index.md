@@ -26,7 +26,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 | --- | --- | --- | --- | --- |
 | smoke-proof_20261215 | pending | medium | [spec](./tracks/smoke-proof_20261215/spec.md) | [plan](./tracks/smoke-proof_20261215/plan.md) |
 | go-function-presence_20261210 | in progress | medium | [spec](./tracks/go-function-presence_20261210/spec.md) | [plan](./tracks/go-function-presence_20261210/plan.md) |
-| held-rows_20261211 | pending | medium | [spec](./tracks/held-rows_20261211/spec.md) | [plan](./tracks/held-rows_20261211/plan.md) |
+| held-rows_20261211 | in progress | medium | [spec](./tracks/held-rows_20261211/spec.md) | [plan](./tracks/held-rows_20261211/plan.md) |
 | product-record_20261211 | completed | medium | [spec](./tracks/product-record_20261211/spec.md) | [plan](./tracks/product-record_20261211/plan.md) |
 | policy-runs-on_20261210 | completed | medium | [spec](./tracks/policy-runs-on_20261210/spec.md) | [plan](./tracks/policy-runs-on_20261210/plan.md) |
 | policy-registry_20261209 | completed | medium | [spec](./tracks/policy-registry_20261209/spec.md) | [plan](./tracks/policy-registry_20261209/plan.md) |

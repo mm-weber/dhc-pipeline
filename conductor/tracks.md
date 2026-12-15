@@ -16,7 +16,7 @@
 
 ---
 
-### [ ] held-rows_20261211: The status says which findings it held from an earlier day
+### [~] held-rows_20261211: The status says which findings it held from an earlier day
 
 **Description:** On a day a supported digest is not re-attested or not scanned completely, the status keeps its repository's findings at their last published clocks, and only the digest line says so. On 2026-12-11 the transparency log failed uploads and grafana's card showed under the 13.1.11 digest fifteen rows computed on 13.1.7 the day before. Each held row is marked held since the day its clocks were last computed, with the reason, in the status data, the status issue and the page; which rows are held, and their clocks, stay as they are (Req 6.63, 6.64 amended; task group 24)
 **Priority:** medium (no clock)
