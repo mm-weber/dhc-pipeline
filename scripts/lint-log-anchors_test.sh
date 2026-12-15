@@ -334,5 +334,21 @@ out=$(run statements); rc=$?
   | sed 's/^::error file=triage\/vex\/CVE-2026-100349.openvex.json:://' | grep -F "$S351" | grep -qF "CVE-2026-100349" \
   && pass "an alias that is not an advisory id (grafana) does not let an unrelated section pass; refused naming the citation and the CVE" || fail "alias not an advisory id" "rc=$rc" "$out"
 
+# 9q: a statement whose vulnerability is a bare string, not an object, is named
+#     as malformed, not a Python traceback: a crash names no file and no
+#     statement, and validate's step would only say the lint failed. The
+#     citation resolves and its section names the CVE with an evidence kind,
+#     so the shape is the one thing wrong. (Exit 1 alone cannot tell the two
+#     apart: an uncaught exception exits 1 too.)
+nie_log "Evidence kind: function-table" "" ""
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
+ "statements":[{"vulnerability":"CVE-2026-100349","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"$cite349"}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
+  && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" | grep -qiF "malformed" \
+  && pass "a vulnerability written as a bare string is named as malformed, with no traceback" || fail "vulnerability as a bare string" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
