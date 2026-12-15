@@ -318,21 +318,11 @@ func TestBuildIssues_FixCheckboxAsksThePullRequestToNameTheIssue(t *testing.T) {
 	}
 	box := fixBoxes[0]
 
-	// Each part a reader of the box needs, checked on its own.
-	for _, want := range []string{
-		"version-bump", // the two kinds of fix pull request
-		"rebuild",
-		"pull request",
-		"names this issue", // by its number
-		"number",
-		"description", // where: the description or a comment
-		"comment",
-		"no closing keyword", // the issue closes on the rescan's evidence only
-		"Req 6.5",
-	} {
-		if !strings.Contains(box, want) {
-			t.Errorf("fix checkbox lacks %q\nbox: %s", want, box)
-		}
+	// The whole line, since a box that says the opposite with the same words
+	// would pass a check word by word.
+	want := "- [ ] If a fix is warranted, open a version-bump or rebuild pull request that names this issue's number in its description or in a comment, with no closing keyword (Req 6.5)."
+	if box != want {
+		t.Errorf("fix checkbox\n got: %s\nwant: %s", box, want)
 	}
 }
 
