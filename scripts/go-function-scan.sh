@@ -42,6 +42,8 @@ gofunc_megabytes=${GOFUNC_ADDRESS_MEGABYTES:-2048}
 ADVISORIES=${ADVISORIES:-$(dirname "$HERE")/triage/go-advisories}
 
 rc=0
+go_binaries=0
+refused=0
 broken=0
 # broken: a tool of this step failed on the binary at $rel. The step broke, not the binary, so it is
 # not refused; no extract or scan is left, since a partial one would read as a result.
@@ -61,6 +63,7 @@ while IFS= read -r rel; do
   bin="$root/$rel"
   # go-candidates lists every ELF file; only a Go binary carries the build information.
   go version -m "$bin" >/dev/null 2>&1 || continue
+  go_binaries=$((go_binaries + 1))
   dir="$out/${rel//\//_}"
   mkdir -p "$dir"
   sections=$(readelf -S -W "$bin")
@@ -81,6 +84,7 @@ while IFS= read -r rel; do
         [ -n "$reason" ] || reason="gofunc-address exited $code"
       fi
       printf '%s\n' "$reason" >"$dir/refused"
+      refused=$((refused + 1))
       continue
     fi
     read_from="$tmp/${rel//\//_}"
@@ -128,4 +132,6 @@ while IFS= read -r rel; do
   done
 done <<<"$list"
 
+# The counts the evidence gate reads, last on stdout in the key=value form of GITHUB_OUTPUT.
+printf 'go_binaries=%s\nrefused=%s\nbroken=%s\n' "$go_binaries" "$refused" "$broken"
 exit "$rc"
