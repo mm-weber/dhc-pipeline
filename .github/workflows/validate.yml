@@ -379,8 +379,10 @@ jobs:
       - name: lint-governance-policy unit tests (Req 9.8)
         run: scripts/lint-governance-policy_test.sh
 
-      - name: govulncheck-report unit tests (Req 6.13)
-        run: scripts/govulncheck-report_test.sh
+      - name: go-function-report unit tests (Req 6.13, 6.16, 6.69)
+        run: scripts/go-function-report_test.sh
+      - name: go-function-scan unit tests (Req 6.13, 6.16, 6.69)
+        run: scripts/go-function-scan_test.sh
       - name: go-candidates unit tests (Req 6.13, finding F21)
         run: scripts/go-candidates_test.sh
 
