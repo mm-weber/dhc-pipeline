@@ -19,7 +19,8 @@
 #     out, as a deactivation leaves it, is no check. A definition that holds
 #     its check is not named. No Python trace on either stream.
 # Case 1 holds the first finding, an active definition with no check, and
-# case 2 the second, a check for a definition outside the active set.
+# case 2 the second, a check for a definition outside the active set; case 3
+# guards that a check commented out is no check, so no finding.
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file and the definitions it names under image/, each cut down to the
@@ -146,6 +147,41 @@ elif ! one_line "$out" "$start" "Req 5.13"; then
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: old's check is the one finding, and valkey is active and holds its check" "$seen"
 elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
+
+# 3: a check commented out where it stands is no check, so no finding (Req 5.13; a guard).
+# A deactivation takes the check along, commented out where it stands with the
+# date and the pull request (spec FR-3), so the earlier check can be compared
+# with the definition when it returns, as its product record is. That is case
+# 2's sandbox done right: old's directory still under image/, its name gone
+# from the active set, its three lines kept under smoke behind a '#', a dated
+# line above them (#999 is the sandbox's own pull request, made up). The text
+# is read back both ways first: parsed, the smoke map is valkey's check alone;
+# as written, old's commented lines are there. A lint that read the raw text
+# would take old for a stray check and fail it. Exit 0, the all-green line on
+# standard output starting 'lint-smoke: ' and naming 1 active definition (its
+# leading blank keeps 11 from matching), no ::error line on either stream, no
+# Python trace
+fresh
+def valkey
+def old
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '" \
+  '  # old left the active set on 2026-12-15 (#999), its check commented out where it stands' \
+  '#  old:' '#    args: [--version]' "#    text: 'v=\${VERSION} '"
+run
+name="a check commented out where it stands is no check: exit 0, the all-green line naming 1 active definition, no ::error line, no trace"
+errors=$(grep -c '^::error' <<<"$all")
+policy_file="$SB/root/catalogue-policy.yaml"
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$policy_file" 'y["active_set"] == ["valkey"] and y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || ! grep -qxF '#  old:' "$policy_file" || ! grep -qxF '#    args: [--version]' "$policy_file" \
+  || ! grep -qxF "#    text: 'v=\${VERSION} '" "$policy_file" || ! grep -qF '2026-12-15 (#999)' "$policy_file" \
+  || [ ! -f "$SB/root/image/valkey/image.yaml" ] || [ ! -f "$SB/root/image/old/image.yaml" ]; then
+  fail "$name" "the sandbox is not as written: the active set is not [valkey], the parsed smoke map is not valkey's check alone, old's three commented lines or the dated line are not in the file, or a definition's file is missing"
+elif ! one_line "$out" "lint-smoke: " " 1 active definition(s)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with 'lint-smoke: ' and names ' 1 active definition(s)'" "$seen"
+elif [ "$errors" -ne 0 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted none: old's check is commented out, so no check, and valkey holds its check" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
