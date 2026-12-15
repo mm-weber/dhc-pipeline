@@ -5,16 +5,21 @@
 # is published (Req 5.11, 5.12; task 17.5). The definition's check is read
 # from <root>/catalogue-policy.yaml through smoke_check of definition-lib.sh,
 # the smoke map's one reader, which the lint uses too: the text the start must
-# print and the arguments it is started with. The definition's version is
-# vars.VERSION of <root>/image/<definition>/image.yaml, read as written (1.10
-# stays 1.10, as lint-pins.sh reads it), and replaces ${VERSION} in the text,
-# so the check also says the image runs the version its tags will claim.
+# print, the arguments it is started with, and the entrypoint where the check
+# names one. The definition's version is vars.VERSION of
+# <root>/image/<definition>/image.yaml, read as written (1.10 stays 1.10, as
+# lint-pins.sh reads it), and replaces ${VERSION} in the text, so the check
+# also says the image runs the version its tags will claim.
 #
 # The image is started detached, with no network, a read-only root filesystem
-# and no capabilities, under its own user, working directory and entrypoint:
+# and no capabilities, under its own user and working directory, and under its
+# own entrypoint unless the check names one (grafana's own starts the server):
 #   docker run -d --network none --read-only --cap-drop ALL
 #     --security-opt no-new-privileges --platform <platform>
-#     <image reference> <args...>
+#     [--entrypoint <first part>] <image reference>
+#     [<further entrypoint parts>] <args...>
+# docker takes one program in --entrypoint, so a check's further parts follow
+# the reference, ahead of its arguments.
 # Its output, standard output and standard error together (cert-manager logs
 # to standard error), is read with docker logs until the text appears, the
 # container has stopped, or SMOKE_LIMIT seconds pass (60 when unset). Whether
@@ -54,11 +59,12 @@ ROOT="${1%/}"; DEF="$2"; REF="$3"; PLATFORM="$4"
 LIMIT="${SMOKE_LIMIT:-60}"
 
 check=$(smoke_check "$ROOT" "$DEF")
-text=""; args=()
+text=""; args=(); entrypoint=()
 while IFS= read -r line; do
   case "$line" in
     text$'\t'*) text="${line#text$'\t'}" ;;
     arg$'\t'*) args+=("${line#arg$'\t'}") ;;
+    entrypoint$'\t'*) entrypoint+=("${line#entrypoint$'\t'}") ;;
   esac
 done <<<"$check"
 
@@ -76,8 +82,12 @@ PY
 placeholder='${VERSION}'
 text=${text//"$placeholder"/"$version"}
 
+before=(); after=()
+if [ "${#entrypoint[@]}" -gt 0 ]; then
+  before=(--entrypoint "${entrypoint[0]}"); after=("${entrypoint[@]:1}")
+fi
 cid=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --platform "$PLATFORM" "$REF" "${args[@]}")
+  --platform "$PLATFORM" "${before[@]}" "$REF" "${after[@]}" "${args[@]}")
 trap 'docker rm -f "$cid" >/dev/null || true' EXIT
 
 deadline=$((SECONDS + LIMIT))
