@@ -279,5 +279,17 @@ EOF
 out=$(run statements); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" && pass "a cited section that names the statement's alias, not its CVE id, passes" || fail "alias in cited section" "rc=$rc" "$out"
 
+# 9n: a citation of the log's level-1 heading cites the whole file: its section
+#     runs to the next heading of the same or a higher level, and there is
+#     none, so any CVE and any evidence kind in the file would count (review 2
+#     of #536: all six real statements re-pointed there passed). Refused, by
+#     name. fresh's LOG opens with "# triage log" as triage/LOG.md opens with
+#     "# Triage log"; both slug to triage-log.
+nie_log "Evidence kind: function-table" "" ""
+nie vulnerable_code_not_in_execute_path "the pclntab measurement; see triage/LOG.md#triage-log."
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" | grep -qF "LOG.md#triage-log" \
+  && pass "a citation of the log's level-1 heading, the whole file, is refused by name" || fail "level-1 citation" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
