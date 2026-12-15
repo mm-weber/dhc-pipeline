@@ -7,7 +7,7 @@
 // module (go mod download, which the Go checksum database verifies) and
 // go/parser reads each named package's files, tests left out. Names follow Go's
 // vulnerability database: Func, and Type.Method for a method, with no asterisk
-// for a pointer receiver.
+// for a pointer receiver and no type parameters for a generic type.
 //
 // Usage:
 //
@@ -154,7 +154,7 @@ func functions(dir string) (map[string]bool, error) {
 }
 
 // name is Func for a function and Type.Method for a method; the receiver loses
-// its asterisk, as in Go's vulnerability database.
+// its asterisk and its type parameters, as in Go's vulnerability database.
 func name(fn *ast.FuncDecl) string {
 	if fn.Recv == nil {
 		return fn.Name.Name
@@ -162,6 +162,13 @@ func name(fn *ast.FuncDecl) string {
 	recv := fn.Recv.List[0].Type
 	if star, ok := recv.(*ast.StarExpr); ok {
 		recv = star.X
+	}
+	// A generic type is named without its type parameters: Stream[T] is Stream.
+	switch generic := recv.(type) {
+	case *ast.IndexExpr:
+		recv = generic.X
+	case *ast.IndexListExpr:
+		recv = generic.X
 	}
 	if id, ok := recv.(*ast.Ident); ok {
 		return id.Name + "." + fn.Name.Name
