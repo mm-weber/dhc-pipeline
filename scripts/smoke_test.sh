@@ -20,13 +20,14 @@
 #   whatever happened.
 #   Exit 0: the text appeared. One line on standard output:
 #     ::notice title=smoke::<definition> <platform>: started, printed '<the output line holding the text>' (Req 5.11)
-#   Exit 1: otherwise. One line
+#   Exit 1: otherwise. On standard output, one line
 #     ::error title=smoke::<definition> <platform>: ... (Req 5.12)
 #     naming what was expected, followed by the last lines of the
 #     container's output.
 # Case 1 holds a start that prints its text: valkey's check as the spec's
 # table writes it, against the output valkey 9.2.2 printed when started on
-# 2026-12-15.
+# 2026-12-15. Case 2 holds a start that does not: the same check against the
+# made-up fault of the spec's table, measured the same day.
 #
 # No case runs the real docker. Every case puts a fake docker first on PATH,
 # a script written into its sandbox. It appends each call's arguments to the
@@ -97,6 +98,18 @@ except Exception:
     ok = False
 sys.exit(0 if ok else 1)
 ' "$1" "$2"
+}
+# follows: true when a line of the output starts with the given start and
+# lines after it hold the needles, each on a later line than the one before
+# it, in the order given. The output's last lines shown under an error are no
+# lines shown under it when they come before it or in another order
+follows() { # output, line start, needles...
+  local out="$1" start="$2" line found=0; shift 2
+  while IFS= read -r line; do
+    if [ "$found" -eq 0 ]; then [[ "$line" == "$start"* ]] && found=1; continue; fi
+    [ $# -gt 0 ] && [[ "$line" == *"$1"* ]] && shift
+  done <<<"$out"
+  [ "$found" -eq 1 ] && [ $# -eq 0 ]
 }
 # shown: the fake's log as a failure shows it, one call per line, each
 # argument in brackets, so an argument split in two or two joined in one is
@@ -208,6 +221,55 @@ elif [ "$start_call" != "$want_call" ]; then
   fail "$name" "exit=$rc; the run call is not, argument by argument, the one the contract writes" "$(shown "$want_call" | sed 's/^call: /want: /')" "$seen"
 elif ! grep -qxF "rm"$'\t'"-f"$'\t'"$CID" <<<"$calls"; then fail "$name" "exit=$rc; the fake recorded no call rm -f $CID: the container is removed whatever happened" "$seen"
 else expect "$name" 0 "$rc" "$seen"; fi
+
+# 2: a start that does not print its text fails naming the definition and the platform, and shows its last lines (Req 5.12).
+# The fault is made up, the one of the spec's table: for the measurement of
+# 2026-12-15, a valkey 9.2.2 image with libssl.so.3 removed was started once
+# with --version under the same restrictions (no network, a read-only root
+# filesystem, every capability dropped); it printed these two lines and
+# exited 127. valkey's check and version as in case 1, so 'v=9.2.2 ' is due
+# and never comes, and the container has stopped. Exit 1. Exactly one
+# ::error line over both streams, on standard output, the error of valkey on
+# linux/amd64, holding the text that was due, the version put in and its
+# trailing blank kept, and Req 5.12. The start's last lines follow it on
+# standard output, both fixture lines, each on a later line than the error
+# and in their order: standard output because the contract says the error is
+# followed by them, and an order holds only within one stream (lines written
+# to two streams can reach the log in either order), so a reader of the
+# failed step sees the reason under its error, here the missing library. No
+# ::notice line on either stream, no Python trace. The fake recorded one
+# start, and the container's removal, rm -f of its id, the failure
+# notwithstanding
+fresh
+def valkey 9.2.2
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+fault1='Error loading shared library libssl.so.3: No such file or directory (needed by /usr/local/bin/valkey-server)'
+fault2='Error relocating /usr/local/bin/valkey-server: SSL_CTX_use_PrivateKey_file: symbol not found'
+logs "$fault1" "$fault2"
+running=false
+ref=ghcr.io/acme/imgs/valkey@sha256:5f0c1e2d3b4a59687766554433221100ffeeddccbbaa99887766554433221100
+run valkey "$ref" linux/amd64
+name="a start that does not print its text fails: exit 1, one error of valkey on linux/amd64 holding 'v=9.2.2 ' and Req 5.12, the start's last lines after it, the container removed"
+start="::error title=smoke::valkey linux/amd64: "
+errors=$(grep -c '^::error' <<<"$all")
+notices=$(grep -c '^::notice' <<<"$all")
+runs=$(grep -c "^run"$'\t' <<<"$calls")
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
+  || ! [ "$(cat "$SB/logs")" = "$fault1"$'\n'"$fault2" ]; then
+  fail "$name" "the sandbox is not as written: the smoke map is not valkey's check alone, valkey's image.yaml does not read as its image: line and VERSION 9.2.2, or the fake's logs are not the two measured lines of the fault"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$seen"
+elif ! one_line "$out" "$start" "v=9.2.2 " "Req 5.12"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'v=9.2.2 ' (its trailing blank kept) and 'Req 5.12'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: valkey's start is the one failure" "$seen"
+elif [ "$notices" -ne 0 ]; then fail "$name" "exit=$rc; $notices lines over both streams start with '::notice', wanted none: the text never appeared" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+elif ! follows "$out" "$start" "$fault1" "$fault2"; then
+  fail "$name" "exit=$rc; the start's last lines are not shown on standard output after the ::error line; want, each on a later line, in this order:" "  $fault1" "  $fault2" "$seen"
+elif [ "$runs" -ne 1 ]; then fail "$name" "exit=$rc; the fake recorded $runs run calls, wanted 1: the image is started once" "$seen"
+elif ! grep -qxF "rm"$'\t'"-f"$'\t'"$CID" <<<"$calls"; then fail "$name" "exit=$rc; the fake recorded no call rm -f $CID: the container is removed whatever happened" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
