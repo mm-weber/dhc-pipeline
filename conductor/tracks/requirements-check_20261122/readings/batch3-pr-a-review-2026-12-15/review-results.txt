@@ -1,0 +1,115 @@
+# Review measurements, 2026-12-15. Real scripts (HEAD~1 tree) against ghcr.io/aquasecurity/trivy:0.77.0, docker run --network none, DB copy of m55/cache, image = docker-save tarball holding Django 3.2.0 dist-info (bin/trivy maps the ref to --input).
+
+## scan-image.sh new vs old (plan1.sh)
+
+A baseline, no exceptions file                                         rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+X exceptions file covers CVE (regression check)                        rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+X2 same, --remote --platform linux/amd64                               rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+B trivy.yaml ignorefile:, no exceptions                                rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+B2 trivy.yaml ignorefile:, exceptions for OTHER                        rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=0 total=21 suppressed=[CVE-2021-31542 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+F .trivyignore, no exceptions                                          rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+F2 .trivyignore, exceptions for OTHER                                  rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=0 total=21 suppressed=[CVE-2021-31542 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+F3 .trivyignore.yaml, no exceptions                                    rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+D TRIVY_CONFIG=other.yaml                                              rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+E TRIVY_IGNOREFILE=hack/ign, no exceptions                             rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+E2 TRIVY_IGNOREFILE=hack/ign, exceptions for OTHER                     rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=0 total=21 suppressed=[CVE-2021-31542 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+G TRIVY_IGNORE_POLICY=policy.rego, no exceptions                       rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+G2 TRIVY_IGNORE_POLICY=policy.rego, exceptions for OTHER               rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=0 total=21 suppressed=[CVE-2021-31542 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+=== OLD CODE (94f63b7)
+A baseline, no exceptions file                                         rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+X exceptions file covers CVE (regression check)                        rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+X2 same, --remote --platform linux/amd64                               rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+B trivy.yaml ignorefile:, no exceptions                                rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by hack/ign ()]
+B2 trivy.yaml ignorefile:, exceptions for OTHER                        rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=0 total=21 suppressed=[CVE-2021-31542 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+F .trivyignore, no exceptions                                          rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by .trivyignore ()]
+F2 .trivyignore, exceptions for OTHER                                  rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=0 total=21 suppressed=[CVE-2021-31542 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+F3 .trivyignore.yaml, no exceptions                                    rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+D TRIVY_CONFIG=other.yaml                                              rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by hack/ign ()]
+E TRIVY_IGNOREFILE=hack/ign, no exceptions                             rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by hack/ign ()]
+E2 TRIVY_IGNOREFILE=hack/ign, exceptions for OTHER                     rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=0 total=21 suppressed=[CVE-2021-31542 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+G TRIVY_IGNORE_POLICY=policy.rego, no exceptions                       rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by policy.rego (Filtered by Rego)]
+G2 TRIVY_IGNORE_POLICY=policy.rego, exceptions for OTHER               rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=0 total=20 suppressed=[CVE-2021-31542 ignored by triage/accepted-risk/probe.yaml (accept: probe statement); CVE-2022-28346 ignored by policy.rego (Filtered by Rego)]
+
+## env routes with the three flags (plan2.sh)
+
+V TRIVY_VEX=vex-env.json, vex dir empty                                rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 not_affected by vex-env.json (vulnerable_code_not_in_execute_path)]
+V2 TRIVY_VEX=vex-env.json, vex dir has a doc for OTHER                 rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=0 total=21 suppressed=[CVE-2021-31542 not_affected by vexp/a.json (vulnerable_code_not_in_execute_path)]
+S TRIVY_IGNORE_STATUS=fixed                                            rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=0 total=0 suppressed=[]
+S2 TRIVY_IGNORE_UNFIXED=true                                           rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+SC TRIVY_SCANNERS=secret                                               rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=0 total=0 suppressed=[]
+SF TRIVY_SKIP_FILES=<pkg path>                                         rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=0 total=0 suppressed=[]
+SD TRIVY_SKIP_DIRS=/usr/lib/python3                                    rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=0 total=0 suppressed=[]
+SEV TRIVY_SEVERITY=LOW (control: flag passed)                          rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+XS exceptions file + TRIVY_SHOW_SUPPRESSED=false (control)             rc=0 CVE-2022-28346 shown=0 CVE-2021-31542 shown=1 total=21 suppressed=[CVE-2022-28346 ignored by triage/accepted-risk/probe.yaml (accept: probe statement)]
+
+## vex-consumer.sh new (plan3.sh)
+
+VA baseline, empty vex dir                                     rc=0 28346=[false,"none",""] 31542=[false,"none",""] rows=22 | vex-consumer: trivy: 22 finding(s) in the aperture, 0 suppressed by VEX
+VB vex doc for OTHER                                           rc=0 28346=[false,"none",""] 31542=[true,"vex","not_affected"] rows=22 | vex-consumer: trivy: 22 finding(s) in the aperture, 1 suppressed by VEX
+VC exceptions file exists (consumer must ignore it)            rc=0 28346=[false,"none",""] 31542=[false,"none",""] rows=22 | vex-consumer: trivy: 22 finding(s) in the aperture, 0 suppressed by VEX
+VD trivy.yaml ignorefile:                                      rc=0 28346=[false,"none",""] 31542=[false,"none",""] rows=22 | vex-consumer: trivy: 22 finding(s) in the aperture, 0 suppressed by VEX
+VE .trivyignore                                                rc=0 28346=[false,"none",""] 31542=[false,"none",""] rows=22 | vex-consumer: trivy: 22 finding(s) in the aperture, 0 suppressed by VEX
+VF TRIVY_CONFIG                                                rc=0 28346=[false,"none",""] 31542=[false,"none",""] rows=22 | vex-consumer: trivy: 22 finding(s) in the aperture, 0 suppressed by VEX
+VG TRIVY_IGNOREFILE                                            rc=0 28346=[false,"none",""] 31542=[false,"none",""] rows=22 | vex-consumer: trivy: 22 finding(s) in the aperture, 0 suppressed by VEX
+VH TRIVY_IGNORE_POLICY                                         rc=0 28346=[false,"none",""] 31542=[false,"none",""] rows=22 | vex-consumer: trivy: 22 finding(s) in the aperture, 0 suppressed by VEX
+VI TRIVY_VEX, empty vex dir                                    rc=0 28346=[true,"vex","not_affected"] 31542=[false,"none",""] rows=22 | vex-consumer: trivy: 22 finding(s) in the aperture, 1 suppressed by VEX
+/workspace/tmp/dhc-lows-batch3-a-20261215/review/plan3.sh: line 9: out.jsonl: No such file or directory
+VJ --vex-oci offline (no registry)                             rc=1 28346= 31542= rows= | ::error::vex-consumer: trivy exited 1 scanning probe/x
+
+## --vex '' with TRIVY_VEX
+
+rc=0
+2026-12-15T16:22:55Z	INFO	[secret] Please see https://trivy.dev/docs/v0.77/guide/scanner/secret#recommendation for faster secret detection
+2026-12-15T16:22:55Z	INFO	Number of language-specific files	num=1
+2026-12-15T16:22:55Z	INFO	[python-pkg] Detecting vulnerabilities...
+W --vex '' with TRIVY_VEX set                                          rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+
+## explicit flags closing env routes (plan4.sh)
+
+(see plan4.sh output in review notes)
+
+## trivy convert (plan5.sh)
+
+printf '%q ' trivy "$@" >> "$RV/trivy-calls.log"; echo >> "$RV/trivy-calls.log"
+extra=(); [ "${args[0]}" = image ] && extra=(--cache-dir /cache --skip-db-update --skip-java-db-update --offline-scan)
+exec docker run --rm --network none -u "$(id -u):$(id -g)" -v "$RV/cache:/cache" -v "$RV/img:/img:ro" -v "$PWD:$PWD" -w "$PWD" "${envs[@]}" \
+  ghcr.io/aquasecurity/trivy:0.77.0 "${args[0]}" "${extra[@]}" "${args[@]:1}"
+base scan for convert                                                  rc=0 CVE-2022-28346 shown=1 CVE-2021-31542 shown=1 total=22 suppressed=[]
+cosign-vuln: plain (control)                               rc=0 CVE-2022-28346 occurrences in output=4
+cosign-vuln: trivy.yaml ignorefile: in cwd                 rc=0 CVE-2022-28346 occurrences in output=4
+cosign-vuln: same, with --config '' --ignorefile ''        rc=0 CVE-2022-28346 occurrences in output=4
+cosign-vuln: TRIVY_IGNOREFILE=hack/ign                     rc=0 CVE-2022-28346 occurrences in output=4
+cosign-vuln: TRIVY_IGNORE_POLICY=policy.rego               rc=0 CVE-2022-28346 occurrences in output=4
+cyclonedx: plain (control)                                 rc=0 CVE-2022-28346 occurrences in output=4
+cyclonedx: trivy.yaml ignorefile: in cwd                   rc=0 CVE-2022-28346 occurrences in output=0
+cyclonedx: same, with --config '' --ignorefile ''          rc=0 CVE-2022-28346 occurrences in output=4
+cyclonedx: TRIVY_IGNOREFILE=hack/ign                       rc=0 CVE-2022-28346 occurrences in output=0
+cyclonedx: TRIVY_IGNORE_POLICY=policy.rego                 rc=0 CVE-2022-28346 occurrences in output=0
+
+## lint edge cases
+
+{
+ "L0_today": "[exit 0] lint-accepted-risk: risk-treatment lane satisfied\nlint-accepted-risk: 1 exception(s) checked",
+ "L1_trailing_space": "[exit 0] lint-accepted-risk: risk-treatment lane satisfied\nlint-accepted-risk: 2 exception(s) checked",
+ "L2_case": "[exit 0] lint-accepted-risk: risk-treatment lane satisfied\nlint-accepted-risk: 2 exception(s) checked",
+ "L3_folded_multiline": "[exit 1] ::error file=triage/accepted-risk/grafana.yaml,line=28::risk treatment (Req 6.25): entry 1 repeats the id 'CVE-2026-137181' and the statement of entry 0; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart\nlint-accepted-risk: 1 violation(s) — see triage/README.md (risk treatment)\nlint-accepted-risk: 2 exception(s) checked",
+ "L4_both_missing_statement": "[exit 1] ::error file=triage/accepted-risk/grafana.yaml,line=28::risk treatment (Req 6.11): CVE-2026-137181 is missing 'statement' (the one-line rationale Trivy renders in its report)\n::error file=triage/accepted-risk/grafana.yaml,line=28::risk treatment (Req 6.11): CVE-2026-137181 is missing 'statement' (the one-line rationale Trivy renders in its report)\n::error file=triage/accepted-risk/grafana.yaml,line=28::risk treatment (Req 6.25): entry 1 repeats the id 'CVE-2026-137181' and the statement of entry 0; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart\nlint-accepted-risk: 1 violation(s) — see triage/README.md (risk treatment)\nlint-accepted-risk: 2 exception(s) checked",
+ "L6_three_copies": "[exit 1] ::error file=triage/accepted-risk/grafana.yaml,line=28::risk treatment (Req 6.25): entry 1 repeats the id 'CVE-2026-137181' and the statement of entry 0; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart\n::error file=triage/accepted-risk/grafana.yaml,line=28::risk treatment (Req 6.25): entry 2 repeats the id 'CVE-2026-137181' and the statement of entry 0; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart\nlint-accepted-risk: 1 violation(s) — see triage/README.md (risk treatment)\nlint-accepted-risk: 3 exception(s) checked",
+ "L7_other_id_first": "[exit 1] ::error file=triage/accepted-risk/grafana.yaml,line=39::risk treatment (Req 6.25): entry 2 repeats the id 'CVE-2026-137181' and the statement of entry 1; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart\nlint-accepted-risk: 1 violation(s) — see triage/README.md (risk treatment)\nlint-accepted-risk: 3 exception(s) checked",
+ "L8_two_files(cert-manager-cainjector)": "[exit 0] lint-accepted-risk: risk-treatment lane satisfied\nlint-accepted-risk: 2 exception(s) checked",
+ "HEAD_drill": "[exit 1] ::error file=triage/accepted-risk/grafana.yaml,line=28::risk treatment (Req 6.25): entry 1 repeats the id 'CVE-2026-137181' and the statement of entry 0; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart\nlint-accepted-risk: 1 violation(s) — see triage/README.md (risk treatment)\nlint-accepted-risk: 2 exception(s) checked",
+ "HEAD_drill_ids": "28:  - id: CVE-2026-137181\n48:  - id: CVE-2026-137181"
+}
+
+## mutations
+
+M1 vex-consumer flags only in --vex-dir branch: all vex-consumer tests passed
+
+M2 lint statement-only key: FAIL different ids, same path passes: exit 1, expected 0
+FAIL two exceptions files with 2 and 3 entries close with 5 exception(s) checked: exit 1, expected 0
+2 test(s) failed
+
+M3 negated Go box: === RUN   TestBuildIssues_FixCheckboxAsksThePullRequestToNameTheIssue / --- PASS: TestBuildIssues_FixCheckboxAsksThePullRequestToNameTheIssue (0.00s) / ok  	github.com/mm-weber/dhc-pipeline/triage/rescan	0.002s
+
+M5 id+path rule removed, new suite: all tests passed ; old suite: FAIL same id, same path fails: exit 0, expected 1
+1 test(s) failed
