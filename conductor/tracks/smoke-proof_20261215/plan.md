@@ -52,7 +52,7 @@ Suites in `scripts/*_test.sh`, as every script here has one. The start is tested
 ### Verification (orchestrator)
 
 - [x] (2026-12-15) Every script suite green, `yamllint .`, `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`, the link check
-- [ ] The pull request's build: the step that starts the image green for hardened-app, its notice read through the API
+- [x] (2026-12-15) The pull request's build: the step that starts the image green for hardened-app, its notice read through the API; build run 49539770950 started all seven, the six beyond the canary built through `smoke_changed`
 - [ ] The pull request's validate run green on its last commit
 
 ## Phase 2: the evidence (one pull request, and one drill pull request never merged)
