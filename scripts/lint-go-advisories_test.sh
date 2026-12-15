@@ -421,6 +421,42 @@ if fresh "$name"; then
   else expect "$name" 1 "$rc" "$out"; fi
 fi
 
+# 16: a version with a leading zero is refused naming its key (Req 6.69). SemVer forbids a leading zero
+# in a number, and govulncheck drops an entry whose fix is "1.023.0" without a word (the review's run on
+# grafana's server: twelve findings with the good entry, none with this one). The good entry with its fix
+# written 1.023.0: exactly one ::error line, naming affected.0.ranges.0.events.1.fixed.
+name="a fix with a leading zero (1.023.0) is refused naming the file and affected.0.ranges.0.events.1.fixed"
+if fresh "$name" && fault "$name" 's/"fixed": "1.23.0"$/"fixed": "1.023.0"/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.ranges.0.events.1.fixed"
+fi
+# 17 and 18, beside it: the same fault in the other two versions an entry writes, refused the same way.
+name="an introduced with a leading zero (01.10.3) is refused naming the file and affected.0.ranges.0.events.0.introduced"
+if fresh "$name" && fault "$name" 's/"introduced": "1.10.3"$/"introduced": "01.10.3"/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.ranges.0.events.0.introduced"
+fi
+name="a functions_read_at with a leading zero (v1.018.3) is refused naming the file and affected.0.database_specific.functions_read_at"
+if fresh "$name" && fault "$name" 's/"functions_read_at": "v1.18.3"$/"functions_read_at": "v1.018.3"/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.database_specific.functions_read_at"
+fi
+
+# 19 and 20: an event holds one key, introduced or fixed, never both, never neither (Req 6.69): OSV
+# reads an event as one of the two, and govulncheck reads a range from them. Each event at fault is
+# refused naming its own dotted path. The faults are made with jq: an event of many lines is no one-line
+# edit.
+name="an event holding both introduced and fixed is refused naming the file and affected.0.ranges.0.events.0"
+if fresh "$name" && jq_fault "$name" '.affected[0].ranges[0].events[0] = {introduced: "1.10.3", fixed: "1.23.0"}' x_DHC-2026-137181.json; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.ranges.0.events.0"
+fi
+name="an event holding neither introduced nor fixed is refused naming the file and affected.0.ranges.0.events.1"
+if fresh "$name" && jq_fault "$name" '.affected[0].ranges[0].events[1] = {}' x_DHC-2026-137181.json; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.ranges.0.events.1"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-go-advisories tests passed"
