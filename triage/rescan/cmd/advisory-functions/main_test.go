@@ -163,6 +163,59 @@ func TestAdvisoryFunctions_FindsAMethodOfAGenericTypeByTypeAndMethod(t *testing.
 	}
 }
 
+// Req 6.69: a package path the module does not have names no function
+// govulncheck could ever find. It is refused by name, on one stderr line naming
+// the entry, the package and the module's version, and the entries after it
+// are still checked.
+func TestAdvisoryFunctions_RefusesAPackageTheModuleDoesNotHave(t *testing.T) {
+	proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	})
+	refused := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/nosuch",
+		"union")
+	good := writeEntry(t, "x_DHC-2026-90002", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+
+	exit, stdout, stderr := runAdvisoryFunctions(t, proxy, refused, good)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1 (stdout: %q, stderr: %q)", exit, stdout, stderr)
+	}
+	if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+		t.Errorf("stderr is %q; want one line for the one missing package", stderr)
+	}
+	for _, want := range []string{"x_DHC-2026-90001", "example.com/fga/internal/nosuch", "v1.18.3", "no package"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q does not name %q", stderr, want)
+		}
+	}
+	// The line names the module and its version itself, not the module cache it
+	// was read from. Every directory of this test, GOMODCACHE too, lies under one
+	// root.
+	if root := filepath.Dir(t.TempDir()); strings.Contains(stderr, root) {
+		t.Errorf("stderr %q names the module cache under %s; want the module and its version", stderr, root)
+	}
+	if strings.Contains(stderr, "x_DHC-2026-90002") {
+		t.Errorf("stderr %q names the good entry x_DHC-2026-90002", stderr)
+	}
+	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, "\n") {
+		t.Errorf("stdout is %q; want one line, for the good entry", stdout)
+	}
+	if !strings.Contains(stdout, "x_DHC-2026-90002") {
+		t.Errorf("stdout %q does not name the good entry x_DHC-2026-90002", stdout)
+	}
+	if strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q has a line for the refused entry x_DHC-2026-90001", stdout)
+	}
+	// The count stands on its own, not as a digit of the id or the version.
+	if !regexp.MustCompile(`(^|[^\w.])4([^\w.]|$)`).MatchString(stdout) {
+		t.Errorf("stdout %q does not say that 4 functions were found", stdout)
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
