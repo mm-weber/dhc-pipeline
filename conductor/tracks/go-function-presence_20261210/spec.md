@@ -29,7 +29,7 @@ This track makes the measurement precise on every Go binary, stripped or not, an
 ### What changes for whom
 
 - **A reviewer of a "not affected" statement** finds in the pull request's build summary, per Go binary and finding, which listed functions are present and which are not, true for stripped binaries too. Today, on cert-manager, every row reads "symbol" whether the function is there or not.
-- **A triager** whose advisory Go's database lacks (the four kin-openapi CVEs, the grpc and thrift advisories of September) writes the advisory's functions into one file under `triage/`, naming the fix, and the next build of the image measures them. Today that is a hand-run script per CVE.
+- **A triager** whose advisory Go's database lacks, or whose Go entry names no function, writes the advisory's functions into one file under `triage/`, naming the fix, and the next build of the image measures them. Today that is a hand-run script per CVE. Counted on 2026-12-15 over the 36 Go advisories this repository has had issues for: 15 had no function list in Go's database on the day the issue was filed; the four kin-openapi advisories this line named until then got theirs on 2026-11-05 and 2026-12-09, and the one live today is openfga's (CVE-2026-137181).
 - **A contributor** sees the same jobs. The govulncheck step's table changes its words, and the step that gates the evidence fails, naming the binary and its Go version, when a binary cannot be read precisely: for example a grafana release whose binaries are built with a Go version the restore step does not know yet.
 - **A fork** configures nothing new.
 
@@ -136,12 +136,12 @@ Notes: the four answers replace govulncheck's level names in the table. "Not mea
 
 WHEN THE Scan Pipeline measures a finding under criterion 6.13 THE Scan Pipeline SHALL take that finding's vulnerable functions from its advisory's entry in Go's vulnerability database and otherwise from that advisory's entry under triage/go-advisories/, which names the fix it was derived from.
 
-Notes: drafted to open question 2. An entry is an OSV record, the format Go's database uses, one file per advisory, written by hand from the fix: the module and the affected versions, each package with its functions, the CVE and GHSA aliases, and the fix as a reference. govulncheck reads the folder as a second, local database in a second run per binary; the report joins both runs. Example: the four kin-openapi CVEs get one entry each, naming `openapi3filter`'s functions from the fixing commit, and grafana's next pull request measures them where today a hand-run script did.
+Notes: drafted to open question 2. An entry is an OSV record, the format Go's database uses, one file per advisory, written by hand from the fix: the module and the affected versions, each package with its functions, the CVE and GHSA aliases, and the fix as a reference. govulncheck reads the folder as a second, local database in a second run per binary; the report joins both runs. An entry is written only while Go's entry is missing or names no function, and the merge leaves it out once Go's entry names one (re-planned 2026-12-15). Every function an entry names is checked against its module's source at the version the entry was read from, because govulncheck reads a misspelt name as absent without a word. Example: openfga's entry names the seventeen functions its fix 9b420733 changes, read at v1.18.3, and grafana's next pull request measures them where the triage of 2026-12-10 ran `go tool nm` by hand.
 
 **Acceptance criteria:**
 
-- [ ] The suite of the check that reads the folder: an entry that is not an OSV record, that names no package or no function, or that names no fix, fails naming the entry
-- [ ] On the pull request of phase 3, grafana's build summary carries the kin-openapi advisories from the folder, with the answer the log's hand measurement gave
+- [ ] The suite of the check that reads the folder: an entry that is not an OSV record, that names no package or no function, or that names no fix, fails naming the entry; and the suite of the check of the names: a function its module's source lacks fails naming it
+- [ ] On the pull request of phase 4, grafana's build summary carries the openfga entry from the folder, with the answer the log's hand measurement gave (seventeen of seventeen present, 2026-12-10)
 
 ### FR-6: The caller clause (Req 6.14)
 
