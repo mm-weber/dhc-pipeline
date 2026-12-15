@@ -360,6 +360,65 @@ func TestAdvisoryFunctions_RefusesAModuleThatCannotBeFetched(t *testing.T) {
 	}
 }
 
+// Req 6.69: functions_read_at is read against the entry's range as OSV's
+// SEMVER ranges are: introduced <= version < fixed, introduced "0" meaning from
+// the first version, a pre-release sorting before its release. A version the
+// command cannot read lies in no range. The proxy holds the module at each
+// version that can be fetched, so only the range can refuse it, and a refusal
+// names the range.
+func TestAdvisoryFunctions_ReadsTheAffectedRangeAsOSVDoes(t *testing.T) {
+	for _, tc := range []struct {
+		name, introduced, readAt string
+		inside                   bool
+	}{
+		{"introduced 0 holds the first versions", "0", "v0.1.0", true},
+		{"a version below introduced", "1.10.3", "v1.10.2", false},
+		{"the introduced version itself", "1.10.3", "v1.10.3", true},
+		{"a pre-release of the fixed version", "1.10.3", "v1.23.0-rc.1", true},
+		{"a version the command cannot read", "1.10.3", "vX", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			published := tc.readAt
+			if tc.readAt == "vX" {
+				published = "v1.18.3" // no proxy serves a version that is not one
+			}
+			proxy := moduleProxy(t, "example.com/fga", published, map[string]string{
+				"internal/graph/graph.go": graphGo,
+				"internal/graph/cache.go": cacheGo,
+			})
+			entry := writeEntryInRange(t, "x_DHC-2026-90001", "example.com/fga", tc.introduced, "1.23.0", tc.readAt,
+				"example.com/fga/internal/graph",
+				"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+
+			exit, stdout, stderr := runAdvisoryFunctions(t, proxy, entry)
+
+			if tc.inside {
+				if exit != 0 || stderr != "" {
+					t.Errorf("%s: exit %d, stderr %q; want 0 and nothing", tc.readAt, exit, stderr)
+				}
+				if strings.Count(stdout, "\n") != 1 || !strings.Contains(stdout, "x_DHC-2026-90001") {
+					t.Errorf("%s: stdout is %q; want the one line of the entry", tc.readAt, stdout)
+				}
+				return
+			}
+			if exit != 1 {
+				t.Errorf("%s: exit %d; want 1 (stdout: %q, stderr: %q)", tc.readAt, exit, stdout, stderr)
+			}
+			if strings.Contains(stdout, "x_DHC-2026-90001") {
+				t.Errorf("%s: stdout %q has a line for the refused entry", tc.readAt, stdout)
+			}
+			if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+				t.Errorf("%s: stderr is %q; want one line for the one refusal", tc.readAt, stderr)
+			}
+			for _, want := range []string{"x_DHC-2026-90001", tc.readAt, tc.introduced, "1.23.0"} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("%s: stderr %q does not name %q", tc.readAt, stderr, want)
+				}
+			}
+		})
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
@@ -405,8 +464,8 @@ func (p Pair[K, V]) Key() K { return p.key }
 `
 
 // entryForm is an entry of triage/go-advisories/ in the openfga entry's form,
-// with one package: id, module, package path, symbols (a JSON list) and
-// functions_read_at. The range holds v1.18.3.
+// with one package: id, module, introduced, fixed, package path, symbols (a
+// JSON list) and functions_read_at.
 const entryForm = `{
   "schema_version": "1.3.1",
   "id": "%s",
@@ -418,7 +477,7 @@ const entryForm = `{
   "affected": [
     {
       "package": {"name": "%s", "ecosystem": "Go"},
-      "ranges": [{"type": "SEMVER", "events": [{"introduced": "1.10.3"}, {"fixed": "1.23.0"}]}],
+      "ranges": [{"type": "SEMVER", "events": [{"introduced": "%s"}, {"fixed": "%s"}]}],
       "ecosystem_specific": {"imports": [{"path": "%s", "symbols": %s}]},
       "database_specific": {"functions_read_at": "%s"}
     }
@@ -428,15 +487,21 @@ const entryForm = `{
 `
 
 // writeEntry writes an entry to <id>.json, as the folder names its files, and
-// returns its path.
+// returns its path. Its range, introduced 1.10.3 and fixed 1.23.0, holds v1.18.3.
 func writeEntry(t *testing.T, id, module, readAt, path string, symbols ...string) string {
+	t.Helper()
+	return writeEntryInRange(t, id, module, "1.10.3", "1.23.0", readAt, path, symbols...)
+}
+
+// writeEntryInRange is writeEntry with the range given.
+func writeEntryInRange(t *testing.T, id, module, introduced, fixed, readAt, path string, symbols ...string) string {
 	t.Helper()
 	names, err := json.Marshal(symbols)
 	if err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), id+".json")
-	entry := fmt.Sprintf(entryForm, id, module, path, names, readAt)
+	entry := fmt.Sprintf(entryForm, id, module, introduced, fixed, path, names, readAt)
 	if err := os.WriteFile(file, []byte(entry), 0o644); err != nil {
 		t.Fatal(err)
 	}
