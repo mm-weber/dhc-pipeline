@@ -430,6 +430,66 @@ elif [ "$(grep -c . <<<"$named")" -ne 1 ]; then fail "$name" "not exactly one st
 elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
+# 8: the counts the evidence gate reads (FR-3, Req 6.13), as the last three lines of stdout, in the
+# key=value form a step appends to GITHUB_OUTPUT: go_binaries, refused, broken. The rootfs holds an
+# ELF file that is no Go program (go version -m fails on usr/lib/libc.so.6), a Go binary that keeps
+# .symtab (usr/bin/server), a stripped one gofunc-address refuses (usr/bin/legacy) and one whose
+# extract fails (usr/bin/worker). Three Go binaries, one refused, one broken; the C library is no
+# Go binary and is counted nowhere. A broken binary makes the exit 1.
+name="the counts: last three lines go_binaries=3, refused=1, broken=1 for one non-Go ELF file, one Go binary read, one refused, one broken; exit 1"
+fresh
+standin go <<'SH'
+# go version -m <file>: the build information of a Go binary; none for the C library.
+if [ "$1" = version ] && [ "$2" = -m ]; then
+  case "$3" in
+    */usr/lib/libc.so.6) echo "$3: could not read Go build info from $3: not a Go executable" >&2; exit 1 ;;
+  esac
+  printf '%s: go1.25.9\n\tpath\texample.com/app\n\tmod\texample.com/app\t(devel)\t\n' "$3"
+  exit 0
+fi
+exit 2
+SH
+standin readelf <<'SH'
+# usr/bin/legacy is built with -s: no .symtab. The others keep it.
+symtab='  [ 3] .symtab           SYMTAB          0000000000000000 001c00 000300 18      4  10  8'
+case "${@: -1}" in */usr/bin/legacy) symtab='' ;; esac
+cat <<OUT
+There are 4 section headers, starting at offset 0x2000:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
+  [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
+$symtab
+OUT
+SH
+standin gofunc-address <<'SH'
+printf 'gofunc-address: %s: built by "go1.28.0": a Go release whose module record this command does not know\n' "$1" >&2
+exit 1
+SH
+standin govulncheck <<'SH'
+for a in "$@"; do
+  case "$a" in
+    -mode=extract)
+      case "${@: -1}" in
+        */usr/bin/worker) echo 'govulncheck: boom' >&2; exit 1 ;;
+      esac
+      cat "$FIX/extract.json"; exit 0 ;;
+    -mode=binary) cat "$FIX/scan.json"; exit 0 ;;
+  esac
+done
+exit 2
+SH
+elf "$ROOT/usr/lib/libc.so.6"; elf "$ROOT/usr/bin/server"; elf "$ROOT/usr/bin/legacy"; elf "$ROOT/usr/bin/worker"
+run file:///db1
+want=$(printf '%s\n' go_binaries=3 refused=1 broken=1)
+last=$(tail -n 3 <<<"$OUT")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$last" != "$want" ]; then fail "$name" "the last three lines of stdout are not go_binaries=3, refused=1, broken=1" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
