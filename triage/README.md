@@ -214,6 +214,27 @@ level column carries the rules:
 | `package`     | The package is imported; the symbol is not reached | Citable evidence for a `not_affected` statement (Req 6.15) |
 | `module` only | Rendered as *not measured*                        | Never citable as evidence of unreachability (Req 6.16): silence, not absence (a stripped binary looks the same) |
 
+## `go-advisories/`: hand-written Go advisories (Req 6.69)
+
+An advisory whose entry in Go's vulnerability database is missing or names
+no function gets one file here, an OSV record in the form of Go's database,
+`<id>.json` with the id `x_DHC-<year>-<number>`. Without a function list
+govulncheck reports every function of the module it finds: 1,353 of
+openfga's in grafana's server for GO-2026-7047. The entry names the
+functions the fix changes, the fix as a reference of type FIX, and the
+version whose source they were read in (`functions_read_at`). Example:
+`x_DHC-2026-137181.json`, openfga's seventeen functions from fix 9b420733,
+read at v1.18.3.
+
+Validate holds the form (`scripts/lint-go-advisories.sh`) and checks every
+name in the module's source (`triage/rescan/cmd/advisory-functions`): a
+misspelt name would read as "absent" in govulncheck, without a word.
+`scripts/go-advisories-db.sh` merges the folder into Go's database for one
+govulncheck run, and leaves an entry out with a notice to delete it once
+Go's entry names functions. The build's govulncheck step reads the merged
+database from phase 4 of track go-function-presence_20261210 on; until then
+nothing in a build reads this folder.
+
 ## The daily rescan (Req 2.22, 6.3, 6.42 to 6.57)
 
 The scan gate only sees a CVE at PR time; new advisories land against already-

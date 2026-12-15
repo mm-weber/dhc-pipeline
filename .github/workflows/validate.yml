@@ -45,6 +45,16 @@ jobs:
       - name: policy file schema (Req 7.12)
         run: scripts/lint-policy-schema.sh
 
+      # Req 6.69 (task 23.4): every hand-written Go advisory under
+      # triage/go-advisories/ is an OSV record of the form govulncheck reads,
+      # held to triage/go-advisories.schema.yaml by yamale: a key the schema
+      # does not name fails, where govulncheck would pass over it without a
+      # word. The script adds what a schema cannot say: one JSON document per
+      # file, a reference of type FIX, the file named after its id. A run that
+      # could not judge (no schema, no yamale) says so and fails too.
+      - name: hand-written Go advisories (Req 6.69)
+        run: scripts/lint-go-advisories.sh
+
       # Req 7.15 (task 21.4): every definition's image: line is the registry
       # namespace catalogue-policy.yaml declares (verification.registry), one
       # slash and a name; a definition outside it, or one with no image: line,
@@ -353,6 +363,12 @@ jobs:
 
       - name: policy file schema unit tests (Req 7.12)
         run: scripts/lint-policy-schema_test.sh
+
+      - name: hand-written Go advisories unit tests (Req 6.69)
+        run: scripts/lint-go-advisories_test.sh
+
+      - name: hand-written Go advisories merged into Go's database, unit tests (Req 6.69)
+        run: scripts/go-advisories-db_test.sh
 
       - name: definition registry lint unit tests (Req 7.15)
         run: scripts/lint-definition-registry_test.sh
@@ -741,3 +757,20 @@ jobs:
       - name: rescan tool go test
         working-directory: triage/rescan
         run: go test ./...
+
+      # Req 6.69 (task 23.4): every function a hand-written Go advisory names
+      # is in its package's source at functions_read_at, the module fetched
+      # through the module proxy and checked against the Go checksum database.
+      # govulncheck reads a name its package lacks as absent, without a word
+      # (measured 2026-12-15), so a misspelt name would read as "not there".
+      - name: hand-written Go advisories name functions their modules have (Req 6.69)
+        working-directory: triage/rescan
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          entries=(../go-advisories/*.json)
+          if [ "${#entries[@]}" -eq 0 ]; then
+            echo "advisory-functions: no entry under triage/go-advisories/"
+            exit 0
+          fi
+          go run ./cmd/advisory-functions "${entries[@]}"
