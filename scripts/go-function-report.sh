@@ -49,9 +49,12 @@ JQ=$(cat <<'JQ'
      as $s ({}; .[$s.pkg][$s.name // ""] = true)) as $held
 | $rows[]
 | .module as $mod
-# Named under its package, the module's own prefix left out since the module has its column.
-| ([ .imports[] | .path as $p | (.symbols // [])[] | . as $n
-     | select($held[$p][$n] == true) | ($p | ltrimstr($mod + "/")) + "." + $n ] | unique) as $present
+# Named under its package, the module's own prefix left out since the module has its column. An
+# import without symbols lists the whole package, as govulncheck reads it: every function held.
+| ([ .imports[] | .path as $p | ($p | ltrimstr($mod + "/")) as $pn
+     | if ((.symbols // []) | length) == 0
+       then (($held[$p] // {}) | keys) | select(length > 0) | "all of " + $pn + ": " + join(", ")
+       else .symbols[] | . as $n | select($held[$p][$n] == true) | $pn + "." + $n end ] | unique) as $present
 | (if ($present | length) > 0 then "listed functions present"
    elif any(.imports[].path; . as $p | $held | has($p)) then "package present, no listed function"
    elif (.imports | length) > 0 then "no listed package present"
