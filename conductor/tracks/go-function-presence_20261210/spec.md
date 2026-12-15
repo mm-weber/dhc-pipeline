@@ -183,7 +183,7 @@ Notes: 6.13: a pull request building cert-manager and grafana whose summary show
 
 **Acceptance criteria:**
 
-- [ ] Ledger rows 6.13 to 6.16 and 6.69 are `exercised`, each citing its log entry and its run (open: rows 6.13, 6.15, 6.16 and 6.69 exercised; row 6.14 `defect` until the owner decides what is appended for CVE-2026-84445, LOG 2026-12-15)
+- [x] Ledger rows 6.13 to 6.16 and 6.69 are `exercised`, each citing its log entry and its run (row 6.14 again since CVE-2026-84445's correction, the owner's option A of 2026-12-15)
 
 ### FR-10: What stays as it is (Req 6.13, 7.5)
 

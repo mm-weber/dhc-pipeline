@@ -16,14 +16,6 @@
 
 ---
 
-### [~] go-function-presence_20261210: Which vulnerable functions each Go binary contains, read from the binary itself
-
-**Description:** govulncheck in binary mode reads which functions are compiled into a binary, as a copy of their own or as an inlined copy, but only when the binary keeps its symbol table; on a stripped binary it prints every function an advisory names as found. Four of the five images with Go binaries are stripped, and Req 6.13 to 6.16 were written around govulncheck's level names. Every Go binary is now read precisely, stripped or not: a step of this repository's own finds, in the runtime's module record, the one address govulncheck needs and gives that symbol back to the exported copy, and govulncheck, unedited, reads (measured on three stripped binaries on 2026-12-10); advisories Go's database lacks are written as OSV records under `triage/go-advisories/`; the report says per finding whether a listed function is present, the package present without it, no listed package present, or not measured; a present function forbids "not affected, code never run" unless the log shows every call into it unrun. Measured first (ADR 0007), then the step, the folder and the report test-first, the texts last (6.13 to 6.16 reworded, 6.69 added; low finding F67; the owner's decision of 2026-12-10, route A with the caller clause; task group 23).
-**Priority:** medium (no clock; no statement rests on govulncheck today)
-**Folder:** [./tracks/go-function-presence_20261210/](./tracks/go-function-presence_20261210/)
-
----
-
 ### [~] kyverno-policy-kinds_20261209: The published policies in the policy kinds Kyverno 1.20 runs
 
 **Description:** The four policies under `policies/` are `kyverno.io/v1` `ClusterPolicy`, and Kyverno 1.20.0 (2026-11-12) runs none of that kind, from its command line or in a cluster; Renovate's bump #411 waits on it. Each policy moves to `policies.kyverno.io/v1` (`ValidatingPolicy` for the gate policies, `ImageValidatingPolicy` for the admission policy), three keeping their file and name and every fixture its verdict: measured first in both kinds under the pinned 1.19.2, which runs both (ADR 0006), then one policy per pull request, test first, with the renderer, the drift check and the daily admission proof following; the pin moves to 1.20 last. No criterion is reworded; 7.14 is added. Two decisions of the owner come back with it: the restricted standard of finding F16, whose built-in check the new kinds lack (answered 2026-12-09: Kyverno's own published policies carried unedited at a pinned commit, each file held to its checksum, Req 7.14), and the wording of register row M5 (the owner's decision of 2026-12-09 to migrate now; task group 22).
@@ -49,6 +41,14 @@
 ---
 
 ## Completed tracks
+
+### [x] go-function-presence_20261210: Which vulnerable functions each Go binary contains, read from the binary itself
+
+**Description:** govulncheck in binary mode reads which functions are compiled into a binary, as a copy of their own or as an inlined copy, but only when the binary keeps its symbol table; on a stripped binary it prints every function an advisory names as found. Four of the five images with Go binaries are stripped, and Req 6.13 to 6.16 were written around govulncheck's level names. Every Go binary is now read precisely, stripped or not: a step of this repository's own finds, in the runtime's module record, the one address govulncheck needs and gives that symbol back to the exported copy, and govulncheck, unedited, reads (measured on three stripped binaries on 2026-12-10); advisories Go's database lacks are written as OSV records under `triage/go-advisories/`; the report says per finding whether a listed function is present, the package present without it, no listed package present, or not measured; a present function forbids "not affected, code never run" unless the log shows every call into it unrun. Measured first (ADR 0007), then the step, the folder and the report test-first, the texts last (6.13 to 6.16 reworded, 6.69 added; low finding F67; the owner's decision of 2026-12-10, route A with the caller clause; task group 23).
+**Priority:** medium (no clock; no statement rests on govulncheck today)
+**Folder:** [./tracks/go-function-presence_20261210/](./tracks/go-function-presence_20261210/)
+
+---
 
 ### [x] smoke-proof_20261215: Every image started once before it is published
 
