@@ -791,6 +791,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F64: Nothing links a fix decision to a pull request
 
+**Status 2026-12-15: fixed by #536 (batch 3's pull request A).** A cve issue filed from then on asks, in its third box, for a fix pull request that names the issue's number with no closing keyword (triage/rescan/report.go); issues filed before keep their wording.
+
 **Status 2026-12-10 (main c8c1290): still open.** Of the three cve issues closed as fixed since September, one lists its fix: #112 (#122 names it). #107, fixed by Renovate's #111, and #325, fixed by #342, list none.
 
 **Status 2026-12-03 (main 7c6024e): still open.** No PR in the range records a fix decision or links it to a pull request. The issue body still has only the unticked box. The lifecycle still closes issues on attested evidence. Renovate is still the only lane, and the gate's error text is unchanged apart from where it sits. Confidence: high. Not verified here: read lifecycle.go's close comment text.
@@ -819,6 +821,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 Decided 2026-12-10 (owner): option 4. Req 6.5 reworded, and triage/README.md says how (the documents pull request of batch 3); the issue's checkbox (triage/rescan/report.go:316) asks for it from pull request A on. Plan: spec.md, "Plan 2.4, batch 3".
 
 ## F65: Only files named .trivyignore* count as Trivy ignore files, and temp/ and node_modules/ are skipped at any depth
+
+**Status 2026-12-15: fixed by #536 (batch 3's pull request A), option 4.** scripts/scan-image.sh and scripts/vex-consumer.sh start Trivy with `--config ''`, `--ignore-policy ''` and an explicit `--ignorefile`. Measured on Trivy 0.77.0 offline: `TRIVY_IGNORE_POLICY` was the route left open by the first two flags, hence the third. Other `TRIVY_*` variables (`TRIVY_SKIP_DIRS` and three more) still change a scan; put to the owner in #536. LOG 2026-12-15.
 
 **Status 2026-12-10 (main c8c1290): still open.** Measured on Trivy 0.77.0 in a container: a `trivy.yaml` in the working directory is loaded by default and its `ignorefile:` key followed; `--config ''` stops the load, and `--ignorefile ''` overrides `TRIVY_IGNOREFILE`. Trivy runs in two scripts: scripts/scan-image.sh:71 (gate, release, rescan) and scripts/vex-consumer.sh:80 (portability).
 
@@ -900,6 +904,8 @@ Decided 2026-12-10 (owner): option 2. In lint-log-anchors.sh, the section a not-
 **Decision:** none of 1 to 3. Notes: the owner, 2026-12-10, after the finding was re-read against govulncheck's source and the owner asked for the most precise measurement: route A, every Go binary read for the functions an advisory names, standalone or inlined, stripped or not; Req 6.13 to 6.16 reworded around that measurement, 6.69 added, the caller clause in 6.14. Carried out by conductor track [go-function-presence_20261210](../go-function-presence_20261210/spec.md) (task group 23).
 
 ## F68: A dead exception is not reported when a live sibling shares its id and statement
+
+**Status 2026-12-15: fixed by #536 (batch 3's pull request A).** scripts/lint-accepted-risk.sh refuses a second entry with one id and one statement, naming both and pointing at the copy; validate run 49586961471 red on the drill commit 692eeb9. LOG 2026-12-15.
 
 **Status 2026-12-10 (main c8c1290): still open, latent.** 16 entries, 16 distinct (id, statement) pairs. Measured: the elasticsearch entry for CVE-2026-78667 given the zipkin entry's statement word for word passes the lint, and the report then no longer names it when it suppresses nothing.
 

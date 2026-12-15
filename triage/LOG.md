@@ -5880,3 +5880,65 @@ govulncheck. The two that mattered most:
 **Found while reading the results.** GO-2026-7051 (CVE-2026-97044, in
 golang.org/x/net, severity unrated) affects the cert-manager images at x/net
 v0.63.0; its fix is v0.64.0, and Renovate's #431 moves the pin to v0.65.0.
+
+## 2026-12-15: Trivy starts with none of its own suppression inputs, one id with one statement refused, the fix box names its issue (batch 3 pull request A, #536)
+
+*Images: grafana (the drill's build). Conductor track requirements-check_20261122,
+plan 2.4, batch 3, pull request A: the owner's decisions of 2026-12-10 on F64,
+F65 and F68; F66 follows in the same pull request.*
+
+**What the scan applies now (F65, Req 6.70).** `scripts/scan-image.sh` (the
+gate, the release, the rescan) starts Trivy with `--config ''`,
+`--ignore-policy ''` and `--ignorefile` naming the definition's exceptions
+file, or `''` when it has none. `scripts/vex-consumer.sh` (the portability
+check) passes the same three, its ignore file empty.
+
+**Measured before building, on Trivy 0.77.0 offline** (the probe and its
+output, unedited, with checksums:
+conductor/tracks/requirements-check_20261122/readings/batch3-pr-a-2026-12-15/).
+A `trivy.yaml` in the working directory (`ignorefile:` or `ignore-policy:`),
+`TRIVY_CONFIG`, a `.trivyignore` and `TRIVY_IGNOREFILE` each hid
+CVE-2022-28346 without the flags and none did with them. `TRIVY_IGNORE_POLICY`
+still hid it with `--config ''` and `--ignorefile ''` given, until
+`--ignore-policy ''` was added, so both scripts pass three flags, not two.
+
+**Live, on #536.**
+- **The drill** (commit 692eeb9): the openfga exception of grafana copied for
+  the zipkin plugin's path with its statement unchanged. Validate run
+  49586961471 was red at its step "accepted-risk lint for the risk treatment
+  lane (Req 6.11, 6.12)" with `risk treatment (Req 6.25): entry 1 repeats the
+  id 'CVE-2026-137181' and the statement of entry 0`. Commit c5f6011 removed
+  the copy.
+- **The scan** (build run 49586961565, the same commit): the changed
+  exceptions file made the pull request build grafana, whose scan step ran
+  `scan-image.sh` with the three flags on the runner's Trivy 0.77.0. The scan
+  gate passed: the openfga finding stayed suppressed by its exception through
+  the explicit `--ignorefile`. The first run of Req 6.70.
+
+**The fix box (F64, Req 6.5).** A cve issue the rescan files from now on asks,
+in its third box, for a version-bump or rebuild pull request that names the
+issue's number in its description or in a comment, with no closing keyword.
+An issue filed before keeps its wording: the rescan rewrites only an issue's
+EPSS and KEV rows.
+
+**The review round.** A read-only reviewer ran the two scripts against Trivy
+0.77.0 offline, old code against new, and found no regression: an exceptions
+file still suppresses, and the closed routes stay closed with `--remote
+--platform` and `--vex` given. Nine findings, eight taken here: three tests
+that a wrong implementation could pass were pinned (the path rule of 6.25 on
+its own, the consumer's flags on the `--vex-oci` path, the fix box's exact
+line); the new error now points at the copy's own line, and two entries
+without a statement are not called one statement written twice; four
+document sentences that said more than was measured were narrowed. The
+ninth is put to the owner: environment variables for options the scripts
+do not pass still change a scan. With all three flags given,
+`TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`, `TRIVY_IGNORE_STATUS` and
+`TRIVY_SCANNERS` each took the reviewer's report from 22 findings to 0, and
+`TRIVY_VEX` applies a document of its own to an image with no compiled
+one. Nothing in this repository sets one; only `TRIVY_DB_REPOSITORY` is set.
+
+**Found by the pull request's own checks.** Validate run 49589238806 failed
+at "consumer-smoke unit tests (Req 9.13)": that suite read the order of
+trivy's arguments, which the consumer's three new flags changed. The
+orchestrator had run only the suites of the changed files; the check now
+asks that the `--vex oci` reading was taken, wherever it stands.
