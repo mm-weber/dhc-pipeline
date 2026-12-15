@@ -1,0 +1,198 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// Req 6.69: govulncheck reads a misspelt function as absent without a word, so
+// every name an entry lists is checked against its module's source at
+// functions_read_at. Names follow Go's vulnerability database: Func, and
+// Type.Method with no asterisk, whatever the receiver. When every name is
+// there, the entry passes with one line saying how many were found.
+func TestAdvisoryFunctions_AcceptsAnEntryWhoseEveryFunctionExists(t *testing.T) {
+	proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	})
+	entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+
+	exit, stdout, stderr := runAdvisoryFunctions(t, proxy, entry)
+
+	if exit != 0 {
+		t.Errorf("exit %d; want 0 (stderr: %q)", exit, stderr)
+	}
+	if stderr != "" {
+		t.Errorf("stderr must stay empty; got %q", stderr)
+	}
+	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, "\n") {
+		t.Errorf("stdout is %q; want one line for the one entry", stdout)
+	}
+	if !strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q does not name the entry x_DHC-2026-90001", stdout)
+	}
+	// The count stands on its own, not as a digit of the id or the version.
+	if !regexp.MustCompile(`(^|[^\w.])4([^\w.]|$)`).MatchString(stdout) {
+		t.Errorf("stdout %q does not say that 4 functions were found", stdout)
+	}
+}
+
+// graphGo and cacheGo are a package spread over two files, as real ones are:
+// a plain function, a method of a pointer receiver and one of a value receiver.
+const graphGo = `package graph
+
+type LocalChecker struct{ depth int }
+
+func (c *LocalChecker) weight2() int { return c.depth }
+
+func union() bool { return true }
+
+func fastPathUnion() bool { return union() }
+`
+
+const cacheGo = `package graph
+
+type CachedCheckResolver struct{}
+
+func (r CachedCheckResolver) ResolveCheck() error { return nil }
+`
+
+// entryForm is an entry of triage/go-advisories/ in the openfga entry's form,
+// with one package: id, module, package path, symbols (a JSON list) and
+// functions_read_at. The range holds v1.18.3.
+const entryForm = `{
+  "schema_version": "1.3.1",
+  "id": "%s",
+  "modified": "2026-12-15T00:00:00Z",
+  "published": "2026-12-15T00:00:00Z",
+  "aliases": ["CVE-2026-90001"],
+  "summary": "A test entry",
+  "details": "Written for the suite of advisory-functions.",
+  "affected": [
+    {
+      "package": {"name": "%s", "ecosystem": "Go"},
+      "ranges": [{"type": "SEMVER", "events": [{"introduced": "1.10.3"}, {"fixed": "1.23.0"}]}],
+      "ecosystem_specific": {"imports": [{"path": "%s", "symbols": %s}]},
+      "database_specific": {"functions_read_at": "%s"}
+    }
+  ],
+  "references": [{"type": "FIX", "url": "https://example.com/fga/commit/1"}]
+}
+`
+
+// writeEntry writes an entry to <id>.json, as the folder names its files, and
+// returns its path.
+func writeEntry(t *testing.T, id, module, readAt, path string, symbols ...string) string {
+	t.Helper()
+	names, err := json.Marshal(symbols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), id+".json")
+	entry := fmt.Sprintf(entryForm, id, module, path, names, readAt)
+	if err := os.WriteFile(file, []byte(entry), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+// moduleProxy writes a module proxy of files, the layout GOPROXY=file:// reads,
+// holding one module at one version, and returns its directory: the suite
+// needs no network and no real module.
+func moduleProxy(t *testing.T, module, version string, files map[string]string) string {
+	t.Helper()
+	proxy := t.TempDir()
+	dir := filepath.Join(proxy, filepath.FromSlash(module), "@v")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gomod := "module " + module + "\n\ngo 1.21\n"
+	var zipped bytes.Buffer
+	w := zip.NewWriter(&zipped)
+	// Every path in a module's zip starts with <module>@<version>/.
+	add := func(name, content string) {
+		f, err := w.Create(module + "@" + version + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("go.mod", gomod)
+	for name, content := range files {
+		add(name, content)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string][]byte{
+		"list":            []byte(version + "\n"),
+		version + ".info": []byte(`{"Version":"` + version + `","Time":"2026-01-01T00:00:00Z"}`),
+		version + ".mod":  []byte(gomod),
+		version + ".zip":  zipped.Bytes(),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return proxy
+}
+
+// runAdvisoryFunctions builds the command and runs it on the entries. The go
+// command it calls fetches from the proxy alone, with no checksum database and
+// its own caches, and it runs outside any module, so nothing in this
+// repository or on this machine is changed.
+func runAdvisoryFunctions(t *testing.T, proxy string, entries ...string) (exit int, stdout, stderr string) {
+	t.Helper()
+	command := filepath.Join(t.TempDir(), "advisory-functions")
+	if out, err := exec.Command("go", "build", "-o", command, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	sandbox := t.TempDir()
+	work, home := filepath.Join(sandbox, "work"), filepath.Join(sandbox, "home")
+	for _, dir := range []string{work, home} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modcache := filepath.Join(sandbox, "modcache")
+	// The go command leaves its module cache read-only, which t.TempDir could
+	// not remove.
+	t.Cleanup(func() { makeWritable(modcache) })
+	cmd := exec.Command(command, entries...)
+	cmd.Dir = work
+	cmd.Env = append(os.Environ(),
+		"GOPROXY=file://"+filepath.ToSlash(proxy), "GOSUMDB=off", "GOFLAGS=-mod=mod",
+		"GOMODCACHE="+modcache, "GOCACHE="+filepath.Join(sandbox, "gocache"),
+		"GOTOOLCHAIN=local", "HOME="+home)
+	var so, se bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &so, &se
+	var exited *exec.ExitError
+	if err := cmd.Run(); err != nil && !errors.As(err, &exited) {
+		t.Fatal(err)
+	}
+	return cmd.ProcessState.ExitCode(), so.String(), se.String()
+}
+
+// makeWritable opens every directory under dir for writing again.
+func makeWritable(dir string) {
+	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			os.Chmod(path, 0o755)
+		}
+		return nil
+	})
+}
