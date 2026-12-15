@@ -720,5 +720,30 @@ printf '%s\n' 'active_set: [grafana, hardened-app, valkey]' 'smoke:' \
 check "smoke_changed: an edited text and an added check are named, sorted; an unchanged check is not" \
   "$(printf 'hardened-app\nvalkey\nrc=0')" "$(smoke_changed "$SB/base.yaml" "$SB/head.yaml" 2>&1; echo "rc=$?")"
 
+# 46: a check removed, an argument edited and an entrypoint edited are each named, though no text changed: hardened-app's check is gone
+#     from the head while hardened-app stays active, valkey is started with --help, grafana with grafana-server. A comparison of the text
+#     alone names hardened-app only; a walk over the head's names alone misses hardened-app. Exit 0, compared whole
+fresh
+printf '%s\n' 'active_set: [grafana, hardened-app, valkey]' 'smoke:' \
+  '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" \
+  '  hardened-app:' "    text: 'hardened-app \${VERSION} listening on :8080'" \
+  '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '" > "$SB/base.yaml"
+printf '%s\n' 'active_set: [grafana, hardened-app, valkey]' 'smoke:' \
+  '  grafana:' '    entrypoint: [grafana-server]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" \
+  '  valkey:' '    args: [--help]' "    text: 'v=\${VERSION} '" > "$SB/head.yaml"
+check "smoke_changed: a removed check, an edited argument and an edited entrypoint are each named" \
+  "$(printf 'grafana\nhardened-app\nvalkey\nrc=0')" "$(smoke_changed "$SB/base.yaml" "$SB/head.yaml" 2>&1; echo "rc=$?")"
+
+# 47: the pull request that adds the map: its base has no smoke: key at all, as main has before this track's pull request, and its head
+#     holds two checks, valkey declared first. Both are named, sorted. This is how the pull request that brings the seven checks builds
+#     and starts all seven. Exit 0, compared whole: a base read as doc["smoke"] stops on the missing key and prints no name
+fresh
+printf '%s\n' 'active_set: [grafana, valkey]' > "$SB/base.yaml"
+printf '%s\n' 'active_set: [grafana, valkey]' 'smoke:' \
+  '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '" \
+  '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" > "$SB/head.yaml"
+check "smoke_changed: a base without a smoke: key names every check of the head" \
+  "$(printf 'grafana\nvalkey\nrc=0')" "$(smoke_changed "$SB/base.yaml" "$SB/head.yaml" 2>&1; echo "rc=$?")"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
