@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Tests for scripts/go-function-scan.sh, the scan of one image's Go binaries for the govulncheck
+# step (Req 6.13, 6.16, 6.69; FR-2, FR-3, FR-5, task 23.5).
+# Contract: go-function-scan.sh <rootfs> <output directory> <database>... reads every ELF file of
+# <rootfs> (scripts/go-candidates.sh lists them) that "go version -m" reads, and writes for each
+# one the directory <output>/<label with every "/" turned into "_">, label = the path below
+# <rootfs>, holding what scripts/go-function-report.sh reads:
+#   extract.json  govulncheck -mode=extract on the binary, or on a copy given its symbol back
+#   scan.json     govulncheck -mode=binary -db <database> -format json <that extract.json>, for each
+#                 database in order, the streams one after the other
+#   refused, unverified  when the binary cannot be read precisely, or an entry of ADVISORIES
+#                 cannot be checked at the binary's module version
+# A binary that keeps its section .symtab is read as it is. A stripped one gets go:func.* back on a
+# copy, at the address gofunc-address prints, by objcopy.
+#
+# Every tool the script calls is a stand-in here: a small script in the case's sandbox, first on
+# PATH, that appends its name and arguments to one log and prints fixed output. So a case reads
+# what was called, with what, and what was written, without Go, govulncheck or a real binary.
+# ADVISORIES points at a folder in the sandbox, so no case reads triage/go-advisories.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCAN="$HERE/go-function-scan.sh"
+FAILURES=0
+TOTAL=0
+SANDBOXES=()
+trap 'rm -rf "${SANDBOXES[@]}"' EXIT
+pass() { TOTAL=$((TOTAL+1)); echo "ok   $1"; }
+fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+
+# fresh: a sandbox with an empty rootfs, an empty output directory, an empty folder of advisories,
+# the fixtures the stand-ins print, and the stand-ins themselves. CALLS is the log they share:
+# one line per call, the tool's name, then its arguments, each after one space.
+fresh() {
+  SB=$(mktemp -d); SANDBOXES+=("$SB")
+  ROOT="$SB/rootfs"; OUTDIR="$SB/out"; ADV="$SB/advisories"; FIX="$SB/fixtures"
+  mkdir -p "$ROOT" "$OUTDIR" "$ADV" "$FIX" "$SB/bin"
+  CALLS="$SB/calls"; : > "$CALLS"
+  # What govulncheck -mode=extract prints: the header, then the body (the shape of the samples).
+  printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}' \
+    '{"path":"example.com/app","main":{"Path":"example.com/app","Version":"(devel)","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null},"goVersion":"go1.25.9","goos":"linux","goarch":"amd64","modules":[{"Path":"golang.org/x/net","Version":"v0.62.0","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null}],"pkgSymbols":[{"pkg":"main","name":"main"},{"pkg":"golang.org/x/net/idna","name":"ToASCII"}]}' \
+    > "$FIX/extract.json"
+  # What govulncheck -mode=binary -format json prints for it: a scan that found nothing.
+  printf '%s\n' '{"config":{"protocol_version":"v1.0.0","scanner_name":"govulncheck","scanner_version":"v1.6.0","db":"file:///db1","db_last_modified":"2026-12-15T00:00:00Z","scan_level":"symbol","scan_mode":"binary"}}' \
+    '{"progress":{"message":"Scanning your binary for known vulnerabilities..."}}' \
+    > "$FIX/scan.json"
+  standin go <<'SH'
+# go version -m <file>: the build information of a Go binary.
+if [ "$1" = version ] && [ "$2" = -m ]; then
+  printf '%s: go1.25.9\n\tpath\texample.com/app\n\tmod\texample.com/app\t(devel)\t\n' "$3"
+  exit 0
+fi
+exit 2
+SH
+  standin readelf <<'SH'
+# The section headers of a binary that keeps its symbol table.
+cat <<'OUT'
+There are 4 section headers, starting at offset 0x2000:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
+  [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
+  [ 3] .symtab           SYMTAB          0000000000000000 001c00 000300 18      4  10  8
+OUT
+SH
+  standin govulncheck <<'SH'
+for a in "$@"; do
+  case "$a" in
+    -mode=extract) cat "$FIX/extract.json"; exit 0 ;;
+    -mode=binary) cat "$FIX/scan.json"; exit 0 ;;
+  esac
+done
+exit 2
+SH
+  standin gofunc-address <<'SH'
+echo 0x4a2000
+SH
+  standin objcopy <<'SH'
+exit 0
+SH
+  standin advisory-functions <<'SH'
+exit 0
+SH
+}
+
+# standin: a stand-in named $1 in the sandbox's bin, its behaviour read from stdin. It logs first,
+# so a call is in CALLS whatever the stand-in then does.
+standin() { # name
+  { printf '#!/usr/bin/env bash\n'
+    printf 'CALLS=%q FIX=%q\n' "$CALLS" "$FIX"
+    printf '{ printf %%s %q; printf " %%s" "$@"; printf "\\n"; } >> "$CALLS"\n' "$1"
+    cat
+  } > "$SB/bin/$1"
+  chmod +x "$SB/bin/$1"
+}
+
+# elf: a file at $1 that starts with the ELF magic, which is all go-candidates.sh reads.
+elf() { # path
+  mkdir -p "$(dirname "$1")"
+  { printf '\177ELF'; head -c 200 /dev/zero; } > "$1"
+}
+
+# run: the scan on the sandbox's rootfs and output directory and the databases given, the
+# stand-ins first on PATH; stdout in OUT, stderr in ERR, the exit code in RC.
+run() { # database...
+  OUT=$(PATH="$SB/bin:$PATH" ADVISORIES="$ADV" "$SCAN" "$ROOT" "$OUTDIR" "$@" 2>"$SB/.stderr"); RC=$?
+  ERR=$(cat "$SB/.stderr")
+}
+
+# called: true when CALLS holds exactly the line given.
+called() { grep -qFx -- "$1" "$CALLS"; }
+
+# 1: a binary that keeps its symbol table is read as it is (FR-2). usr/bin/app, which go version -m
+# reads and whose sections include .symtab; one database. extract.json is govulncheck's extract of
+# the file in the rootfs itself, scan.json its scan of that extract against the database. Nothing
+# needs giving back, so neither gofunc-address nor objcopy is called.
+name="a binary with .symtab: extract.json from govulncheck -mode=extract on the file itself, scan.json from -mode=binary on that extract, no gofunc-address, no objcopy"
+fresh
+elf "$ROOT/usr/bin/app"
+run file:///db1
+dir="$OUTDIR/usr_bin_app"
+want_extract="govulncheck -mode=extract $ROOT/usr/bin/app"
+want_scan="govulncheck -mode=binary -db file:///db1 -format json $dir/extract.json"
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif ! called "$want_extract"; then fail "$name" "no call: $want_extract" "--- calls:" "$(cat "$CALLS")"
+elif ! called "$want_scan"; then fail "$name" "no call: $want_scan" "--- calls:" "$(cat "$CALLS")"
+elif ! cmp -s "$FIX/extract.json" "$dir/extract.json"; then fail "$name" "$dir/extract.json is not there or is not what govulncheck -mode=extract printed" "$(ls -la "$dir" 2>&1)"
+elif ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir/scan.json is not there or is not what govulncheck -mode=binary printed" "$(ls -la "$dir" 2>&1)"
+elif grep -qE '^(gofunc-address|objcopy)( |$)' "$CALLS"; then fail "$name" "gofunc-address or objcopy called for a binary that keeps .symtab" "--- calls:" "$(cat "$CALLS")"
+else pass "$name"; fi
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
+echo "all $TOTAL go-function-scan tests passed"
