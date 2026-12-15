@@ -358,6 +358,24 @@ else
   FAILURES=$((FAILURES+1))
 fi
 
+# 25d: a statement nobody wrote is not one statement written twice. Two entries
+#      of one id, neither with a statement, get the missing-field error
+#      (Req 6.11) each, which already says what is wrong, and no repeat line.
+fresh
+printf '\n## Transfer: the two plugins\n\nreasoning\n' >> "$SB/triage/LOG.md"
+{ echo "vulnerabilities:"
+  plugin_entry zipkin "https://github.com/grafana/grafana-zipkin-datasource/issues/94" | grep -v '^    statement:'
+  plugin_entry elasticsearch "https://github.com/grafana/grafana-elasticsearch-datasource/issues/450" | grep -v '^    statement:'; } \
+  > "$SB/triage/accepted-risk/grafana.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+missing=$(grep -F "Req 6.11" <<<"$out" | grep -cF "is missing 'statement'")
+for check in "exit 1:$([ "$rc" -eq 1 ] && echo y)" \
+             "the missing statement named for each entry:$([ "$missing" -eq 2 ] && echo y)" \
+             "and no line says the id and statement repeat:$(grep -qF "repeats the id" <<<"$out" || echo y)"; do
+  if [ "${check##*:}" = y ]; then echo "ok   two entries without a statement: ${check%:*}"
+  else echo "FAIL two entries without a statement: ${check%:*}"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+done
+
 # 26: the case the whole rule exists to permit — one CVE, two binaries, two
 #     upstreams, two decisions. CVE-2026-27145 (#22) is exactly this shape.
 fresh
