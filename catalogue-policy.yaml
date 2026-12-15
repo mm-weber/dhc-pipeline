@@ -135,8 +135,9 @@ removed:
 # entry by name on every validation run, so the gap is never silent
 # (Req 5.9). A kind the lint does not implement, an entry naming a definition
 # outside the active set, a none without a reason, or a none for a definition
-# a chart deploys is refused by name (Req 5.10); design Decision 14 names
-# smoke as the next kind. scripts/definition-lib.sh's proof_entries is the
+# a chart deploys is refused by name (Req 5.10). A smoke check is no kind of
+# proof (design Decision 14, amended 2026-12-15): it is declared under
+# smoke:, beside the proof. scripts/definition-lib.sh's proof_entries is the
 # one reader. The reference instance declared one, the drill definition
 # (task 16.2), which no chart would ever deploy, until its retirement (task
 # 16.16, LOG 2026-11-07); every active definition is chart-proved. A fork
@@ -167,13 +168,36 @@ products:
   valkey: {kind: compile-from-source, origin_proof: signed-commit}
   valkey-compat: {kind: compile-from-source, origin_proof: signed-commit}
 
-# Req 5.11 to 5.13, 7.7 (task 17.5): the smoke check of each active
-# definition, keyed by its name. The start its image is put through once
-# before it is published: `text`, what the start must print, `${VERSION}`
-# standing for the definition's version, and `args`, the arguments it is
-# started with. Empty until a later slice of task 17.5.2 fills in the
-# entries.
-smoke: {}
+# Req 5.11 to 5.14, 7.7 (task 17.5): the smoke check of each active
+# definition, keyed by its name as `products:` is. A check is the start its
+# image is put through once before it is published, on a pull request and on
+# every platform of a release, before any scan, signature or tag
+# (scripts/smoke.sh): `text` is what the start must print within 60 seconds,
+# `${VERSION}` standing for the definition's version, `args` the arguments it
+# is started with, and `entrypoint`, written only where the image's own must
+# be replaced, the program it is started as. Each check is a start measured
+# on 2026-12-15 against the published image (the table of
+# conductor/tracks/smoke-proof_20261215/spec.md, FR-3). grafana replaces its
+# entrypoint: its own is `grafana server` with two flags, so `--version`
+# given to it starts the whole server. The three cert-manager images start
+# with no arguments, since their binaries have no version flag: started bare
+# they log their version, then exit 1 without a cluster, and the exit code is
+# not judged (Req 5.12). valkey's text ends with a blank, so v=9.2.2 never
+# matches v=9.2.20. hardened-app is a server that keeps running; the start
+# removes it once the text appears. A pull request that changes a check
+# builds that definition (Req 5.14). A definition taken out of the active
+# set takes its check along, commented out where it stands with the date and
+# the pull request, as its product record. scripts/lint-smoke.sh holds every
+# active definition to its check and every check to an active definition
+# (Req 5.13).
+smoke:
+  cert-manager-cainjector: {args: [], text: 'version="v${VERSION}"'}
+  cert-manager-controller: {args: [], text: 'version="v${VERSION}"'}
+  cert-manager-webhook: {args: [], text: 'version="v${VERSION}"'}
+  grafana: {entrypoint: [grafana], args: [--version], text: 'grafana version ${VERSION}'}
+  hardened-app: {text: 'hardened-app ${VERSION} listening on :8080'}
+  valkey: {args: [--version], text: 'v=${VERSION} '}
+  valkey-compat: {args: [--version], text: 'v=${VERSION} '}
 
 # Finding F17 (requirements check; the owner's decision of 2026-11-24): how
 # far a compat decision's review_by may run from its decided_at (Req 4.8),
