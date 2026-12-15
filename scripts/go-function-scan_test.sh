@@ -131,6 +131,61 @@ elif ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir/scan.js
 elif grep -qE '^(gofunc-address|objcopy)( |$)' "$CALLS"; then fail "$name" "gofunc-address or objcopy called for a binary that keeps .symtab" "--- calls:" "$(cat "$CALLS")"
 else pass "$name"; fi
 
+# 2: a stripped binary gets its symbol back on a copy (FR-2). usr/local/bin/webhook, whose sections
+# hold no .symtab, as a Go binary built with -s has none; gofunc-address prints 0x36707e0, the
+# address of go:func.* in its module record. objcopy adds the symbol at that address to a copy
+# outside the rootfs, and govulncheck reads the copy, never the file in the rootfs: without
+# go:func.* it would read no function at all. The objcopy stand-in writes its output as the input
+# plus a line, so a copy written over the rootfs file would show as a changed file.
+name="a stripped binary: gofunc-address on the rootfs file, objcopy --add-symbol go:func.*=0x36707e0,global onto a copy outside the rootfs, govulncheck on the copy, the rootfs file unchanged"
+fresh
+standin readelf <<'SH'
+# The section headers of a binary built with -s: no .symtab, no .strtab.
+cat <<'OUT'
+There are 4 section headers, starting at offset 0x2000:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
+  [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
+  [ 3] .go.buildinfo     PROGBITS        0000000000403000 001c00 000100 00  WA  0   0 16
+OUT
+SH
+standin gofunc-address <<'SH'
+echo 0x36707e0
+SH
+standin objcopy <<'SH'
+# objcopy ... <input> <output>: the output is the input with one line added.
+in=${@: -2:1}; out=${@: -1}
+if [ ! "$in" -ef "$out" ]; then cp -- "$in" "$out"; fi
+printf 'go:func.* added\n' >> "$out"
+SH
+bin="$ROOT/usr/local/bin/webhook"
+elf "$bin"
+cp "$bin" "$SB/webhook.before"
+run file:///db1
+dir="$OUTDIR/usr_local_bin_webhook"
+prefix="objcopy --add-symbol go:func.*=0x36707e0,global $bin "
+objl=$(grep -F -- "$prefix" "$CALLS")
+copy=${objl#"$prefix"}
+at_obj=$(grep -nF -- "$prefix" "$CALLS" | head -n1 | cut -d: -f1)
+at_ext=$(grep -nFx -- "govulncheck -mode=extract $copy" "$CALLS" | head -n1 | cut -d: -f1)
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif ! called "gofunc-address $bin"; then fail "$name" "no call: gofunc-address $bin" "--- calls:" "$(cat "$CALLS")"
+elif [ "$(grep -c '^objcopy ' "$CALLS")" -ne 1 ] || [ -z "$objl" ]; then fail "$name" "not exactly one call: $prefix<copy>" "--- calls:" "$(cat "$CALLS")"
+elif [ -z "$copy" ] || [[ "$copy" == *" "* ]]; then fail "$name" "the objcopy call does not end with one path, the copy" "$objl"
+elif [[ "$copy" == "$ROOT" || "$copy" == "$ROOT"/* ]]; then fail "$name" "the copy $copy is inside the rootfs" "$objl"
+elif [ -z "$at_ext" ]; then fail "$name" "no call: govulncheck -mode=extract $copy" "--- calls:" "$(cat "$CALLS")"
+elif [ "$at_ext" -le "$at_obj" ]; then fail "$name" "govulncheck -mode=extract runs on the copy before objcopy has written it" "--- calls:" "$(cat "$CALLS")"
+elif grep -E '^govulncheck ' "$CALLS" | grep -qF -- "$bin"; then fail "$name" "govulncheck is run on the rootfs file" "--- calls:" "$(cat "$CALLS")"
+elif ! cmp -s "$SB/webhook.before" "$bin"; then fail "$name" "the rootfs file $bin changed"
+elif ! called "govulncheck -mode=binary -db file:///db1 -format json $dir/extract.json"; then fail "$name" "no call: govulncheck -mode=binary -db file:///db1 -format json $dir/extract.json" "--- calls:" "$(cat "$CALLS")"
+elif ! cmp -s "$FIX/extract.json" "$dir/extract.json"; then fail "$name" "$dir/extract.json is not there or is not what govulncheck -mode=extract printed" "$(ls -la "$dir" 2>&1)"
+elif ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir/scan.json is not there or is not what govulncheck -mode=binary printed" "$(ls -la "$dir" 2>&1)"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
