@@ -52,7 +52,8 @@ fi
 exit 2
 SH
   standin readelf <<'SH'
-# The section headers of a binary that keeps its symbol table.
+# The section headers and the symbol table of a binary that keeps its symbol table, go:func.*
+# among its symbols: printed whatever readelf is asked, so the script may ask for either.
 cat <<'OUT'
 There are 4 section headers, starting at offset 0x2000:
 
@@ -62,6 +63,12 @@ Section Headers:
   [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
   [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
   [ 3] .symtab           SYMTAB          0000000000000000 001c00 000300 18      4  10  8
+Symbol table '.symtab' contains 4 entries:
+   Num:    Value          Size Type    Bind   Vis      Ndx Name
+     0: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 0000000000401000    64 FUNC    GLOBAL DEFAULT    1 main.main
+     2: 00000000004a2000     0 OBJECT  GLOBAL DEFAULT    2 go:func.*
+     3: 0000000000402000     0 OBJECT  GLOBAL DEFAULT    2 runtime.firstmoduledata
 OUT
 SH
   standin govulncheck <<'SH'
@@ -452,7 +459,14 @@ SH
 standin readelf <<'SH'
 # usr/bin/legacy is built with -s: no .symtab. The others keep it.
 symtab='  [ 3] .symtab           SYMTAB          0000000000000000 001c00 000300 18      4  10  8'
-case "${@: -1}" in */usr/bin/legacy) symtab='' ;; esac
+symbols='
+Symbol table '\''.symtab'\'' contains 4 entries:
+   Num:    Value          Size Type    Bind   Vis      Ndx Name
+     0: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 0000000000401000    64 FUNC    GLOBAL DEFAULT    1 main.main
+     2: 00000000004a2000     0 OBJECT  GLOBAL DEFAULT    2 go:func.*
+     3: 0000000000402000     0 OBJECT  GLOBAL DEFAULT    2 runtime.firstmoduledata'
+case "${@: -1}" in */usr/bin/legacy) symtab=''; symbols='' ;; esac
 cat <<OUT
 There are 4 section headers, starting at offset 0x2000:
 
@@ -462,6 +476,7 @@ Section Headers:
   [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
   [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
 $symtab
+$symbols
 OUT
 SH
 standin gofunc-address <<'SH'
@@ -555,7 +570,8 @@ standin readelf <<'SH'
 case "${@: -1}" in
   */usr/bin/alpha) echo 'readelf: Error: bad file' >&2; exit 1 ;;
 esac
-# The section headers of a binary that keeps its symbol table.
+# The section headers and the symbol table of a binary that keeps its symbol table, go:func.*
+# among its symbols, whatever readelf is asked.
 cat <<'OUT'
 There are 4 section headers, starting at offset 0x2000:
 
@@ -565,6 +581,12 @@ Section Headers:
   [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
   [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
   [ 3] .symtab           SYMTAB          0000000000000000 001c00 000300 18      4  10  8
+Symbol table '.symtab' contains 4 entries:
+   Num:    Value          Size Type    Bind   Vis      Ndx Name
+     0: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 0000000000401000    64 FUNC    GLOBAL DEFAULT    1 main.main
+     2: 00000000004a2000     0 OBJECT  GLOBAL DEFAULT    2 go:func.*
+     3: 0000000000402000     0 OBJECT  GLOBAL DEFAULT    2 runtime.firstmoduledata
 OUT
 SH
 alpha="$ROOT/usr/bin/alpha"; beta="$ROOT/usr/bin/beta"
@@ -676,6 +698,63 @@ elif grep -q '^advisory-functions ' "$CALLS"; then fail "$name" "advisory-functi
 elif [ ! -f "$dir/unverified" ]; then fail "$name" "no file $dir/unverified" "$(ls -la "$dir" 2>&1)"
 elif [ "$(grep -c . "$dir/unverified")" -ne 1 ] || [ "$id" != "x_DHC-2026-000003" ]; then fail "$name" "$dir/unverified does not hold one line for x_DHC-2026-000003" "$(cat -A "$dir/unverified")"
 elif [[ "$why" != *cuelang.org/go* || "$why" != *github.com/grafana/cue* ]]; then fail "$name" "the reason does not name cuelang.org/go and its replacement github.com/grafana/cue" "$(cat -A "$dir/unverified")"
+else pass "$name"; fi
+
+# 15: a binary that keeps .symtab but not the symbol go:func.* (FR-2). Stripping can keep the table
+# and drop that one symbol (strip --discard-all, strip -K main.main, objcopy --strip-symbol); read as
+# it is, govulncheck exits 1 on it ("unrecognized binary format") and it would count as broken,
+# though gofunc-address can read it. What decides is the symbol, go:func.* or the older go.func.*,
+# not the section. The stand-in prints, whatever readelf is asked, the section headers with .symtab
+# and a symbol table with main.main, go:buildinfo and runtime.firstmoduledata, neither go:func.* nor
+# go.func.*. gofunc-address and objcopy run as for a stripped binary, the extract reads the copy,
+# nothing is broken.
+name="a binary with .symtab but no go:func.* symbol: gofunc-address and objcopy as for a stripped binary, the extract on the copy, nothing broken"
+fresh
+standin readelf <<'SH'
+# Section headers with .symtab, and a symbol table without go:func.* or go.func.*.
+cat <<'OUT'
+There are 4 section headers, starting at offset 0x2000:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
+  [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
+  [ 3] .symtab           SYMTAB          0000000000000000 001c00 000300 18      4  10  8
+
+Symbol table '.symtab' contains 4 entries:
+   Num:    Value          Size Type    Bind   Vis      Ndx Name
+     0: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 0000000000401000    64 FUNC    GLOBAL DEFAULT    1 main.main
+     2: 0000000000403000    32 OBJECT  GLOBAL DEFAULT    3 go:buildinfo
+     3: 0000000000402000     0 OBJECT  GLOBAL DEFAULT    2 runtime.firstmoduledata
+OUT
+SH
+standin gofunc-address <<'SH'
+echo 0x36707e0
+SH
+standin objcopy <<'SH'
+# objcopy ... <input> <output>: the output is the input with one line added.
+in=${@: -2:1}; out=${@: -1}
+if [ ! "$in" -ef "$out" ]; then cp -- "$in" "$out"; fi
+printf 'go:func.* added\n' >> "$out"
+SH
+bin="$ROOT/usr/bin/discarded"
+elf "$bin"
+run file:///db1
+dir="$OUTDIR/usr_bin_discarded"
+prefix="objcopy --add-symbol go:func.*=0x36707e0,global $bin "
+objl=$(grep -F -- "$prefix" "$CALLS")
+copy=${objl#"$prefix"}
+last=$(tail -n 4 <<<"$OUT")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif ! called "gofunc-address $bin"; then fail "$name" "no call: gofunc-address $bin" "--- calls:" "$(cat "$CALLS")"
+elif [ -z "$objl" ] || [ -z "$copy" ] || [[ "$copy" == "$ROOT"/* ]]; then fail "$name" "no call: $prefix<copy outside the rootfs>" "--- calls:" "$(cat "$CALLS")"
+elif ! called "govulncheck -mode=extract $copy"; then fail "$name" "no call: govulncheck -mode=extract $copy" "--- calls:" "$(cat "$CALLS")"
+elif grep -E '^govulncheck ' "$CALLS" | grep -qF -- "$bin"; then fail "$name" "govulncheck is run on the rootfs file" "--- calls:" "$(cat "$CALLS")"
+elif ! cmp -s "$FIX/extract.json" "$dir/extract.json" || ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir does not hold the extract and scan govulncheck printed" "$(ls -la "$dir" 2>&1)"
+elif ! grep -qFx -- "broken=0" <<<"$last" || ! grep -qFx -- "refused=0" <<<"$last" || ! grep -qFx -- "go_binaries=1" <<<"$last"; then fail "$name" "the counts are not go_binaries=1, refused=0, broken=0" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo
