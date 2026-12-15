@@ -17,12 +17,12 @@
 // many names it lists. Exit 1: an entry was refused, and stderr has one line per
 // refusal, naming the entry: functions_read_at outside the module's affected
 // range (introduced <= version < fixed, read from the entry before anything is
-// fetched), a package the module lacks at that version, or a name its package
-// lacks. A refused entry gets no line on stdout, and the entries after it are
-// still checked, so that one refusal hides no other. Exit 1 also when a module
-// cannot be fetched at that version or a package of it cannot be read; stderr
-// names the entry and the reason in one line. Exit 2: no entry given, or an
-// entry that cannot be read.
+// fetched), a module that cannot be fetched at that version, with the go
+// command's reason, a package the module lacks at that version, or a name its
+// package lacks. A refused entry gets no line on stdout, and the entries after
+// it are still checked, so that one refusal hides no other. Exit 1 also when a
+// package of a fetched module cannot be read; stderr names the entry and the
+// reason in one line. Exit 2: no entry given, or an entry that cannot be read.
 package main
 
 import (
@@ -103,7 +103,8 @@ func main() {
 }
 
 // check is how many names the entry lists, and each refusal: a reading outside
-// the affected range, a package its module lacks, a name its package lacks.
+// the affected range, a module that cannot be fetched, a package its module
+// lacks, a name its package lacks.
 func check(e entry) (total int, missing []string, err error) {
 	// Names read in a version the advisory does not cover say nothing about the
 	// ones it does. The range is in the entry, so nothing is fetched to say so.
@@ -127,7 +128,11 @@ func check(e entry) (total int, missing []string, err error) {
 	for _, a := range e.Affected {
 		dir, err := download(a.Package.Name, a.DatabaseSpecific.FunctionsReadAt)
 		if err != nil {
-			return 0, nil, err
+			// The go command names the module itself; the line names it once.
+			at := a.Package.Name + "@" + a.DatabaseSpecific.FunctionsReadAt
+			reason := strings.TrimPrefix(strings.TrimSpace(err.Error()), at+": ")
+			missing = append(missing, at+" could not be fetched: "+strings.ReplaceAll(reason, "\n", "; "))
+			continue
 		}
 		for _, imp := range a.EcosystemSpecific.Imports {
 			pkgDir := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(imp.Path, a.Package.Name)))
@@ -152,15 +157,16 @@ func check(e entry) (total int, missing []string, err error) {
 }
 
 // download fetches the module at the version through the go command, in the
-// environment this command was given, and returns the directory of its source.
+// environment this command was given, and returns the directory of its source,
+// or the go command's reason why it could not.
 func download(module, version string) (string, error) {
 	out, err := exec.Command("go", "mod", "download", "-json", module+"@"+version).Output()
 	var got struct{ Dir, Error string }
 	if jerr := json.Unmarshal(out, &got); jerr == nil && got.Error != "" {
-		return "", fmt.Errorf("go mod download %s@%s: %s", module, version, got.Error)
+		return "", errors.New(got.Error)
 	}
 	if err != nil {
-		return "", fmt.Errorf("go mod download %s@%s: %v", module, version, err)
+		return "", err
 	}
 	return got.Dir, nil
 }
