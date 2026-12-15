@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# go-function-scan.sh <rootfs> <output directory> <database>...
+#
+# The scan of one image's Go binaries for the govulncheck step (Req 6.13, 6.16, 6.69; FR-2, FR-3,
+# FR-5). For every ELF file below <rootfs> (scripts/go-candidates.sh lists them) that
+# "go version -m" reads, it writes the directory <output>/<label with every "/" turned into "_">,
+# the label being the path below <rootfs>, holding what scripts/go-function-report.sh reads:
+#   extract.json  govulncheck -mode=extract on the binary, or on a copy given its symbol back
+#   scan.json     govulncheck -mode=binary -db <database> -format json extract.json, for each
+#                 database in order, the streams one after the other
+#   refused       one line, the reason, when the binary cannot be read precisely; govulncheck is
+#                 then not run on it (FR-3, Req 6.16)
+#   unverified    lines <entry id><TAB><reason>: an entry of ADVISORIES (default
+#                 triage/go-advisories) whose module the binary carries and whose names
+#                 advisory-functions cannot find at that module's version (Req 6.69)
+# A binary that keeps its section .symtab is read as it is. A stripped one lacks the symbol
+# go:func.*, without which govulncheck reads no function; it gets it back on a copy, never the file
+# in <rootfs>, by objcopy at the address gofunc-address prints. gofunc-address runs under a limit
+# of memory and time; its refusal, an exit other than 0 or a limit reached is written as refused.
+# Its last lines are the counts the evidence gate reads: go binaries, refused, broken. Exit 0 when
+# every Go binary has its directory complete or refused; 1 when a tool produced nothing for a
+# binary, named; 2 for usage.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+root=$1
+out=$2
+shift 2
+
+list=$("$HERE/go-candidates.sh" "$root")
+while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  bin="$root/$rel"
+  # go-candidates lists every ELF file; only a Go binary carries the build information.
+  go version -m "$bin" >/dev/null 2>&1 || continue
+  dir="$out/${rel//\//_}"
+  mkdir -p "$dir"
+  sections=$(readelf -S -W "$bin")
+  if grep -qE '[[:space:]]\.symtab([[:space:]]|$)' <<<"$sections"; then
+    govulncheck -mode=extract "$bin" >"$dir/extract.json"
+    for db in "$@"; do
+      govulncheck -mode=binary -db "$db" -format json "$dir/extract.json"
+    done >"$dir/scan.json"
+  fi
+done <<<"$list"
