@@ -274,6 +274,42 @@ elif grep -qF -- "x_DHC-2026-137181" <<<"$sec"; then fail "$name" "the section c
 elif grep -qF -- "listed functions present" <<<"$sec"; then fail "$name" "the section says listed functions present for a binary the step refused" "$sec"
 else pass "$name"; fi
 
+# 9: a hand-written entry the step could not verify (FR-5, Req 6.69). The directory holds case 1's
+# extract and scan, which alone answer listed functions present for x_DHC-2026-137181, and
+# unverified with a line for it: a name the entry lists is not in the source the step read, so the
+# list cannot be trusted and the row is not measured, with that reason. The report carries the
+# reason as the step wrote it and does not check it, hence v1.19.0 where the binary has v1.18.3.
+# Beside it, Go's real entry GO-2026-6975 (otel, the samples of 2026-12-15) with its two findings,
+# and the extract holding Baggage.Extract of otel/propagation: that row keeps its own answer.
+name="an unverified entry: the row for x_DHC-2026-137181 is not measured with the reason from unverified; GO-2026-6975 beside it keeps listed functions present"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+reason='github.com/openfga/openfga@v1.19.0 has no function union'
+printf 'x_DHC-2026-137181\t%s\n' "$reason" > "$SB/grafana/unverified"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"LocalChecker.weight2"},{"pkg":"'"$GRAPH"'","name":"NewLocalChecker"},{"pkg":"go.opentelemetry.io/otel/propagation","name":"Baggage.Extract"}]' > "$SB/grafana/extract.json"
+{ scan_head; osv_openfga_graph; finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0
+  printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2026-6975","modified":"0001-01-01T00:00:00Z","published":"0001-01-01T00:00:00Z","aliases":["CVE-2026-128086","GHSA-rrfc-gjm9-cgrj"],"summary":"Memory allocation amplification in W3C baggage parsing in go.opentelemetry.io/otel","details":"Memory allocation amplification in W3C baggage parsing in go.opentelemetry.io/otel","affected":[{"package":{"name":"go.opentelemetry.io/otel","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.0.0-RC1"},{"fixed":"1.47.0"}]}],"ecosystem_specific":{"imports":[{"path":"go.opentelemetry.io/otel/baggage","symbols":["Parse","parseMember"]},{"path":"go.opentelemetry.io/otel/propagation","symbols":["Baggage.Extract"]}]}}],"references":[{"type":"ADVISORY","url":"https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-rrfc-gjm9-cgrj"},{"type":"FIX","url":"https://github.com/open-telemetry/opentelemetry-go/commit/f09d1de32f4ac7e5ef16394533721106b1a57b89"},{"type":"FIX","url":"https://github.com/open-telemetry/opentelemetry-go/pull/9024"},{"type":"WEB","url":"https://github.com/open-telemetry/opentelemetry-go/releases/tag/v1.47.0"}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-6975","review_status":"REVIEWED"}}}' \
+    '{"finding":{"osv":"GO-2026-6975","fixed_version":"v1.47.0","trace":[{"module":"go.opentelemetry.io/otel","version":"v1.45.0"}]}}' \
+    '{"finding":{"osv":"GO-2026-6975","fixed_version":"v1.47.0","trace":[{"module":"go.opentelemetry.io/otel","version":"v1.45.0","package":"go.opentelemetry.io/otel/propagation"}]}}'
+} > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "x_DHC-2026-137181" <<<"$sec")
+nrows=$(grep -cF -- "x_DHC-2026-137181" <<<"$sec")
+other=$(grep -F -- "GO-2026-6975" <<<"$sec")
+nother=$(grep -cF -- "GO-2026-6975" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry x_DHC-2026-137181, wanted 1" "$sec"
+elif ! grep -qF -- "not measured" <<<"$rows"; then fail "$name" "the row for x_DHC-2026-137181 does not answer 'not measured'" "$rows"
+elif ! grep -qF -- "$reason" <<<"$rows"; then fail "$name" "the row for x_DHC-2026-137181 does not carry the reason '$reason'" "$rows"
+elif grep -qF -e "listed functions present" -e "package present, no listed function" -e "no listed package present" <<<"$rows"; then fail "$name" "the row for x_DHC-2026-137181 also gives another answer" "$rows"
+elif [ "$nother" -ne 1 ]; then fail "$name" "$nother line(s) in the binary's section carry GO-2026-6975, wanted 1" "$sec"
+elif ! grep -qF -- "listed functions present" <<<"$other"; then fail "$name" "the row for GO-2026-6975 does not keep its answer 'listed functions present'" "$other"
+elif grep -qF -- "not measured" <<<"$other"; then fail "$name" "the row for GO-2026-6975 says not measured, which only x_DHC-2026-137181 is" "$other"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
