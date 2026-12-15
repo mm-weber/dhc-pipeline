@@ -23,7 +23,9 @@
 #   Exit 1: otherwise. On standard output, one line
 #     ::error title=smoke::<definition> <platform>: ... (Req 5.12)
 #     naming what was expected, followed by the last lines of the
-#     container's output.
+#     container's output. When docker run itself fails there is no
+#     container: docker's own output follows the line instead, and no
+#     further docker call is made.
 # Case 1 holds a start that prints its text: valkey's check as the spec's
 # table writes it, against the output valkey 9.2.2 printed when started on
 # 2026-12-15. Case 2 holds a start that does not: the same check against the
@@ -32,12 +34,18 @@
 # case 4 that a carriage return inside one opens none after it. Case 5 holds a
 # start whose check names an entrypoint: grafana's check as the spec's table
 # writes it, on linux/arm64, the declared entrypoint replacing the image's own.
+# Case 6 holds a start docker refuses, so no container exists: the failure is
+# still the script's own error naming the definition and the platform, with
+# docker's refusal under it.
 #
 # No case runs the real docker. Every case puts a fake docker first on PATH,
 # a script written into its sandbox. It appends each call's arguments to the
 # sandbox's call log, one call per line, the arguments separated by tabs, and
 # answers as the docker CLI does, for the one container it knows:
-#   run          prints the container's id (made up, 64 hex digits)
+#   run          prints the container's id (made up, 64 hex digits); where
+#                the case says the run is refused, prints docker's refusal
+#                on standard error instead and exits 125, as docker run does
+#                when the daemon refuses it, and no container exists
 #   logs <id>    prints the case's fixture output on standard output
 #   inspect --format '{{.State.Running}}' <id>
 #                prints true or false, as the case says the container still
@@ -131,9 +139,10 @@ follows_lines() { # output, line start, lines...
 shown() { awk -F'\t' '{ s = ""; for (i = 1; i <= NF; i++) s = s (i > 1 ? " " : "") "[" $i "]"; print "call: " s }' <<<"$1"; }
 
 # fresh: an empty sandbox, its root to be filled by def and policy, the fake
-# docker in its bin/, its call log empty
+# docker in its bin/, its call log empty, its run answering with the id
+# (run_fails false; a case that wants the run refused sets it true after)
 fresh() {
-  SB=$(mktemp -d); mkdir -p "$SB/root" "$SB/bin"; : > "$SB/calls"
+  SB=$(mktemp -d); mkdir -p "$SB/root" "$SB/bin"; : > "$SB/calls"; run_fails=false
   cat > "$SB/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 # the fake docker of scripts/smoke_test.sh: records the call, answers it
@@ -143,7 +152,11 @@ known() { # the call's arguments: its last is the container, the fake's one
   [ "${!#}" = "$FAKE_DOCKER_ID" ] || { echo "Error response from daemon: No such container: ${!#}" >&2; exit 1; }
 }
 case "${1:-}" in
-  run) printf '%s\n' "$FAKE_DOCKER_ID" ;;
+  run) case "$FAKE_DOCKER_RUN_FAILS" in
+      false) printf '%s\n' "$FAKE_DOCKER_ID" ;;
+      true) echo "docker: Error response from daemon: manifest unknown" >&2; exit 125 ;;
+      *) echo "fake docker: FAKE_DOCKER_RUN_FAILS is true or false, not '$FAKE_DOCKER_RUN_FAILS'" >&2; exit 1 ;;
+    esac ;;
   logs) known "$@"; cat "$FAKE_DOCKER_LOGS" ;;
   inspect) known "$@"; format=""; shift
     while [ $# -gt 1 ]; do
@@ -171,7 +184,8 @@ policy() { printf '%s\n' "$@" > "$SB/root/catalogue-policy.yaml"; }
 logs() { printf '%s\n' "$@" > "$SB/logs"; }
 # run: the script on the sandbox's root and the given definition, image
 # reference and platform, the fake first on PATH, answering inspect as the
-# case's running says (true or false). It runs under a guard of 90 seconds,
+# case's running says (true or false) and refusing run when its run_fails is
+# true. It runs under a guard of 90 seconds,
 # past the 60 the contract allows a start, so a script that never ends fails
 # its case instead of holding the suite. out is its standard output alone,
 # where the contract puts the verdict. all is that with standard error behind
@@ -187,7 +201,7 @@ logs() { printf '%s\n' "$@" > "$SB/logs"; }
 run() { # definition, image reference, platform
   : > "$SB/calls"
   out=$(PATH="$SB/bin:$PATH" FAKE_DOCKER_CALLS="$SB/calls" FAKE_DOCKER_ID="$CID" FAKE_DOCKER_LOGS="$SB/logs" \
-    FAKE_DOCKER_RUNNING="$running" timeout 90 "$SMOKE" "$SB/root" "$@" 2>"$SB/stderr"); rc=$?
+    FAKE_DOCKER_RUNNING="$running" FAKE_DOCKER_RUN_FAILS="$run_fails" timeout 90 "$SMOKE" "$SB/root" "$@" 2>"$SB/stderr"); rc=$?
   calls=$(cat "$SB/calls")
   all=$(printf '%s' "${out:+$out$'\n'}"; cat "$SB/stderr")
   seen=$({ printf '%s' "${out:+$out$'\n'}" | sed 's/^/stdout: /'; sed 's/^/stderr: /' "$SB/stderr"; [ -z "$calls" ] || shown "$calls"; } \
@@ -434,6 +448,65 @@ elif [ "$start_call" != "$want_call" ]; then
   fail "$name" "exit=$rc; the run call is not, argument by argument, the one the contract writes: the check names the entrypoint grafana, so --entrypoint grafana stands before the image reference" "$(shown "$want_call" | sed 's/^call: /want: /')" "$seen"
 elif ! grep -qxF "rm"$'\t'"-f"$'\t'"$CID" <<<"$calls"; then fail "$name" "exit=$rc; the fake recorded no call rm -f $CID: the container is removed whatever happened" "$seen"
 else expect "$name" 0 "$rc" "$seen"; fi
+
+# 6: a start docker refuses fails naming the definition and the platform, with docker's refusal under it (Req 5.12).
+# docker run itself can fail before any container exists: the registry holds
+# no manifest for the reference, or the platform cannot run. docker then
+# prints its refusal on standard error and exits 125, the code docker run
+# gives an error of the daemon itself. The fake's run refuses so here, with
+# the line docker prints when the registry holds no manifest for the
+# reference, 'docker: Error response from daemon: manifest unknown'; the
+# reference is case 1's made-up digest, which no registry holds. valkey's
+# check and version as in case 1; no logs fixture, as no container exists to
+# print one. The fake is read back with the sandbox: its run, called
+# directly, prints nothing on standard output, that refusal on standard
+# error, and exits 125. Exit 1. Exactly one ::error line over both streams,
+# on standard output, the error of valkey on linux/amd64, holding Req 5.12,
+# so the failed step names both as Req 5.12 asks. docker's refusal follows it
+# on standard output, a line of its own behind the mark '| ', so the reason
+# stands under the error as in case 2. No ::notice line on either stream, no
+# Python trace. The fake recorded one start, the run call the contract
+# writes, and no logs, inspect or rm call: no container exists to read or
+# remove
+fresh
+def valkey 9.2.2
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+run_fails=true
+running=false
+ref=ghcr.io/acme/imgs/valkey@sha256:5f0c1e2d3b4a59687766554433221100ffeeddccbbaa99887766554433221100
+run valkey "$ref" linux/amd64
+name="a start docker refuses fails: exit 1, one error of valkey on linux/amd64 holding Req 5.12, docker's refusal after it behind '| ', no logs, inspect or rm call"
+start="::error title=smoke::valkey linux/amd64: "
+refusal='docker: Error response from daemon: manifest unknown'
+errors=$(grep -c '^::error' <<<"$all")
+notices=$(grep -c '^::notice' <<<"$all")
+runs=$(grep -c "^run"$'\t' <<<"$calls")
+container_calls=$(grep -cE "^(logs|inspect|rm)"$'\t' <<<"$calls")
+start_call=$(grep -m1 "^run"$'\t' <<<"$calls")
+want=(run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges --platform linux/amd64 "$ref" --version)
+want_call=$(IFS=$'\t'; printf '%s' "${want[*]}")
+probe_rc=0
+probe_out=$(FAKE_DOCKER_CALLS="$SB/probe" FAKE_DOCKER_ID="$CID" FAKE_DOCKER_LOGS="$SB/logs" FAKE_DOCKER_RUNNING=false \
+  FAKE_DOCKER_RUN_FAILS=true "$SB/bin/docker" run -d "$ref" 2>"$SB/probe_err") || probe_rc=$?
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
+  || [ "$probe_rc" -ne 125 ] || [ -n "$probe_out" ] || ! [ "$(cat "$SB/probe_err")" = "$refusal" ]; then
+  fail "$name" "the sandbox is not as written: the smoke map is not valkey's check alone, valkey's image.yaml does not read as its image: line and VERSION 9.2.2, or the fake's run, told to refuse, does not print nothing on standard output, '$refusal' on standard error, and exit 125"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$seen"
+elif ! one_line "$out" "$start" "Req 5.12"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'Req 5.12': a refused start names the definition and the platform too" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: valkey's start is the one failure" "$seen"
+elif [ "$notices" -ne 0 ]; then fail "$name" "exit=$rc; $notices lines over both streams start with '::notice', wanted none: the image never started" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+elif ! follows_lines "$out" "$start" "| $refusal"; then
+  fail "$name" "exit=$rc; docker's refusal is not shown on standard output after the ::error line, a line of its own behind the mark '| '" "want: | $refusal" "$seen"
+elif [ "$runs" -ne 1 ]; then fail "$name" "exit=$rc; the fake recorded $runs run calls, wanted 1: the image is started once" "$seen"
+elif [ "$start_call" != "$want_call" ]; then
+  fail "$name" "exit=$rc; the run call is not, argument by argument, the one the contract writes" "$(shown "$want_call" | sed 's/^call: /want: /')" "$seen"
+elif [ "$container_calls" -ne 0 ]; then
+  fail "$name" "exit=$rc; the fake recorded $container_calls logs, inspect or rm calls, wanted none: docker refused the run, so no container exists" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
