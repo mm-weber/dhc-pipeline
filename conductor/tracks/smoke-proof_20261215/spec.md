@@ -66,7 +66,7 @@ Notes:
 
 - The smoke text with `${VERSION}` replaced by the definition's `vars.VERSION`, the version its full release tag carries. So the check also says the image runs the version its tags will claim.
 - Standard output and standard error together (cert-manager logs to standard error). The exit code is not judged: the three cert-manager images exit 1 without a cluster, after printing their version; hardened-app does not exit.
-- On the made-up fault the step fails with an error annotation naming valkey and linux/amd64 and shows the start's last lines: the missing library.
+- On the made-up fault the step fails with an error annotation naming valkey and linux/amd64 and shows the start's lines under it, each behind `| ` so none opens a workflow command: up to 20 whole, beyond that the first 10 and the last 10. Measured on 2026-12-15 with the real script, the faulty image printed 37 lines, the cause (`Error loading shared library libssl.so.3`) on the first; a view of the last 20 alone, the first draft, did not show it.
 - On main the run stops before anything is scanned, signed or tagged; the pushed digest stays untagged, as after a failed release gate (Req 2.13), and the run is red.
 
 ### FR-3: Declared per definition, checked in validation (Req 5.13, 7.7)
@@ -142,7 +142,7 @@ Notes: the manual says what a check is and how to write one; the onboarding walk
 
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
-| An arm64 start fails under emulation though the image is sound | low: the arm64 build already runs its compilers under the same emulation | a release stops, red | The failure names the platform; the first release after the merge is read (FR-6) |
+| An arm64 start fails under emulation though the image is sound | not known: the build cross-compiles and runs little arm64 code under emulation (`build.yml`, the comment above `docker/setup-qemu-action`), so this start is the first time an image's arm64 code runs at length. The first draft of this row said the build runs its compilers under emulation; that was not checked, and it is not so | a release stops, red, the digest untagged | The failure names the platform; the first release after the merge is read (FR-6) |
 | An upstream release prints its version differently | low | that bump's pull request red at the start | The pull request changes the check with the bump, and FR-4 runs it |
 | A future image writes to its root filesystem as it starts | low | its first pull request red | The start's last lines name the path; a writable directory is added to the check then, not before |
 | A start is slow on emulation | low | seconds per platform | 60 seconds is the limit; grafana's start printed its version in under a second on amd64 |

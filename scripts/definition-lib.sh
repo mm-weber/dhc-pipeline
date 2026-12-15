@@ -238,7 +238,7 @@ for name, entry in entries.items():
         refuse(f"proofs entry '{name}' must be a map with kind (and, for none, a reason), got '{entry}'")
     kind = entry.get("kind", "")
     if kind not in ("chart", "none"):
-        refuse(f"proofs entry '{name}' declares kind '{kind}', which this catalogue does not implement; the kinds are chart and none (design Decision 14 names smoke as the next)")
+        refuse(f"proofs entry '{name}' declares kind '{kind}', which this catalogue does not implement; the kinds are chart and none, and a smoke check is no kind of proof: it is declared under smoke:, beside the proof (design Decision 14, amended 2026-12-15)")
     if kind == "none":
         reason = entry.get("reason")
         if reason is None or not str(reason).strip():
@@ -261,6 +261,99 @@ proof_of() { # root, definition
     [ "${line%%$'\t'*}" = "$2" ] && { printf '%s\n' "$line"; return 0; }
   done <<<"$entries"
   echo chart
+}
+
+# --- the smoke check per definition (Req 5.11 to 5.13; task 17.5) -----------
+# catalogue-policy.yaml's `smoke:` map holds, per active definition, the start
+# its image is put through once before it is published: the text the start
+# must print, `${VERSION}` standing for the definition's version, the
+# arguments it is started with, and its entrypoint where the image's own must
+# be replaced (Req 5.11 to 5.13; task 17.5). Its form is held by
+# catalogue-policy.schema.yaml (Req 7.12). smoke_check is the map's one reader
+# of a check, used by the lint and the start alike (smoke_names, below it,
+# reads the map's names): one line per field, key and value separated
+# by a tab, `text` first, then one `arg` line per argument, then one
+# `entrypoint` line per part of the entrypoint, each in declared order. The
+# order is the reader's, whatever order the keys are written in. The text is
+# printed as written, a trailing blank kept: `${VERSION}` is the start's to
+# replace, not the reader's. python3 + PyYAML, not yq, for the reason
+# active_definitions gives.
+#
+# A definition the map does not name is a refusal by name (exit 2, a ::error
+# naming it and saying to declare its check; Req 5.13), never an empty answer
+# and never a traceback: the start of an image without a check stops with a
+# reason. A policy file without a `smoke:` map, or with an empty one, names no
+# definition and takes the same refusal. A text holding a line break is
+# refused by name the same way, with its own reason: the output is one line
+# per field, so the start would take the text's first line for the whole and
+# ask less than the check says. So is an argument holding one, named in the
+# refusal: the start would cut it in two and start the image with arguments
+# nobody declared. So is a part of the entrypoint holding one, named too: the
+# image would be started with a program nobody declared. Every refusal comes
+# before any line is printed.
+smoke_check() { # root, definition -> "text\t<text>", then "arg\t<value>" per argument, then "entrypoint\t<part>" per part
+  python3 - "${1%/}" "$2" <<'PY'
+import os, sys, yaml
+doc = yaml.safe_load(open(os.path.join(sys.argv[1], "catalogue-policy.yaml")))
+name = sys.argv[2]
+def refuse(msg):
+    print(f"::error file=catalogue-policy.yaml::smoke_check: {msg} (Req 5.13)", file=sys.stderr)
+    sys.exit(2)
+check = (doc.get("smoke") or {}).get(name)
+if check is None:
+    refuse(f"definition '{name}' has no smoke check; declare its check under smoke:, with the text its start must print")
+def one_line(value, what, why, fix): # a field's value, printed as one line of the output, holds no line break
+    if "\n" in str(value):
+        refuse(f"the smoke check of '{name}' holds a line break in its {what}; the output is one line per field, so the start would {why}: {fix}")
+one_line(check["text"], "text", "take the first line for the whole text", "write the text on one line")
+for value in check.get("args") or []:
+    one_line(value, f"argument {str(value)!r}", "cut the argument in two and start the image with arguments nobody declared", "write each argument on one line")
+for part in check.get("entrypoint") or []:
+    one_line(part, f"entrypoint's part {str(part)!r}", "cut the part in two and start the image with a program nobody declared", "write each part on one line")
+print(f"text\t{check['text']}")
+for value in check.get("args") or []:
+    print(f"arg\t{value}")
+for part in check.get("entrypoint") or []:
+    print(f"entrypoint\t{part}")
+PY
+}
+
+# smoke_names <root>: the names the `smoke:` map holds, one per line, in
+# declared order, for the lint to hold against the active set: a check for a
+# definition outside it is a stale record, which leaves with the deactivation,
+# commented out where it stands (Req 5.13). A policy file without a `smoke:`
+# map, or with an empty one, prints nothing: it names no definition. A check
+# commented out is no name, since the file is read parsed, where a comment is
+# not.
+smoke_names() { # root -> the names under smoke:, one per line, declared order
+  python3 - "${1%/}" <<'PY'
+import os, sys, yaml
+doc = yaml.safe_load(open(os.path.join(sys.argv[1], "catalogue-policy.yaml")))
+for name in doc.get("smoke") or {}:
+    print(name)
+PY
+}
+
+# smoke_changed <base policy file> <head policy file>: the names whose smoke
+# check differs between the two files, one per line, sorted: a check added in
+# the head, removed from it, or edited in any of its text, arguments and
+# entrypoint (Req 5.14). build.yml's affected-definitions step builds the
+# named definitions on a pull request, as it builds the image an accepted-risk
+# file names (Req 6.9), so a wrong text is found in the pull request that
+# writes it, not in that image's next build. It takes two files, not a root:
+# the build hands it the base's text through `git show` into a file. The
+# checks are compared parsed, name by name, so the order of the keys or of
+# the entries in a file is no change; the order of the arguments, and of the
+# entrypoint's parts, is. A file without a `smoke:` map, or with an empty
+# one, holds no check: each check of the other file is named.
+smoke_changed() { # base policy file, head policy file -> the names whose check differs, one per line, sorted
+  python3 - "$1" "$2" <<'PY'
+import sys, yaml
+base, head = ((yaml.safe_load(open(path)).get("smoke") or {}) for path in sys.argv[1:3])
+for name in sorted(set(base) | set(head)):
+    if base.get(name) != head.get(name):
+        print(name)
+PY
 }
 
 # --- the removed list (requirements check, finding F8) -----------------------

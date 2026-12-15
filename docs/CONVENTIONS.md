@@ -429,12 +429,31 @@ authenticity re-check; the probe lint (Req 5.8 to 5.10).
   chart after the first publish, when a digest exists to pin (Decision 14;
   the manual's walkthrough). Check: `scripts/lint-probes.sh`.
 
+- **Every active definition declares its start** beside its proof, under
+  `smoke:` in the policy file, keyed by its name: the text the image must
+  print within 60 seconds, `${VERSION}` standing for its version, the
+  arguments it is started with, and an entrypoint only where the image's own
+  must be replaced (Req 5.11 to 5.13; design Decision 14 as amended
+  2026-12-15). A pull request starts the image its build loaded once, and a
+  release every declared platform of the pushed index, each with no network,
+  a read-only root filesystem and no capabilities, before any scan, signature
+  or tag; a pull request that changes a check builds its definition
+  (Req 5.14). The check is no kind of proof: a definition a chart proves
+  holds one too. Example: grafana's is
+  `{entrypoint: [grafana], args: [--version], text: 'grafana version ${VERSION}'}`,
+  because `--version` given to the image's own entrypoint, `grafana server`,
+  starts the server. An active definition without a check, or a check for an
+  inactive one, is refused by name.
+  Check: `scripts/lint-smoke.sh`;
+  Check: `scripts/lint-release-steps.sh` (the two steps that start it and
+  the line that builds a changed check's definition).
+
 - **Deactivating a definition means removing its line, and only that** (a
   definition that declared a `none` proof takes its `proofs:` entry along,
-  and every definition takes its product record under `products` along,
-  commented out where it stands with the date and the pull request, so the
-  earlier record can be compared when the definition returns; Req 7.16, the
-  owner's answer of 2026-12-11).
+  and every definition takes its product record under `products` and its
+  smoke check under `smoke` along, each commented out where it stands with
+  the date and the pull request, so the earlier record can be compared when
+  the definition returns; Req 7.16, 5.13, the owner's answer of 2026-12-11).
   The directory stays (the reference demonstrates the switch; deleting it
   needs an entry in the removed list, under Pull requests below). Example:
   deactivating grafana is the one line `- grafana` removed from
@@ -445,6 +464,8 @@ authenticity re-check; the probe lint (Req 5.8 to 5.10).
   else changes is read at review.
   Check: `scripts/lint-probes.sh` (a `proofs:` entry left behind);
   Check: `scripts/lint-removed.sh` (a deleted directory without its entry);
+  Check: `scripts/lint-smoke.sh` (a smoke check left for a definition
+  outside the active set);
   Check: `scripts/lint-products.sh` (a product record left for a definition
   outside the active set). That the record is kept as a comment is read at
   review.
