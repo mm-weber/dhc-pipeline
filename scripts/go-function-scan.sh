@@ -9,7 +9,8 @@
 # scripts/go-function-report.sh reads:
 #   extract.json  govulncheck -mode=extract on the binary, or on a copy given its symbol back
 #   scan.json     govulncheck -mode=binary -db <database> -format json extract.json, for each
-#                 database in order, the streams one after the other
+#                 database in order, the streams one after the other; the database
+#                 "default" is govulncheck's own, called without -db
 #   refused       one line, the reason, when the binary cannot be read precisely; govulncheck is
 #                 then not run on it (FR-3, Req 6.16)
 #   unverified    lines <entry id><TAB><reason>: an entry of ADVISORIES (default
@@ -152,7 +153,11 @@ while IFS= read -r -u 3 rel; do
   fi
   : >"$dir/scan.json"
   for db in "$@"; do
-    govulncheck -mode=binary -db "$db" -format json "$dir/extract.json" >"$tmp/scan" 2>"$tmp/err" &&
+    # "default" is govulncheck's own database, called without -db: the build never writes Go's
+    # database address (the owner's option A of 2026-12-15).
+    db_args=(-db "$db")
+    [ "$db" != default ] || db_args=()
+    govulncheck -mode=binary "${db_args[@]}" -format json "$dir/extract.json" >"$tmp/scan" 2>"$tmp/err" &&
       code=0 || code=$?
     if [ "$code" -ne 0 ] || [ ! -s "$tmp/scan" ]; then
       broken "govulncheck -mode=binary -db $db" "$code"
