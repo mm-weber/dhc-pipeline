@@ -43,7 +43,8 @@
 # (go-function-report.sh) finds present in the binary, and every call into it,
 # with the code that holds the call and why that code never runs (FR-6).
 # F66 (Req 6.15) asks such a statement, its citations resolved, to cite at
-# least one section that names its CVE id, or it is named with its citations.
+# least one section that names its CVE id or an alias (the vulnerability's
+# aliases list), or it is named with its citations.
 set -uo pipefail
 MODE="${1:-all}"; ROOT="${2:-.}"
 case "$MODE" in refs|statements|all|resolve) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root] | resolve root <citation>..." >&2; exit 2 ;; esac
@@ -96,9 +97,9 @@ def has_kind(vuln, cited):
         if cve == vuln and k in KINDS:
             return True
     return False
-def names_cve(vuln, cited):
-    """F66 (Req 6.15): the claim cites its evidence, so a cited section names the CVE."""
-    pat = re.compile(r"(?<!\w)" + re.escape(vuln) + r"(?!\d)")
+def names_cve(ids, cited):
+    """F66 (Req 6.15): the claim cites its evidence, so a cited section names the CVE or an alias."""
+    pat = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(i) for i in ids) + r")(?!\d)")
     return any(pat.search(section_text(*resolve(c.rstrip("."))[:2])) for c in cited)
 slugs = {s for s, _ in headings}
 failures = 0
@@ -174,9 +175,9 @@ if mode in ("statements", "all"):
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not has_kind(vuln, found):
                 no_kind += 1
                 error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and neither that section nor any 'Evidence kind ({vuln}): <kind>' line names an evidence kind (govulncheck, callers, function-table, structural) (Req 6.14, 6.15)")
-            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not names_cve(vuln, found):
+            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not names_cve([vuln] + [a for a in (s.get("vulnerability") or {}).get("aliases") or [] if isinstance(a, str) and a], found):
                 no_cve += 1
-                error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section names {vuln}; the claim must cite the evidence for this CVE (Req 6.15)")
+                error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section names its CVE id {vuln} or an alias; the claim must cite the evidence for this CVE (Req 6.15)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
                 if ok:
@@ -193,7 +194,7 @@ if failures:
     if no_kind:
         said.append(f"{no_kind} vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, callers, function-table or structural (Req 6.14, 6.15)")
     if no_cve:
-        said.append(f"{no_cve} vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id; the claim cites its evidence (Req 6.15)")
+        said.append(f"{no_cve} vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)")
     print("lint-log-anchors: " + "; ".join(said))
     sys.exit(1)
 parts = []
