@@ -3,7 +3,7 @@
 **Track ID:** smoke-proof_20261215
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-15
-**Status:** [~] phase 0 merged 2026-12-15 (#529, b1f9962), phase 1 in review (#531)
+**Status:** [x] complete: phase 0 merged 2026-12-15 (#529, b1f9962), phase 1 (#531, a723e16), phase 2 this record; the drill #532 closed unmerged
 
 ## Overview
 
@@ -47,27 +47,27 @@ Suites in `scripts/*_test.sh`, as every script here has one. The start is tested
 - [x] **1.10 The seven checks** (FR-3): `smoke:` in `catalogue-policy.yaml` with the table of the spec; `scripts/lint-smoke.sh` green on it; validate runs it beside `lint-products.sh`, and its suite beside the others
 - [x] **1.11 The documents** (FR-7): the manual (what a check is, the onboarding walkthrough's first pull request, one troubleshooting row), the pull request lane and the release lane of `docs/lanes.md`, one CONVENTIONS rule, the policy file's comment block, design.md's present tense
 - [x] **1.12 The record**: the plan's ticks and deviations; the closing ticks of track held-rows_20261211 once the first rescan after #526 is read (moved to 2.3: no rescan had run after #526's merge, 2026-12-15T09:43Z, when this pull request opened); `tasks.md` 17.5's step 2; the ledger rows stay unexercised, the pull request's own run named in row 5.11 as the first start on a pull request once it is green
-- [ ] **1.13 The pull request**: title `feat: every image started once before it is published (Req 5.11 to 5.14; task 17.5)`, a TL;DR; its own build starts hardened-app (the canary); its mergeable state read after the checks; the owner merges (checkpoint)
+- [x] **1.13 The pull request**: title `feat: every image started once before it is published (Req 5.11 to 5.14; task 17.5)`, a TL;DR; its own build starts hardened-app (the canary); its mergeable state read after the checks; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
 - [x] (2026-12-15) Every script suite green, `yamllint .`, `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`, the link check
 - [x] (2026-12-15) The pull request's build: the step that starts the image green for hardened-app, its notice read through the API; build run 49539770950 started all seven, the six beyond the canary built through `smoke_changed`
-- [ ] The pull request's validate run green on its last commit
+- [x] The pull request's validate run green on its last commit
 
 ## Phase 2: the evidence (one pull request, and one drill pull request never merged)
 
 Dependency: phase 1 merged.
 
-- [ ] **2.1 The first release after the merge** (FR-6): a Renovate bump or a nightly publish; one notice per platform manifest, linux/amd64 and linux/arm64, read through the API; nothing tagged before them
-- [ ] **2.2 The drill** (FR-6): a pull request, never merged, that touches `image/hardened-app/` so its build runs: commit one gives hardened-app's check a text it does not print, its build fails at the start naming hardened-app and linux/amd64; commit two removes the check, validate fails naming hardened-app. Closed unmerged, its branch kept until the record is merged
-- [ ] **2.3 The record**: ledger rows 5.11 to 5.14 exercised with their runs; one LOG entry; `tasks.md` 17.5 ticked; the closing ticks of track held-rows_20261211 once the first rescan after #526 is read; this plan's closing ticks, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`
-- [ ] **2.4 The pull request**: title `docs: the smoke check seen live (Req 5.11 to 5.14, 7.11; task 17.5)`; the owner merges (checkpoint)
+- [x] **2.1 The first release after the merge** (FR-6): a release dispatched by the owner for hardened-app, run 49551704632, at the owner's option B of 2026-12-15 (where the plan waited for a Renovate bump or a nightly publish); one notice per platform manifest, linux/amd64 and linux/arm64, read through the API; nothing tagged before them
+- [x] **2.2 The drill** (FR-6): a pull request, never merged, that touches `image/hardened-app/` so its build runs: commit one gives hardened-app's check a text it does not print, its build fails at the start naming hardened-app and linux/amd64; commit two removes the check, validate fails naming hardened-app. Closed unmerged, its branch kept until the record is merged
+- [x] **2.3 The record**: ledger rows 5.11 to 5.14 exercised with their runs; one LOG entry; `tasks.md` 17.5 ticked; the closing ticks of track held-rows_20261211 once the first rescan after #526 is read; this plan's closing ticks, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`
+- [x] **2.4 The pull request**: title `docs: the smoke check seen live (Req 5.11 to 5.14, 7.11; task 17.5)`; the owner merges (checkpoint)
 
 ## Final verification
 
-- [ ] FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG or this plan
-- [ ] Three pull requests merged by squash, the drill closed unmerged
+- [x] FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG or this plan
+- [x] Three pull requests merged by squash, the drill closed unmerged
 
 ## Deviations log
 
@@ -86,3 +86,6 @@ Dependency: phase 1 merged.
 | 2026-12-15 | 1.9 | The pull request's start reads the image by its id (`steps.build.outputs.imageid`) | A tag of the same name is published, so docker could pull that image instead | Held by the lint |
 | 2026-12-15 | 1.9 | The release's loop over platforms is three lines of the step, held whole by the lint, not a feature of smoke.sh | Every platform tried, each named, the step failing if any did; one contract for smoke.sh | Lint case 7 |
 | 2026-12-15 | spec | The risk row on arm64 said the build runs its compilers under emulation | Not checked when written; build.yml says the frontend cross-compiles and runs little arm64 code | Corrected in the spec: the release's start is the first time an image's arm64 code runs at length |
+| 2026-12-15 | 2.1 | The release was dispatched by hand, for hardened-app | The push of #531 built nothing, no `image/` file having changed, and a natural release (a Renovate bump, a nightly publish on 6 of the last 30 nights) could take days; the owner's option B of 2026-12-15 | Both platforms started on the demo image, not first on a real fix |
+| 2026-12-15 | 2.2 | The drill touched no `image/` file | A changed check builds its definition (Req 5.14), so the check alone ran hardened-app | Two commits, two runs; closed unmerged |
+| 2026-12-15 | 2.3 | The closing ticks of track held-rows_20261211 are not in this record | No rescan has run since #526 merged (2026-12-15T09:43Z), and its plan reads that rescan first | Left to the next pull request after that rescan |

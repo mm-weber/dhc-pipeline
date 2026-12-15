@@ -5788,6 +5788,36 @@ a run yet: a start of every platform of a release, which the first release
 after the merge gives, and a start that fails in CI, which the drill of task
 17.5.3 gives.
 
+## 2026-12-15: the start seen live, a failing start, a missing check and every platform of a release (task 17.5.3, #532)
+
+**A failing start.** Drill #532, never merged, commit 8ba959b gave
+hardened-app's check the text `hardened-app ${VERSION} listening on :9090`;
+the image prints `:8080`. The changed check alone built hardened-app
+(Req 5.14). Build run 49546415837 failed at "start the image once, before it
+is scanned (Req 5.11, 5.12)", 13:06:48 to 13:07:48 UTC, the 60 seconds of the
+limit, since hardened-app kept serving:
+`hardened-app linux/amd64: did not print 'hardened-app 0.1.1 listening on
+:9090' (Req 5.12)`. The local registry and the scan were skipped, and the
+build gate was red (Req 5.12).
+
+**A missing check.** Commit f4942a2 of the same drill removed hardened-app's
+check. Validate run 49548727884 failed at "every active definition holds its
+smoke check (Req 5.13)": `lint-smoke: hardened-app: definition
+'hardened-app' has no smoke check; declare its check under smoke:, with the
+text its start must print (Req 5.13)`. Build run 49548727621 refused the start
+as well (`smoke_check`, exit 2). The drill was closed unmerged at 13:23 UTC.
+
+**Every platform of a release.** The owner started build.yml by hand for
+hardened-app at 13:31 UTC (run 49551704632, main a723e16; a dispatch always
+publishes). The step "start every platform once, before it is scanned
+(Req 5.11, 5.12)" ran 13:40:07 to 13:40:14 UTC and wrote two notices:
+`hardened-app linux/amd64: started, printed '2026/12/15 13:40:10 hardened-app
+0.1.1 listening on :8080' (Req 5.11)` and the same of linux/arm64 at
+13:40:13, the image's arm64 code run under the emulation the job registers.
+The release-time scan, the attestations, the signature and the tags followed:
+hardened-app 0.1.1 is now the index
+sha256:bb81960b4490a908ee1e2e51eefa17d18c2a9a4be11dc4d3b52b83446e815a67.
+
 ## 2026-12-15: every Go binary read for the functions an advisory names, stripped or not (task 23.5, #533)
 
 *Images: every image a pull request builds. Track go-function-presence_20261210,
