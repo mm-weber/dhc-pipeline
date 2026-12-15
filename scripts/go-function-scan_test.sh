@@ -833,6 +833,50 @@ elif ! grep -qFx -- "go_binaries=3" <<<"$last" || ! grep -qFx -- "broken=0" <<<"
 elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
+# 18: the database "default" is govulncheck's own (FR-5, Req 6.69, 7.13). The owner's option A of
+# 2026-12-15: two lookups, Go's database as govulncheck reads it by default, its address never
+# written in this repository, and the folder's local database. So "default" is no address: the scan
+# runs govulncheck -mode=binary without -db for it. Called with "default" and "file:///db1", each
+# binary gets exactly two scans, the one without -db first, then -db file:///db1, and scan.json is
+# their two streams in that order. The stand-in tells them apart by the db its config line names.
+name="the database \"default\": govulncheck -mode=binary without -db, then -db file:///db1, both streams in scan.json in that order"
+fresh
+printf '%s\n' '{"config":{"protocol_version":"v1.0.0","scanner_name":"govulncheck","scanner_version":"v1.6.0","db":"https://vuln.go.dev","db_last_modified":"2026-12-15T00:00:00Z","scan_level":"symbol","scan_mode":"binary"}}' \
+  '{"progress":{"message":"Scanning your binary for known vulnerabilities..."}}' > "$FIX/scan-default.json"
+standin govulncheck <<'SH'
+db=""
+prev=""
+for a in "$@"; do [ "$prev" = -db ] && db=$a; prev=$a; done
+for a in "$@"; do
+  case "$a" in
+    -mode=extract) cat "$FIX/extract.json"; exit 0 ;;
+    -mode=binary)
+      if [ -z "$db" ]; then cat "$FIX/scan-default.json"; else sed "s|file:///db1|$db|" "$FIX/scan.json"; fi
+      exit 0 ;;
+  esac
+done
+exit 2
+SH
+bin="$ROOT/usr/bin/app"
+elf "$bin"
+run default file:///db1
+dir="$OUTDIR/usr_bin_app"
+own="govulncheck -mode=binary -format json $dir/extract.json"
+db1="govulncheck -mode=binary -db file:///db1 -format json $dir/extract.json"
+at_own=$(grep -nFx -- "$own" "$CALLS" | head -n1 | cut -d: -f1)
+at_db1=$(grep -nFx -- "$db1" "$CALLS" | head -n1 | cut -d: -f1)
+n_scans=$(grep -c '^govulncheck .*-mode=binary' "$CALLS")
+want=$(cat "$FIX/scan-default.json" "$FIX/scan.json")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif grep -q '^govulncheck .*-db default' "$CALLS"; then fail "$name" "govulncheck called with -db default, where default means no -db" "--- calls:" "$(cat "$CALLS")"
+elif [ -z "$at_own" ]; then fail "$name" "no call: $own" "--- calls:" "$(cat "$CALLS")"
+elif [ -z "$at_db1" ]; then fail "$name" "no call: $db1" "--- calls:" "$(cat "$CALLS")"
+elif [ "$n_scans" -ne 2 ]; then fail "$name" "$n_scans govulncheck -mode=binary calls, wanted 2" "--- calls:" "$(cat "$CALLS")"
+elif [ "$at_own" -ge "$at_db1" ]; then fail "$name" "the scan with -db file:///db1 runs before the one without -db" "--- calls:" "$(cat "$CALLS")"
+elif [ "$(cat "$dir/scan.json" 2>/dev/null)" != "$want" ]; then fail "$name" "$dir/scan.json is not the stream without -db, then the stream of file:///db1" "--- it holds:" "$(cat "$dir/scan.json" 2>&1)"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
