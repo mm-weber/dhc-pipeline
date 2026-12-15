@@ -293,10 +293,14 @@ run_case "scalar 'paths' fails" 1 "Req 6.7, 6.11"
 
 # 25: the same CVE on the same binary twice is one decision written twice.
 #     Trivy applies one of them; the other is invisible and unreviewable.
+#     The second entry gets its own statement, so only the path rule can fire
+#     here (one statement twice is case 25b, which also says Req 6.25).
 fresh
-{ echo "vulnerabilities:"; valid_body "$OK_DATE"; valid_body "$OK_DATE"; } \
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"
+  valid_body "$OK_DATE" | sed 's|^    statement: .*|    statement: "accept: the same binary decided a second time"|'; } \
   > "$SB/triage/accepted-risk/grafana.yaml"
 run_case "same id, same path fails" 1 "Req 6.25"
+run_case "in the path rule's own words" 1 "claims path"
 
 # 25b: one id and one statement in two entries fail too (Req 6.25): the report
 #      of Req 6.26 tells the entries of a file apart by id and statement alone,
