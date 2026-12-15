@@ -249,6 +249,31 @@ elif grep -qF -e "listed functions present" -e "no listed package present" -e "n
 elif grep -qwF -- "X" <<<"$rows"; then fail "$name" "the row names X, listed for windows only" "$rows"
 else pass "$name"; fi
 
+# 8: a binary the step refused (FR-3, Req 6.16). The directory holds refused, one line in the words
+# gofunc-address uses for a Go release it does not know, and also case 1's extract and scan, which
+# would answer listed functions present for x_DHC-2026-137181. The step runs no govulncheck on a
+# refused binary; should the files be there all the same, they are not read, because a binary not
+# read precisely proves nothing either way. The section is one not-measured line with the reason.
+name="a refused binary: its section is one not-measured line with the reason, no row for x_DHC-2026-137181, whatever else the directory holds"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+reason='built by "go1.28.0": a Go release whose module record this command does not know'
+printf '%s\n' "$reason" > "$SB/grafana/refused"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"LocalChecker.weight2"}]' > "$SB/grafana/extract.json"
+{ scan_head; osv_openfga_graph; finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0; } > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+nm=$(grep -F -- "not measured" <<<"$sec")
+nnm=$(grep -cF -- "not measured" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nnm" -ne 1 ]; then fail "$name" "$nnm line(s) in the binary's section say not measured, wanted 1" "$sec"
+elif ! grep -qF -- "$reason" <<<"$nm"; then fail "$name" "the not-measured line does not carry the reason '$reason'" "$nm"
+elif grep -qF -- "x_DHC-2026-137181" <<<"$sec"; then fail "$name" "the section carries x_DHC-2026-137181, read from a binary the step refused" "$sec"
+elif grep -qF -- "listed functions present" <<<"$sec"; then fail "$name" "the section says listed functions present for a binary the step refused" "$sec"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
