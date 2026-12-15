@@ -24,6 +24,12 @@
 # hold to scripts/lint-go-advisories.sh. Any jq, cp or mv that fails ends
 # the script with its exit code.
 #
+# Before anything else, an id the database already holds as ID/<id>.json is
+# refused: exit 1, one ::error:: line naming the id and the directory, the
+# database untouched. A second run on the same directory would otherwise read
+# our merged entry as Go's in the alias check below, and the copy would
+# overwrite it.
+#
 # Before the merge, an entry of ours is left out when an entry of the
 # database shares one of its aliases and names at least one function: the
 # functions come from Go's entry where it has them (FR-5), and ours is then
@@ -35,6 +41,14 @@ set -euo pipefail
 
 FOLDER="$1"
 DB="$2"
+
+for f in "$FOLDER"/*.json; do
+  id=$(jq -r '.id' "$f")
+  if [ -e "$DB/ID/$id.json" ]; then
+    echo "::error::go-advisories-db: the database directory ${DB} already holds ID/${id}.json; nothing was merged (Req 6.69)"
+    exit 1
+  fi
+done
 
 kept=()
 for f in "$FOLDER"/*.json; do
