@@ -298,13 +298,50 @@ fresh
   > "$SB/triage/accepted-risk/grafana.yaml"
 run_case "same id, same path fails" 1 "Req 6.25"
 
+# 25b: one id and one statement in two entries fail too (Req 6.25): the report
+#      of Req 6.26 tells the entries of a file apart by id and statement alone,
+#      so once one of the two suppresses nothing the report no longer names it.
+#      The spec's example: the elasticsearch plugin's entry for CVE-2026-78667
+#      given the zipkin entry's statement word for word. The shared id cannot
+#      tell the two apart, so the line names each by its index ("entry N").
+fresh
+printf '\n## Transfer: the two plugins\n\nreasoning\n' >> "$SB/triage/LOG.md"
+zipkin_statement="transfer: waiting on a grafana release bundling a zipkin build on Go 1.26.9+ (grafana/grafana-zipkin-datasource#94); the vulnerable code is absent here, statement deferred to 13.1.8"
+plugin_entry() { # $1 = plugin, $2 = its upstream issue
+  cat <<YAML
+  - id: CVE-2026-78667
+    purls: ["pkg:golang/stdlib"]
+    paths: ["usr/share/grafana/data/plugins-bundled/$1/*"]
+    treatment: transfer
+    owner: mm-weber
+    issue: "$2"
+    ref: "triage/LOG.md#transfer-the-two-plugins"
+    blocked: "a prebuilt plugin inside a repackaged release tarball; no bump reaches it"
+    statement: "$zipkin_statement"
+    decided_at: $TODAY
+    expired_at: $OK_DATE
+YAML
+}
+{ echo "vulnerabilities:"
+  plugin_entry zipkin "https://github.com/grafana/grafana-zipkin-datasource/issues/94"
+  plugin_entry elasticsearch "https://github.com/grafana/grafana-elasticsearch-datasource/issues/450"; } \
+  > "$SB/triage/accepted-risk/grafana.yaml"
+run_case "same id, same statement fails" 1 "Req 6.25"
+out=$("$LINT" "$SB" 2>&1)
+if grep -F "Req 6.25" <<<"$out" | grep -F "entry 0" | grep -qF "entry 1"; then
+  echo "ok   the Req 6.25 line names both entries"
+else
+  echo "FAIL the Req 6.25 line names both entries"; echo "$out" | sed 's/^/    /'
+  FAILURES=$((FAILURES+1))
+fi
+
 # 26: the case the whole rule exists to permit — one CVE, two binaries, two
 #     upstreams, two decisions. CVE-2026-27145 (#22) is exactly this shape.
 fresh
 { echo "vulnerabilities:"; valid_body "$OK_DATE"
-  valid_body "$OK_DATE" | sed 's|usr/share/grafana/bin/grafana|usr/share/grafana/data/plugins-bundled/zipkin/*|'; } \
+  valid_body "$OK_DATE" | sed 's|usr/share/grafana/bin/grafana|usr/share/grafana/data/plugins-bundled/zipkin/*|;s|^    statement: .*|    statement: "accept: the zipkin plugin waits on its own upstream"|'; } \
   > "$SB/triage/accepted-risk/grafana.yaml"
-run_case "same id, different paths passes" 0
+run_case "same id, different paths and statements passes" 0
 
 # 27: different CVEs on the same binary are unrelated decisions
 fresh
