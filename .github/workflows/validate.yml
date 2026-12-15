@@ -148,6 +148,19 @@ jobs:
           scripts/install-tool.sh kyverno "${RUNNER_TEMP}/bin"
           "${RUNNER_TEMP}/bin/kyverno" test policies/tests/
 
+      # A second Kyverno beside the pin (track kyverno-policy-kinds_20261209,
+      # task 22.3): 1.20 refuses a kyverno.io/v1 ClusterPolicy at load, so
+      # it is the test that tells the kinds apart. Under the pin a row in its
+      # new form passes against either kind; here a moved policy that falls
+      # back to the old kind fails the step. kyverno-next installs as kyverno,
+      # into a directory of its own, so the pin's binary above stays as it
+      # is. Phase 6 moves the pin to 1.20 and folds this step back into the
+      # one above. Pin + sha256 in the script (Req 7.5).
+      - name: kyverno policy tests under Kyverno 1.20, the moved policies (Req 4.6)
+        run: |
+          scripts/install-tool.sh kyverno-next "${RUNNER_TEMP}/kyverno-next"
+          "${RUNNER_TEMP}/kyverno-next/kyverno" test policies/tests/next
+
       # The risk-treatment lane is the only sanctioned way to stop the scan gate
       # failing on a real finding, so its own rules are enforced here rather than
       # in the gate: a malformed exception should be rejected at review time, not

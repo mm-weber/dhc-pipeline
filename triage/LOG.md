@@ -5967,3 +5967,33 @@ the pull request of task 23.6: what is appended for it.
 the harness are kept outside the repository, under
 `/workspace/tmp/dhc-f67-phase5-20261215/` (runs/, six-rows.txt,
 per-function.tsv).
+
+## 2026-12-15: require-image-digest in the kind Kyverno 1.20 runs (task 22.3, #540)
+
+**What changed.** `policies/require-image-digest.yaml` is a `ValidatingPolicy`
+of `policies.kyverno.io/v1`: one CEL expression over the containers, the init
+containers and the ephemeral containers, each image held to
+`^[^@]+@sha256:[a-f0-9]{64}$`, reaching a Deployment's pod template by default
+(task 1.2 of the track). The first of the four published policies; the other
+three stay of the old kind for now, and the pin stays 1.19.2, which runs both.
+
+**How it is held.** Under the 1.19 pin a self-test row passes against either
+kind, because a new-kind policy has no rule names (task 1.3, re-run this day:
+the policy's rows marked `isValidatingPolicy: true` passed 15 of 15 against the
+old policy). Kyverno 1.20.0 refuses the old kind at load, so validate now also
+runs `policies/tests/next/` under it (`install-tool.sh kyverno-next`, 1.20.0
+beside the pin until phase 6): the policy's verdict on all eleven resources.
+The first run in CI: validate run 49660315738, the step "kyverno policy tests
+under Kyverno 1.20, the moved policies (Req 4.6)" green, and the pinned
+self-test and the chart gate green beside it.
+
+**The live exercise.** Commit 09484f6 made the hardened-app chart render its
+image by tag alone, `ghcr.io/mm-weber/dhc/hardened-app:0.1.1-alpine3.23`.
+Chart gate run 49663025511 failed at the step "render every chart and gate
+with kyverno (Req 4.6)" (check run 152966511320); validate (49663025503) and
+the hardened-app e2e stayed green. The job log, which names the policy, is not
+readable from where this was written; the commit changed nothing but the image
+reference, which neither `restrict-registries` (the registry is the declared
+namespace) nor `require-nonroot` reads, and the same `kyverno apply` call on
+the same rendering here names `require-image-digest`, fail 1. Commit 7f133d0
+restored the chart.
