@@ -677,6 +677,23 @@ added_passes "an added record of kind compile-from-source with signed-commit pas
 added='  vendor-app: {kind: tarball-repackage, origin_proof: cross-origin-checksum}'
 added_passes "an added record of kind tarball-repackage with cross-origin-checksum passes: a new entry of products needs no schema line" "s|^products:\$|&\\n$added|" "$added"
 
+# 17: the smoke check (task 17.5): a top-level map keyed by a definition's name, as products is, each entry the start that the definition's image is put through
+# once before it is published (Req 5.13): text, the text the start must print, ${VERSION} standing for the definition's version; args, a list of strings, empty or
+# left out; and entrypoint, a list of strings, written only where the image's own must be replaced. A check without its text names nothing the start must show, so
+# text is required. Which definitions hold a check is for scripts/lint-smoke.sh to judge, as at products; the schema judges the form.
+# The fault is an append, as in case 1: no pattern that could stop matching. It is the whole map, on one line as a flow map: valkey's start, its arguments, and no
+# text. The policy file holds no smoke: section today; once it holds one, the appended map is a key written twice, of which yamale's parser keeps the last without
+# a word, so the map judged is the fault's either way, and the line wanted can come from no other entry: a copy whose fault was not judged cannot pass. A key that
+# is only missing is one violation, as in case 11: the annotation wanted is the key's own, from its start through yamale's reason behind the path
+name="a smoke check without its text fails by name: smoke.valkey.text missing"
+missing="::error file=catalogue-policy.yaml::lint-policy-schema: smoke.valkey.text: Required field missing"
+fresh; printf 'smoke: {valkey: {args: [--version]}}\n' >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+errors=$(grep -c '^::error' <<<"$out")
+if ! one_line "$out" "$missing" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$missing' and holds 'Req 7.12'" "$out"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one key missing, one violation" "$out"
+else expect "$name" 1 "$rc" "$out"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-policy-schema tests passed"
