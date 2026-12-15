@@ -402,5 +402,18 @@ last=$(tail -n 1 <<<"$out")
 [ "$rc" -eq 1 ] && grep -qE '(^|[ :;])1 [^;]*malformed' <<<"$last" && ! grep -qF "do not resolve" <<<"$last" \
   && pass "the closing line counts a malformed statement as malformed, not as a citation that does not resolve" || fail "closing line words for a malformed statement" "rc=$rc" "$out"
 
+# 9u: a statement that is not an object at all (a bare string in the
+#     statements list) is named as malformed too, not a Python traceback, for
+#     9q's reason: a crash names no file and no statement.
+nie_log "Evidence kind: function-table" "" ""
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<'EOF'
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
+ "statements":["CVE-2026-100349"]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
+  && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" | grep -qiF "malformed" \
+  && pass "a statement written as a bare string is named as malformed, with no traceback" || fail "statement as a bare string" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
