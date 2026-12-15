@@ -14,6 +14,9 @@
 #   kev-ceiling        the ceiling for a finding listed in CISA KEV, in days
 #   expiry-warning     the window the rescan reports lapsing exceptions in
 #   kev-feed           the KEV catalogue URL both arms fetch
+#   trivy-db           feeds.trivy-db, the Trivy database's address, the one
+#                      value scan-image.sh lets TRIVY_DB_REPOSITORY hold
+#                      (Req 6.70, 7.13)
 #   drill-feed <name>  the substitute a dispatched rescan fetches in place of
 #                      the KEV feed, by the drill input's name (task 16.8)
 #   resolved-labels    the closing labels per evidence grade, as JSON
@@ -39,7 +42,7 @@ set -euo pipefail
 
 err() { printf '::error::triage-policy: %s\n' "$1" >&2; }
 if [ "$#" -lt 2 ]; then
-  err "usage: triage-policy.sh <root> <aperture|ceiling <SEV>|largest-ceiling|kev-ceiling|expiry-warning|kev-feed|drill-feed <name>|resolved-labels|support|consumers|authoritative-consumer|other-consumers|consumer-gating>"
+  err "usage: triage-policy.sh <root> <aperture|ceiling <SEV>|largest-ceiling|kev-ceiling|expiry-warning|kev-feed|trivy-db|drill-feed <name>|resolved-labels|support|consumers|authoritative-consumer|other-consumers|consumer-gating>"
   exit 2
 fi
 ROOT="$1"; QUERY="$2"; ARG="${3:-}"
@@ -117,6 +120,13 @@ elif query == "support":
         if not support[key].strip():
             refuse(f"support.{key} is empty")
     print(json.dumps({k: support[k].strip() for k in ("supported_set", "superseded")}, sort_keys=True))
+elif query == "trivy-db":
+    feeds = doc.get("feeds") or {}
+    addr = feeds.get("trivy-db") if isinstance(feeds, dict) else None
+    if not isinstance(addr, str) or not addr.strip():
+        print("::error::triage-policy: feeds.trivy-db is missing or empty (catalogue-policy.yaml feeds section, Req 7.13)", file=sys.stderr)
+        sys.exit(2)
+    print(addr)
 elif query in ("consumers", "authoritative-consumer", "other-consumers", "consumer-gating"):
     def refuse_c(msg):
         print(f"::error::triage-policy: {msg} (catalogue-policy.yaml consumers section, Req 9.11)", file=sys.stderr)

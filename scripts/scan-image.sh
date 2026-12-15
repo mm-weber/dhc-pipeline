@@ -68,7 +68,8 @@ args+=(--config "" --ignore-policy "" --ignorefile "$accepted")
 # TRIVY_SKIP_DIRS, TRIVY_SKIP_FILES, TRIVY_IGNORE_STATUS and TRIVY_SCANNERS
 # each still emptied a report, and a step's env: block can set one where no
 # check looks. TRIVY_DB_REPOSITORY is the database's address, which build.yml
-# and rescan.yml set from the policy file (Req 7.10, 7.13), so it passes.
+# and rescan.yml set from the policy file (Req 7.10, 7.13), so it passes when
+# it holds the address declared there (below).
 trivy_env=()
 for name in $(compgen -e); do
   case "$name" in
@@ -81,6 +82,20 @@ if [ "${#trivy_env[@]}" -gt 0 ]; then
   exit 1
 fi
 
+# The database's address passes only as the policy file declares it,
+# feeds.trivy-db (Req 6.70, 7.13). A step can write another address to
+# $GITHUB_ENV in the heredoc form, which the workflow lint does not see (second
+# review of #536, finding 7); Trivy would then read a database the policy does
+# not name, while the attestation names the declared one.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ -n "${TRIVY_DB_REPOSITORY+set}" ]; then
+  declared_db=$("$HERE/triage-policy.sh" . trivy-db)
+  if [ "$TRIVY_DB_REPOSITORY" != "$declared_db" ]; then
+    echo "::error::scan-image: TRIVY_DB_REPOSITORY is '${TRIVY_DB_REPOSITORY}', not the address the policy file declares, feeds.trivy-db '${declared_db}', so ${REF}${PLATFORM:+ (${PLATFORM})} was not scanned (Req 6.70, 7.13); that digest has no usable scan result (Req 2.26)" >&2
+    exit 1
+  fi
+fi
+
 # A pushed digest is read from the registry, one platform manifest at a time.
 # Measured (task 8.3): --platform without --image-src remote is silently
 # ignored, and trivy then scans whatever the runner's own architecture
@@ -91,7 +106,6 @@ fi
 
 # The decision aperture is declared, not a constant (Req 6.49, task 10.1):
 # both arms scan exactly the severities the policy file names, in its order.
-HERE="$(cd "$(dirname "$0")" && pwd)"
 APERTURE=$("$HERE/triage-policy.sh" . aperture)
 
 rm -f "$OUT"
