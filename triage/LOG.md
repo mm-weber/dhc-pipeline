@@ -5787,3 +5787,66 @@ would open a workflow command, the release's loop over platforms. Not seen in
 a run yet: a start of every platform of a release, which the first release
 after the merge gives, and a start that fails in CI, which the drill of task
 17.5.3 gives.
+
+## 2026-12-15: every Go binary read for the functions an advisory names, stripped or not (task 23.5, #533)
+
+*Images: every image a pull request builds. Track go-function-presence_20261210,
+phase 4; the owner's option A of 2026-12-15 for the two databases.*
+
+**What the pull request's scan says now.** For every Go binary of the image
+and every advisory whose affected range holds one of its module versions, one
+of four answers (`scripts/go-function-report.sh`, Req 6.13 to 6.16):
+listed functions present, naming each; the package present with no listed
+function; no listed package present; or not measured, with its reason. The
+answer is read from govulncheck's extract, every function the binary holds,
+inlined copies included, against the functions the advisory's entry lists. A
+stripped binary is given its one symbol `go:func.*` back on a copy first
+(`gofunc-address`, then objcopy), and govulncheck asks its own database and
+`triage/go-advisories` as a database of its own (ADR 0007, amendment of
+2026-12-15). A binary that cannot be read precisely is refused by name and
+the evidence gate turns red on it (FR-3); findings never gate.
+
+**Live, on #533 (head b3d577c, build run 49549494201).**
+
+| Binary | Symbol table | Answers |
+|---|---|---|
+| cert-manager-webhook `usr/local/bin/cert-manager-webhook` (go1.27.4) | stripped, symbol given back | 7 listed functions present, 1 package present without a listed function |
+| hardened-app `usr/local/bin/hardened-app` (go1.27.4) | stripped, symbol given back | 1 listed functions present, 4 package present without a listed function, 1 no listed package present |
+| grafana server `usr/share/grafana/bin/grafana` (go1.26.11) | kept | 6 listed functions present, 3 no listed package present; x_DHC-2026-137181 listed functions present |
+| grafana's zipkin and elasticsearch plugins (go1.27.3) | stripped, symbol given back | 7 listed functions present each |
+
+- **The webhook's one "package present" row is GO-2026-6975** (otel). Before
+  this step govulncheck reported it found on that stripped binary, every
+  function the advisory names; the binary holds none of them.
+- **openfga's entry, read from the folder:** the server holds the seventeen
+  functions fix 9b420733 changes, as the triage of 2026-12-10 found by hand.
+  Go's own entry GO-2026-7047 names no function and gives way to it.
+
+**The drill, on #533 (head 2e2fe20, build run 49552799922).** That commit
+took go1.27 out of `gofunc-address`'s table, as a new Go release would
+arrive. The evidence gate was red on cert-manager-webhook and hardened-app
+("built by "go1.27.4": a Go release whose module record this command does
+not know") and on grafana's two plugins ("built by "go1.27.3": ..."), each
+named; grafana's server, go1.26.11, was still read. The suite of the rescan
+module was red too, its release table and the command's no longer agreeing.
+Commit aa66fb1 restored the entry.
+
+**What the review of the phase found, all taken test-first.** A read-only
+reviewer ran crafted inputs through the scan and the report with the real
+govulncheck. The two that mattered most:
+- **An advisory spanning several modules** was answered from all its parts.
+  GO-2024-2748 lists functions for k8s.io/apimachinery and none for
+  k8s.io/kubernetes; a binary carrying the affected kubernetes code read "no
+  listed package present". Each advisory is now answered from the parts
+  whose module has a finding.
+- **govulncheck's extract drops the package of functions inlined from a
+  module whose path starts with `go.`**: its name parser takes `go.` for a
+  compiler prefix (golang.org/x/vuln v1.6.0, `internal/buildinfo`). On the
+  webhook, `go.uber.org/zap.AddCallerSkip` reads as `AddCallerSkip` with no
+  package. Such a listed function, and a `go.` package listed whole, now read
+  "not measured", never absent. Reporting this to Go's maintainers is the
+  owner's call.
+
+**Found while reading the results.** GO-2026-7051 (CVE-2026-97044, in
+golang.org/x/net, severity unrated) affects the cert-manager images at x/net
+v0.63.0; its fix is v0.64.0, and Renovate's #431 moves the pin to v0.65.0.
