@@ -176,6 +176,34 @@ elif ! grep -qF -- "names no function" <<<"$rows"; then fail "$name" "the row do
 elif grep -qF -e "listed functions present" -e "package present, no listed function" -e "no listed package present" <<<"$rows"; then fail "$name" "the row also gives another answer" "$rows"
 else pass "$name"; fi
 
+# 5: an import without symbols lists the whole package (FR-4). Made up for this case: Go entry
+# GO-2026-9999 of stdlib, one import {path: net/http/httputil} and no symbols, with a finding at
+# module level. The extract holds two functions of net/http/httputil and one of net/http. Every
+# function the binary holds of that package is a listed one, so the row answers present, says the
+# whole package is listed, and names the two it holds, sorted, not the one of net/http.
+name="an import without symbols: the row for GO-2026-9999 answers listed functions present, all of net/http/httputil, and names the two held, sorted"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"net/http/httputil","name":"ReverseProxy.ServeHTTP"},{"pkg":"net/http/httputil","name":"NewSingleHostReverseProxy"},{"pkg":"net/http","name":"Server.Serve"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2026-9999","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","summary":"Made up for this suite: an advisory that lists a whole package","details":"Made up for this suite: an advisory that lists a whole package","affected":[{"package":{"name":"stdlib","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.25.10"}]}],"ecosystem_specific":{"imports":[{"path":"net/http/httputil"}]}}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-9999","review_status":"REVIEWED"}}}'; finding_module GO-2026-9999 stdlib v1.25.9 v1.25.10; } > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2026-9999" <<<"$sec")
+nrows=$(grep -cF -- "GO-2026-9999" <<<"$sec")
+at_new=$(offset "$rows" "NewSingleHostReverseProxy")
+at_serve=$(offset "$rows" "ReverseProxy.ServeHTTP")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2026-9999, wanted 1" "$sec"
+elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the row does not answer 'listed functions present'" "$rows"
+elif grep -qF -e "package present, no listed function" -e "no listed package present" -e "not measured" <<<"$rows"; then fail "$name" "the row also gives another answer" "$rows"
+elif ! grep -qF -- "all of net/http/httputil" <<<"$rows"; then fail "$name" "the row does not say 'all of net/http/httputil'" "$rows"
+elif [ -z "$at_new" ] || [ -z "$at_serve" ]; then fail "$name" "the row does not name both NewSingleHostReverseProxy and ReverseProxy.ServeHTTP" "$rows"
+elif grep -qF -- "Server.Serve" <<<"$rows"; then fail "$name" "the row names Server.Serve, a function of net/http, which is not listed" "$rows"
+elif [ "$at_new" -ge "$at_serve" ]; then fail "$name" "the row names ReverseProxy.ServeHTTP before NewSingleHostReverseProxy, wanted them sorted" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
