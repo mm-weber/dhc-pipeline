@@ -630,7 +630,7 @@
     - 2026-12-14 done (#523): `triage/rescan/cmd/gofunc-address`, standard library only, go1.20 to go1.27, linux/amd64; not called by any workflow yet (23.5)
     - _Requirements: Req 6.13, Req 6.16_
   - [x] 23.4 The hand-written advisories: `triage/go-advisories/` with its check, test-first, an entry only where Go's database names no function, each name checked against its module's source
-    - 2026-12-15 done (#PRNUM): re-planned the same day (Go's database held the four kin-openapi advisories since 2026-11-05); `scripts/lint-go-advisories.sh`, `triage/rescan/cmd/advisory-functions`, `scripts/go-advisories-db.sh`; the first entry openfga's (CVE-2026-137181, GO-2026-7047 names no function); a review round of six findings
+    - 2026-12-15 done (#530): re-planned the same day (Go's database held the four kin-openapi advisories since 2026-11-05); `scripts/lint-go-advisories.sh`, `triage/rescan/cmd/advisory-functions`, `scripts/go-advisories-db.sh`; the first entry openfga's (CVE-2026-137181, GO-2026-7047 names no function); a review round of six findings
     - _Requirements: Req 6.69_
   - [ ] 23.5 The govulncheck step and its report: the symbol given back to every stripped Go binary, the second run with the local folder, the report's four answers, the evidence gate red on a binary the step refused; live on a pull request that builds cert-manager and grafana, with one drill commit
     - _Requirements: Req 6.13, Req 6.16, Req 6.69, Req 7.11_

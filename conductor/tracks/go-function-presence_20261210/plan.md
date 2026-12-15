@@ -78,7 +78,7 @@ Measured for this plan (govulncheck v1.6.0, offline, on the grafana 13.1.11 serv
 - [x] **3.4 The entry**: `triage/go-advisories/x_DHC-2026-137181.json`, openfga's seventeen functions from fix 9b420733, read at v1.18.3, the version grafana ships; checked by 3.1 and 3.2, merged by 3.3 into Go's database, read once by govulncheck against the grafana 13.1.11 server. Done 2026-12-15: all seventeen in the v1.18.3 source; merged into Go's database rebuilt from golang/vulndb e5e5193 (4,960 entries), govulncheck names eight of ours (the rest dropped by `uniqueVulns`, all seventeen in `-mode=extract`) and 1,353 functions for GO-2026-7047
 - [x] **3.4b The review round**: a read-only reviewer ran crafted entries through all three checks and govulncheck; six findings, all taken test-first: a package path that is not exactly the module or under it (cleaned into a match by the check, never matched by govulncheck: present functions read absent); a version with a leading zero (the entry dropped by govulncheck without a word); an impossible date (govulncheck fails for every binary); a module asking for a newer Go than the job's; a merge failing part way; the go command's reason lost
 - [x] **3.5 The record**: the corrections (the note, section 5: Go's database holds the four, and the functions of phase 1's records for CVE-2026-100349, -100351 and -100353 were the ones git names above a change, not the changed ones; the spec; ADR 0007, a second amendment); the manual's script and error rows; `tasks.md` 23.4; ledger row 6.69 stays `unexercised` until phase 4 runs the merged database
-- [ ] **3.6 The pull request**; the owner merges (checkpoint)
+- [x] **3.6 The pull request**: #530; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
