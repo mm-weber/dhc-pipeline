@@ -80,6 +80,53 @@ func TestAdvisoryFunctions_RefusesAMisspeltNameByName(t *testing.T) {
 	}
 }
 
+// Req 6.69: the check runs over the whole folder, so a refused entry must not
+// hide the ones after it. Every entry given is checked: the refused one is
+// named on stderr, the good one after it still gets its line on stdout, and
+// the exit says that one was refused.
+func TestAdvisoryFunctions_ChecksEveryEntryAfterARefusedOne(t *testing.T) {
+	proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	})
+	refused := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union", "unoin", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+	good := writeEntry(t, "x_DHC-2026-90002", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+
+	exit, stdout, stderr := runAdvisoryFunctions(t, proxy, refused, good)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1 (stdout: %q, stderr: %q)", exit, stdout, stderr)
+	}
+	if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+		t.Errorf("stderr is %q; want one line for the one missing name", stderr)
+	}
+	for _, want := range []string{"x_DHC-2026-90001", "example.com/fga/internal/graph", "unoin"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q does not name %q", stderr, want)
+		}
+	}
+	if strings.Contains(stderr, "x_DHC-2026-90002") {
+		t.Errorf("stderr %q names the good entry x_DHC-2026-90002", stderr)
+	}
+	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, "\n") {
+		t.Errorf("stdout is %q; want one line, for the good entry", stdout)
+	}
+	if !strings.Contains(stdout, "x_DHC-2026-90002") {
+		t.Errorf("stdout %q does not name the good entry x_DHC-2026-90002", stdout)
+	}
+	if strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q has a line for the refused entry x_DHC-2026-90001", stdout)
+	}
+	// The count stands on its own, not as a digit of the id or the version.
+	if !regexp.MustCompile(`(^|[^\w.])4([^\w.]|$)`).MatchString(stdout) {
+		t.Errorf("stdout %q does not say that 4 functions were found", stdout)
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
