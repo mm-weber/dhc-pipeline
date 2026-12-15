@@ -62,6 +62,24 @@
 # the start must print (Req 5.12); its run is exactly
 # scripts/smoke.sh . "$NAME" "$REF" linux/amd64, no expression spliced into
 # the shell, linux/amd64 the one platform a pull request builds and loads.
+# On main the same job starts every platform the release pushed, through the
+# step whose id is `smokerel`, held the same way: missing, it is refused by
+# name; it stands after the step with id `manifests` (before it the release
+# has not read the pushed index) and before the step with id `relscan` (after
+# it the scan reads a digest nobody started); its condition is the manifests
+# step's, compared without blanks, so it runs exactly when the release
+# enumerates the manifests and a nightly the comparator discards starts
+# nothing; its env holds REF
+# ${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}, the
+# pushed index by its digest, PLATFORMS ${{ steps.meta.outputs.platforms }},
+# every platform the definition declares, and NAME ${{ matrix.name }}
+# (Req 5.12); its run is exactly the three lines
+#   rc=0
+#   for p in ${PLATFORMS//,/ }; do scripts/smoke.sh . "$NAME" "$REF" "$p" || rc=1; done
+#   exit "$rc"
+# blanks around the whole stripped, so every platform is started, even after
+# one fails (GitHub's default shell is bash -e), and the step fails if any
+# did.
 #
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing `relscan` step or an unreadable file is a refusal, not a vacuous
@@ -216,6 +234,28 @@ else:
         err(f"step '{sname}' (id: smoke) sets NAME to '{senv.get('NAME') or ''}'; it is ${{{{ matrix.name }}}}, the definition whose check the start must print and whose name its failure carries (Req 5.12)")
     if str(smoke.get("run") or "").strip() != SMOKE_RUN:
         err(f"step '{sname}' (id: smoke) must run exactly {SMOKE_RUN}, with no expression spliced into the shell and linux/amd64, the one platform a pull request builds and loads (Req 5.11)")
+
+# Req 5.11, 5.12: the release's start, every platform, held to its contract whole.
+ri, mi = step_at("smokerel"), step_at("manifests")
+REL_RUN = 'rc=0\nfor p in ${PLATFORMS//,/ }; do scripts/smoke.sh . "$NAME" "$REF" "$p" || rc=1; done\nexit "$rc"'
+if ri is None:
+    err(f"job '{scan_job}' has no step with id: smokerel, so main scans, signs and tags platforms nobody started once; it needs the step that runs scripts/smoke.sh on every platform of the pushed digest, after the manifests and before the release-time scan (Req 5.11)")
+else:
+    rel = steps[ri]
+    rname = rel.get("name") or "<unnamed>"
+    if mi is None or not mi < ri < scan:
+        err(f"step '{rname}' (id: smokerel) must stand after the step with id: manifests and before the step with id: relscan: before the manifests the release has not read the pushed index, after the scan a digest nobody started is scanned (Req 5.11)")
+    if mi is not None and compact(rel.get("if") or "") != compact(steps[mi].get("if") or ""):
+        err(f"step '{rname}' (id: smokerel) has if: '{rel.get('if') or ''}'; it is the manifests step's, '{steps[mi].get('if') or ''}', so it runs exactly when the release enumerates the manifests and a nightly the comparator discards starts nothing (Req 5.11)")
+    renv = rel.get("env") or {}
+    if compact(renv.get("REF") or "") != "${{steps.meta.outputs.image}}@${{steps.build.outputs.digest}}":
+        err(f"step '{rname}' (id: smokerel) sets REF to '{renv.get('REF') or ''}'; it is ${{{{ steps.meta.outputs.image }}}}@${{{{ steps.build.outputs.digest }}}}, the pushed index by its digest, as the manifests step reads it, so docker never pulls an image this run did not build (Req 5.11)")
+    if compact(renv.get("PLATFORMS") or "") != "${{steps.meta.outputs.platforms}}":
+        err(f"step '{rname}' (id: smokerel) sets PLATFORMS to '{renv.get('PLATFORMS') or ''}'; it is ${{{{ steps.meta.outputs.platforms }}}}, every platform the definition declares, so none is published unstarted (Req 5.11)")
+    if compact(renv.get("NAME") or "") != "${{matrix.name}}":
+        err(f"step '{rname}' (id: smokerel) sets NAME to '{renv.get('NAME') or ''}'; it is ${{{{ matrix.name }}}}, the definition whose check the start must print and whose name its failure carries (Req 5.12)")
+    if str(rel.get("run") or "").strip() != REL_RUN:
+        err(f"step '{rname}' (id: smokerel) must run exactly the three lines {REL_RUN!r}, so every declared platform is started, even after one fails, and the step fails if any did (Req 5.11)")
 if violations:
     print(f"lint-release-steps: {violations} violation(s)")
     sys.exit(1)
@@ -223,4 +263,5 @@ print(f"lint-release-steps: {len(later)} step(s) after the release-time scan kee
 print(f"lint-release-steps: job '{scan_job}' releases one definition at a time on refs/heads/main, its concurrency group keyed by matrix.name there and by matrix.name and run elsewhere, so a pull request's leg never shares a release queue, with cancel-in-progress false and queue: max (Req 2.33)")
 print(f"lint-release-steps: step '{steps[ti].get('name')}' runs scripts/apply-tags.sh only on main with IMAGE, DIGEST and TAGS from steps.meta and steps.build, NAME from matrix.name and RUN_SHA from github.sha, after crane is installed (Req 2.34 to 2.36)")
 print(f"lint-release-steps: step '{steps[si].get('name')}' starts the image the build loaded, by its id, on a pull request alone, after the build and before the local registry, running scripts/smoke.sh with NAME from matrix.name on linux/amd64 (Req 5.11, 5.12)")
+print(f"lint-release-steps: step '{steps[ri].get('name')}' starts every declared platform of the pushed digest on main, after the manifests and before the release-time scan, under the manifests step's condition, each platform tried and the step failing if any did (Req 5.11, 5.12)")
 PY
