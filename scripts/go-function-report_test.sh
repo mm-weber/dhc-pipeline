@@ -437,6 +437,38 @@ elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty" "$OUT"
 elif ! grep -i -- "usage" <<<"$ERR" | grep -qF -- "<label>=<directory>"; then fail "$name" "no line on stderr gives the usage with <label>=<directory>" "$ERR"
 else pass "$name"; fi
 
+# 15: arguments that are not <label>=<directory> (FR-4). Three arguments: a directory without a
+# label and without "=", then "=" and a directory with an empty label, then case 1's good binary.
+# All three directories hold case 1's good files, so a script that reads a bad argument anyway
+# reports a binary under a name nobody gave it, or under none. Each bad argument is an input error,
+# named as given on stdout where its section would stand and in an ::error:: line; it is not read.
+# The good binary is still reported, and the exit is 1.
+name="an argument without '=' and one with an empty label: each an input error named as given, neither read, the good binary still reported, exit 1"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+for d in alpha beta grafana; do
+  mkdir -p "$SB/$d"
+  extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"LocalChecker.weight2"},{"pkg":"'"$GRAPH"'","name":"NewLocalChecker"},{"pkg":"'"$OPENFGA"'/internal/check","name":"fastPathUnion"}]' > "$SB/$d/extract.json"
+  { scan_head; osv_openfga_graph; finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0; } > "$SB/$d/scan.json"
+done
+no_eq="$SB/alpha"
+no_label="=$SB/beta"
+run "$no_eq" "$no_label" "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "x_DHC-2026-137181" <<<"$sec")
+nall=$(grep -cF -- "x_DHC-2026-137181" <<<"$OUT")
+errs=$(grep -iF -- "input error" <<<"$OUT")
+annots=$(grep '^::error::' <<<"$ERR")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+elif [ "$nall" -ne 1 ]; then fail "$name" "$nall row(s) for x_DHC-2026-137181 in the report, wanted 1, the good binary's (more: a bad argument was read; none: the good binary was not)" "$OUT"
+elif ! grep -qF -- "$no_eq" <<<"$errs"; then fail "$name" "no input error on stdout names the argument $no_eq" "$OUT"
+elif ! grep -qF -- "$no_label" <<<"$errs"; then fail "$name" "no input error on stdout names the argument $no_label" "$OUT"
+elif ! grep -qF -- "$no_eq" <<<"$annots"; then fail "$name" "no ::error:: line names the argument $no_eq" "$ERR"
+elif ! grep -qF -- "$no_label" <<<"$annots"; then fail "$name" "no ::error:: line names the argument $no_label" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the good binary's row for x_DHC-2026-137181 does not answer 'listed functions present'" "$sec"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
