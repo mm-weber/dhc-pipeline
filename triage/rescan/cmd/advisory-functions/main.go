@@ -14,12 +14,13 @@
 //	advisory-functions <entry.json>...
 //
 // Exit 0: every name was found; stdout has one line per entry, its id and how
-// many names it lists. Exit 1: a package lacks a name the entry lists, and
+// many names it lists. Exit 1: a package lacks a name an entry lists, and
 // stderr has one line per such name, naming the entry, the package and the name,
-// while the entry gets no line on stdout; or a module cannot be fetched at that
-// version, or a package of it cannot be read, and stderr names the entry and
-// the reason in one line. Exit 2: no entry given, or an entry that cannot be
-// read.
+// while that entry gets no line on stdout and the entries after it are still
+// checked, so that one refusal hides no other; or a module cannot be fetched at
+// that version, or a package of it cannot be read, and stderr names the entry
+// and the reason in one line. Exit 2: no entry given, or an entry that cannot
+// be read.
 package main
 
 import (
@@ -58,6 +59,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: advisory-functions <entry.json>...")
 		os.Exit(2)
 	}
+	refused := false
 	for _, path := range os.Args[1:] {
 		var e entry
 		data, err := os.ReadFile(path)
@@ -77,9 +79,13 @@ func main() {
 			fmt.Fprintf(os.Stderr, "advisory-functions: %s: %s (Req 6.69)\n", e.ID, m)
 		}
 		if len(missing) > 0 {
-			os.Exit(1)
+			refused = true
+			continue
 		}
 		fmt.Printf("%s: all %d functions found\n", e.ID, total)
+	}
+	if refused {
+		os.Exit(1)
 	}
 }
 
