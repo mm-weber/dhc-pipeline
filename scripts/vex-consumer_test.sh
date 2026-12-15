@@ -47,6 +47,8 @@ EOF
 cat > "$SB/bin/trivy" <<'STUB'
 #!/usr/bin/env bash
 printf 'trivy %s\n' "$*" >> "${STUB_ARGV}"
+# One argument per line as well: "$*" above loses an empty argument.
+printf '%s\n' "$@" > "${STUB_TRIVY_ARGS}"
 out=""; while [ $# -gt 0 ]; do case "$1" in --output) out="$2"; shift 2 ;; *) shift ;; esac; done
 [ -n "$out" ] && cp "${STUB_TRIVY_JSON}" "$out"
 exit "${STUB_TRIVY_RC:-0}"
@@ -58,9 +60,15 @@ printf 'grype %s\n' "$*" >> "${STUB_ARGV}"
 cat "${STUB_GRYPE_JSON}"
 STUB
 chmod +x "$SB/bin/trivy" "$SB/bin/grype"
-export STUB_ARGV="$SB/argv" STUB_TRIVY_JSON="$SB/trivy.json" STUB_GRYPE_JSON="$SB/grype.json"
-run() { : > "$STUB_ARGV"; PATH="$SB/bin:$PATH" "$VC" "$@" 2>&1; }
+export STUB_ARGV="$SB/argv" STUB_TRIVY_ARGS="$SB/trivy-args" STUB_TRIVY_JSON="$SB/trivy.json" STUB_GRYPE_JSON="$SB/grype.json"
+run() { : > "$STUB_ARGV"; : > "$STUB_TRIVY_ARGS"; PATH="$SB/bin:$PATH" "$VC" "$@" 2>&1; }
 field() { jq -r --arg v "$2" --arg f "$3" 'select(.vulnerability == $v) | .[$f]' "$1"; }
+# The argument right after a flag in trivy's last call, read by line: an empty
+# argument is an empty line.
+follows() { # label, flag, the argument that must come next
+  awk -v f="$2" -v v="$3" 'p && $0 == v { found = 1 } { p = ($0 == f) } END { exit !found }' "$STUB_TRIVY_ARGS" \
+    && pass "$1" || fail "$1" "$(sed 's/^$/<empty>/' "$STUB_TRIVY_ARGS")"
+}
 
 # 1: trivy from a report: reported, suppressed by vex, suppressed by exception; no misconfigurations
 out=$(run trivy "$SB/out-trivy.jsonl" --root "$SB/root" --report "$SB/trivy.json"); rc=$?
@@ -94,8 +102,8 @@ grep -q -- "grype registry:registry.example/acme/grafana@sha256:aaaa --vex $SB/v
 out=$(run trivy "$SB/out-trivy2.jsonl" --root "$SB/root" --scan "registry.example/acme/grafana@sha256:aaaa" --vex-dir "$SB/vex" --remote); rc=$?
 [ "$rc" -eq 0 ] && pass "trivy --scan: exit 0" || fail "trivy --scan" "rc=$rc" "$out"
 argv=$(cat "$STUB_ARGV")
-grep -q -- "--vex $SB/vex/doc.openvex.json" <<<"$argv" && grep -q -- "--show-suppressed" <<<"$argv" && grep -q -- "--severity CRITICAL,HIGH" <<<"$argv" && grep -q -- "--image-src remote" <<<"$argv" && ! grep -q -- "--ignorefile" <<<"$argv" \
-  && pass "trivy --scan: --vex, --show-suppressed, the aperture, remote, no ignorefile" || fail "trivy argv" "$argv"
+grep -q -- "--vex $SB/vex/doc.openvex.json" <<<"$argv" && grep -q -- "--show-suppressed" <<<"$argv" && grep -q -- "--severity CRITICAL,HIGH" <<<"$argv" && grep -q -- "--image-src remote" <<<"$argv" \
+  && pass "trivy --scan: --vex, --show-suppressed, the aperture, remote" || fail "trivy argv" "$argv"
 # 4b: --vex oci instead of files, the regression check's other reading (ADR 0004)
 out=$(run trivy "$SB/out-trivy3.jsonl" --root "$SB/root" --scan "registry.example/acme/grafana@sha256:aaaa" --vex-oci --remote); rc=$?
 grep -q -- "--vex oci" "$STUB_ARGV" && ! grep -q -- "--vex $SB" "$STUB_ARGV" && pass "trivy --vex-oci: reads the attestation instead of files" || fail "vex oci argv" "$(cat "$STUB_ARGV")"
@@ -113,6 +121,18 @@ out=$(run scout "$SB/out-scout.jsonl" --root "$SB/root" --scan x --vex-dir "$SB/
 # 7: output is sorted and stable
 run trivy "$SB/o1.jsonl" --root "$SB/root" --report "$SB/trivy.json" >/dev/null; run trivy "$SB/o2.jsonl" --root "$SB/root" --report "$SB/trivy.json" >/dev/null
 cmp -s "$SB/o1.jsonl" "$SB/o2.jsonl" && [ "$(jq -r '.vulnerability' "$SB/o1.jsonl" | head -1)" = "CVE-2026-1001" ] && pass "output sorted by vulnerability then key, stable" || fail "sorted" "$(cat "$SB/o1.jsonl")"
+
+# 8: the consumer's trivy starts with none of Trivy's own inputs (Req 6.70).
+#    Trivy 0.77.0 loads a trivy.yaml in the directory it runs in and follows
+#    its ignorefile:, and reads a .trivyignore there. Measured offline on
+#    2026-12-15: with --config '' and --ignorefile '', a Rego policy named by
+#    TRIVY_IGNORE_POLICY still hid CVE-2022-28346; --ignore-policy '' showed
+#    it again. The ignore file is empty because a consumer holds none of our
+#    exceptions.
+out=$(run trivy "$SB/out-trivy4.jsonl" --root "$SB/root" --scan "registry.example/acme/grafana@sha256:aaaa" --vex-dir "$SB/vex")
+follows "trivy --scan: --config gets an empty argument" --config ""
+follows "and --ignorefile an empty argument" --ignorefile ""
+follows "and --ignore-policy an empty argument" --ignore-policy ""
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all vex-consumer tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
