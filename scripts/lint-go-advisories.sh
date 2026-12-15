@@ -35,8 +35,11 @@
 # schema reads one value at a time and never the file's name, so jq is
 # asked, and each of the two faults is one annotation.
 # Exit 2 when nothing could be judged, with one annotation naming the cause:
-# yamale is not on PATH. That is checked before any entry is read, so a
-# check that could not run never reads as a verdict on an entry.
+# the schema is not a file in the root, or yamale is not on PATH. Both are
+# checked before any entry is read, so a check that could not run never
+# reads as a verdict on an entry. The schema is looked for here, before
+# yamale runs, because yamale, told of a schema that is not there, searches
+# the parent directories and judges by one of the same name.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -44,6 +47,7 @@ SCHEMA=triage/go-advisories.schema.yaml
 DIR=triage/go-advisories
 TAB=$'\t'
 
+[ -f "$ROOT/$SCHEMA" ] || { echo "::error::lint-go-advisories: no file ${ROOT}/${SCHEMA}; nothing was checked (Req 6.69)"; exit 2; }
 command -v yamale >/dev/null || { echo "::error::lint-go-advisories: yamale is not on PATH; nothing was checked (Req 6.69)"; exit 2; }
 
 # No entry is a good day, and git keeps no empty folder; without nullglob the
