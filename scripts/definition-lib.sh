@@ -266,15 +266,18 @@ proof_of() { # root, definition
 # --- the smoke check per definition (Req 5.11 to 5.13; task 17.5) -----------
 # catalogue-policy.yaml's `smoke:` map holds, per active definition, the start
 # its image is put through once before it is published: the text the start
-# must print, `${VERSION}` standing for the definition's version, and the
-# arguments it is started with (Req 5.11 to 5.13; task 17.5). Its form is held
-# by catalogue-policy.schema.yaml (Req 7.12). This is the map's one reader,
-# used by the lint and the start alike: one line per field, key and value
-# separated by a tab, `text` first, then one `arg` line per argument in
-# declared order. The text is printed as written, a trailing blank kept:
-# `${VERSION}` is the start's to replace, not the reader's. python3 + PyYAML,
-# not yq, for the reason active_definitions gives.
-smoke_check() { # root, definition -> "text\t<text>", then "arg\t<value>" per argument
+# must print, `${VERSION}` standing for the definition's version, the
+# arguments it is started with, and its entrypoint where the image's own must
+# be replaced (Req 5.11 to 5.13; task 17.5). Its form is held by
+# catalogue-policy.schema.yaml (Req 7.12). This is the map's one reader, used
+# by the lint and the start alike: one line per field, key and value separated
+# by a tab, `text` first, then one `arg` line per argument, then one
+# `entrypoint` line per part of the entrypoint, each in declared order. The
+# order is the reader's, whatever order the keys are written in. The text is
+# printed as written, a trailing blank kept: `${VERSION}` is the start's to
+# replace, not the reader's. python3 + PyYAML, not yq, for the reason
+# active_definitions gives.
+smoke_check() { # root, definition -> "text\t<text>", then "arg\t<value>" per argument, then "entrypoint\t<part>" per part
   python3 - "${1%/}" "$2" <<'PY'
 import os, sys, yaml
 doc = yaml.safe_load(open(os.path.join(sys.argv[1], "catalogue-policy.yaml")))
@@ -282,6 +285,8 @@ check = doc["smoke"][sys.argv[2]]
 print(f"text\t{check['text']}")
 for value in check.get("args") or []:
     print(f"arg\t{value}")
+for part in check.get("entrypoint") or []:
+    print(f"entrypoint\t{part}")
 PY
 }
 
