@@ -299,6 +299,33 @@ if fresh "$name"; then
   else expect "$name" 2 "$rc" "$out"; fi
 fi
 
+# 8: no schema in the root is exit 2, nothing judged (Req 6.69), and yamale is never asked: told of a
+# schema that is not there, yamale searches the parent directories for one of the same name and judges
+# by it. So the root is relative, as in the policy-schema suite, and the directory above it holds a
+# triage/go-advisories.schema.yaml that accepts anything: an all-green line here is a false verdict.
+# Exactly one ::error line, with no file=, naming the missing schema and saying nothing was checked.
+# The decoy is first shown to work: unless yamale, asked from the root, accepts the entry by it, the
+# case fails saying so, since it would then show nothing.
+name="no schema in the root is exit 2 naming it, not a verdict by the schema of the directory above"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/triage" "$SB/sub/triage/go-advisories"
+printf 'any()\n' > "$SB/triage/go-advisories.schema.yaml"
+good_entry > "$SB/sub/triage/go-advisories/x_DHC-2026-137181.json"
+if ! decoy=$(cd "$SB/sub" && yamale -s ./triage/go-advisories.schema.yaml ./triage/go-advisories/x_DHC-2026-137181.json 2>&1); then
+  fail "$name" "the decoy does not work: yamale, asked from the root, did not accept the entry by the schema of the directory above, so this case shows nothing" "$decoy"
+else
+  out=$(cd "$SB/sub" && "$LINT" . 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  said=0
+  while IFS= read -r line; do
+    [[ "$line" == "::error::lint-go-advisories: "* && "$line" == *triage/go-advisories.schema.yaml* && "$line" == *nothing* && "$line" == *"Req 6.69"* ]] && said=$((said + 1))
+  done <<<"$out"
+  if grep -q '^lint-go-advisories: ' <<<"$out"; then fail "$name" "exit=$rc; an all-green line where nothing could be judged: a verdict by the schema of the directory above" "$out"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1 naming the cause" "$out"
+  elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; the ::error line does not start with '::error::lint-go-advisories: ' and hold 'triage/go-advisories.schema.yaml', 'nothing' and 'Req 6.69'" "$out"
+  else expect "$name" 2 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-go-advisories tests passed"
