@@ -171,6 +171,27 @@ grep -qF "TRIVY_SKIP_DIRS" <<<"$out" && pass "naming the variable" || fail "nami
 grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
 [ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$SB/argv")"
 
+# 11: the vulnerability database's address is the one TRIVY_ variable a scan
+#     runs with, and it reaches Trivy unchanged. build.yml and rescan.yml set
+#     TRIVY_DB_REPOSITORY for the whole workflow from the policy file's
+#     feeds.trivy-db (Req 7.10, 7.13): refusing it would stop every scan, and
+#     dropping it would scan with Trivy's default database while the
+#     attestation names the declared one (fill-scanner-db.sh, Req 6.55).
+fresh
+# For this case only, the stub first writes down the address it was given.
+mv "$SB/bin/trivy" "$SB/bin/trivy-stub"
+cat > "$SB/bin/trivy" <<'WRAP'
+#!/usr/bin/env bash
+printf '%s\n' "${TRIVY_DB_REPOSITORY-<unset>}" > "$(dirname "$STUB_ARGV")/db-repository"
+exec "$(dirname "$0")/trivy-stub" "$@"
+WRAP
+chmod +x "$SB/bin/trivy"
+out=$(cd "$SB" && TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 run); rc=$?
+[ "$rc" -eq 0 ] && pass "TRIVY_DB_REPOSITORY set: the scan exits 0" || fail "TRIVY_DB_REPOSITORY set: the scan exits 0" "$out"
+[ -e "$SB/argv" ] && pass "and trivy is called" || fail "and trivy is called" "$out"
+db=$(cat "$SB/db-repository" 2>/dev/null || echo "<trivy not called>")
+[ "$db" = "ghcr.io/aquasecurity/trivy-db:2" ] && pass "with the declared database address" || fail "with the declared database address" "trivy saw: $db"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all scan-image tests passed"
