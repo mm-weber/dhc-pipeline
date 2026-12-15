@@ -242,6 +242,53 @@ elif ! cmp -s "$FIX/extract.json" "$wdir/extract.json" || ! cmp -s "$FIX/scan.js
 elif [ -e "$wdir/refused" ]; then fail "$name" "$wdir holds refused, where gofunc-address read it" "$(cat "$wdir/refused")"
 else pass "$name"; fi
 
+# 4: gofunc-address runs under a time limit (FR-3, Req 6.16). Phase 2's review: a crafted file can
+# keep Go's ELF reader busy for long, and the step must not hang on it. The limit is a value named
+# in the script; GOFUNC_ADDRESS_SECONDS overrides it, here to 1. The stand-in waits 5 s, then prints
+# an address; it waits in one process (read with a timeout on a FIFO nobody writes), so stopping
+# it leaves no child holding its output open. The binary is refused with a reason that names the
+# limit of 1 s, gets no objcopy and no govulncheck, and the run ends well before the 5 s are up.
+name="gofunc-address over its time limit (GOFUNC_ADDRESS_SECONDS=1): refused naming the limit of 1 s, no objcopy, no govulncheck, the run well under 5 s, exit 0"
+fresh
+standin readelf <<'SH'
+# The section headers of a binary built with -s: no .symtab, no .strtab.
+cat <<'OUT'
+There are 4 section headers, starting at offset 0x2000:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
+  [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
+  [ 3] .go.buildinfo     PROGBITS        0000000000403000 001c00 000100 00  WA  0   0 16
+OUT
+SH
+mkfifo "$FIX/never"
+standin gofunc-address <<'SH'
+# Busy for 5 s, then the address: nothing is ever written to the FIFO, so read waits out its -t.
+read -r -t 5 _ <>"$FIX/never"
+echo 0x36707e0
+SH
+bin="$ROOT/usr/local/bin/webhook"
+elf "$bin"
+export GOFUNC_ADDRESS_SECONDS=1
+t0=$(date +%s%N)
+run file:///db1
+t1=$(date +%s%N)
+unset GOFUNC_ADDRESS_SECONDS
+ms=$(( (t1 - t0) / 1000000 ))
+dir="$OUTDIR/usr_local_bin_webhook"
+read_bin=$(grep -E '^(objcopy|govulncheck) ' "$CALLS" | grep -F -e "$bin" -e "$dir")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif ! called "gofunc-address $bin"; then fail "$name" "no call: gofunc-address $bin" "--- calls:" "$(cat "$CALLS")"
+elif [ "$ms" -ge 4000 ]; then fail "$name" "the run took $ms ms, wanted well under the stand-in's 5 s: nothing stopped gofunc-address at 1 s" "--- calls:" "$(cat "$CALLS")" "--- $dir:" "$(ls -la "$dir" 2>&1)"
+elif [ ! -f "$dir/refused" ]; then fail "$name" "no file $dir/refused" "$(ls -la "$dir" 2>&1)"
+elif ! grep -qi 'limit' "$dir/refused" || ! grep -qE '(^|[^0-9])1 (s|second)' "$dir/refused"; then fail "$name" "$dir/refused does not name the limit of 1 s" "--- it holds:" "$(cat "$dir/refused")"
+elif [ -e "$dir/extract.json" ] || [ -e "$dir/scan.json" ]; then fail "$name" "$dir holds an extract or a scan of a refused binary" "$(ls -la "$dir" 2>&1)"
+elif [ -n "$read_bin" ]; then fail "$name" "objcopy or govulncheck called for the refused binary" "$read_bin"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
