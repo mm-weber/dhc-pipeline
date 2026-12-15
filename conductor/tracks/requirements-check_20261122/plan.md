@@ -103,6 +103,10 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [ ] PR A, slice 57: F66, the section a not-in-execute-path statement cites names its CVE id or an alias (RED/GREEN-192)
     - [ ] PR A, slice 58: F64, the cve issue's checkbox asks the fix pull request to name the issue, with no closing keyword (RED/GREEN-193)
     - [ ] PR A, slice 59: the documents of the code, ledger rows 6.25 and 6.70 to the code, a review round
+    - [ ] The owner's decision B of 2026-12-15 on review finding 2 of PR A ([spec](./spec.md#pull-request-a-the-owners-decision-b-of-2026-12-15-review-finding-2)): Req 6.70 reworded, documents first
+    - [ ] PR A, slice 60: F65, scan-image.sh refuses a Trivy environment variable other than the database's address, naming it (RED/GREEN-196, 196b)
+    - [ ] PR A, slice 61: F65, vex-consumer.sh the same (RED/GREEN-197)
+    - [ ] PR A, slice 62: a drill, `TRIVY_SKIP_DIRS` on build.yml's scan step, the build red naming it; the next commit removes it
 
 ## Phase 3: the fixes (task 20.3)
 

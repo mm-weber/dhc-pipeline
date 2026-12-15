@@ -399,6 +399,16 @@ Files: scripts/scan-image.sh, vex-consumer.sh, lint-accepted-risk.sh, lint-log-a
 - govulncheck's vulnerability database address is not declared under `feeds` in catalogue-policy.yaml (Req 7.13); build.yml runs govulncheck with its default.
 - docs/live-evidence.md's paragraph "Rows no drill reaches" still lists 7.15, whose row reads exercised since 2026-12-10.
 
+### Pull request A, the owner's decision B of 2026-12-15 (review finding 2)
+
+The review of pull request A (#536) measured that the three flags close Trivy's own files and policy, but not its environment: with `--config ''`, `--ignorefile` and `--ignore-policy ''` given, `TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`, `TRIVY_IGNORE_STATUS` and `TRIVY_SCANNERS` each took a report from 22 findings to 0, and `TRIVY_VEX` applied a VEX document of its own to an image with no compiled one (readings/batch3-pr-a-review-2026-12-15). A variable set in a job's or a step's `env:` block under an undeclared name passes every check. Example: one line `TRIVY_SKIP_DIRS: usr/share/grafana` in the env of build.yml's step "Trivy scan (VEX + accepted risk)" would empty grafana's scan.
+
+The owner chose B of four (A leave it, the documents naming the gap; B refuse where Trivy starts; C override the measured options one by one; D extend the workflow lint to job and step blocks): Req 6.70 reworded in this documents pull request, then in pull request A:
+
+8. **The scan refuses a Trivy variable** (scripts/scan-image.sh; RED/GREEN-196, and 196b for the address let through). Any environment variable whose name starts with `TRIVY_` other than `TRIVY_DB_REPOSITORY`, the database's address that build.yml and rescan.yml set from the policy file, fails the scan before Trivy starts, naming each one (Req 6.70, 2.26).
+9. **The consumer check the same** (scripts/vex-consumer.sh; RED/GREEN-197).
+10. **A drill**: a commit sets `TRIVY_SKIP_DIRS` in the env of build.yml's scan step on a pull request that builds an image; the build is red naming the variable; the next commit removes it.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.
