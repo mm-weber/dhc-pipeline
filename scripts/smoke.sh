@@ -26,8 +26,8 @@
 # it still runs is read before its output, so the last read of a stopped
 # container holds all it printed. The exit code is not judged: the three
 # cert-manager images exit 1 without a cluster, hardened-app does not exit.
-# The container is then removed (docker rm -f), whatever happened, its id kept
-# off standard output.
+# The container, once docker run has made one, is then removed (docker rm
+# -f), whatever happened, its id kept off standard output.
 #
 # Exit 0: the text appeared. One line on standard output, read back through
 # GitHub's API as the start's evidence:
@@ -42,9 +42,13 @@
 # workflow command, so an unmarked line could add an annotation of its own or
 # mask text in the log. A carriage return counts as a line break here, since
 # the runner may end a line at one too, so every piece stands behind the mark
-# and the last 20 are the last 20 pieces. Exit 2: a usage error, a
-# definition smoke_check refuses (its own line on standard error), or an
-# image.yaml without vars.VERSION.
+# and the last 20 are the last 20 pieces. The same when docker run itself
+# refuses (no manifest for the reference, say) and no container exists: the
+# error names the reference, and the last 20 pieces of docker run's standard
+# error stand under it behind the mark; on a start that succeeds, that
+# standard error (the pull's progress) goes on to this script's.
+# Exit 2: a usage error, a definition smoke_check refuses (its own line on
+# standard error), or an image.yaml without vars.VERSION.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -86,8 +90,15 @@ before=(); after=()
 if [ "${#entrypoint[@]}" -gt 0 ]; then
   before=(--entrypoint "${entrypoint[0]}"); after=("${entrypoint[@]:1}")
 fi
-cid=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --platform "$PLATFORM" "${before[@]}" "$REF" "${after[@]}" "${args[@]}")
+runerr=$(mktemp)
+if ! cid=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --platform "$PLATFORM" "${before[@]}" "$REF" "${after[@]}" "${args[@]}" 2>"$runerr"); then
+  echo "::error title=smoke::${DEF} ${PLATFORM}: docker could not start ${REF}, so it never printed '${text}' (Req 5.12)"
+  tr '\r' '\n' <"$runerr" | tail -n 20 | sed 's/^/| /'
+  rm -f "$runerr"
+  exit 1
+fi
+cat "$runerr" >&2; rm -f "$runerr"
 trap 'docker rm -f "$cid" >/dev/null || true' EXIT
 
 deadline=$((SECONDS + LIMIT))
