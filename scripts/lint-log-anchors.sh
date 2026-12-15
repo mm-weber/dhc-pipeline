@@ -84,7 +84,8 @@ def section_text(kind, key):
     """The cited heading's lines up to the next heading of the same or a higher level."""
     out = []
     for n, (i, lvl, slug, day) in enumerate(marks):
-        if (kind == "slug" and slug == key) or (kind == "date" and day == key):
+        # A level-1 heading is the log's title: its section is the whole file, so it proves nothing.
+        if lvl > 1 and ((kind == "slug" and slug == key) or (kind == "date" and day == key)):
             end = next((j for j, l2, _, _ in marks[n + 1:] if l2 <= lvl), len(lines))
             out.extend(lines[i:end])
     return "\n".join(out)
