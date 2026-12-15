@@ -515,8 +515,8 @@
     - _Requirements: Req 5.9, Req 7.7_
   - [ ] 17.5 Every image started once before it is published [scheduled 2026-12-15, the owner's option B of that day; conductor track smoke-proof_20261215]
     - Named 2026-10-15 as the `smoke` kind for images no chart deploys, first the frontend's `tests:` block, else a `docker run` step. Built instead as a start of every image (Decision 14, amendment of 2026-12-15): on 2026-12-14 valkey 9.2.2 was published without a start (#432, build run 49225426072), and the nightly published ten new package sets in thirty nights with no pull request
-    - [ ] 17.5.1 The spec amendment: 5.11 to 5.14 added, 7.7 amended, Decision 14 amended, the onboarding flow and two error rows; ledger rows 5.11 to 5.14 unexercised; the stale CONVENTIONS lines on the drill definition; the track (this pull request)
-    - [ ] 17.5.2 The start, by TDD: `smoke:` in the policy file with its schema, its reader in `scripts/definition-lib.sh` and `scripts/lint-smoke.sh`; `scripts/smoke.sh`; the affected-definitions rule; the two steps in `build.yml` held by `scripts/lint-release-steps.sh`; the seven checks; the documents
+    - [x] 17.5.1 The spec amendment: 5.11 to 5.14 added, 7.7 amended, Decision 14 amended, the onboarding flow and two error rows; ledger rows 5.11 to 5.14 unexercised; the stale CONVENTIONS lines on the drill definition; the track. Done 2026-12-15 (#529), the owner's answer to its one question: A, this repository's own step
+    - [x] 17.5.2 The start, by TDD: `smoke:` in the policy file with its schema, its reader in `scripts/definition-lib.sh` and `scripts/lint-smoke.sh`; `scripts/smoke.sh`; the affected-definitions rule; the two steps in `build.yml` held by `scripts/lint-release-steps.sh`; the seven checks; the documents. Done 2026-12-15 (#531); the seven checks run with the real script on the published tags (LOG 2026-12-15)
     - [ ] 17.5.3 The evidence: the first release after the merge, every platform started; a drill pull request never merged, a start that fails and a check removed; the ledger rows exercised
     - _Requirements: Req 5.11, Req 5.12, Req 5.13, Req 5.14, Req 7.7, Req 7.11_
 
