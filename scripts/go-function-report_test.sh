@@ -204,6 +204,51 @@ elif grep -qF -- "Server.Serve" <<<"$rows"; then fail "$name" "the row names Ser
 elif [ "$at_new" -ge "$at_serve" ]; then fail "$name" "the row names ReverseProxy.ServeHTTP before NewSingleHostReverseProxy, wanted them sorted" "$rows"
 else pass "$name"; fi
 
+# 6: the same whole-package import, and the package not held (FR-4): the entry of case 5, an
+# extract with a function of net/http only. Nothing of net/http/httputil is in the binary, so the
+# row answers no listed package present and names nothing. A guard: it passed when written.
+name="an import without symbols, its package not held: the row for GO-2026-9999 answers no listed package present"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"net/http","name":"Server.Serve"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2026-9999","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","summary":"Made up for this suite: an advisory that lists a whole package","details":"Made up for this suite: an advisory that lists a whole package","affected":[{"package":{"name":"stdlib","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.25.10"}]}],"ecosystem_specific":{"imports":[{"path":"net/http/httputil"}]}}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-9999","review_status":"REVIEWED"}}}'; finding_module GO-2026-9999 stdlib v1.25.9 v1.25.10; } > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2026-9999" <<<"$sec")
+nrows=$(grep -cF -- "GO-2026-9999" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2026-9999, wanted 1" "$sec"
+elif ! grep -qF -- "no listed package present" <<<"$rows"; then fail "$name" "the row does not answer 'no listed package present'" "$rows"
+elif grep -qF -e "listed functions present" -e "package present, no listed function" -e "not measured" <<<"$rows"; then fail "$name" "the row also gives another answer" "$rows"
+elif grep -qF -e "all of" -e "Server.Serve" <<<"$rows"; then fail "$name" "the row names functions where the binary holds none of the package" "$rows"
+else pass "$name"; fi
+
+# 7: an import limited to another operating system does not count (FR-4). Made up for this case:
+# GO-2026-9998, two affected modules, as Go entries for stdlib and a dependency can have: stdlib
+# with internal/syscall/windows X for goos windows only, and openfga with internal/graph union.
+# A finding for each. The binary is linux/amd64; its extract holds X (made up, so that only the
+# goos limit keeps it out) and NewLocalChecker of internal/graph, not union. X does not count, so
+# the row answers package present, no listed function, and does not name X.
+name="an import limited to windows does not count on linux/amd64: the row for GO-2026-9998 answers package present, no listed function, X not named"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"internal/syscall/windows","name":"X"},{"pkg":"'"$GRAPH"'","name":"NewLocalChecker"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2026-9998","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","summary":"Made up for this suite: one import limited to windows, one for every system","details":"Made up for this suite: one import limited to windows, one for every system","affected":[{"package":{"name":"stdlib","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.25.10"}]}],"ecosystem_specific":{"imports":[{"path":"internal/syscall/windows","goos":["windows"],"symbols":["X"]}]}},{"package":{"name":"github.com/openfga/openfga","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.10.3"},{"fixed":"1.23.0"}]}],"ecosystem_specific":{"imports":[{"path":"github.com/openfga/openfga/internal/graph","symbols":["union"]}]}}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-9998","review_status":"REVIEWED"}}}'; finding_module GO-2026-9998 "$OPENFGA" v1.18.3 v1.23.0; finding_module GO-2026-9998 stdlib v1.25.9 v1.25.10; } > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2026-9998" <<<"$sec")
+nrows=$(grep -cF -- "GO-2026-9998" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2026-9998, wanted 1" "$sec"
+elif ! grep -qF -- "package present, no listed function" <<<"$rows"; then fail "$name" "the row does not answer 'package present, no listed function'" "$rows"
+elif grep -qF -e "listed functions present" -e "no listed package present" -e "not measured" <<<"$rows"; then fail "$name" "the row also gives another answer" "$rows"
+elif grep -qwF -- "X" <<<"$rows"; then fail "$name" "the row names X, listed for windows only" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
