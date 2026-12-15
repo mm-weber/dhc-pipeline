@@ -209,6 +209,27 @@ grep -qF "ghcr.io/aquasecurity/trivy-db:2" <<<"$out" && pass "and the declared o
 grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
 [ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$SB/argv")"
 
+# 13: the declared address is read from the policy file, not kept in the
+#     script (Req 7.13). A fork that mirrors the Trivy database changes
+#     feeds.trivy-db and the workflows' TRIVY_DB_REPOSITORY together, the
+#     policy file's own example; its scan runs with the mirror. A script with
+#     ghcr.io/aquasecurity/trivy-db:2 as its own constant would refuse it.
+fresh
+sed -i 's#trivy-db: ghcr.io/aquasecurity/trivy-db:2#trivy-db: mirror.example/trivy-db:2#' "$SB/catalogue-policy.yaml"
+# For this case only, the stub first writes down the address it was given.
+mv "$SB/bin/trivy" "$SB/bin/trivy-stub"
+cat > "$SB/bin/trivy" <<'WRAP'
+#!/usr/bin/env bash
+printf '%s\n' "${TRIVY_DB_REPOSITORY-<unset>}" > "$(dirname "$STUB_ARGV")/db-repository"
+exec "$(dirname "$0")/trivy-stub" "$@"
+WRAP
+chmod +x "$SB/bin/trivy"
+out=$(cd "$SB" && TRIVY_DB_REPOSITORY=mirror.example/trivy-db:2 run); rc=$?
+[ "$rc" -eq 0 ] && pass "a fork's declared mirror: the scan exits 0" || fail "a fork's declared mirror: the scan exits 0" "$out"
+[ -e "$SB/argv" ] && pass "and trivy is called" || fail "and trivy is called" "$out"
+db=$(cat "$SB/db-repository" 2>/dev/null || echo "<trivy not called>")
+[ "$db" = "mirror.example/trivy-db:2" ] && pass "with the mirror's address" || fail "with the mirror's address" "trivy saw: $db"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all scan-image tests passed"
