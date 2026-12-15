@@ -41,6 +41,20 @@ gofunc_megabytes=${GOFUNC_ADDRESS_MEGABYTES:-2048}
 
 ADVISORIES=${ADVISORIES:-$(dirname "$HERE")/triage/go-advisories}
 
+rc=0
+broken=0
+# broken: a tool of this step failed on the binary at $rel. The step broke, not the binary, so it is
+# not refused; no extract or scan is left, since a partial one would read as a result.
+broken() { # what ran, its exit code
+  local line
+  line=$(head -n1 "$tmp/err")
+  [ -n "$line" ] || line="exited $2 and wrote nothing"
+  echo "::error::go-function-scan: $rel: $1: $line" >&2
+  rm -f -- "$dir/extract.json" "$dir/scan.json"
+  broken=$((broken + 1))
+  rc=1
+}
+
 list=$("$HERE/go-candidates.sh" "$root")
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
@@ -70,14 +84,30 @@ while IFS= read -r rel; do
       continue
     fi
     read_from="$tmp/${rel//\//_}"
-    objcopy --add-symbol "go:func.*=$address,global" "$bin" "$read_from"
+    objcopy --add-symbol "go:func.*=$address,global" "$bin" "$read_from" 2>"$tmp/err" && code=0 || code=$?
+    if [ "$code" -ne 0 ] || [ ! -s "$read_from" ]; then
+      rm -f -- "$read_from"
+      broken objcopy "$code"
+      continue
+    fi
   fi
-  govulncheck -mode=extract "$read_from" >"$dir/extract.json"
+  govulncheck -mode=extract "$read_from" >"$dir/extract.json" 2>"$tmp/err" && code=0 || code=$?
   # A copy is as large as the binary; it is not kept once read.
   [ "$read_from" = "$bin" ] || rm -f -- "$read_from"
+  if [ "$code" -ne 0 ] || [ ! -s "$dir/extract.json" ]; then
+    broken "govulncheck -mode=extract" "$code"
+    continue
+  fi
+  : >"$dir/scan.json"
   for db in "$@"; do
-    govulncheck -mode=binary -db "$db" -format json "$dir/extract.json"
-  done >"$dir/scan.json"
+    govulncheck -mode=binary -db "$db" -format json "$dir/extract.json" >"$tmp/scan" 2>"$tmp/err" &&
+      code=0 || code=$?
+    if [ "$code" -ne 0 ] || [ ! -s "$tmp/scan" ]; then
+      broken "govulncheck -mode=binary -db $db" "$code"
+      continue 2
+    fi
+    cat "$tmp/scan" >>"$dir/scan.json"
+  done
   # Each hand-written entry is checked at the version of its module this binary carries: a name
   # missing there would read as absent in govulncheck without a word (FR-5, Req 6.69).
   modules=$(jq -r 'select(type == "object" and has("modules")) | .modules[]? | .Path + "\t" + .Version' \
@@ -97,3 +127,5 @@ while IFS= read -r rel; do
     fi
   done
 done <<<"$list"
+
+exit "$rc"
