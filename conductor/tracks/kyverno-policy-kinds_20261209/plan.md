@@ -60,11 +60,12 @@ Dependency: phase 1 merged, the owner's go. Task 22.3. FR-2 to FR-5, FR-14, FR-1
 
 ### Tasks (RED agent, GREEN agent, orchestrator commits)
 
-- [ ] **2.1 RED and GREEN: the policy in the new kind**: RED: this policy's rows of `policies/tests/kyverno-test.yaml` in their new form; they fail under the pin because the policy is of the old kind. GREEN: `policies/require-image-digest.yaml` as a `ValidatingPolicy` with the same anchored pattern over the three container lists; all its rows green, the other two policies' rows untouched and green
-- [ ] **2.2 The documents of this policy** (orchestrator; the lints are the test): the manual's passages on the digest rule, `docs/lanes.md`, the conventions' rule, the comments in `policies/tests/resources.yaml` that describe the old rule
-- [ ] **2.3 The live exercise**: one commit with a tag-only image in one chart, the chart gate red naming the policy, the next commit restores it; read through the check run
-- [ ] **2.4 The record**: ledger row 4.2's evidence, one LOG entry, `tasks.md` 22.3
-- [ ] **2.5 The pull request**; the owner merges (checkpoint)
+- [ ] **2.1 RED and GREEN: Kyverno 1.20 beside the pin** (re-planned 2026-12-15, the owner's option A): `scripts/install-tool.sh` gains the tool `kyverno-next`, Kyverno 1.20.0 with its sha256 checked, in its suite first; it stays until phase 6 moves the pin and folds it back
+- [ ] **2.2 RED and GREEN: the policy in the new kind**: RED: `policies/tests-next/kyverno-test.yaml`, this policy's rows in their new form over the same resources, run by `kyverno test` under 1.20.0, which refuses the old kind at load; GREEN: `policies/require-image-digest.yaml` as a `ValidatingPolicy` with the same anchored pattern over the three container lists, green under 1.20.0, and the self-test and the chart gate under the pin still green (both kinds in one call, task 1.4); validate runs the new manifest under `kyverno-next` in a step of its own
+- [ ] **2.3 The documents of this policy** (orchestrator; the lints are the test): the manual's passages on the digest rule, `docs/lanes.md`, the conventions' rule, the comments in `policies/tests/resources.yaml` that describe the old rule
+- [ ] **2.4 The live exercise**: one commit with a tag-only image in one chart, the chart gate red naming the policy, the next commit restores it; read through the check run
+- [ ] **2.5 The record**: ledger row 4.2's evidence, one LOG entry, `tasks.md` 22.3
+- [ ] **2.6 The pull request**; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -163,3 +164,4 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-15 | 1.5 | The spec's second known difference, the host-probe control of v1.34, is not one | Kyverno 1.19.2's built-in check applies a check from that check's first version even below the pinned v1.32 | Listed in the note and ADR 0006; phase 4's correction of the amendment note of 2026-12-02 says the gate never held exactly v1.32 |
 
 ---
+| 2026-12-15 | 2 | The failing case is a self-test under Kyverno 1.20.0, in a manifest of its own, with 1.20.0 pinned beside 1.19.2 until phase 6 | Task 1.3 measured that a row names no kind the old kind fails on: this policy's five rows marked `isValidatingPolicy: true` still pass against today's old-kind policy under 1.19.2 (15 of 15, re-run 2026-12-15). Kyverno 1.20.0 refuses the old kind at load (task 1.4), so it is the test that tells the kinds apart; the owner chose it, option A, over a lint of our own (B) and no failing case (C) |
