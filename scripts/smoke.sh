@@ -46,7 +46,7 @@
 #   | ... <n> lines left out ...
 # between them, n the pieces not shown: a loader's error comes first, a
 # crash's last. Measured 2026-12-15: valkey 9.2.2 with libssl.so.3 removed
-# printed 31 lines, the missing library named on the first, which the last
+# printed 37 lines, the missing library named on the first, which the last
 # 20 alone did not show. Each line is shown behind the mark '| ': they are
 # text the image prints, which nobody here wrote, and the runner reads a line
 # of a step's output that opens with '::' as a workflow command, so an
