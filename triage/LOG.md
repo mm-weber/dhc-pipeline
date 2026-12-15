@@ -5970,7 +5970,7 @@ per-function.tsv).
 
 ## 2026-12-15: Trivy starts with none of its own suppression inputs and no setting of its own, one id with one statement refused, the cited section names its CVE, the fix box names its issue (batch 3 pull request A, #536)
 
-*Images: grafana (the drill's build). Conductor track requirements-check_20261122,
+*Images: grafana and hardened-app (the drills' builds). Conductor track requirements-check_20261122,
 plan 2.4, batch 3, pull request A: the owner's decisions of 2026-12-10 on F64,
 F65, F66 and F68, and the owner's decision B of 2026-12-15 on the review.*
 
@@ -6028,8 +6028,8 @@ one; a variable in a step's `env:` block passes every lint.
 where Trivy starts; override the measured options one by one; lint the job
 and step blocks), the owner chose the refusal: both scripts refuse to start
 Trivy while a `TRIVY_*` variable other than `TRIVY_DB_REPOSITORY`, the
-database's address, is set, and fail naming it. Req 6.70 was reworded
-first, in #539. On #536: the drill commit d9e7c05 set
+database's address, is set, and fail naming it. Req 6.70 is reworded
+in #539, which merges before this pull request. On #536: the drill commit d9e7c05 set
 `TRIVY_SKIP_DIRS: usr/local/bin` in the env of build.yml's step "Trivy scan
 (VEX + accepted risk)"; validate stayed green, and build run 49656576035 was
 red at that step on hardened-app with `scan-image: the environment sets
@@ -6037,15 +6037,32 @@ TRIVY_SKIP_DIRS, Trivy settings other than TRIVY_DB_REPOSITORY, which can hide
 findings, so localhost:5000/mm-weber/dhc/hardened-app:scan was not scanned (Req
 6.70)`. The control commit 0f315d5 removed the setting and kept a comment, so
 the canary built once more: build run 49658482179 scanned hardened-app with
-`TRIVY_DB_REPOSITORY` set, as every workflow sets it, and passed. Commit
+`TRIVY_DB_REPOSITORY` set, as build.yml and rescan.yml set it, and passed. Commit
 b191598 put build.yml back as on main.
 
 **The cited section names its CVE (F66).** A statement with
 `vulnerable_code_not_in_execute_path` must cite at least one section that
-names its CVE id or one of the aliases its `vulnerability` lists; a
-statement pointed at an unrelated entry is refused, naming the citation and
-the CVE. The six statements of today pass: each cited section names its own
+names its CVE id, or an advisory id (`CVE-`, `GHSA-`, `GO-`) its
+`vulnerability` lists under `aliases`; a citation of the log's title, whose
+section is the whole file, names nothing. The check reads that the section
+names the CVE, not that it is about it: a section that mentions the CVE in
+passing satisfies it (the second review found 10 of the 30 cross-copies of
+the six real citations pass), and that the evidence fits stays with the
+reviewer. The six statements of today pass: each cited section names its own
 CVE.
+
+**Second review.** A read-only reviewer read F66 and decision B as built.
+Taken test-first: a citation of the log's title no longer counts as a
+section; only a list of advisory-id aliases counts; a malformed statement is
+named instead of a traceback; the database's address must be the one the
+policy file declares (`feeds.trivy-db`), so a step that writes another one to
+`$GITHUB_ENV` is refused; and tests that a wrong implementation could pass
+were pinned. Put to the owner: Trivy also starts outside the two scripts, to
+convert the scan report for its attestation (build.yml and
+`scripts/reattest.sh`), where a root `trivy.yaml` with `severity: [CRITICAL]`
+cut the attested report from 22 findings to 6; and environment routes not
+named `TRIVY_` (`XDG_CACHE_HOME` pointing at an empty database gave 0
+findings; `BASH_ENV` runs code before the script).
 
 **Found by the pull request's own checks.** Validate run 49589238806 failed
 at "consumer-smoke unit tests (Req 9.13)": that suite read the order of

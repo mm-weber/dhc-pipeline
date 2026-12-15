@@ -151,9 +151,10 @@ vulnerabilities:
   finding, and so do `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and
   `TRIVY_IGNORE_POLICY` in the environment and the `.trivyignore` above; with
   them none of these does. Nor may Trivy's environment: the scan refuses to
-  start Trivy while any `TRIVY_*` variable other than `TRIVY_DB_REPOSITORY`,
-  the database's address the workflows set from the policy file, is set, and
-  fails naming it (Req 6.70, the owner's decision B of 2026-12-15). With the
+  start Trivy while any `TRIVY_*` variable other than `TRIVY_DB_REPOSITORY`
+  is set, and while `TRIVY_DB_REPOSITORY` holds anything but the policy file's
+  `feeds.trivy-db`, and fails naming it (Req 6.70, 7.13, the owner's decision
+  B of 2026-12-15). With the
   three flags given, `TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`,
   `TRIVY_IGNORE_STATUS` and `TRIVY_SCANNERS` each still emptied a report, and
   `TRIVY_VEX` applied a VEX document of its own to an image with no compiled
@@ -558,9 +559,11 @@ statement whose own entry predates the rule (entries already written are not
 edited). `scripts/lint-log-anchors.sh` refuses by name a statement with this
 justification whose kind is missing or not one of the four; other
 justifications are not asked. It also refuses such a statement when no section
-it cites names the statement's CVE id, or one of the aliases its
-`vulnerability` lists (finding F66): a statement pointed at an unrelated entry
-names the citation and the CVE. The lint checks that a kind is named, not that
+it cites names the statement's CVE id, or an advisory id (`CVE-`, `GHSA-`,
+`GO-`) in the `aliases` list of its `vulnerability` (finding F66), naming the
+citation and the CVE; a citation of the log's title, whose section is the
+whole file, names nothing. It reads that the section names the CVE, not that
+it is about it: that stays with the reviewer. The lint checks that a kind is named, not that
 the measurement behind it is right: that stays with the reviewer (Req 6.14,
 design Decision 7), who now has the kind and the uploaded govulncheck JSON in
 front of the review.
