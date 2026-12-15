@@ -35,13 +35,26 @@
 # functions come from Go's entry where it has them (FR-5), and ours is then
 # to be deleted. One ::notice:: line names both ids and says so. The
 # database's entries are found through the aliases of index/vulns.json and
-# read from their ID files. Where every entry is left out, the database
-# stays as it was.
+# read from their ID files.
+#
+# Exit 0 with one line naming how many entries were merged into the
+# directory, also 0: an empty folder, the usual state once Go's database
+# names the functions of every advisory, or every entry left out, leaves the
+# database as it was.
 set -euo pipefail
 
 FOLDER="$1"
 DB="$2"
 
+# merged <n>: the closing line.
+merged() {
+  if [ "$1" -eq 1 ]; then what="1 entry"; else what="$1 entries"; fi
+  echo "go-advisories-db: ${what} merged into ${DB} (Req 6.69)"
+}
+
+# Without nullglob the unmatched pattern of an empty folder would reach jq as
+# a file name.
+shopt -s nullglob
 for f in "$FOLDER"/*.json; do
   id=$(jq -r '.id' "$f")
   if [ -e "$DB/ID/$id.json" ]; then
@@ -70,9 +83,9 @@ for f in "$FOLDER"/*.json; do
   fi
   kept+=("$f")
 done
-# With every entry left out there is nothing to merge, and jq given no file
-# would read standard input.
-[ "${#kept[@]}" -gt 0 ] || exit 0
+# With no entry kept there is nothing to merge, and jq given no file would
+# read standard input.
+[ "${#kept[@]}" -gt 0 ] || { merged 0; exit 0; }
 
 mkdir -p "$DB/ID" "$DB/index"
 for f in "${kept[@]}"; do
@@ -112,3 +125,5 @@ put modules.json jq -n --slurpfile old "$(old modules.json)" '
 put vulns.json jq -n --slurpfile old "$(old vulns.json)" \
   '($old[0] // []) + [inputs | {id, modified, aliases}] | sort_by(.id)' \
   "${kept[@]}"
+
+merged "${#kept[@]}"
