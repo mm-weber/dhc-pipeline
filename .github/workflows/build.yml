@@ -863,14 +863,17 @@ jobs:
 
       # ---- PR-only: reachability evidence (Req 6.13) ----
       # Trivy and Grype answer "is this module linked". govulncheck -mode=binary
-      # reads the binary's symbol table and answers "is the vulnerable code
-      # called" — the only question that can settle an advisory whose
-      # applicability turns on one wired-in symbol, and the one Req 6.14 hangs a
-      # prohibition on.
+      # reads the binary's function table and answers "is the vulnerable
+      # function compiled in", as a copy of its own or inlined: the question
+      # an advisory turns on when one wired-in symbol decides it, and the one
+      # Req 6.14 hangs a prohibition on. It measures no call. On a stripped
+      # binary govulncheck alone names every listed function as found, so the
+      # scan below first gives it back its one symbol (ADR 0007) and reads it
+      # as precisely as one that keeps its symbol table.
       #
       # continue-on-error is the declaration that the FINDINGS are EVIDENCE,
       # NOT A GATE. Trivy is the only thing that fails a build on a finding. A
-      # reachability tool whose findings can also break CI is a second gate
+      # measuring tool whose findings can also break CI is a second gate
       # nobody designed, and its false negatives would then be silently
       # passing images. That the evidence exists is gated (finding F21): the
       # step records installed, export, listed, broken and reported, and the
