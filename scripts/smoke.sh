@@ -31,7 +31,11 @@
 # the platform and the text expected (Req 5.12), then the last 20 lines of
 # the container's output, standard output and standard error together, in
 # the order the last docker logs read held them, so the reason (a missing
-# library, say) stands under the error. Exit 2: a usage error, a
+# library, say) stands under the error. Each of those lines is shown behind
+# the mark '| ': they are text the image prints, which nobody here wrote, and
+# the runner reads a line of a step's output that opens with '::' as a
+# workflow command, so an unmarked line could add an annotation of its own or
+# mask text in the log. Exit 2: a usage error, a
 # definition smoke_check refuses (its own line on standard error), or an
 # image.yaml without vars.VERSION.
 set -euo pipefail
@@ -87,5 +91,5 @@ while :; do
 done
 
 echo "::error title=smoke::${DEF} ${PLATFORM}: did not print '${text}' (Req 5.12)"
-tail -n 20 <<<"$output"
+tail -n 20 <<<"$output" | sed 's/^/| /'
 exit 1
