@@ -284,6 +284,11 @@ check "proof_entries: an unknown kind is refused (exit 2)" "2" "$rc"
 case "$out" in *"app"*"smoke"*"Req 5.10"*) check "proof_entries: the refusal names the entry, the kind and Req 5.10" "ok" "ok" ;;
   *) check "proof_entries: the refusal names the entry, the kind and Req 5.10" "names app, smoke and Req 5.10" "$out" ;; esac
 check "proof_entries: a refused map prints no entry line" "" "$(proof_entries "$SB" 2>/dev/null)"
+#     since the amendment of 2026-12-15 (design Decision 14; Req 5.13) a smoke check is no kind of proof: every active definition declares
+#     one under the smoke: map, beside its proof. kind smoke stays refused (Req 5.10), and the refusal says where a check is declared and
+#     no longer names smoke as the next kind
+if grep '^::error' <<<"$out" | grep -qF -- "declared under smoke:" && ! grep -qF -- "names smoke as the next" <<<"$out"; then check "proof_entries: the refusal of kind smoke points to the smoke: map, not to a next kind" "ok" "ok"
+else check "proof_entries: the refusal of kind smoke points to the smoke: map, not to a next kind" "an ::error line holding 'declared under smoke:', and nothing holding 'names smoke as the next'" "$out"; fi
 
 # 26: a none entry without a reason is refused by name (Req 5.10): absent, or an empty string
 fresh
