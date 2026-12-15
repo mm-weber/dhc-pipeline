@@ -272,6 +272,33 @@ if fresh "$name"; then
   else expect "$name" 1 "$rc" "$out"; fi
 fi
 
+# 7: yamale not on PATH is exit 2, nothing judged (Req 6.69): a check that could not run must not read
+# as a verdict, so never exit 0 or 1, no all-green line, and exactly one ::error line, with no file=,
+# saying yamale is not on PATH and nothing was checked. The sandbox holds the good entry, so there is
+# an entry the run could have judged. As in the policy-schema suite: the PATH of this run, with each
+# directory that holds a yamale replaced by a directory of links to all else in it, so that no other
+# command goes missing with it.
+name="yamale not on PATH is exit 2: one ::error line saying so and that nothing was checked, no all-green line"
+if fresh "$name"; then
+  good_entry > "$SB/triage/go-advisories/x_DHC-2026-137181.json"
+  rest=""; i=0
+  IFS=: read -ra dirs <<<"$PATH"
+  for d in "${dirs[@]}"; do
+    if [ -e "$d/yamale" ]; then i=$((i+1)); mkdir "$SB/bin$i"; ln -s "$d"/* "$SB/bin$i/"; rm "$SB/bin$i/yamale"; d="$SB/bin$i"; fi
+    rest="$rest:$d"
+  done
+  out=$(PATH="${rest#:}" "$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  said=0
+  while IFS= read -r line; do
+    [[ "$line" == "::error::lint-go-advisories: "* && "$line" == *yamale* && "$line" == *PATH* && "$line" == *nothing* && "$line" == *"Req 6.69"* ]] && said=$((said + 1))
+  done <<<"$out"
+  if grep -q '^lint-go-advisories: ' <<<"$out"; then fail "$name" "exit=$rc; an all-green line where nothing could be judged" "$out"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1 naming the cause" "$out"
+  elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; the ::error line does not start with '::error::lint-go-advisories: ' and hold 'yamale', 'PATH', 'nothing' and 'Req 6.69'" "$out"
+  else expect "$name" 2 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-go-advisories tests passed"
