@@ -469,6 +469,37 @@ elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries 
 elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the good binary's row for x_DHC-2026-137181 does not answer 'listed functions present'" "$sec"
 else pass "$name"; fi
 
+# 16: input that parses but has the wrong shape (FR-4). Two binaries: usr/bin/alpha, whose
+# extract.json holds the header only, no body with pkgSymbols, beside case 1's good scan; then
+# case 1's good binary. An extract without its body lists no function, and read as one it would
+# answer no listed package present for an advisory nobody measured. So it is an input error named
+# in alpha's section and in an ::error:: line, alpha gets no row, the walk goes on to the good
+# binary, and the exit is 1.
+name="an extract.json with the header only: an input error named in its section and as ::error::, no row for it, the good binary still reported, exit 1"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/alpha" "$SB/grafana"
+printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}' > "$SB/alpha/extract.json"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"LocalChecker.weight2"},{"pkg":"'"$GRAPH"'","name":"NewLocalChecker"},{"pkg":"'"$OPENFGA"'/internal/check","name":"fastPathUnion"}]' > "$SB/grafana/extract.json"
+for d in alpha grafana; do
+  { scan_head; osv_openfga_graph; finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0; } > "$SB/$d/scan.json"
+done
+ALPHA_BIN="usr/bin/alpha"
+run "$ALPHA_BIN=$SB/alpha" "$GRAFANA_BIN=$SB/grafana"
+# The first section: the lines after the label of alpha, up to the label of the second binary.
+first=$(awk -v s="$ALPHA_BIN" -v e="$GRAFANA_BIN" 'index($0, e) { exit } f { print } index($0, s) { f = 1 }' <<<"$OUT")
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "x_DHC-2026-137181" <<<"$sec")
+annot=$(grep '^::error::' <<<"$ERR" | grep -F -- "$ALPHA_BIN" | grep -F -- "extract.json")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$ALPHA_BIN" <<<"$OUT" || ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "the report does not carry both labels, $ALPHA_BIN and $GRAFANA_BIN" "$OUT"
+elif ! grep -iF -- "input error" <<<"$first" | grep -qF -- "extract.json"; then fail "$name" "no input error in the section of $ALPHA_BIN names extract.json" "$OUT"
+elif grep -qF -e "x_DHC-2026-137181" -e "no advisory affects" <<<"$first"; then fail "$name" "the section of $ALPHA_BIN reads as measured, from an extract without its body" "$first"
+elif [ -z "$annot" ]; then fail "$name" "no ::error:: line on stderr names $ALPHA_BIN and extract.json" "$ERR"
+elif [ "$(grep -cF -- "x_DHC-2026-137181" <<<"$sec")" -ne 1 ]; then fail "$name" "the section of $GRAFANA_BIN does not hold exactly one row for x_DHC-2026-137181" "$OUT"
+elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the row for x_DHC-2026-137181 in the section of $GRAFANA_BIN does not answer 'listed functions present'" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
