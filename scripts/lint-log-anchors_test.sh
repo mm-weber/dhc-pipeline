@@ -371,5 +371,23 @@ out=$(run statements); rc=$?
   | sed 's/^::error file=triage\/vex\/CVE-2026-10035.openvex.json:://' | grep -F "$S352" | grep -qE 'CVE-2026-10035([^0-9]|$)' \
   && pass "an id that is the start of another (CVE-2026-10035 in CVE-2026-100352) is not named by it" || fail "id prefix of another" "rc=$rc" "$out"
 
+# 9s: the closing line counts a cited section that does not name the CVE in
+#     those words, not as a citation that does not resolve: 9l's statement
+#     resolves, so "do not resolve" would send the reader looking for a broken
+#     link that is not there.
+nie_log "" "" ""
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100351, the plugin links no parser (#288)
+
+Evidence kind: function-table
+EOF
+nie vulnerable_code_not_in_execute_path "the pclntab measurement; see triage/LOG.md#$S351."
+out=$(run statements); rc=$?
+last=$(tail -n 1 <<<"$out")
+[ "$rc" -eq 1 ] && grep -qF "lint-log-anchors: 1 vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias" <<<"$last" \
+  && ! grep -qF "do not resolve" <<<"$last" \
+  && pass "the closing line counts it as a section not naming the CVE, not as a citation that does not resolve" || fail "closing line words for F66" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
