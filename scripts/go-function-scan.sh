@@ -139,6 +139,15 @@ while IFS= read -r rel; do
     broken "govulncheck -mode=extract" "$code"
     continue
   fi
+  # govulncheck exits 0 on a binary whose functions it cannot read, its body without functions. Read
+  # on, every advisory would answer no listed package present, an all-clear nobody measured
+  # (Req 6.16), so such an extract is no result.
+  if ! jq -e 'select(type == "object" and has("pkgSymbols")) | .pkgSymbols | length > 0' \
+      "$dir/extract.json" >/dev/null 2>"$tmp/err"; then
+    [ -s "$tmp/err" ] || echo "the extract lists no function" >"$tmp/err"
+    broken "govulncheck -mode=extract" 0
+    continue
+  fi
   : >"$dir/scan.json"
   for db in "$@"; do
     govulncheck -mode=binary -db "$db" -format json "$dir/extract.json" >"$tmp/scan" 2>"$tmp/err" &&
