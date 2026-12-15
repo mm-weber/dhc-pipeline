@@ -240,6 +240,16 @@ out=$(cd "$SB" && TRIVY_FOO=bar run); rc=$?
 grep -qF "TRIVY_FOO" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
 [ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$SB/argv")"
 
+# 15: the refusal holds for a pushed digest read from the registry (Req 6.70;
+#     second review of #536, finding 8). The release scan (build.yml) and the
+#     rescan (rescan.yml) call this script with --remote, and only the pull
+#     request gate without it.
+fresh
+out=$(cd "$SB" && TRIVY_SKIP_DIRS=usr/share/grafana run --remote --platform linux/arm64); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_SKIP_DIRS set, --remote --platform: the scan fails" || fail "TRIVY_SKIP_DIRS set, --remote --platform: the scan fails" "$out"
+grep -qF "TRIVY_SKIP_DIRS" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
+[ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$SB/argv")"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all scan-image tests passed"
