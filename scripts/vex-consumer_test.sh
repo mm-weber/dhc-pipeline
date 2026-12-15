@@ -107,6 +107,11 @@ grep -q -- "--vex $SB/vex/doc.openvex.json" <<<"$argv" && grep -q -- "--show-sup
 # 4b: --vex oci instead of files, the regression check's other reading (ADR 0004)
 out=$(run trivy "$SB/out-trivy3.jsonl" --root "$SB/root" --scan "registry.example/acme/grafana@sha256:aaaa" --vex-oci --remote); rc=$?
 grep -q -- "--vex oci" "$STUB_ARGV" && ! grep -q -- "--vex $SB" "$STUB_ARGV" && pass "trivy --vex-oci: reads the attestation instead of files" || fail "vex oci argv" "$(cat "$STUB_ARGV")"
+#     and starts with none of Trivy's own inputs, as case 8 asks of the file
+#     reading (Req 6.70): consumer-smoke.sh takes this path for ADR 0004's check.
+follows "trivy --vex-oci: --config gets an empty argument" --config ""
+follows "and --ignorefile an empty argument" --ignorefile ""
+follows "and --ignore-policy an empty argument" --ignore-policy ""
 
 # 5: a consumer that fails is a refusal naming it, no half record
 export STUB_GRYPE_RC=3
