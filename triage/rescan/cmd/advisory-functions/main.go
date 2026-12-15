@@ -14,21 +14,24 @@
 //	advisory-functions <entry.json>...
 //
 // Exit 0: every name was found; stdout has one line per entry, its id and how
-// many names it lists. Exit 1: a package lacks a name an entry lists, and
-// stderr has one line per such name, naming the entry, the package and the name,
-// while that entry gets no line on stdout and the entries after it are still
-// checked, so that one refusal hides no other; or a module cannot be fetched at
-// that version, or a package of it cannot be read, and stderr names the entry
-// and the reason in one line. Exit 2: no entry given, or an entry that cannot
+// many names it lists. Exit 1: a package lacks a name an entry lists, or the
+// module at that version has no package of the path an entry gives, and stderr
+// has one line per such name or package, naming the entry, the package and the
+// name or the module's version, while that entry gets no line on stdout and the
+// entries after it are still checked, so that one refusal hides no other; or a
+// module cannot be fetched at that version, or a package of it cannot be read,
+// and stderr names the entry and the reason in one line. Exit 2: no entry given, or an entry that cannot
 // be read.
 package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,7 +92,8 @@ func main() {
 	}
 }
 
-// check is how many names the entry lists, and each one its package lacks.
+// check is how many names the entry lists, and each one its package lacks, or
+// each package its module lacks.
 func check(e entry) (total int, missing []string, err error) {
 	for _, a := range e.Affected {
 		dir, err := download(a.Package.Name, a.DatabaseSpecific.FunctionsReadAt)
@@ -99,6 +103,11 @@ func check(e entry) (total int, missing []string, err error) {
 		for _, imp := range a.EcosystemSpecific.Imports {
 			pkgDir := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(imp.Path, a.Package.Name)))
 			funcs, err := functions(pkgDir)
+			// The module's own coordinates name it, not the cache it was read from.
+			if errors.Is(err, fs.ErrNotExist) {
+				missing = append(missing, a.Package.Name+"@"+a.DatabaseSpecific.FunctionsReadAt+" has no package "+imp.Path)
+				continue
+			}
 			if err != nil {
 				return 0, nil, fmt.Errorf("%s: %v", imp.Path, err)
 			}
