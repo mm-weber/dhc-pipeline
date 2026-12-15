@@ -625,6 +625,32 @@ elif ! holds "$d1" "$ROOT/usr/bin/a_b"; then fail "$name" "$OUTDIR/$d1 does not 
 elif ! holds "$d2" "$ROOT/usr/bin_a/b"; then fail "$name" "$OUTDIR/$d2 does not hold the extract and scan of usr/bin_a/b" "$(cat "$OUTDIR/$d2/extract.json" "$OUTDIR/$d2/scan.json" 2>&1)"
 else pass "$name"; fi
 
+# 13: a module replaced in go.mod is checked at the replacement's version (FR-5, Req 6.69). The
+# extract's module record then carries Replace {Path, Version}, and govulncheck matches the
+# replacement's version, so the names are checked there too. The record is grafana's own, taken
+# as it is from the review run of 2026-12-15: github.com/coreos/go-systemd/v22 v22.7.0 replaced by
+# the same path at v22.6.0. Made up for this case: x_DHC-2026-000002, an entry for that module.
+# advisory-functions is called once, -version v22.6.0, never v22.7.0.
+name="a replaced module (go-systemd v22.7.0 => v22.6.0): advisory-functions -version v22.6.0, the replacement's version, never v22.7.0"
+fresh
+printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}' \
+  '{"path":"github.com/grafana/grafana/pkg/cmd/grafana","main":{"Path":"github.com/grafana/grafana","Version":"(devel)","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null},"goVersion":"go1.25.9","goos":"linux","goarch":"amd64","modules":[{"Path":"github.com/coreos/go-systemd/v22","Version":"v22.7.0","Replace":{"Path":"github.com/coreos/go-systemd/v22","Version":"v22.6.0","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null},"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null}],"pkgSymbols":[{"pkg":"github.com/coreos/go-systemd/v22/journal","name":"Send"}]}' \
+  > "$FIX/extract.json"
+printf '%s\n' '{"schema_version":"1.3.1","id":"x_DHC-2026-000002","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","aliases":["CVE-2026-000002"],"summary":"Made up for this suite: an entry for a module that grafana replaces","details":"Made up for this suite","affected":[{"package":{"name":"github.com/coreos/go-systemd/v22","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"22.0.0"},{"fixed":"22.8.0"}]}],"ecosystem_specific":{"imports":[{"path":"github.com/coreos/go-systemd/v22/journal","symbols":["Send"]}]},"database_specific":{"functions_read_at":"v22.7.0"}}],"references":[{"type":"FIX","url":"https://example.com/fix"}]}' \
+  > "$ADV/x_DHC-2026-000002.json"
+bin="$ROOT/usr/share/grafana/bin/grafana"
+elf "$bin"
+run file:///db1
+dir="$OUTDIR/usr_share_grafana_bin_grafana"
+want_call="advisory-functions -version v22.6.0 $ADV/x_DHC-2026-000002.json"
+n_af=$(grep -c '^advisory-functions ' "$CALLS")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif grep -q '^advisory-functions .*v22\.7\.0' "$CALLS"; then fail "$name" "advisory-functions called at v22.7.0, the version go.mod replaced" "--- calls:" "$(cat "$CALLS")"
+elif [ "$n_af" -ne 1 ] || ! called "$want_call"; then fail "$name" "not exactly one call: $want_call" "--- calls:" "$(cat "$CALLS")"
+elif [ -e "$dir/unverified" ]; then fail "$name" "$dir holds unverified, where advisory-functions found the names" "$(cat "$dir/unverified")"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
