@@ -35,7 +35,9 @@ fresh() { # sandbox with a compiled vex dir, an exception file and a stub trivy
   printf '{"statements":[]}\n' > "$SB/vex/grafana.openvex.json"
   # The aperture comes from the policy file in the working directory
   # (Req 6.49): what the scanner is asked for is what the catalogue declared.
-  printf 'triage:\n  aperture: [CRITICAL, HIGH]\n  ceilings: {CRITICAL: 30d, HIGH: 90d}\n  kev_ceiling: 14d\n  expiry_warning: 14d\n  kev_feed: https://example.invalid/kev.json\n' > "$SB/catalogue-policy.yaml"
+  # The database's address is declared there too, as feeds.trivy-db, with the
+  # real file's value (Req 7.13).
+  printf 'triage:\n  aperture: [CRITICAL, HIGH]\n  ceilings: {CRITICAL: 30d, HIGH: 90d}\n  kev_ceiling: 14d\n  expiry_warning: 14d\n  kev_feed: https://example.invalid/kev.json\nfeeds:\n  trivy-db: ghcr.io/aquasecurity/trivy-db:2\n' > "$SB/catalogue-policy.yaml"
   cat > "$SB/bin/trivy" <<'STUB'
 #!/usr/bin/env bash
 # Record the invocation, then write the report trivy would have written.
@@ -191,6 +193,21 @@ out=$(cd "$SB" && TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 run); rc=$
 [ -e "$SB/argv" ] && pass "and trivy is called" || fail "and trivy is called" "$out"
 db=$(cat "$SB/db-repository" 2>/dev/null || echo "<trivy not called>")
 [ "$db" = "ghcr.io/aquasecurity/trivy-db:2" ] && pass "with the declared database address" || fail "with the declared database address" "trivy saw: $db"
+
+# 12: the database's address passes only with the value the policy file
+#     declares, feeds.trivy-db (Req 6.70, 7.13). A step can write another
+#     address to $GITHUB_ENV in the heredoc form, which the workflow lint does
+#     not see (second review of #536, finding 7); the scan would then read a
+#     database the policy does not name, and the attestation would still name
+#     the declared one.
+fresh
+out=$(cd "$SB" && TRIVY_DB_REPOSITORY=example.invalid/trivy-db:2 run); rc=$?
+[ "$rc" -ne 0 ] && pass "another database address: the scan fails" || fail "another database address: the scan fails" "$out"
+grep -qF "TRIVY_DB_REPOSITORY" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
+grep -qF "example.invalid/trivy-db:2" <<<"$out" && pass "the address it holds" || fail "the address it holds" "$out"
+grep -qF "ghcr.io/aquasecurity/trivy-db:2" <<<"$out" && pass "and the declared one" || fail "and the declared one" "$out"
+grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
+[ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$SB/argv")"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
