@@ -27,7 +27,8 @@
 # Case 1 holds a start that prints its text: valkey's check as the spec's
 # table writes it, against the output valkey 9.2.2 printed when started on
 # 2026-12-15. Case 2 holds a start that does not: the same check against the
-# made-up fault of the spec's table, measured the same day.
+# made-up fault of the spec's table, measured the same day. Case 3 guards that
+# the lines a failed start shows open no workflow command of their own.
 #
 # No case runs the real docker. Every case puts a fake docker first on PATH,
 # a script written into its sandbox. It appends each call's arguments to the
@@ -108,6 +109,16 @@ follows() { # output, line start, needles...
   while IFS= read -r line; do
     if [ "$found" -eq 0 ]; then [[ "$line" == "$start"* ]] && found=1; continue; fi
     [ $# -gt 0 ] && [[ "$line" == *"$1"* ]] && shift
+  done <<<"$out"
+  [ "$found" -eq 1 ] && [ $# -eq 0 ]
+}
+# follows_lines: as follows, each needle a whole line of the output, equal to
+# it, not held in it
+follows_lines() { # output, line start, lines...
+  local out="$1" start="$2" line found=0; shift 2
+  while IFS= read -r line; do
+    if [ "$found" -eq 0 ]; then [[ "$line" == "$start"* ]] && found=1; continue; fi
+    [ $# -gt 0 ] && [ "$line" = "$1" ] && shift
   done <<<"$out"
   [ "$found" -eq 1 ] && [ $# -eq 0 ]
 }
@@ -270,6 +281,53 @@ elif ! follows "$out" "$start" "$fault1" "$fault2"; then
 elif [ "$runs" -ne 1 ]; then fail "$name" "exit=$rc; the fake recorded $runs run calls, wanted 1: the image is started once" "$seen"
 elif ! grep -qxF "rm"$'\t'"-f"$'\t'"$CID" <<<"$calls"; then fail "$name" "exit=$rc; the fake recorded no call rm -f $CID: the container is removed whatever happened" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
+
+# 3: the lines a failed start shows open no workflow command of their own (Req 5.12; a guard).
+# The lines shown under the error are text the image prints: nobody in this
+# repository wrote them, and the runner reads a line of a step's output that
+# opens with '::' as a workflow command, so a line the image prints could add
+# an annotation of its own or mask text in the log. scripts/definition-of.sh
+# guards registry text in the same place (its suite's case 7d). The three
+# lines are made up: a forged error, a mask of the text that was due, and the
+# first line of case 2's measured fault. valkey's check and version as in
+# case 2, the container stopped, so the start fails. Exit 1. Over both
+# streams exactly one line opens with '::', leading blanks being no escape:
+# the script's own ::error line of valkey on linux/amd64, on standard output,
+# holding Req 5.12. The three lines are shown after it, in their order, each
+# a line of its own equal to the mark '| ' and the line, so none of them
+# opens a command. No Python trace. A failure of this case shows every line
+# of the script's output behind the name of its stream, so the suite, run in
+# a workflow, does not replay the forged lines as commands itself
+fresh
+def valkey 9.2.2
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+forged1='::error::forged by the image'
+forged2='::add-mask::v=9.2.2'
+fault1='Error loading shared library libssl.so.3: No such file or directory (needed by /usr/local/bin/valkey-server)'
+logs "$forged1" "$forged2" "$fault1"
+running=false
+ref=ghcr.io/acme/imgs/valkey@sha256:5f0c1e2d3b4a59687766554433221100ffeeddccbbaa99887766554433221100
+run valkey "$ref" linux/amd64
+name="the lines a failed start shows open no workflow command: exit 1, the script's own ::error the one line opening with '::', each line of the image shown behind '| '"
+start="::error title=smoke::valkey linux/amd64: "
+marked=$(printf '%s' "${out:+$out$'\n'}" | sed 's/^/stdout: /'; sed 's/^/stderr: /' "$SB/stderr"; [ -z "$calls" ] || shown "$calls")
+commands=$(grep -cE '^[[:space:]]*::' <<<"$all")
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
+  || ! [ "$(cat "$SB/logs")" = "$forged1"$'\n'"$forged2"$'\n'"$fault1" ]; then
+  fail "$name" "the sandbox is not as written: the smoke map is not valkey's check alone, valkey's image.yaml does not read as its image: line and VERSION 9.2.2, or the fake's logs are not the two forged lines and the fault's first line"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$marked"
+elif ! one_line "$out" "$start" "Req 5.12"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'Req 5.12'" "$marked"
+elif [ "$commands" -ne 1 ]; then
+  fail "$name" "exit=$rc; $commands lines over both streams open with '::' (leading blanks counted), wanted 1, the script's own error; the lines that open a workflow command:" \
+    "$(grep -E '^[[:space:]]*::' <<<"$all" | sed 's/^/command: /')" "$marked"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$marked"
+elif ! follows_lines "$out" "$start" "| $forged1" "| $forged2" "| $fault1"; then
+  fail "$name" "exit=$rc; the image's lines are not shown on standard output after the ::error line, each a line of its own behind the mark '| ', in this order:" \
+    "want: | $forged1" "want: | $forged2" "want: | $fault1" "$marked"
+else expect "$name" 1 "$rc" "$marked"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
