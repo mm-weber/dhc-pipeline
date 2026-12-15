@@ -186,6 +186,62 @@ elif ! cmp -s "$FIX/extract.json" "$dir/extract.json"; then fail "$name" "$dir/e
 elif ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir/scan.json is not there or is not what govulncheck -mode=binary printed" "$(ls -la "$dir" 2>&1)"
 else pass "$name"; fi
 
+# 3: a binary gofunc-address refuses is written as refused and read no further (FR-3, Req 6.16).
+# Two stripped binaries. For usr/bin/alpha, gofunc-address exits 1 with the line it prints for a Go
+# release it does not know; usr/local/bin/webhook is read as in case 2. alpha's directory holds
+# refused, the reason without gofunc-address's "gofunc-address: <path>: " in front, and no extract
+# or scan: govulncheck's fallback on a binary without go:func.* prints every function as found, so
+# it must not run on it. One refusal stops nothing else: webhook is read, and the exit is 0.
+name="gofunc-address refuses one of two stripped binaries: refused holds its reason, no objcopy, no govulncheck, no extract or scan for it; the other read as usual; exit 0"
+fresh
+standin readelf <<'SH'
+# The section headers of a binary built with -s: no .symtab, no .strtab.
+cat <<'OUT'
+There are 4 section headers, starting at offset 0x2000:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
+  [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
+  [ 3] .go.buildinfo     PROGBITS        0000000000403000 001c00 000100 00  WA  0   0 16
+OUT
+SH
+standin gofunc-address <<'SH'
+# Refuses usr/bin/alpha as gofunc-address refuses a Go release it does not know; reads the rest.
+case "$1" in
+  */usr/bin/alpha)
+    printf 'gofunc-address: %s: built by "go1.28.0": a Go release whose module record this command does not know\n' "$1" >&2
+    exit 1 ;;
+esac
+echo 0x36707e0
+SH
+standin objcopy <<'SH'
+# objcopy ... <input> <output>: the output is the input with one line added.
+in=${@: -2:1}; out=${@: -1}
+if [ ! "$in" -ef "$out" ]; then cp -- "$in" "$out"; fi
+printf 'go:func.* added\n' >> "$out"
+SH
+alpha="$ROOT/usr/bin/alpha"; webhook="$ROOT/usr/local/bin/webhook"
+elf "$alpha"; elf "$webhook"
+run file:///db1
+adir="$OUTDIR/usr_bin_alpha"; wdir="$OUTDIR/usr_local_bin_webhook"
+reason='built by "go1.28.0": a Go release whose module record this command does not know'
+read_alpha=$(grep -E '^(objcopy|govulncheck) ' "$CALLS" | grep -F -e "$alpha" -e "$adir")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif ! called "gofunc-address $alpha"; then fail "$name" "no call: gofunc-address $alpha" "--- calls:" "$(cat "$CALLS")"
+elif [ ! -f "$adir/refused" ]; then fail "$name" "no file $adir/refused" "$(ls -la "$adir" 2>&1)"
+elif [ "$(cat "$adir/refused")" != "$reason" ]; then fail "$name" "$adir/refused does not hold exactly: $reason" "--- it holds:" "$(cat "$adir/refused")"
+elif [ -e "$adir/extract.json" ] || [ -e "$adir/scan.json" ]; then fail "$name" "$adir holds an extract or a scan of a refused binary" "$(ls -la "$adir" 2>&1)"
+elif [ -n "$read_alpha" ]; then fail "$name" "objcopy or govulncheck called for the refused binary" "$read_alpha"
+elif ! called "gofunc-address $webhook"; then fail "$name" "no call: gofunc-address $webhook" "--- calls:" "$(cat "$CALLS")"
+elif ! grep -qF -- "objcopy --add-symbol go:func.*=0x36707e0,global $webhook " "$CALLS"; then fail "$name" "no objcopy call for $webhook" "--- calls:" "$(cat "$CALLS")"
+elif ! called "govulncheck -mode=binary -db file:///db1 -format json $wdir/extract.json"; then fail "$name" "no call: govulncheck -mode=binary -db file:///db1 -format json $wdir/extract.json" "--- calls:" "$(cat "$CALLS")"
+elif ! cmp -s "$FIX/extract.json" "$wdir/extract.json" || ! cmp -s "$FIX/scan.json" "$wdir/scan.json"; then fail "$name" "$wdir does not hold the extract and scan govulncheck printed" "$(ls -la "$wdir" 2>&1)"
+elif [ -e "$wdir/refused" ]; then fail "$name" "$wdir holds refused, where gofunc-address read it" "$(cat "$wdir/refused")"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
