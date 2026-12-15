@@ -29,7 +29,9 @@
 # 2026-12-15. Case 2 holds a start that does not: the same check against the
 # made-up fault of the spec's table, measured the same day. Case 3 guards that
 # the lines a failed start shows open no workflow command of their own, and
-# case 4 that a carriage return inside one opens none after it.
+# case 4 that a carriage return inside one opens none after it. Case 5 holds a
+# start whose check names an entrypoint: grafana's check as the spec's table
+# writes it, on linux/arm64, the declared entrypoint replacing the image's own.
 #
 # No case runs the real docker. Every case puts a fake docker first on PATH,
 # a script written into its sandbox. It appends each call's arguments to the
@@ -380,6 +382,58 @@ elif ! follows "$out_pieces" "$start" "forged by the image" "$fault1"; then
 elif ! follows_lines "$out" "$start" "| $fault1"; then
   fail "$name" "exit=$rc; the fault line is not shown on standard output after the ::error line, a line of its own behind the mark '| '" "want: | $fault1" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
+
+# 5: a check that names an entrypoint replaces the image's own with it (Req 5.11).
+# grafana's check, as the spec's table writes it: entrypoint [grafana], args
+# [--version], the image must print 'grafana version ${VERSION}', ${VERSION}
+# standing for vars.VERSION of image/grafana/image.yaml, here 13.1.11. The
+# check names the entrypoint because the image's own is grafana server
+# --homepath=... --config=..., so --version given to it starts the whole
+# server (measured 2026-12-15), while grafana --version printed 'grafana
+# version 13.1.11' and exited 0. The fake's logs print that line, and the
+# container has stopped. The image reference is a made-up digest of the
+# sandbox's repository; the platform is linux/arm64, passed as given. Exit 0.
+# Standard output is one line, the notice of grafana on linux/arm64, holding
+# the line the text was found in, whole, and Req 5.11; no ::error line on
+# either stream, no Python trace. The fake recorded one start, and that run
+# call is, argument by argument, the one the contract writes: run -d
+# --network none --read-only --cap-drop ALL --security-opt no-new-privileges
+# --platform linux/arm64 --entrypoint grafana, the image reference,
+# --version. So the entrypoint's one part stands in --entrypoint before the
+# reference and no further part after it, and the arguments follow as
+# declared. And it recorded the container's removal, rm -f of the id the
+# start printed
+fresh
+def grafana 13.1.11
+policy 'active_set: [grafana]' 'smoke:' '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'"
+logs 'grafana version 13.1.11'
+running=false
+ref=ghcr.io/acme/imgs/grafana@sha256:0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e
+run grafana "$ref" linux/arm64
+name="a check that names an entrypoint replaces the image's own: exit 0, one notice of grafana on linux/arm64 holding the line and Req 5.11, the image started with --entrypoint grafana before its reference, then removed"
+start="::notice title=smoke::grafana linux/arm64: "
+line='grafana version 13.1.11'
+errors=$(grep -c '^::error' <<<"$all")
+runs=$(grep -c "^run"$'\t' <<<"$calls")
+start_call=$(grep -m1 "^run"$'\t' <<<"$calls")
+want=(run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges --platform linux/arm64 --entrypoint grafana "$ref" --version)
+want_call=$(IFS=$'\t'; printf '%s' "${want[*]}")
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"grafana": {"entrypoint": ["grafana"], "args": ["--version"], "text": "grafana version ${VERSION}"}}' \
+  || ! reads_as "$SB/root/image/grafana/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/grafana" and y["vars"]["VERSION"] == "13.1.11"' \
+  || ! [ "$(cat "$SB/logs")" = "$line" ]; then
+  fail "$name" "the sandbox is not as written: the smoke map is not grafana's check alone, grafana's image.yaml does not read as its image: line and VERSION 13.1.11, or the fake's logs are not the measured line"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$seen"
+elif ! one_line "$out" "$start" "$line" "Req 5.11"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds the line '$line' and 'Req 5.11'" "$seen"
+elif [ "$(wc -l <<<"$out")" -ne 1 ]; then fail "$name" "exit=$rc; standard output holds $(wc -l <<<"$out") lines, wanted the notice alone" "$seen"
+elif [ "$errors" -ne 0 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted none: the text appeared" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+elif [ "$runs" -ne 1 ]; then fail "$name" "exit=$rc; the fake recorded $runs run calls, wanted 1: the image is started once" "$seen"
+elif [ "$start_call" != "$want_call" ]; then
+  fail "$name" "exit=$rc; the run call is not, argument by argument, the one the contract writes: the check names the entrypoint grafana, so --entrypoint grafana stands before the image reference" "$(shown "$want_call" | sed 's/^call: /want: /')" "$seen"
+elif ! grep -qxF "rm"$'\t'"-f"$'\t'"$CID" <<<"$calls"; then fail "$name" "exit=$rc; the fake recorded no call rm -f $CID: the container is removed whatever happened" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
