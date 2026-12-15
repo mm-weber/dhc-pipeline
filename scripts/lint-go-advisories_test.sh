@@ -228,6 +228,26 @@ if fresh "$name"; then
   else expect "$name" 1 "$rc" "$out"; fi
 fi
 
+# 5: an entry with no reference of type FIX is refused by name (Req 6.69): the entry names the fix its
+# functions were derived from, so review can read the one against the other. The schema reads one
+# value at a time and cannot say "at least one of this kind", so the script says it. The fault: the
+# good entry's FIX reference turned into WEB, a type the schema admits. One annotation for that file,
+# its reason holding "reference" and "FIX".
+name="an entry with no reference of type FIX is refused by name: one ::error line saying so, no all-green line"
+if fresh "$name" && fault "$name" 's/^      "type": "FIX",$/      "type": "WEB",/'; then
+  start="::error file=triage/go-advisories/x_DHC-2026-137181.json::lint-go-advisories: "
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  said=0
+  while IFS= read -r line; do
+    [[ "$line" == "$start"*reference*" (Req 6.69)" && "$line" == *FIX* ]] && said=$((said + 1))
+  done <<<"$out"
+  if [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one entry without a FIX reference" "$out"
+  elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; no line starts with '$start', holds 'reference' and 'FIX' and ends with ' (Req 6.69)'" "$out"
+  elif grep -q '^lint-go-advisories: ' <<<"$out"; then fail "$name" "exit=$rc; an all-green line where the entry names no fix" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-go-advisories tests passed"
