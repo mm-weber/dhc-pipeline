@@ -28,7 +28,10 @@
 # GitHub's API as the start's evidence:
 #   ::notice title=smoke::<definition> <platform>: started, printed '<the output line holding the text>' (Req 5.11)
 # Exit 1: it did not. One ::error title=smoke:: line naming the definition,
-# the platform and the text expected (Req 5.12). Exit 2: a usage error, a
+# the platform and the text expected (Req 5.12), then the last 20 lines of
+# the container's output, standard output and standard error together, in
+# the order the last docker logs read held them, so the reason (a missing
+# library, say) stands under the error. Exit 2: a usage error, a
 # definition smoke_check refuses (its own line on standard error), or an
 # image.yaml without vars.VERSION.
 set -euo pipefail
@@ -84,4 +87,5 @@ while :; do
 done
 
 echo "::error title=smoke::${DEF} ${PLATFORM}: did not print '${text}' (Req 5.12)"
+tail -n 20 <<<"$output"
 exit 1
