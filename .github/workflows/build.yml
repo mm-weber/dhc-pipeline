@@ -588,9 +588,9 @@ jobs:
         id: trivy
         if: github.event_name == 'pull_request'
         env:
-          # DRILL (batch 3 pull request A, Req 6.70): one Trivy setting on this
-          # step; the scan must refuse it by name. The next commit removes it.
-          TRIVY_SKIP_DIRS: usr/local/bin
+          # CONTROL (batch 3 pull request A, Req 6.70): the drill's setting is
+          # gone; this comment only builds the canary once more. The next commit
+          # removes it.
           REF: ${{ steps.localreg.outputs.ref }}
           DIGEST: ${{ steps.localreg.outputs.digest }}
           TAGS: ${{ steps.meta.outputs.tags }}
