@@ -1,0 +1,10 @@
+{
+  "id": "smoke-proof_20261215",
+  "type": "feature",
+  "status": "pending",
+  "created_at": "2026-12-15T09:00:00Z",
+  "updated_at": "2026-12-15T09:00:00Z",
+  "description": "Every image of an active definition started once before it is published: on a pull request the linux/amd64 build, on a release every platform manifest of the pushed digest before its scan, signature and tags, each with no network, a read-only root filesystem and no capabilities, and held to print its declared text with its version within 60 seconds; the check declared per definition in the policy file and held there in validation; a changed check built in its pull request. After valkey 9.2.2 was published on 2026-12-14 without a start, and ten nightly publishes in thirty nights went out the same way (the owner's option B of 2026-12-15; Req 5.11 to 5.14 added, 7.7 amended; task 17.5)",
+  "spec_path": "conductor/tracks/smoke-proof_20261215/spec.md",
+  "plan_path": "conductor/tracks/smoke-proof_20261215/plan.md"
+}

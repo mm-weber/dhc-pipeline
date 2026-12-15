@@ -1128,7 +1128,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
       Option C was rejected because a fork proves the fork; option A because the owner's
       successor cut (task 12.1) waits on nobody's bad day.
 
-14. **Proof kinds per definition: the functional proof is declared, the chart probe stays the default, a `none` with a reason is admitted, image-level smoke proofs are the next kind (Req 5.8 to 5.10, 7.7; onboarding research of 2026-10-15; decided 2026-10-15, the date dropped 2026-10-16)**
+14. **Proof kinds per definition: the functional proof is declared, the chart probe stays the default, a `none` with a reason is admitted, image-level smoke proofs are the next kind (Req 5.8 to 5.10, 7.7; onboarding research of 2026-10-15; decided 2026-10-15, the date dropped 2026-10-16; the smoke proof amended 2026-12-15 into a start of every image, Req 5.11 to 5.14)**
     - **Context**: the drill definition of task 16.2 was the first definition to join the
       catalogue through its own gates (every one of today's seven arrived with the greenfield
       seed of 2026-09-08), and it could not: a pull request that adds a definition must
@@ -1208,6 +1208,38 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
       no surveyed catalogue proves a chart against a candidate image inside the image's own
       pull request; H because Decision 6 measured the frontend as non-reproducible; I because
       the chart pin would still need a declared first-release state before the first install.
+    - **Amendment (2026-12-15, the owner's option B of that day; Req 5.11 to 5.14, 7.7)**: the
+      `smoke` proof is built as a start of every image, not as a kind for the images no chart
+      deploys. What moved it: on 2026-12-14 valkey 9.2.2 was published (#432, build run
+      49225426072) without a start, the valkey chart pins 9.1.3-compat and runs the `-compat`
+      tag alone, so the plain valkey image had never been started by a test at any version; and
+      the nightly published ten new package sets on six of the thirty nights to 2026-12-14 with
+      no pull request (Req 2.15 to 2.17), none of them started. A chart proves an image only
+      after it is published, so a kind chosen instead of a chart would have left both gaps open.
+      The options were A, a start for the images no chart deploys only (today none, so nothing
+      would have changed); B, a start for every image; C, none. B restores the first invariant
+      of the 2026-10-15 research for every image: the candidate is tested before it is tagged.
+      What it is: one start of the image with no network, a read-only root filesystem and no
+      capabilities, on a pull request the linux/amd64 build the runner loads, on a release every
+      platform manifest of the pushed digest by its own digest, after the manifests are
+      enumerated and before the release-time scan, arm64 under the binfmt the job registers for
+      its build (5.11). It must print the definition's declared text, `${VERSION}` replaced by
+      the definition's version, within 60 seconds; the exit code is not judged (5.12). The
+      check is declared per definition under `smoke:` in the policy file, beside `products:`,
+      read by `scripts/definition-lib.sh` alone and held by `scripts/lint-smoke.sh` (5.13, 7.7); a
+      pull request that changes a check builds its definition (5.14). Measured on 2026-12-15
+      on the seven published images: `--version` for both valkey images, `grafana --version`
+      with the entrypoint replaced (given to the image's own entrypoint, `grafana server …`,
+      the flag starts the server), no arguments for the three cert-manager binaries, which
+      have no version flag and print their version before they look for a cluster, and none
+      for hardened-app, which prints its version as it starts serving. `proofs:` keeps its two
+      kinds; a `smoke` kind there stays refused, since every definition now carries a start
+      beside its proof, and a `none` still names a definition no chart proves in a cluster.
+      The DHI `tests:` block, the first candidate above, is not taken, the owner's call of
+      2026-12-15 on the track's open question 1 (option A, this repository's own step): no public definition uses it (GitHub's code search of
+      docker-hardened-images/catalog for `exit-code`, 2026-12-15, finds the schema and three
+      guides), so how the frontend runs it is not documented, its `commands` are strings and
+      none of the seven images carries a shell.
 
 15. **SLSA Build L2: provenance generated from the platform's signed claims, verifiable by consumers, demanded from the successor's epoch (Req 2.9, 2.10, 2.23, 2.25, 2.27 to 2.30, 7.7, 9.19; SLSA v1.2; decided 2026-10-28, amended 2026-11-11)**
     - **Context**: the catalogue aims at SLSA Build L2. Measured against SLSA v1.2 (released
@@ -1766,16 +1798,18 @@ as the digest, so the archive checksum moves with the version (finding F15); dig
 updates automerge behind the required checks (Req 3.12). Before cluster C they were
 hand-pinned and untracked, the gap `chart/cert-manager/chart.yaml` recorded.
 
-### Onboarding a definition (Req 1.13 to 1.16, 5.8 to 5.10; Decision 14)
+### Onboarding a definition (Req 1.13 to 1.16, 5.8 to 5.13; Decision 14)
 
 ```
 pull request 1: image/<name>/image.yaml + the active_set entry
                 + proofs.<name>: {kind: none, reason}
+                + smoke.<name>: {args, text} (5.13)
   ─► validate: lint-active-set (the entry names a directory, no group split)
       lint-probes: "<name>: proof none, <reason>" (5.9); no chart, nothing fails
-  ─► build gate: the definition compiles; the scan gate names every uncovered finding (6.1)
+  ─► build gate: the definition compiles; its start prints its text (5.11, 5.12);
+      the scan gate names every uncovered finding (6.1)
   ─► e2e: no component, because no chart deploys <name>
-  ─► merge ─► main builds, scans, signs, attests, tags ─► a published digest exists
+  ─► merge ─► main builds, starts every platform, scans, signs, attests, tags ─► a published digest exists
 pull request 2: chart/<name>/ (deploys: [<name>], probe: <registration>)
                 + the harness.Components entry (test/harness/harness.go)
                 + the componentSpecs entry (test/e2e/components_test.go); the e2e
@@ -1784,8 +1818,8 @@ pull request 2: chart/<name>/ (deploys: [<name>], probe: <registration>)
   ─► chart gate: render + Kyverno (the reference is a digest; the registry is not consulted)
   ─► e2e: plain install against the published digest (no base state on main) ─► the probe
   ─► merge; from here every change rides the chart-pin bump (5.6)
-a definition no chart will ever deploy keeps its none entry, named on every run, until a
-smoke proof exists for it (17.5); deactivating it removes the entry with its line (5.10)
+a definition no chart will ever deploy keeps its none entry, named on every run, its
+smoke check its only test (5.11); deactivating it removes the entry with its line (5.10)
 ```
 
 ## Components and Interfaces
@@ -2485,6 +2519,8 @@ ports:
 | An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
+| A start of an image does not print its definition's smoke text within 60 seconds (from task 17.5) | the build fails at the start naming the definition and the platform, the start's last lines in the log; on main nothing is scanned, signed or tagged and the pushed digest stays untagged | 5.11, 5.12 |
+| An active definition has no smoke check, a check names a definition outside the active set, or a check has no text (from task 17.5) | validate.yml fails naming the entry | 5.13 |
 | A tag-referenced digest carries more than one OpenVEX attestation | daily invariants step fails the rescan run naming it; the next re-attestation replaces | 6.44, 6.45 |
 | Exception expiry exceeds its ceiling for the finding's severity or KEV status | validate.yml fails (outer ceiling), the scan gate fails naming the exception (tier), the rescan reports it daily (KEV status moved) | 6.11, 6.50, 6.51 |
 | An exception's `decided_at` or `expired_at`, or a compat decision's `decided_at` or `review_by`, carries a time of day or is otherwise not a plain `YYYY-MM-DD` date | refused by name, never cut to its day and never skipped: validate.yml fails (the accepted-risk lint, the compat lint), the tier check counts the entry as a breach in the gate and the rescan, and the VEX compiler writes no document | 6.7, 6.11, 6.50, 6.51, 4.5, 4.8 |

@@ -3,7 +3,7 @@
 **Track ID:** held-rows_20261211
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-11
-**Status:** [~] phase 0 merged 2026-12-14 (#522, 2d61c98), phase 1 in review (#526)
+**Status:** [~] phase 0 merged 2026-12-14 (#522, 2d61c98), phase 1 merged 2026-12-15 (#526, 80b322e); the first rescan on main after it still to be read
 
 ## Overview
 
@@ -46,20 +46,20 @@ Tests in `triage/rescan/status_test.go` and `page_test.go`. The fixture is the e
 - [x] **1.9 The event replayed** (FR-5): the fixture through `rescan-status`, issue and page rendered; every number and every row but the mark equal to what main's tool renders from the same input
 - [x] **1.10 The documents** (FR-7): the manual's paragraphs on a failed and on a skipped digest, one troubleshooting row; `docs/lanes.md`'s box on Req 6.63; design.md's "from task 24.2" made present
 - [x] **1.11 The record** (FR-6): ledger rows 6.63 and 6.64, the mark awaiting a day a digest is held; one LOG entry; `tasks.md` 24.1 and 24.2 ticked
-- [ ] **1.12 The pull request**: title `feat: a held finding says since when and why (Req 6.63, 6.64; task 24.2)`, a TL;DR, grafana's card and one row before and after from 1.9's render; its mergeable state read after the checks; the owner merges (checkpoint)
+- [x] **1.12 The pull request**: title `feat: a held finding says since when and why (Req 6.63, 6.64; task 24.2)`, a TL;DR, grafana's card and one row before and after from 1.9's render; its mergeable state read after the checks; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
 - [x] (2026-12-14) `go vet ./...` and `go test ./...` in `triage/rescan` green; every script suite runs in validate
 - [x] (2026-12-14) `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
-- [ ] The pull request's validate run green on its last commit
+- [x] (2026-12-15) The pull request's validate run green on its last commit, 3422cc1, every check green
 - [ ] The first rescan on main after the merge read: the status published, no row marked held on a day every digest is re-attested
 
 ## Final verification
 
 - [ ] FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG or this plan
-- [ ] Two pull requests merged by squash
-- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made in the next track's phase 0 pull request
+- [x] Two pull requests merged by squash (#522 as 2d61c98, #526 as 80b322e)
+- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made once the first rescan after #526 is read: not in track smoke-proof_20261215's phase 0 pull request (#529), which was opened before #526 merged and before that rescan could run, but in its next one
 
 ## Deviations log
 
