@@ -425,6 +425,18 @@ elif grep -qF -- "not measured" <<<"$sec"; then fail "$name" "the section says n
 elif grep -q '^::error::' <<<"$ERR"; then fail "$name" "an ::error:: line, where the input is good" "$ERR"
 else pass "$name"; fi
 
+# 14: called with no argument. An empty report would read as a step that found nothing, so the
+# script refuses: exit 2, as the other scripts do for usage, a usage line on stderr that gives the
+# form <label>=<directory>, and nothing on stdout, the job summary.
+name="no argument: exit 2, a usage line naming <label>=<directory> on stderr, nothing on stdout"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+run
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 2 ]; then fail "$name" "exit=$RC, wanted 2" "$OUT" "--- stderr:" "$ERR"
+elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty" "$OUT"
+elif ! grep -i -- "usage" <<<"$ERR" | grep -qF -- "<label>=<directory>"; then fail "$name" "no line on stderr gives the usage with <label>=<directory>" "$ERR"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
