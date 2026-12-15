@@ -163,6 +163,19 @@ jobs:
             # claims" stays an assumption (Req 6.9).
             names="$names $(printf '%s\n' "$changed" \
               | sed -nE 's#^triage/accepted-risk/([^/]+)\.ya?ml$#\1#p')"
+            # A smoke check is keyed by its definition in catalogue-policy.yaml's
+            # smoke: map, so a change to one builds exactly that definition, as
+            # an accepted-risk file rebuilds its image, and its start runs in
+            # the pull request that writes it. Without this a text the image
+            # never prints passes review and is found at that image's next
+            # build, which may be the pull request of an urgent fix (Req 5.14).
+            # smoke_changed (definition-lib.sh) compares the base's policy file
+            # with the head's: a check added, edited or removed names its
+            # definition. The first pull request carrying the smoke: map's
+            # checks builds every definition (its base has none), so all seven
+            # are started before it merges.
+            git show "origin/${BASE_REF}:catalogue-policy.yaml" > "${RUNNER_TEMP}/base-policy.yaml"
+            names="$names $(smoke_changed "${RUNNER_TEMP}/base-policy.yaml" catalogue-policy.yaml)"
           else
             if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then range="HEAD~1...HEAD"; else range="${BEFORE}...${GITHUB_SHA}"; fi
             # push_selection (definition-lib.sh) is the one statement of what a
