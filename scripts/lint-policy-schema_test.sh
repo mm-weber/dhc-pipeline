@@ -706,6 +706,16 @@ if ! one_line "$out" "$at" "Req 7.12"; then fail "$name" "exit=$rc; no line star
 elif one_line "$out" "${at}Unexpected element"; then fail "$name" "exit=$rc; the line of 'smoke.valkey.text' says 'Unexpected element': the key is refused as one the schema does not name, its value was not judged" "$out"
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one violation" "$out"
 else expect "$name" 1 "$rc" "$out"; fi
+# a text of blanks alone is found in any output that holds blanks, so it passes the start as an empty text does, and the schema refuses it so that no reader
+# needs to (FR-3; Req 5.12, 5.13). The fault is three spaces and no line break, so yamale's reason stays on one line; the same annotation is wanted as above
+name="a smoke check whose text is blanks alone fails naming smoke.valkey.text: blanks are found in any output that holds them"
+fresh; printf "smoke: {valkey: {args: [--version], text: '   '}}\n" >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+errors=$(grep -c '^::error' <<<"$out")
+if ! one_line "$out" "$at" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$at' and holds 'Req 7.12'" "$out"
+elif one_line "$out" "${at}Unexpected element"; then fail "$name" "exit=$rc; the line of 'smoke.valkey.text' says 'Unexpected element': the key is refused as one the schema does not name, its value was not judged" "$out"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one violation" "$out"
+else expect "$name" 1 "$rc" "$out"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
