@@ -149,6 +149,34 @@ fault() { # the case's name, sed expression
   return 1
 }
 
+# jq_fault: the good entry turned into a faulty one by a jq filter and written into the sandbox under the given
+# file name. A fault over many lines (an emptied list, a key taken out) is no one-line edit, so jq makes it.
+# Unless jq succeeds and the result differs from the good entry, the case fails under its own name and
+# jq_fault returns 1: the script is not run on it.
+jq_fault() { # the case's name, jq filter, file name
+  local f="$SB/triage/go-advisories/$3"
+  if good_entry | jq "$2" > "$f" && ! cmp -s <(good_entry | jq -S .) <(jq -S . "$f"); then return 0; fi
+  fail "$1" "the fault did not go in: jq '$2' failed or left the good entry as it was; the script was not run"
+  return 1
+}
+# named: the shape of a refusal by name (Req 6.69): exit 1, no all-green line, exactly one ::error line per pair
+# given, and for each pair one line that starts with the annotation of that file and key, through the colon behind
+# the key's dotted path (so a longer path that only starts alike does not count), and ends with " (Req 6.69)".
+# yamale's reason behind the path is not asserted. A file in no pair is named by no ::error line, as the count shows.
+named() { # name, actual rc, output, pairs "<file name> <dotted path>"...
+  local name="$1" rc="$2" out="$3" pair start lines line errors; shift 3
+  errors=$(grep -c '^::error' <<<"$out")
+  if grep -q '^lint-go-advisories: ' <<<"$out"; then fail "$name" "exit=$rc; an all-green line where an entry is refused" "$out"; return; fi
+  if [ "$errors" -ne $# ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted $#: one per fault" "$out"; return; fi
+  for pair in "$@"; do
+    start="::error file=triage/go-advisories/${pair%% *}::lint-go-advisories: ${pair#* }: "
+    lines=0
+    while IFS= read -r line; do [[ "$line" == "$start"*" (Req 6.69)" ]] && lines=$((lines + 1)); done <<<"$out"
+    if [ "$lines" -ne 1 ]; then fail "$name" "exit=$rc; $lines lines start with '$start' and end with ' (Req 6.69)', wanted 1" "$out"; return; fi
+  done
+  expect "$name" 1 "$rc" "$out"
+}
+
 # 1: the good entry passes: exit 0, one all-green line that counts it, no ::error line.
 # The count is read as the words "1 entry" with no digit right before them, so
 # "11 entries" or "21 entry" does not pass for it.
@@ -324,6 +352,52 @@ else
   elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1 naming the cause" "$out"
   elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; the ::error line does not start with '::error::lint-go-advisories: ' and hold 'triage/go-advisories.schema.yaml', 'nothing' and 'Req 6.69'" "$out"
   else expect "$name" 2 "$rc" "$out"; fi
+fi
+
+# 9 to 14: faults the schema refuses, or the walk past them, each named by file and key (Req 6.69).
+# 9: no package. govulncheck reads an empty list of packages as every package of the module, the very
+# reading the entry is written to end (Go's entry GO-2026-7047 names no function).
+name="an entry with no package (imports: []) is refused naming the file and affected.0.ecosystem_specific.imports"
+if fresh "$name" && jq_fault "$name" '.affected[0].ecosystem_specific.imports = []' x_DHC-2026-137181.json; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.ecosystem_specific.imports"
+fi
+# 10: a package with no function. govulncheck reads it as every function of the package.
+name="a package with no function (symbols: []) is refused naming the file and affected.0.ecosystem_specific.imports.0.symbols"
+if fresh "$name" && jq_fault "$name" '.affected[0].ecosystem_specific.imports[0].symbols = []' x_DHC-2026-137181.json; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.ecosystem_specific.imports.0.symbols"
+fi
+# 11: an id outside x_DHC-<year>-<number>. x_ marks a local database (OSV schema v1.9.3); without it the id
+# could pass for one of another database. The file carries the same name, so only the id is at fault.
+name="an id outside the prefix (DHC-2026-137181 in file and id) is refused naming the file and id"
+if fresh "$name" && jq_fault "$name" '.id = "DHC-2026-137181"' DHC-2026-137181.json; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "DHC-2026-137181.json id"
+fi
+# 12: no functions_read_at. Without it nothing says at which version of the module the names were read,
+# and the check of the names (task 23.4, 3.2) has no source to read them in.
+name="an entry with no functions_read_at is refused naming the file and affected.0.database_specific.functions_read_at"
+if fresh "$name" && jq_fault "$name" 'del(.affected[0].database_specific.functions_read_at)' x_DHC-2026-137181.json; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.database_specific.functions_read_at"
+fi
+# 13: a method named with an asterisk. Go's database names a method of a pointer receiver Type.Method, and
+# govulncheck would match "(*Stream).Next" to nothing, without a word.
+name="a method named with an asterisk ((*Stream).Next) is refused naming the file and affected.0.ecosystem_specific.imports.2.symbols.2"
+if fresh "$name" && fault "$name" 's/^              "Stream.Next",$/              "(*Stream).Next",/'; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.ecosystem_specific.imports.2.symbols.2"
+fi
+# 14: two faulty entries in one folder are both named, the good one beside them is not: the walk goes on past
+# a fault. Each faulty entry carries its own id and is named for it, so each has one fault only.
+name="two faulty entries are both named by file and key, the good one beside them is not"
+if fresh "$name" \
+  && jq_fault "$name" '.id = "x_DHC-2026-1" | .affected[0].ecosystem_specific.imports[0].symbols = []' x_DHC-2026-1.json \
+  && jq_fault "$name" '.id = "x_DHC-2026-2" | del(.affected[0].database_specific.functions_read_at)' x_DHC-2026-2.json; then
+  good_entry > "$SB/triage/go-advisories/x_DHC-2026-137181.json"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-1.json affected.0.ecosystem_specific.imports.0.symbols" "x_DHC-2026-2.json affected.0.database_specific.functions_read_at"
 fi
 
 echo
