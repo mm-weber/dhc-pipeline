@@ -119,6 +119,7 @@
     - `govulncheck -mode=binary` on the PR path over every Go binary in the built image; **non-gating** — evidence, not a second gate
     - `scripts/govulncheck-report.sh` (+ `_test.sh`, self-contained sandbox — no fixture files, no network; wired into `validate.yml`): govulncheck JSON → per-binary OSV / module / `symbol`-`package`-`module` level; module-level-only findings collapse to "unmeasured" (Req 6.16)
     - Unblocks #30 (kin-openapi CRITICAL) and re-grounds both existing `not_affected` statements on a measurement rather than an argument
+    - Since task 23.5 (2026-12-15, #533) the report is `scripts/go-function-report.sh`, its four answers per advisory and binary read from `scripts/go-function-scan.sh`, and `govulncheck-report.sh` with its suite is gone. What it said above was wrong in two ways: `symbol` means a listed function is compiled in, not called, and a module-only result on a binary read precisely is a measured absence; the two statements it was to re-ground rested on readings of the function table, not on a govulncheck result (Req 6.13 to 6.16 as reworded 2026-12-10; LOG 2026-12-15)
     - _Requirements: Req 6.13, Req 6.14, Req 6.15, Req 6.16_
 
   - [x] 7.6 Make VEX suppression work on the PR gate (blocks 7.3)

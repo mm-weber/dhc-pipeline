@@ -498,7 +498,12 @@ The heart of the PR path. For each affected definition (matrix), the job:
 6. **Collects reachability evidence.** govulncheck in binary mode over every
    Go binary in the linux/amd64 image: every ELF file of the exported
    filesystem, by its first four bytes and whatever its size, that
-   `go version -m` reads. Its findings are *evidence, not a second gate*
+   `go version -m` reads. It reads which functions an advisory lists each
+   binary holds, as a copy of their own or inlined: presence, not a call. A
+   stripped binary is first given back the one symbol govulncheck needs
+   (`go:func.*`, ADR 0007), so it is read as precisely as one that keeps its
+   symbol table; one the step cannot read that way is not measured and fails
+   the step by name. Its findings are *evidence, not a second gate*
    (`continue-on-error`); see
    [Reachability evidence](#reachability-evidence-govulncheck) (Req 6.13).
    A tool that did not install after three attempts, an image that could not
@@ -518,7 +523,7 @@ The heart of the PR path. For each affected definition (matrix), the job:
    version) and the four ways out, strongest first: avoid · fix · prove it
    does not apply · accept/transfer for a bounded time. Scan reports upload
    as artifacts either way, with the govulncheck JSON of each binary
-   (`gv/*.json`).
+   (`gv/`, per Go binary its extract and scans, with the report).
 9. **Evidence gates.** Two steps after the gate fail the job when evidence
    is missing, never on what the evidence says. "govulncheck evidence gate
    (Req 6.13)" fails when step 6 did not produce its evidence (finding F21).
@@ -887,8 +892,11 @@ bottom:
   against" and the versionless **subcomponent** purls for the uncovered
   findings — the other half of a statement, so neither half is ever
   hand-guessed.
-- **govulncheck table** — per binary, per finding: `symbol` / `package` /
-  `module → not measured`.
+- **"Go functions"** (the govulncheck table): per Go binary, one row per
+  advisory, one of four answers: listed functions present (naming each), the
+  package present with no listed function, no listed package present, or not
+  measured with its reason; the legend under it says what each answer permits
+  and that presence is not a call.
 
 The daily rescan's summary adds the **consumer smoke test** (Req 9.13: the
 README's verify recipe, its published commands run unchanged, one step per
@@ -2258,7 +2266,7 @@ HIGH/CRITICAL survives suppression — the gate is red
   ├─ 2. fix — does a remedy exist? ────────────► version-bump / rebuild PR
   │                                              (Renovate usually has it open)
   └─ 3. does it apply here at all?
-       (evidence first: govulncheck, structure)
+       (evidence first: govulncheck, callers, structural, function-table)
        │
        ├─ "it never applied" ────────► NOT_AFFECTED            [VEX lane]
        │     OpenVEX in triage/vex/ + LOG.md
@@ -2305,7 +2313,7 @@ to choose a statement's scope:
 Practical flow: copy the product purl from the failed gate's job summary
 (drop the digest), copy a subcomponent purl from the same summary, write the
 statement, add the `LOG.md` entry (for the execute-path justification, with
-its `Evidence kind: <kind>` line, [the three kinds](#reachability-evidence-govulncheck)),
+its `Evidence kind: <kind>` line, [the four kinds](#reachability-evidence-govulncheck)),
 open the PR. The PR will automatically
 **rebuild the images the statement names** and prove it suppresses what it
 claims — that is the affected-detection rule, not a coincidence.
@@ -2507,8 +2515,18 @@ decision"; a re-decision with `decided_at` 2026-12-20 and `review_by`
 
 ### Reachability evidence (govulncheck)
 
-What govulncheck measures, and what each level of its result permits a
+What govulncheck measures, and what each answer of the report permits a
 statement to claim: [triage/README.md](../triage/README.md#reachability-evidence-govulncheck).
+In short: govulncheck reads whether each function an advisory lists is
+compiled into the binary, stripped or not (a stripped one is given its one
+symbol back first, ADR 0007); it measures no call. A present function forbids
+the execute-path statement unless the log entry shows every call into it in
+code the image's entrypoint never runs (Req 6.14, the caller clause). For
+example, CVE-2026-100352's validator is present in grafana's server, and the
+switch that turns it on sits only in a function nothing calls (LOG
+2026-10-23), so its statement stands; the drill's `ParseUnverified` was present
+and `/whoami` called it (LOG 2026-10-18), so it was accepted, never
+`not_affected`.
 
 A `not_affected` with the execute-path justification
 (`vulnerable_code_not_in_execute_path`) cites a `LOG.md` entry that names
@@ -2516,13 +2534,18 @@ its evidence kind in a line `Evidence kind: <kind>` (Req 6.14, 6.15; finding
 F22), and validate's step "VEX statement LOG citations (Req 9.18)" refuses the
 statement by name without one:
 
-- `govulncheck`: govulncheck's report on the shipped binary finds no reachable
-  vulnerable symbol (the JSON is in the pull request's `scan-<image>`
-  artifact, `gv/*.json`)
+- `govulncheck`: the govulncheck step's report on the shipped binary shows
+  every listed function absent, the package present without them or no listed
+  package present (the JSON is in the pull request's `scan-<image>`
+  artifact, `gv/`)
+- `callers`: a listed function is present, and the entry shows every call into
+  it, with the code that holds the call and why that code never runs
 - `function-table`: the binary's own tables (pclntab, symbol table,
   disassembly), read with a named instrument, show the vulnerable functions
-  absent or never called; the kind for a stripped binary, where govulncheck
-  reports every known symbol
+  absent or never called; the kind of the five statements written before the
+  step read stripped binaries precisely, and since then of a hand reading of a
+  binary the step cannot read, not of a new statement on a binary the report
+  measures
 - `structural`: the shipped entrypoint never starts the affected component,
   for every version, measuring no binary
 
@@ -3619,7 +3642,7 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | VEX product lint: `::error file=triage/vex/<file>::VEX product identifier (Req 6.39): <CVE> product '<product>' records under_investigation without status_notes: a correction says why the earlier claim no longer holds` | No `status_notes`, or an empty one | Say why the claim falls, with the `triage/LOG.md` citation |
 | VEX product lint: `::error file=triage/vex/<file>::VEX product identifier (Req 6.39): <CVE> product '<product>' records under_investigation and carries <member>, which OpenVEX allows on not_affected and affected only; a correction carries none of justification, impact_statement or action_statement` | The correction was copied from the claim with its `justification` or `impact_statement` left in | Remove the member named |
 | `validate`, step "published pairs leave recorded, published VEX claims stay, compat review dates move with a decision (F8, F17, F23)": `::error file=triage/vex/<file>::lint-vex-append: the new claim <CVE> about <product> is at the floating tag <tag>, which moves on to <tags>; a new claim names an exact tag, one of those, and a claim that holds for every release is written versionless, with its reason` | A new statement names a tag another tag of the same definition continues (`13-alpine3.23`, which moves on to `13.1.7-alpine3.23`); a correction at such a tag is reported here too | Name the exact tag the message lists, or write the claim versionless with a `version-independent:` reason ([carrying a statement over a bump](#carrying-a-statement-over-a-version-bump)) |
-| `validate`, step "VEX statement LOG citations (Req 9.18)": `::error file=triage/vex/<file>::LOG anchor (Req 9.18): statement <CVE> (not_affected, vulnerable_code_not_in_execute_path) cites '<citation>', and neither that section nor any 'Evidence kind (<CVE>): <kind>' line names an evidence kind (govulncheck, function-table, structural) (Req 6.14)`, then `lint-log-anchors: <n> vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, function-table or structural (Req 6.14)` | The `LOG.md` section the statement cites (its heading down to the next heading of the same or a higher level) has no `Evidence kind: <kind>` line, or names a kind that is not one of the three, and no line `Evidence kind (<CVE>): <kind>` anywhere in the log names one for this CVE. With several citations they are listed, comma-separated | Add `Evidence kind: govulncheck`, `function-table` or `structural` to the entry you are writing; for an entry already merged, add a new dated entry with `Evidence kind (<CVE>): <kind>` and do not edit the old one ([the three kinds](#reachability-evidence-govulncheck)) |
+| `validate`, step "VEX statement LOG citations (Req 9.18)": `::error file=triage/vex/<file>::LOG anchor (Req 9.18): statement <CVE> (not_affected, vulnerable_code_not_in_execute_path) cites '<citation>', and neither that section nor any 'Evidence kind (<CVE>): <kind>' line names an evidence kind (govulncheck, callers, function-table, structural) (Req 6.14, 6.15)`, then `lint-log-anchors: <n> vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, callers, function-table or structural (Req 6.14, 6.15)` | The `LOG.md` section the statement cites (its heading down to the next heading of the same or a higher level) has no `Evidence kind: <kind>` line, or names a kind that is not one of the four, and no line `Evidence kind (<CVE>): <kind>` anywhere in the log names one for this CVE. With several citations they are listed, comma-separated | Add `Evidence kind: govulncheck`, `callers`, `function-table` or `structural` to the entry you are writing; for an entry already merged, add a new dated entry with `Evidence kind (<CVE>): <kind>` and do not edit the old one ([the four kinds](#reachability-evidence-govulncheck)) |
 | The scan gate fails on a pull request that appends a correction | The correction is the newest statement for the finding in that build, so no claim answers for it there any more and the finding counts again (Req 6.39) | Add the exception or the fix in the same pull request ([correcting a published claim](#correcting-a-published-claim)) |
 | The gate reports a finding after a version bump that a VEX claim covered before | The claim names the old tag and the compiler drops it for the new build (Req 6.30), which is how it should be | Decide for the new release: append a claim for the new tag if one holds, else the finding is open ([carrying a statement over a bump](#carrying-a-statement-over-a-version-bump)). Do not edit the old claim (Req 6.22) |
 | Scan gate red on a PR that changed nothing related | An accepted-risk exception reached its `expired_at`, the first day without coverage: Trivy dropped the entry at midnight UTC and the finding decayed back to un-triaged | Make the fresh decision; the rescan had been warning for 14 days, the last time with "expires in 1 days" on the last covered day |
@@ -3834,9 +3857,11 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 - **Treatment** — one of the four responses to real risk: avoid, mitigate
   (fix), transfer, accept. `not_affected` is deliberately not a treatment —
   it claims there was never a risk to treat.
-- **Reachability** — whether the vulnerable *code* is actually called —
-  govulncheck's symbol-level answer, versus a scanner's "the module is
-  linked".
+- **Reachability**: whether the vulnerable *code* is actually called. No tool
+  here measures it: govulncheck's binary mode reads whether each listed
+  function is compiled in (presence), finer than a scanner's "the module is
+  linked"; whether a present function is called is read for the log entry
+  (Req 6.14, the caller clause).
 - **RepoDigest** — the registry-minted content digest of a pushed image; the
   identity Trivy builds its product purl from — which is why
   loaded-but-never-pushed images match no VEX.

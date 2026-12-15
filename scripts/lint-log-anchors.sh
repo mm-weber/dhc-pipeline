@@ -33,12 +33,15 @@
 #
 # F22 (Req 6.14): a statement whose justification is
 # vulnerable_code_not_in_execute_path also needs an evidence kind, one of
-# govulncheck, function-table, structural: written 'Evidence kind: <kind>' in
-# a section it cites (the cited heading up to the next heading of the same or
-# a higher level; a dated citation reads its day heading's section), or
-# 'Evidence kind (<CVE id>): <kind>' anywhere in the LOG. Missing or unknown
-# is named with the statement and its cited heading. Other justifications are
-# not asked.
+# govulncheck, callers, function-table, structural: written 'Evidence kind:
+# <kind>' in a section it cites (the cited heading up to the next heading of
+# the same or a higher level; a dated citation reads its day heading's
+# section), or 'Evidence kind (<CVE id>): <kind>' anywhere in the LOG. Missing
+# or unknown is named with the statement and its cited heading. Other
+# justifications are not asked.
+# F67 (Req 6.15; FR-7) added callers: a function the Go step
+# (go-function-report.sh) finds present in the binary, and every call into it,
+# with the code that holds the call and why that code never runs (FR-6).
 set -uo pipefail
 MODE="${1:-all}"; ROOT="${2:-.}"
 case "$MODE" in refs|statements|all|resolve) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root] | resolve root <citation>..." >&2; exit 2 ;; esac
@@ -73,7 +76,7 @@ for i, line in enumerate(lines):
         days.add(day)
     marks.append((i, len(m.group(1)), gh_slug(text), day))
 
-KINDS = {"govulncheck", "function-table", "structural"}
+KINDS = {"govulncheck", "callers", "function-table", "structural"}
 def section_text(kind, key):
     """The cited heading's lines up to the next heading of the same or a higher level."""
     out = []
@@ -163,7 +166,7 @@ if mode in ("statements", "all"):
                 continue
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not has_kind(vuln, found):
                 no_kind += 1
-                error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and neither that section nor any 'Evidence kind ({vuln}): <kind>' line names an evidence kind (govulncheck, function-table, structural) (Req 6.14)")
+                error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and neither that section nor any 'Evidence kind ({vuln}): <kind>' line names an evidence kind (govulncheck, callers, function-table, structural) (Req 6.14, 6.15)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
                 if ok:
@@ -178,7 +181,7 @@ if failures:
     if failures - no_kind:
         said.append(f"{failures - no_kind} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
     if no_kind:
-        said.append(f"{no_kind} vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, function-table or structural (Req 6.14)")
+        said.append(f"{no_kind} vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, callers, function-table or structural (Req 6.14, 6.15)")
     print("lint-log-anchors: " + "; ".join(said))
     sys.exit(1)
 parts = []

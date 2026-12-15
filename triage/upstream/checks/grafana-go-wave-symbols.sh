@@ -7,10 +7,13 @@
 # The server keeps its ELF symbol table, so `go tool nm` reads it; the bundled
 # plugins are stripped (-s -w), so their names come from the pclntab, read
 # with the standard library's debug/gosym (no symbol table needed). A present
-# name counts as reachable (Req 6.14); a stripped binary allows nothing finer
-# (Req 6.16). govulncheck -mode=binary is NOT a substitute on the plugins: with
-# no symbol table it substitutes every known vulnerable symbol (go.mod-level
-# precision, golang/go#57764) and prints that under "Symbol Results".
+# name is compiled in, not yet called: it forbids not_affected unless the log
+# shows every call into it in code the entrypoint never runs (Req 6.14), which
+# this script does not read. govulncheck -mode=binary alone is NOT a substitute
+# on the plugins: with no symbol table it substitutes every known vulnerable
+# symbol (go.mod-level precision, golang/go#57764) and prints that under
+# "Symbol Results". The build's govulncheck step gives a stripped binary its
+# one symbol back first and then reads it precisely (ADR 0007).
 #
 # With an image ref the binaries are read out of a `docker create` container;
 # with --rootfs the directory must hold usr/share/grafana as extracted.

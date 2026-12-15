@@ -114,8 +114,10 @@ cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
 The PR scan gate (Trivy, the authoritative VEX consumer; Grype as a declared
 second consumer, its results in the VEX portability block) fails on any
 HIGH/CRITICAL not covered by a VEX statement (the release on `main` does not
-block; see "What a signature means here" above) (`not_affected`/`fixed`, with
-`govulncheck` reachability evidence) or a time-boxed accepted-risk exception
+block; see "What a signature means here" above) (`fixed`, or `not_affected`
+with its evidence in the log, such as the govulncheck step's report that the
+binary holds none of the functions the advisory lists) or a time-boxed
+accepted-risk exception
 that decays back to un-triaged on expiry. Every decision is a commit:
 [`triage/README.md`](triage/README.md) has the model,
 [`triage/LOG.md`](triage/LOG.md) the history — including the retractions.
