@@ -144,6 +144,18 @@ printf 'ignorefile: hack/scan-ignores.yaml\n' > "$SB/trivy.yaml"
 follows "without, beside a trivy.yaml: --config gets an empty argument" --config ""
 follows "and --ignorefile an empty argument" --ignorefile ""
 
+# 9: an ignore policy named in the environment hides nothing (Req 6.70).
+#    Measured on Trivy 0.77.0 offline on 2026-12-15: with --config '' and
+#    --ignorefile '', a Rego policy named by TRIVY_IGNORE_POLICY still hid
+#    CVE-2022-28346; --ignore-policy '' showed it again.
+fresh
+printf 'exceptions: []\n' > "$SB/triage/accepted-risk/grafana.yaml"
+(cd "$SB" && TRIVY_IGNORE_POLICY=policy.rego run) >/dev/null
+follows "with exceptions and TRIVY_IGNORE_POLICY set: --ignore-policy gets an empty argument" --ignore-policy ""
+fresh
+(cd "$SB" && TRIVY_IGNORE_POLICY=policy.rego run) >/dev/null
+follows "without them: --ignore-policy gets an empty argument" --ignore-policy ""
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all scan-image tests passed"
