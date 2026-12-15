@@ -19,6 +19,13 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 has()  { grep -qF -- "$2" "$SB/argv" && pass "$1" || fail "$1" "$(cat "$SB/argv")"; }
 hasnt() { grep -qF -- "$2" "$SB/argv" && fail "$1" "$(cat "$SB/argv")" || pass "$1"; }
+# The argument right after a flag, read by line because the stub writes one
+# argument per line: an empty argument is an empty line, which grep -F matches
+# anywhere.
+follows() { # label, flag, the argument that must come next
+  awk -v f="$2" -v v="$3" 'p && $0 == v { found = 1 } { p = ($0 == f) } END { exit !found }' "$SB/argv" \
+    && pass "$1" || fail "$1" "$(sed 's/^$/<empty>/' "$SB/argv")"
+}
 
 REF="ghcr.io/mm-weber/dhc/grafana@sha256:b6987eb3910fe3f4a05011f76f76c5d56728017a6db1afb491d7f4ba51ff182e"
 
@@ -76,12 +83,10 @@ printf 'triage:\n  aperture: [CRITICAL, HIGH, MEDIUM]\n  ceilings: {CRITICAL: 30
 (cd "$SB" && run) >/dev/null
 has "a wider aperture is scanned as declared" "CRITICAL,HIGH,MEDIUM"
 
-# 2: no exception file is a normal state (most definitions have none), and it
-#    must not silently turn into an empty --ignorefile.
+# 2: no exception file is a normal state (most definitions have none).
 fresh
 out=$(cd "$SB" && run); rc=$?
 [ "$rc" -eq 0 ] && pass "no exception file still scans" || fail "no exception file still scans" "$out"
-hasnt "and passes no --ignorefile" "--ignorefile"
 
 # 3: several compiled documents each arrive as their own --vex.
 fresh
@@ -120,6 +125,24 @@ fresh
 out=$(cd "$SB" && STUB_NO_REPORT=1 run); rc=$?
 [ "$rc" -ne 0 ] && pass "no report written fails the scan" || fail "no report written fails the scan" "$out"
 grep -qF "no report" <<<"$out" && pass "saying no report was produced" || fail "saying no report was produced" "$out"
+
+# 8: Trivy starts with no configuration file and no ignore file but the
+#    definition's exceptions (Req 6.70). Trivy 0.77.0 loads a trivy.yaml in the
+#    directory it runs in unasked and follows its ignorefile: key, and reads a
+#    .trivyignore there; --config '' stops the load, and an explicit
+#    --ignorefile wins over TRIVY_IGNOREFILE. So a definition without
+#    exceptions and a trivy.yaml naming hack/scan-ignores.yaml scans as if
+#    neither were there.
+fresh
+printf 'exceptions: []\n' > "$SB/triage/accepted-risk/grafana.yaml"
+(cd "$SB" && run) >/dev/null
+follows "with exceptions: --config gets an empty argument" --config ""
+follows "and --ignorefile the definition's exceptions file" --ignorefile "triage/accepted-risk/grafana.yaml"
+fresh
+printf 'ignorefile: hack/scan-ignores.yaml\n' > "$SB/trivy.yaml"
+(cd "$SB" && run) >/dev/null
+follows "without, beside a trivy.yaml: --config gets an empty argument" --config ""
+follows "and --ignorefile an empty argument" --ignorefile ""
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
