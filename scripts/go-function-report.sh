@@ -52,7 +52,9 @@ JQ=$(cat <<'JQ'
 # Named under its package, the module's own prefix left out since the module has its column.
 | ([ .imports[] | .path as $p | (.symbols // [])[] | . as $n
      | select($held[$p][$n] == true) | ($p | ltrimstr($mod + "/")) + "." + $n ] | unique) as $present
-| (if ($present | length) > 0 then "listed functions present" else empty end) as $answer
+| (if ($present | length) > 0 then "listed functions present"
+   elif any(.imports[].path; . as $p | $held | has($p)) then "package present, no listed function"
+   else empty end) as $answer
 | [ $answer, .id, (($osv[.id].aliases // []) | join(", ")),
     (if (.id | startswith("x_")) then "triage/go-advisories" else "Go's database" end),
     .module, .version, ($present | join(", ")) ]
