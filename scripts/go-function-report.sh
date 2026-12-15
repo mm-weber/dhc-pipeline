@@ -33,6 +33,11 @@ set -euo pipefail
 # One jq run per binary. --slurpfile reads a stream of bare JSON values, which is what both files
 # are, also when scan.json holds several streams one after the other.
 JQ=$(cat <<'JQ'
+# An import that gives goos or goarch counts only where the list holds the binary's; an empty or
+# missing list holds every one, as govulncheck reads it.
+def for_binary($b):
+  def fits($list; $v): ($list // []) | length == 0 or any(.[]; . == $v);
+  fits(.goos; $b.goos) and fits(.goarch; $b.goarch);
 # The extract's body is the value that carries pkgSymbols; the header before it does not.
 ($ex | map(select(type == "object" and has("pkgSymbols"))) | .[0]) as $body
 | ([$scan[] | .osv? // empty | {key: .id, value: .}] | from_entries) as $osv
@@ -40,7 +45,7 @@ JQ=$(cat <<'JQ'
 | [ $scan[] | .finding? // empty ]
 | group_by(.osv)
 | map({ id: .[0].osv, module: (.[0].trace[0].module // ""), version: (.[0].trace[0].version // ""),
-        imports: [ $osv[.[0].osv].affected[]?.ecosystem_specific.imports[]? ] })
+        imports: [ $osv[.[0].osv].affected[]?.ecosystem_specific.imports[]? | select(for_binary($body)) ] })
 | . as $rows
 # The extract can hold hundreds of thousands of functions, so it is walked once, keeping only
 # the packages some advisory lists. An item without pkg is kept out, never an error.
