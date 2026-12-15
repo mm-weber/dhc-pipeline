@@ -55,3 +55,11 @@ Phase 2 built decision 1 as `triage/rescan/cmd/gofunc-address` (task 23.3). Thre
 2. **The record is always read, also in a binary that keeps its symbol table.** There the symbol table is the control: another address in it is a refusal naming both. More than one place that looks like the module record is a refusal too, never the first one found.
 3. **The suite compares builds made with `-trimpath`.** Without it the recorded linker flags can move the address between the kept and the stripped build.
 4. **A Go binary for another processor than amd64 is refused by name.** "Not decided here" named arm64 as unmeasured. The review of phase 2 found the right address on six further 64-bit processors, but the step runs on linux/amd64 images only, and the suite holds nothing for the others.
+
+## Amendment (2026-12-15): which advisories get an entry, and how its names are held
+
+Phase 3 built decision 2 (task 23.4). Three points of it change; the merge into Go's database for one run stands.
+
+1. **An entry is written only while Go's entry is missing or names no function, and the first one is openfga's.** The four kin-openapi advisories this ADR named were in Go's database since 2026-11-05 (the note, section 10). Counted over the 36 Go advisories of this repository's cve issues, 15 had no function list on the day the issue was filed. The merge (`scripts/go-advisories-db.sh`) leaves an entry out with a notice once Go's entry for one of its aliases names a function.
+2. **The identifier is `x_DHC-<year>-<number>`.** The OSV schema (v1.9.3) refuses `DHC-` and reserves the prefix `x_` for a local database; govulncheck reads it.
+3. **Every name is checked against the module's source.** govulncheck reads a function its package lacks as absent, without a word. Each entry names the version it was read at (`functions_read_at`, inside the affected range), and `triage/rescan/cmd/advisory-functions` checks every name in that version's source in validate. Whether the names are the ones the fix changes is read at review, against the fix.

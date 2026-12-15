@@ -187,3 +187,22 @@ Before phase 2 built the step, spike run 49299227312 (commit 7467028 on `f67-spi
 - **A kept and a stripped build are laid out alike only with `-trimpath`.** Without it the go command records the `-ldflags` text in the binary, which can move what follows: a program of one line built by go1.27.5 names `0x4f2798` when kept and has the address at `0x4f27b8` when built with `-s -w`. The control of section 4 was built with `-trimpath`, so its numbers stand; a comparison without it would not.
 - **A position-independent build** (`-buildmode=pie`) keeps its function table in `.data.rel.ro.gopclntab` up to go1.25, where the step finds no `.gopclntab` and refuses by name. From go1.26 the section is `.gopclntab` there too, and the address found is the one the symbol table names (go1.26.11 and go1.27.5, Go's own linker). No binary of the catalogue is built so.
 - **govulncheck v1.11.0** (offered by Renovate's #509, seen on 2026-12-14) reads a stripped binary as v1.6.0 and v1.10.0 do: `internal/vulncheck/binary.go`, `internal/buildinfo/additions_scan.go`, `internal/buildinfo/additions_buildinfo.go` and `internal/gosym/additions.go` are the same files, byte for byte, at the three tags.
+
+## 10. Added on 2026-12-15: two statements of section 5 corrected
+
+Phase 3 started from section 5 and found two of its statements wrong. Its measurements stand; what was said about them does not.
+
+- **Go's database held the four kin-openapi advisories when section 5 was written.** It says the four are advisories "Go's database lacks", read from golang/vulndb#6769, #6795, #6800 and #6804 being open. They were added on 2026-11-05 as GO-2026-6769, -6795, -6800 and -6804 (golang/vulndb commit 61405c1e, "data/reports: add 10 reports"), GO-2026-6795 without a function until its review on 2026-12-09 (f0b82c42). The final run 48744802479 of section 2 shows them: `go-function-presence-2026-12-11/spike-run-48744802479/f67_bin_grafana-1317_grafana.json` names all four. An issue of golang/vulndb stays open after its report is added.
+- **The functions of three records were the ones git names above a change, not the changed ones.** `git diff` prints, in each hunk header, the function the hunk's context starts in, which can be the function before the change. Fix f5441d6 changes `decodeValue`, not `decodeStyledParameter`; fix eda80e2 changes `ValidationHandler.validateRequest` and adds `checkEncodedPathSeparator`, not `ValidationHandler.before`; fix 9814d1f changes `urlValuesDecoder.parseArray` and `buildResObj`, not `urlValuesDecoder.DecodeArray`. The log entries of 2026-10-21 and the published statements name the changed ones. The answers of section 5 hold: none of these functions, and no other function of `openapi3filter`, is in the 13.1.7 server.
+
+What phase 3 measured instead, with govulncheck v1.6.0 built from its tag and Go's database rebuilt from golang/vulndb at e5e5193 (2026-12-11), offline, on the 13.1.11 server of section 1:
+
+| Measured | Result |
+|---|---|
+| The 36 Go advisories of this repository's cve issues, by the day each issue was filed | 21 with a function list in Go's database that day, 11 with one 4 to 134 days later, 4 with none (CVE-2026-42151, -116587, -137181, -85280) |
+| GO-2026-7047 (openfga, CVE-2026-137181), which names no function | govulncheck reports 1,353 of the module's functions as found |
+| The entry `triage/go-advisories/x_DHC-2026-137181.json`, the seventeen functions fix 9b420733 changes | merged by `scripts/go-advisories-db.sh`; govulncheck names eight of them; `govulncheck -mode=extract` lists all seventeen in the binary; `advisory-functions` finds all seventeen in the v1.18.3 source |
+| The same entry with `union` misspelt as `unoin` | govulncheck reports the package and no function, without a word |
+| The id `x_DHC-2026-137181` | read by govulncheck; the OSV schema v1.9.3 refuses `DHC-` and reserves `x_` for a local database |
+
+govulncheck names eight of seventeen because, per advisory and package, it drops the unexported functions it found when it also found an exported one (`uniqueVulns`, `internal/vulncheck/witness.go` at v1.6.0). It never drops all of them, so a present function is never reported as absent this way.

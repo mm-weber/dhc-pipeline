@@ -833,6 +833,20 @@ rewrites the catalogue status issue with every finding's clocks (Req 6.46,
   validate on a citation that names no heading and on a decision without
   one, so renaming a heading is caught by the records that rest on it.
   Check: `scripts/lint-log-anchors.sh`.
+- **A hand-written Go advisory names its functions and its fix** (Req 6.69):
+  one OSV record per advisory, `triage/go-advisories/<id>.json`, the id
+  `x_DHC-<year>-<number>` (`x_` is the OSV prefix of a local database),
+  written only while Go's entry for the advisory is missing or names no
+  function. Each package names its functions as Go's database does,
+  `Func` or `Type.Method` with no asterisk, read in the module's source at
+  `functions_read_at`, and one reference of type FIX names the fix they
+  come from. Example: `x_DHC-2026-137181` names the seventeen functions
+  openfga's fix 9b420733 changes, read at v1.18.3, because Go's
+  GO-2026-7047 names none. Check: `scripts/lint-go-advisories.sh` (the
+  form, the fix, the file's name); Check: `.github/workflows/validate.yml`
+  (its step "hand-written Go advisories name functions their modules have",
+  which runs `triage/rescan/cmd/advisory-functions`). That the functions are the ones the fix
+  changes is read at review, against the fix.
 
 ## Manual controls (Req 9.14)
 
