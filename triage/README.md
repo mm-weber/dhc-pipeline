@@ -149,7 +149,12 @@ vulnerabilities:
   2026-12-15: without those flags a `trivy.yaml` in the working directory is
   loaded unasked and its `ignorefile:` and `ignore-policy:` keys hide a
   finding, and so do `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and
-  `TRIVY_IGNORE_POLICY` in the environment; with them none of the six does.
+  `TRIVY_IGNORE_POLICY` in the environment and the `.trivyignore` above; with
+  them none of these does. Other `TRIVY_*` variables are outside these flags
+  (`TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`, `TRIVY_IGNORE_STATUS` and
+  `TRIVY_SCANNERS` each still emptied a report, and `TRIVY_VEX` applied a VEX
+  document of its own to an image with no compiled one); nothing in this
+  repository sets one but `TRIVY_DB_REPOSITORY`.
 
 ## The scan gate (Req 6.1, 6.6)
 
@@ -183,8 +188,10 @@ Four ways, in order of strength — the gate's error message names all four:
   rewrites its own descriptions), in a comment, and never with a closing
   keyword: GitHub then lists the pull request on the issue's page, and the issue
   still closes only on the rescan's evidence (Req 6.5, 6.52 to 6.54). Example:
-  #122, the x/crypto bump, names #112 in its description. The issue's own
-  checklist asks for this in its third box.
+  #122, the x/crypto bump, names #112 in its description. A cve issue filed
+  from batch 3's pull request A on asks for this in its checklist's third box;
+  an older one keeps the earlier wording, since the rescan rewrites only an
+  issue's EPSS and KEV rows.
 - **not-affected** → author an OpenVEX statement under `vex/` (task 7.3) and
   record it in `LOG.md`; the next scan suppresses it.
 - **real, and none of the above** → a time-boxed entry in `accepted-risk/`, with

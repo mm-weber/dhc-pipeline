@@ -495,11 +495,16 @@ The heart of the PR path. For each affected definition (matrix), the job:
    over `HIGH,CRITICAL` consumes both suppression inputs: `--vex` (compiled
    applicability claims) and `--ignorefile triage/accepted-risk/<image>.yaml`
    (time-boxed risk decisions). `--show-suppressed` keeps both visible.
-   Nothing else suppresses: Trivy starts with `--config ''` and
-   `--ignore-policy ''`, and an image without exceptions gets
-   `--ignorefile ''`, so neither a `trivy.yaml` nor a `.trivyignore` in the
-   checkout, nor `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` or `TRIVY_IGNORE_POLICY`
-   in the environment, hides a finding (Req 6.70).
+   No suppression file or policy of Trivy's own applies: Trivy starts with
+   `--config ''` and `--ignore-policy ''`, and an image without exceptions
+   gets `--ignorefile ''`, so neither a `trivy.yaml` nor a `.trivyignore` in
+   the checkout, nor `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` or
+   `TRIVY_IGNORE_POLICY` in the environment, hides a finding (Req 6.70).
+   Other `TRIVY_*` variables are not covered by these flags: measured on
+   2026-12-15, `TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`, `TRIVY_IGNORE_STATUS`
+   and `TRIVY_SCANNERS` each still emptied a report, and `TRIVY_VEX` applied
+   a VEX document of its own to an image with no compiled one. No workflow or
+   script of this repository sets one; only `TRIVY_DB_REPOSITORY` is set.
 6. **Collects reachability evidence.** govulncheck in binary mode over every
    Go binary in the linux/amd64 image: every ELF file of the exported
    filesystem, by its first four bytes and whatever its size, that
@@ -3427,7 +3432,7 @@ documentation — each states what it enforces and why it exists.
 | `verify-arch-pins.sh` | `<dir>` | Fetch + verify every per-arch pin against upstream's actual bytes (Req 1.3); a `cross-origin-checksum` definition with no per-arch url and pin fails by name instead of "nothing to verify" (review F6) |
 | `install-scanners.sh` | `[destdir]` | trivy + grype, exact version + recorded sha256, both verified before either installs (Req 7.5) |
 | `install-tool.sh` | `<kind\|kyverno\|helm\|ct\|syft\|crane\|vexctl\|cosign\|lychee> [destdir]` | One pinned, verified tool per call (deliberate sibling, not a generalisation) |
-| `scan-image.sh` | `<ref> <definition> <vex-dir> <out.json> [--remote] [--platform P]` | The one Trivy invocation both arms call: compiled VEX + accepted-risk file and no other suppression input (`--config ''`, `--ignore-policy ''`, an empty `--ignorefile` for a definition without exceptions; Req 6.70), `--show-suppressed`, refuses on a failed scan or a missing report (Req 2.8, 2.26) |
+| `scan-image.sh` | `<ref> <definition> <vex-dir> <out.json> [--remote] [--platform P]` | The one Trivy invocation both arms call: compiled VEX + accepted-risk file and no suppression file or policy of Trivy's own (`--config ''`, `--ignore-policy ''`, an empty `--ignorefile` for a definition without exceptions; Req 6.70), `--show-suppressed`, refuses on a failed scan or a missing report (Req 2.8, 2.26) |
 | `package-set-diff.sh` | `<definition> <published-ref> <local-index-digest\|-> <verdict-out> <platform>=<cdx.json>…` | Publish-on-change comparator: canonical package set (purl + pull checksum) of the local build vs the attested CycloneDX; `equal` or `different` with a named reason, never raw bytes (Req 2.15–2.17) |
 | `enumerate-catalogue.sh` | `<root> <out.tsv>` | Every catalogue tag in every repository via crane, resolved to platform manifests, classified supported or superseded; refuses a partial world (Req 2.22) |
 | `check-visibility.sh` | `<root> <enumeration.tsv>` | Daily invariant: anonymous pull token per repository and anonymous manifest GET per tag, bare curl, every failure named (Req 2.21) |

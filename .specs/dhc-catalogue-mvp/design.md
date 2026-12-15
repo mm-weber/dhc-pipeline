@@ -1884,12 +1884,14 @@ only what Trivy lacks: `scripts/lint-accepted-risk.sh` enforcing required fields
 the policy file's per-severity ceilings (Req 6.49; formerly a flat 90 days),
 and that no ignorefile lives anywhere else (Req 6.11–6.12),
 plus expiry reporting (Req 6.10), since Trivy logs nothing when an entry lapses.
-And the scan hands Trivy nothing else that suppresses (Req 6.70): `scripts/scan-image.sh`
+And the scan hands Trivy no suppression file or policy of its own (Req 6.70): `scripts/scan-image.sh`
 starts it with `--config ''`, `--ignore-policy ''` and `--ignorefile` naming the
 image's file or nothing, because Trivy 0.77.0 otherwise loads a `trivy.yaml` from its
 working directory and follows its `ignorefile:` and `ignore-policy:` keys, and reads
 `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and `TRIVY_IGNORE_POLICY` (measured offline on
 2026-12-15, every one of them hiding a finding without the flags and none with them).
+Other `TRIVY_*` variables are outside these flags (`TRIVY_SKIP_DIRS` still emptied a
+report with all three given); no workflow or script sets one but `TRIVY_DB_REPOSITORY`.
 
 **The time rule (2026-12-01).** One rule for every time the repository writes or
 reads. An instant is an RFC 3339 UTC timestamp to the second. A calendar day
