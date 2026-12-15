@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Tests for scripts/smoke.sh, the start every image of an active definition is
+# put through once before it is published (Req 5.11, 5.12; task 17.5).
+# Contract: smoke.sh <root> <definition> <image reference> <platform>
+#   Reads the definition's check through smoke_check of definition-lib.sh, the
+#   smoke map's one reader, and the definition's version from
+#   <root>/image/<definition>/image.yaml (vars.VERSION), and replaces
+#   ${VERSION} in the check's text with that version. Starts the image
+#   detached:
+#     docker run -d --network none --read-only --cap-drop ALL
+#       --security-opt no-new-privileges --platform <platform>
+#       [--entrypoint <first part>] <image reference>
+#       [<further entrypoint parts>] <args...>
+#   Reads docker logs <container>, standard output and standard error
+#   together, until the text appears, the container has stopped, or the time
+#   limit passes: 60 seconds; the environment variable SMOKE_LIMIT, in
+#   seconds, overrides it, for this suite. Whether the container has stopped
+#   is read with docker inspect --format '{{.State.Running}}' <container>,
+#   true or false. Then removes the container with docker rm -f <container>,
+#   whatever happened.
+#   Exit 0: the text appeared. One line on standard output:
+#     ::notice title=smoke::<definition> <platform>: started, printed '<the output line holding the text>' (Req 5.11)
+#   Exit 1: otherwise. One line
+#     ::error title=smoke::<definition> <platform>: ... (Req 5.12)
+#     naming what was expected, followed by the last lines of the
+#     container's output.
+# Case 1 holds a start that prints its text: valkey's check as the spec's
+# table writes it, against the output valkey 9.2.2 printed when started on
+# 2026-12-15.
+#
+# No case runs the real docker. Every case puts a fake docker first on PATH,
+# a script written into its sandbox. It appends each call's arguments to the
+# sandbox's call log, one call per line, the arguments separated by tabs, and
+# answers as the docker CLI does, for the one container it knows:
+#   run          prints the container's id (made up, 64 hex digits)
+#   logs <id>    prints the case's fixture output on standard output
+#   inspect --format '{{.State.Running}}' <id>
+#                prints true or false, as the case says the container still
+#                runs or has stopped
+#   rm -f <id>   prints the id, as docker rm does
+# Any other container is refused as docker refuses it (No such container,
+# exit 1), and any other call is refused by name (exit 1), so a call the
+# contract does not make shows in the failure instead of passing for an
+# answer. A case compares the run call whole, argument by argument, with the
+# command the contract writes, so a flag the contract does not write (for
+# example --rm, which would delete a stopped container before its logs are
+# read) fails.
+#
+# Every case builds its sandbox from nothing: a root that holds the policy
+# file, its smoke map holding the check as the spec's table writes it (spec
+# FR-3), and the definition's image.yaml cut down to the image: line, by which
+# the library knows a definition, and vars.VERSION. The sandbox is read back
+# as parsed YAML before the script is judged, so a failure says whether the
+# sandbox or the script is at fault. The script runs with the sandbox's root
+# as its root.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SMOKE="$HERE/smoke.sh"
+# the container id the fake's run prints, made up: 64 hex digits, as docker
+# run -d prints one
+CID=c1d2e3f40a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5
+unset SMOKE_LIMIT
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+expect() { # name, expected rc, actual rc, output, needles...
+  local name="$1" want="$2" rc="$3" out="$4"; shift 4
+  if [ "$rc" -ne "$want" ]; then fail "$name" "exit=$rc, wanted $want" "$out"; return; fi
+  local n; for n in "$@"; do
+    if ! grep -qF -- "$n" <<<"$out"; then fail "$name" "missing '$n'" "$out"; return; fi
+  done
+  pass "$name"
+}
+# one_line: true when ONE line of the output starts with the given start and
+# holds every needle. A definition on one line and its criterion on another is
+# no annotation that names the definition, so needles spread over the output
+# do not count.
+one_line() { # output, line start, needles...
+  local out="$1" start="$2" line n; shift 2
+  while IFS= read -r line; do
+    [[ "$line" == "$start"* ]] || continue
+    for n in "$@"; do [[ "$line" == *"$n"* ]] || continue 2; done
+    return 0
+  done <<<"$out"
+  return 1
+}
+# reads_as: true when the file parses as YAML and the expression holds over
+# it, y being the file as parsed. Each sandbox is read back with it before the
+# script is judged
+reads_as() { # file, python expression over y
+  python3 -c '
+import sys, yaml
+try:
+    y = yaml.safe_load(open(sys.argv[1]))
+    ok = bool(eval(sys.argv[2]))
+except Exception:
+    ok = False
+sys.exit(0 if ok else 1)
+' "$1" "$2"
+}
+# shown: the fake's log as a failure shows it, one call per line, each
+# argument in brackets, so an argument split in two or two joined in one is
+# seen
+shown() { awk -F'\t' '{ s = ""; for (i = 1; i <= NF; i++) s = s (i > 1 ? " " : "") "[" $i "]"; print "call: " s }' <<<"$1"; }
+
+# fresh: an empty sandbox, its root to be filled by def and policy, the fake
+# docker in its bin/, its call log empty
+fresh() {
+  SB=$(mktemp -d); mkdir -p "$SB/root" "$SB/bin"; : > "$SB/calls"
+  cat > "$SB/bin/docker" <<'FAKE'
+#!/usr/bin/env bash
+# the fake docker of scripts/smoke_test.sh: records the call, answers it
+set -u
+(IFS=$'\t'; printf '%s\n' "$*") >> "$FAKE_DOCKER_CALLS"
+known() { # the call's arguments: its last is the container, the fake's one
+  [ "${!#}" = "$FAKE_DOCKER_ID" ] || { echo "Error response from daemon: No such container: ${!#}" >&2; exit 1; }
+}
+case "${1:-}" in
+  run) printf '%s\n' "$FAKE_DOCKER_ID" ;;
+  logs) known "$@"; cat "$FAKE_DOCKER_LOGS" ;;
+  inspect) known "$@"; format=""; shift
+    while [ $# -gt 1 ]; do
+      case "$1" in --format|-f) format="$2"; shift 2 ;; --format=*) format="${1#--format=}"; shift ;; *) shift ;; esac
+    done
+    [ "$format" = '{{.State.Running}}' ] || { echo "fake docker: inspect is answered for --format '{{.State.Running}}' alone, not '$format'" >&2; exit 1; }
+    printf '%s\n' "$FAKE_DOCKER_RUNNING" ;;
+  rm) known "$@"
+    [ "$#" -eq 3 ] && [ "$2" = -f ] || { echo "fake docker: rm is answered as rm -f <container> alone" >&2; exit 1; }
+    printf '%s\n' "$FAKE_DOCKER_ID" ;;
+  *) echo "fake docker: '${1:-}' is no call of the contract (run, logs, inspect, rm)" >&2; exit 1 ;;
+esac
+FAKE
+  chmod +x "$SB/bin/docker"
+}
+# def: one definition of the sandbox, its image.yaml the image: line and
+# vars.VERSION alone
+def() { # the directory under image/, its version
+  mkdir -p "$SB/root/image/$1"
+  printf 'image: ghcr.io/acme/imgs/%s\nvars:\n  VERSION: %s\n' "$1" "$2" > "$SB/root/image/$1/image.yaml"
+}
+# policy: the sandbox's policy file, written new, one argument per line
+policy() { printf '%s\n' "$@" > "$SB/root/catalogue-policy.yaml"; }
+# logs: what the fake's docker logs prints, written new, one argument per line
+logs() { printf '%s\n' "$@" > "$SB/logs"; }
+# run: the script on the sandbox's root and the given definition, image
+# reference and platform, the fake first on PATH, answering inspect as the
+# case's running says (true or false). It runs under a guard of 90 seconds,
+# past the 60 the contract allows a start, so a script that never ends fails
+# its case instead of holding the suite. out is its standard output alone,
+# where the contract puts the verdict. all is that with standard error behind
+# it, unmarked, where an ::error line or a trace on either stream is counted.
+# seen is the same with each line of standard error marked, then the fake's
+# calls, and is what a failure shows: a script that is not there says so on
+# standard error alone. calls is the fake's log
+run() { # definition, image reference, platform
+  : > "$SB/calls"
+  out=$(PATH="$SB/bin:$PATH" FAKE_DOCKER_CALLS="$SB/calls" FAKE_DOCKER_ID="$CID" FAKE_DOCKER_LOGS="$SB/logs" \
+    FAKE_DOCKER_RUNNING="$running" timeout 90 "$SMOKE" "$SB/root" "$@" 2>"$SB/stderr"); rc=$?
+  calls=$(cat "$SB/calls")
+  all=$(printf '%s' "${out:+$out$'\n'}"; cat "$SB/stderr")
+  seen=$(printf '%s' "${out:+$out$'\n'}"; sed 's/^/stderr: /' "$SB/stderr"; [ -z "$calls" ] || shown "$calls")
+}
+
+# 1: a start that prints its text passes, names the line, and removes the container (Req 5.11).
+# valkey's check, as the spec's table writes it: started with --version, the
+# image must print 'v=${VERSION} ', ${VERSION} standing for vars.VERSION of
+# image/valkey/image.yaml, here 9.2.2. The fake's logs print the line valkey
+# 9.2.2 printed when started so on 2026-12-15, and the container has stopped,
+# as valkey-server --version exits at once. The image reference is a made-up
+# digest of the sandbox's repository. Exit 0. Standard output is one line, the
+# notice of valkey on linux/amd64, holding the line the text was found in,
+# whole (FR-1: the notice names the line it matched), with v=9.2.2 in it, and
+# Req 5.11; no ::error line on either stream, no Python trace. The fake
+# recorded one start, and that run call is, argument by argument, the one the
+# contract writes: run -d --network none --read-only --cap-drop ALL
+# --security-opt no-new-privileges --platform linux/amd64, the image
+# reference, --version. So no --entrypoint (the check names none, so the
+# image's own runs), and no flag the contract does not write. And it recorded
+# the container's removal, rm -f of the id the start printed
+fresh
+def valkey 9.2.2
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+logs 'Valkey server v=9.2.2 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=e3bc11a183bc7d11'
+running=false
+ref=ghcr.io/acme/imgs/valkey@sha256:5f0c1e2d3b4a59687766554433221100ffeeddccbbaa99887766554433221100
+run valkey "$ref" linux/amd64
+name="a start that prints its text passes: exit 0, one notice of valkey on linux/amd64 holding the line and Req 5.11, the image started detached and confined, then removed"
+start="::notice title=smoke::valkey linux/amd64: "
+line='Valkey server v=9.2.2 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=e3bc11a183bc7d11'
+errors=$(grep -c '^::error' <<<"$all")
+runs=$(grep -c "^run"$'\t' <<<"$calls")
+start_call=$(grep -m1 "^run"$'\t' <<<"$calls")
+want=(run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges --platform linux/amd64 "$ref" --version)
+want_call=$(IFS=$'\t'; printf '%s' "${want[*]}")
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
+  || ! [ "$(cat "$SB/logs")" = "$line" ]; then
+  fail "$name" "the sandbox is not as written: the smoke map is not valkey's check alone, valkey's image.yaml does not read as its image: line and VERSION 9.2.2, or the fake's logs are not the measured line"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$seen"
+elif ! one_line "$out" "$start" "$line" "v=9.2.2" "Req 5.11"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds the line '$line' and 'Req 5.11'" "$seen"
+elif [ "$(wc -l <<<"$out")" -ne 1 ]; then fail "$name" "exit=$rc; standard output holds $(wc -l <<<"$out") lines, wanted the notice alone" "$seen"
+elif [ "$errors" -ne 0 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted none: the text appeared" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+elif [ "$runs" -ne 1 ]; then fail "$name" "exit=$rc; the fake recorded $runs run calls, wanted 1: the image is started once" "$seen"
+elif [ "$start_call" != "$want_call" ]; then
+  fail "$name" "exit=$rc; the run call is not, argument by argument, the one the contract writes" "$(shown "$want_call" | sed 's/^call: /want: /')" "$seen"
+elif ! grep -qxF "rm"$'\t'"-f"$'\t'"$CID" <<<"$calls"; then fail "$name" "exit=$rc; the fake recorded no call rm -f $CID: the container is removed whatever happened" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
+echo "all smoke tests passed"
