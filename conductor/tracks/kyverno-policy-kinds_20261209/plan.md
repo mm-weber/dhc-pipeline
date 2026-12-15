@@ -3,7 +3,7 @@
 **Track ID:** kyverno-policy-kinds_20261209
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-09
-**Status:** [~] phase 0 merged (#506, 2026-12-09, 531b4df); phase 1 in review
+**Status:** [~] phase 0 merged (#506, 2026-12-09, 531b4df); phase 1 merged (#537, 2026-12-15, ac3d0c6), ADR 0006 accepted with the owner's answers A, A, A; phase 2 in progress
 
 ## Overview
 
@@ -47,12 +47,12 @@ The measurement's policies are scratch files. They are quoted in the note and ar
 - [x] **1.6 The image kind's mechanics, without network**: a local registry and a key in place of a keyless identity, as the measurement of 2026-12-05 did; a signature and attestations in cosign v2's layout; an attestation from any one of two attestors; a demand on fields of the payload; an empty OpenVEX document; the report's shape and the flags `scripts/verify-catalogue.sh` passes; with open question 4 as drafted, a v2 and a v3 signature under one policy. Done 2026-12-15, offline: the note, section "Task 1.6"; the v2 attestations it could not show offline are task 1.7's; the v2 and v3 finding put to the owner in ADR 0006, point (c)
 - [x] **1.7 The image policy in Actions** (FR-8, FR-9, FR-12): on the branch `slsa-spike` of pull request #401, which never merges, or on a fresh branch of that shape if the owner has removed it; read-only on the packages; the new rendering applied to every tag-referenced digest of the day's enumeration and to the control; the `required` rendering applied to the pair of run 44749286832; each run's id recorded. The owner's go for this phase covers these runs. Done 2026-12-15: run 49596694605 on `slsa-spike` at 709c7b9, 35 digests admitted and the control refused under 1.19.2 and 1.20.0, the pair split as wanted; the note, section "Task 1.7"
 - [x] **1.8 The note and the ADR**: `data/kyverno-policy-kinds-<date>.md` with every command, every table and what was not measured; `docs/decisions/0006-...` with the answers to open questions 1 to 4 and what the measurement showed for each; both readings' "Unsure" lists answered or named as open. Done 2026-12-15: [data/kyverno-policy-kinds-2026-12-15.md](../../../data/kyverno-policy-kinds-2026-12-15.md) and [ADR 0006](../../../docs/decisions/0006-kyverno-policy-kinds.md)
-- [ ] **1.9 The pull request**: title `docs: the four policies measured in Kyverno's current kinds, ADR 0006 (Req 4.6, 2.23, 2.28; task 22.2)`; the owner merges (checkpoint). If the measurement shows that a policy cannot change kind as specified, the pull request says so first and puts the choice to the owner; nothing after it starts
+- [x] **1.9 The pull request** (#537, merged 2026-12-15 as ac3d0c6): title `docs: the four policies measured in Kyverno's current kinds, ADR 0006 (Req 4.6, 2.23, 2.28; task 22.2)`; the owner merges (checkpoint). If the measurement shows that a policy cannot change kind as specified, the pull request says so first and puts the choice to the owner; nothing after it starts
 
 ### Verification (orchestrator)
 
-- [ ] Every table row in the note comes from a run whose command is in the note; the Actions runs are read through their check runs and their uploaded results
-- [ ] The link check and `scripts/lint-conventions.sh` green; no file outside `data/`, `docs/decisions/` and this folder changed
+- [x] (2026-12-15, #537) Every table row in the note comes from a run whose command is in the note; the Actions runs are read through their check runs and their uploaded results
+- [x] (2026-12-15, #537) The link check and `scripts/lint-conventions.sh` green; no file outside `data/`, `docs/decisions/` and this folder changed
 
 ## Phase 2: `require-image-digest` (one pull request)
 
