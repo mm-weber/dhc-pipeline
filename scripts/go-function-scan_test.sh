@@ -348,6 +348,51 @@ elif ! grep -qF -- "objcopy --add-symbol go:func.*=0x36707e0,global $bin " "$CAL
 elif ! cmp -s "$FIX/extract.json" "$dir/extract.json" || ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir does not hold the extract and scan govulncheck printed" "$(ls -la "$dir" 2>&1)"
 else pass "$name"; fi
 
+# 6: the hand-written entries are checked at the module version the binary carries (FR-5, Req 6.69).
+# A name the step cannot find in that version's source would read as absent in govulncheck without
+# a word, so such an entry is written to unverified and the report says not measured. ADVISORIES
+# holds openfga's x_DHC-2026-137181 and, made up for this case, x_DHC-2026-000001 for a module the
+# binary does not carry. The extract lists github.com/openfga/openfga at v1.19.0. advisory-functions
+# is called once, -version v1.19.0 on openfga's entry, never on the other; it exits 1 with the line
+# it prints for a name missing at that version, and unverified holds the entry's id, a tab and that
+# line without advisory-functions' "advisory-functions: <id>: " in front. The binary is read as
+# usual, and the exit is 0.
+name="an entry for a module the binary carries: advisory-functions -version v1.19.0 on it alone, its refusal written to unverified as <id><TAB><reason>, exit 0"
+fresh
+printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}' \
+  '{"path":"github.com/grafana/grafana/pkg/cmd/grafana","main":{"Path":"github.com/grafana/grafana","Version":"(devel)","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null},"goVersion":"go1.25.9","goos":"linux","goarch":"amd64","modules":[{"Path":"github.com/openfga/openfga","Version":"v1.19.0","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null},{"Path":"golang.org/x/net","Version":"v0.62.0","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null}],"pkgSymbols":[{"pkg":"github.com/openfga/openfga/internal/graph","name":"NewLocalChecker"}]}' \
+  > "$FIX/extract.json"
+printf '%s\n' '{"schema_version":"1.3.1","id":"x_DHC-2026-137181","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"],"summary":"OpenFGA: request timeouts can grant unauthorized access; the functions its fix changes","affected":[{"package":{"name":"github.com/openfga/openfga","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.10.3"},{"fixed":"1.23.0"}]}],"ecosystem_specific":{"imports":[{"path":"github.com/openfga/openfga/internal/graph","symbols":["union"]}]},"database_specific":{"functions_read_at":"v1.18.3"}}],"references":[{"type":"FIX","url":"https://github.com/openfga/openfga/commit/9b420733fc2ef7607e3287405ebaad144c90775e"}]}' \
+  > "$ADV/x_DHC-2026-137181.json"
+printf '%s\n' '{"schema_version":"1.3.1","id":"x_DHC-2026-000001","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","summary":"Made up for this suite: an entry for a module the binary does not carry","affected":[{"package":{"name":"example.com/not-in-this-binary","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.0.0"}]}],"ecosystem_specific":{"imports":[{"path":"example.com/not-in-this-binary/pkg","symbols":["F"]}]},"database_specific":{"functions_read_at":"v0.9.0"}}],"references":[{"type":"FIX","url":"https://example.com/fix"}]}' \
+  > "$ADV/x_DHC-2026-000001.json"
+standin advisory-functions <<'SH'
+# Refuses openfga's entry at v1.19.0 as advisory-functions refuses a name missing at that version.
+case "$*" in
+  "-version v1.19.0 "*/x_DHC-2026-137181.json)
+    echo 'advisory-functions: x_DHC-2026-137181: github.com/openfga/openfga/internal/graph has no function union at github.com/openfga/openfga@v1.19.0 (Req 6.69)' >&2
+    exit 1 ;;
+esac
+echo "$*: checked"
+SH
+bin="$ROOT/usr/share/grafana/bin/grafana"
+elf "$bin"
+run file:///db1
+dir="$OUTDIR/usr_share_grafana_bin_grafana"
+want_call="advisory-functions -version v1.19.0 $ADV/x_DHC-2026-137181.json"
+want_line="x_DHC-2026-137181"$'\t'"github.com/openfga/openfga/internal/graph has no function union at github.com/openfga/openfga@v1.19.0 (Req 6.69)"
+n_af=$(grep -c '^advisory-functions ' "$CALLS")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif grep -q '^advisory-functions .*x_DHC-2026-000001' "$CALLS"; then fail "$name" "advisory-functions called on the entry for a module the binary does not carry" "--- calls:" "$(cat "$CALLS")"
+elif [ "$n_af" -ne 1 ]; then fail "$name" "advisory-functions called $n_af time(s), wanted once" "--- calls:" "$(cat "$CALLS")"
+elif ! called "$want_call"; then fail "$name" "no call: $want_call" "--- calls:" "$(cat "$CALLS")"
+elif [ ! -f "$dir/unverified" ]; then fail "$name" "no file $dir/unverified" "$(ls -la "$dir" 2>&1)"
+elif [ "$(cat "$dir/unverified")" != "$want_line" ]; then fail "$name" "$dir/unverified does not hold exactly the one line: $want_line" "--- it holds:" "$(cat -A "$dir/unverified")"
+elif [ -e "$dir/refused" ]; then fail "$name" "$dir holds refused" "$(cat "$dir/refused")"
+elif ! cmp -s "$FIX/extract.json" "$dir/extract.json" || ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir does not hold the extract and scan govulncheck printed" "$(ls -la "$dir" 2>&1)"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
