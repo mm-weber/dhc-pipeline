@@ -610,5 +610,22 @@ policy 'active_set: [cert-manager-controller, valkey]' 'removed:' \
 check "removed_unpublished: a removed name that begins a published one, and a published name that begins a removed one: both printed" \
   "$(printf 'ghcr.io/mm-weber/dhc/cert-manager\nghcr.io/mm-weber/dhc/valkey-bundle\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
 
+# --- the smoke check per definition (Req 5.13; task 17.5) --------------------
+# catalogue-policy.yaml's `smoke:` map holds, per active definition, how its
+# image is started once before it is published: the text the start must print,
+# its arguments, and its entrypoint where the image's own must be replaced.
+# smoke_check <root> <definition> is the map's one reader: one line per field,
+# key and value separated by a tab, the text first, then each argument, then
+# each part of the entrypoint, in declared order. The text is printed as
+# written: ${VERSION} is the start's to replace, not the reader's.
+
+# 39: valkey's real check prints its text and its one argument, the text exactly as written:
+#     ${VERSION} literal, and the trailing blank kept, which keeps v=9.2.2 from matching v=9.2.20
+fresh
+def valkey 'image: ghcr.io/acme/imgs/valkey'
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+check "smoke_check: the text as written, its trailing blank kept, then the argument" "$(printf "text\tv=\${VERSION} \narg\t--version")" "$(smoke_check "$SB" valkey)"
+check "smoke_check: exit 0 on a declared check" "0" "$(smoke_check "$SB" valkey >/dev/null 2>&1; echo $?)"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
