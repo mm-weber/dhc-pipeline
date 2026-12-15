@@ -495,6 +495,32 @@ jobs:
           # BuildKit SLSA provenance, attached only when we push (Req 2.2).
           provenance: ${{ github.ref == 'refs/heads/main' && 'mode=max' || 'false' }}
 
+      # ---- the start: every image run once before it is scanned ----
+      # On a pull request the image the build above loaded into the daemon is
+      # started once, detached, with no network, a read-only root filesystem
+      # and no capabilities, and passes when it prints, within 60 seconds,
+      # the text its definition's check declares under `smoke:` in
+      # catalogue-policy.yaml, ${VERSION} standing for the definition's
+      # version (scripts/smoke.sh, held by scripts/smoke_test.sh; Req 5.11,
+      # 5.12; task 17.5).
+      # REF is the image's id, not a tag: the id names the image this build
+      # loaded and nothing else, while a tag of the same name is published,
+      # so docker could pull that image instead and the start would prove one
+      # this pull request never built.
+      # linux/amd64 because a pull request builds that platform alone (the
+      # build's `platforms:` above).
+      # A failed start stops the job here, before the scan: smoke.sh names
+      # the definition and the platform with the image's last lines under
+      # them, and the local registry and the scans after it keep GitHub's
+      # default success() condition, so they are skipped.
+      - name: start the image once, before it is scanned (Req 5.11, 5.12)
+        id: smoke
+        if: github.event_name == 'pull_request'
+        env:
+          NAME: ${{ matrix.name }}
+          REF: ${{ steps.build.outputs.imageid }}
+        run: scripts/smoke.sh . "$NAME" "$REF" linux/amd64
+
       # ---- CVE scanning: the gate on a PR, the release-time scan on main ----
       # Real tools do the work: Trivy suppresses via our OpenVEX and reports the
       # remaining HIGH/CRITICAL; Grype corroborates a CRITICAL; a jq count is the
