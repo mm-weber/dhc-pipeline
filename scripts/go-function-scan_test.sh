@@ -651,6 +651,33 @@ elif [ "$n_af" -ne 1 ] || ! called "$want_call"; then fail "$name" "not exactly 
 elif [ -e "$dir/unverified" ]; then fail "$name" "$dir holds unverified, where advisory-functions found the names" "$(cat "$dir/unverified")"
 else pass "$name"; fi
 
+# 14: a module replaced by another path cannot be checked (FR-5, Req 6.69). govulncheck then reads
+# the replacement's code, which is not the module's own at any version, so no version of the
+# module's source says whether the entry's names are there. The record is grafana's own, taken as
+# it is from the review run of 2026-12-15: cuelang.org/go v0.11.1 replaced by github.com/grafana/cue
+# v0.0.0-20230926092038-971951014e3f. Made up for this case: x_DHC-2026-000003, an entry for
+# cuelang.org/go. advisory-functions is not called for it; unverified holds one line, its id, a tab
+# and a reason naming the module and its replacement, and the report says not measured.
+name="a module replaced by another path (cuelang.org/go => github.com/grafana/cue): no advisory-functions, unverified naming the module and its replacement"
+fresh
+printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}' \
+  '{"path":"github.com/grafana/grafana/pkg/cmd/grafana","main":{"Path":"github.com/grafana/grafana","Version":"(devel)","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null},"goVersion":"go1.25.9","goos":"linux","goarch":"amd64","modules":[{"Path":"cuelang.org/go","Version":"v0.11.1","Replace":{"Path":"github.com/grafana/cue","Version":"v0.0.0-20230926092038-971951014e3f","Replace":null,"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null},"Time":null,"Main":false,"Indirect":false,"Dir":"","GoMod":"","GoVersion":"","Error":null}],"pkgSymbols":[{"pkg":"cuelang.org/go/cue","name":"Value.Decode"}]}' \
+  > "$FIX/extract.json"
+printf '%s\n' '{"schema_version":"1.3.1","id":"x_DHC-2026-000003","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","aliases":["CVE-2026-000003"],"summary":"Made up for this suite: an entry for a module that grafana replaces by another path","details":"Made up for this suite","affected":[{"package":{"name":"cuelang.org/go","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.12.0"}]}],"ecosystem_specific":{"imports":[{"path":"cuelang.org/go/cue","symbols":["Value.Decode"]}]},"database_specific":{"functions_read_at":"v0.11.1"}}],"references":[{"type":"FIX","url":"https://example.com/fix"}]}' \
+  > "$ADV/x_DHC-2026-000003.json"
+bin="$ROOT/usr/share/grafana/bin/grafana"
+elf "$bin"
+run file:///db1
+dir="$OUTDIR/usr_share_grafana_bin_grafana"
+id=$(cut -f1 "$dir/unverified" 2>/dev/null); why=$(cut -f2- "$dir/unverified" 2>/dev/null)
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif grep -q '^advisory-functions ' "$CALLS"; then fail "$name" "advisory-functions called for a module whose code govulncheck read from another path" "--- calls:" "$(cat "$CALLS")"
+elif [ ! -f "$dir/unverified" ]; then fail "$name" "no file $dir/unverified" "$(ls -la "$dir" 2>&1)"
+elif [ "$(grep -c . "$dir/unverified")" -ne 1 ] || [ "$id" != "x_DHC-2026-000003" ]; then fail "$name" "$dir/unverified does not hold one line for x_DHC-2026-000003" "$(cat -A "$dir/unverified")"
+elif [[ "$why" != *cuelang.org/go* || "$why" != *github.com/grafana/cue* ]]; then fail "$name" "the reason does not name cuelang.org/go and its replacement github.com/grafana/cue" "$(cat -A "$dir/unverified")"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
