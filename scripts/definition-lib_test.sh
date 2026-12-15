@@ -665,5 +665,19 @@ else check "smoke_check: the line break's refusal is one ::error line naming val
 if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the line break's refusal is no Python trace" "ok" "ok"
 else check "smoke_check: the line break's refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
 
+# 43: an argument holding a line break is refused by name (Req 5.13), as the text is in 42: the start reads one argument per line, so this
+#     one would be cut in two and the image started with arguments nobody declared. The text is sound; the YAML is double-quoted, so the
+#     argument's \n is a real line break. Exit 2, nothing on stdout, one ::error line naming valkey, no trace, matched as in 41
+fresh
+def valkey 'image: ghcr.io/acme/imgs/valkey'
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' "    args: [\"--version\\nmore\"]" "    text: 'v=\${VERSION} '"
+err=$(smoke_check "$SB" valkey 2>&1 >/dev/null); rc=$?
+check "smoke_check: an argument holding a line break is refused (exit 2)" "2" "$rc"
+check "smoke_check: an argument holding a line break prints no check line" "" "$(smoke_check "$SB" valkey 2>/dev/null)"
+if [ "$(grep -c '^::error file=catalogue-policy\.yaml::smoke_check: .*valkey.*Req 5\.13' <<<"$err")" -eq 1 ]; then check "smoke_check: the argument's refusal is one ::error line naming valkey and Req 5.13" "ok" "ok"
+else check "smoke_check: the argument's refusal is one ::error line naming valkey and Req 5.13" "one line starting '::error file=catalogue-policy.yaml::smoke_check: ' naming valkey and Req 5.13" "$err"; fi
+if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the argument's refusal is no Python trace" "ok" "ok"
+else check "smoke_check: the argument's refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
