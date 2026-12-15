@@ -679,5 +679,19 @@ else check "smoke_check: the argument's refusal is one ::error line naming valke
 if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the argument's refusal is no Python trace" "ok" "ok"
 else check "smoke_check: the argument's refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
 
+# 44: an entrypoint part holding a line break is refused by name (Req 5.13), as an argument is in 43: the start reads one part per line, so
+#     this one would be cut in two and the image started with a program nobody declared. The text and the argument are sound; the YAML is
+#     double-quoted, so the part's \n is a real line break. Exit 2, nothing on stdout, one ::error line naming grafana, no trace, matched as in 41
+fresh
+def grafana 'image: ghcr.io/acme/imgs/grafana'
+policy 'active_set: [grafana]' 'smoke:' '  grafana:' "    entrypoint: [\"grafana\\nserver\"]" '    args: [--version]' "    text: 'grafana version \${VERSION}'"
+err=$(smoke_check "$SB" grafana 2>&1 >/dev/null); rc=$?
+check "smoke_check: an entrypoint part holding a line break is refused (exit 2)" "2" "$rc"
+check "smoke_check: an entrypoint part holding a line break prints no check line" "" "$(smoke_check "$SB" grafana 2>/dev/null)"
+if [ "$(grep -c '^::error file=catalogue-policy\.yaml::smoke_check: .*grafana.*Req 5\.13' <<<"$err")" -eq 1 ]; then check "smoke_check: the entrypoint's refusal is one ::error line naming grafana and Req 5.13" "ok" "ok"
+else check "smoke_check: the entrypoint's refusal is one ::error line naming grafana and Req 5.13" "one line starting '::error file=catalogue-policy.yaml::smoke_check: ' naming grafana and Req 5.13" "$err"; fi
+if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the entrypoint's refusal is no Python trace" "ok" "ok"
+else check "smoke_check: the entrypoint's refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
