@@ -716,6 +716,17 @@ if ! one_line "$out" "$at" "Req 7.12"; then fail "$name" "exit=$rc; no line star
 elif one_line "$out" "${at}Unexpected element"; then fail "$name" "exit=$rc; the line of 'smoke.valkey.text' says 'Unexpected element': the key is refused as one the schema does not name, its value was not judged" "$out"
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one violation" "$out"
 else expect "$name" 1 "$rc" "$out"; fi
+# a check may replace the image's entrypoint. grafana's needs to (the spec's table, FR-3): its image's own entrypoint is grafana server, and --version given to
+# that starts the server, so the check starts grafana with --version in its place. The entry is grafana's check as the table writes it, appended as above.
+# added_passes does not fit: it puts an entry behind the map's own line and refuses a second line that starts as the added one does, and the map's line is
+# smoke: {} today and comes to hold the seven checks (slice 1.10). So the appended map is a key written twice, and a pass alone does not show it was judged:
+# before the schema named entrypoint this assertion failed naming smoke.grafana.entrypoint as an unexpected element (slice 1.1d), the appended map's own key
+name="a smoke check that replaces the image's entrypoint passes: grafana's, entrypoint [grafana] with args [--version]"
+fresh; printf "smoke: {grafana: {entrypoint: [grafana], args: [--version], text: 'grafana version \${VERSION}'}}\n" >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+else expect "$name" 0 "$rc" "$out"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
