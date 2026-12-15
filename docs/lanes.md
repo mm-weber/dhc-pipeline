@@ -309,6 +309,7 @@ flowchart TB
     D2["triage/vex/: the definitions publishing each<br/>product a changed statement names,<br/>before and after the change · Req 6.4"]
     D3["An image's file in triage/accepted-risk/:<br/>that image · Req 6.9"]
     D4["build.yml itself: hardened-app as a canary,<br/>else the first active definition"]
+    D5["catalogue-policy.yaml: each definition whose<br/>smoke check differs from the base's · Req 5.14"]
     FIL["Keep only active definitions;<br/>each one dropped is named in the log<br/>Req 1.14, 1.15 · Decision 11"]
     ANY{"Any left?"}
     LEG(["One build leg per definition,<br/>drawn in the next two graphs"])
@@ -317,8 +318,8 @@ flowchart TB
     GREEN(["build gate green"])
     RED(["build gate red"])
     PR --> K
-    K --> D1 & D2 & D3 & D4
-    D1 & D2 & D3 & D4 --> FIL
+    K --> D1 & D2 & D3 & D4 & D5
+    D1 & D2 & D3 & D4 & D5 --> FIL
     SET --> FIL
     FIL --> ANY
     ANY -->|yes| LEG
@@ -332,7 +333,7 @@ flowchart TB
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
-| Which paths changed | [`build.yml`](../.github/workflows/build.yml), job "affected definitions", the step after the checkout (`id: detect`, no `name:`), the `pull_request` branch | [build, the scan gate](user-manual.md#build--the-scan-gate), item 1 | Req 6.4, 6.9: a statement or exception change re-proves itself on the images it names |
+| Which paths changed | [`build.yml`](../.github/workflows/build.yml), job "affected definitions", the step after the checkout (`id: detect`, no `name:`), the `pull_request` branch | [build, the scan gate](user-manual.md#build--the-scan-gate), item 1 | Req 6.4, 6.9: a statement or exception change re-proves itself on the images it names; Req 5.14: a changed smoke check, read by `smoke_changed` in [`definition-lib.sh`](../scripts/definition-lib.sh) from the base's policy file and the head's, starts its image in the same pull request. The pull request that first brought the `smoke:` map built all seven, since its base had none |
 | Keep only active ones | the same step, after the branches; `active_definitions` in [`definition-lib.sh`](../scripts/definition-lib.sh) | [deactivate a definition](user-manual.md#deactivate-a-definition) | Req 1.14, 1.15; Decision 11. `validate` fails such a pull request separately (Req 1.16) |
 | The fan-in | `build.yml`, job "build gate", its one step (no `name:`) | [branch protection](user-manual.md#branch-protection) | Req 9.8: "skipped" passes only when detection itself succeeded |
 
@@ -348,21 +349,24 @@ flowchart TB
     META["Read the definition: its image inside the<br/>declared namespace, every platform admitted<br/>Req 2.1, 2.2, 7.7 · Decision 11"]
     ARCH["Verify every per-architecture checksum<br/>against the bytes upstream serves · Req 1.3"]
     BLD["Build linux/amd64 through the<br/>dhi.io/build frontend, load, no push<br/>Req 7.2 · Decision 1, ADR 0001"]
+    SMK["Start it once: no network, a read-only root,<br/>no capabilities; it must print its check's text,<br/>its version in, within 60 seconds · Req 5.11, 5.12"]
     LR["Push to a throwaway registry on the runner,<br/>so the image has a digest VEX can match<br/>Req 6.29"]
     NEXT(["An image with a digest,<br/>scanned in the next graph"])
     STOP(["Leg red, the cause named"])
     LEG --> META
     NS --> META
-    META --> ARCH --> BLD --> LR --> NEXT
+    META --> ARCH --> BLD --> SMK --> LR --> NEXT
     META -.->|outside the namespace, a platform not admitted,<br/>no platforms declared, a misspelt switch| STOP
     ARCH -.->|checksum differs| STOP
     BLD -.->|does not compile| STOP
+    SMK -.->|does not print its text: the definition,<br/>the platform and its first and last lines named| STOP
 ```
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Read the definition | [`build.yml`](../.github/workflows/build.yml), job "build ${{ matrix.name }}", the step `id: meta` (no `name:`); [`release-policy.sh`](../scripts/release-policy.sh) | [images and naming](user-manual.md#images-and-naming), its platform note; [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 4, for the switches read through `release-policy.sh` | Req 2.1, 2.2, 7.7; Decision 11. It runs on every event, so a pull request is refused the same way a release would be |
 | Build | `build.yml`, the step `id: build` (no `name:`), `docker/build-push-action` with `platforms: linux/amd64` and `load: true` on a pull request | [anatomy of a DHI definition](user-manual.md#anatomy-of-a-dhi-definition) | Req 7.2 (the frontend is the schema check); Decision 1, [ADR 0001](decisions/0001-build-layer.md) |
+| Start once | `build.yml`, step "start the image once, before it is scanned (Req 5.11, 5.12)", `id: smoke`: [`smoke.sh`](../scripts/smoke.sh) on the image the build loaded, by its id, linux/amd64; the check read by `smoke_check` in [`definition-lib.sh`](../scripts/definition-lib.sh) from `smoke:` in [`catalogue-policy.yaml`](../catalogue-policy.yaml); the step's wiring held by [`lint-release-steps.sh`](../scripts/lint-release-steps.sh) | [build, the scan gate](user-manual.md#build--the-scan-gate), item 3 | Req 5.11, 5.12; Decision 14 as amended 2026-12-15. The exit code is not judged: the cert-manager images exit 1 without a cluster after printing their version |
 | Local registry | `build.yml`, step "local registry: give the image an identity VEX can match" | [build, the scan gate](user-manual.md#build--the-scan-gate), item 4 | Req 6.29; Trivy builds the product identifier from the digest a push mints (upstream trivy#9399) |
 
 ### build: the scan and the decision
@@ -598,6 +602,7 @@ flowchart TB
     FC[/"release.fail_closed<br/>false here · Req 2.13"/]
     DIG(["A digest pushed, no tag"])
     MAN["List the platform manifests,<br/>BuildKit's attestation manifests left out<br/>Req 2.8, 2.26"]
+    RSMK["Start every declared platform once from the<br/>pushed index, as a consumer pulls it, arm64<br/>under emulation · Req 5.11, 5.12"]
     SCAN["Scan each platform manifest by its own digest<br/>with the gate's VEX and accepted-risk inputs<br/>Req 2.8 · Decision 6"]
     FCD{"Fail-closed on,<br/>and anything uncovered?"}
     ATTR["Attest each manifest's scan report,<br/>the scanner's database written in<br/>Req 2.9, 6.55 · Decision 6"]
@@ -613,7 +618,7 @@ flowchart TB
     WITH(["Withheld: each finding named, nothing<br/>signed or attested, no tag · Req 2.13"])
     STOP(["No tag moves; the digest stays<br/>frozen, the step named · Req 2.11, 2.26"])
     MOVED(["Run red at that tag: the tags before it moved,<br/>the rest left on the last good release; the error<br/>names the tag, the digest read, the signed digest · Req 2.36"])
-    DIG --> MAN --> SCAN --> FCD
+    DIG --> MAN --> RSMK --> SCAN --> FCD
     FC --> FCD
     FCD -->|no| ATTR --> VEX --> SIGN --> PROV --> TIP
     TIP -->|"no: main is still the leg's commit,<br/>or moved without changing it"| NEWER
@@ -624,6 +629,7 @@ flowchart TB
     TIP -.->|"cannot be read,<br/>or the compare may be incomplete"| STOP
     FCD -.->|yes| WITH
     MAN -.->|no platform manifest| STOP
+    RSMK -.->|a platform does not print its text;<br/>every platform tried, each named| STOP
     SCAN -.->|a manifest without a report| STOP
     ATTR -.->|fails| STOP
     VEX -.->|fails| STOP
@@ -635,6 +641,7 @@ flowchart TB
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | Platform manifests | [`build.yml`](../.github/workflows/build.yml), step "enumerate platform manifests" | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 2 | Req 2.8, 2.26 and the Terms of Req 2: a manifest under `unknown/unknown` or with a reference-type annotation is BuildKit's, not a platform |
+| Start every platform | `build.yml`, step "start every platform once, before it is scanned (Req 5.11, 5.12)", `id: smokerel`: `smoke.sh` once per platform of `steps.meta.outputs.platforms` against the pushed index by its digest, under the condition of the manifests step; held by `lint-release-steps.sh` | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 2 | Req 5.11, 5.12. A nightly publish has no pull request, so this is its only start: ten such publishes went out unstarted in the thirty nights to 2026-12-14. The build cross-compiles, so this start is the first time an image's arm64 code runs at length |
 | Release-time scan | `build.yml`, step "release-time scan of the pushed digest (Req 2.8)"; [`compile-vex.sh`](../scripts/compile-vex.sh) for the source statements, then [`scan-image.sh`](../scripts/scan-image.sh) `--remote`, the script the gate uses | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 3 | Req 2.8, 2.26; Decision 6: scan what you sign. That later steps stay skipped after a failed scan is checked by `validate.yml`, step "release steps stay stopped by a failed scan (Req 2.26)" |
 | Fail-closed | `build.yml`, step "fail-closed release gate (Req 2.13)", run only when the switch is on and the scan left a finding uncovered | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 4 | Req 2.13; Decision 6: off by default, option B of that decision was rejected |
 | Scan reports | `build.yml`, step "attest each platform manifest's scan report (Req 2.9)": `trivy convert --format cosign-vuln`, [`fill-scanner-db.sh`](../scripts/fill-scanner-db.sh), `cosign attest --type vuln` | [the release path](user-manual.md#the-release-path-merge-to-main-the-nightly-or-a-dispatch), item 5 | Req 2.9, 6.55; Decision 6, "scan reports are attested" |

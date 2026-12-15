@@ -69,8 +69,8 @@ products: map(include('product'), key=str())
 # the shape of its entries is `smoke_check` in the second document. The
 # schema judges the form of a check and nothing else. What a schema cannot
 # check: which definitions hold a check, every active definition one and no
-# other definition any. scripts/lint-smoke.sh, still to come, is the judge
-# of that (Req 5.13).
+# other definition any. scripts/lint-smoke.sh is the judge of that
+# (Req 5.13).
 smoke: map(include('smoke_check'), key=str())
 # `compat_ceiling`: whole days written as <n>d with nothing around them, as
 # scripts/lint-compat.sh matches it. The durations of `triage` may stand
