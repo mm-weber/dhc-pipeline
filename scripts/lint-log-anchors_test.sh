@@ -350,5 +350,26 @@ out=$(run statements); rc=$?
   && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" | grep -qiF "malformed" \
   && pass "a vulnerability written as a bare string is named as malformed, with no traceback" || fail "vulnerability as a bare string" "rc=$rc" "$out"
 
+# 9r: an id that is the start of another id is not named by it: a section
+#     naming only CVE-2026-100352 does not name CVE-2026-10035, so a statement
+#     on CVE-2026-10035 citing that entry is refused, naming the citation and
+#     its CVE. A plain substring test would let it pass.
+fresh
+S352='2026-10-23-not-affected-cve-2026-100352-the-grafana-server-never-selects-kin-openapis-json-schema-2020-12-validator-275'
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100352, the grafana server never selects kin-openapi's JSON schema 2020-12 validator (#275)
+
+Evidence kind: function-table
+EOF
+cat > "$SB/triage/vex/CVE-2026-10035.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-23T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-10035"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"the pclntab measurement; see triage/LOG.md#$S352."}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && grep '^::error file=triage/vex/CVE-2026-10035.openvex.json::' <<<"$out" \
+  | sed 's/^::error file=triage\/vex\/CVE-2026-10035.openvex.json:://' | grep -F "$S352" | grep -qE 'CVE-2026-10035([^0-9]|$)' \
+  && pass "an id that is the start of another (CVE-2026-10035 in CVE-2026-100352) is not named by it" || fail "id prefix of another" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
