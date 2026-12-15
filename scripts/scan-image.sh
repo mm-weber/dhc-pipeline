@@ -62,6 +62,20 @@ accepted="triage/accepted-risk/${DEFINITION}.yaml"
 [ -f "$accepted" ] || accepted=""
 args+=(--config "" --ignore-policy "" --ignorefile "$accepted")
 
+# Any TRIVY_ variable stops the scan before Trivy starts (Req 6.70; the owner's
+# decision B of 2026-12-15). Measured on Trivy 0.77.0 offline that day, with
+# the three flags above given, TRIVY_SKIP_DIRS, TRIVY_SKIP_FILES,
+# TRIVY_IGNORE_STATUS and TRIVY_SCANNERS each still emptied a report, and a
+# step's env: block can set one where no check looks.
+trivy_env=()
+for name in $(compgen -e); do
+  case "$name" in TRIVY_*) trivy_env+=("$name") ;; esac
+done
+if [ "${#trivy_env[@]}" -gt 0 ]; then
+  echo "::error::scan-image: the environment sets ${trivy_env[*]}, which Trivy reads as its own settings and which can hide findings, so ${REF}${PLATFORM:+ (${PLATFORM})} was not scanned (Req 6.70); that digest has no usable scan result (Req 2.26)" >&2
+  exit 1
+fi
+
 # A pushed digest is read from the registry, one platform manifest at a time.
 # Measured (task 8.3): --platform without --image-src remote is silently
 # ignored, and trivy then scans whatever the runner's own architecture
