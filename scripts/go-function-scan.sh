@@ -3,8 +3,10 @@
 #
 # The scan of one image's Go binaries for the govulncheck step (Req 6.13, 6.16, 6.69; FR-2, FR-3,
 # FR-5). For every ELF file below <rootfs> (scripts/go-candidates.sh lists them) that
-# "go version -m" reads, it writes the directory <output>/<label with every "/" turned into "_">,
-# the label being the path below <rootfs>, holding what scripts/go-function-report.sh reads:
+# "go version -m" reads, it writes the directory <output>/<label with every "/" turned into "_">
+# (_2, _3 ... added while that name is taken), the label being the path below <rootfs>, and the
+# line <label><TAB><directory name> in <output>/binaries.tsv. The directory holds what
+# scripts/go-function-report.sh reads:
 #   extract.json  govulncheck -mode=extract on the binary, or on a copy given its symbol back
 #   scan.json     govulncheck -mode=binary -db <database> -format json extract.json, for each
 #                 database in order, the streams one after the other
@@ -72,14 +74,27 @@ list=$("$HERE/go-candidates.sh" "$root") || {
   listed=false
   rc=1
 }
+# binaries.tsv: one line <label><TAB><directory name> per Go binary given a directory, which the step
+# reads to call the report. Made first, so no binary can take its name.
+mkdir -p "$out"
+: >"$out/binaries.tsv"
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   bin="$root/$rel"
   # go-candidates lists every ELF file; only a Go binary carries the build information.
   go version -m "$bin" >/dev/null 2>&1 || continue
   go_binaries=$((go_binaries + 1))
-  dir="$out/${rel//\//_}"
+  # "/" turned into "_" can give two binaries one name (usr/bin/a_b, usr/bin_a/b), and one would
+  # overwrite the other's files: a name already taken gets _2, _3 ...
+  dname=${rel//\//_}
+  n=1
+  while [ -e "$out/$dname" ]; do
+    n=$((n + 1))
+    dname="${rel//\//_}_$n"
+  done
+  dir="$out/$dname"
   mkdir -p "$dir"
+  printf '%s\t%s\n' "$rel" "$dname" >>"$out/binaries.tsv"
   # Its sections unknown, a binary is neither read as it is nor taken for stripped.
   sections=$(readelf -S -W "$bin" 2>"$tmp/err") && code=0 || code=$?
   if [ "$code" -ne 0 ]; then
