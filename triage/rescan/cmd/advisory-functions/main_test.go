@@ -261,6 +261,58 @@ func TestAdvisoryFunctions_RefusesAReadingOutsideTheAffectedRange(t *testing.T) 
 	})
 }
 
+// Req 6.69: CI runs the command from triage/rescan, a module with a go.mod and
+// no go.sum, and go mod download run inside a module may write there. So the
+// command is run from such a module, which must be left byte for byte as it
+// was: no go.sum, the go.mod unchanged.
+func TestAdvisoryFunctions_LeavesTheModuleItRunsFromUntouched(t *testing.T) {
+	proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	})
+	entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+	module := t.TempDir()
+	const gomod = "module example.com/caller\n\ngo 1.25\n"
+	if err := os.WriteFile(filepath.Join(module, "go.mod"), []byte(gomod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	exit, stdout, stderr := runAdvisoryFunctionsIn(t, module, proxy, entry)
+
+	if exit != 0 {
+		t.Errorf("exit %d; want 0 (stderr: %q)", exit, stderr)
+	}
+	if stderr != "" {
+		t.Errorf("stderr must stay empty; got %q", stderr)
+	}
+	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, "\n") {
+		t.Errorf("stdout is %q; want one line for the one entry", stdout)
+	}
+	if !strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q does not name the entry x_DHC-2026-90001", stdout)
+	}
+	// The count stands on its own, not as a digit of the id or the version.
+	if !regexp.MustCompile(`(^|[^\w.])4([^\w.]|$)`).MatchString(stdout) {
+		t.Errorf("stdout %q does not say that 4 functions were found", stdout)
+	}
+	files, err := os.ReadDir(module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range files {
+		names = append(names, f.Name())
+	}
+	if len(names) != 1 || names[0] != "go.mod" {
+		t.Errorf("the module holds %v after the run; want only its go.mod", names)
+	}
+	if got, err := os.ReadFile(filepath.Join(module, "go.mod")); err != nil || string(got) != gomod {
+		t.Errorf("go.mod is %q after the run (%v); want it unchanged, %q", got, err, gomod)
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
@@ -393,16 +445,24 @@ func moduleProxy(t *testing.T, module, version string, files map[string]string) 
 // repository or on this machine is changed.
 func runAdvisoryFunctions(t *testing.T, proxy string, entries ...string) (exit int, stdout, stderr string) {
 	t.Helper()
+	work := filepath.Join(t.TempDir(), "work")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return runAdvisoryFunctionsIn(t, work, proxy, entries...)
+}
+
+// runAdvisoryFunctionsIn is runAdvisoryFunctions run from the directory work.
+func runAdvisoryFunctionsIn(t *testing.T, work, proxy string, entries ...string) (exit int, stdout, stderr string) {
+	t.Helper()
 	command := filepath.Join(t.TempDir(), "advisory-functions")
 	if out, err := exec.Command("go", "build", "-o", command, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	sandbox := t.TempDir()
-	work, home := filepath.Join(sandbox, "work"), filepath.Join(sandbox, "home")
-	for _, dir := range []string{work, home} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+	home := filepath.Join(sandbox, "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	modcache := filepath.Join(sandbox, "modcache")
 	// The go command leaves its module cache read-only, which t.TempDir could
