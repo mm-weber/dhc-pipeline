@@ -32,6 +32,10 @@
 # Exit 0: the text appeared. One line on standard output, read back through
 # GitHub's API as the start's evidence:
 #   ::notice title=smoke::<definition> <platform>: started, printed '<the output line holding the text>' (Req 5.11)
+# The text is searched in the output split at carriage returns as well as
+# line breaks, and the notice quotes the one piece that holds it: the runner
+# may end a line at a carriage return, so a piece of the image's text after
+# one would stand at a line's start, where '::' opens a workflow command.
 # Exit 1: it did not. One ::error title=smoke:: line naming the definition,
 # the platform and the text expected (Req 5.12), then the last 20 lines of
 # the container's output, standard output and standard error together, in
@@ -105,7 +109,7 @@ deadline=$((SECONDS + LIMIT))
 while :; do
   running=$(docker inspect --format '{{.State.Running}}' "$cid")
   output=$(docker logs "$cid" 2>&1)
-  if hit=$(grep -m1 -F -- "$text" <<<"$output"); then
+  if hit=$(grep -m1 -F -- "$text" <<<"${output//$'\r'/$'\n'}"); then
     echo "::notice title=smoke::${DEF} ${PLATFORM}: started, printed '${hit}' (Req 5.11)"
     exit 0
   fi
