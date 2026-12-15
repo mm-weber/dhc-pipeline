@@ -164,8 +164,13 @@ if mode in ("statements", "all"):
             doc = json.load(open(path))
         except Exception as e:  # noqa: BLE001
             error(rel, f"unreadable ({e})"); continue
-        for s in doc.get("statements") or []:
-            vuln = (s.get("vulnerability") or {}).get("name") or (s.get("vulnerability") or {}).get("@id") or "?"
+        for n, s in enumerate(doc.get("statements") or []):
+            # A vulnerability that is not an object, or a name that is not a string, cannot be read: named, not a traceback.
+            v = s.get("vulnerability") or {}
+            vuln = (v.get("name") or v.get("@id") or "?") if isinstance(v, dict) else None
+            if not isinstance(vuln, str):
+                error(rel, f"statement {n} is malformed: its vulnerability must be an object whose name is a string, found {json.dumps(v)[:80]}")
+                continue
             status = s.get("status") or "?"
             notes = " ".join(str(s.get(k) or "") for k in ("status_notes", "impact_statement", "action_statement", "justification"))
             found = pat.findall(notes)
@@ -178,7 +183,7 @@ if mode in ("statements", "all"):
                 error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and neither that section nor any 'Evidence kind ({vuln}): <kind>' line names an evidence kind (govulncheck, callers, function-table, structural) (Req 6.14, 6.15)")
             # Only a list holds aliases (a string read letter by letter would make each letter one), and only an
             # advisory id counts, CVE-, GHSA- or GO-, the three our triage reads: a word such as grafana proves nothing.
-            aliases = (s.get("vulnerability") or {}).get("aliases")
+            aliases = v.get("aliases")
             aliases = [a for a in aliases if isinstance(a, str) and re.fullmatch(r"CVE-\d{4}-\d{4,}|GHSA(-[0-9a-z]{4}){3}|GO-\d{4}-\d{4,}", a)] if isinstance(aliases, list) else []
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not names_cve([vuln] + aliases, found):
                 no_cve += 1
