@@ -41,6 +41,9 @@ def for_binary($b):
 # The extract's body is the value that carries pkgSymbols; the header before it does not.
 ($ex | map(select(type == "object" and has("pkgSymbols"))) | .[0]) as $body
 | ([$scan[] | .osv? // empty | {key: .id, value: .}] | from_entries) as $osv
+# unverified: lines <advisory id><TAB><reason>, the hand-written entries the step could not check.
+| ($unverified | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join("\t"))})
+   | from_entries) as $unv
 # One row per advisory with a finding; its module and version are those the finding names.
 | [ $scan[] | .finding? // empty ]
 | group_by(.osv)
@@ -54,19 +57,23 @@ def for_binary($b):
      as $s ({}; .[$s.pkg][$s.name // ""] = true)) as $held
 | $rows[]
 | .module as $mod
+| $unv[.id] as $why
 # Named under its package, the module's own prefix left out since the module has its column. An
 # import without symbols lists the whole package, as govulncheck reads it: every function held.
 | ([ .imports[] | .path as $p | ($p | ltrimstr($mod + "/")) as $pn
      | if ((.symbols // []) | length) == 0
        then (($held[$p] // {}) | keys) | select(length > 0) | "all of " + $pn + ": " + join(", ")
        else .symbols[] | . as $n | select($held[$p][$n] == true) | $pn + "." + $n end ] | unique) as $present
-| (if ($present | length) > 0 then "listed functions present"
+# A name the step could not find in the module's source makes the whole list untrusted (Req 6.69),
+# so the row is not measured and names no function, whatever the extract holds.
+| (if $why != null then "not measured: " + $why
+   elif ($present | length) > 0 then "listed functions present"
    elif any(.imports[].path; . as $p | $held | has($p)) then "package present, no listed function"
    elif (.imports | length) > 0 then "no listed package present"
    else "not measured: the advisory names no function" end) as $answer
 | [ $answer, .id, (($osv[.id].aliases // []) | join(", ")),
     (if (.id | startswith("x_")) then "triage/go-advisories" else "Go's database" end),
-    .module, .version, ($present | join(", ")) ]
+    .module, .version, (if $why != null then "" else $present | join(", ") end) ]
 | "| " + join(" | ") + " |"
 JQ
 )
@@ -84,6 +91,9 @@ for arg in "$@"; do
   fi
   printf '| Answer | Advisory | Aliases | Source | Module | Version | Functions |\n'
   printf '| --- | --- | --- | --- | --- | --- | --- |\n'
-  jq -nr --slurpfile ex "$dir/extract.json" --slurpfile scan "$dir/scan.json" "$JQ"
+  unverified=""
+  if [ -e "$dir/unverified" ]; then unverified=$(cat "$dir/unverified"); fi
+  jq -nr --slurpfile ex "$dir/extract.json" --slurpfile scan "$dir/scan.json" \
+    --arg unverified "$unverified" "$JQ"
   printf '\n'
 done
