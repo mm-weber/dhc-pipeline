@@ -534,6 +534,36 @@ elif ! grep -qF -- "net/http.Client.Do" <<<"$rows"; then fail "$name" "the row d
 elif grep -qF -- "Server.Serve" <<<"$rows"; then fail "$name" "the row names Server.Serve, which the advisory does not list" "$rows"
 else pass "$name"; fi
 
+# 18: an advisory's parts apply per module (FR-4, Req 6.13). Go's real entry GO-2024-2748 (CVE-2020-8559)
+# has two parts: k8s.io/apimachinery, which lists functions, and k8s.io/kubernetes, which lists none.
+# govulncheck keeps a part only where the binary carries its module at an affected version, and
+# here its findings name k8s.io/kubernetes v1.18.0 alone (the real lines of a review run on
+# 2026-12-15). apimachinery's functions say nothing about kubernetes' code, and the part that
+# applies lists no function, so the row is not measured, its reason naming k8s.io/kubernetes;
+# answered from the other part, it would read no listed package present, an all-clear nobody
+# measured. The extract holds Server.getRun of k8s.io/kubernetes/pkg/kubelet/server and no
+# package of apimachinery.
+name="GO-2024-2748, a finding for k8s.io/kubernetes only, whose part lists no function: not measured, the reason naming k8s.io/kubernetes, never no listed package present"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"k8s.io/kubernetes/pkg/kubelet/server","name":"Server.getRun"},{"pkg":"main","name":"main"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2024-2748","modified":"0001-01-01T00:00:00Z","published":"0001-01-01T00:00:00Z","aliases":["CVE-2020-8559","GHSA-33c5-9fx5-fvjm"],"summary":"Privilege Escalation in Kubernetes in k8s.io/apimachinery","details":"The Kubernetes kube-apiserver is vulnerable to an unvalidated redirect on proxied upgrade requests that could allow an attacker to escalate privileges from a node compromise to a full cluster compromise.","affected":[{"package":{"name":"k8s.io/apimachinery","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.16.13"},{"introduced":"0.17.0"},{"fixed":"0.17.9"},{"introduced":"0.18.0"},{"fixed":"0.18.7-rc.0"}]}],"ecosystem_specific":{"imports":[{"path":"k8s.io/apimachinery/pkg/util/net","symbols":["ConnectWithRedirects"]},{"path":"k8s.io/apimachinery/pkg/util/proxy","symbols":["UpgradeAwareHandler.ServeHTTP","UpgradeAwareHandler.tryUpgrade"]}]}},{"package":{"name":"k8s.io/kubernetes","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.16.13"},{"introduced":"1.17.0"},{"fixed":"1.17.9"},{"introduced":"1.18.0"},{"fixed":"1.18.7"}]}],"ecosystem_specific":{}}],"references":[{"type":"ADVISORY","url":"https://github.com/advisories/GHSA-33c5-9fx5-fvjm"},{"type":"WEB","url":"https://bugzilla.redhat.com/show_bug.cgi?id=1851422"},{"type":"WEB","url":"https://github.com/kubernetes/kubernetes/issues/92914"},{"type":"WEB","url":"https://github.com/kubernetes/kubernetes/pull/92941"},{"type":"WEB","url":"https://github.com/tdwyer/CVE-2020-8559"},{"type":"WEB","url":"https://groups.google.com/d/msg/kubernetes-security-announce/JAIGG5yNROs/19nHQ5wkBwAJ"},{"type":"WEB","url":"https://groups.google.com/g/kubernetes-security-announce/c/JAIGG5yNROs"},{"type":"WEB","url":"https://security.netapp.com/advisory/ntap-20200810-0004"}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2024-2748","review_status":"REVIEWED"}}}' \
+    '{"finding":{"osv":"GO-2024-2748","fixed_version":"v1.18.7","trace":[{"module":"k8s.io/kubernetes","version":"v1.18.0"}]}}' \
+    '{"finding":{"osv":"GO-2024-2748","fixed_version":"v1.18.7","trace":[{"module":"k8s.io/kubernetes","version":"v1.18.0","package":"k8s.io/kubernetes/pkg/kubelet/server"}]}}' \
+    '{"finding":{"osv":"GO-2024-2748","fixed_version":"v1.18.7","trace":[{"module":"k8s.io/kubernetes","version":"v1.18.0","package":"k8s.io/kubernetes/pkg/kubelet/server","function":"getRun","receiver":"Server"}]}}'
+} > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2024-2748" <<<"$sec")
+nrows=$(grep -cF -- "GO-2024-2748" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2024-2748, wanted 1" "$sec"
+elif grep -qF -e "no listed package present" -e "listed functions present" -e "package present, no listed function" <<<"$rows"; then fail "$name" "the row answers from the part of k8s.io/apimachinery, which no finding names" "$rows"
+elif ! grep -qF -- "not measured" <<<"$rows"; then fail "$name" "the row does not answer 'not measured'" "$rows"
+elif ! grep -qE -- 'not measured[^|]*k8s\.io/kubernetes' <<<"$rows"; then fail "$name" "the not-measured reason does not name k8s.io/kubernetes, the module whose part lists no function" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
