@@ -229,11 +229,11 @@ read at v1.18.3.
 Validate holds the form (`scripts/lint-go-advisories.sh`) and checks every
 name in the module's source (`triage/rescan/cmd/advisory-functions`): a
 misspelt name would read as "absent" in govulncheck, without a word.
-`scripts/go-advisories-db.sh` merges the folder into Go's database for one
-govulncheck run, and leaves an entry out with a notice to delete it once
-Go's entry names functions. The build's govulncheck step reads the merged
-database from phase 4 of track go-function-presence_20261210 on; until then
-nothing in a build reads this folder.
+`scripts/go-advisories-db.sh` writes the folder as a database of its own.
+The build's govulncheck step asks govulncheck's own database and that one
+for every Go binary, and the report joins the two by alias: where Go's entry
+names functions, its row names the folder's file to delete (ADR 0007, the
+amendment of 2026-12-15).
 
 ## The daily rescan (Req 2.22, 6.3, 6.42 to 6.57)
 

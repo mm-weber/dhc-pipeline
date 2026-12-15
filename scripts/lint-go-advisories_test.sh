@@ -457,6 +457,19 @@ if fresh "$name" && jq_fault "$name" '.affected[0].ranges[0].events[1] = {}' x_D
   named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected.0.ranges.0.events.1"
 fi
 
+# 21: an entry names exactly one module (Req 6.69). The scan checks an entry's names with
+# advisory-functions -version <the binary's version of that module>, one version per call, so a
+# second module would be checked at the first one's version, or not at all. Made up for this case:
+# the good entry with a second affected item, example.com/another-module with its own range, import,
+# function and functions_read_at, all of a shape the schema admits. Refused in exactly one ::error
+# line naming the file and affected: yamale's own message for a list over its max, or a reason
+# saying one module per entry, behind the dotted path affected.
+name="an entry naming two modules is refused in one ::error line naming the file and affected, no all-green line"
+if fresh "$name" && jq_fault "$name" '.affected += [{package: {name: "example.com/another-module", ecosystem: "Go"}, ranges: [{type: "SEMVER", events: [{introduced: "1.0.0"}, {fixed: "1.3.0"}]}], ecosystem_specific: {imports: [{path: "example.com/another-module/pkg", symbols: ["Run"]}]}, database_specific: {functions_read_at: "v1.2.0"}}]' x_DHC-2026-137181.json; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named "$name" "$rc" "$out" "x_DHC-2026-137181.json affected"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-go-advisories tests passed"

@@ -916,6 +916,33 @@ jobs:
           echo "installed=true" >> "$GITHUB_OUTPUT"
           PATH="$(go env GOPATH)/bin:$PATH"; export PATH
 
+          # The measurement of FR-2 to FR-5 (track go-function-presence_20261210,
+          # phase 4): our own two commands, built from triage/rescan at this
+          # commit, the go command checking every module against the checksum
+          # database as it does for govulncheck. gofunc-address gives a stripped
+          # binary its one symbol back (ADR 0007, decision 1); advisory-functions
+          # checks a hand-written entry's names at the module version the binary
+          # carries (Req 6.69).
+          f67bin="$RUNNER_TEMP/f67-bin"
+          if ! (cd triage/rescan && go build -o "$f67bin/" ./cmd/gofunc-address ./cmd/advisory-functions); then
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            echo "::error::gofunc-address and advisory-functions did not build; no function-level evidence was produced for ${ref} (Req 6.13)"
+            exit 1
+          fi
+          echo "built=true" >> "$GITHUB_OUTPUT"
+          PATH="$f67bin:$PATH"; export PATH
+          # The folder's hand-written advisories as a database of their own, the
+          # second lookup beside govulncheck's own database, whose address this
+          # repository never writes (the owner's option A of 2026-12-15, ADR 0007,
+          # third amendment; Req 7.13). An empty folder gives an empty database.
+          localdb="$RUNNER_TEMP/go-advisories-db"
+          rm -rf "$localdb"
+          if ! scripts/go-advisories-db.sh triage/go-advisories "$localdb"; then
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            echo "::error::the hand-written advisories under triage/go-advisories could not be written as a database; no function-level evidence was produced for ${ref} (Req 6.69)"
+            exit 1
+          fi
+
           # Export the image filesystem rather than guessing paths: which Go
           # binaries an upstream tarball ships is exactly what we do not know in
           # advance — bundled plugins are how the last three findings arrived.
@@ -953,87 +980,84 @@ jobs:
             exit 1
           fi
 
-          # The candidates are every ELF file, by its first four bytes,
-          # whatever its size (scripts/go-candidates.sh, finding F21); a file
-          # it cannot read is a failure by name, never skipped. `go version
-          # -m` is the actual test of a Go binary, and it fails fast on
-          # anything that is not one (no execute-bit filter: the bit is not
-          # what makes a file a Go binary, review D3).
-          # On exit 1 go-candidates still prints every ELF file it could read
-          # (for example all of /usr/bin when only one file in /root was
-          # unreadable): those are still checked below, and listed=false keeps
-          # the evidence gate red for the ones it could not read.
-          if elves=$(scripts/go-candidates.sh rootfs); then listed=true; else listed=false; fi
-          echo "listed=${listed}" >> "$GITHUB_OUTPUT"
-          args=(); candidates=0; broken=()
-          while IFS= read -r rel; do
-            [ -n "$rel" ] || continue
-            f="rootfs/${rel}"
-            go version -m "$f" >/dev/null 2>&1 || continue
-            candidates=$((candidates + 1))
-            rel=${f#rootfs/}
-            out="gv/$(printf '%s' "$rel" | tr '/' '_').json"
-            # govulncheck exits non-zero when it FINDS something, so its exit
-            # status is not an error signal here; an EMPTY output is, since the
-            # JSON stream always carries at least the config and progress
-            # messages for a binary it could read.
-            govulncheck -mode=binary -format json "$f" > "$out" 2>"$out.err" || true
-            if [ -s "$out" ]; then args+=("${rel}=${out}"); else broken+=("${rel}: $(tr -d '\n' < "$out.err" | cut -c1-160)"); fi
-          done <<<"$elves"
-          echo "broken=${#broken[@]}" >> "$GITHUB_OUTPUT"
-
+          # Every Go binary of the image, read precisely or refused by name
+          # (scripts/go-function-scan.sh): a stripped binary gets its symbol
+          # back on a copy, the extract lists every function it holds, and each
+          # database is asked which advisories affect its module versions. The
+          # last lines are the counts the evidence gate reads.
+          rm -rf gv; mkdir -p gv
+          scan_rc=0
+          scripts/go-function-scan.sh rootfs gv default "file://$localdb" > gv/counts.txt || scan_rc=$?
+          cat gv/counts.txt
+          grep -E '^(listed|go_binaries|refused|broken)=[a-z0-9]+$' gv/counts.txt >> "$GITHUB_OUTPUT" || true
+          echo "scan_rc=${scan_rc}" >> "$GITHUB_OUTPUT"
           # Drop the export before anything else runs. A repackage image is
           # ~1.1 GB and this doubles it on disk; the first run left 94 MB free
-          # and the NEXT step died — grype could not write its vulnerability DB
+          # and the NEXT step died: grype could not write its vulnerability DB
           # ("database or disk is full"). Non-gating means this step cannot fail
           # the build, not that it cannot break the one after it.
           rm -rf rootfs
           df -h / | tail -1
 
+          # A binary the scan could not read precisely is named with its reason,
+          # its Go release among it (FR-3): the evidence gate turns red on it.
+          refused_n=0
+          args=()
+          if [ -f gv/binaries.tsv ]; then
+            while IFS=$'\t' read -r label dir; do
+              [ -n "$label" ] || continue
+              args+=("${label}=gv/${dir}")
+              if [ -f "gv/${dir}/refused" ]; then
+                refused_n=$((refused_n + 1))
+                echo "::error::${ref}: ${label} could not be read precisely: $(head -n1 "gv/${dir}/refused") (Req 6.13, 6.16)"
+              fi
+            done < gv/binaries.tsv
+          fi
+
           # The report is written before the summary so that its failure is
-          # recorded (reported=false) and named by the evidence gate, rather
-          # than lost inside the summary pipeline. For example a JSON file that
-          # jq cannot parse: govulncheck-report.sh still prints the other
-          # binaries and an input error where that table would be, and exits 1.
+          # recorded (reported=false) and named by the evidence gate.
           reported=true
           if [ "${#args[@]}" -gt 0 ]; then
-            scripts/govulncheck-report.sh "${args[@]}" > gv/report.md || reported=false
+            scripts/go-function-report.sh "${args[@]}" > gv/report.md || reported=false
           fi
           echo "reported=${reported}" >> "$GITHUB_OUTPUT"
+          # One notice per Go binary with its answers counted, so the evidence can
+          # be read through the API as annotations as well as in the summary
+          # (FR-9's live exercises). The hand-written entries' rows are named.
+          if [ -f gv/report.md ]; then
+            awk -v ref="${ref}" '
+              function flush() { if (label != "") printf "::notice::%s: %s: %d listed functions present, %d package present without a listed function, %d no listed package present, %d not measured%s\n", ref, label, p, k, a, n, own; }
+              /^#### / { flush(); label = $0; sub(/^#### `/, "", label); sub(/`$/, "", label); p = k = a = n = 0; own = ""; next }
+              /^\| listed functions present \|/ { p++ }
+              /^\| package present, no listed function \|/ { k++ }
+              /^\| no listed package present \|/ { a++ }
+              /^\| not measured/ || /^not measured: / { n++ }
+              /^\| [^|]*\| x_/ { split($0, c, "|"); gsub(/^ +| +$/, "", c[2]); gsub(/^ +| +$/, "", c[3]); own = own "; " c[3] ": " c[2] }
+              END { flush() }' gv/report.md
+          fi
 
+          go_binaries=$(sed -n 's/^go_binaries=//p' gv/counts.txt)
           {
-            echo "### govulncheck — ${ref}"
+            echo "### Go functions: ${ref}"
             echo
-            if [ "$listed" != true ]; then
+            if ! grep -qx 'listed=true' gv/counts.txt; then
               echo "_the ELF files of this image could not all be listed (scripts/go-candidates.sh names them in the log); what follows is incomplete._"
               echo
             fi
-            if [ "${#broken[@]}" -gt 0 ]; then
-              echo "_govulncheck produced no output for ${#broken[@]} Go binary(ies); that is the tool not running, not absence of findings:_"
-              printf -- '- %s\n' "${broken[@]}"
-              echo
-            fi
-            if [ "${candidates}" -eq 0 ] && [ "$listed" != true ]; then
-              echo "_no Go binary among the files that could be read; not all files could be listed, so this does not show the image has none._"
-            elif [ "${candidates}" -eq 0 ]; then
+            if [ "${go_binaries:-0}" = 0 ]; then
               echo "_no Go binaries found in this image (no ELF file that \`go version -m\` reads)._"
-            elif [ "${#args[@]}" -eq 0 ]; then
-              echo "_${candidates} Go binary(ies) found, none measured._"
             else
               cat gv/report.md
-              [ "$reported" = true ] || { echo; echo "_the govulncheck report could not be written in full; the input errors above name what is missing._"; }
+              [ "$reported" = true ] || { echo; echo "_the report could not be written in full; the input errors above name what is missing._"; }
               echo
-              echo "> \`symbol\` forbids a \`not_affected\` /"
-              echo "> \`vulnerable_code_not_in_execute_path\` statement (Req 6.14)."
-              echo "> \`not measured\` is silence, not absence — a stripped binary looks the same."
+              echo "> **listed functions present**: the binary holds code the advisory names, as a copy of its own or inlined. Presence is not a call: before a \`not_affected\` / \`vulnerable_code_not_in_execute_path\` statement, the log shows every call into it in code the entrypoint never runs (Req 6.14)."
+              echo "> **package present, no listed function** and **no listed package present**: the code the advisory names is not in this binary (Req 6.15)."
+              echo "> **not measured**: no answer, with its reason; never cited as evidence (Req 6.16)."
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "${#broken[@]}" -gt 0 ]; then
-            echo "::error::govulncheck produced no output for ${#broken[@]} Go binary(ies) in ${ref}; the reachability evidence for them was not produced (Req 6.13): ${broken[*]}"
-            exit 1
-          fi
-          [ "$listed" = true ] || { echo "::error::the ELF files of ${ref} could not all be listed (scripts/go-candidates.sh above names them); the evidence is incomplete (Req 6.13)"; exit 1; }
-          [ "$reported" = true ] || { echo "::error::the govulncheck report could not be written for ${ref} (govulncheck-report.sh above names the input); the evidence is incomplete (Req 6.13)"; exit 1; }
+          [ "$scan_rc" = 0 ] || { echo "::error::scripts/go-function-scan.sh exited ${scan_rc} for ${ref}; the lines above name what it could not do (Req 6.13)"; exit 1; }
+          [ "$refused_n" = 0 ] || exit 1
+          [ "$reported" = true ] || { echo "::error::the function report could not be written for ${ref} (go-function-report.sh above names the input); the evidence is incomplete (Req 6.13)"; exit 1; }
 
       - name: Grype second opinion (CRITICAL present)
         if: github.event_name == 'pull_request' && steps.trivy.outputs.crit != '0'
@@ -1103,9 +1127,12 @@ jobs:
         if: always() && github.event_name == 'pull_request' && steps.govulncheck.outcome != 'skipped'
         env:
           INSTALLED: ${{ steps.govulncheck.outputs.installed }}
+          BUILT: ${{ steps.govulncheck.outputs.built }}
           EXPORTED: ${{ steps.govulncheck.outputs.export }}
           LISTED: ${{ steps.govulncheck.outputs.listed }}
           BROKEN: ${{ steps.govulncheck.outputs.broken }}
+          REFUSED: ${{ steps.govulncheck.outputs.refused }}
+          SCAN_RC: ${{ steps.govulncheck.outputs.scan_rc }}
           REPORTED: ${{ steps.govulncheck.outputs.reported }}
           NAME: ${{ matrix.name }}
         run: |
@@ -1113,9 +1140,14 @@ jobs:
           # The findings never gate; that the evidence exists does.
           [ -n "$INSTALLED" ] || { echo "::error::${NAME}: the govulncheck step ended before it recorded a result, so no reachability evidence is known to exist (Req 6.13, finding F21)"; exit 1; }
           [ "$INSTALLED" = true ] || { echo "::error::${NAME}: govulncheck did not install, so no reachability evidence was produced (Req 6.13, finding F21)"; exit 1; }
+          [ "$BUILT" = true ] || { echo "::error::${NAME}: gofunc-address, advisory-functions or the database of hand-written advisories could not be built, so no function-level evidence was produced (Req 6.13, 6.69)"; exit 1; }
           [ "$EXPORTED" = true ] || { echo "::error::${NAME}: the image filesystem could not be exported, so no reachability evidence was produced (Req 6.13, finding F21)"; exit 1; }
           [ "$LISTED" = true ] || { echo "::error::${NAME}: the ELF files of the image could not all be listed, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
-          [ "$BROKEN" = 0 ] || { echo "::error::${NAME}: govulncheck produced no output for ${BROKEN:-an unknown number of} Go binary(ies); the step above names them (Req 6.13, finding F21)"; exit 1; }
+          [ "$BROKEN" = 0 ] || { echo "::error::${NAME}: a tool produced nothing for ${BROKEN:-an unknown number of} Go binary(ies); the step above names them (Req 6.13, finding F21)"; exit 1; }
+          # FR-3: a binary the step could not read precisely is never read by
+          # govulncheck's fallback, which prints every function as found.
+          [ "$REFUSED" = 0 ] || { echo "::error::${NAME}: ${REFUSED:-an unknown number of} Go binary(ies) could not be read precisely; the step above names each with its Go release and reason (Req 6.13, 6.16)"; exit 1; }
+          [ "$SCAN_RC" = 0 ] || { echo "::error::${NAME}: scripts/go-function-scan.sh exited ${SCAN_RC:-without a recorded exit}; the step above names what it could not do (Req 6.13)"; exit 1; }
           [ -n "$REPORTED" ] || { echo "::error::${NAME}: the govulncheck step ended before it recorded whether the report was written, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
           [ "$REPORTED" = true ] || { echo "::error::${NAME}: the govulncheck report could not be written, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
           echo "${NAME}: govulncheck ran over every Go binary it found"
@@ -1143,13 +1175,14 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scan-${{ matrix.name }}
-          # gv/*.json: the govulncheck JSON per binary, kept beyond the run
-          # as the evidence a vulnerable_code_not_in_execute_path review
-          # reads (finding F22, Req 6.14).
+          # gv/: per Go binary its extract (every function it holds), its scans
+          # and any refused or unverified, with the report: the evidence a
+          # vulnerable_code_not_in_execute_path review reads (finding F22,
+          # Req 6.14).
           path: |
             trivy.json
             grype.txt
-            gv/*.json
+            gv/
           if-no-files-found: ignore
 
       # ---- release path on main: scan the pushed digest, then sign, attest, tag ----

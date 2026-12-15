@@ -108,6 +108,10 @@ contents:
           uses: go/build@v1
           work-dir: /go/src/github.com/cert-manager/cert-manager/cmd/webhook
           with:
+            # -s and -w drop the symbol table. The pull request's govulncheck
+            # step gives the one symbol it needs, go:func.*, back to a copy of
+            # the binary before it reads which functions the binary holds
+            # (ADR 0007, scripts/go-function-scan.sh); the image stays stripped.
             ldflags:
               - -w
               - -s
