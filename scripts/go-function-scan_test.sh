@@ -289,6 +289,65 @@ elif [ -e "$dir/extract.json" ] || [ -e "$dir/scan.json" ]; then fail "$name" "$
 elif [ -n "$read_bin" ]; then fail "$name" "objcopy or govulncheck called for the refused binary" "$read_bin"
 else pass "$name"; fi
 
+# 5: gofunc-address runs under a limit of virtual memory (FR-3). Phase 2's review: a crafted file can
+# make Go's ELF reader unpack gigabytes. The limit is a value named in the script;
+# GOFUNC_ADDRESS_MEGABYTES overrides it, here to 512, which ulimit -v counts as 524288 kilobytes.
+# The stand-ins log the limit they run under: gofunc-address must run under it, and govulncheck,
+# which needs far more on a large binary, must not. The binary is then read as usual.
+name="gofunc-address under a memory limit (GOFUNC_ADDRESS_MEGABYTES=512): it runs with ulimit -v 524288, govulncheck without it, the binary read as usual"
+fresh
+standin readelf <<'SH'
+# The section headers of a binary built with -s: no .symtab, no .strtab.
+cat <<'OUT'
+There are 4 section headers, starting at offset 0x2000:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
+  [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
+  [ 3] .go.buildinfo     PROGBITS        0000000000403000 001c00 000100 00  WA  0   0 16
+OUT
+SH
+standin gofunc-address <<'SH'
+echo "ulimit-v=$(ulimit -v)" >> "$CALLS"
+echo 0x36707e0
+SH
+standin objcopy <<'SH'
+# objcopy ... <input> <output>: the output is the input with one line added.
+in=${@: -2:1}; out=${@: -1}
+if [ ! "$in" -ef "$out" ]; then cp -- "$in" "$out"; fi
+printf 'go:func.* added\n' >> "$out"
+SH
+standin govulncheck <<'SH'
+echo "govulncheck-ulimit-v=$(ulimit -v)" >> "$CALLS"
+for a in "$@"; do
+  case "$a" in
+    -mode=extract) cat "$FIX/extract.json"; exit 0 ;;
+    -mode=binary) cat "$FIX/scan.json"; exit 0 ;;
+  esac
+done
+exit 2
+SH
+bin="$ROOT/usr/local/bin/webhook"
+elf "$bin"
+own=$(ulimit -v)
+export GOFUNC_ADDRESS_MEGABYTES=512
+run file:///db1
+unset GOFUNC_ADDRESS_MEGABYTES
+dir="$OUTDIR/usr_local_bin_webhook"
+other=$(grep '^govulncheck-ulimit-v=' "$CALLS" | grep -vFx -- "govulncheck-ulimit-v=$own")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif ! called "gofunc-address $bin"; then fail "$name" "no call: gofunc-address $bin" "--- calls:" "$(cat "$CALLS")"
+elif ! called "ulimit-v=524288"; then fail "$name" "gofunc-address did not run under ulimit -v 524288" "--- calls:" "$(cat "$CALLS")"
+elif ! grep -q '^govulncheck-ulimit-v=' "$CALLS"; then fail "$name" "govulncheck was not run" "--- calls:" "$(cat "$CALLS")"
+elif [ -n "$other" ]; then fail "$name" "govulncheck ran under a memory limit, where the suite has ulimit -v $own" "$other"
+elif [ -e "$dir/refused" ]; then fail "$name" "$dir holds refused" "$(cat "$dir/refused")"
+elif ! grep -qF -- "objcopy --add-symbol go:func.*=0x36707e0,global $bin " "$CALLS"; then fail "$name" "no objcopy call for $bin" "--- calls:" "$(cat "$CALLS")"
+elif ! cmp -s "$FIX/extract.json" "$dir/extract.json" || ! cmp -s "$FIX/scan.json" "$dir/scan.json"; then fail "$name" "$dir does not hold the extract and scan govulncheck printed" "$(ls -la "$dir" 2>&1)"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
