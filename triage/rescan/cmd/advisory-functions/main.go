@@ -13,10 +13,13 @@
 //
 //	advisory-functions <entry.json>...
 //
-// Exit 0: stdout has one line per entry, its id and how many of its names were
-// found. Exit 1: a module cannot be fetched at that version, or a package of it
-// cannot be read; stderr names the entry and the reason in one line. Exit 2: no
-// entry given, or an entry that cannot be read.
+// Exit 0: every name was found; stdout has one line per entry, its id and how
+// many names it lists. Exit 1: a package lacks a name the entry lists, and
+// stderr has one line per such name, naming the entry, the package and the name,
+// while the entry gets no line on stdout; or a module cannot be fetched at that
+// version, or a package of it cannot be read, and stderr names the entry and
+// the reason in one line. Exit 2: no entry given, or an entry that cannot be
+// read.
 package main
 
 import (
@@ -65,38 +68,43 @@ func main() {
 			fmt.Fprintf(os.Stderr, "advisory-functions: %s: %v\n", path, err)
 			os.Exit(2)
 		}
-		found, total, err := count(e)
+		total, missing, err := check(e)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "advisory-functions: %s: %v\n", e.ID, err)
 			os.Exit(1)
 		}
-		fmt.Printf("%s: %d of %d functions found\n", e.ID, found, total)
+		for _, m := range missing {
+			fmt.Fprintf(os.Stderr, "advisory-functions: %s: %s (Req 6.69)\n", e.ID, m)
+		}
+		if len(missing) > 0 {
+			os.Exit(1)
+		}
+		fmt.Printf("%s: all %d functions found\n", e.ID, total)
 	}
 }
 
-// count is how many of the names the entry lists its packages hold, and how
-// many it lists.
-func count(e entry) (found, total int, err error) {
+// check is how many names the entry lists, and each one its package lacks.
+func check(e entry) (total int, missing []string, err error) {
 	for _, a := range e.Affected {
 		dir, err := download(a.Package.Name, a.DatabaseSpecific.FunctionsReadAt)
 		if err != nil {
-			return 0, 0, err
+			return 0, nil, err
 		}
 		for _, imp := range a.EcosystemSpecific.Imports {
 			pkgDir := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(imp.Path, a.Package.Name)))
 			funcs, err := functions(pkgDir)
 			if err != nil {
-				return 0, 0, fmt.Errorf("%s: %v", imp.Path, err)
+				return 0, nil, fmt.Errorf("%s: %v", imp.Path, err)
 			}
 			for _, name := range imp.Symbols {
 				total++
-				if funcs[name] {
-					found++
+				if !funcs[name] {
+					missing = append(missing, imp.Path+" has no function "+name)
 				}
 			}
 		}
 	}
-	return found, total, nil
+	return total, missing, nil
 }
 
 // download fetches the module at the version through the go command, in the
