@@ -212,5 +212,13 @@ db=$(cat "$SB/db-repository" 2>/dev/null || echo "<trivy not called>")
 mv "$SB/bin/trivy-stub" "$SB/bin/trivy"
 mv "$SB/policy.orig" "$SB/root/catalogue-policy.yaml"
 
+# 13: the refusal holds on the --vex oci reading too (Req 6.70; second review
+#     of #536, finding 8): consumer-smoke.sh takes it with --remote for ADR
+#     0004's check, as the rescan's consumer smoke step runs it.
+out=$(TRIVY_SKIP_DIRS=usr/share/grafana run trivy "$SB/out-trivy9.jsonl" --root "$SB/root" --scan "registry.example/acme/grafana@sha256:aaaa" --vex-oci --remote); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_SKIP_DIRS set, --vex-oci --remote: the consumer's scan fails" || fail "TRIVY_SKIP_DIRS set, --vex-oci --remote: the consumer's scan fails" "rc=$rc" "$out"
+grep -qF "TRIVY_SKIP_DIRS" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
+[ ! -s "$STUB_TRIVY_ARGS" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$STUB_TRIVY_ARGS")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all vex-consumer tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
