@@ -96,7 +96,7 @@ expect "a workflow it cannot judge is refused, never a vacuous pass" 0 "$accepte
   "no-relscan: traceback: none" \
   "no-relscan: success summary: absent"
 
-# 3 to 5 read a whole release job: a workflow-level block, the job's
+# 3 to 7 read a whole release job: a workflow-level block, the job's
 # concurrency block, the step that installs crane, the tag step, and the steps
 # before the scan, each given as text so a case can change one part and keep
 # the others. The default parts are the release job as Req 2.33 to 2.36,
@@ -124,14 +124,25 @@ TAG_NAME=$'      - name: apply definition-derived tags (Req 2.7, 2.9)\n'
 GOOD_TAG="$TAG_NAME$TAG_IF$TAG_ENV$TAG_SHA"$'        run: scripts/apply-tags.sh\n'
 # The steps before the scan, in the real job's order: the metadata, the
 # build, on a pull request the start of the image the build loaded (Req 5.11,
-# 5.12), the local registry, the platform manifests and the scan.
+# 5.12), the local registry, the platform manifests, on main the start of
+# every platform the release pushed (Req 5.11, 5.12) and the scan.
 STEP_META=$'      - name: resolve the definition metadata\n        id: meta\n        run: true\n'
 STEP_BUILD=$'      - name: build and push by digest\n        id: build\n        run: true\n'
 SMOKE_PR=$'      - name: start the image once, before it is scanned (Req 5.11, 5.12)\n        id: smoke\n        if: github.event_name == \'pull_request\'\n        env:\n          NAME: ${{ matrix.name }}\n          REF: ${{ steps.build.outputs.imageid }}\n        run: scripts/smoke.sh . "$NAME" "$REF" linux/amd64\n'
 STEP_LOCALREG=$'      - name: local registry\n        id: localreg\n        if: github.event_name == \'pull_request\'\n        run: true\n'
-STEP_MANIFESTS=$'      - name: enumerate platform manifests\n        id: manifests\n        run: true\n'
+# The manifests step's real condition: on main, and for the nightly only when
+# the comparator kept its build. The release's start carries the same one.
+REL_IF=$'        if: github.ref == \'refs/heads/main\' && (github.event_name != \'schedule\' || steps.psd.outputs.publish == \'true\')\n'
+STEP_MANIFESTS=$'      - name: enumerate platform manifests\n        id: manifests\n'"$REL_IF"$'        run: true\n'
+# The release's start: the pushed index by its digest, as the manifests step
+# reads it, started on every platform the definition declares, each one even
+# after another failed.
+REL_REF='${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}'
+REL_PLATFORMS=$'          PLATFORMS: ${{ steps.meta.outputs.platforms }}\n'
+REL_RUN=$'        run: |\n          rc=0\n          for p in ${PLATFORMS//,/ }; do scripts/smoke.sh . "$NAME" "$REF" "$p" || rc=1; done\n          exit "$rc"\n'
+SMOKE_REL=$'      - name: start every platform the release pushed once, before the release-time scan (Req 5.11, 5.12)\n        id: smokerel\n'"$REL_IF"$'        env:\n          NAME: ${{ matrix.name }}\n          REF: '"$REL_REF"$'\n'"$REL_PLATFORMS$REL_RUN"
 STEP_RELSCAN=$'      - name: release-time scan of the pushed digest (Req 2.8)\n        id: relscan\n        run: true\n'
-GOOD_STEPS="$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN"
+GOOD_STEPS="$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$SMOKE_REL$STEP_RELSCAN"
 release_wf() { # [top] [job concurrency] [crane step] [tag step] [crane step after the tag step] [steps before the scan, relscan included]
   local top="${1-$GOOD_TOP}" conc="${2-$GOOD_CONC}" crane="${3-$GOOD_CRANE}" tag="${4-$GOOD_TAG}" late="${5-}" before="${6-$GOOD_STEPS}"
   {
@@ -329,7 +340,7 @@ expect "the tag step runs scripts/apply-tags.sh with its env, on main, after cra
 #    exit 1 and one ::error line naming smoke and Req 5.11, matched as a
 #    line, so the two spread over the output do not count. The shape is
 #    otherwise the accepted one of 3 and 4.
-fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$STEP_META$STEP_BUILD$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN"
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$STEP_META$STEP_BUILD$STEP_LOCALREG$STEP_MANIFESTS$SMOKE_REL$STEP_RELSCAN"
 out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
 if grep -qE '^::error file=.*::lint-release-steps: .*smoke.*Req 5\.11' <<<"$out"; then named=yes; else named=no; fi
 expect "a release job without the step smoke, the pull request's start, is refused by name (Req 5.11)" 1 "$rc" "$out
@@ -360,8 +371,8 @@ amd64=linux/amd64; arm64=linux/arm64
 for shape in after-localreg before-build always no-condition ref-from-tags no-name expression-in-run arm64; do
   smoke=$SMOKE_PR; req=5.11
   case "$shape" in
-    after-localreg)    before="$STEP_META$STEP_BUILD$STEP_LOCALREG$SMOKE_PR$STEP_MANIFESTS$STEP_RELSCAN" ;;
-    before-build)      before="$STEP_META$SMOKE_PR$STEP_BUILD$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN" ;;
+    after-localreg)    before="$STEP_META$STEP_BUILD$STEP_LOCALREG$SMOKE_PR$STEP_MANIFESTS$SMOKE_REL$STEP_RELSCAN" ;;
+    before-build)      before="$STEP_META$SMOKE_PR$STEP_BUILD$STEP_LOCALREG$STEP_MANIFESTS$SMOKE_REL$STEP_RELSCAN" ;;
     always)            smoke=${SMOKE_PR/"$PR_IF"/$'        if: always()\n'} ;;
     no-condition)      smoke=${SMOKE_PR/"$PR_IF"/} ;;
     ref-from-tags)     smoke=${SMOKE_PR/steps.build.outputs.imageid/steps.meta.outputs.tags} ;;
@@ -371,7 +382,7 @@ for shape in after-localreg before-build always no-condition ref-from-tags no-na
   esac
   case "$shape" in
     after-localreg|before-build) ;;
-    *) before="$STEP_META$STEP_BUILD$smoke$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN" ;;
+    *) before="$STEP_META$STEP_BUILD$smoke$STEP_LOCALREG$STEP_MANIFESTS$SMOKE_REL$STEP_RELSCAN" ;;
   esac
   fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$before"
   out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
@@ -393,6 +404,76 @@ expect "a smoke step that deviates from the contract in one way is refused by na
   "no-name: exit 1" "no-name: ::error lines: 1" "no-name: the line names smoke and Req 5.12: yes" \
   "expression-in-run: exit 1" "expression-in-run: ::error lines: 1" "expression-in-run: the line names smoke and Req 5.11: yes" \
   "arm64: exit 1" "arm64: ::error lines: 1" "arm64: the line names smoke and Req 5.11: yes"
+
+# 7: Req 5.11, 5.12, the release's start (task 17.5, slice 1.9). On main the
+#    release job starts every platform the release pushed once, before the
+#    release-time scan reads it. The contract: a step with id smokerel, after
+#    the step with id manifests and before the step with id relscan; its
+#    condition is the manifests step's, compared without blanks, so it runs
+#    exactly when the release enumerates manifests, keeps the default
+#    success(), and a nightly the comparator discards starts nothing; its env
+#    holds NAME ${{ matrix.name }}, REF
+#    ${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }} (the
+#    pushed index by its digest, as the manifests step reads it) and
+#    PLATFORMS ${{ steps.meta.outputs.platforms }} (every platform the
+#    definition declares, comma-separated); its run is exactly the three
+#    lines of REL_RUN, so every platform is started even after one fails,
+#    each named by smoke.sh, and the step fails if any did. A release job
+#    whose smokerel step is missing or deviates from it in exactly one way is
+#    refused by name, each shape below on its own: exit 1 and exactly one
+#    ::error line, which names smokerel and ends with the requirement the
+#    deviation breaks, matched as a line as in 6. Req 5.11 for every shape
+#    but no-name, Req 5.12 for no-name. The shapes, each a change of
+#    GOOD_STEPS:
+#      no-step           no smokerel step: main signs and tags platforms nobody started
+#      after-relscan     the step after relscan: the scan reads a digest nobody started
+#      before-manifests  the step before manifests: the start comes before the release has read the pushed index
+#      main-only         if: github.ref == 'refs/heads/main' alone: a nightly the comparator discards starts, and can fail on, a digest never published
+#      ref-from-tags     REF ${{ steps.meta.outputs.tags }}: the tags still name the last release, so docker pulls an image this run never built
+#      no-name           no NAME in env: smoke.sh is handed no definition, so no check
+#      no-platforms      no PLATFORMS in env: the loop has nothing to start and the step passes
+#      amd64-only        the run starts linux/amd64 alone: arm64 is tagged on main without ever being started
+#      no-rc             the run without || rc=1: under bash -e the first platform that fails stops the loop, so the platforms after it are never started
+#    GOOD_STEPS itself is the shape 3 and 4 accept.
+report=""; wrong=0
+for shape in no-step after-relscan before-manifests main-only ref-from-tags no-name no-platforms amd64-only no-rc; do
+  rel=$SMOKE_REL; req=5.11
+  case "$shape" in
+    no-step)          before="$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN" ;;
+    after-relscan)    before="$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$STEP_RELSCAN$SMOKE_REL" ;;
+    before-manifests) before="$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$SMOKE_REL$STEP_MANIFESTS$STEP_RELSCAN" ;;
+    main-only)        rel=${SMOKE_REL/"$REL_IF"/$'        if: github.ref == \'refs/heads/main\'\n'} ;;
+    ref-from-tags)    rel=${SMOKE_REL/"$REL_REF"/'${{ steps.meta.outputs.tags }}'} ;;
+    no-name)          rel=${SMOKE_REL/"$PR_NAME"/}; req=5.12 ;;
+    no-platforms)     rel=${SMOKE_REL/"$REL_PLATFORMS"/} ;;
+    amd64-only)       rel=${SMOKE_REL/"$REL_RUN"/$'        run: scripts/smoke.sh . "$NAME" "$REF" linux/amd64\n'} ;;
+    no-rc)            rel=${SMOKE_REL/' || rc=1'/} ;;
+  esac
+  case "$shape" in
+    no-step|after-relscan|before-manifests) ;;
+    *) before="$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$rel$STEP_RELSCAN" ;;
+  esac
+  fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$before"
+  out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+  [ "$rc" -eq 1 ] || wrong=$((wrong+1))
+  if grep -qE "^::error file=.*::lint-release-steps: .*smokerel.*\(Req $req\)\$" <<<"$out"; then named=yes; else named=no; fi
+  report="$report
+$shape: exit $rc
+$shape: ::error lines: $(grep -c '^::error' <<<"$out")
+$shape: the line names smokerel and Req $req: $named
+$shape: said: $out"
+done
+# The exit slot carries how many shapes got an exit other than 1, so it is 0.
+expect "a release job whose smokerel step, the release's start, is missing or deviates from the contract in one way is refused by name (Req 5.11, 5.12)" 0 "$wrong" "$report" \
+  "no-step: exit 1" "no-step: ::error lines: 1" "no-step: the line names smokerel and Req 5.11: yes" \
+  "after-relscan: exit 1" "after-relscan: ::error lines: 1" "after-relscan: the line names smokerel and Req 5.11: yes" \
+  "before-manifests: exit 1" "before-manifests: ::error lines: 1" "before-manifests: the line names smokerel and Req 5.11: yes" \
+  "main-only: exit 1" "main-only: ::error lines: 1" "main-only: the line names smokerel and Req 5.11: yes" \
+  "ref-from-tags: exit 1" "ref-from-tags: ::error lines: 1" "ref-from-tags: the line names smokerel and Req 5.11: yes" \
+  "no-name: exit 1" "no-name: ::error lines: 1" "no-name: the line names smokerel and Req 5.12: yes" \
+  "no-platforms: exit 1" "no-platforms: ::error lines: 1" "no-platforms: the line names smokerel and Req 5.11: yes" \
+  "amd64-only: exit 1" "amd64-only: ::error lines: 1" "amd64-only: the line names smokerel and Req 5.11: yes" \
+  "no-rc: exit 1" "no-rc: ::error lines: 1" "no-rc: the line names smokerel and Req 5.11: yes"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
