@@ -22,7 +22,10 @@
 # index the directory does not hold yet is read as empty, so an empty
 # directory gets the form created. Entries are read with jq and are taken to
 # hold to scripts/lint-go-advisories.sh. Any jq, cp or mv that fails ends
-# the script with its exit code.
+# the script with its exit code. A merge that fails while the index files
+# are written leaves the database as it was: they are written beside the old
+# ones first, and only once all three are whole are our ID files copied and
+# the new index files moved into place.
 #
 # Before anything else, an id the database already holds as ID/<id>.json is
 # refused: exit 1, one ::error:: line naming the id and the directory, the
@@ -94,29 +97,28 @@ done
 [ "${#kept[@]}" -gt 0 ] || { merged 0; exit 0; }
 
 mkdir -p "$DB/ID" "$DB/index"
-for f in "${kept[@]}"; do
-  cp "$f" "$DB/ID/$(jq -r '.id' "$f").json"
-done
 
 # old <index file>: the file to read the database's index from, /dev/null
 # where it has none yet. It is read with --slurpfile, never passed as an
 # argument: Go's modules.json is larger than one argument may be.
 old() { if [ -f "$DB/index/$1" ]; then echo "$DB/index/$1"; else echo /dev/null; fi; }
-# put <index file> <command...>: the command's output written beside the
-# index it reads and moved over it only once the command has succeeded, since
-# the shell would empty the file before jq read it, and a failed jq must not
-# leave the index empty.
-put() { local f="$DB/index/$1"; shift; "$@" > "$f.new"; mv "$f.new" "$f"; }
+# new <index file> <command...>: the command's output written as
+# <index file>.new beside the index it reads, since the shell would empty the
+# index before jq read it. The .new files are removed on any exit, so a
+# failed write leaves none behind; after the moves below none is left.
+written=()
+trap 'rm -f "${written[@]}"' EXIT
+new() { local f="$DB/index/$1.new"; shift; written+=("$f"); "$@" > "$f"; }
 
 # The times are compared as text: RFC 3339 in UTC sorts by time, to the
 # second.
-put db.json jq -n --slurpfile old "$(old db.json)" \
+new db.json jq -n --slurpfile old "$(old db.json)" \
   '{modified: ([($old[0] // {}).modified // empty, (inputs | .modified)] | max)}' \
   "${kept[@]}"
 
 # A fix is a version without a leading v, as the ranges write it, compared by
 # its numbers; Go's database leaves "fixed" out where a module has no fix.
-put modules.json jq -n --slurpfile old "$(old modules.json)" '
+new modules.json jq -n --slurpfile old "$(old modules.json)" '
   def latest_fixed:
     [.ranges[].events[] | .fixed // empty]
     | max_by(sub("[-+].*$"; "") | split(".") | map(tonumber));
@@ -128,8 +130,15 @@ put modules.json jq -n --slurpfile old "$(old modules.json)" '
   | map({path: .[0].path, vulns: (map(.vulns[]) | sort_by(.id))})
 ' "${kept[@]}"
 
-put vulns.json jq -n --slurpfile old "$(old vulns.json)" \
+new vulns.json jq -n --slurpfile old "$(old vulns.json)" \
   '($old[0] // []) + [inputs | {id, modified, aliases}] | sort_by(.id)' \
   "${kept[@]}"
+
+for f in "${kept[@]}"; do
+  cp "$f" "$DB/ID/$(jq -r '.id' "$f").json"
+done
+for f in db.json modules.json vulns.json; do
+  mv "$DB/index/$f.new" "$DB/index/$f"
+done
 
 merged "${#kept[@]}"
