@@ -800,6 +800,39 @@ elif ! grep -qFx -- "broken=2" <<<"$last" || ! grep -qFx -- "go_binaries=3" <<<"
 elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
+# 17: no tool eats the list of files (FR-3, Req 6.13). The tools run inside the loop over the ELF
+# files; if they share its input, one that reads its stdin takes the names still to come, those
+# binaries are never scanned, and the counts say fewer Go binaries than the image holds, which the
+# evidence gate would pass. Three binaries that keep go:func.*, and a govulncheck stand-in that reads
+# all of its stdin on -mode=extract before it prints. The scan runs with its own stdin from
+# /dev/null, so a fix that hands the tools the scan's stdin does not wait on the terminal. All three
+# are scanned, the counts say go_binaries=3, and nothing is broken.
+name="a tool that reads its stdin (govulncheck -mode=extract, cat >/dev/null): all three binaries still scanned, go_binaries=3, broken=0, exit 0"
+fresh
+standin govulncheck <<'SH'
+for a in "$@"; do
+  case "$a" in
+    -mode=extract) cat >/dev/null; cat "$FIX/extract.json"; exit 0 ;;
+    -mode=binary) cat "$FIX/scan.json"; exit 0 ;;
+  esac
+done
+exit 2
+SH
+elf "$ROOT/usr/bin/alpha"; elf "$ROOT/usr/bin/beta"; elf "$ROOT/usr/bin/gamma"
+run file:///db1 </dev/null
+problems=()
+for b in alpha beta gamma; do
+  d="$OUTDIR/usr_bin_$b"
+  called "govulncheck -mode=extract $ROOT/usr/bin/$b" || problems+=("no call: govulncheck -mode=extract $ROOT/usr/bin/$b")
+  { cmp -s "$FIX/extract.json" "$d/extract.json" && cmp -s "$FIX/scan.json" "$d/scan.json"; } || problems+=("$d does not hold the extract and scan govulncheck printed")
+done
+last=$(tail -n 4 <<<"$OUT")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "${#problems[@]}" -gt 0 ]; then fail "$name" "${problems[@]}" "--- stdout:" "$OUT" "--- calls:" "$(cat "$CALLS")"
+elif ! grep -qFx -- "go_binaries=3" <<<"$last" || ! grep -qFx -- "broken=0" <<<"$last"; then fail "$name" "the counts are not go_binaries=3 and broken=0" "--- stdout:" "$OUT"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
