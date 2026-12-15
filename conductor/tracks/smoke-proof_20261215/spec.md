@@ -124,7 +124,7 @@ Notes: the manual says what a check is and how to write one; the onboarding walk
 
 ### Out of scope
 
-- The `tests:` block of the DHI definition schema (open question 1)
+- The `tests:` block of the DHI definition schema (open question 1, answered A)
 - Tests beyond a start: a SET and GET for valkey, an HTTP health call for grafana. The chart probes do that in a cluster (Req 5.5); a richer start can be declared later through a check's arguments
 - arm64 on pull requests (FR-1); the e2e, its probes, 5.8 to 5.10 (FR-5)
 - Starting digests published before the merge: only new builds are started. The seven supported tags of today were started by hand on 2026-12-15 (the table above)
@@ -151,7 +151,7 @@ Notes: the manual says what a check is and how to write one; the onboarding walk
 
 Each is put in the pull request that carries this spec, with its options and costs, drafted to its recommendation.
 
-- [ ] 1. What starts the image: this repository's own step, `docker run` with the check declared in `catalogue-policy.yaml` (A), or the DHI `tests:` block in each `image.yaml`, tried first in a throwaway pull request to see whether the frontend runs it (B). Drafted: A. No public DHI definition uses the block, so how it runs (in which shell, on which platform, under which restrictions) is not documented; its `commands` are strings and none of the seven images has a shell; and finding out costs a throwaway pull request through `dhi.io`. If the frontend does not run it, A follows anyway. What B would win: the start inside the frontend, run by any build of the definition, here or elsewhere.
+- [x] 1. What starts the image: this repository's own step, `docker run` with the check declared in `catalogue-policy.yaml` (A), or the DHI `tests:` block in each `image.yaml`, tried first in a throwaway pull request to see whether the frontend runs it (B). Drafted: A. No public DHI definition uses the block, so how it runs (in which shell, on which platform, under which restrictions) is not documented; its `commands` are strings and none of the seven images has a shell; and finding out costs a throwaway pull request through `dhi.io`. If the frontend does not run it, A follows anyway. What B would win: the start inside the frontend, run by any build of the definition, here or elsewhere. The owner's answer, 2026-12-15: A.
 
 ## References
 

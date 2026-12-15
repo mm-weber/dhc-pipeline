@@ -7,7 +7,7 @@
 
 ## Overview
 
-Three phases, three pull requests. Phase 0 is this pull request: the spec amendment (5.11 to 5.14 added, 7.7 amended, Decision 14 amended), task 17.5, ledger rows 5.11 to 5.14 and the track; the stale CONVENTIONS lines on the drill definition corrected; the owner answers open question 1 and confirms by merging. Phase 1 is one pull request built by TDD: the declaration, its reader and its lint, the start, the affected-definitions rule, the wiring in `build.yml`, the seven checks, the documents. Phase 2 is the evidence: the first release after phase 1's merge read, a drill pull request that is never merged, and the record.
+Three phases, three pull requests. Phase 0 is this pull request: the spec amendment (5.11 to 5.14 added, 7.7 amended, Decision 14 amended), task 17.5, ledger rows 5.11 to 5.14 and the track; the stale CONVENTIONS lines on the drill definition corrected; the owner answered open question 1 on 2026-12-15, A, and confirms by merging. Phase 1 is one pull request built by TDD: the declaration, its reader and its lint, the start, the affected-definitions rule, the wiring in `build.yml`, the seven checks, the documents. Phase 2 is the evidence: the first release after phase 1's merge read, a drill pull request that is never merged, and the record.
 
 The orchestrator never implements code (conductor/workflow.md, principle 3). For each slice it dispatches a RED agent, which writes exactly one failing test case, runs it and reports why it fails, and then a GREEN agent, which makes that case pass with the smallest change; the orchestrator reviews both, runs every suite the change touches and commits each signed, the test and the change apart. A guard that passes at once is proved by a mutation, named in its commit. Documents may be written by the orchestrator.
 
@@ -21,7 +21,7 @@ Worktree `smoke-proof`, from main 2d61c98.
 - [x] **0.2 The ledger** (Req 7.11): rows 5.11 to 5.14, unexercised, each naming what will exercise it
 - [x] **0.3 The stale lines**: `docs/CONVENTIONS.md`'s active-set rule named the drill definition as the reference instance of a `none` entry, retired on 2026-11-08 (task 16.16)
 - [x] **0.4 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
-- [ ] **0.5 The pull request**: title `conductor: track smoke-proof_20261215, every image started once before it is published (Req 5.11 to 5.14; task 17.5)`, a TL;DR, open question 1 with its options; the owner merges (checkpoint)
+- [ ] **0.5 The pull request**: title `conductor: track smoke-proof_20261215, every image started once before it is published (Req 5.11 to 5.14; task 17.5)`, a TL;DR, open question 1 with its options and the owner's answer; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -29,7 +29,7 @@ Worktree `smoke-proof`, from main 2d61c98.
 
 ## Phase 1: the start, its declaration, the documents (one pull request)
 
-Dependency: phase 0 merged, open question 1 answered A. (Answered B, this phase is planned again around a throwaway pull request first.) Worktree from the new main.
+Dependency: phase 0 merged; open question 1 answered A by the owner on 2026-12-15. Worktree from the new main.
 
 ### Tasks (slices 1.1 to 1.9: RED agent, GREEN agent, orchestrator commits)
 

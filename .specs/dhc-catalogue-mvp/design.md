@@ -1235,8 +1235,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
       for hardened-app, which prints its version as it starts serving. `proofs:` keeps its two
       kinds; a `smoke` kind there stays refused, since every definition now carries a start
       beside its proof, and a `none` still names a definition no chart proves in a cluster.
-      The DHI `tests:` block, the first candidate above, is not taken, drafted so for the
-      owner's call on the track's open question 1: no public definition uses it (GitHub's code search of
+      The DHI `tests:` block, the first candidate above, is not taken, the owner's call of
+      2026-12-15 on the track's open question 1 (option A, this repository's own step): no public definition uses it (GitHub's code search of
       docker-hardened-images/catalog for `exit-code`, 2026-12-15, finds the schema and three
       guides), so how the frontend runs it is not documented, its `commands` are strings and
       none of the seven images carries a shell.
