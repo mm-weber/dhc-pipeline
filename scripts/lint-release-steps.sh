@@ -47,6 +47,11 @@
 # not main; cluster 3.17b F9), and comes after a step of the job that
 # installs crane (`install-tool.sh crane`), which the script calls.
 #
+# Req 5.11: on a pull request the same job starts the image its build loaded
+# once, before the scans, through scripts/smoke.sh (task 17.5). A release job
+# without the step whose id is `smoke` is refused by name: its pull requests
+# would scan and pass an image nobody ever started.
+#
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing `relscan` step or an unreadable file is a refusal, not a vacuous
 # pass, because a lint that cannot find the boundary it measures from has
@@ -178,6 +183,10 @@ else:
         err(f"step '{tname}' does not require the condition github.ref == 'refs/heads/main' (it must be one of the and-ed terms of its if:, with no top-level ||), so a run off main could move a tag (Req 2.34)")
     if not any(re.search(r"install-tool\.sh\s+crane\b", str(s.get("run") or "")) for s in steps[:ti]):
         err(f"no step before '{tname}' installs crane (install-tool.sh crane), which scripts/apply-tags.sh calls (Req 2.36)")
+
+# Req 5.11: the pull request's start.
+if not any(s.get("id") == "smoke" for s in steps):
+    err(f"job '{scan_job}' has no step with id: smoke, so a pull request scans and passes an image nobody started once; it needs the step that runs scripts/smoke.sh on the image the build loaded, before the scans (Req 5.11)")
 if violations:
     print(f"lint-release-steps: {violations} violation(s)")
     sys.exit(1)
