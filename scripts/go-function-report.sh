@@ -18,6 +18,8 @@
 # one is found. Only the parts (affected[]) whose module has a finding count, and an import limited
 # to another goos or goarch than the binary's does not count. A listed function of a go. package
 # that the extract names only without its package is not measured: its presence cannot be read.
+# Nor is a go. package listed whole that has no function with its package in an extract holding
+# items without one.
 # A row's answer is one of four:
 #   listed functions present             some listed function is in the extract under its
 #                                        package; the row names every one held, sorted
@@ -97,6 +99,9 @@ $ex[1] as $body
 | (reduce ($body.pkgSymbols[] | select((.pkg // "") as $p
        | if $p == "" then (.name // "") as $n | $go_names | has($n) else $listed | has($p) end))
      as $s ({}; .[$s.pkg // ""][$s.name // ""] = true)) as $held
+# An item without its package may then be any function of a go. package listed whole.
+| (any($rows[].imports[]; (.path | startswith("go.")) and ((.symbols // []) | length) == 0)
+   and any($body.pkgSymbols[]; (.pkg // "") == "")) as $nameless
 | $rows[]
 | $unv[.id] as $why
 # Named under its full package path, which says the module a name belongs to. An
@@ -109,6 +114,8 @@ $ex[1] as $body
 # cannot be read, so it is not counted as absent.
 | [ .imports[] | select(.path | startswith("go.")) | .path as $p | .symbols[]? | . as $n
     | select($held[$p][$n] != true and $held[""][$n] == true) | {p: $p, n: $n} ] as $unread
+| [ .imports[] | select($nameless and (.path | startswith("go.")) and ((.symbols // []) | length) == 0)
+    | .path | select(($held[.] // {}) | length == 0) ] as $unread_pkgs
 # A name the step could not find in the module's source makes the whole list untrusted (Req 6.69),
 # so the row is not measured and names no function, whatever the extract holds.
 | (if $why != null then "not measured: " + $why
@@ -117,6 +124,8 @@ $ex[1] as $body
    elif ($unread | length) > 0 then "not measured: the extract names " + ($unread | map(.n) | join(", "))
      + " without its package, so whether " + ($unread | map(.p + "." + .n) | join(", "))
      + " is held cannot be read"
+   elif ($unread_pkgs | length) > 0 then "not measured: the extract names functions without their package, so"
+     + " whether " + ($unread_pkgs | join(", ")) + " is held cannot be read"
    elif any(.imports[].path; . as $p | $held | has($p)) then "package present, no listed function"
    elif (.imports | length) > 0 then "no listed package present"
    else "not measured: the advisory names no function" end) as $answer
