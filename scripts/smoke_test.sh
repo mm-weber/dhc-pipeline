@@ -173,16 +173,19 @@ logs() { printf '%s\n' "$@" > "$SB/logs"; }
 # its case instead of holding the suite. out is its standard output alone,
 # where the contract puts the verdict. all is that with standard error behind
 # it, unmarked, where an ::error line or a trace on either stream is counted.
-# seen is the same with each line of standard error marked, then the fake's
-# calls, and is what a failure shows: a script that is not there says so on
-# standard error alone. calls is the fake's log
+# seen is the same with each line behind the name of its stream, then the
+# fake's calls, and is what a failure shows: a script that is not there says
+# so on standard error alone. The names keep every line a failure shows from
+# opening with '::', so a failing case, run in a workflow, does not replay
+# the script's ::error or ::notice, or a line the image printed, as a
+# workflow command of its own. calls is the fake's log
 run() { # definition, image reference, platform
   : > "$SB/calls"
   out=$(PATH="$SB/bin:$PATH" FAKE_DOCKER_CALLS="$SB/calls" FAKE_DOCKER_ID="$CID" FAKE_DOCKER_LOGS="$SB/logs" \
     FAKE_DOCKER_RUNNING="$running" timeout 90 "$SMOKE" "$SB/root" "$@" 2>"$SB/stderr"); rc=$?
   calls=$(cat "$SB/calls")
   all=$(printf '%s' "${out:+$out$'\n'}"; cat "$SB/stderr")
-  seen=$(printf '%s' "${out:+$out$'\n'}"; sed 's/^/stderr: /' "$SB/stderr"; [ -z "$calls" ] || shown "$calls")
+  seen=$(printf '%s' "${out:+$out$'\n'}" | sed 's/^/stdout: /'; sed 's/^/stderr: /' "$SB/stderr"; [ -z "$calls" ] || shown "$calls")
 }
 
 # 1: a start that prints its text passes, names the line, and removes the container (Req 5.11).
@@ -295,9 +298,7 @@ else expect "$name" 1 "$rc" "$seen"; fi
 # the script's own ::error line of valkey on linux/amd64, on standard output,
 # holding Req 5.12. The three lines are shown after it, in their order, each
 # a line of its own equal to the mark '| ' and the line, so none of them
-# opens a command. No Python trace. A failure of this case shows every line
-# of the script's output behind the name of its stream, so the suite, run in
-# a workflow, does not replay the forged lines as commands itself
+# opens a command. No Python trace
 fresh
 def valkey 9.2.2
 policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
@@ -310,24 +311,23 @@ ref=ghcr.io/acme/imgs/valkey@sha256:5f0c1e2d3b4a59687766554433221100ffeeddccbbaa
 run valkey "$ref" linux/amd64
 name="the lines a failed start shows open no workflow command: exit 1, the script's own ::error the one line opening with '::', each line of the image shown behind '| '"
 start="::error title=smoke::valkey linux/amd64: "
-marked=$(printf '%s' "${out:+$out$'\n'}" | sed 's/^/stdout: /'; sed 's/^/stderr: /' "$SB/stderr"; [ -z "$calls" ] || shown "$calls")
 commands=$(grep -cE '^[[:space:]]*::' <<<"$all")
 # shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
 if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
   || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
   || ! [ "$(cat "$SB/logs")" = "$forged1"$'\n'"$forged2"$'\n'"$fault1" ]; then
   fail "$name" "the sandbox is not as written: the smoke map is not valkey's check alone, valkey's image.yaml does not read as its image: line and VERSION 9.2.2, or the fake's logs are not the two forged lines and the fault's first line"
-elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$marked"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$seen"
 elif ! one_line "$out" "$start" "Req 5.12"; then
-  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'Req 5.12'" "$marked"
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'Req 5.12'" "$seen"
 elif [ "$commands" -ne 1 ]; then
   fail "$name" "exit=$rc; $commands lines over both streams open with '::' (leading blanks counted), wanted 1, the script's own error; the lines that open a workflow command:" \
-    "$(grep -E '^[[:space:]]*::' <<<"$all" | sed 's/^/command: /')" "$marked"
-elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$marked"
+    "$(grep -E '^[[:space:]]*::' <<<"$all" | sed 's/^/command: /')" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
 elif ! follows_lines "$out" "$start" "| $forged1" "| $forged2" "| $fault1"; then
   fail "$name" "exit=$rc; the image's lines are not shown on standard output after the ::error line, each a line of its own behind the mark '| ', in this order:" \
-    "want: | $forged1" "want: | $forged2" "want: | $fault1" "$marked"
-else expect "$name" 1 "$rc" "$marked"; fi
+    "want: | $forged1" "want: | $forged2" "want: | $fault1" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
