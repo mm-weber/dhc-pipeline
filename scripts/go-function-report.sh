@@ -76,6 +76,12 @@ for arg in "$@"; do
   label=${arg%%=*}
   dir=${arg#*=}
   printf '#### `%s`\n\n' "$label"
+  # A binary the step could not read precisely proves nothing either way (FR-3, Req 6.16): its
+  # section is the reason alone, and nothing else in its directory is read.
+  if [ -e "$dir/refused" ]; then
+    printf 'not measured: %s\n\n' "$(head -n1 "$dir/refused")"
+    continue
+  fi
   printf '| Answer | Advisory | Aliases | Source | Module | Version | Functions |\n'
   printf '| --- | --- | --- | --- | --- | --- | --- |\n'
   jq -nr --slurpfile ex "$dir/extract.json" --slurpfile scan "$dir/scan.json" "$JQ"
