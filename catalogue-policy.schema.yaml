@@ -390,12 +390,16 @@ product:
 # alone is found in any output, so the start would pass whatever the image
 # printed, an error included. The pattern asks no more. `args` is the list
 # of arguments the image is started with; it may be empty or left out, for
-# a start with none. The schema's own rule: an argument is text, so a bare
-# 1 or a bare on, a number and a boolean to the parser, needs its quotes,
-# as an option does at `dispatch_input`.
+# a start with none. `entrypoint` is written only where the image's own
+# entrypoint must be replaced, as grafana's: its own is `grafana server`
+# with two flags, so `--version` given to it starts the server. The schema's
+# own rule: an argument is text, here and in `entrypoint`, so a bare 1 or a
+# bare on, a number and a boolean to the parser, needs its quotes, as an
+# option does at `dispatch_input`.
 smoke_check:
   text: regex(r'^\s*\S')
   args: list(str(), required=False)
+  entrypoint: list(str(), required=False)
 # `consumer`: the shape of each entry of `consumers.list`. The schema's own
 # rule: a name is text, where the reader makes text of a number written
 # there.
