@@ -18,7 +18,8 @@
 #     under smoke for a definition outside the active set. A check commented
 #     out, as a deactivation leaves it, is no check. A definition that holds
 #     its check is not named. No Python trace on either stream.
-# Case 1 holds the first finding, an active definition with no check.
+# Case 1 holds the first finding, an active definition with no check, and
+# case 2 the second, a check for a definition outside the active set.
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file and the definitions it names under image/, each cut down to the
@@ -113,6 +114,36 @@ if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["active_set"] == ["grafana", "
 elif ! one_line "$out" "$start" "grafana" "Req 5.13"; then
   fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'grafana' and 'Req 5.13'" "$seen"
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: grafana's missing check is the one finding, and valkey holds its check" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+# 2: a check for a definition outside the active set fails by name (Req 5.13).
+# A check for nothing is a stale record: a deactivation takes the check along,
+# commented out where it stands with the date and the pull request, as it
+# takes the product record (spec FR-3). old is the shape a deactivation leaves
+# when the check is forgotten: its directory still under image/, its name gone
+# from the active set, its check still under smoke, the one of valkey's row of
+# the spec's table. Nothing starts old's image, so the check describes a start
+# nobody runs, and Req 5.13 refuses it. Exit 1 and exactly one ::error line
+# over both streams, the policy file's annotation of old on standard output,
+# from its start through the colon behind its name, as the contract writes
+# it (old alone is a word other words hold), holding Req 5.13, and no Python
+# trace: valkey is active and holds its check, and is no finding
+fresh
+def valkey
+def old
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '" '  old:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+run
+name="a check for a definition outside the active set fails by name: one annotation of the policy file naming old and Req 5.13, exit 1, no trace"
+start="::error file=catalogue-policy.yaml::lint-smoke: old: "
+errors=$(grep -c '^::error' <<<"$all")
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["active_set"] == ["valkey"] and y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}, "old": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || [ ! -f "$SB/root/image/valkey/image.yaml" ] || [ ! -f "$SB/root/image/old/image.yaml" ]; then
+  fail "$name" "the sandbox is not as written: the active set is not [valkey], the smoke map is not valkey's check and old's, or a definition's file is missing"
+elif ! one_line "$out" "$start" "Req 5.13"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'Req 5.13'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: old's check is the one finding, and valkey is active and holds its check" "$seen"
 elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
 
