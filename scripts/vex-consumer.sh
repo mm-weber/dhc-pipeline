@@ -69,16 +69,23 @@ if [ -n "$REPORT" ]; then
 else
   case "$CONSUMER" in
     trivy)
-      # Any TRIVY_ variable stops the consumer's scan before Trivy starts (Req 6.70;
-      # the owner's decision B of 2026-12-15). Measured on Trivy 0.77.0 offline that
-      # day, with the three flags below given, TRIVY_SKIP_DIRS and three more still
-      # emptied a report, so the portability block would compare an empty scan.
+      # Any TRIVY_ variable other than TRIVY_DB_REPOSITORY stops the consumer's
+      # scan before Trivy starts (Req 6.70; the owner's decision B of 2026-12-15).
+      # Measured on Trivy 0.77.0 offline that day, with the three flags below
+      # given, TRIVY_SKIP_DIRS and three more still emptied a report, so the
+      # portability block would compare an empty scan. TRIVY_DB_REPOSITORY is the
+      # database's address, which rescan.yml sets for the whole workflow from the
+      # policy file (Req 7.10, 7.13), and its consumer smoke step reaches this
+      # branch, so it passes.
       trivy_env=()
       for name in $(compgen -e); do
-        case "$name" in TRIVY_*) trivy_env+=("$name") ;; esac
+        case "$name" in
+          TRIVY_DB_REPOSITORY) ;;
+          TRIVY_*) trivy_env+=("$name") ;;
+        esac
       done
       if [ "${#trivy_env[@]}" -gt 0 ]; then
-        err "the environment sets ${trivy_env[*]}, which Trivy reads as its own settings and which can hide findings, so ${REF} was not scanned (Req 6.70)"
+        err "the environment sets ${trivy_env[*]}, Trivy settings other than TRIVY_DB_REPOSITORY, which can hide findings, so ${REF} was not scanned (Req 6.70)"
         exit 1
       fi
       # None of Trivy's own inputs (Req 6.70). Measured on 0.77.0 offline: a
