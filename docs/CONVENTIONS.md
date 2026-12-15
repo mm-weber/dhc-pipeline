@@ -420,9 +420,11 @@ authenticity re-check; the probe lint (Req 5.8 to 5.10).
   `proof_entries` is the one reader, `scripts/lint-probes.sh` the one
   consumer). A none entry carries no date: the chart pull request that
   closes the gap follows the first publish, and an image no chart will ever
-  deploy waits for the smoke kind, not a calendar (design Decision 14). The
-  reference instance declares one: the drill definition
-  of task 16.2, which no chart will ever deploy. The declaration is what makes adding
+  deploy keeps its entry with no calendar; from task 17.5 its start before
+  publishing (Req 5.11) is then its only test (design Decision 14). The
+  reference instance declares none: its one entry, the drill definition of
+  task 16.2, left with that definition's retirement (task 16.16, LOG
+  2026-11-07), and every active definition is chart-proved. The declaration is what makes adding
   an image two pull requests: the definition with its none entry first, the
   chart after the first publish, when a digest exists to pin (Decision 14;
   the manual's walkthrough). Check: `scripts/lint-probes.sh`.

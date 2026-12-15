@@ -42,7 +42,14 @@ type Card struct {
 	Undecided   int
 	OverCeiling int
 	Fixed       int
-	Expiries    []Expiry
+	// Held counts the findings above, fixed ones left out, that are held at
+	// their last published clocks, and HeldSince is the earliest day one of
+	// them is held since, empty where none names a day (Req 6.61, 6.63,
+	// 6.64). Example: on 2026-12-11 grafana's card counts fifteen, held
+	// since 2026-12-10.
+	Held      int
+	HeldSince string
+	Expiries  []Expiry
 }
 
 // CardDigest is one supported digest on a card.
@@ -146,6 +153,10 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 				c.Severities = append(c.Severities, *sc)
 			}
 			sc.Count++
+			if f.HeldReason != "" {
+				c.Held++
+				c.HeldSince = earlier(c.HeldSince, f.HeldSince) // an empty day loses
+			}
 			if f.Status == "undecided" {
 				sc.Undecided++
 				c.Undecided++

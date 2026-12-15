@@ -1662,11 +1662,15 @@ That day:
 - a finding that only the failed digest carries keeps its row from the last
   published status as it was: status, first seen, decided and the attested
   decision. A HIGH first seen 2026-11-02 and decided 2026-11-05 still shows
-  both dates;
+  both dates. The row says that it is held: after its status it reads
+  `held since 2026-12-05, not re-attested today`, the day its clocks were
+  last computed and why not today ([held rows](#held-rows));
+- a finding of valkey that no report carries that day is held and marked
+  the same way. It does not turn `fixed`;
 - one row is not kept: a finding last published `fixed` that the failed
   digest's scan report carries again. Kept, it would say `fixed` on a day
-  the scan sees it. It is drawn `undecided`, with
-  `"attestation": "not re-attested today"`, no decided date and no fix
+  the scan sees it. It is drawn `undecided, not re-attested today`, in the
+  JSON `"attestation": "not re-attested today"`, with no decided date and no fix
   date, its first seen the earlier of the published one and the report's
   (Req 6.63 as amended 2026-12-06). CVE-2026-31005 (zlib), first seen
   2026-11-20 and fixed 2026-12-02, back in the failed digest's report on
@@ -1677,15 +1681,15 @@ That day:
 - no finding in valkey turns `fixed` that day: an absence read beside a
   digest that was not re-attested would be a fix date invented;
 - a finding new on the failed digest today, with no row to keep, is drawn
-  from today's scan report: `undecided`, first seen at the report's time,
-  the decision `n/a`, and its row in the JSON carries
+  from today's scan report: `undecided, not re-attested today`, first seen
+  at the report's time, the decision `n/a`, and its row in the JSON carries
   `"attestation": "not re-attested today"`;
 - on each further day the digest still fails, that row is the one kept from
   the day before, its mark with it, until a day its re-attestation
-  succeeds. CVE-2026-31004, new on the failed digest on 2026-12-06, still
-  reads `undecided`, first seen 2026-12-06T06:20:00Z, with
-  `"attestation": "not re-attested today"` when the digest fails again on
-  2026-12-07;
+  succeeds. CVE-2026-31004, new on the failed digest on 2026-12-06, reads
+  `undecided, held since 2026-12-06, not re-attested today` when the digest
+  fails again on 2026-12-07, first seen 2026-12-06T06:20:00Z, its mark
+  `"attestation": "not re-attested today"` kept in the JSON;
 - the digest's card on the page reads `not re-attested today (compile)`
   ([the catalogue page](#the-catalogue-page));
 - the re-attestation step is red with the line
@@ -1722,7 +1726,8 @@ and, in `openvex_before.index`, `"openvex":1`. That day:
   today" ([the attestation words](#the-catalogue-page));
 - a HIGH in its amd64 report, first seen 2026-11-02 and decided not
   affected on 2026-11-05, keeps its status, both dates and its attested
-  decision. Before pull request D it read `undecided` that day, its age
+  decision, and is marked `held since` the day before, `not scanned
+  completely today` ([held rows](#held-rows)). Before pull request D it read `undecided` that day, its age
   counted from 2026-11-02 against the ceiling (90 days for a HIGH, 30 for a
   CRITICAL), so a finding older than its ceiling showed over it: 2 of
   grafana's 14 decided rows did in the review's run on the data of the
@@ -1759,6 +1764,31 @@ its fixed row stayed in the earlier month's issue
 earlier months links. On the month's first
 run itself the first seen does not move later than the published one, on
 any digest.
+
+<a id="held-rows"></a>
+
+**Held rows** (Req 6.63, 6.64 as amended 2026-12-11). A row is held when its
+repository was not looked at completely that day: it keeps the clocks last
+published, and the status cell says so, in the issue and on the page. Example,
+the event the rule comes from: on 2026-12-11 the re-attestation of grafana
+13.1.11 failed. Its card showed the fifteen rows computed the evening before on
+13.1.7, twelve of them findings 13.1.11 does not carry, and nothing on a row
+said so. The row of CVE-2026-111943 now reads `decided (affected), held since
+2026-12-10, not re-attested today`.
+
+| In the cell | In the JSON | It says |
+|---|---|---|
+| `held since <day>` | `held_since` | the day the row's clocks were last computed. A row held three days running names the first day each time, and so does a second run on one day |
+| `not re-attested today` | `held_reason` | the re-attestation of a supported digest of the repository failed |
+| `not scanned completely today` | `held_reason` | a scan report of a supported digest of the repository is missing; with the line above when both hold |
+| `no supported digest today` | `held_reason` | the day's enumeration lists no supported digest for the repository |
+| `undecided, not re-attested today`, no `held` | `attestation` | not a held row: there were no earlier clocks to keep, so it is drawn from the day's scan report alone |
+
+A held row is not news about today's image. An undecided one still ages against
+its ceiling. A row that says `fixed` is never marked: a fix date is final. On
+the next day the repository is looked at completely, the rows are computed
+again: the marks go, and a finding no supported digest carries any more turns
+`fixed` with that day's date.
 
 **One issue per month** (F72; Req 6.47, 6.66, 6.67). Until F72 there was
 one issue, #151, and every fixed finding stayed in it for ever, as a table
@@ -2130,8 +2160,9 @@ lint's report (lapsing and lapsed entries, attributed to the definition whose
 exception file carries them). One card per definition: its tags and the
 digest they reference, the platforms, whether the digest was scanned,
 attested and admitted by the verification policy that day, its findings
-within the aperture by severity with the undecided and over-ceiling counts,
-its lapsing exceptions; an inactive definition shows as inactive with its
+within the aperture by severity with the undecided and over-ceiling counts
+and, when some are held, how many and the earliest day (`held 15, since
+2026-12-10`; [held rows](#held-rows)), its lapsing exceptions; an inactive definition shows as inactive with its
 frozen tags, and a declared tag no digest carries today is listed as such.
 Beneath the cards: the support statement with the day's superseded count,
 the clocks table with the decision beside each clock (the full attested
@@ -3625,7 +3656,8 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | `rescan` fails in the step "catalogue status, the clocks over the supported set (Req 6.46)" with `rescan-status: reattest-record: …/rescan-out/reattest.jsonl: no line for <repository>@<digest>, …`, or with `rescan-status: reattest-record: …/rescan-out/reattest.jsonl:<n>: <JSON error>` | The re-attestation record has no line for a digest the enumeration lists (each is named in full, `ghcr.io/mm-weber/dhc/valkey@sha256:…`), or its line `<n>` is not JSON. `reattest.sh` writes one line per digest on every path, re-attested, unchanged, skipped or failed, so a missing line means it stopped before that digest. The status reads each digest's attestation from its own line and does not guess one: no status issue, no status upload and no catalogue page that day | Read the re-attestation step's log for where it stopped; re-dispatch rescan |
 | `rescan` fails in the step "catalogue status, the clocks over the supported set (Req 6.46)" with `::error file=catalogue-policy.yaml::removed_pairs: …`, with `::error::removed_unpublished: … cannot be read`, or with `rescan-status: removed: open …/rescan-out/status/removed.txt: no such file or directory` | The removed list of `catalogue-policy.yaml` is malformed (validate's `lint-removed.sh` refuses the same list on a pull request), an `image.yaml` cannot be read, or the file the step writes for the status tool is gone. The status reads which repositories left the catalogue from that list and does not guess it empty, which would count their rows among the open findings: no status issue, no status upload and no catalogue page that day (Req 6.68) | Fix the entry or the file the line names; re-dispatch rescan |
 | `validate` fails in the step "renovate validator signatures" with `::error::npm-audit-signatures: the registry could not be read in 4 attempts (code FETCH_ERROR, …); the signatures and attestations of test/renovate were not judged (Req 7.5)` | The npm registry could not be read four times over about two minutes, as on 2026-12-07 when it answered an attestation read with "OK" where JSON belongs. No signature was judged, good or bad; the lines `npm-audit-signatures: retrying …` above it show each retry | Re-run the job later. If the step fails with npm's own verdict instead (for example "1 package has an invalid registry signature"), that is a finding about the package, not a fault of the registry: do not re-run it away, look at the package named |
-| The summary's line "catalogue status" ends with *"; N digest(s) not re-attested today: <name>@sha256:<12 hex>,… (Req 6.63)"*, and the run is red | The re-attestation of those digests failed today: each has a `failed` line in `rescan-out/reattest.jsonl`, and the re-attestation step printed an `::error::reattest:` line for each. The status, the status issue and the page were still published for every definition: those digests read `not re-attested today (<step>)` on their cards, their findings keep their last published clocks, their repositories write no fix date today, and a finding new on such a digest today is `undecided`, drawn from the report, its row marked `"attestation": "not re-attested today"` in the JSON. The lifecycle withheld the day's closes and reopens | Follow the row of each `::error::reattest:` line in the re-attestation step; once its cause is cleared, re-dispatch rescan or let the next scheduled run re-attest the digest |
+| The page or the status issue shows findings that the image on the digest line does not carry, for example grafana 13.1.11 with findings of 13.1.7 | The rows are held: that day the repository was not looked at completely, so they keep the clocks of the day they name, `held since 2026-12-10, not re-attested today` ([held rows](#held-rows)) | Read the reason in the row and the digest line on the card; the run is red and its log names the digest. The next run that looks at every supported digest computes the rows again |
+| The summary's line "catalogue status" ends with *"; N digest(s) not re-attested today: <name>@sha256:<12 hex>,… (Req 6.63)"*, and the run is red | The re-attestation of those digests failed today: each has a `failed` line in `rescan-out/reattest.jsonl`, and the re-attestation step printed an `::error::reattest:` line for each. The status, the status issue and the page were still published for every definition: those digests read `not re-attested today (<step>)` on their cards, their repositories' findings keep their last published clocks, each row marked `held since <day>, not re-attested today`, those repositories write no fix date today, and a finding new on such a digest today is `undecided, not re-attested today`, drawn from the report. The lifecycle withheld the day's closes and reopens | Follow the row of each `::error::reattest:` line in the re-attestation step; once its cause is cleared, re-dispatch rescan or let the next scheduled run re-attest the digest |
 | The summary's line "catalogue status" ends with *"; the re-attestation record could not be read whole (jq failed on a line of it, …), so digests may be missing here"*, and the re-attestation table ends with a line saying the same | `jq` failed on a line of `rescan-out/reattest.jsonl`; the summary step's log names the line. A re-attestation killed while writing (a cancelled or timed-out run) leaves its last line cut off: `jq` stops there, the digests named are the ones whose `failed` lines came before it, and the digests after it have no line at all. A whole line `jq` cannot process is reported and passed over, so only its row is missing. The rest of the summary is printed as on any day. The status step refuses a record it cannot read (`.../reattest.jsonl:<line>: unexpected end of JSON input`), so no status is published on a day the last line is cut off | Read the re-attestation step's log for where it stopped, then re-dispatch rescan or let the next scheduled run write a whole record. If the step ended normally and the note still shows, a whole line has a shape the summary's `jq` cannot read: compare the line the log names with what `scripts/reattest.sh` writes |
 | `rescan`, step "issue lifecycle, applied", fails with *"::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why; …); closes and reopens are withheld today (Req 6.54)"* | The step could not read `rescan-out/reattest.jsonl` whole; the log line just above it is the tool's own and says why. Usually it is `jq` on a last line cut off because the re-attestation was killed while writing. The step applied nothing: no issue was closed, reopened or relabelled today. The summary's line "catalogue status" carries the matching note (the row above) | As for the summary's note: read the re-attestation step's log for where it stopped, then re-dispatch rescan or let the next scheduled run decide again on a whole record |
 | `rescan`, step "catalogue status, published to the status issue (Req 6.47)", fails with `usage: status-publish.sh <answer-file> <body-file> <month> <previous-body-file>` (exit 2), alone or followed by *": the month '…' is not YYYY-MM (month 01 to 12)"*; or with *"::error::status-publish: the lookup's first line '…' is none of 'current N', 'rollover M', 'none'; nothing published"*, *"::error::status-publish: the lookup's line '…' is neither 'close K' nor 'legacy K'; nothing published"*, *"::error::status-publish: the lookup names #… legacy but not to close; nothing published"*, *"::error::status-publish: the lookup's answer … cannot be read; nothing published"*, *"::error::status-publish: the status body … is missing or empty; nothing published"*, *"::error::status-publish: the previous body … cannot be read; it says whether #… is the legacy issue; nothing published"*, *"::error::status-publish: GITHUB_SERVER_URL and GITHUB_REPOSITORY must both be set (they name the issue's URL); nothing published"* or *"::error::status-publish: DHC_TODAY '…' is not a plain ISO date (YYYY-MM-DD); nothing published"* | Guards of `scripts/status-publish.sh` that should not be seen: the lookup step hands over the month (`date -u +%Y-%m`) and the lookup's whole answer in `answer.txt`, the status step writes the body, and the runner sets both variables. The script checked its inputs before asking `gh` anything, so nothing is created, edited or closed | Compare the step, `scripts/status-issue.sh` and `scripts/status-publish.sh` with the last green run; correct the change by pull request, then re-dispatch rescan |
