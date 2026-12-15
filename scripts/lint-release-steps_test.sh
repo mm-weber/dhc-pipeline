@@ -96,11 +96,12 @@ expect "a workflow it cannot judge is refused, never a vacuous pass" 0 "$accepte
   "no-relscan: traceback: none" \
   "no-relscan: success summary: absent"
 
-# 3 to 7 read a whole release job: a workflow-level block, the job's
-# concurrency block, the step that installs crane, the tag step, and the steps
-# before the scan, each given as text so a case can change one part and keep
-# the others. The default parts are the release job as Req 2.33 to 2.36,
-# 5.11 and 5.12 want it; release_wf with no arguments is a workflow the lint
+# 3 to 8 read a whole release job: a workflow-level block, the job's
+# concurrency block, the step that installs crane, the tag step, the steps
+# before the scan, and the changes job beside it, each given as text so a case
+# can change one part and keep the others. The default parts are the release
+# job as Req 2.33 to 2.36, 5.11 and 5.12 want it and the changes job as
+# Req 5.14 wants it; release_wf with no arguments is a workflow the lint
 # accepts.
 GOOD_TOP=""
 # The release group (Req 2.33, cluster 3.17b): per definition for runs on
@@ -143,12 +144,22 @@ REL_RUN=$'        run: |\n          rc=0\n          for p in ${PLATFORMS//,/ }; 
 SMOKE_REL=$'      - name: start every platform the release pushed once, before the release-time scan (Req 5.11, 5.12)\n        id: smokerel\n'"$REL_IF"$'        env:\n          NAME: ${{ matrix.name }}\n          REF: '"$REL_REF"$'\n'"$REL_PLATFORMS$REL_RUN"
 STEP_RELSCAN=$'      - name: release-time scan of the pushed digest (Req 2.8)\n        id: relscan\n        run: true\n'
 GOOD_STEPS="$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$SMOKE_REL$STEP_RELSCAN"
-release_wf() { # [top] [job concurrency] [crane step] [tag step] [crane step after the tag step] [steps before the scan, relscan included]
-  local top="${1-$GOOD_TOP}" conc="${2-$GOOD_CONC}" crane="${3-$GOOD_CRANE}" tag="${4-$GOOD_TAG}" late="${5-}" before="${6-$GOOD_STEPS}"
+# The changes job ("affected definitions"), reduced to what Req 5.14 reads:
+# its step detect, in whose pull_request branch the base's policy file is
+# written with git show and the definitions whose smoke check differs
+# (smoke_changed, scripts/definition-lib.sh) are added to names, as the
+# accepted-risk files add theirs (Req 6.9).
+DETECT_BASE=$'            git show "origin/${BASE_REF}:catalogue-policy.yaml" > "${RUNNER_TEMP}/base-policy.yaml"\n'
+DETECT_SMOKE=$'            names="$names $(smoke_changed "${RUNNER_TEMP}/base-policy.yaml" catalogue-policy.yaml)"\n'
+GOOD_CHANGES=$'  changes:\n    name: affected definitions\n    runs-on: ubuntu-latest\n    steps:\n      - id: detect\n        env:\n          EVENT: ${{ github.event_name }}\n          BASE_REF: ${{ github.base_ref }}\n        run: |\n          set -euo pipefail\n          . scripts/definition-lib.sh\n          names=""\n          if [ "$EVENT" = "pull_request" ]; then\n            git fetch --no-tags --depth=1 origin "$BASE_REF"\n            names=$(git diff --name-only "origin/${BASE_REF}...HEAD" -- image/ | cut -d/ -f2 | sort -u)\n'"$DETECT_BASE$DETECT_SMOKE"$'          fi\n          echo "names=$names" >> "$GITHUB_OUTPUT"\n'
+release_wf() { # [top] [job concurrency] [crane step] [tag step] [crane step after the tag step] [steps before the scan, relscan included] [changes job]
+  local top="${1-$GOOD_TOP}" conc="${2-$GOOD_CONC}" crane="${3-$GOOD_CRANE}" tag="${4-$GOOD_TAG}" late="${5-}" before="${6-$GOOD_STEPS}" changes="${7-$GOOD_CHANGES}"
   {
     printf 'name: build\non:\n  pull_request:\n  push:\n    branches: [main]\n  schedule:\n    - cron: "47 4 * * *"\n'
     printf '%s' "$top"
-    printf 'jobs:\n  release:\n    name: build ${{ matrix.name }}\n    runs-on: ubuntu-latest\n'
+    printf 'jobs:\n'
+    printf '%s' "$changes"
+    printf '  release:\n    name: build ${{ matrix.name }}\n    runs-on: ubuntu-latest\n'
     printf '%s' "$conc"
     printf '    strategy:\n      fail-fast: false\n      matrix:\n        name: [valkey, grafana]\n    steps:\n'
     printf '%s' "$crane"
@@ -474,6 +485,30 @@ expect "a release job whose smokerel step, the release's start, is missing or de
   "no-platforms: exit 1" "no-platforms: ::error lines: 1" "no-platforms: the line names smokerel and Req 5.11: yes" \
   "amd64-only: exit 1" "amd64-only: ::error lines: 1" "amd64-only: the line names smokerel and Req 5.11: yes" \
   "no-rc: exit 1" "no-rc: ::error lines: 1" "no-rc: the line names smokerel and Req 5.11: yes"
+
+# 8: Req 5.14, a changed check builds its definition (task 17.5, slice 1.9).
+#    On a pull request the changes job ("affected definitions") builds every
+#    definition whose smoke check the pull request changed, as it builds the
+#    image an accepted-risk file names (Req 6.9): in the pull_request branch
+#    of its step detect, one line writes the base's policy file with
+#    git show "origin/${BASE_REF}:catalogue-policy.yaml" into a file and one
+#    adds $(smoke_changed <that file> catalogue-policy.yaml) to names
+#    (scripts/definition-lib.sh, held by cases 45 to 47 of
+#    definition-lib_test.sh). Without the second, a pull request that only
+#    edits a check builds nothing, so a text the image never prints passes
+#    review and is found at that image's next build, on main. A detect step
+#    whose run lacks the smoke_changed line is refused by name: exit 1 and
+#    exactly one ::error line, which names detect and ends with (Req 5.14),
+#    matched as a line as in 6. The shape is otherwise the accepted one of 3
+#    and 4.
+changes=${GOOD_CHANGES/"$DETECT_SMOKE"/}
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$GOOD_STEPS" "$changes"
+out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+if grep -qE '^::error file=.*::lint-release-steps: .*detect.*\(Req 5\.14\)$' <<<"$out"; then named=yes; else named=no; fi
+expect "a detect step that does not build the definitions whose smoke check changed is refused by name (Req 5.14)" 1 "$rc" "$out
+::error lines: $(grep -c '^::error' <<<"$out")
+an ::error line names detect and ends (Req 5.14): $named" \
+  "::error lines: 1" "an ::error line names detect and ends (Req 5.14): yes"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
