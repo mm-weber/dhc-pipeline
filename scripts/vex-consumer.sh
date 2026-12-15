@@ -22,9 +22,10 @@
 # and the rescan's authoritative scan), so the block costs no second trivy
 # run; a suppression whose Source is the accepted-risk ignorefile is `by:
 # exception`, the catalogue's own decision that no other consumer can see.
-# --scan runs the consumer: trivy with the same shape scan-image.sh runs
-# minus the ignorefile (the block compares statements, and exceptions are
-# ours alone), grype with `--vex` per compiled document and JSON output;
+# --scan runs the consumer: trivy with the same shape scan-image.sh runs,
+# --config '', --ignore-policy '' and --ignorefile included, but with the
+# ignore file empty (the block compares statements, and exceptions are ours
+# alone), grype with `--vex` per compiled document and JSON output;
 # --vex-oci makes trivy read the attestation instead of files, the other
 # reading ADR 0004's regression check compares. Only severities in the
 # declared aperture are emitted, for every consumer alike.
