@@ -15,7 +15,7 @@
 #   unverified    lines <entry id><TAB><reason>: an entry of ADVISORIES (default
 #                 triage/go-advisories) whose module the binary carries and whose names
 #                 advisory-functions cannot find at that module's version (Req 6.69)
-# A binary that keeps its section .symtab is read as it is. A stripped one lacks the symbol
+# A binary whose symbol table names go:func.* is read as it is. A stripped one lacks the symbol
 # go:func.*, without which govulncheck reads no function; it gets it back on a copy, never the file
 # in <rootfs>, by objcopy at the address gofunc-address prints. gofunc-address runs under a limit
 # of memory and time; its refusal, an exit other than 0 or a limit reached is written as refused.
@@ -44,8 +44,9 @@ trap 'rm -rf "$tmp"' EXIT
 # grafana's server binary. GOFUNC_ADDRESS_SECONDS overrides it.
 gofunc_seconds=${GOFUNC_ADDRESS_SECONDS:-60}
 # A crafted file can also make it unpack gigabytes (phase 2's review), so it runs under a limit of
-# virtual memory. 2048 MB is about 13 times the 153 MB it needs on grafana's server binary.
-# GOFUNC_ADDRESS_MEGABYTES overrides it; govulncheck, which needs far more, runs without it.
+# virtual memory. Go's runtime reserves address space at start, so no real binary starts under
+# 512 MB, and grafana's server binary needs between 768 MB and 1 GB (the review's measure): 2048 MB
+# is about twice that. GOFUNC_ADDRESS_MEGABYTES overrides it; govulncheck runs without it.
 gofunc_megabytes=${GOFUNC_ADDRESS_MEGABYTES:-2048}
 
 ADVISORIES=${ADVISORIES:-$(dirname "$HERE")/triage/go-advisories}
@@ -95,14 +96,16 @@ while IFS= read -r rel; do
   dir="$out/$dname"
   mkdir -p "$dir"
   printf '%s\t%s\n' "$rel" "$dname" >>"$out/binaries.tsv"
-  # Its sections unknown, a binary is neither read as it is nor taken for stripped.
-  sections=$(readelf -S -W "$bin" 2>"$tmp/err") && code=0 || code=$?
+  # Its symbols unknown, a binary is neither read as it is nor taken for stripped. What decides is
+  # the symbol go:func.* (go.func.* in older releases), not the section .symtab: stripping can keep
+  # the table and drop that one symbol, and govulncheck then cannot read the binary as it is.
+  readelf -s -W "$bin" >"$tmp/symbols" 2>"$tmp/err" && code=0 || code=$?
   if [ "$code" -ne 0 ]; then
     broken readelf "$code"
     continue
   fi
   read_from=$bin
-  if ! grep -qE '[[:space:]]\.symtab([[:space:]]|$)' <<<"$sections"; then
+  if ! grep -qE '[[:space:]](go:func|go\.func)\.\*$' "$tmp/symbols"; then
     # Stripped: without go:func.* govulncheck reads no function (FR-2), so a copy gets it back.
     # A binary it cannot read precisely is refused and read no further: govulncheck's fallback on
     # a binary without go:func.* prints every function as found (FR-3, Req 6.16).
