@@ -79,7 +79,9 @@ list=$("$HERE/go-candidates.sh" "$root") || {
 # reads to call the report. Made first, so no binary can take its name.
 mkdir -p "$out"
 : >"$out/binaries.tsv"
-while IFS= read -r rel; do
+# The list is read on its own descriptor: a tool in the loop that reads its stdin would otherwise take
+# the names still to come, and those binaries would go unscanned and uncounted.
+while IFS= read -r -u 3 rel; do
   [ -n "$rel" ] || continue
   bin="$root/$rel"
   # go-candidates lists every ELF file; only a Go binary carries the build information.
@@ -201,7 +203,7 @@ while IFS= read -r rel; do
       printf '%s\t%s\n' "$id" "$reason" >>"$dir/unverified"
     fi
   done
-done <<<"$list"
+done 3<<<"$list"
 
 # What the evidence gate reads, last on stdout in the key=value form of GITHUB_OUTPUT.
 printf 'listed=%s\ngo_binaries=%s\nrefused=%s\nbroken=%s\n' "$listed" "$go_binaries" "$refused" "$broken"
