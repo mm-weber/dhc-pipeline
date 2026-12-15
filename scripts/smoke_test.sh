@@ -28,7 +28,8 @@
 # table writes it, against the output valkey 9.2.2 printed when started on
 # 2026-12-15. Case 2 holds a start that does not: the same check against the
 # made-up fault of the spec's table, measured the same day. Case 3 guards that
-# the lines a failed start shows open no workflow command of their own.
+# the lines a failed start shows open no workflow command of their own, and
+# case 4 that a carriage return inside one opens none after it.
 #
 # No case runs the real docker. Every case puts a fake docker first on PATH,
 # a script written into its sandbox. It appends each call's arguments to the
@@ -178,14 +179,17 @@ logs() { printf '%s\n' "$@" > "$SB/logs"; }
 # so on standard error alone. The names keep every line a failure shows from
 # opening with '::', so a failing case, run in a workflow, does not replay
 # the script's ::error or ::notice, or a line the image printed, as a
-# workflow command of its own. calls is the fake's log
+# workflow command of its own. A carriage return is shown as \r, the two
+# characters, so no piece of a line after one opens a command either, for a
+# reader that ends a line there (case 4). calls is the fake's log
 run() { # definition, image reference, platform
   : > "$SB/calls"
   out=$(PATH="$SB/bin:$PATH" FAKE_DOCKER_CALLS="$SB/calls" FAKE_DOCKER_ID="$CID" FAKE_DOCKER_LOGS="$SB/logs" \
     FAKE_DOCKER_RUNNING="$running" timeout 90 "$SMOKE" "$SB/root" "$@" 2>"$SB/stderr"); rc=$?
   calls=$(cat "$SB/calls")
   all=$(printf '%s' "${out:+$out$'\n'}"; cat "$SB/stderr")
-  seen=$(printf '%s' "${out:+$out$'\n'}" | sed 's/^/stdout: /'; sed 's/^/stderr: /' "$SB/stderr"; [ -z "$calls" ] || shown "$calls")
+  seen=$({ printf '%s' "${out:+$out$'\n'}" | sed 's/^/stdout: /'; sed 's/^/stderr: /' "$SB/stderr"; [ -z "$calls" ] || shown "$calls"; } \
+    | sed 's/\r/\\r/g')
 }
 
 # 1: a start that prints its text passes, names the line, and removes the container (Req 5.11).
@@ -327,6 +331,54 @@ elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace
 elif ! follows_lines "$out" "$start" "| $forged1" "| $forged2" "| $fault1"; then
   fail "$name" "exit=$rc; the image's lines are not shown on standard output after the ::error line, each a line of its own behind the mark '| ', in this order:" \
     "want: | $forged1" "want: | $forged2" "want: | $fault1" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+# 4: a carriage return inside a shown line opens no workflow command after it (Req 5.12; a guard).
+# Case 3's mark stands at the start of each line, a line ending at a newline.
+# The runner may also end a line at a lone carriage return, and a reader that
+# does takes what follows one for a line of its own: a line the image prints
+# as 'abc', a carriage return, '::error::forged by the image' then opens a
+# command behind the mark. So the mark must hold for every piece a reader
+# might take for a line. The line is made up, written with a real carriage
+# return; the line after it is the first line of case 2's measured fault.
+# valkey's check and version as in case 2, the container stopped, so the
+# start fails. Exit 1. Over both streams, each line split at carriage returns
+# as well, exactly one piece opens with '::', leading blanks being no escape:
+# the script's own ::error line of valkey on linux/amd64, on standard output,
+# holding Req 5.12. The forged line's text is still shown after the error and
+# before the fault line, in a piece of its own or not, so the line is
+# defused, not hidden; and the fault line is shown as in case 3, a line of its
+# own equal to '| ' and the line. No Python trace
+fresh
+def valkey 9.2.2
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+forged='abc'$'\r''::error::forged by the image'
+fault1='Error loading shared library libssl.so.3: No such file or directory (needed by /usr/local/bin/valkey-server)'
+logs "$forged" "$fault1"
+running=false
+ref=ghcr.io/acme/imgs/valkey@sha256:5f0c1e2d3b4a59687766554433221100ffeeddccbbaa99887766554433221100
+run valkey "$ref" linux/amd64
+name="a carriage return inside a shown line opens no workflow command after it: exit 1, the script's own ::error the one piece opening with '::', lines split at carriage returns too, the fault line shown behind '| '"
+start="::error title=smoke::valkey linux/amd64: "
+pieces=$(tr '\r' '\n' <<<"$all")
+out_pieces=$(tr '\r' '\n' <<<"$out")
+commands=$(grep -cE '^[[:space:]]*::' <<<"$pieces")
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
+  || ! [ "$(cat "$SB/logs")" = "$forged"$'\n'"$fault1" ] || ! grep -q $'\r' "$SB/logs"; then
+  fail "$name" "the sandbox is not as written: the smoke map is not valkey's check alone, valkey's image.yaml does not read as its image: line and VERSION 9.2.2, or the fake's logs are not the line holding a carriage return and the fault's first line"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$seen"
+elif ! one_line "$out" "$start" "Req 5.12"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'Req 5.12'" "$seen"
+elif [ "$commands" -ne 1 ]; then
+  fail "$name" "exit=$rc; $commands pieces over both streams, each line split at carriage returns too, open with '::' (leading blanks counted), wanted 1, the script's own error; the pieces that open a workflow command:" \
+    "$(grep -E '^[[:space:]]*::' <<<"$pieces" | sed 's/^/command: /')" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+elif ! follows "$out_pieces" "$start" "forged by the image" "$fault1"; then
+  fail "$name" "exit=$rc; the forged line's text is not shown on standard output after the ::error line and before the fault line: the line is to be defused, not hidden" "$seen"
+elif ! follows_lines "$out" "$start" "| $fault1"; then
+  fail "$name" "exit=$rc; the fault line is not shown on standard output after the ::error line, a line of its own behind the mark '| '" "want: | $fault1" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
