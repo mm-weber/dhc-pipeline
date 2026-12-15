@@ -14,20 +14,27 @@
 //
 // Usage:
 //
-//	advisory-functions <entry.json>...
+//	advisory-functions [-version <v>] <entry.json>...
+//
+// -version checks every entry's names in the source of version v instead of
+// functions_read_at, and the range check applies to v. The build reads the
+// module's version from the binary, and a function renamed after
+// functions_read_at would read as absent there though the entry was right
+// where it was read (Req 6.69).
 //
 // Exit 0: every name was found; stdout has one line per entry, its id and how
 // many names it lists. Exit 1: an entry was refused, and stderr has one line per
-// refusal, naming the entry: functions_read_at outside the module's affected
-// range (introduced <= version < fixed, read from the entry before anything is
-// fetched), a module that cannot be fetched at that version, with the go
-// command's reason, a package path govulncheck would not match (neither the
-// module nor the module, a slash and a clean path), a package the module lacks
-// at that version, or a name its package lacks. A refused entry gets no line
-// on stdout, and the entries after it are still checked, so that one refusal
-// hides no other. Exit 1 also when a package of a fetched module cannot be
-// read; stderr names the entry and the reason in one line. Exit 2: no entry
-// given, or an entry that cannot be read, one stderr line naming the file,
+// refusal, naming the entry: the version read (functions_read_at, or -version)
+// outside the module's affected range (introduced <= version < fixed, read from
+// the entry before anything is fetched), a module that cannot be fetched at that
+// version, with the go command's reason, a package path govulncheck would not
+// match (neither the module nor the module, a slash and a clean path), a package
+// the module lacks at that version, or a name its package lacks there, with the
+// module and its version. A refused entry gets no line on stdout, and the
+// entries after it are still checked, so that one refusal hides no other. Exit
+// 1 also when a package of a fetched module cannot be read; stderr names the
+// entry and the reason in one line. Exit 2: no entry given, a flag it does not
+// know, or an entry that cannot be read, one stderr line naming the file,
 // before anything is fetched. Its dates count: modified and published are read
 // as govulncheck reads them, RFC 3339 into a time.Time, since one date it
 // cannot parse fails its whole database.
@@ -39,6 +46,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -82,12 +90,17 @@ type entry struct {
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: advisory-functions <entry.json>...")
+	version := flag.String("version", "", "check the names in the source of this version, not functions_read_at")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: advisory-functions [-version <v>] <entry.json>...")
+	}
+	flag.Parse()
+	if flag.NArg() < 1 {
+		flag.Usage()
 		os.Exit(2)
 	}
 	refused := false
-	for _, file := range os.Args[1:] {
+	for _, file := range flag.Args() {
 		var e entry
 		data, err := os.ReadFile(file)
 		if err == nil {
@@ -100,7 +113,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "advisory-functions: %s: %v\n", file, err)
 			os.Exit(2)
 		}
-		total, missing, err := check(e)
+		total, missing, err := check(e, *version)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "advisory-functions: %s: %v\n", e.ID, err)
 			os.Exit(1)
@@ -139,8 +152,12 @@ func dates(e entry) error {
 // check is how many names the entry lists, and each refusal: a reading outside
 // the affected range, a module that cannot be fetched, a package path
 // govulncheck would not match, a package its module lacks, a name its package
-// lacks.
-func check(e entry) (total int, missing []string, err error) {
+// lacks. The names are read at version, or at functions_read_at when it is "".
+func check(e entry, version string) (total int, missing []string, err error) {
+	what := "-version"
+	if version == "" {
+		what = "functions_read_at"
+	}
 	// Names read in a version the advisory does not cover say nothing about the
 	// ones it does. The range is in the entry, so nothing is fetched to say so.
 	for _, a := range e.Affected {
@@ -152,19 +169,20 @@ func check(e entry) (total int, missing []string, err error) {
 				introduced, fixed = cmp.Or(ev.Introduced, introduced), cmp.Or(ev.Fixed, fixed)
 			}
 		}
-		if !inRange(a.DatabaseSpecific.FunctionsReadAt, introduced, fixed) {
-			missing = append(missing, fmt.Sprintf("functions_read_at %s lies outside the affected range of %s, introduced %s, fixed %s",
-				a.DatabaseSpecific.FunctionsReadAt, a.Package.Name, introduced, fixed))
+		at := cmp.Or(version, a.DatabaseSpecific.FunctionsReadAt)
+		if !inRange(at, introduced, fixed) {
+			missing = append(missing, fmt.Sprintf("%s %s lies outside the affected range of %s, introduced %s, fixed %s",
+				what, at, a.Package.Name, introduced, fixed))
 		}
 	}
 	if len(missing) > 0 {
 		return 0, missing, nil
 	}
 	for _, a := range e.Affected {
-		source, err := download(a.Package.Name, a.DatabaseSpecific.FunctionsReadAt)
+		at := a.Package.Name + "@" + cmp.Or(version, a.DatabaseSpecific.FunctionsReadAt)
+		source, err := download(at)
 		if err != nil {
 			// The go command names the module itself; the line names it once.
-			at := a.Package.Name + "@" + a.DatabaseSpecific.FunctionsReadAt
 			reason := strings.TrimPrefix(strings.TrimSpace(err.Error()), at+": ")
 			missing = append(missing, at+" could not be fetched: "+strings.ReplaceAll(reason, "\n", "; "))
 			continue
@@ -187,7 +205,7 @@ func check(e entry) (total int, missing []string, err error) {
 			funcs, err := functions(source, pkg)
 			// The module's own coordinates name it, not the cache it was read from.
 			if errors.Is(err, fs.ErrNotExist) {
-				missing = append(missing, a.Package.Name+"@"+a.DatabaseSpecific.FunctionsReadAt+" has no package "+imp.Path)
+				missing = append(missing, at+" has no package "+imp.Path)
 				continue
 			}
 			if err != nil {
@@ -196,7 +214,7 @@ func check(e entry) (total int, missing []string, err error) {
 			for _, name := range imp.Symbols {
 				total++
 				if !funcs[name] {
-					missing = append(missing, imp.Path+" has no function "+name)
+					missing = append(missing, imp.Path+" has no function "+name+" at "+at)
 				}
 			}
 		}
@@ -204,11 +222,10 @@ func check(e entry) (total int, missing []string, err error) {
 	return total, missing, nil
 }
 
-// download fetches the module at the version through the go command, in the
-// environment this command was given, and returns its source as a file system
-// rooted at the module, or the go command's reason why it could not.
-func download(module, version string) (fs.FS, error) {
-	at := module + "@" + version
+// download fetches the module at <module>@<version> through the go command, in
+// the environment this command was given, and returns its source as a file
+// system rooted at the module, or the go command's reason why it could not.
+func download(at string) (fs.FS, error) {
 	out, err := exec.Command("go", "mod", "download", "-json", at).Output()
 	var got struct{ Dir, Zip, Sum, Error string }
 	jerr := json.Unmarshal(out, &got)
