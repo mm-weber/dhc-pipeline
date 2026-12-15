@@ -28,7 +28,8 @@
 # Each row names its source, Go's database or triage/go-advisories for an id starting x_
 # (Req 6.69). Go's entry and an x_ entry sharing an id or alias make one row: the x_ entry's while
 # Go's names no function; Go's once it names some, its source cell naming the x_ file to delete.
-# A reporter, not a gate: findings leave the exit status at 0.
+# A reporter, not a gate: findings leave the exit status at 0. Input it cannot read is named in
+# that binary's section and on stderr, the other binaries are still reported, and the exit is 1.
 set -euo pipefail
 
 # One jq run per binary. --slurpfile reads a stream of bare JSON values, which is what both files
@@ -94,6 +95,30 @@ def is_x: .id | startswith("x_");
 JQ
 )
 
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+rc=0
+
+# Input errors go to both streams: stdout is the job summary, where the message stands where the
+# table would have been, and stderr carries the ::error:: annotation on the step. One broken input
+# never stops the walk: the other binaries were measured, and their rows are why the step ran.
+report_error() { # label, message
+  rc=1
+  printf '> **input error**: %s\n\n' "$2"
+  printf '::error::go-function-report: %s: %s\n' "$1" "$2" >&2
+}
+
+# input_fault: why a file the step wrote cannot be read, nothing when it can. Both files open with a
+# header or config value, so an empty one means its command never ran; a stream cut short parses in
+# part, and taking that part would drop every finding after the cut.
+input_fault() { # file
+  if [ ! -e "$1" ]; then echo "no file \`$1\`: never written, so nothing here says this binary is clean"
+  elif [ ! -r "$1" ]; then echo "cannot read \`$1\`"
+  elif [ ! -s "$1" ]; then echo "\`$1\` is empty: govulncheck wrote nothing to it, so it did not run"
+  elif ! jq empty "$1" >/dev/null 2>"$tmp/err"; then echo "\`$1\` is not a JSON stream: $(head -n1 "$tmp/err")"
+  fi
+}
+
 for arg in "$@"; do
   # Split on the first '=', so the directory may hold one; the label may not.
   label=${arg%%=*}
@@ -105,6 +130,15 @@ for arg in "$@"; do
     printf 'not measured: %s\n\n' "$(head -n1 "$dir/refused")"
     continue
   fi
+  fault=""
+  for f in extract.json scan.json; do
+    fault=$(input_fault "$dir/$f")
+    if [ -n "$fault" ]; then break; fi
+  done
+  if [ -n "$fault" ]; then
+    report_error "$label" "$fault"
+    continue
+  fi
   printf '| Answer | Advisory | Aliases | Source | Module | Version | Functions |\n'
   printf '| --- | --- | --- | --- | --- | --- | --- |\n'
   unverified=""
@@ -113,3 +147,5 @@ for arg in "$@"; do
     --arg unverified "$unverified" "$JQ"
   printf '\n'
 done
+
+exit "$rc"
