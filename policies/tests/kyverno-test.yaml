@@ -3,17 +3,13 @@ kind: Test
 metadata:
   name: dhc-policy-gate
 policies:
-  - ../require-image-digest.yaml
+  # require-image-digest moved to next/ with its rows (phase 2): its new kind has no rule for a row here to name
   - ../restrict-registries.yaml
   - ../require-nonroot.yaml
 resources:
   - resources.yaml
 results:
-  # compliant pod passes all three policies
-  - policy: require-image-digest
-    rule: check-image-digest
-    resources: [good-pod]
-    result: pass
+  # compliant pod passes every policy
   - policy: restrict-registries
     rule: check-registry
     resources: [good-pod]
@@ -23,10 +19,6 @@ results:
     resources: [good-pod]
     result: pass
   # one violation per policy
-  - policy: require-image-digest
-    rule: check-image-digest
-    resources: [tag-pod]
-    result: fail
   - policy: restrict-registries
     rule: check-registry
     resources: [foreign-registry-pod]
@@ -40,20 +32,7 @@ results:
     rule: check-run-as-nonroot
     resources: [container-root-pod, escalation-pod]
     result: fail
-  # a digest-shaped reference that resolves to nothing (task 8.4)
-  - policy: require-image-digest
-    rule: check-image-digest
-    resources: [placeholder-digest-pod, placeholder-init-pod, short-digest-pod]
-    result: fail
   # controller coverage via kyverno autogen (Deployment pod template)
-  - policy: require-image-digest
-    rule: autogen-check-image-digest
-    resources: [good-deployment]
-    result: pass
-  - policy: require-image-digest
-    rule: autogen-check-image-digest
-    resources: [placeholder-deployment]
-    result: fail
   - policy: restrict-registries
     rule: autogen-check-registry
     resources: [good-deployment]

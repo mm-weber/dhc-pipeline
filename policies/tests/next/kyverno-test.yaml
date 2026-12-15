@@ -1,0 +1,56 @@
+# The policy self-test under Kyverno 1.20, inside policies/tests/ (track
+# kyverno-policy-kinds_20261209, FR-2, FR-4; task 22.3).
+#
+# Why a manifest of its own: a row cannot tell the kinds apart. For a
+# new-kind policy `kyverno test` ignores a row's rule and kind, so the rows
+# below, in their new form (policy, resources, result, no rule), pass against
+# today's old-kind policy under 1.19.2 just as they will against the new one
+# (task 1.3, re-run 2026-12-15). Kyverno 1.20 refuses the old kind at load
+# ("Kyverno v1.20 removed execution of legacy kyverno.io policy types", exit
+# 1), so this manifest, run under 1.20 (install-tool.sh kyverno-next), is the
+# test that fails until a policy is in its new kind, and holds it there.
+#
+# Where it sits: under policies/tests/, so FR-3 holds as written (no file
+# added under policies/ outside policies/tests/). The pinned self-test,
+# `kyverno test policies/tests/`, searches subfolders and so also runs these
+# rows under 1.19.2, where they pass. The kyverno-next step names
+# policies/tests/next alone, because 1.20 refuses the old manifest's policies.
+#
+# Each phase moves one policy and adds it here with its rows, one for every
+# resource in ../resources.yaml (FR-4). Phase 6 moves the pin to 1.20 and
+# folds this manifest back into ../kyverno-test.yaml, one manifest under one
+# pin.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: dhc-policy-gate-next
+policies:
+  - ../../require-image-digest.yaml
+resources:
+  - ../resources.yaml
+results:
+  # require-image-digest: its verdict on every resource, as on main
+  # compliant pod passes
+  - policy: require-image-digest
+    resources: [good-pod]
+    result: pass
+  # pods built to break another policy carry digest-pinned images and pass
+  # this one
+  - policy: require-image-digest
+    resources: [foreign-registry-pod, root-pod, container-root-pod, escalation-pod]
+    result: pass
+  # a tag-only reference
+  - policy: require-image-digest
+    resources: [tag-pod]
+    result: fail
+  # a digest-shaped reference that resolves to nothing (task 8.4)
+  - policy: require-image-digest
+    resources: [placeholder-digest-pod, placeholder-init-pod, short-digest-pod]
+    result: fail
+  # Deployments: the pod template is reached without an autogen- rule (task 1.2)
+  - policy: require-image-digest
+    resources: [good-deployment]
+    result: pass
+  - policy: require-image-digest
+    resources: [placeholder-deployment]
+    result: fail

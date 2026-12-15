@@ -3,7 +3,7 @@
 **Track ID:** kyverno-policy-kinds_20261209
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-09
-**Status:** [~] phase 0 merged (#506, 2026-12-09, 531b4df); phase 1 in review
+**Status:** [~] phase 0 merged (#506, 2026-12-09, 531b4df); phase 1 merged (#537, 2026-12-15, ac3d0c6), ADR 0006 accepted with the owner's answers A, A, A; phase 2 in progress
 
 ## Overview
 
@@ -47,12 +47,12 @@ The measurement's policies are scratch files. They are quoted in the note and ar
 - [x] **1.6 The image kind's mechanics, without network**: a local registry and a key in place of a keyless identity, as the measurement of 2026-12-05 did; a signature and attestations in cosign v2's layout; an attestation from any one of two attestors; a demand on fields of the payload; an empty OpenVEX document; the report's shape and the flags `scripts/verify-catalogue.sh` passes; with open question 4 as drafted, a v2 and a v3 signature under one policy. Done 2026-12-15, offline: the note, section "Task 1.6"; the v2 attestations it could not show offline are task 1.7's; the v2 and v3 finding put to the owner in ADR 0006, point (c)
 - [x] **1.7 The image policy in Actions** (FR-8, FR-9, FR-12): on the branch `slsa-spike` of pull request #401, which never merges, or on a fresh branch of that shape if the owner has removed it; read-only on the packages; the new rendering applied to every tag-referenced digest of the day's enumeration and to the control; the `required` rendering applied to the pair of run 44749286832; each run's id recorded. The owner's go for this phase covers these runs. Done 2026-12-15: run 49596694605 on `slsa-spike` at 709c7b9, 35 digests admitted and the control refused under 1.19.2 and 1.20.0, the pair split as wanted; the note, section "Task 1.7"
 - [x] **1.8 The note and the ADR**: `data/kyverno-policy-kinds-<date>.md` with every command, every table and what was not measured; `docs/decisions/0006-...` with the answers to open questions 1 to 4 and what the measurement showed for each; both readings' "Unsure" lists answered or named as open. Done 2026-12-15: [data/kyverno-policy-kinds-2026-12-15.md](../../../data/kyverno-policy-kinds-2026-12-15.md) and [ADR 0006](../../../docs/decisions/0006-kyverno-policy-kinds.md)
-- [ ] **1.9 The pull request**: title `docs: the four policies measured in Kyverno's current kinds, ADR 0006 (Req 4.6, 2.23, 2.28; task 22.2)`; the owner merges (checkpoint). If the measurement shows that a policy cannot change kind as specified, the pull request says so first and puts the choice to the owner; nothing after it starts
+- [x] **1.9 The pull request** (#537, merged 2026-12-15 as ac3d0c6): title `docs: the four policies measured in Kyverno's current kinds, ADR 0006 (Req 4.6, 2.23, 2.28; task 22.2)`; the owner merges (checkpoint). If the measurement shows that a policy cannot change kind as specified, the pull request says so first and puts the choice to the owner; nothing after it starts
 
 ### Verification (orchestrator)
 
-- [ ] Every table row in the note comes from a run whose command is in the note; the Actions runs are read through their check runs and their uploaded results
-- [ ] The link check and `scripts/lint-conventions.sh` green; no file outside `data/`, `docs/decisions/` and this folder changed
+- [x] (2026-12-15, #537) Every table row in the note comes from a run whose command is in the note; the Actions runs are read through their check runs and their uploaded results
+- [x] (2026-12-15, #537) The link check and `scripts/lint-conventions.sh` green; no file outside `data/`, `docs/decisions/` and this folder changed
 
 ## Phase 2: `require-image-digest` (one pull request)
 
@@ -60,11 +60,12 @@ Dependency: phase 1 merged, the owner's go. Task 22.3. FR-2 to FR-5, FR-14, FR-1
 
 ### Tasks (RED agent, GREEN agent, orchestrator commits)
 
-- [ ] **2.1 RED and GREEN: the policy in the new kind**: RED: this policy's rows of `policies/tests/kyverno-test.yaml` in their new form; they fail under the pin because the policy is of the old kind. GREEN: `policies/require-image-digest.yaml` as a `ValidatingPolicy` with the same anchored pattern over the three container lists; all its rows green, the other two policies' rows untouched and green
-- [ ] **2.2 The documents of this policy** (orchestrator; the lints are the test): the manual's passages on the digest rule, `docs/lanes.md`, the conventions' rule, the comments in `policies/tests/resources.yaml` that describe the old rule
-- [ ] **2.3 The live exercise**: one commit with a tag-only image in one chart, the chart gate red naming the policy, the next commit restores it; read through the check run
-- [ ] **2.4 The record**: ledger row 4.2's evidence, one LOG entry, `tasks.md` 22.3
-- [ ] **2.5 The pull request**; the owner merges (checkpoint)
+- [x] **2.1 RED and GREEN: Kyverno 1.20 beside the pin** (2026-12-15: a536d17, b0461e3; Renovate's test counts both pins, f768507) (re-planned 2026-12-15, the owner's option A): `scripts/install-tool.sh` gains the tool `kyverno-next`, Kyverno 1.20.0 with its sha256 checked, in its suite first; it stays until phase 6 moves the pin and folds it back
+- [x] **2.2 RED and GREEN: the policy in the new kind** (2026-12-15: 90b7bba, d5ecb96; the verdict on all eleven resources): RED: `policies/tests/next/kyverno-test.yaml` (under `policies/tests/`, so FR-3 holds as written), this policy's rows in their new form over the same resources, run by `kyverno test` under 1.20.0, which refuses the old kind at load; GREEN: `policies/require-image-digest.yaml` as a `ValidatingPolicy` with the same anchored pattern over the three container lists, green under 1.20.0, and the self-test and the chart gate under the pin still green (both kinds in one call, task 1.4); validate runs the new manifest under `kyverno-next` in a step of its own
+- [x] **2.3 The documents of this policy** (2026-12-15: fba8c68) (orchestrator; the lints are the test): the manual's passages on the digest rule, `docs/lanes.md`, the conventions' rule, the comments in `policies/tests/resources.yaml` that describe the old rule
+- [x] **2.4 The live exercise** (2026-12-15: 09484f6, chart gate run 49663025511 red; 7f133d0 restored): one commit with a tag-only image in one chart, the chart gate red naming the policy, the next commit restores it; read through the check run
+- [x] **2.5 The record**: ledger row 4.2's evidence, one LOG entry, `tasks.md` 22.3
+- [ ] **2.6 The pull request**; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -163,3 +164,7 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-15 | 1.5 | The spec's second known difference, the host-probe control of v1.34, is not one | Kyverno 1.19.2's built-in check applies a check from that check's first version even below the pinned v1.32 | Listed in the note and ADR 0006; phase 4's correction of the amendment note of 2026-12-02 says the gate never held exactly v1.32 |
 
 ---
+| 2026-12-15 | 2 | The failing case is a self-test under Kyverno 1.20.0, in a manifest of its own, with 1.20.0 pinned beside 1.19.2 until phase 6 | Task 1.3 measured that a row names no kind the old kind fails on: this policy's five rows marked `isValidatingPolicy: true` still pass against today's old-kind policy under 1.19.2 (15 of 15, re-run 2026-12-15). Kyverno 1.20.0 refuses the old kind at load (task 1.4), so it is the test that tells the kinds apart; the owner chose it, option A, over a lint of our own (B) and no failing case (C) |
+| 2026-12-15 | 2 | The new manifest sits at `policies/tests/next/`, not `policies/tests-next/` | FR-3's criterion admits no file under `policies/` outside `policies/tests/`; the pinned self-test searches subfolders and runs it too, harmlessly |
+| 2026-12-15 | 2 | `install-tool.sh` gained a second Kyverno pin, and Renovate's managers test counts ten deps with a check for each Kyverno pin | The re-plan's option A; the trust-boundary table names `kyverno-next` (Req 9.15) |
+| 2026-12-15 | 2 | The live exercise's policy name read by deduction, not from the log | The job log is not readable from the devcontainer; the commit changed only the image reference, which the other two policies do not read, and the same call on the same rendering names require-image-digest |
