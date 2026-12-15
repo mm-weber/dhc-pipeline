@@ -235,5 +235,30 @@ nie vulnerable_code_not_in_execute_path "$cite349"
 out=$(run statements); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" && pass "'Evidence kind (CVE-2026-100349): callers' in a later section counts" || fail "callers in CVE form" "rc=$rc" "$out"
 
+# 9l: F66 (the owner's option 2 of 2026-12-10; Req 6.15): the section a
+#     not-in-execute-path statement cites must name the statement's CVE id.
+#     Re-pointed to an unrelated entry, one with an evidence kind but about
+#     another CVE, the statement is refused naming the citation and its CVE,
+#     though CVE-2026-100349 is named elsewhere in the LOG (its own heading).
+nie_log "" "" ""
+S351='2026-10-23-not-affected-cve-2026-100351-the-plugin-links-no-parser-288'
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100351, the plugin links no parser (#288)
+
+Evidence kind: function-table
+EOF
+nie vulnerable_code_not_in_execute_path "the pclntab measurement; see triage/LOG.md#$S351."
+out=$(run statements); rc=$?
+errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
+   && grep -qF "::error file=triage/vex/CVE-2026-100349.openvex.json::" <<<"$errs" \
+   && grep -qF "CVE-2026-100349" <<<"${errs#*::error file=triage/vex/CVE-2026-100349.openvex.json::}" \
+   && grep -qF "$S351" <<<"$errs"; then
+  pass "a cited section that never names the statement's CVE is refused, naming the citation and the CVE"
+else
+  fail "a cited section that never names the statement's CVE is refused, naming the citation and the CVE" "rc=$rc errors=$n" "$out"
+fi
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
