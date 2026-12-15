@@ -543,6 +543,46 @@ for n in 0 1 2; do
 done
 if [ "${#problems[@]}" -gt 0 ]; then fail "$name" "${problems[@]}"; else pass "$name"; fi
 
+# 11: no failing step ends the scan before the counts (FR-3, Req 6.13): without them the evidence
+# gate reads nothing. Two binaries that keep .symtab; for usr/bin/alpha, readelf exits 1 with
+# "readelf: Error: bad file". Its sections are then unknown, so it is neither read as it is nor
+# taken for stripped: no gofunc-address, objcopy or govulncheck names it. One ::error:: line names
+# alpha and readelf's reason, alpha counts as broken, usr/bin/beta is read as usual, the counts are
+# printed (go_binaries=2, broken=1), and the exit is 1.
+name="readelf fails on one of two binaries: one ::error:: line names it and the reason, it counts as broken and is read no further, the other read as usual, the counts printed, exit 1"
+fresh
+standin readelf <<'SH'
+case "${@: -1}" in
+  */usr/bin/alpha) echo 'readelf: Error: bad file' >&2; exit 1 ;;
+esac
+# The section headers of a binary that keeps its symbol table.
+cat <<'OUT'
+There are 4 section headers, starting at offset 0x2000:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000401000 001000 000800 00  AX  0   0 32
+  [ 2] .gopclntab        PROGBITS        0000000000402000 001800 000400 00   A  0   0 32
+  [ 3] .symtab           SYMTAB          0000000000000000 001c00 000300 18      4  10  8
+OUT
+SH
+alpha="$ROOT/usr/bin/alpha"; beta="$ROOT/usr/bin/beta"
+elf "$alpha"; elf "$beta"
+run file:///db1
+bdir="$OUTDIR/usr_bin_beta"
+nerr=$(grep '^::error::' <<<"$ERR" | grep -F -- "usr/bin/alpha" | grep -cF -- "bad file")
+last=$(tail -n 4 <<<"$OUT")
+read_alpha=$(grep -E '^(gofunc-address|objcopy|govulncheck) ' "$CALLS" | grep -F -- "$alpha")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif ! called "govulncheck -mode=extract $beta"; then fail "$name" "the scan stopped: no call: govulncheck -mode=extract $beta" "--- stdout:" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif ! cmp -s "$FIX/extract.json" "$bdir/extract.json" || ! cmp -s "$FIX/scan.json" "$bdir/scan.json"; then fail "$name" "$bdir does not hold the extract and scan govulncheck printed" "$(ls -la "$bdir" 2>&1)"
+elif [ -n "$read_alpha" ]; then fail "$name" "alpha, whose sections are unknown, was read further" "$read_alpha"
+elif [ "$nerr" -ne 1 ]; then fail "$name" "$nerr ::error:: line(s) name usr/bin/alpha and readelf's reason, wanted 1" "--- stderr:" "$ERR"
+elif ! grep -qFx -- "go_binaries=2" <<<"$last" || ! grep -qFx -- "broken=1" <<<"$last"; then fail "$name" "the last lines of stdout do not hold go_binaries=2 and broken=1" "--- stdout:" "$OUT"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
