@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# go-function-report.sh <label>=<directory> [<label>=<directory> ...]
+#
+# Writes the govulncheck step's table for the pull request's job summary (Req 6.13; FR-4, FR-5):
+# one markdown section per Go binary, in argument order, opened by a line that carries the label
+# (the binary's path inside the image), then a table with one row per advisory that has at least
+# one finding in that binary's scan. <directory> holds, for that one binary:
+#   extract.json  what govulncheck -mode=extract writes: a header, then a body whose pkgSymbols
+#                 [{pkg, name}] is every function the binary holds, inlined copies included
+#   scan.json     what govulncheck -mode=binary -format json writes for extract.json: a stream of
+#                 {config}, {SBOM}, {progress}, {osv} and {finding} values, maybe several streams
+#   refused, unverified  only when the step wrote them
+#
+# The scan decides which advisories get a row: a finding at any level means the advisory's
+# affected range holds the binary's module version. The answer is computed here, from the
+# extract and the advisory's OSV entry (affected[].ecosystem_specific.imports), not from
+# govulncheck's findings: those hide the unexported functions of a package where an exported
+# one is found. An import limited to another goos or goarch than the binary's does not count.
+# A row's answer is one of four:
+#   listed functions present             some listed function is in the extract under its
+#                                        package; the row names every one held, sorted
+#   package present, no listed function  no listed function is held, a listed package is
+#   no listed package present            none of the listed packages is held
+#   not measured, with its reason        the advisory names no function; the step refused the
+#                                        binary (Req 6.16: what was not read proves nothing);
+#                                        the advisory's names are in unverified
+# Presence is not a call: a function held says the code is in the binary, not that it runs.
+# Each row names its source, Go's database or triage/go-advisories for an id starting x_
+# (Req 6.69); Go's entry naming no function and an x_ entry sharing an alias make one row, the
+# x_ entry's. A reporter, not a gate: findings leave the exit status at 0.
+set -euo pipefail
+
+# One jq run per binary. --slurpfile reads a stream of bare JSON values, which is what both files
+# are, also when scan.json holds several streams one after the other.
+JQ=$(cat <<'JQ'
+# The extract's body is the value that carries pkgSymbols; the header before it does not.
+($ex | map(select(type == "object" and has("pkgSymbols"))) | .[0]) as $body
+| ([$scan[] | .osv? // empty | {key: .id, value: .}] | from_entries) as $osv
+# One row per advisory with a finding; its module and version are those the finding names.
+| [ $scan[] | .finding? // empty ]
+| group_by(.osv)
+| map({ id: .[0].osv, module: (.[0].trace[0].module // ""), version: (.[0].trace[0].version // ""),
+        imports: [ $osv[.[0].osv].affected[]?.ecosystem_specific.imports[]? ] })
+| . as $rows
+# The extract can hold hundreds of thousands of functions, so it is walked once, keeping only
+# the packages some advisory lists. An item without pkg is kept out, never an error.
+| ([ $rows[].imports[].path ] | map({key: ., value: true}) | from_entries) as $listed
+| (reduce ($body.pkgSymbols[] | select((.pkg // "") as $p | $listed | has($p)))
+     as $s ({}; .[$s.pkg][$s.name // ""] = true)) as $held
+| $rows[]
+| .module as $mod
+# Named under its package, the module's own prefix left out since the module has its column.
+| ([ .imports[] | .path as $p | (.symbols // [])[] | . as $n
+     | select($held[$p][$n] == true) | ($p | ltrimstr($mod + "/")) + "." + $n ] | unique) as $present
+| (if ($present | length) > 0 then "listed functions present" else empty end) as $answer
+| [ $answer, .id, (($osv[.id].aliases // []) | join(", ")),
+    (if (.id | startswith("x_")) then "triage/go-advisories" else "Go's database" end),
+    .module, .version, ($present | join(", ")) ]
+| "| " + join(" | ") + " |"
+JQ
+)
+
+for arg in "$@"; do
+  # Split on the first '=', so the directory may hold one; the label may not.
+  label=${arg%%=*}
+  dir=${arg#*=}
+  printf '#### `%s`\n\n' "$label"
+  printf '| Answer | Advisory | Aliases | Source | Module | Version | Functions |\n'
+  printf '| --- | --- | --- | --- | --- | --- | --- |\n'
+  jq -nr --slurpfile ex "$dir/extract.json" --slurpfile scan "$dir/scan.json" "$JQ"
+  printf '\n'
+done
