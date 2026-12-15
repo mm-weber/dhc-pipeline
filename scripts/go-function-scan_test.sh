@@ -279,9 +279,9 @@ SH
 bin="$ROOT/usr/local/bin/webhook"
 elf "$bin"
 export GOFUNC_ADDRESS_SECONDS=1
-t0=$(date +%s%N)
+t0=$(date -u +%s%N)
 run file:///db1
-t1=$(date +%s%N)
+t1=$(date -u +%s%N)
 unset GOFUNC_ADDRESS_SECONDS
 ms=$(( (t1 - t0) / 1000000 ))
 dir="$OUTDIR/usr_local_bin_webhook"
