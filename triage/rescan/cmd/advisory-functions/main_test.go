@@ -419,6 +419,50 @@ func TestAdvisoryFunctions_ReadsTheAffectedRangeAsOSVDoes(t *testing.T) {
 	}
 }
 
+// Req 6.69: govulncheck matches a package by its exact import path, so a path
+// that is not the module or the module, a slash and a clean subpath names a
+// package it never finds, and every function listed there would read as absent.
+// Joined to the module's directory, these paths would still find the source
+// (measured with govulncheck in the review of 2026-12-15), so each is refused
+// as written, before any function is looked up.
+func TestAdvisoryFunctions_RefusesAPackagePathGovulncheckWouldNotMatch(t *testing.T) {
+	for _, tc := range []struct{ name, path string }{
+		{"relative to the module", "internal/graph"},
+		{"the module without its slash", "example.com/fgainternal/graph"},
+		{"a trailing slash", "example.com/fga/internal/graph/"},
+		{"a dot-dot element", "example.com/fga/internal/../internal/graph"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+				"internal/graph/graph.go": graphGo,
+				"internal/graph/cache.go": cacheGo,
+			})
+			entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3", tc.path,
+				"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+
+			exit, stdout, stderr := runAdvisoryFunctions(t, proxy, entry)
+
+			if exit != 1 {
+				t.Errorf("%q: exit %d; want 1 (stdout: %q, stderr: %q)", tc.path, exit, stdout, stderr)
+			}
+			if strings.Contains(stdout, "x_DHC-2026-90001") {
+				t.Errorf("%q: stdout %q has a line for the refused entry", tc.path, stdout)
+			}
+			if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+				t.Errorf("%q: stderr is %q; want one line for the one path", tc.path, stderr)
+			}
+			if !strings.Contains(stderr, "x_DHC-2026-90001") {
+				t.Errorf("%q: stderr %q does not name the entry", tc.path, stderr)
+			}
+			// As written: standing on its own, not as part of a longer path.
+			asWritten := regexp.MustCompile(`(^|[^\w./-])` + regexp.QuoteMeta(tc.path) + `($|[^\w./-])`)
+			if !asWritten.MatchString(stderr) {
+				t.Errorf("%q: stderr %q does not name the path as written", tc.path, stderr)
+			}
+		})
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
