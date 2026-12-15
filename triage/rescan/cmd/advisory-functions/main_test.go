@@ -522,6 +522,41 @@ func TestAdvisoryFunctions_RefusesAnImpossibleDateAsGovulncheckWouldParseIt(t *t
 	}
 }
 
+// Req 6.69: the check reads a module's source, it builds nothing, so the Go
+// version the module's go.mod asks for does not matter to it. go mod download
+// fetches and verifies the zip even when that version is newer than the job's
+// Go (review finding 4: "requires go >= 1.26.0" under go1.25.14, while the
+// catalogue's own test job is on go1.26.11). Such a module is read as any
+// other.
+func TestAdvisoryFunctions_ReadsAModuleThatAsksForANewerGo(t *testing.T) {
+	proxy := moduleProxyForGo(t, "example.com/fga", "v1.18.3", "1.99.0", map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	})
+	entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+
+	exit, stdout, stderr := runAdvisoryFunctions(t, proxy, entry)
+
+	if exit != 0 {
+		t.Errorf("exit %d; want 0 (stderr: %q)", exit, stderr)
+	}
+	if stderr != "" {
+		t.Errorf("stderr must stay empty; got %q", stderr)
+	}
+	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, "\n") {
+		t.Errorf("stdout is %q; want one line for the one entry", stdout)
+	}
+	if !strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q does not name the entry x_DHC-2026-90001", stdout)
+	}
+	// The count stands on its own, not as a digit of the id or the version.
+	if !regexp.MustCompile(`(^|[^\w.])4([^\w.]|$)`).MatchString(stdout) {
+		t.Errorf("stdout %q does not say that 4 functions were found", stdout)
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
@@ -613,15 +648,21 @@ func writeEntryInRange(t *testing.T, id, module, introduced, fixed, readAt, path
 
 // moduleProxy writes a module proxy of files, the layout GOPROXY=file:// reads,
 // holding one module at one version, and returns its directory: the suite
-// needs no network and no real module.
+// needs no network and no real module. The module's go.mod asks for go 1.21.
 func moduleProxy(t *testing.T, module, version string, files map[string]string) string {
+	t.Helper()
+	return moduleProxyForGo(t, module, version, "1.21", files)
+}
+
+// moduleProxyForGo is moduleProxy with the Go version the module's go.mod asks for.
+func moduleProxyForGo(t *testing.T, module, version, goVersion string, files map[string]string) string {
 	t.Helper()
 	proxy := t.TempDir()
 	dir := filepath.Join(proxy, filepath.FromSlash(module), "@v")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	gomod := "module " + module + "\n\ngo 1.21\n"
+	gomod := "module " + module + "\n\ngo " + goVersion + "\n"
 	var zipped bytes.Buffer
 	w := zip.NewWriter(&zipped)
 	// Every path in a module's zip starts with <module>@<version>/.
