@@ -277,11 +277,23 @@ proof_of() { # root, definition
 # printed as written, a trailing blank kept: `${VERSION}` is the start's to
 # replace, not the reader's. python3 + PyYAML, not yq, for the reason
 # active_definitions gives.
+#
+# A definition the map does not name is a refusal by name (exit 2, a ::error
+# naming it and saying to declare its check; Req 5.13), never an empty answer
+# and never a traceback: the start of an image without a check stops with a
+# reason. A policy file without a `smoke:` map, or with an empty one, names no
+# definition and takes the same refusal.
 smoke_check() { # root, definition -> "text\t<text>", then "arg\t<value>" per argument, then "entrypoint\t<part>" per part
   python3 - "${1%/}" "$2" <<'PY'
 import os, sys, yaml
 doc = yaml.safe_load(open(os.path.join(sys.argv[1], "catalogue-policy.yaml")))
-check = doc["smoke"][sys.argv[2]]
+name = sys.argv[2]
+def refuse(msg):
+    print(f"::error file=catalogue-policy.yaml::smoke_check: {msg} (Req 5.13)", file=sys.stderr)
+    sys.exit(2)
+check = (doc.get("smoke") or {}).get(name)
+if check is None:
+    refuse(f"definition '{name}' has no smoke check; declare its check under smoke:, with the text its start must print")
 print(f"text\t{check['text']}")
 for value in check.get("args") or []:
     print(f"arg\t{value}")
