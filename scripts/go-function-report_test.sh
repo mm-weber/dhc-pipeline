@@ -564,6 +564,64 @@ elif ! grep -qF -- "not measured" <<<"$rows"; then fail "$name" "the row does no
 elif ! grep -qE -- 'not measured[^|]*k8s\.io/kubernetes' <<<"$rows"; then fail "$name" "the not-measured reason does not name k8s.io/kubernetes, the module whose part lists no function" "$rows"
 else pass "$name"; fi
 
+# 19: the other side of case 18, as a pin (FR-4, Req 6.13): the reviewer's real k8sA run of
+# 2026-12-15. The binary carries k8s.io/apimachinery v0.30.0, which GO-2024-2748 does not affect
+# (that part's ranges end at 0.18.7-rc.0), beside k8s.io/kubernetes v1.18.0, which it does; govulncheck
+# prints the entry once per module it carries and finds only k8s.io/kubernetes. The extract holds
+# apimachinery's UpgradeAwareHandler.ServeHTTP, a function the other part lists. Read from that
+# part the row would say listed functions present for a module version govulncheck did not keep;
+# the part that applies lists no function, so the row is not measured, its reason naming
+# k8s.io/kubernetes, and names no function of apimachinery. It passed when written.
+name="GO-2024-2748 on k8s.io/apimachinery v0.30.0 (not affected) and k8s.io/kubernetes v1.18.0: not measured naming k8s.io/kubernetes, never listed functions present from apimachinery"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"k8s.io/apimachinery/pkg/util/proxy","name":"UpgradeAwareHandler.ServeHTTP"},{"pkg":"k8s.io/kubernetes/pkg/kubelet/server","name":"Server.getRun"},{"pkg":"main","name":"main"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' \
+    '{"osv":{"schema_version":"1.3.1","id":"GO-2024-2748","modified":"0001-01-01T00:00:00Z","published":"0001-01-01T00:00:00Z","aliases":["CVE-2020-8559","GHSA-33c5-9fx5-fvjm"],"summary":"Privilege Escalation in Kubernetes in k8s.io/apimachinery","details":"The Kubernetes kube-apiserver is vulnerable to an unvalidated redirect on proxied upgrade requests that could allow an attacker to escalate privileges from a node compromise to a full cluster compromise.","affected":[{"package":{"name":"k8s.io/apimachinery","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.16.13"},{"introduced":"0.17.0"},{"fixed":"0.17.9"},{"introduced":"0.18.0"},{"fixed":"0.18.7-rc.0"}]}],"ecosystem_specific":{"imports":[{"path":"k8s.io/apimachinery/pkg/util/net","symbols":["ConnectWithRedirects"]},{"path":"k8s.io/apimachinery/pkg/util/proxy","symbols":["UpgradeAwareHandler.ServeHTTP","UpgradeAwareHandler.tryUpgrade"]}]}},{"package":{"name":"k8s.io/kubernetes","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.16.13"},{"introduced":"1.17.0"},{"fixed":"1.17.9"},{"introduced":"1.18.0"},{"fixed":"1.18.7"}]}],"ecosystem_specific":{}}],"references":[{"type":"ADVISORY","url":"https://github.com/advisories/GHSA-33c5-9fx5-fvjm"},{"type":"WEB","url":"https://bugzilla.redhat.com/show_bug.cgi?id=1851422"},{"type":"WEB","url":"https://github.com/kubernetes/kubernetes/issues/92914"},{"type":"WEB","url":"https://github.com/kubernetes/kubernetes/pull/92941"},{"type":"WEB","url":"https://github.com/tdwyer/CVE-2020-8559"},{"type":"WEB","url":"https://groups.google.com/d/msg/kubernetes-security-announce/JAIGG5yNROs/19nHQ5wkBwAJ"},{"type":"WEB","url":"https://groups.google.com/g/kubernetes-security-announce/c/JAIGG5yNROs"},{"type":"WEB","url":"https://security.netapp.com/advisory/ntap-20200810-0004"}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2024-2748","review_status":"REVIEWED"}}}' \
+    '{"osv":{"schema_version":"1.3.1","id":"GO-2024-2748","modified":"0001-01-01T00:00:00Z","published":"0001-01-01T00:00:00Z","aliases":["CVE-2020-8559","GHSA-33c5-9fx5-fvjm"],"summary":"Privilege Escalation in Kubernetes in k8s.io/apimachinery","details":"The Kubernetes kube-apiserver is vulnerable to an unvalidated redirect on proxied upgrade requests that could allow an attacker to escalate privileges from a node compromise to a full cluster compromise.","affected":[{"package":{"name":"k8s.io/apimachinery","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.16.13"},{"introduced":"0.17.0"},{"fixed":"0.17.9"},{"introduced":"0.18.0"},{"fixed":"0.18.7-rc.0"}]}],"ecosystem_specific":{"imports":[{"path":"k8s.io/apimachinery/pkg/util/net","symbols":["ConnectWithRedirects"]},{"path":"k8s.io/apimachinery/pkg/util/proxy","symbols":["UpgradeAwareHandler.ServeHTTP","UpgradeAwareHandler.tryUpgrade"]}]}},{"package":{"name":"k8s.io/kubernetes","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.16.13"},{"introduced":"1.17.0"},{"fixed":"1.17.9"},{"introduced":"1.18.0"},{"fixed":"1.18.7"}]}],"ecosystem_specific":{}}],"references":[{"type":"ADVISORY","url":"https://github.com/advisories/GHSA-33c5-9fx5-fvjm"},{"type":"WEB","url":"https://bugzilla.redhat.com/show_bug.cgi?id=1851422"},{"type":"WEB","url":"https://github.com/kubernetes/kubernetes/issues/92914"},{"type":"WEB","url":"https://github.com/kubernetes/kubernetes/pull/92941"},{"type":"WEB","url":"https://github.com/tdwyer/CVE-2020-8559"},{"type":"WEB","url":"https://groups.google.com/d/msg/kubernetes-security-announce/JAIGG5yNROs/19nHQ5wkBwAJ"},{"type":"WEB","url":"https://groups.google.com/g/kubernetes-security-announce/c/JAIGG5yNROs"},{"type":"WEB","url":"https://security.netapp.com/advisory/ntap-20200810-0004"}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2024-2748","review_status":"REVIEWED"}}}' \
+    '{"finding":{"osv":"GO-2024-2748","fixed_version":"v1.18.7","trace":[{"module":"k8s.io/kubernetes","version":"v1.18.0"}]}}' \
+    '{"finding":{"osv":"GO-2024-2748","fixed_version":"v1.18.7","trace":[{"module":"k8s.io/kubernetes","version":"v1.18.0","package":"k8s.io/kubernetes/pkg/kubelet/server"}]}}' \
+    '{"finding":{"osv":"GO-2024-2748","fixed_version":"v1.18.7","trace":[{"module":"k8s.io/kubernetes","version":"v1.18.0","package":"k8s.io/kubernetes/pkg/kubelet/server","function":"getRun","receiver":"Server"}]}}'
+} > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2024-2748" <<<"$sec")
+nrows=$(grep -cF -- "GO-2024-2748" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2024-2748, wanted 1" "$sec"
+elif grep -qF -e "listed functions present" -e "UpgradeAwareHandler" -e "no listed package present" -e "package present, no listed function" <<<"$rows"; then fail "$name" "the row answers from the part of k8s.io/apimachinery, a version govulncheck did not keep" "$rows"
+elif ! grep -qE -- 'not measured[^|]*k8s\.io/kubernetes' <<<"$rows"; then fail "$name" "the row is not measured with a reason naming k8s.io/kubernetes" "$rows"
+else pass "$name"; fi
+
+# 20: a listed function the extract names without its package (FR-4, Req 6.16). govulncheck's
+# extract reads "go." at the start of a symbol as a compiler prefix, so a function inlined from a
+# module whose path starts with go. loses its package: on the real cert-manager webhook (review
+# run of 2026-12-15), go.uber.org/zap v1.27.1 has AddCallerSkip only as {"name":"AddCallerSkip"},
+# beside AddCallerSkip.func1 and Any with their package; those three items are taken as they are.
+# Made up for this case: GO-2026-9995, listing go.uber.org/zap AddCallerSkip, with a finding for
+# the module. Whether the binary holds that function cannot be read, so the row is not measured,
+# its reason naming AddCallerSkip and its missing package; read by package alone it would say
+# package present, no listed function, an absence nobody measured.
+name="a listed function in the extract without its package (go.uber.org/zap AddCallerSkip): not measured, the reason naming it, never package present, no listed function"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"name":"AddCallerSkip"},{"pkg":"go.uber.org/zap","name":"AddCallerSkip.func1"},{"pkg":"go.uber.org/zap","name":"Any"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2026-9995","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","summary":"Made up for this suite: an advisory listing a function of a module whose path starts with go.","details":"Made up for this suite","affected":[{"package":{"name":"go.uber.org/zap","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.28.0"}]}],"ecosystem_specific":{"imports":[{"path":"go.uber.org/zap","symbols":["AddCallerSkip"]}]}}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-9995","review_status":"REVIEWED"}}}'
+  finding_module GO-2026-9995 go.uber.org/zap v1.27.1 v1.28.0
+} > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2026-9995" <<<"$sec")
+nrows=$(grep -cF -- "GO-2026-9995" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2026-9995, wanted 1" "$sec"
+elif grep -qF -e "package present, no listed function" -e "no listed package present" -e "listed functions present" <<<"$rows"; then fail "$name" "the row answers as if the extract could say whether AddCallerSkip is held" "$rows"
+elif ! grep -qF -- "not measured" <<<"$rows"; then fail "$name" "the row does not answer 'not measured'" "$rows"
+elif ! grep -qE -- 'not measured[^|]*AddCallerSkip' <<<"$rows" || ! grep -qE -- 'not measured[^|]*package' <<<"$rows"; then fail "$name" "the not-measured reason does not name AddCallerSkip and its missing package" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
