@@ -622,6 +622,67 @@ elif ! grep -qF -- "not measured" <<<"$rows"; then fail "$name" "the row does no
 elif ! grep -qE -- 'not measured[^|]*AddCallerSkip' <<<"$rows" || ! grep -qE -- 'not measured[^|]*package' <<<"$rows"; then fail "$name" "the not-measured reason does not name AddCallerSkip and its missing package" "$rows"
 else pass "$name"; fi
 
+# 21: the rule of case 20 holds for packages under go. only, as a pin (FR-4). govulncheck loses
+# the package of a symbol whose package path starts with go., and of no other, so an item without
+# its package can never be one of encoding/json's. Go's real GO-2026-7038 with its findings for
+# stdlib v1.27.4 (the reviewer's webhook run of 2026-12-15) lists encoding/json Decoder.Decode and
+# Unmarshal, and encoding/json/v2 Marshal, Unmarshal and others. The extract holds encoding/json
+# Valid with its package, and Unmarshal and Marshal without one, as the webhook holds
+# go.yaml.in/yaml functions of those names. The row is answered by package, package present, no
+# listed function, never not measured. It passed when written.
+name="GO-2026-7038 with items Unmarshal and Marshal without a package: encoding/json is no go. package, so package present, no listed function, never not measured"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"name":"Unmarshal"},{"name":"Marshal"},{"pkg":"encoding/json","name":"Valid"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' \
+    '{"osv":{"schema_version":"1.3.1","id":"GO-2026-7038","modified":"0001-01-01T00:00:00Z","published":"0001-01-01T00:00:00Z","aliases":["CVE-2026-97050"],"summary":"Excessive memory consumption from unused JSON errors in decoding in encoding/json","details":"When using the ReportErrorsWithLegacySemantics(true) option (always set by encoding/json, off by default in encoding/json/v2), a malicious input could cause decoding to construct a large number of error values, leading to CPU and/or memory consumption disproportionate to the input size.","affected":[{"package":{"name":"stdlib","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.27.0-0"},{"fixed":"1.27.5"}]}],"ecosystem_specific":{"imports":[{"path":"encoding/json","symbols":["Decoder.Decode","Unmarshal"]}]}},{"package":{"name":"stdlib","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.27.0-0"},{"fixed":"1.27.5"}]}],"ecosystem_specific":{"imports":[{"path":"encoding/json/v2","symbols":["Marshal","MarshalEncode","MarshalWrite","Unmarshal","UnmarshalDecode","UnmarshalRead","newUnmarshalErrorAfter","newUnmarshalErrorBefore"]}]}}],"references":[{"type":"FIX","url":"https://go.dev/cl/870225"},{"type":"FIX","url":"https://go.dev/cl/871243"},{"type":"REPORT","url":"https://go.dev/issue/83251"},{"type":"WEB","url":"https://groups.google.com/g/golang-announce/c/m-SiZ8ZdQyI"}],"credits":[{"name":"Anthropic and Ada Logics"}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-7038","review_status":"REVIEWED"}}}' \
+    '{"finding":{"osv":"GO-2026-7038","fixed_version":"v1.27.5","trace":[{"module":"stdlib","version":"v1.27.4"}]}}' \
+    '{"finding":{"osv":"GO-2026-7038","fixed_version":"v1.27.5","trace":[{"module":"stdlib","version":"v1.27.4","package":"encoding/json/v2"}]}}' \
+    '{"finding":{"osv":"GO-2026-7038","fixed_version":"v1.27.5","trace":[{"module":"stdlib","version":"v1.27.4","package":"encoding/json"}]}}' \
+    '{"finding":{"osv":"GO-2026-7038","fixed_version":"v1.27.5","trace":[{"module":"stdlib","version":"v1.27.4","package":"encoding/json","function":"Unmarshal"}]}}' \
+    '{"finding":{"osv":"GO-2026-7038","fixed_version":"v1.27.5","trace":[{"module":"stdlib","version":"v1.27.4","package":"encoding/json/v2","function":"Unmarshal"}]}}' \
+    '{"finding":{"osv":"GO-2026-7038","fixed_version":"v1.27.5","trace":[{"module":"stdlib","version":"v1.27.4","package":"encoding/json/v2","function":"Marshal"}]}}' \
+    '{"finding":{"osv":"GO-2026-7038","fixed_version":"v1.27.5","trace":[{"module":"stdlib","version":"v1.27.4","package":"encoding/json/v2","function":"MarshalEncode"}]}}' \
+    '{"finding":{"osv":"GO-2026-7038","fixed_version":"v1.27.5","trace":[{"module":"stdlib","version":"v1.27.4","package":"encoding/json","function":"Decode","receiver":"Decoder"}]}}'
+} > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2026-7038" <<<"$sec")
+nrows=$(grep -cF -- "GO-2026-7038" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2026-7038, wanted 1" "$sec"
+elif grep -qF -- "not measured" <<<"$rows"; then fail "$name" "the row is not measured because of items without a package, which cannot be encoding/json's" "$rows"
+elif ! grep -qF -- "package present, no listed function" <<<"$rows"; then fail "$name" "the row does not answer 'package present, no listed function'" "$rows"
+elif grep -qF -e "Unmarshal" -e "Marshal" <<<"$rows"; then fail "$name" "the row names a function the binary does not hold under its package" "$rows"
+else pass "$name"; fi
+
+# 22: an import under go. that lists its whole package (FR-4, Req 6.16). Made up for this case:
+# GO-2026-9994 of go.yaml.in/yaml/v3, one import {path: go.yaml.in/yaml/v3} and no symbols, with
+# a finding for the module. The extract holds no function of that package with its package, but
+# items without one, Unmarshal and Node.Decode, and encoding/json Marshal. Any of those items may
+# be a function of go.yaml.in/yaml/v3 whose package govulncheck lost, so no listed package present
+# would be an all-clear nobody measured: the row is not measured, its reason saying the extract
+# names functions without their package.
+name="a whole-package import under go. and items without a package: not measured, the reason saying so, never no listed package present"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"name":"Unmarshal"},{"name":"Node.Decode"},{"pkg":"encoding/json","name":"Marshal"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2026-9994","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","summary":"Made up for this suite: an advisory listing a whole package under go.","details":"Made up for this suite","affected":[{"package":{"name":"go.yaml.in/yaml/v3","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"3.0.5"}]}],"ecosystem_specific":{"imports":[{"path":"go.yaml.in/yaml/v3"}]}}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-9994","review_status":"REVIEWED"}}}'
+  finding_module GO-2026-9994 go.yaml.in/yaml/v3 v3.0.4 v3.0.5
+} > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2026-9994" <<<"$sec")
+nrows=$(grep -cF -- "GO-2026-9994" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2026-9994, wanted 1" "$sec"
+elif grep -qF -e "no listed package present" -e "package present, no listed function" -e "listed functions present" <<<"$rows"; then fail "$name" "the row answers as if the extract could say whether go.yaml.in/yaml/v3 is held" "$rows"
+elif ! grep -qF -- "not measured" <<<"$rows"; then fail "$name" "the row does not answer 'not measured'" "$rows"
+elif ! grep -qE -- 'not measured[^|]*without[^|]*package' <<<"$rows"; then fail "$name" "the not-measured reason does not say the extract names functions without their package" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
