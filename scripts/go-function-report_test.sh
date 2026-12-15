@@ -340,6 +340,39 @@ elif ! grep -qF -- "triage/go-advisories" <<<"$rows"; then fail "$name" "the row
 elif grep -qF -- "Go's database" <<<"$rows"; then fail "$name" "the row names Go's database as a source too" "$rows"
 else pass "$name"; fi
 
+# 11: Go's entry names functions and the folder's entry shares an alias (FR-5, Req 6.69): the day Go
+# publishes its list, before our file is deleted. Made up for this case: GO-2026-7047's real line
+# with one import, internal/graph NewLocalChecker. Beside it x_DHC-2026-137181 cut to internal/graph
+# (union among its three), a finding at module level each. The extract holds NewLocalChecker, not
+# union. Go's list is the one used: one row, GO-2026-7047's, source Go's database, listed functions
+# present naming NewLocalChecker, and the folder's id named once, in the same cell as the word
+# delete, as the file to delete. Its own answer (package present, no listed function) is not given.
+name="Go's entry names functions and shares an alias with x_DHC-2026-137181: one row, GO-2026-7047's, from Go's list, x_DHC-2026-137181 named only as the one to delete"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"NewLocalChecker"},{"pkg":"'"$GRAPH"'","name":"LocalChecker.ResolveCheck"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","published":"0001-01-01T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"],"summary":"OpenFGA: Request timeouts can cause OpenFGA to grant unauthorized access in github.com/openfga/openfga","details":"OpenFGA: Request timeouts can cause OpenFGA to grant unauthorized access in github.com/openfga/openfga","affected":[{"package":{"name":"github.com/openfga/openfga","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"1.10.3"},{"fixed":"1.23.0"}]}],"ecosystem_specific":{"imports":[{"path":"github.com/openfga/openfga/internal/graph","symbols":["NewLocalChecker"]}]}}],"references":[{"type":"ADVISORY","url":"https://github.com/openfga/openfga/security/advisories/GHSA-637h-v79h-mvqf"},{"type":"ADVISORY","url":"https://nvd.nist.gov/vuln/detail/CVE-2026-137181"},{"type":"FIX","url":"https://github.com/openfga/openfga/commit/9b420733fc2ef7607e3287405ebaad144c90775e"},{"type":"WEB","url":"https://github.com/openfga/openfga/releases/tag/v1.23.0"}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-7047","review_status":"UNREVIEWED"}}}'; osv_openfga_graph
+  finding_module GO-2026-7047 "$OPENFGA" v1.18.3 v1.23.0
+  finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0
+} > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -e "CVE-2026-137181" -e "GO-2026-7047" -e "x_DHC-2026-137181" <<<"$sec")
+nrows=$(grep -cF -e "CVE-2026-137181" -e "GO-2026-7047" -e "x_DHC-2026-137181" <<<"$sec")
+nx=$(grep -oF -- "x_DHC-2026-137181" <<<"$rows" | wc -l)
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry CVE-2026-137181, GO-2026-7047 or x_DHC-2026-137181, wanted 1" "$sec"
+elif ! grep -qF -- "GO-2026-7047" <<<"$rows"; then fail "$name" "the one row is not GO-2026-7047's" "$rows"
+elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the row does not answer 'listed functions present' from Go's list" "$rows"
+elif grep -qF -e "package present, no listed function" -e "no listed package present" -e "not measured" <<<"$rows"; then fail "$name" "the row also gives another answer" "$rows"
+elif [ -z "$(offset "$rows" "NewLocalChecker")" ]; then fail "$name" "the row does not name NewLocalChecker, the function Go's entry lists" "$rows"
+elif ! grep -qF -- "Go's database" <<<"$rows"; then fail "$name" "the row does not name its source Go's database" "$rows"
+elif [ "$nx" -ne 1 ]; then fail "$name" "the row names x_DHC-2026-137181 $nx time(s), wanted once, as the file to delete" "$rows"
+elif ! grep -qE -- 'x_DHC-2026-137181[^|]*[Dd]elet|[Dd]elet[^|]*x_DHC-2026-137181' <<<"$rows"; then fail "$name" "the row does not say, in the cell naming x_DHC-2026-137181, that it can be deleted" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
