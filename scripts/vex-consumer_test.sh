@@ -172,5 +172,19 @@ db=$(cat "$SB/db-repository" 2>/dev/null || echo "<trivy not called>")
 [ "$db" = "ghcr.io/aquasecurity/trivy-db:2" ] && pass "with the declared database address" || fail "with the declared database address" "trivy saw: $db"
 mv "$SB/bin/trivy-stub" "$SB/bin/trivy"
 
+# 11: the database's address passes only with the value the policy file
+#     declares, feeds.trivy-db (Req 6.70, 7.13), as in scan-image.sh's case 12.
+#     The sandbox policy is a copy of the real file, so it declares
+#     ghcr.io/aquasecurity/trivy-db:2. A step can write another address to
+#     $GITHUB_ENV in the heredoc form, which the workflow lint does not see
+#     (second review of #536, finding 7).
+out=$(TRIVY_DB_REPOSITORY=example.invalid/trivy-db:2 run trivy "$SB/out-trivy7.jsonl" --root "$SB/root" --scan "registry.example/acme/grafana@sha256:aaaa" --vex-dir "$SB/vex"); rc=$?
+[ "$rc" -ne 0 ] && pass "another database address: the consumer's scan fails" || fail "another database address: the consumer's scan fails" "rc=$rc" "$out"
+grep -qF "TRIVY_DB_REPOSITORY" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
+grep -qF "example.invalid/trivy-db:2" <<<"$out" && pass "the address it holds" || fail "the address it holds" "$out"
+grep -qF "ghcr.io/aquasecurity/trivy-db:2" <<<"$out" && pass "and the declared one" || fail "and the declared one" "$out"
+grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
+[ ! -s "$STUB_TRIVY_ARGS" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$STUB_TRIVY_ARGS")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all vex-consumer tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
