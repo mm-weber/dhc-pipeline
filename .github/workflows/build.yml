@@ -982,6 +982,20 @@ jobs:
             scripts/go-function-report.sh "${args[@]}" > gv/report.md || reported=false
           fi
           echo "reported=${reported}" >> "$GITHUB_OUTPUT"
+          # One notice per Go binary with its answers counted, so the evidence can
+          # be read through the API as annotations as well as in the summary
+          # (FR-9's live exercises). The hand-written entries' rows are named.
+          if [ -f gv/report.md ]; then
+            awk -v ref="${ref}" '
+              function flush() { if (label != "") printf "::notice::%s: %s: %d listed functions present, %d package present without a listed function, %d no listed package present, %d not measured%s\n", ref, label, p, k, a, n, own; }
+              /^#### / { flush(); label = $0; sub(/^#### `/, "", label); sub(/`$/, "", label); p = k = a = n = 0; own = ""; next }
+              /^\| listed functions present \|/ { p++ }
+              /^\| package present, no listed function \|/ { k++ }
+              /^\| no listed package present \|/ { a++ }
+              /^\| not measured/ || /^not measured: / { n++ }
+              /^\| [^|]*\| x_/ { split($0, c, "|"); gsub(/^ +| +$/, "", c[2]); gsub(/^ +| +$/, "", c[3]); own = own "; " c[3] ": " c[2] }
+              END { flush() }' gv/report.md
+          fi
 
           go_binaries=$(sed -n 's/^go_binaries=//p' gv/counts.txt)
           {
