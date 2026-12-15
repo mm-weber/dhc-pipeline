@@ -123,9 +123,9 @@ spec:
     - name: app
       image: ghcr.io/mm-weber/dhc/grafana@sha256:abcdef0123456789
 ---
-# Charts render controllers, not bare pods, so the autogen rule is the one
-# the gate actually runs — a passing controller alone cannot tell a rewritten
-# foreach list from an empty one.
+# Charts render controllers, not bare pods, so the rule as it reaches a pod
+# template is the one the gate actually runs: a passing controller alone
+# cannot tell a rule that reads the template from one that reads nothing.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
