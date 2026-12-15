@@ -230,6 +230,16 @@ out=$(cd "$SB" && TRIVY_DB_REPOSITORY=mirror.example/trivy-db:2 run); rc=$?
 db=$(cat "$SB/db-repository" 2>/dev/null || echo "<trivy not called>")
 [ "$db" = "mirror.example/trivy-db:2" ] && pass "with the mirror's address" || fail "with the mirror's address" "trivy saw: $db"
 
+# 14: every TRIVY_ name but the database's address is refused, not only the
+#     four measured ones (Req 6.70; second review of #536, finding 8): Trivy
+#     reads each of its options from a TRIVY_ variable, and the next release can
+#     add one that hides findings too.
+fresh
+out=$(cd "$SB" && TRIVY_FOO=bar run); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_FOO set: the scan fails" || fail "TRIVY_FOO set: the scan fails" "$out"
+grep -qF "TRIVY_FOO" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
+[ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$SB/argv")"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all scan-image tests passed"
