@@ -152,6 +152,21 @@ if fresh "$name"; then
   else expect "$name" 0 "$rc" "$out"; fi
 fi
 
+# 2: a folder with no entry passes: exit 0, one all-green line that counts 0 entries, no ::error line.
+# The folder is empty on every day Go's database names the functions of every advisory, and
+# that day must not read as a fault. "0 entries" with no digit right before it, as in case 1.
+name="a folder with no entry passes: one all-green line saying 0 entries were checked, no ::error line"
+if fresh "$name"; then
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  greens=$(grep -c '^lint-go-advisories: ' <<<"$out")
+  green=$(grep '^lint-go-advisories: ' <<<"$out")
+  none='(^|[^0-9])0 entries'
+  if [ "$greens" -ne 1 ]; then fail "$name" "exit=$rc; $greens lines start with 'lint-go-advisories: ', wanted 1" "$out"
+  elif ! [[ "$green" =~ $none ]]; then fail "$name" "exit=$rc; the all-green line does not say '0 entries' were checked" "$out"
+  elif grep -q '^::error' <<<"$out"; then fail "$name" "exit=$rc; a line starts with '::error' where the folder holds no entry" "$out"
+  else expect "$name" 0 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-go-advisories tests passed"
