@@ -453,6 +453,35 @@ elif ! holds "$SB/db/index/vulns.json" "$vulns_want"; then fail "$name" "exit=$r
 elif ! holds "$SB/db/index/db.json" "$db_want"; then fail "$name" "exit=$rc; index/db.json is not there or does not hold $db_want" "$out" "--- index/db.json:" "$(cat "$SB/db/index/db.json" 2>&1)"
 else expect "$name" 0 "$rc" "$out"; fi
 
+# 8: a merge that fails part way leaves the database as it was (Req 6.69). Otherwise the directory is half
+# merged: our ID file copied, the index without it, and a re-run refuses it as an id already held (the
+# review's finding 5). The failure is made by making index/ read-only (chmod a-w), so no index file can
+# be written. Expected: a non-zero exit and every file of the database byte for byte as it was, none added
+# (diff -r): no ID file of ours, no *.new. The mode is given back right after the run, so the sandbox can
+# be removed. Where the mode does not hold (root writes to it all the same), the case is skipped with a
+# note: it would show nothing.
+name="a merge that fails part way (index/ read-only) exits non-zero and leaves the database byte for byte as it was"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/go-advisories" "$SB/db/ID" "$SB/db/index"
+good_entry > "$SB/go-advisories/x_DHC-2026-137181.json"
+go_7047 > "$SB/db/ID/GO-2026-7047.json"
+go_6609 > "$SB/db/ID/GO-2026-6609.json"
+printf '%s' '{"modified":"2026-12-15T12:00:00Z"}' > "$SB/db/index/db.json"
+printf '%s' '[{"path":"github.com/openfga/openfga","vulns":[{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","fixed":"1.23.0"}]},{"path":"stdlib","vulns":[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","fixed":"1.27.2"}]}]' > "$SB/db/index/modules.json"
+printf '%s' '[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-78667"]},{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"]}]' > "$SB/db/index/vulns.json"
+cp -R "$SB/db" "$SB/before"
+chmod a-w "$SB/db/index"
+if ( : > "$SB/db/index/.probe" ) 2>/dev/null; then
+  rm -f "$SB/db/index/.probe"; chmod u+w "$SB/db/index"
+  echo "skip $name: a read-only directory is written all the same here (root?), so the case would show nothing"
+else
+  out=$("$MERGE" "$SB/go-advisories" "$SB/db" 2>&1); rc=$?
+  chmod u+w "$SB/db/index"
+  if [ "$rc" -eq 0 ]; then fail "$name" "exit=0 where no index file could be written" "$out"
+  elif ! d=$(diff -r "$SB/before" "$SB/db" 2>&1); then fail "$name" "exit=$rc; the database is not byte for byte as it was:" "$d" "--- the output:" "$out"
+  else pass "$name"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all go-advisories-db tests passed"
