@@ -301,14 +301,14 @@ def refuse(msg):
 check = (doc.get("smoke") or {}).get(name)
 if check is None:
     refuse(f"definition '{name}' has no smoke check; declare its check under smoke:, with the text its start must print")
-if "\n" in check["text"]:
-    refuse(f"the smoke check of '{name}' holds a line break in its text; the output is one line per field, so the start would take the first line for the whole text: write the text on one line")
-for value in check.get("args") or []:
+def one_line(value, what, why, fix): # a field's value, printed as one line of the output, holds no line break
     if "\n" in str(value):
-        refuse(f"the smoke check of '{name}' holds a line break in its argument {str(value)!r}; the output is one line per field, so the start would cut the argument in two and start the image with arguments nobody declared: write each argument on one line")
+        refuse(f"the smoke check of '{name}' holds a line break in its {what}; the output is one line per field, so the start would {why}: {fix}")
+one_line(check["text"], "text", "take the first line for the whole text", "write the text on one line")
+for value in check.get("args") or []:
+    one_line(value, f"argument {str(value)!r}", "cut the argument in two and start the image with arguments nobody declared", "write each argument on one line")
 for part in check.get("entrypoint") or []:
-    if "\n" in str(part):
-        refuse(f"the smoke check of '{name}' holds a line break in its entrypoint's part {str(part)!r}; the output is one line per field, so the start would cut the part in two and start the image with a program nobody declared: write each part on one line")
+    one_line(part, f"entrypoint's part {str(part)!r}", "cut the part in two and start the image with a program nobody declared", "write each part on one line")
 print(f"text\t{check['text']}")
 for value in check.get("args") or []:
     print(f"arg\t{value}")
