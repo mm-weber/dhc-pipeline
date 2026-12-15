@@ -21,6 +21,13 @@
 # every Go binary has its directory complete or refused; 1 when a tool produced nothing for a
 # binary, named; 2 for usage.
 set -euo pipefail
+
+# Without a database there is nothing to scan against, and a scan against none would read as a
+# binary nothing affects.
+if [ "$#" -lt 3 ]; then
+  echo "usage: go-function-scan.sh <rootfs> <output directory> <database>..." >&2
+  exit 2
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 root=$1
 out=$2
