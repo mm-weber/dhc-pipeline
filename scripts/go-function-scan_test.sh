@@ -583,6 +583,48 @@ elif ! grep -qFx -- "go_binaries=2" <<<"$last" || ! grep -qFx -- "broken=1" <<<"
 elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
+# 12: two labels that map to the same directory name. usr/bin/a_b and usr/bin_a/b both turn into
+# usr_bin_a_b once "/" becomes "_", so the second binary's files would overwrite the first's and the
+# report would read one binary's answers under the other's name. Each gets a directory of its own,
+# any free name, and <out>/binaries.tsv says which: one line per Go binary, <label><TAB><directory
+# name>, which the step reads to call the report. govulncheck's stand-in writes the binary's path
+# into the extract and the scan names the extract it read, so each directory shows whose it is.
+name="usr/bin/a_b and usr/bin_a/b, one directory name: two distinct directories, each with its own binary's files, binaries.tsv naming which"
+fresh
+standin govulncheck <<'SH'
+for a in "$@"; do
+  case "$a" in
+    -mode=extract)
+      printf '%s\n' '{"name":"govulncheck-extract","version":"0.1.0"}'
+      printf '{"path":"%s","goVersion":"go1.25.9","goos":"linux","goarch":"amd64","modules":[],"pkgSymbols":[]}\n' "${@: -1}"
+      exit 0 ;;
+    -mode=binary)
+      printf '{"progress":{"message":"scanned %s"}}\n' "$(jq -r 'select(has("path")) | .path' "${@: -1}")"
+      exit 0 ;;
+  esac
+done
+exit 2
+SH
+elf "$ROOT/usr/bin/a_b"; elf "$ROOT/usr/bin_a/b"
+run file:///db1
+tsv="$OUTDIR/binaries.tsv"
+d1=$(awk -F'\t' '$1 == "usr/bin/a_b" { print $2 }' "$tsv" 2>/dev/null)
+d2=$(awk -F'\t' '$1 == "usr/bin_a/b" { print $2 }' "$tsv" 2>/dev/null)
+holds() { # directory name, binary path: its extract names the binary, its scan read that extract
+  [ "$(jq -r 'select(has("path")) | .path' "$OUTDIR/$1/extract.json" 2>/dev/null)" = "$2" ] &&
+    grep -qF -- "\"scanned $2\"" "$OUTDIR/$1/scan.json" 2>/dev/null
+}
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ ! -f "$tsv" ]; then fail "$name" "no file $tsv" "$(ls -la "$OUTDIR" 2>&1)"
+elif [ "$(grep -c . "$tsv")" -ne 2 ]; then fail "$name" "$tsv does not hold one line per Go binary, two" "$(cat -A "$tsv")"
+elif [ -z "$d1" ] || [ -z "$d2" ]; then fail "$name" "$tsv has no line <label><TAB><directory name> for usr/bin/a_b or usr/bin_a/b" "$(cat -A "$tsv")"
+elif [ "$d1" = "$d2" ]; then fail "$name" "both binaries are given the one directory $d1" "$(cat -A "$tsv")"
+elif [[ "$d1" == */* || "$d2" == */* ]] || [ ! -d "$OUTDIR/$d1" ] || [ ! -d "$OUTDIR/$d2" ]; then fail "$name" "$tsv names something other than two directories in $OUTDIR: $d1, $d2" "$(ls -la "$OUTDIR" 2>&1)"
+elif ! holds "$d1" "$ROOT/usr/bin/a_b"; then fail "$name" "$OUTDIR/$d1 does not hold the extract and scan of usr/bin/a_b" "$(cat "$OUTDIR/$d1/extract.json" "$OUTDIR/$d1/scan.json" 2>&1)"
+elif ! holds "$d2" "$ROOT/usr/bin_a/b"; then fail "$name" "$OUTDIR/$d2 does not hold the extract and scan of usr/bin_a/b" "$(cat "$OUTDIR/$d2/extract.json" "$OUTDIR/$d2/scan.json" 2>&1)"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-scan tests failed"; exit 1; fi
 echo "all $TOTAL go-function-scan tests passed"
