@@ -5769,8 +5769,21 @@ that the line naming the cause was not among them; it now shows the first 10
 and the last 10 with the count left out between, and the suite holds those 37
 lines word for word.
 
+**The pull request's own build.** Build run 49539770950 on #531 (head
+9f7c37e) built seven legs: the pull request touches no `image/` file, and
+`build.yml` alone builds the canary hardened-app, so the other six came from
+`smoke_changed`, the base having no `smoke:` map (Req 5.14). Each leg's step
+"start the image once, before it is scanned (Req 5.11, 5.12)" passed on the
+image its build loaded, linux/amd64, and wrote its notice, for example
+`hardened-app linux/amd64: started, printed '2026/12/15 12:30:25 hardened-app
+0.1.1 listening on :8080' (Req 5.11)` and `valkey linux/amd64: started,
+printed 'Valkey server v=9.2.2 ... build=9b7c630617a60fc9' (Req 5.11)`, read
+through the check runs' annotations. The step on main, "start every platform
+once", was skipped on every leg, as on every pull request.
+
 **What only the suites hold.** A container still running at the limit, the
 text on standard error, a refused `docker run`, lines the image prints that
 would open a workflow command, the release's loop over platforms. Not seen in
-a run yet: a start on a pull request and on every platform of a release, which
-this pull request's own build and the first release after it give.
+a run yet: a start of every platform of a release, which the first release
+after the merge gives, and a start that fails in CI, which the drill of task
+17.5.3 gives.
