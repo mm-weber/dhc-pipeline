@@ -510,6 +510,26 @@ expect "a detect step that does not build the definitions whose smoke check chan
 an ::error line names detect and ends (Req 5.14): $named" \
   "::error lines: 1" "an ::error line names detect and ends (Req 5.14): yes"
 
+# 9: Req 5.14, the other line of 8 (task 17.5, slice 1.9). The smoke_changed
+#    line reads the base's policy file from ${RUNNER_TEMP}/base-policy.yaml,
+#    and the line before it is what writes it there, with
+#    git show "origin/${BASE_REF}:catalogue-policy.yaml". Without that line
+#    smoke_changed reads a base file nobody wrote, so it fails, or, with a
+#    file left there from elsewhere, compares the head with the wrong base and
+#    builds the wrong definitions. A detect step whose run keeps the
+#    smoke_changed line but lacks the git show line is refused by name: exit
+#    1 and exactly one ::error line, which names detect and ends with
+#    (Req 5.14), matched as a line as in 6. The shape is otherwise the
+#    accepted one of 3 and 4.
+changes=${GOOD_CHANGES/"$DETECT_BASE"/}
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$GOOD_STEPS" "$changes"
+out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+if grep -qE '^::error file=.*::lint-release-steps: .*detect.*\(Req 5\.14\)$' <<<"$out"; then named=yes; else named=no; fi
+expect "a detect step that does not write the base's policy file smoke_changed reads is refused by name (Req 5.14)" 1 "$rc" "$out
+::error lines: $(grep -c '^::error' <<<"$out")
+an ::error line names detect and ends (Req 5.14): $named" \
+  "::error lines: 1" "an ::error line names detect and ends (Req 5.14): yes"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-release-steps tests passed"
