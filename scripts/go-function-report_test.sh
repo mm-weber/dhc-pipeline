@@ -500,6 +500,40 @@ elif [ "$(grep -cF -- "x_DHC-2026-137181" <<<"$sec")" -ne 1 ]; then fail "$name"
 elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the row for x_DHC-2026-137181 in the section of $GRAFANA_BIN does not answer 'listed functions present'" "$rows"
 else pass "$name"; fi
 
+# 17: one advisory, two affected modules (FR-4). Made up for this case, shaped like GO-2026-7051 on
+# grafana's server, which has findings in golang.org/x/net and stdlib: GO-2026-9996, x/net with
+# idna ToASCII and stdlib with net/http Client.Do, a finding at module level for each, and an
+# extract holding both. One row that names both modules, each once with its version beside it, and
+# each function under its full package path: idna.ToASCII beside net/http.Client.Do leaves a
+# reader unable to tell which module a name belongs to.
+name="two affected modules: one row naming golang.org/x/net v0.62.0 and stdlib v1.25.9 once each, the functions under their full package paths"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"golang.org/x/net/idna","name":"ToASCII"},{"pkg":"net/http","name":"Client.Do"},{"pkg":"net/http","name":"Server.Serve"}]' > "$SB/grafana/extract.json"
+{ scan_head; printf '%s\n' '{"osv":{"schema_version":"1.3.1","id":"GO-2026-9996","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","summary":"Made up for this suite: one advisory, two affected modules","details":"Made up for this suite: one advisory, two affected modules","affected":[{"package":{"name":"golang.org/x/net","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.63.0"}]}],"ecosystem_specific":{"imports":[{"path":"golang.org/x/net/idna","symbols":["ToASCII"]}]}},{"package":{"name":"stdlib","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.25.10"}]}],"ecosystem_specific":{"imports":[{"path":"net/http","symbols":["Client.Do"]}]}}],"database_specific":{"url":"https://pkg.go.dev/vuln/GO-2026-9996","review_status":"REVIEWED"}}}'
+  finding_module GO-2026-9996 golang.org/x/net v0.62.0 v0.63.0
+  finding_module GO-2026-9996 stdlib v1.25.9 v1.25.10
+} > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -- "GO-2026-9996" <<<"$sec")
+nrows=$(grep -cF -- "GO-2026-9996" <<<"$sec")
+# The module x/net as a name of its own, not as the start of a package path under it.
+nxnet=$(grep -oE -- 'golang\.org/x/net([^/]|$)' <<<"$rows" | wc -l)
+nstd=$(grep -oF -- "stdlib" <<<"$rows" | wc -l)
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry GO-2026-9996, wanted 1" "$sec"
+elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the row does not answer 'listed functions present'" "$rows"
+elif [ "$nxnet" -ne 1 ] || [ "$nstd" -ne 1 ]; then fail "$name" "the row names the module golang.org/x/net $nxnet time(s) and stdlib $nstd time(s), wanted each once" "$rows"
+elif ! grep -qE -- 'golang\.org/x/net[^|,/]{0,3}v0\.62\.0' <<<"$rows"; then fail "$name" "the row does not give v0.62.0 beside golang.org/x/net" "$rows"
+elif ! grep -qE -- 'stdlib[^|,/]{0,3}v1\.25\.9' <<<"$rows"; then fail "$name" "the row does not give v1.25.9 beside stdlib" "$rows"
+elif ! grep -qF -- "golang.org/x/net/idna.ToASCII" <<<"$rows"; then fail "$name" "the row does not name golang.org/x/net/idna.ToASCII, its full package path" "$rows"
+elif ! grep -qF -- "net/http.Client.Do" <<<"$rows"; then fail "$name" "the row does not name net/http.Client.Do" "$rows"
+elif grep -qF -- "Server.Serve" <<<"$rows"; then fail "$name" "the row names Server.Serve, which the advisory does not list" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
