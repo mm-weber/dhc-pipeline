@@ -216,6 +216,51 @@ func TestAdvisoryFunctions_RefusesAPackageTheModuleDoesNotHave(t *testing.T) {
 	}
 }
 
+// Req 6.69: names read in a version the advisory does not cover say nothing
+// about the versions it does: v1.23.0 is the fixed version, outside
+// introduced 1.10.3 <= version < fixed 1.23.0. The entry is refused on one
+// stderr line naming the id, the version and the range. The range is in the
+// entry, so nothing is fetched to say so: the module cache stays without the
+// module, though the proxy holds it with every name in place.
+func TestAdvisoryFunctions_RefusesAReadingOutsideTheAffectedRange(t *testing.T) {
+	proxy := moduleProxy(t, "example.com/fga", "v1.23.0", map[string]string{
+		"internal/graph/graph.go": graphGo,
+		"internal/graph/cache.go": cacheGo,
+	})
+	entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.23.0",
+		"example.com/fga/internal/graph",
+		"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+
+	exit, stdout, stderr := runAdvisoryFunctions(t, proxy, entry)
+
+	if exit != 1 {
+		t.Errorf("exit %d; want 1 (stdout: %q, stderr: %q)", exit, stdout, stderr)
+	}
+	if strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q has a line for x_DHC-2026-90001; want none for a refused entry", stdout)
+	}
+	if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+		t.Errorf("stderr is %q; want one line for the one refusal", stderr)
+	}
+	for _, want := range []string{"x_DHC-2026-90001", "v1.23.0", "1.10.3"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q does not name %q", stderr, want)
+		}
+	}
+	// 1.23.0 twice: once as the version read, once as the range's fixed end.
+	if n := strings.Count(stderr, "1.23.0"); n < 2 {
+		t.Errorf("stderr %q names 1.23.0 %d times; want the version read and the range's fixed end", stderr, n)
+	}
+	// Every directory of this test, GOMODCACHE too, lies under one root; a
+	// download would leave the module there as example.com/fga@v1.23.0.
+	filepath.WalkDir(filepath.Dir(t.TempDir()), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == "fga@v1.23.0" {
+			t.Errorf("the module was downloaded to %s; the range alone refuses the entry", path)
+		}
+		return nil
+	})
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
