@@ -54,6 +54,7 @@ JQ=$(cat <<'JQ'
      | select($held[$p][$n] == true) | ($p | ltrimstr($mod + "/")) + "." + $n ] | unique) as $present
 | (if ($present | length) > 0 then "listed functions present"
    elif any(.imports[].path; . as $p | $held | has($p)) then "package present, no listed function"
+   elif (.imports | length) > 0 then "no listed package present"
    else empty end) as $answer
 | [ $answer, .id, (($osv[.id].aliases // []) | join(", ")),
     (if (.id | startswith("x_")) then "triage/go-advisories" else "Go's database" end),
