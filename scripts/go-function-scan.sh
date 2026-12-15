@@ -148,7 +148,10 @@ while IFS= read -r rel; do
   done
   # Each hand-written entry is checked at the version of its module this binary carries: a name
   # missing there would read as absent in govulncheck without a word (FR-5, Req 6.69).
-  modules=$(jq -r 'select(type == "object" and has("modules")) | .modules[]? | .Path + "\t" + .Version' \
+  # A module replaced in go.mod by the same path at another version holds that version's code, the
+  # one govulncheck matches, so its names are checked there.
+  modules=$(jq -r 'select(type == "object" and has("modules")) | .modules[]?
+      | .Path + "\t" + (if (.Replace // {}).Path == .Path then (.Replace.Version // .Version) else .Version end)' \
     "$dir/extract.json" 2>"$tmp/err") && code=0 || code=$?
   if [ "$code" -ne 0 ]; then
     broken "jq on extract.json" "$code"
