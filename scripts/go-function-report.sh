@@ -16,7 +16,8 @@
 # extract and the advisory's OSV entry (affected[].ecosystem_specific.imports), not from
 # govulncheck's findings: those hide the unexported functions of a package where an exported
 # one is found. Only the parts (affected[]) whose module has a finding count, and an import limited
-# to another goos or goarch than the binary's does not count.
+# to another goos or goarch than the binary's does not count. A listed function of a go. package
+# that the extract names only without its package is not measured: its presence cannot be read.
 # A row's answer is one of four:
 #   listed functions present             some listed function is in the extract under its
 #                                        package; the row names every one held, sorted
@@ -86,10 +87,16 @@ $ex[1] as $body
         end)
 | . as $rows
 # The extract can hold hundreds of thousands of functions, so it is walked once, keeping only
-# the packages some advisory lists. An item without pkg is kept out, never an error.
+# the packages some advisory lists. An item without pkg is never an error.
 | ([ $rows[].imports[].path ] | map({key: ., value: true}) | from_entries) as $listed
-| (reduce ($body.pkgSymbols[] | select((.pkg // "") as $p | $listed | has($p)))
-     as $s ({}; .[$s.pkg][$s.name // ""] = true)) as $held
+# govulncheck's extract reads "go." at the start of a symbol as a compiler prefix, so a function of
+# a package whose path starts with go. can come without its package (Req 6.16). Such items are kept
+# under "", which no package path is, when a go. import lists their name.
+| ([ $rows[].imports[] | select(.path | startswith("go.")) | .symbols[]? ] | map({key: ., value: true})
+   | from_entries) as $go_names
+| (reduce ($body.pkgSymbols[] | select((.pkg // "") as $p
+       | if $p == "" then (.name // "") as $n | $go_names | has($n) else $listed | has($p) end))
+     as $s ({}; .[$s.pkg // ""][$s.name // ""] = true)) as $held
 | $rows[]
 | $unv[.id] as $why
 # Named under its full package path, which says the module a name belongs to. An
@@ -98,11 +105,18 @@ $ex[1] as $body
      | if ((.symbols // []) | length) == 0
        then (($held[$p] // {}) | keys) | select(length > 0) | "all of " + $p + ": " + join(", ")
        else .symbols[] | . as $n | select($held[$p][$n] == true) | $p + "." + $n end ] | unique) as $present
+# A listed name of a go. package not held under it, but held without a package: whether it is held
+# cannot be read, so it is not counted as absent.
+| [ .imports[] | select(.path | startswith("go.")) | .path as $p | .symbols[]? | . as $n
+    | select($held[$p][$n] != true and $held[""][$n] == true) | {p: $p, n: $n} ] as $unread
 # A name the step could not find in the module's source makes the whole list untrusted (Req 6.69),
 # so the row is not measured and names no function, whatever the extract holds.
 | (if $why != null then "not measured: " + $why
    elif (.bare | length) > 0 then "not measured: the part for " + (.bare | join(", ")) + " names no function"
    elif ($present | length) > 0 then "listed functions present"
+   elif ($unread | length) > 0 then "not measured: the extract names " + ($unread | map(.n) | join(", "))
+     + " without its package, so whether " + ($unread | map(.p + "." + .n) | join(", "))
+     + " is held cannot be read"
    elif any(.imports[].path; . as $p | $held | has($p)) then "package present, no listed function"
    elif (.imports | length) > 0 then "no listed package present"
    else "not measured: the advisory names no function" end) as $answer
