@@ -1176,6 +1176,34 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           printf '%s\n' "$digests" | sed 's/^/platform manifest: /'
 
+      # ---- the start on main: every platform run once before it is scanned ----
+      # Every platform the definition declares is started once from the
+      # pushed index, by its digest: docker picks that platform's manifest
+      # out of the index, as a consumer's pull does, and scripts/smoke.sh
+      # holds the start to the text the definition's check declares under
+      # `smoke:` in catalogue-policy.yaml (Req 5.11, 5.12; task 17.5).
+      # arm64 runs under the binfmt this job registers above. The build
+      # cross-compiles (GOARCH) and runs little arm64 code under it, so this
+      # start is the first time the image's arm64 code runs at length.
+      # Every platform is tried, even after one fails, each named by
+      # smoke.sh's notice or error, and the step fails if any did: the
+      # loop's `|| rc=1` keeps GitHub's default shell, bash -e, from stopping
+      # at the first failure.
+      # A failure stops the job here, before the release-time scan, as the
+      # fail-closed gate stops a release (Req 2.13): nothing is scanned,
+      # signed, attested or tagged, and the pushed digest stays untagged.
+      - name: start every platform once, before it is scanned (Req 5.11, 5.12)
+        id: smokerel
+        if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || steps.psd.outputs.publish == 'true')
+        env:
+          NAME: ${{ matrix.name }}
+          REF: ${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}
+          PLATFORMS: ${{ steps.meta.outputs.platforms }}
+        run: |
+          rc=0
+          for p in ${PLATFORMS//,/ }; do scripts/smoke.sh . "$NAME" "$REF" "$p" || rc=1; done
+          exit "$rc"
+
       # Req 2.8: scan the pushed digest, once per platform manifest, with the
       # same inputs the gate applied to the pull request build. By the
       # manifest's own digest, so no --platform is needed and no silent
