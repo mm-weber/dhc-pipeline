@@ -36,7 +36,8 @@
 # writes it, on linux/arm64, the declared entrypoint replacing the image's own.
 # Case 6 holds a start docker refuses, so no container exists: the failure is
 # still the script's own error naming the definition and the platform, with
-# docker's refusal under it.
+# docker's refusal under it. Case 7 guards that a carriage return inside the
+# line a passing start matched opens no workflow command after its notice.
 #
 # No case runs the real docker. Every case puts a fake docker first on PATH,
 # a script written into its sandbox. It appends each call's arguments to the
@@ -507,6 +508,51 @@ elif [ "$start_call" != "$want_call" ]; then
 elif [ "$container_calls" -ne 0 ]; then
   fail "$name" "exit=$rc; the fake recorded $container_calls logs, inspect or rm calls, wanted none: docker refused the run, so no container exists" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
+
+# 7: a carriage return inside the matched line opens no workflow command after the notice (Req 5.11; a guard).
+# A made-up line, written with a real carriage return: 'abc', the carriage
+# return, '::error::forged by the image v=9.2.2 build=x'. It holds valkey's
+# text, 'v=9.2.2 ', so the start passes, and the notice names the line it
+# matched (FR-1). Case 4 closed this hole on the failure path; the notice is
+# the same hole on the success path: a reader that ends a line at a lone
+# carriage return takes what follows one in the notice for a line of its
+# own, here one opening with '::error::'. valkey's check and version as in
+# case 1, the container stopped. Exit 0: the text is there. Over both
+# streams, each line split at carriage returns as well, exactly one piece
+# opens with '::', leading blanks being no escape: the script's own notice
+# of valkey on linux/amd64, on standard output, holding Req 5.11 and
+# v=9.2.2, so the match is still named. The notice line holds no carriage
+# return. No Python trace
+fresh
+def valkey 9.2.2
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+forged='abc'$'\r''::error::forged by the image v=9.2.2 build=x'
+logs "$forged"
+running=false
+ref=ghcr.io/acme/imgs/valkey@sha256:5f0c1e2d3b4a59687766554433221100ffeeddccbbaa99887766554433221100
+run valkey "$ref" linux/amd64
+name="a carriage return inside the matched line opens no workflow command after the notice: exit 0, the script's own ::notice the one piece opening with '::', lines split at carriage returns too, no carriage return in the notice"
+start="::notice title=smoke::valkey linux/amd64: "
+pieces=$(tr '\r' '\n' <<<"$all")
+commands=$(grep -cE '^[[:space:]]*::' <<<"$pieces")
+command_piece=$(grep -m1 -E '^[[:space:]]*::' <<<"$pieces")
+notice_line=""
+while IFS= read -r each; do [[ "$each" == "$start"* ]] && { notice_line="$each"; break; }; done <<<"$out"
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
+  || ! [ "$(cat "$SB/logs")" = "$forged" ] || ! grep -q $'\r' "$SB/logs"; then
+  fail "$name" "the sandbox is not as written: the smoke map is not valkey's check alone, valkey's image.yaml does not read as its image: line and VERSION 9.2.2, or the fake's logs are not the one line holding a carriage return"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$seen"
+elif ! one_line "$out" "$start" "Req 5.11" "v=9.2.2"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'Req 5.11' and 'v=9.2.2'" "$seen"
+elif [ "$commands" -ne 1 ] || [[ "$command_piece" != "$start"* ]]; then
+  fail "$name" "exit=$rc; $commands pieces over both streams, each line split at carriage returns too, open with '::' (leading blanks counted), wanted 1, the script's own notice; the pieces that open a workflow command:" \
+    "$(grep -E '^[[:space:]]*::' <<<"$pieces" | sed 's/^/command: /')" "$seen"
+elif [[ "$notice_line" == *$'\r'* ]]; then
+  fail "$name" "exit=$rc; the notice line holds a carriage return, at which a reader may end the line and take the rest for a line of its own" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
