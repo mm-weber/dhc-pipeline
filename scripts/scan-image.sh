@@ -50,8 +50,14 @@ shopt -s nullglob
 for f in "$VEXDIR"/*.json; do args+=(--vex "$f"); done
 shopt -u nullglob
 
+# No configuration file and no ignore file but this definition's exceptions
+# (Req 6.70). Measured on Trivy 0.77.0: it loads a trivy.yaml in its working
+# directory unasked and follows its ignorefile: key, and reads a .trivyignore
+# there by default. --config '' stops the load, and an explicit --ignorefile,
+# empty when the definition has no exceptions, replaces the default.
 accepted="triage/accepted-risk/${DEFINITION}.yaml"
-[ -f "$accepted" ] && args+=(--ignorefile "$accepted")
+[ -f "$accepted" ] || accepted=""
+args+=(--config "" --ignorefile "$accepted")
 
 # A pushed digest is read from the registry, one platform manifest at a time.
 # Measured (task 8.3): --platform without --image-src remote is silently
