@@ -385,15 +385,16 @@ product:
 # `smoke_check`: the shape of each entry of `smoke`, one definition's start.
 # `text` is what the start must print within 60 seconds, `${VERSION}`
 # standing for the definition's version (Req 5.12). It is required: a check
-# without its text names nothing the start must show (Req 5.13). And it is
-# not empty: an empty text is found in every output, so the start would
-# pass whatever the image printed, an error included. `args` is the list of
-# arguments the image is started with; it may be empty or left out, for a
-# start with none. The schema's own rule: an argument is text, so a bare 1
-# or a bare on, a number and a boolean to the parser, needs its quotes, as
-# an option does at `dispatch_input`.
+# without its text names nothing the start must show (Req 5.13). And it
+# holds a character that is not a blank: a text that is empty or blanks
+# alone is found in any output, so the start would pass whatever the image
+# printed, an error included. The pattern asks no more. `args` is the list
+# of arguments the image is started with; it may be empty or left out, for
+# a start with none. The schema's own rule: an argument is text, so a bare
+# 1 or a bare on, a number and a boolean to the parser, needs its quotes,
+# as an option does at `dispatch_input`.
 smoke_check:
-  text: str(min=1)
+  text: regex(r'^\s*\S')
   args: list(str(), required=False)
 # `consumer`: the shape of each entry of `consumers.list`. The schema's own
 # rule: a name is text, where the reader makes text of a number written
