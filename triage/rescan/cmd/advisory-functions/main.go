@@ -14,17 +14,19 @@
 //	advisory-functions <entry.json>...
 //
 // Exit 0: every name was found; stdout has one line per entry, its id and how
-// many names it lists. Exit 1: a package lacks a name an entry lists, or the
-// module at that version has no package of the path an entry gives, and stderr
-// has one line per such name or package, naming the entry, the package and the
-// name or the module's version, while that entry gets no line on stdout and the
-// entries after it are still checked, so that one refusal hides no other; or a
-// module cannot be fetched at that version, or a package of it cannot be read,
-// and stderr names the entry and the reason in one line. Exit 2: no entry given, or an entry that cannot
-// be read.
+// many names it lists. Exit 1: an entry was refused, and stderr has one line per
+// refusal, naming the entry: functions_read_at outside the module's affected
+// range (introduced <= version < fixed, read from the entry before anything is
+// fetched), a package the module lacks at that version, or a name its package
+// lacks. A refused entry gets no line on stdout, and the entries after it are
+// still checked, so that one refusal hides no other. Exit 1 also when a module
+// cannot be fetched at that version or a package of it cannot be read; stderr
+// names the entry and the reason in one line. Exit 2: no entry given, or an
+// entry that cannot be read.
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +37,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -45,6 +49,12 @@ type entry struct {
 		Package struct {
 			Name string `json:"name"`
 		} `json:"package"`
+		Ranges []struct {
+			Events []struct {
+				Introduced string `json:"introduced"`
+				Fixed      string `json:"fixed"`
+			} `json:"events"`
+		} `json:"ranges"`
 		EcosystemSpecific struct {
 			Imports []struct {
 				Path    string   `json:"path"`
@@ -92,9 +102,28 @@ func main() {
 	}
 }
 
-// check is how many names the entry lists, and each one its package lacks, or
-// each package its module lacks.
+// check is how many names the entry lists, and each refusal: a reading outside
+// the affected range, a package its module lacks, a name its package lacks.
 func check(e entry) (total int, missing []string, err error) {
+	// Names read in a version the advisory does not cover say nothing about the
+	// ones it does. The range is in the entry, so nothing is fetched to say so.
+	for _, a := range e.Affected {
+		// The schema of scripts/lint-go-advisories.sh holds a module to one range
+		// of one introduced and one fixed event; further intervals are not read.
+		var introduced, fixed string
+		for _, r := range a.Ranges {
+			for _, ev := range r.Events {
+				introduced, fixed = cmp.Or(ev.Introduced, introduced), cmp.Or(ev.Fixed, fixed)
+			}
+		}
+		if !inRange(a.DatabaseSpecific.FunctionsReadAt, introduced, fixed) {
+			missing = append(missing, fmt.Sprintf("functions_read_at %s lies outside the affected range of %s, introduced %s, fixed %s",
+				a.DatabaseSpecific.FunctionsReadAt, a.Package.Name, introduced, fixed))
+		}
+	}
+	if len(missing) > 0 {
+		return 0, missing, nil
+	}
 	for _, a := range e.Affected {
 		dir, err := download(a.Package.Name, a.DatabaseSpecific.FunctionsReadAt)
 		if err != nil {
@@ -183,4 +212,60 @@ func name(fn *ast.FuncDecl) string {
 		return id.Name + "." + fn.Name.Name
 	}
 	return fn.Name.Name
+}
+
+// inRange says whether v lies in introduced <= v < fixed; introduced "0" is the
+// first version. A version not in the form compare reads, which the schema
+// refuses first, lies in no range: the entry is refused rather than passed.
+func inRange(v, introduced, fixed string) bool {
+	from, ok := compare(v, introduced)
+	if introduced == "0" {
+		from, ok = 1, true
+	}
+	to, okTo := compare(v, fixed)
+	return ok && okTo && from >= 0 && to < 0
+}
+
+// compare orders two SemVer versions, with or without Go's leading v, as far
+// as Go module versions need: MAJOR.MINOR.PATCH by number, then a pre-release
+// before its release; build metadata (+incompatible) orders nothing. Not
+// handled: two pre-releases of one release compare as plain text, not by
+// SemVer's dot-separated rules, so rc.10 sorts before rc.9. ok is false for a
+// version without three numbers.
+func compare(a, b string) (c int, ok bool) {
+	coreA, preA, okA := semver(a)
+	coreB, preB, okB := semver(b)
+	if !okA || !okB {
+		return 0, false
+	}
+	if c := slices.Compare(coreA, coreB); c != 0 {
+		return c, true
+	}
+	switch {
+	case preA == preB:
+		return 0, true
+	case preA == "":
+		return 1, true
+	case preB == "":
+		return -1, true
+	}
+	return strings.Compare(preA, preB), true
+}
+
+// semver splits a version into its three numbers and its pre-release.
+func semver(v string) (core []int, pre string, ok bool) {
+	v, _, _ = strings.Cut(strings.TrimPrefix(v, "v"), "+")
+	v, pre, _ = strings.Cut(v, "-")
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return nil, "", false
+	}
+	for _, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, "", false
+		}
+		core = append(core, n)
+	}
+	return core, pre, true
 }
