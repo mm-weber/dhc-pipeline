@@ -636,5 +636,20 @@ policy 'active_set: [grafana]' 'smoke:' '  grafana:' '    entrypoint: [grafana]'
 check "smoke_check: the text, the argument, then the entrypoint's part" "$(printf "text\tgrafana version \${VERSION}\narg\t--version\nentrypoint\tgrafana")" "$(smoke_check "$SB" grafana)"
 check "smoke_check: exit 0 on a check that replaces the entrypoint" "0" "$(smoke_check "$SB" grafana >/dev/null 2>&1; echo $?)"
 
+# 41: an active definition the map does not name is refused by name (Req 5.13): exit 2, nothing on stdout, and on stderr one ::error
+#     line naming it, never a trace. The start of an image without a check must stop the build with a reason the log's reader can act on.
+#     The line is matched as a line, from its start, so the name and the criterion spread over a trace's lines do not count
+fresh
+def grafana 'image: ghcr.io/acme/imgs/grafana'
+def valkey 'image: ghcr.io/acme/imgs/valkey'
+policy 'active_set: [grafana, valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+err=$(smoke_check "$SB" grafana 2>&1 >/dev/null); rc=$?
+check "smoke_check: a definition without a check is refused (exit 2)" "2" "$rc"
+check "smoke_check: a definition without a check prints no check line" "" "$(smoke_check "$SB" grafana 2>/dev/null)"
+if [ "$(grep -c '^::error file=catalogue-policy\.yaml::smoke_check: .*grafana.*Req 5\.13' <<<"$err")" -eq 1 ]; then check "smoke_check: the refusal is one ::error line naming grafana and Req 5.13" "ok" "ok"
+else check "smoke_check: the refusal is one ::error line naming grafana and Req 5.13" "one line starting '::error file=catalogue-policy.yaml::smoke_check: ' naming grafana and Req 5.13" "$err"; fi
+if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the refusal is no Python trace" "ok" "ok"
+else check "smoke_check: the refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
