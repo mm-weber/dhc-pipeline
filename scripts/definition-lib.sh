@@ -334,6 +334,28 @@ for name in doc.get("smoke") or {}:
 PY
 }
 
+# smoke_changed <base policy file> <head policy file>: the names whose smoke
+# check differs between the two files, one per line, sorted: a check added in
+# the head, removed from it, or edited in any of its text, arguments and
+# entrypoint (Req 5.14). build.yml's affected-definitions step builds the
+# named definitions on a pull request, as it builds the image an accepted-risk
+# file names (Req 6.9), so a wrong text is found in the pull request that
+# writes it, not in that image's next build. It takes two files, not a root:
+# the build hands it the base's text through `git show` into a file. The
+# checks are compared parsed, name by name, so the order of the keys or of
+# the entries in a file is no change; the order of the arguments, and of the
+# entrypoint's parts, is. A file without a `smoke:` map, or with an empty
+# one, holds no check: each check of the other file is named.
+smoke_changed() { # base policy file, head policy file -> the names whose check differs, one per line, sorted
+  python3 - "$1" "$2" <<'PY'
+import sys, yaml
+base, head = ((yaml.safe_load(open(path)).get("smoke") or {}) for path in sys.argv[1:3])
+for name in sorted(set(base) | set(head)):
+    if base.get(name) != head.get(name):
+        print(name)
+PY
+}
+
 # --- the removed list (requirements check, finding F8) -----------------------
 # catalogue-policy.yaml's `removed:` list records each published pair
 # (definition directory, repository) that left the tree, one entry per pair: a
