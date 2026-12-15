@@ -220,5 +220,12 @@ nie component_not_present "$cite349"
 out=$(run statements); rc=$?
 [ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "a statement with another justification needs no evidence kind" || fail "other justification" "rc=$rc" "$out"
 
+# 9j: FR-7 (Req 6.15; task 5.1): the fourth kind, callers (a present function and every call into it,
+#     with the code that holds the call and why it never runs), passes in the cited section as 9a's kind does
+nie_log "Evidence kind: callers" "" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" && pass "an execute-path statement with 'Evidence kind: callers' in its cited section passes" || fail "callers in cited section" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
