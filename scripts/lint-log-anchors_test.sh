@@ -389,5 +389,18 @@ last=$(tail -n 1 <<<"$out")
   && ! grep -qF "do not resolve" <<<"$last" \
   && pass "the closing line counts it as a section not naming the CVE, not as a citation that does not resolve" || fail "closing line words for F66" "rc=$rc" "$out"
 
+# 9t: the closing line counts a malformed statement (9q's shape) as malformed,
+#     not as a citation that does not resolve: its citation resolves, so
+#     "1 citation(s) do not resolve" would send the reader to the wrong fault.
+nie_log "Evidence kind: function-table" "" ""
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
+ "statements":[{"vulnerability":"CVE-2026-100349","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"$cite349"}]}
+EOF
+out=$(run statements); rc=$?
+last=$(tail -n 1 <<<"$out")
+[ "$rc" -eq 1 ] && grep -qE '(^|[ :;])1 [^;]*malformed' <<<"$last" && ! grep -qF "do not resolve" <<<"$last" \
+  && pass "the closing line counts a malformed statement as malformed, not as a citation that does not resolve" || fail "closing line words for a malformed statement" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
