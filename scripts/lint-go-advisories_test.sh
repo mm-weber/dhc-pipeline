@@ -136,6 +136,19 @@ good_entry() {
 JSON
 }
 
+# fault: the good entry written into the sandbox with ONE line changed by a sed expression anchored
+# to the line meant. An expression that stops matching would leave the good entry and a case that
+# tests nothing, so unless exactly one line changed, the case fails under its own name and fault
+# returns 1: the script is not run on it.
+fault() { # the case's name, sed expression
+  local name="$1" f="$SB/triage/go-advisories/x_DHC-2026-137181.json" d gone new
+  good_entry | sed "$2" > "$f"
+  d=$(diff <(good_entry) "$f"); gone=$(grep -c '^<' <<<"$d"); new=$(grep -c '^>' <<<"$d")
+  [ "$gone" -eq 1 ] && [ "$new" -eq 1 ] && return 0
+  fail "$name" "the fault did not go in: '$2' took $gone line(s) out of the good entry and put $new in, wanted exactly one line changed; the script was not run" "$(head -n 12 <<<"$d")"
+  return 1
+}
+
 # 1: the good entry passes: exit 0, one all-green line that counts it, no ::error line.
 # The count is read as the words "1 entry" with no digit right before them, so
 # "11 entries" or "21 entry" does not pass for it.
@@ -165,6 +178,30 @@ if fresh "$name"; then
   elif ! [[ "$green" =~ $none ]]; then fail "$name" "exit=$rc; the all-green line does not say '0 entries' were checked" "$out"
   elif grep -q '^::error' <<<"$out"; then fail "$name" "exit=$rc; a line starts with '::error' where the folder holds no entry" "$out"
   else expect "$name" 0 "$rc" "$out"; fi
+fi
+
+# 3: a key the schema does not name is refused by name (Req 6.69): "symbol" for "symbols" in the
+# first import, a key govulncheck would pass over without a word, reading no function of that
+# package. yamale names two violations, the key that is there as unexpected and the key that is
+# not as missing, so exactly two annotations, each one line with yamale's dotted path and reason
+# (one line per violation, or a script printing only the first would pass). None of yamale's own
+# lines may stand alone in the output: a line of its own could start an annotation of its own.
+# yamale is run here on the same sandbox to know its lines, so the suite does not copy its wording.
+name="a key the schema does not name (symbol for symbols) is refused by name: two ::error lines, symbol unexpected and symbols missing, no all-green line"
+if fresh "$name" && fault "$name" '/internal\/check",$/{n;s/"symbols":/"symbol":/;}'; then
+  entry=triage/go-advisories/x_DHC-2026-137181.json
+  want="::error file=$entry::lint-go-advisories: affected.0.ecosystem_specific.imports.0.symbol: Unexpected element (Req 6.69)"
+  gone="::error file=$entry::lint-go-advisories: affected.0.ecosystem_specific.imports.0.symbols: Required field missing (Req 6.69)"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  named=$(grep -cFx -- "$want" <<<"$out"); missing=$(grep -cFx -- "$gone" <<<"$out"); errors=$(grep -c '^::error' <<<"$out")
+  own=$(yamale -s "$SB/triage/go-advisories.schema.yaml" "$SB/$entry" 2>&1)
+  strays=$(grep -Fxf <(sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' <<<"$own") <(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<<"$out"))
+  if [ "$named" -ne 1 ]; then fail "$name" "exit=$rc; $named lines read '$want', wanted 1" "$out"
+  elif [ "$missing" -ne 1 ]; then fail "$name" "exit=$rc; $missing lines read '$gone', wanted 1" "$out"
+  elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 2: one per violation yamale names" "$out"
+  elif grep -q '^lint-go-advisories: ' <<<"$out"; then fail "$name" "exit=$rc; an all-green line where the entry is refused" "$out"
+  elif [ -n "$strays" ]; then fail "$name" "exit=$rc; lines of yamale's own stand alone in the output:" "$strays"
+  else expect "$name" 1 "$rc" "$out"; fi
 fi
 
 echo
