@@ -260,5 +260,24 @@ else
   fail "a cited section that never names the statement's CVE is refused, naming the citation and the CVE" "rc=$rc errors=$n" "$out"
 fi
 
+# 9m: F66, the other half of the owner's option 2: an alias the statement's
+#     vulnerability carries counts as its id. The section names only the GHSA
+#     id, never CVE-2026-100349, and passes. GHSA-4f8q-9m2v-c7xw is made up
+#     (well formed, no real advisory); none of our six statements has aliases.
+nie_log "" "" ""
+SGHSA='2026-10-24-not-affected-ghsa-4f8q-9m2v-c7xw-the-grafana-server-links-no-response-validator-289'
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-24: not affected, GHSA-4f8q-9m2v-c7xw, the grafana server links no response validator (#289)
+
+Evidence kind: function-table
+EOF
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-24T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349","aliases":["GHSA-4f8q-9m2v-c7xw"]},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"the pclntab measurement; see triage/LOG.md#$SGHSA."}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" && pass "a cited section that names the statement's alias, not its CVE id, passes" || fail "alias in cited section" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
