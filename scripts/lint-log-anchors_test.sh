@@ -312,5 +312,27 @@ out=$(run statements); rc=$?
   | sed 's/^::error file=triage\/vex\/CVE-2026-100349.openvex.json:://' | grep -F "$S351" | grep -qF "CVE-2026-100349" \
   && pass "aliases written as a string do not let an unrelated section pass; refused naming the citation and the CVE" || fail "aliases as a string" "rc=$rc" "$out"
 
+# 9p: an alias counts only when it has the shape of an advisory id (CVE-, GHSA-
+#     or GO-, the three our triage reads). A word such as grafana says nothing
+#     about the cited section: 9l's unrelated entry, here naming grafana but
+#     never CVE-2026-100349, is refused, naming the citation and the CVE.
+nie_log "" "" ""
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100351, the plugin links no parser (#288)
+
+The grafana image's zipkin plugin links no parser.
+
+Evidence kind: function-table
+EOF
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-24T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349","aliases":["grafana"]},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"the pclntab measurement; see triage/LOG.md#$S351."}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" \
+  | sed 's/^::error file=triage\/vex\/CVE-2026-100349.openvex.json:://' | grep -F "$S351" | grep -qF "CVE-2026-100349" \
+  && pass "an alias that is not an advisory id (grafana) does not let an unrelated section pass; refused naming the citation and the CVE" || fail "alias not an advisory id" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
