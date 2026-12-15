@@ -47,10 +47,21 @@
 # not main; cluster 3.17b F9), and comes after a step of the job that
 # installs crane (`install-tool.sh crane`), which the script calls.
 #
-# Req 5.11: on a pull request the same job starts the image its build loaded
-# once, before the scans, through scripts/smoke.sh (task 17.5). A release job
-# without the step whose id is `smoke` is refused by name: its pull requests
-# would scan and pass an image nobody ever started.
+# Req 5.11, 5.12: on a pull request the same job starts the image its build
+# loaded once, before the scans, through scripts/smoke.sh (task 17.5). A
+# release job without the step whose id is `smoke` is refused by name: its
+# pull requests would scan and pass an image nobody ever started. The step is
+# held to its contract whole, one ::error per deviation: it stands after the
+# step with id `build` (before it there is no image) and before the step with
+# id `localreg` (after it the scans read an image nobody started); its
+# condition is exactly github.event_name == 'pull_request' (the one event
+# whose build loads the image, the default success() kept, so a failed build
+# starts nothing); its env holds REF ${{ steps.build.outputs.imageid }}, the
+# loaded image by its id, so docker can never pull a published image of the
+# same tag instead, and NAME ${{ matrix.name }}, the definition whose check
+# the start must print (Req 5.12); its run is exactly
+# scripts/smoke.sh . "$NAME" "$REF" linux/amd64, no expression spliced into
+# the shell, linux/amd64 the one platform a pull request builds and loads.
 #
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing `relscan` step or an unreadable file is a refusal, not a vacuous
@@ -184,13 +195,32 @@ else:
     if not any(re.search(r"install-tool\.sh\s+crane\b", str(s.get("run") or "")) for s in steps[:ti]):
         err(f"no step before '{tname}' installs crane (install-tool.sh crane), which scripts/apply-tags.sh calls (Req 2.36)")
 
-# Req 5.11: the pull request's start.
-if not any(s.get("id") == "smoke" for s in steps):
+# Req 5.11, 5.12: the pull request's start, held to its contract whole.
+def step_at(sid):
+    return next((i for i, s in enumerate(steps) if s.get("id") == sid), None)
+si, bi, li = step_at("smoke"), step_at("build"), step_at("localreg")
+SMOKE_RUN = 'scripts/smoke.sh . "$NAME" "$REF" linux/amd64'
+if si is None:
     err(f"job '{scan_job}' has no step with id: smoke, so a pull request scans and passes an image nobody started once; it needs the step that runs scripts/smoke.sh on the image the build loaded, before the scans (Req 5.11)")
+else:
+    smoke = steps[si]
+    sname = smoke.get("name") or "<unnamed>"
+    if bi is None or li is None or not bi < si < li:
+        err(f"step '{sname}' (id: smoke) must stand after the step with id: build and before the step with id: localreg: before the build there is no image to start, after the local registry the scans read an image nobody started (Req 5.11)")
+    if compact(smoke.get("if") or "") != "github.event_name=='pull_request'":
+        err(f"step '{sname}' (id: smoke) has if: '{smoke.get('if') or ''}'; it is exactly github.event_name == 'pull_request', the one event whose build loads the image into the daemon, and keeps the default success(), so a failed build starts nothing (Req 5.11)")
+    senv = smoke.get("env") or {}
+    if compact(senv.get("REF") or "") != "${{steps.build.outputs.imageid}}":
+        err(f"step '{sname}' (id: smoke) sets REF to '{senv.get('REF') or ''}'; it is ${{{{ steps.build.outputs.imageid }}}}, the image the build loaded, by its id, so docker can never pull a published image of the same tag instead (Req 5.11)")
+    if compact(senv.get("NAME") or "") != "${{matrix.name}}":
+        err(f"step '{sname}' (id: smoke) sets NAME to '{senv.get('NAME') or ''}'; it is ${{{{ matrix.name }}}}, the definition whose check the start must print and whose name its failure carries (Req 5.12)")
+    if str(smoke.get("run") or "").strip() != SMOKE_RUN:
+        err(f"step '{sname}' (id: smoke) must run exactly {SMOKE_RUN}, with no expression spliced into the shell and linux/amd64, the one platform a pull request builds and loads (Req 5.11)")
 if violations:
     print(f"lint-release-steps: {violations} violation(s)")
     sys.exit(1)
 print(f"lint-release-steps: {len(later)} step(s) after the release-time scan keep the default success() condition; a failed scan stops the gate, the attestations, the signing and the tag (Req 2.26)")
 print(f"lint-release-steps: job '{scan_job}' releases one definition at a time on refs/heads/main, its concurrency group keyed by matrix.name there and by matrix.name and run elsewhere, so a pull request's leg never shares a release queue, with cancel-in-progress false and queue: max (Req 2.33)")
 print(f"lint-release-steps: step '{steps[ti].get('name')}' runs scripts/apply-tags.sh only on main with IMAGE, DIGEST and TAGS from steps.meta and steps.build, NAME from matrix.name and RUN_SHA from github.sha, after crane is installed (Req 2.34 to 2.36)")
+print(f"lint-release-steps: step '{steps[si].get('name')}' starts the image the build loaded, by its id, on a pull request alone, after the build and before the local registry, running scripts/smoke.sh with NAME from matrix.name on linux/amd64 (Req 5.11, 5.12)")
 PY
