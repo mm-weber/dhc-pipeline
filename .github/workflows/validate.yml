@@ -69,6 +69,17 @@ jobs:
       - name: every active definition held to its product record (Req 7.16)
         run: scripts/lint-products.sh
 
+      # Req 5.13 (task 17.5): every active definition holds its smoke check
+      # under smoke in catalogue-policy.yaml, the start its image is put
+      # through once before it is published (Req 5.11, 5.12), and every check
+      # is an active definition's. An active definition without one would
+      # reach its start with nothing to print; a check outside the active set
+      # describes a start nobody runs. Each fails by definition, a check
+      # whose field holds a line break too; a run that cannot judge exits 2
+      # and says why. PyYAML from the yamllint step above.
+      - name: every active definition holds its smoke check (Req 5.13)
+        run: scripts/lint-smoke.sh
+
       # Fast deterministic gate; the authoritative definition validator is
       # the dhi.io/build frontend compiling each changed definition (build.yml)
       - name: pin + definition lint against docs/CONVENTIONS.md (Req 1.6, 7.2, 7.4)
@@ -359,6 +370,12 @@ jobs:
 
       - name: product record lint unit tests (Req 7.16)
         run: scripts/lint-products_test.sh
+
+      - name: smoke check lint unit tests (Req 5.13)
+        run: scripts/lint-smoke_test.sh
+
+      - name: smoke start unit tests (Req 5.11, 5.12)
+        run: scripts/smoke_test.sh
 
       - name: lint-governance-policy unit tests (Req 9.8)
         run: scripts/lint-governance-policy_test.sh
