@@ -63,6 +63,15 @@ proofs: map(include('proof'), key=str())
 # scripts/lint-products.sh is the judge of those (Req 7.16), and it refuses
 # a word it does not know by the definition's name too, since it runs alone.
 products: map(include('product'), key=str())
+# `smoke`: the start each active definition's image is put through once
+# before it is published (Req 5.11 to 5.13; task 17.5). A map keyed by the
+# definition's name, as `products` is, so a new check needs no line here;
+# the shape of its entries is `smoke_check` in the second document. The
+# schema judges the form of a check and nothing else. What a schema cannot
+# check: which definitions hold a check, every active definition one and no
+# other definition any. scripts/lint-smoke.sh, still to come, is the judge
+# of that (Req 5.13).
+smoke: map(include('smoke_check'), key=str())
 # `compat_ceiling`: whole days written as <n>d with nothing around them, as
 # scripts/lint-compat.sh matches it. The durations of `triage` may stand
 # between blanks, which their reader strips; this one may not.
@@ -373,6 +382,17 @@ proof:
 product:
   kind: enum('compile-from-source', 'tarball-repackage')
   origin_proof: enum('signed-tag', 'signed-commit', 'cross-origin-checksum')
+# `smoke_check`: the shape of each entry of `smoke`, one definition's start.
+# `text` is what the start must print within 60 seconds, `${VERSION}`
+# standing for the definition's version (Req 5.12). It is required: a check
+# without its text names nothing the start must show (Req 5.13). `args` is
+# the list of arguments the image is started with; it may be empty or left
+# out, for a start with none. The schema's own rule: an argument is text, so
+# a bare 1 or a bare on, a number and a boolean to the parser, needs its
+# quotes, as an option does at `dispatch_input`.
+smoke_check:
+  text: str()
+  args: list(str(), required=False)
 # `consumer`: the shape of each entry of `consumers.list`. The schema's own
 # rule: a name is text, where the reader makes text of a number written
 # there.

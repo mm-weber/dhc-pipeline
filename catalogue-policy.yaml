@@ -167,6 +167,14 @@ products:
   valkey: {kind: compile-from-source, origin_proof: signed-commit}
   valkey-compat: {kind: compile-from-source, origin_proof: signed-commit}
 
+# Req 5.11 to 5.13, 7.7 (task 17.5): the smoke check of each active
+# definition, keyed by its name. The start its image is put through once
+# before it is published: `text`, what the start must print, `${VERSION}`
+# standing for the definition's version, and `args`, the arguments it is
+# started with. Empty until a later slice of task 17.5.2 fills in the
+# entries.
+smoke: {}
+
 # Finding F17 (requirements check; the owner's decision of 2026-11-24): how
 # far a compat decision's review_by may run from its decided_at (Req 4.8),
 # whole days written as <n>d. The accepted-risk pattern: an exception's
