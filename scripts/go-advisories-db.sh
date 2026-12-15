@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # go-advisories-db.sh <folder> <database directory>
 #
-# The hand-written Go advisories merged into a directory of Go's
-# vulnerability database (Req 6.69; FR-5, task 23.4). Phase 4 merges the
-# folder triage/go-advisories/ into Go's database, so that one govulncheck
-# run, with -db file://<database directory>, reads both and the report has
-# one list to read (ADR 0007, decision 2). It writes the form govulncheck
-# reads, the shapes of x/vulndb's internal/database and of govulncheck
-# v1.6.0's internal/client:
+# The hand-written Go advisories written into a directory as a Go
+# vulnerability database (Req 6.69; FR-5, task 23.4). The build writes the
+# folder triage/go-advisories/ into an empty directory, a database of its
+# own: govulncheck reads it as a second lookup, with -db file://<that
+# directory>, beside its own database, whose address the build never writes,
+# and the report joins the two by alias (ADR 0007, amendment of 2026-12-15,
+# the owner's option A). It writes the form govulncheck reads, the shapes of
+# x/vulndb's internal/database and of govulncheck v1.6.0's internal/client:
 #
 #   ID/<id>.json         each entry as it is
 #   index/db.json        {"modified"}: the latest modified of all entries
@@ -38,7 +39,9 @@
 # functions come from Go's entry where it has them (FR-5), and ours is then
 # to be deleted. One ::notice:: line names both ids and says so. The
 # database's entries are found through the aliases of index/vulns.json and
-# read from their ID files.
+# read from their ID files. The rule holds for a directory that holds Go's
+# entries; the build's directory is empty, so there it is not reached, and
+# scripts/go-function-report.sh makes the same choice by alias.
 #
 # Exit 0 with one line naming how many entries were merged into the
 # directory, also 0: an empty folder, the usual state once Go's database
