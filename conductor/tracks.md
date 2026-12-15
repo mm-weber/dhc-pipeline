@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [ ] smoke-proof_20261215: Every image started once before it is published
+
+**Description:** No step of this repository starts an image before it is published: the e2e starts an image only through a chart and only the published digest the chart pins. On 2026-12-14 valkey 9.2.2 was published that way, and the plain valkey image has never been started by a test at all; in the thirty nights to 2026-12-14 the nightly published ten new package sets with no pull request. Every image of an active definition is now started once, on a pull request and on every platform of a release, before its scan, signature and tags, with no network, a read-only root filesystem and no capabilities, and must print its declared text with its version within 60 seconds; the check is declared per definition in the policy file and held there in validation (the owner's option B of 2026-12-15; Req 5.11 to 5.14 added, 7.7 amended; task 17.5)
+**Priority:** medium (no clock; no broken image on record)
+**Folder:** [./tracks/smoke-proof_20261215/](./tracks/smoke-proof_20261215/)
+
+---
+
 ### [ ] held-rows_20261211: The status says which findings it held from an earlier day
 
 **Description:** On a day a supported digest is not re-attested or not scanned completely, the status keeps its repository's findings at their last published clocks, and only the digest line says so. On 2026-12-11 the transparency log failed uploads and grafana's card showed under the 13.1.11 digest fifteen rows computed on 13.1.7 the day before. Each held row is marked held since the day its clocks were last computed, with the reason, in the status data, the status issue and the page; which rows are held, and their clocks, stay as they are (Req 6.63, 6.64 amended; task group 24)

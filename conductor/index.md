@@ -24,6 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
+| smoke-proof_20261215 | pending | medium | [spec](./tracks/smoke-proof_20261215/spec.md) | [plan](./tracks/smoke-proof_20261215/plan.md) |
 | go-function-presence_20261210 | in progress | medium | [spec](./tracks/go-function-presence_20261210/spec.md) | [plan](./tracks/go-function-presence_20261210/plan.md) |
 | held-rows_20261211 | pending | medium | [spec](./tracks/held-rows_20261211/spec.md) | [plan](./tracks/held-rows_20261211/plan.md) |
 | product-record_20261211 | completed | medium | [spec](./tracks/product-record_20261211/spec.md) | [plan](./tracks/product-record_20261211/plan.md) |
@@ -110,3 +111,4 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-11 | product-record_20261211 | Track created from spec task 21.6, the fifth small step of RFC 0003: one record per active definition with its kind and its proof of origin, and every active definition held to it in validation (7.7 amended, 7.16 added in the same pull request); the owner's choice A, the update track and the proof's comment stay where they are |
 | 2026-12-11 | product-record_20261211 | Track completed: one record per active definition under `products`, its kind and its proof of origin, and every active definition held to it in validation by `scripts/lint-products.sh`; drilled live on #516, valkey's record given the other kind and refused by name (#515, #516) |
 | 2026-12-14 | held-rows_20261211 | Track created after the rescan of 2026-12-11, whose held grafana rows read as that day's (the owner's option A of that day): each held row marked since when and why (6.63 and 6.64 amended in the same pull request) |
+| 2026-12-15 | smoke-proof_20261215 | Track created at the owner's option B of 2026-12-15, after valkey 9.2.2 was published on 2026-12-14 without being started: every image of an active definition started once before it is published, on a pull request and on every platform of a release, its check declared per definition and held in validation (Req 5.11 to 5.14 added, 7.7 amended; task 17.5) |
