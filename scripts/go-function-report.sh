@@ -139,12 +139,19 @@ for arg in "$@"; do
     report_error "$label" "$fault"
     continue
   fi
-  printf '| Answer | Advisory | Aliases | Source | Module | Version | Functions |\n'
-  printf '| --- | --- | --- | --- | --- | --- | --- |\n'
   unverified=""
   if [ -e "$dir/unverified" ]; then unverified=$(cat "$dir/unverified"); fi
   jq -nr --slurpfile ex "$dir/extract.json" --slurpfile scan "$dir/scan.json" \
-    --arg unverified "$unverified" "$JQ"
+    --arg unverified "$unverified" "$JQ" >"$tmp/rows"
+  # Looked and found nothing is evidence, never looked is not: a binary no advisory affects says
+  # so in words, where an empty table would read like either.
+  if [ ! -s "$tmp/rows" ]; then
+    printf "_no advisory affects the versions of this binary's modules._\n\n"
+    continue
+  fi
+  printf '| Answer | Advisory | Aliases | Source | Module | Version | Functions |\n'
+  printf '| --- | --- | --- | --- | --- | --- | --- |\n'
+  cat "$tmp/rows"
   printf '\n'
 done
 
