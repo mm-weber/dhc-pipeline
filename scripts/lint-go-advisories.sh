@@ -34,12 +34,17 @@
 # (ID/<id>.json), so the file an entry came from is known by its id. The
 # schema reads one value at a time and never the file's name, so jq is
 # asked, and each of the two faults is one annotation.
+# Exit 2 when nothing could be judged, with one annotation naming the cause:
+# yamale is not on PATH. That is checked before any entry is read, so a
+# check that could not run never reads as a verdict on an entry.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 SCHEMA=triage/go-advisories.schema.yaml
 DIR=triage/go-advisories
 TAB=$'\t'
+
+command -v yamale >/dev/null || { echo "::error::lint-go-advisories: yamale is not on PATH; nothing was checked (Req 6.69)"; exit 2; }
 
 # No entry is a good day, and git keeps no empty folder; without nullglob the
 # unmatched pattern would reach yamale as a file name.
