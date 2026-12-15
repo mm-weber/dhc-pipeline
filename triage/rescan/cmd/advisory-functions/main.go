@@ -35,6 +35,7 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -226,6 +227,12 @@ func download(module, version string) (fs.FS, error) {
 	}
 	if jerr == nil && got.Error != "" {
 		return nil, errors.New(got.Error)
+	}
+	// Failing before it prints any JSON, the go command gives its reason on
+	// stderr, which Output keeps; "exit status 1" alone says nothing to fix.
+	var exited *exec.ExitError
+	if errors.As(err, &exited) && len(bytes.TrimSpace(exited.Stderr)) > 0 {
+		return nil, errors.New(string(exited.Stderr))
 	}
 	if err != nil {
 		return nil, err
