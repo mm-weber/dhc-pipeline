@@ -412,6 +412,47 @@ elif ! d=$(diff -r "$SB/before" "$SB/db" 2>&1); then fail "$name" "exit=$rc; Go'
 elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; $said lines hold 'go-advisories-db: ', '0 entries' and 'merged', wanted 1" "$out"
 else expect "$name" 0 "$rc" "$out"; fi
 
+# 6: called without the database directory is a usage fault: exit 2, exactly one line starting with
+# ::error, of the shape ::error::go-advisories-db: usage ..., and nothing written. The script runs from
+# inside the sandbox, so that a file written by a relative path would show there; the sandbox is then
+# compared with its copy from before the run (diff -r).
+name="called without the database directory: exit 2, one ::error::go-advisories-db: usage line, nothing written"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/work/go-advisories"
+good_entry > "$SB/work/go-advisories/x_DHC-2026-137181.json"
+cp -R "$SB/work" "$SB/before"
+out=$(cd "$SB/work" && "$MERGE" "$SB/work/go-advisories" 2>&1); rc=$?
+errors=$(grep -c '^::error' <<<"$out")
+if [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1 naming the usage" "$out"
+elif ! grep -q '^::error::go-advisories-db: usage' <<<"$out"; then fail "$name" "exit=$rc; no line starts with '::error::go-advisories-db: usage'" "$out"
+elif ! d=$(diff -r "$SB/before" "$SB/work" 2>&1); then fail "$name" "exit=$rc; something was written:" "$d" "--- the output:" "$out"
+else expect "$name" 2 "$rc" "$out"; fi
+
+# 7, a pin of what the merge does already: a module the database lacks lands in path order (Req 6.69).
+# The database holds only GO-2026-6609 of stdlib, with a db.json earlier than our entry. Ours is of
+# github.com/openfga/openfga, which sorts before stdlib, so a module appended at the end would show.
+# After the merge: ours under ID/, Go's ID file byte for byte as it was; modules.json openfga then
+# stdlib; vulns.json GO-2026-6609 then ours; db.json ours, the later modified; exit 0, no ::error line.
+name="a module the database lacks lands in path order, before stdlib, and db.json takes the later modified, ours"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/go-advisories" "$SB/db/ID" "$SB/db/index"
+good_entry > "$SB/go-advisories/x_DHC-2026-137181.json"
+go_6609 > "$SB/db/ID/GO-2026-6609.json"
+printf '%s' '{"modified":"2026-12-14T12:00:00Z"}' > "$SB/db/index/db.json"
+printf '%s' '[{"path":"stdlib","vulns":[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","fixed":"1.27.2"}]}]' > "$SB/db/index/modules.json"
+printf '%s' '[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-78667"]}]' > "$SB/db/index/vulns.json"
+out=$("$MERGE" "$SB/go-advisories" "$SB/db" 2>&1); rc=$?
+db_want='{"modified": "2026-12-15T00:00:00Z"}'
+modules_want='[{"path": "github.com/openfga/openfga", "vulns": [{"id": "x_DHC-2026-137181", "modified": "2026-12-15T00:00:00Z", "fixed": "1.23.0"}]}, {"path": "stdlib", "vulns": [{"id": "GO-2026-6609", "modified": "0001-01-01T00:00:00Z", "fixed": "1.27.2"}]}]'
+vulns_want='[{"id": "GO-2026-6609", "modified": "0001-01-01T00:00:00Z", "aliases": ["CVE-2026-78667"]}, {"id": "x_DHC-2026-137181", "modified": "2026-12-15T00:00:00Z", "aliases": ["CVE-2026-137181", "GHSA-637h-v79h-mvqf"]}]'
+if grep -q '^::error' <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the entry merges" "$out"
+elif ! holds "$SB/db/ID/x_DHC-2026-137181.json" "$(good_entry)"; then fail "$name" "exit=$rc; ID/x_DHC-2026-137181.json is not there or is not the entry" "$out"
+elif ! cmp -s <(go_6609) "$SB/db/ID/GO-2026-6609.json"; then fail "$name" "exit=$rc; ID/GO-2026-6609.json is not byte for byte as it was" "$out"
+elif ! holds "$SB/db/index/modules.json" "$modules_want"; then fail "$name" "exit=$rc; index/modules.json is not there or does not hold $modules_want" "$out" "--- index/modules.json:" "$(cat "$SB/db/index/modules.json" 2>&1)"
+elif ! holds "$SB/db/index/vulns.json" "$vulns_want"; then fail "$name" "exit=$rc; index/vulns.json is not there or does not hold $vulns_want" "$out" "--- index/vulns.json:" "$(cat "$SB/db/index/vulns.json" 2>&1)"
+elif ! holds "$SB/db/index/db.json" "$db_want"; then fail "$name" "exit=$rc; index/db.json is not there or does not hold $db_want" "$out" "--- index/db.json:" "$(cat "$SB/db/index/db.json" 2>&1)"
+else expect "$name" 0 "$rc" "$out"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all go-advisories-db tests passed"
