@@ -57,7 +57,14 @@ broken() { # what ran, its exit code
   rc=1
 }
 
-list=$("$HERE/go-candidates.sh" "$root")
+# A Go binary may hide in a file go-candidates.sh could not read, so the evidence is then
+# incomplete and says so; the files it did list are still read.
+listed=true
+list=$("$HERE/go-candidates.sh" "$root") || {
+  echo "::error::go-function-scan: the ELF files of $root could not all be listed (scripts/go-candidates.sh names them above)" >&2
+  listed=false
+  rc=1
+}
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   bin="$root/$rel"
@@ -132,6 +139,6 @@ while IFS= read -r rel; do
   done
 done <<<"$list"
 
-# The counts the evidence gate reads, last on stdout in the key=value form of GITHUB_OUTPUT.
-printf 'go_binaries=%s\nrefused=%s\nbroken=%s\n' "$go_binaries" "$refused" "$broken"
+# What the evidence gate reads, last on stdout in the key=value form of GITHUB_OUTPUT.
+printf 'listed=%s\ngo_binaries=%s\nrefused=%s\nbroken=%s\n' "$listed" "$go_binaries" "$refused" "$broken"
 exit "$rc"
