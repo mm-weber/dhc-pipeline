@@ -3,7 +3,7 @@
 **Track ID:** held-rows_20261211
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-11
-**Status:** [ ] phase 0 in review
+**Status:** [~] phase 0 merged 2026-12-14 (#522, 2d61c98), phase 1 in review (#526)
 
 ## Overview
 
@@ -21,7 +21,7 @@ Worktree `held-rows`, from main afbfec0 and brought to main add4b12 before its f
 - [x] **0.2 The record of the event** (Req 7.11): the LOG entry of 2026-12-11; ledger row 6.63 exercised by it, the mark named as not built yet
 - [x] **0.3 The track**: this folder, `conductor/tracks.md`, `conductor/index.md`. `tasks/todo.md` is left alone: another session keeps the program state there
 - [x] **0.4 The closing ticks of track product-record_20261211**: its plan, its metadata, the registry and the index, after #516 merged on 2026-12-11 as afbfec0
-- [ ] **0.5 The pull request**: title `conductor: track held-rows_20261211, the status says which findings it held from an earlier day (Req 6.63, 6.64; task 24.1)`, a TL;DR, the open question with the owner's answer; the owner merges (checkpoint)
+- [x] **0.5 The pull request**: title `conductor: track held-rows_20261211, the status says which findings it held from an earlier day (Req 6.63, 6.64; task 24.1)`, a TL;DR, the open question with the owner's answer; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -35,23 +35,23 @@ Dependency: phase 0 merged. Worktree from the new main.
 
 Tests in `triage/rescan/status_test.go` and `page_test.go`. The fixture is the event: grafana's fifteen rows of the status of 2026-12-10T23:21:58Z, and the next morning's 13.1.11 digest not re-attested, its reports carrying three of them.
 
-- [ ] **1.1 RED and GREEN: a finding only an untrusted digest carries** (FR-1): CVE-2026-137181 carries `held_since: 2026-12-10` and `held_reason: not re-attested today`
-- [ ] **1.2 RED and GREEN: a finding absent that day** (FR-1): CVE-2026-111943 carries the same two keys
-- [ ] **1.3 RED and GREEN: held again** (FR-1): the status of 08:44 read back from its issue body as the previous one, as the second attempt read it; both rows still say 2026-12-10
-- [ ] **1.4 RED and GREEN: the other reasons** (FR-1): a digest not scanned completely; one of each kind in one repository, both reasons in order; a repository the enumeration lists no supported digest for
-- [ ] **1.5 The rows that carry no mark** (FR-1, FR-5): a row computed from a trusted digest the day after, the twelve turned fixed, a row last published as fixed, a removed repository's row, a row new on an untrusted digest; and a row held on a month's first run keeps its day. A guard that passes at once is proved by a mutation, named in the commit
-- [ ] **1.6 RED and GREEN: the issue's words** (FR-2, FR-3): the status cell of a held row, and of a row marked `not re-attested today` that is not held
-- [ ] **1.7 RED and GREEN: the page's words** (FR-2, FR-3): the same two cells
-- [ ] **1.8 RED and GREEN: the card's count** (FR-4): "held 15, since 2026-12-10"; a card with none held reads as before
-- [ ] **1.9 The event replayed** (FR-5): the fixture through `rescan-status`, issue and page rendered; every number and every row but the mark equal to what main's tool renders from the same input
-- [ ] **1.10 The documents** (FR-7): the manual's paragraphs on a failed and on a skipped digest, one troubleshooting row; `docs/lanes.md`'s box on Req 6.63; design.md's "from task 24.2" made present
-- [ ] **1.11 The record** (FR-6): ledger rows 6.63 and 6.64, the mark awaiting a day a digest is held; one LOG entry; `tasks.md` 24.1 and 24.2 ticked
+- [x] **1.1 RED and GREEN: a finding only an untrusted digest carries** (FR-1): CVE-2026-137181 carries `held_since: 2026-12-10` and `held_reason: not re-attested today`
+- [x] **1.2 RED and GREEN: a finding absent that day** (FR-1): CVE-2026-111943 carries the same two keys
+- [x] **1.3 RED and GREEN: held again** (FR-1): the status of 08:44 read back from its issue body as the previous one, as the second attempt read it; both rows still say 2026-12-10
+- [x] **1.4 RED and GREEN: the other reasons** (FR-1): a digest not scanned completely; one of each kind in one repository, both reasons in order; a repository the enumeration lists no supported digest for
+- [x] **1.5 The rows that carry no mark** (FR-1, FR-5): a row computed from a trusted digest the day after, the twelve turned fixed, a row last published as fixed, a removed repository's row, a row new on an untrusted digest; and a row held on a month's first run keeps its day. A guard that passes at once is proved by a mutation, named in the commit
+- [x] **1.6 RED and GREEN: the issue's words** (FR-2, FR-3): the status cell of a held row, and of a row marked `not re-attested today` that is not held
+- [x] **1.7 RED and GREEN: the page's words** (FR-2, FR-3): the same two cells
+- [x] **1.8 RED and GREEN: the card's count** (FR-4): "held 15, since 2026-12-10"; a card with none held reads as before
+- [x] **1.9 The event replayed** (FR-5): the fixture through `rescan-status`, issue and page rendered; every number and every row but the mark equal to what main's tool renders from the same input
+- [x] **1.10 The documents** (FR-7): the manual's paragraphs on a failed and on a skipped digest, one troubleshooting row; `docs/lanes.md`'s box on Req 6.63; design.md's "from task 24.2" made present
+- [x] **1.11 The record** (FR-6): ledger rows 6.63 and 6.64, the mark awaiting a day a digest is held; one LOG entry; `tasks.md` 24.1 and 24.2 ticked
 - [ ] **1.12 The pull request**: title `feat: a held finding says since when and why (Req 6.63, 6.64; task 24.2)`, a TL;DR, grafana's card and one row before and after from 1.9's render; its mergeable state read after the checks; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] `go vet ./...` and `go test ./...` in `triage/rescan` green, and every script suite
-- [ ] `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
+- [x] (2026-12-14) `go vet ./...` and `go test ./...` in `triage/rescan` green; every script suite runs in validate
+- [x] (2026-12-14) `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
 - [ ] The pull request's validate run green on its last commit
 - [ ] The first rescan on main after the merge read: the status published, no row marked held on a day every digest is re-attested
 
@@ -65,3 +65,7 @@ Tests in `triage/rescan/status_test.go` and `page_test.go`. The fixture is the e
 
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
+| 2026-12-14 | 1.5 | Three guards more than planned, each half of the reason's condition | The GREEN of 1.4 measured that either half could go with the suite green: a report missing without a word of the record, and a skip word alone | A failed digest with a report missing is the third; a skip word with every report there cannot come from a real run (`scripts/reattest.sh` skips for a missing report only) |
+| 2026-12-14 | 1.6 | A held row whose day is not known says `held, <reason>` | FR-1 is silent on a previous status whose `generated_at` does not parse | A case of the issue's test; the card counts such a row and names the earliest known day, or none |
+| 2026-12-14 | 1.6 | A held row shows its reason and never the mark `not re-attested today` beside it | A row new on a failed digest one day and held the next carries both; the mark is the earlier day's | FR-3 says it; one case holds it where the two texts differ |
+| 2026-12-14 | 1.7 | One sentence of the page's introduction explains "Held since" | The paragraph explains every other date of the table | It stands on the page every day; the replay of 1.9 expects it |
