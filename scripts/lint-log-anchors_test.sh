@@ -291,5 +291,26 @@ out=$(run statements); rc=$?
 [ "$rc" -eq 1 ] && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" | grep -qF "LOG.md#triage-log" \
   && pass "a citation of the log's level-1 heading, the whole file, is refused by name" || fail "level-1 citation" "rc=$rc" "$out"
 
+# 9o: aliases written as a string, not a list, are not one alias per letter.
+#     Read letter by letter, a one-letter "alias" such as f is found in almost
+#     any section (here in "function-table"), so 9l's unrelated citation would
+#     pass. The statement is refused as in 9l, naming the citation and its CVE.
+#     (Trivy refuses such a document itself: "unable to decode VEX".)
+nie_log "" "" ""
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100351, the plugin links no parser (#288)
+
+Evidence kind: function-table
+EOF
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-24T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349","aliases":"GHSA-4f8q-9m2v-c7xw"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"the pclntab measurement; see triage/LOG.md#$S351."}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" \
+  | sed 's/^::error file=triage\/vex\/CVE-2026-100349.openvex.json:://' | grep -F "$S351" | grep -qF "CVE-2026-100349" \
+  && pass "aliases written as a string do not let an unrelated section pass; refused naming the citation and the CVE" || fail "aliases as a string" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
