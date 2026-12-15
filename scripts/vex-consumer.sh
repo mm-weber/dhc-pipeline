@@ -68,7 +68,12 @@ if [ -n "$REPORT" ]; then
 else
   case "$CONSUMER" in
     trivy)
-      args=()
+      # None of Trivy's own inputs (Req 6.70). Measured on 0.77.0 offline: a
+      # trivy.yaml in the working directory is loaded unasked, a .trivyignore is
+      # read by default, and TRIVY_IGNORE_POLICY still hid CVE-2022-28346 with
+      # the other two flags until --ignore-policy '' was given. The ignore file
+      # is empty because a consumer holds none of our exceptions.
+      args=(--config "" --ignorefile "" --ignore-policy "")
       if [ -n "$VEXOCI" ]; then
         args+=(--vex oci)
       else
