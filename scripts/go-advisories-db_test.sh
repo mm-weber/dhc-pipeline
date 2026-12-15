@@ -386,6 +386,32 @@ elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; the ::error line does not s
 elif ! d=$(diff -r "$SB/before" "$SB/db" 2>&1); then fail "$name" "exit=$rc; the database is not byte for byte as it was:" "$d" "--- the output:" "$out"
 else expect "$name" 1 "$rc" "$out"; fi
 
+# 5: a folder with no entry (Req 6.69): the usual state once Go's database names the functions of every
+# advisory, and phase 4 runs the merge on every build, so it must pass and leave Go's database alone.
+# The database is the one case 2 starts from: GO-2026-7047, GO-2026-6609 and their three index files.
+# Expected: exit 0, no ::error line, every file of the database byte for byte as it was, none added
+# (diff -r), and exactly one line holding "go-advisories-db: " that says 0 entries were merged: "0 entries"
+# with no digit right before it, and "merged".
+name="a folder with no entry: exit 0, Go's database byte for byte as it was, one line saying 0 entries were merged"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/go-advisories" "$SB/db/ID" "$SB/db/index"
+go_7047 > "$SB/db/ID/GO-2026-7047.json"
+go_6609 > "$SB/db/ID/GO-2026-6609.json"
+printf '%s' '{"modified":"2026-12-15T12:00:00Z"}' > "$SB/db/index/db.json"
+printf '%s' '[{"path":"github.com/openfga/openfga","vulns":[{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","fixed":"1.23.0"}]},{"path":"stdlib","vulns":[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","fixed":"1.27.2"}]}]' > "$SB/db/index/modules.json"
+printf '%s' '[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-78667"]},{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"]}]' > "$SB/db/index/vulns.json"
+cp -R "$SB/db" "$SB/before"
+out=$("$MERGE" "$SB/go-advisories" "$SB/db" 2>&1); rc=$?
+none='(^|[^0-9])0 entries'
+said=0
+while IFS= read -r line; do
+  [[ "$line" == *"go-advisories-db: "* && "$line" =~ $none && "$line" == *merged* ]] && said=$((said + 1))
+done <<<"$out"
+if grep -q '^::error' <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the folder holds no entry" "$out"
+elif ! d=$(diff -r "$SB/before" "$SB/db" 2>&1); then fail "$name" "exit=$rc; Go's database is not byte for byte as it was:" "$d" "--- the output:" "$out"
+elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; $said lines hold 'go-advisories-db: ', '0 entries' and 'merged', wanted 1" "$out"
+else expect "$name" 0 "$rc" "$out"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all go-advisories-db tests passed"
