@@ -47,6 +47,57 @@
 # not main; cluster 3.17b F9), and comes after a step of the job that
 # installs crane (`install-tool.sh crane`), which the script calls.
 #
+# Req 5.11, 5.12: on a pull request the same job starts the image its build
+# loaded once, before the scans, through scripts/smoke.sh (task 17.5). A
+# release job without the step whose id is `smoke` is refused by name: its
+# pull requests would scan and pass an image nobody ever started. The step is
+# held to its contract whole, one ::error per deviation: it stands after the
+# step with id `build` (before it there is no image) and before the step with
+# id `localreg` (after it the scans read an image nobody started); its
+# condition is exactly github.event_name == 'pull_request' (the one event
+# whose build loads the image, the default success() kept, so a failed build
+# starts nothing); its env holds REF ${{ steps.build.outputs.imageid }}, the
+# loaded image by its id, so docker can never pull a published image of the
+# same tag instead, and NAME ${{ matrix.name }}, the definition whose check
+# the start must print (Req 5.12); its run is exactly
+# scripts/smoke.sh . "$NAME" "$REF" linux/amd64, no expression spliced into
+# the shell, linux/amd64 the one platform a pull request builds and loads.
+# On main the same job starts every platform the release pushed, through the
+# step whose id is `smokerel`, held the same way: missing, it is refused by
+# name; it stands after the step with id `manifests` (before it the release
+# has not read the pushed index) and before the step with id `relscan` (after
+# it the scan reads a digest nobody started); its condition is the manifests
+# step's, compared without blanks, so it runs exactly when the release
+# enumerates the manifests and a nightly the comparator discards starts
+# nothing; its env holds REF
+# ${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}, the
+# pushed index by its digest, PLATFORMS ${{ steps.meta.outputs.platforms }},
+# every platform the definition declares, and NAME ${{ matrix.name }}
+# (Req 5.12); its run is exactly the three lines
+#   rc=0
+#   for p in ${PLATFORMS//,/ }; do scripts/smoke.sh . "$NAME" "$REF" "$p" || rc=1; done
+#   exit "$rc"
+# blanks around the whole stripped, so every platform is started, even after
+# one fails (GitHub's default shell is bash -e), and the step fails if any
+# did.
+#
+# Req 5.14: on a pull request a changed check builds its definition, as an
+# accepted-risk file builds its image (Req 6.9). The job holding the step
+# whose id is `detect` (the affected definitions) must have, each as one line
+# of that step's run, blanks around it stripped, exactly
+#   git show "origin/${BASE_REF}:catalogue-policy.yaml" > "${RUNNER_TEMP}/base-policy.yaml"
+#   names="$names $(smoke_changed "${RUNNER_TEMP}/base-policy.yaml" catalogue-policy.yaml)"
+# The first writes the base's policy file; the second adds the definitions
+# whose check differs between it and the head's (scripts/definition-lib.sh).
+# Without the second a pull request that only edits a check builds nothing,
+# and a text the image never prints is found at that image's next build, on
+# main; without the first smoke_changed reads a base file nobody wrote, so it
+# fails, or one left there from elsewhere, and builds the wrong definitions.
+# Each line is held whole, not as a substring, and each missing one is its
+# own error, so a line commented out, or a call that compares the head with
+# itself (smoke_changed "catalogue-policy.yaml" catalogue-policy.yaml), is
+# refused by name. A workflow with no step `detect` is refused too.
+#
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing `relscan` step or an unreadable file is a refusal, not a vacuous
 # pass, because a lint that cannot find the boundary it measures from has
@@ -178,10 +229,71 @@ else:
         err(f"step '{tname}' does not require the condition github.ref == 'refs/heads/main' (it must be one of the and-ed terms of its if:, with no top-level ||), so a run off main could move a tag (Req 2.34)")
     if not any(re.search(r"install-tool\.sh\s+crane\b", str(s.get("run") or "")) for s in steps[:ti]):
         err(f"no step before '{tname}' installs crane (install-tool.sh crane), which scripts/apply-tags.sh calls (Req 2.36)")
+
+# Req 5.11, 5.12: the pull request's start, held to its contract whole.
+def step_at(sid):
+    return next((i for i, s in enumerate(steps) if s.get("id") == sid), None)
+si, bi, li = step_at("smoke"), step_at("build"), step_at("localreg")
+SMOKE_RUN = 'scripts/smoke.sh . "$NAME" "$REF" linux/amd64'
+if si is None:
+    err(f"job '{scan_job}' has no step with id: smoke, so a pull request scans and passes an image nobody started once; it needs the step that runs scripts/smoke.sh on the image the build loaded, before the scans (Req 5.11)")
+else:
+    smoke = steps[si]
+    sname = smoke.get("name") or "<unnamed>"
+    if bi is None or li is None or not bi < si < li:
+        err(f"step '{sname}' (id: smoke) must stand after the step with id: build and before the step with id: localreg: before the build there is no image to start, after the local registry the scans read an image nobody started (Req 5.11)")
+    if compact(smoke.get("if") or "") != "github.event_name=='pull_request'":
+        err(f"step '{sname}' (id: smoke) has if: '{smoke.get('if') or ''}'; it is exactly github.event_name == 'pull_request', the one event whose build loads the image into the daemon, and keeps the default success(), so a failed build starts nothing (Req 5.11)")
+    senv = smoke.get("env") or {}
+    if compact(senv.get("REF") or "") != "${{steps.build.outputs.imageid}}":
+        err(f"step '{sname}' (id: smoke) sets REF to '{senv.get('REF') or ''}'; it is ${{{{ steps.build.outputs.imageid }}}}, the image the build loaded, by its id, so docker can never pull a published image of the same tag instead (Req 5.11)")
+    if compact(senv.get("NAME") or "") != "${{matrix.name}}":
+        err(f"step '{sname}' (id: smoke) sets NAME to '{senv.get('NAME') or ''}'; it is ${{{{ matrix.name }}}}, the definition whose check the start must print and whose name its failure carries (Req 5.12)")
+    if str(smoke.get("run") or "").strip() != SMOKE_RUN:
+        err(f"step '{sname}' (id: smoke) must run exactly {SMOKE_RUN}, with no expression spliced into the shell and linux/amd64, the one platform a pull request builds and loads (Req 5.11)")
+
+# Req 5.11, 5.12: the release's start, every platform, held to its contract whole.
+ri, mi = step_at("smokerel"), step_at("manifests")
+REL_RUN = 'rc=0\nfor p in ${PLATFORMS//,/ }; do scripts/smoke.sh . "$NAME" "$REF" "$p" || rc=1; done\nexit "$rc"'
+if ri is None:
+    err(f"job '{scan_job}' has no step with id: smokerel, so main scans, signs and tags platforms nobody started once; it needs the step that runs scripts/smoke.sh on every platform of the pushed digest, after the manifests and before the release-time scan (Req 5.11)")
+else:
+    rel = steps[ri]
+    rname = rel.get("name") or "<unnamed>"
+    if mi is None or not mi < ri < scan:
+        err(f"step '{rname}' (id: smokerel) must stand after the step with id: manifests and before the step with id: relscan: before the manifests the release has not read the pushed index, after the scan a digest nobody started is scanned (Req 5.11)")
+    if mi is not None and compact(rel.get("if") or "") != compact(steps[mi].get("if") or ""):
+        err(f"step '{rname}' (id: smokerel) has if: '{rel.get('if') or ''}'; it is the manifests step's, '{steps[mi].get('if') or ''}', so it runs exactly when the release enumerates the manifests and a nightly the comparator discards starts nothing (Req 5.11)")
+    renv = rel.get("env") or {}
+    if compact(renv.get("REF") or "") != "${{steps.meta.outputs.image}}@${{steps.build.outputs.digest}}":
+        err(f"step '{rname}' (id: smokerel) sets REF to '{renv.get('REF') or ''}'; it is ${{{{ steps.meta.outputs.image }}}}@${{{{ steps.build.outputs.digest }}}}, the pushed index by its digest, as the manifests step reads it, so docker never pulls an image this run did not build (Req 5.11)")
+    if compact(renv.get("PLATFORMS") or "") != "${{steps.meta.outputs.platforms}}":
+        err(f"step '{rname}' (id: smokerel) sets PLATFORMS to '{renv.get('PLATFORMS') or ''}'; it is ${{{{ steps.meta.outputs.platforms }}}}, every platform the definition declares, so none is published unstarted (Req 5.11)")
+    if compact(renv.get("NAME") or "") != "${{matrix.name}}":
+        err(f"step '{rname}' (id: smokerel) sets NAME to '{renv.get('NAME') or ''}'; it is ${{{{ matrix.name }}}}, the definition whose check the start must print and whose name its failure carries (Req 5.12)")
+    if str(rel.get("run") or "").strip() != REL_RUN:
+        err(f"step '{rname}' (id: smokerel) must run exactly the three lines {REL_RUN!r}, so every declared platform is started, even after one fails, and the step fails if any did (Req 5.11)")
+
+# Req 5.14: on a pull request a changed check builds its definition.
+BASE_POLICY = 'git show "origin/${BASE_REF}:catalogue-policy.yaml" > "${RUNNER_TEMP}/base-policy.yaml"'
+SMOKE_CHANGED = 'names="$names $(smoke_changed "${RUNNER_TEMP}/base-policy.yaml" catalogue-policy.yaml)"'
+detect_job = next((n for n, j in jobs.items() if any(s.get("id") == "detect" for s in ((j or {}).get("steps") or []))), None)
+if detect_job is None:
+    err(f"no job has a step with id: detect, so nothing adds to a pull request's build the definitions whose smoke check it changed; the affected-definitions step needs the lines {BASE_POLICY} and {SMOKE_CHANGED} (Req 5.14)")
+else:
+    detect = next(s for s in jobs[detect_job].get("steps") if s.get("id") == "detect")
+    run_lines = [line.strip() for line in str(detect.get("run") or "").splitlines()]
+    if BASE_POLICY not in run_lines:
+        err(f"step with id: detect in job '{detect_job}' has no line {BASE_POLICY}, so smoke_changed reads a base policy file nobody wrote, and fails, or one left there from elsewhere, and builds the wrong definitions (Req 5.14)")
+    if SMOKE_CHANGED not in run_lines:
+        err(f"step with id: detect in job '{detect_job}' has no line {SMOKE_CHANGED}, so a pull request that only edits a smoke check builds nothing and a text the image never prints is found at that image's next build, on main; it builds the definitions whose check changed, as an accepted-risk file builds its image (Req 5.14)")
 if violations:
     print(f"lint-release-steps: {violations} violation(s)")
     sys.exit(1)
 print(f"lint-release-steps: {len(later)} step(s) after the release-time scan keep the default success() condition; a failed scan stops the gate, the attestations, the signing and the tag (Req 2.26)")
 print(f"lint-release-steps: job '{scan_job}' releases one definition at a time on refs/heads/main, its concurrency group keyed by matrix.name there and by matrix.name and run elsewhere, so a pull request's leg never shares a release queue, with cancel-in-progress false and queue: max (Req 2.33)")
 print(f"lint-release-steps: step '{steps[ti].get('name')}' runs scripts/apply-tags.sh only on main with IMAGE, DIGEST and TAGS from steps.meta and steps.build, NAME from matrix.name and RUN_SHA from github.sha, after crane is installed (Req 2.34 to 2.36)")
+print(f"lint-release-steps: step '{steps[si].get('name')}' starts the image the build loaded, by its id, on a pull request alone, after the build and before the local registry, running scripts/smoke.sh with NAME from matrix.name on linux/amd64 (Req 5.11, 5.12)")
+print(f"lint-release-steps: step '{steps[ri].get('name')}' starts every declared platform of the pushed digest on main, after the manifests and before the release-time scan, under the manifests step's condition, each platform tried and the step failing if any did (Req 5.11, 5.12)")
+print(f"lint-release-steps: step with id: detect in job '{detect_job}' writes the base's policy file with git show and adds to a pull request's build the definitions whose smoke check differs from it, through smoke_changed, as an accepted-risk file adds its image (Req 5.14, 6.9)")
 PY

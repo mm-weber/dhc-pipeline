@@ -5723,3 +5723,67 @@ keeping its first day, a row held on a month's first run, and the rows that
 carry no mark: computed again, fixed, removed, new on the failed digest. Not
 seen in a run yet: that takes a day a digest is not re-attested or not
 scanned, and no drill input reaches the transparency log or a scan.
+
+## 2026-12-15: every image started once before it is published (task 17.5.2, #531)
+
+**Why.** No step started an image before it was published: the e2e starts
+one only through a chart, against the digest the chart pins. On 2026-12-14
+valkey and valkey-compat 9.2.2 were built, scanned, signed and tagged by
+build run 49225426072 (#432) without a start; the plain valkey image had never
+been started by a test at any version, since the valkey chart runs the
+`-compat` tag alone. In the thirty nights to 2026-12-14 the nightly published
+ten new package sets with no pull request, the last cert-manager-cainjector's
+in run 49400139991 (Req 5.11 to 5.14, added 2026-12-15, #529).
+
+**What was built.** `scripts/smoke.sh` starts an image once, detached, with no
+network, a read-only root filesystem and no capabilities, and passes when it
+prints its definition's check text, `${VERSION}` replaced by the definition's
+version, within 60 seconds. A pull request starts the image its build loaded,
+by its image id, on linux/amd64; a release starts every declared platform of
+the pushed index before the release-time scan. Each active definition
+declares its check under `smoke:` in `catalogue-policy.yaml`, held by
+`scripts/lint-smoke.sh`; a pull request that changes a check builds its
+definition (`smoke_changed`); `scripts/lint-release-steps.sh` holds the two
+steps and that line.
+
+**The seven checks, run with the real script and docker on the published
+tags.** 2026-12-15, linux/amd64, in this devcontainer:
+
+| Definition | Printed (the notice's line) | Time |
+| --- | --- | --- |
+| cert-manager-cainjector, -controller, -webhook 1.21.3 | the line each logs as it starts, `"starting cert-manager ca-injector"` (`controller`, `webhook`), holding `version="v1.21.3"` | 1 to 2 s |
+| grafana 13.1.11 | `grafana version 13.1.11` | 2 s |
+| hardened-app 0.1.1 | `hardened-app 0.1.1 listening on :8080`, the container removed while it served | under 1 s |
+| valkey, valkey-compat 9.2.2 | `Valkey server v=9.2.2 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=...` | under 1 s each |
+
+No container was left behind.
+
+**A fault, made up for the measurement.** The valkey 9.2.2 image with
+`usr/lib/libssl.so.3` removed exited 127 after printing 37 lines: first
+`Error loading shared library libssl.so.3: No such file or directory (needed
+by /usr/local/bin/valkey-server)`, then 36 `Error relocating ... symbol not
+found` lines. The script failed with
+`::error title=smoke::valkey linux/amd64: did not print 'v=9.2.2 ' (Req 5.12)`.
+Its first draft showed the last 20 lines under the error, and the run showed
+that the line naming the cause was not among them; it now shows the first 10
+and the last 10 with the count left out between, and the suite holds those 37
+lines word for word.
+
+**The pull request's own build.** Build run 49539770950 on #531 (head
+9f7c37e) built seven legs: the pull request touches no `image/` file, and
+`build.yml` alone builds the canary hardened-app, so the other six came from
+`smoke_changed`, the base having no `smoke:` map (Req 5.14). Each leg's step
+"start the image once, before it is scanned (Req 5.11, 5.12)" passed on the
+image its build loaded, linux/amd64, and wrote its notice, for example
+`hardened-app linux/amd64: started, printed '2026/12/15 12:30:25 hardened-app
+0.1.1 listening on :8080' (Req 5.11)` and `valkey linux/amd64: started,
+printed 'Valkey server v=9.2.2 ... build=9b7c630617a60fc9' (Req 5.11)`, read
+through the check runs' annotations. The step on main, "start every platform
+once", was skipped on every leg, as on every pull request.
+
+**What only the suites hold.** A container still running at the limit, the
+text on standard error, a refused `docker run`, lines the image prints that
+would open a workflow command, the release's loop over platforms. Not seen in
+a run yet: a start of every platform of a release, which the first release
+after the merge gives, and a start that fails in CI, which the drill of task
+17.5.3 gives.

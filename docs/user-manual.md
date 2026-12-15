@@ -441,15 +441,18 @@ so a broken helper or a broken issue-filing tool can never merge.
 The heart of the PR path. For each affected definition (matrix), the job:
 
 1. **Detects what's affected.** Changed `image/*/image.yaml` files map
-   directly. Three deliberate extras: a change under `triage/vex/` builds
+   directly. Four deliberate extras: a change under `triage/vex/` builds
    every image the *changed* statements name, on both sides of the diff
    (resolved through product purls and `definition-lib.sh`, because a
    variant publishes under its sibling's name; since the compiler produces
    each image's gate input from statements naming it alone, an untouched
    image's input cannot change);
    a changed `triage/accepted-risk/<image>.yaml` rebuilds exactly that image,
-   so "the exception suppresses what it claims" is re-proved (Req 6.9); and a
-   change to `build.yml` itself builds hardened-app as a canary (the first
+   so "the exception suppresses what it claims" is re-proved (Req 6.9); a
+   smoke check under `smoke:` in `catalogue-policy.yaml` that differs from the
+   base's builds its definition, so a changed check is started in the pull
+   request that writes it (Req 5.14; `smoke_changed` in `definition-lib.sh`);
+   and a change to `build.yml` itself builds hardened-app as a canary (the first
    active definition if hardened-app is not). Whatever a branch collects, the
    active set (`catalogue-policy.yaml` `active_set`, Req 1.14) is the one
    filter: an inactive definition leaves the matrix by name in the log and
@@ -466,7 +469,22 @@ The heart of the PR path. For each affected definition (matrix), the job:
    cache. PRs `load:` the image into the
    daemon; main builds every platform the definition declares and the policy
    admits (`catalogue-policy.yaml` `release.platforms`), and pushes by digest
-   instead.
+   instead. On a pull request the loaded image is then **started once**
+   (`scripts/smoke.sh`; Req 5.11, 5.12): by its image id, detached, with no
+   network, a read-only root filesystem and every capability dropped, and it
+   must print, within 60 seconds, the text its definition's check declares
+   under `smoke:` in `catalogue-policy.yaml`, `${VERSION}` replaced by the
+   definition's version. valkey's check is `{args: [--version], text: 'v=${VERSION} '}`,
+   so valkey 9.2.2 must print `v=9.2.2 `. The exit code is not judged: the
+   cert-manager images print their version and exit 1 without a cluster,
+   hardened-app serves until the start removes it. A start that does not
+   print its text fails the leg before anything is scanned, with an error
+   naming the definition and the platform and the image's first and last
+   lines under it, each behind `| ` so none can open a workflow command. A
+   valkey image missing `libssl.so.3` (a fault made up for the measurement of
+   2026-12-15) fails as
+   `::error title=smoke::valkey linux/amd64: did not print 'v=9.2.2 ' (Req 5.12)`,
+   then `| Error loading shared library libssl.so.3: ...`.
 4. **Pushes to a throwaway local registry.** Trivy constructs the `pkg:oci/…`
    product purl a VEX statement must match from the image's *RepoDigest*. A
    buildx-loaded image has none, so no statement could ever match (upstream
@@ -604,7 +622,15 @@ design (Req 2.7 to 2.13; "look first, sign what you looked at, label last"):
 1. **Push by digest, no tag.** The image lands in the registry addressed by
    content only; nobody pulling a tag sees a change yet.
 2. **Enumerate the platform manifests** of the pushed index (BuildKit's
-   attestation manifests excluded).
+   attestation manifests excluded), then **start every declared platform
+   once** from the pushed index by its digest, as a consumer pulls it, with
+   the check and the restrictions of the pull request's start (Req 5.11,
+   5.12): linux/amd64 natively, linux/arm64 under the emulation the job
+   registers. The build cross-compiles, so this is the first time an image's
+   arm64 code runs at length. Every platform is tried and named; if any did
+   not print its text, the step fails and nothing below runs: the digest
+   stays pushed, untagged. A nightly publish has no pull request, so this is
+   its only start.
 3. **Scan the pushed digest itself**, one platform manifest at a time by its
    own digest, through `scan-image.sh`, the same script and inputs the PR
    gate uses (compiled VEX + accepted-risk file). No report for any manifest
@@ -2738,14 +2764,26 @@ The walkthrough:
    states (Req 7.16). validate refuses a missing record, a source the
    archetype's Renovate rule does not read, and a class the archetype does
    not admit or the comment does not state, each by the definition's name
-   (`scripts/lint-products.sh`). The active set is the sole source of
+   (`scripts/lint-products.sh`). Declare its start too, under `smoke:`, one
+   line, `<name>: {args: [...], text: '...'}`, with `entrypoint: [...]`
+   only where the image's own must be replaced: the arguments a start needs
+   to print something that names the version, and that text with
+   `${VERSION}` in place of the version (Req 5.13). Find it by starting a
+   local build the way the start does,
+   `docker run --rm --network none --read-only --cap-drop ALL <image> --version`;
+   if the image's entrypoint swallows the flag (grafana's is
+   `grafana server`, so `--version` starts the server), name the program as
+   the entrypoint; if it has no version flag (cert-manager), start it bare and
+   take the line it logs. validate refuses an active definition without a
+   check, and a check for an inactive one (`scripts/lint-smoke.sh`). The active set is the sole source of
    candidates for the build and test matrices and the tracking scope
    (Req 1.14); an unlisted definition is inactive, and an entry naming no
    directory is refused by name. See [Deactivate a definition](#deactivate-a-definition)
    for what the switch does.
 6. **Open pull request 1**: the definition, the active entry, the product
-   record and the proofs entry, one logical change. The gates: lints (the probe lint prints the
-   none entry), frontend compile, the scan gate (expect to triage real
+   record, the smoke check and the proofs entry, one logical change. The gates: lints (the probe lint prints the
+   none entry), frontend compile, the start (its check must hold on the image
+   just built), the scan gate (expect to triage real
    findings on a new image). No chart, so the chart gate and the e2e have
    nothing new. On merge, main builds, scans, signs, attests and tags: the
    digest now exists.
@@ -2804,8 +2842,9 @@ The reference set is every directory under `image/`; the active set is the
 list in `catalogue-policy.yaml` naming the ones the catalogue builds,
 tracks, tests and publishes (Req 1.13). Deactivating a definition is
 removing its line and commenting out its product record under `products`
-where it stands, with the date and the pull request, so the earlier record
-can be compared when it returns (Req 7.16), nothing else (register row M32): the directory stays (the reference keeps
+and its smoke check under `smoke`
+where they stand, with the date and the pull request, so the earlier record
+can be compared when it returns (Req 7.16, 5.13), nothing else (register row M32): the directory stays (the reference keeps
 it to demonstrate the switch). Deleting the directory is another step, with
 a record of its own: [a published pair that leaves the
 tree](#a-published-pair-that-leaves-the-tree), below.
@@ -3498,6 +3537,9 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
+| `build`, step "start the image once, before it is scanned (Req 5.11, 5.12)": `::error title=smoke::<name> linux/amd64: did not print '<text>' (Req 5.12)`, the image's lines under it behind `\| ` | The image built does not start, or starts and prints something else: a library or file missing from the definition's package list, an entrypoint that changed, or an upstream release that prints its version in another form | Read the first lines under the error: a loader's message (`Error loading shared library ...`) names what is missing; add the package. If the image is sound and the text changed, change the check under `smoke:` in the same pull request (a changed check builds its definition, Req 5.14). Reproduce with `scripts/smoke.sh . <name> <local image> linux/amd64` |
+| The same step, or "start every platform once, before it is scanned (Req 5.11, 5.12)" on main: `docker could not start <ref>, so it never printed '<text>'` | `docker run` itself refused: the reference does not resolve, or the platform cannot run on the runner | The lines under the error are docker's own. On main the digest stays pushed and untagged; fix the cause and run the release again |
+| `validate`, step "every active definition holds its smoke check (Req 5.13)": `::error file=catalogue-policy.yaml::lint-smoke: <name>: ...` | An active definition without a check under `smoke:`, a check left for a definition outside the active set, or a field holding a line break | Add the check (the walkthrough's step 5 says how to find it), or comment the stray one out where it stands with the date and the pull request |
 | Gate summary: *"Statements exist but suppressed nothing here"* | Inert VEX — wrong product purl, or a statement scoped to a tag this build is not | Copy the product identifier printed in the same summary; check the compile report's drop reasons |
 | `validate` fails on a scanner/tool bump PR: *"no sha256 pinned for …"* | By design — the hash refresh is the human half of the pin | Complete the pin from upstream's checksums file ([Handling Renovate PRs](#handling-renovate-prs)) |
 | `validate`, step "pin + definition lint against docs/CONVENTIONS.md (Req 1.6, 7.2, 7.4)": `::error file=image/<name>/image.yaml,line=<n>::pinning convention (docs/CONVENTIONS.md): floating reference '<ref>', pin by @sha256 digest (64 hex); only the frontend action form name/name@vN goes without one` | A `uses:` in the definition names an image without its digest, in block or flow style, for example `uses: golang:1.25-alpine`, `uses: library/golang:1.25-alpine` or `- {name: build, uses: dhi.io/golang:1.27}`. A Docker Hub short name is an image, not an action (review F5) | Pin the reference: `uses: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:<64 hex>`. An action is written `<name>/<name>@v<N>`, `go/build@v1` |

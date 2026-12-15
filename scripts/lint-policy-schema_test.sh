@@ -677,6 +677,57 @@ added_passes "an added record of kind compile-from-source with signed-commit pas
 added='  vendor-app: {kind: tarball-repackage, origin_proof: cross-origin-checksum}'
 added_passes "an added record of kind tarball-repackage with cross-origin-checksum passes: a new entry of products needs no schema line" "s|^products:\$|&\\n$added|" "$added"
 
+# 17: the smoke check (task 17.5): a top-level map keyed by a definition's name, as products is, each entry the start that the definition's image is put through
+# once before it is published (Req 5.13): text, the text the start must print, ${VERSION} standing for the definition's version; args, a list of strings, empty or
+# left out; and entrypoint, a list of strings, written only where the image's own must be replaced. A check without its text names nothing the start must show, so
+# text is required. Which definitions hold a check is for scripts/lint-smoke.sh to judge, as at products; the schema judges the form.
+# The fault is an append, as in case 1: no pattern that could stop matching. It is the whole map, on one line as a flow map: valkey's start, its arguments, and no
+# text. The policy file holds no smoke: section today; once it holds one, the appended map is a key written twice, of which yamale's parser keeps the last without
+# a word, so the map judged is the fault's either way, and the line wanted can come from no other entry: a copy whose fault was not judged cannot pass. A key that
+# is only missing is one violation, as in case 11: the annotation wanted is the key's own, from its start through yamale's reason behind the path
+name="a smoke check without its text fails by name: smoke.valkey.text missing"
+missing="::error file=catalogue-policy.yaml::lint-policy-schema: smoke.valkey.text: Required field missing"
+fresh; printf 'smoke: {valkey: {args: [--version]}}\n' >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+errors=$(grep -c '^::error' <<<"$out")
+if ! one_line "$out" "$missing" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$missing' and holds 'Req 7.12'" "$out"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one key missing, one violation" "$out"
+else expect "$name" 1 "$rc" "$out"; fi
+# an empty text is found in every output, so a check that holds one passes the start whatever the image printed, an error included (FR-3; Req 5.12, 5.13).
+# The fault is appended as above, the text written '' and nothing else wrong with the entry. The annotation wanted is the key's own, from its start through the
+# colon behind its path, holding Req 7.12, as not_admitted asks of runner's empty text in case 15: yamale's words for the reason are not asserted. yamale names a
+# key its schema does not know by the same path, as an unexpected element, so that reason is refused, as added_not_admitted refuses it: the value must be judged
+name="a smoke check whose text is empty fails naming smoke.valkey.text: an empty text is found in every output"
+at="::error file=catalogue-policy.yaml::lint-policy-schema: smoke.valkey.text: "
+fresh; printf "smoke: {valkey: {args: [--version], text: ''}}\n" >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+errors=$(grep -c '^::error' <<<"$out")
+if ! one_line "$out" "$at" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$at' and holds 'Req 7.12'" "$out"
+elif one_line "$out" "${at}Unexpected element"; then fail "$name" "exit=$rc; the line of 'smoke.valkey.text' says 'Unexpected element': the key is refused as one the schema does not name, its value was not judged" "$out"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one violation" "$out"
+else expect "$name" 1 "$rc" "$out"; fi
+# a text of blanks alone is found in any output that holds blanks, so it passes the start as an empty text does, and the schema refuses it so that no reader
+# needs to (FR-3; Req 5.12, 5.13). The fault is three spaces and no line break, so yamale's reason stays on one line; the same annotation is wanted as above
+name="a smoke check whose text is blanks alone fails naming smoke.valkey.text: blanks are found in any output that holds them"
+fresh; printf "smoke: {valkey: {args: [--version], text: '   '}}\n" >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+errors=$(grep -c '^::error' <<<"$out")
+if ! one_line "$out" "$at" "Req 7.12"; then fail "$name" "exit=$rc; no line starts with '$at' and holds 'Req 7.12'" "$out"
+elif one_line "$out" "${at}Unexpected element"; then fail "$name" "exit=$rc; the line of 'smoke.valkey.text' says 'Unexpected element': the key is refused as one the schema does not name, its value was not judged" "$out"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one fault, one violation" "$out"
+else expect "$name" 1 "$rc" "$out"; fi
+# a check may replace the image's entrypoint. grafana's needs to (the spec's table, FR-3): its image's own entrypoint is grafana server, and --version given to
+# that starts the server, so the check starts grafana with --version in its place. The entry is grafana's check as the table writes it, appended as above.
+# added_passes does not fit: it puts an entry behind the map's own line and refuses a second line that starts as the added one does, and the map's line is
+# smoke: {} today and comes to hold the seven checks (slice 1.10). So the appended map is a key written twice, and a pass alone does not show it was judged:
+# before the schema named entrypoint this assertion failed naming smoke.grafana.entrypoint as an unexpected element (slice 1.1d), the appended map's own key
+name="a smoke check that replaces the image's entrypoint passes: grafana's, entrypoint [grafana] with args [--version]"
+fresh; printf "smoke: {grafana: {entrypoint: [grafana], args: [--version], text: 'grafana version \${VERSION}'}}\n" >> "$SB/catalogue-policy.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no line starts with 'lint-policy-schema: '" "$out"
+elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
+else expect "$name" 0 "$rc" "$out"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-policy-schema tests passed"

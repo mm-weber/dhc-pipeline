@@ -284,6 +284,11 @@ check "proof_entries: an unknown kind is refused (exit 2)" "2" "$rc"
 case "$out" in *"app"*"smoke"*"Req 5.10"*) check "proof_entries: the refusal names the entry, the kind and Req 5.10" "ok" "ok" ;;
   *) check "proof_entries: the refusal names the entry, the kind and Req 5.10" "names app, smoke and Req 5.10" "$out" ;; esac
 check "proof_entries: a refused map prints no entry line" "" "$(proof_entries "$SB" 2>/dev/null)"
+#     since the amendment of 2026-12-15 (design Decision 14; Req 5.13) a smoke check is no kind of proof: every active definition declares
+#     one under the smoke: map, beside its proof. kind smoke stays refused (Req 5.10), and the refusal says where a check is declared and
+#     no longer names smoke as the next kind
+if grep '^::error' <<<"$out" | grep -qF -- "declared under smoke:" && ! grep -qF -- "names smoke as the next" <<<"$out"; then check "proof_entries: the refusal of kind smoke points to the smoke: map, not to a next kind" "ok" "ok"
+else check "proof_entries: the refusal of kind smoke points to the smoke: map, not to a next kind" "an ::error line holding 'declared under smoke:', and nothing holding 'names smoke as the next'" "$out"; fi
 
 # 26: a none entry without a reason is refused by name (Req 5.10): absent, or an empty string
 fresh
@@ -609,6 +614,136 @@ policy 'active_set: [cert-manager-controller, valkey]' 'removed:' \
   '  - definition: valkey-bundle' '    repository: ghcr.io/mm-weber/dhc/valkey-bundle' '    date: 2026-11-02' '    reason: folded into valkey'
 check "removed_unpublished: a removed name that begins a published one, and a published name that begins a removed one: both printed" \
   "$(printf 'ghcr.io/mm-weber/dhc/cert-manager\nghcr.io/mm-weber/dhc/valkey-bundle\nrc=0')" "$(removed_unpublished "$SB" 2>&1; echo "rc=$?")"
+
+# --- the smoke check per definition (Req 5.13; task 17.5) --------------------
+# catalogue-policy.yaml's `smoke:` map holds, per active definition, how its
+# image is started once before it is published: the text the start must print,
+# its arguments, and its entrypoint where the image's own must be replaced.
+# smoke_check <root> <definition> is the map's one reader: one line per field,
+# key and value separated by a tab, the text first, then each argument, then
+# each part of the entrypoint, in declared order. The text is printed as
+# written: ${VERSION} is the start's to replace, not the reader's.
+
+# 39: valkey's real check prints its text and its one argument, the text exactly as written:
+#     ${VERSION} literal, and the trailing blank kept, which keeps v=9.2.2 from matching v=9.2.20
+fresh
+def valkey 'image: ghcr.io/acme/imgs/valkey'
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+check "smoke_check: the text as written, its trailing blank kept, then the argument" "$(printf "text\tv=\${VERSION} \narg\t--version")" "$(smoke_check "$SB" valkey)"
+check "smoke_check: exit 0 on a declared check" "0" "$(smoke_check "$SB" valkey >/dev/null 2>&1; echo $?)"
+
+# 40: grafana's real check replaces the image's entrypoint, grafana server, with grafana, to which --version prints the version and
+#     starts no server: the entrypoint's part comes last, after the text and the argument. The keys are written in the spec table's
+#     order, entrypoint first, so the order printed is the reader's and not the file's
+fresh
+def grafana 'image: ghcr.io/acme/imgs/grafana'
+policy 'active_set: [grafana]' 'smoke:' '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'"
+check "smoke_check: the text, the argument, then the entrypoint's part" "$(printf "text\tgrafana version \${VERSION}\narg\t--version\nentrypoint\tgrafana")" "$(smoke_check "$SB" grafana)"
+check "smoke_check: exit 0 on a check that replaces the entrypoint" "0" "$(smoke_check "$SB" grafana >/dev/null 2>&1; echo $?)"
+
+# 41: an active definition the map does not name is refused by name (Req 5.13): exit 2, nothing on stdout, and on stderr one ::error
+#     line naming it, never a trace. The start of an image without a check must stop the build with a reason the log's reader can act on.
+#     The line is matched as a line, from its start, so the name and the criterion spread over a trace's lines do not count
+fresh
+def grafana 'image: ghcr.io/acme/imgs/grafana'
+def valkey 'image: ghcr.io/acme/imgs/valkey'
+policy 'active_set: [grafana, valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+err=$(smoke_check "$SB" grafana 2>&1 >/dev/null); rc=$?
+check "smoke_check: a definition without a check is refused (exit 2)" "2" "$rc"
+check "smoke_check: a definition without a check prints no check line" "" "$(smoke_check "$SB" grafana 2>/dev/null)"
+if [ "$(grep -c '^::error file=catalogue-policy\.yaml::smoke_check: .*grafana.*Req 5\.13' <<<"$err")" -eq 1 ]; then check "smoke_check: the refusal is one ::error line naming grafana and Req 5.13" "ok" "ok"
+else check "smoke_check: the refusal is one ::error line naming grafana and Req 5.13" "one line starting '::error file=catalogue-policy.yaml::smoke_check: ' naming grafana and Req 5.13" "$err"; fi
+if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the refusal is no Python trace" "ok" "ok"
+else check "smoke_check: the refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
+
+# 42: a text holding a line break is refused by name (Req 5.13): the output is one line per field, so a start reading it would take the
+#     text's first line for the whole and drop the rest, a check asking less than it says, without a word. The YAML is double-quoted, so
+#     its \n is a real line break in the parsed text. Exit 2, nothing on stdout, one ::error line naming valkey, no trace, matched as in 41
+fresh
+def valkey 'image: ghcr.io/acme/imgs/valkey'
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: \"v=\${VERSION}\\nmore\""
+err=$(smoke_check "$SB" valkey 2>&1 >/dev/null); rc=$?
+check "smoke_check: a text holding a line break is refused (exit 2)" "2" "$rc"
+check "smoke_check: a text holding a line break prints no check line" "" "$(smoke_check "$SB" valkey 2>/dev/null)"
+if [ "$(grep -c '^::error file=catalogue-policy\.yaml::smoke_check: .*valkey.*Req 5\.13' <<<"$err")" -eq 1 ]; then check "smoke_check: the line break's refusal is one ::error line naming valkey and Req 5.13" "ok" "ok"
+else check "smoke_check: the line break's refusal is one ::error line naming valkey and Req 5.13" "one line starting '::error file=catalogue-policy.yaml::smoke_check: ' naming valkey and Req 5.13" "$err"; fi
+if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the line break's refusal is no Python trace" "ok" "ok"
+else check "smoke_check: the line break's refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
+
+# 43: an argument holding a line break is refused by name (Req 5.13), as the text is in 42: the start reads one argument per line, so this
+#     one would be cut in two and the image started with arguments nobody declared. The text is sound; the YAML is double-quoted, so the
+#     argument's \n is a real line break. Exit 2, nothing on stdout, one ::error line naming valkey, no trace, matched as in 41
+fresh
+def valkey 'image: ghcr.io/acme/imgs/valkey'
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' "    args: [\"--version\\nmore\"]" "    text: 'v=\${VERSION} '"
+err=$(smoke_check "$SB" valkey 2>&1 >/dev/null); rc=$?
+check "smoke_check: an argument holding a line break is refused (exit 2)" "2" "$rc"
+check "smoke_check: an argument holding a line break prints no check line" "" "$(smoke_check "$SB" valkey 2>/dev/null)"
+if [ "$(grep -c '^::error file=catalogue-policy\.yaml::smoke_check: .*valkey.*Req 5\.13' <<<"$err")" -eq 1 ]; then check "smoke_check: the argument's refusal is one ::error line naming valkey and Req 5.13" "ok" "ok"
+else check "smoke_check: the argument's refusal is one ::error line naming valkey and Req 5.13" "one line starting '::error file=catalogue-policy.yaml::smoke_check: ' naming valkey and Req 5.13" "$err"; fi
+if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the argument's refusal is no Python trace" "ok" "ok"
+else check "smoke_check: the argument's refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
+
+# 44: an entrypoint part holding a line break is refused by name (Req 5.13), as an argument is in 43: the start reads one part per line, so
+#     this one would be cut in two and the image started with a program nobody declared. The text and the argument are sound; the YAML is
+#     double-quoted, so the part's \n is a real line break. Exit 2, nothing on stdout, one ::error line naming grafana, no trace, matched as in 41
+fresh
+def grafana 'image: ghcr.io/acme/imgs/grafana'
+policy 'active_set: [grafana]' 'smoke:' '  grafana:' "    entrypoint: [\"grafana\\nserver\"]" '    args: [--version]' "    text: 'grafana version \${VERSION}'"
+err=$(smoke_check "$SB" grafana 2>&1 >/dev/null); rc=$?
+check "smoke_check: an entrypoint part holding a line break is refused (exit 2)" "2" "$rc"
+check "smoke_check: an entrypoint part holding a line break prints no check line" "" "$(smoke_check "$SB" grafana 2>/dev/null)"
+if [ "$(grep -c '^::error file=catalogue-policy\.yaml::smoke_check: .*grafana.*Req 5\.13' <<<"$err")" -eq 1 ]; then check "smoke_check: the entrypoint's refusal is one ::error line naming grafana and Req 5.13" "ok" "ok"
+else check "smoke_check: the entrypoint's refusal is one ::error line naming grafana and Req 5.13" "one line starting '::error file=catalogue-policy.yaml::smoke_check: ' naming grafana and Req 5.13" "$err"; fi
+if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the entrypoint's refusal is no Python trace" "ok" "ok"
+else check "smoke_check: the entrypoint's refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
+
+# --- the definitions whose smoke check changed (Req 5.14; task 17.5) ---------
+# smoke_changed <base policy file> <head policy file> names, one per line,
+# sorted, each definition whose smoke check differs between the two files:
+# added in the head, removed from it, or edited in any of its text, arguments
+# and entrypoint. build.yml's affected-definitions step builds them on a pull
+# request, as it builds the image an accepted-risk file names (Req 6.9). It
+# takes two files, not a root: the build hands it the base's text through
+# `git show` into a file.
+
+# 45: valkey's text edited and hardened-app's check added are named, sorted, though the head declares hardened-app after valkey;
+#     grafana's real check, the same in both files, is not. Exit 0, compared whole
+fresh
+printf '%s\n' 'active_set: [grafana, valkey]' 'smoke:' \
+  '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '" \
+  '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" > "$SB/base.yaml"
+printf '%s\n' 'active_set: [grafana, hardened-app, valkey]' 'smoke:' \
+  '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" \
+  '  valkey:' '    args: [--version]' "    text: 'Valkey server v=\${VERSION} '" \
+  '  hardened-app:' "    text: 'hardened-app \${VERSION} listening on :8080'" > "$SB/head.yaml"
+check "smoke_changed: an edited text and an added check are named, sorted; an unchanged check is not" \
+  "$(printf 'hardened-app\nvalkey\nrc=0')" "$(smoke_changed "$SB/base.yaml" "$SB/head.yaml" 2>&1; echo "rc=$?")"
+
+# 46: a check removed, an argument edited and an entrypoint edited are each named, though no text changed: hardened-app's check is gone
+#     from the head while hardened-app stays active, valkey is started with --help, grafana with grafana-server. A comparison of the text
+#     alone names hardened-app only; a walk over the head's names alone misses hardened-app. Exit 0, compared whole
+fresh
+printf '%s\n' 'active_set: [grafana, hardened-app, valkey]' 'smoke:' \
+  '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" \
+  '  hardened-app:' "    text: 'hardened-app \${VERSION} listening on :8080'" \
+  '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '" > "$SB/base.yaml"
+printf '%s\n' 'active_set: [grafana, hardened-app, valkey]' 'smoke:' \
+  '  grafana:' '    entrypoint: [grafana-server]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" \
+  '  valkey:' '    args: [--help]' "    text: 'v=\${VERSION} '" > "$SB/head.yaml"
+check "smoke_changed: a removed check, an edited argument and an edited entrypoint are each named" \
+  "$(printf 'grafana\nhardened-app\nvalkey\nrc=0')" "$(smoke_changed "$SB/base.yaml" "$SB/head.yaml" 2>&1; echo "rc=$?")"
+
+# 47: the pull request that adds the map: its base has no smoke: key at all, as main has before this track's pull request, and its head
+#     holds two checks, valkey declared first. Both are named, sorted. This is how the pull request that brings the seven checks builds
+#     and starts all seven. Exit 0, compared whole: a base read as doc["smoke"] stops on the missing key and prints no name
+fresh
+printf '%s\n' 'active_set: [grafana, valkey]' > "$SB/base.yaml"
+printf '%s\n' 'active_set: [grafana, valkey]' 'smoke:' \
+  '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '" \
+  '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'" > "$SB/head.yaml"
+check "smoke_changed: a base without a smoke: key names every check of the head" \
+  "$(printf 'grafana\nvalkey\nrc=0')" "$(smoke_changed "$SB/base.yaml" "$SB/head.yaml" 2>&1; echo "rc=$?")"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
