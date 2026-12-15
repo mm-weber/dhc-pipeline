@@ -80,6 +80,9 @@ contents:
 
             mkdir -p "${target.dir}/usr/share/grafana"
             # --strip-components=1 drops the top-level grafana-<ver>/ directory.
+            # The server binary keeps its symbol table; the bundled plugins come
+            # stripped from Grafana, and the pull request's govulncheck step gives
+            # them go:func.* back on a copy before it reads them (ADR 0007).
             tar -zxf "${source.dir}/grafana.tar.gz" --strip-components=1 -C "${target.dir}/usr/share/grafana"
 
             mkdir -p "${target.dir}/etc/grafana"
