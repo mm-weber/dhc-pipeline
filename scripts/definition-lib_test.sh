@@ -651,5 +651,19 @@ else check "smoke_check: the refusal is one ::error line naming grafana and Req 
 if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the refusal is no Python trace" "ok" "ok"
 else check "smoke_check: the refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
 
+# 42: a text holding a line break is refused by name (Req 5.13): the output is one line per field, so a start reading it would take the
+#     text's first line for the whole and drop the rest, a check asking less than it says, without a word. The YAML is double-quoted, so
+#     its \n is a real line break in the parsed text. Exit 2, nothing on stdout, one ::error line naming valkey, no trace, matched as in 41
+fresh
+def valkey 'image: ghcr.io/acme/imgs/valkey'
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: \"v=\${VERSION}\\nmore\""
+err=$(smoke_check "$SB" valkey 2>&1 >/dev/null); rc=$?
+check "smoke_check: a text holding a line break is refused (exit 2)" "2" "$rc"
+check "smoke_check: a text holding a line break prints no check line" "" "$(smoke_check "$SB" valkey 2>/dev/null)"
+if [ "$(grep -c '^::error file=catalogue-policy\.yaml::smoke_check: .*valkey.*Req 5\.13' <<<"$err")" -eq 1 ]; then check "smoke_check: the line break's refusal is one ::error line naming valkey and Req 5.13" "ok" "ok"
+else check "smoke_check: the line break's refusal is one ::error line naming valkey and Req 5.13" "one line starting '::error file=catalogue-policy.yaml::smoke_check: ' naming valkey and Req 5.13" "$err"; fi
+if ! grep -q '^Traceback' <<<"$err"; then check "smoke_check: the line break's refusal is no Python trace" "ok" "ok"
+else check "smoke_check: the line break's refusal is no Python trace" "no line starting 'Traceback'" "$err"; fi
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
