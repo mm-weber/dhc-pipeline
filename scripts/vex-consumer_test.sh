@@ -186,5 +186,31 @@ grep -qF "ghcr.io/aquasecurity/trivy-db:2" <<<"$out" && pass "and the declared o
 grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
 [ ! -s "$STUB_TRIVY_ARGS" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$STUB_TRIVY_ARGS")"
 
+# 12: the declared address is read from the policy file, not kept in the
+#     script (Req 7.13), as in scan-image.sh's case 13. A fork that mirrors the
+#     Trivy database changes feeds.trivy-db and the workflows'
+#     TRIVY_DB_REPOSITORY together; its consumer's scan runs with the mirror. A
+#     script with ghcr.io/aquasecurity/trivy-db:2 as its own constant would
+#     refuse it.
+# For this case only, the policy copy declares the mirror and the stub first
+# writes down the address it was given; both are put back after.
+cp "$SB/root/catalogue-policy.yaml" "$SB/policy.orig"
+sed -i 's#\(trivy-db: &trivy_db \)ghcr.io/aquasecurity/trivy-db:2#\1mirror.example/trivy-db:2#' "$SB/root/catalogue-policy.yaml"
+mv "$SB/bin/trivy" "$SB/bin/trivy-stub"
+cat > "$SB/bin/trivy" <<'WRAP'
+#!/usr/bin/env bash
+printf '%s\n' "${TRIVY_DB_REPOSITORY-<unset>}" > "$(dirname "$STUB_TRIVY_ARGS")/db-repository"
+exec "$(dirname "$0")/trivy-stub" "$@"
+WRAP
+chmod +x "$SB/bin/trivy"
+rm -f "$SB/db-repository"
+out=$(TRIVY_DB_REPOSITORY=mirror.example/trivy-db:2 run trivy "$SB/out-trivy8.jsonl" --root "$SB/root" --scan "registry.example/acme/grafana@sha256:aaaa" --vex-dir "$SB/vex"); rc=$?
+[ "$rc" -eq 0 ] && pass "a fork's declared mirror: the consumer's scan exits 0" || fail "a fork's declared mirror: the consumer's scan exits 0" "rc=$rc" "$out"
+[ -s "$STUB_TRIVY_ARGS" ] && pass "and trivy is called" || fail "and trivy is called" "$out"
+db=$(cat "$SB/db-repository" 2>/dev/null || echo "<trivy not called>")
+[ "$db" = "mirror.example/trivy-db:2" ] && pass "with the mirror's address" || fail "with the mirror's address" "trivy saw: $db"
+mv "$SB/bin/trivy-stub" "$SB/bin/trivy"
+mv "$SB/policy.orig" "$SB/root/catalogue-policy.yaml"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all vex-consumer tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
