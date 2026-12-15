@@ -34,6 +34,10 @@ trap 'rm -rf "$tmp"' EXIT
 # (phase 2's review), so it runs under a time limit. 60 s is about 400 times the 0.15 s it takes on
 # grafana's server binary. GOFUNC_ADDRESS_SECONDS overrides it.
 gofunc_seconds=${GOFUNC_ADDRESS_SECONDS:-60}
+# A crafted file can also make it unpack gigabytes (phase 2's review), so it runs under a limit of
+# virtual memory. 2048 MB is about 13 times the 153 MB it needs on grafana's server binary.
+# GOFUNC_ADDRESS_MEGABYTES overrides it; govulncheck, which needs far more, runs without it.
+gofunc_megabytes=${GOFUNC_ADDRESS_MEGABYTES:-2048}
 
 list=$("$HERE/go-candidates.sh" "$root")
 while IFS= read -r rel; do
@@ -49,7 +53,9 @@ while IFS= read -r rel; do
     # Stripped: without go:func.* govulncheck reads no function (FR-2), so a copy gets it back.
     # A binary it cannot read precisely is refused and read no further: govulncheck's fallback on
     # a binary without go:func.* prints every function as found (FR-3, Req 6.16).
-    address=$(timeout "$gofunc_seconds" gofunc-address "$bin" 2>"$tmp/err") && code=0 || code=$?
+    # The limits hold in this subshell only; a limit that cannot be set is a refusal with its reason.
+    address=$(exec 2>"$tmp/err"; ulimit -v $((gofunc_megabytes * 1024)) &&
+      timeout "$gofunc_seconds" gofunc-address "$bin") && code=0 || code=$?
     if [ "$code" -ne 0 ]; then
       if [ "$code" -eq 124 ]; then
         reason="gofunc-address reached its time limit of $gofunc_seconds s"
