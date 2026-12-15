@@ -48,7 +48,13 @@ def for_binary($b):
 | [ $scan[] | .finding? // empty ]
 | group_by(.osv)
 | map({ id: .[0].osv, module: (.[0].trace[0].module // ""), version: (.[0].trace[0].version // ""),
-        imports: [ $osv[.[0].osv].affected[]?.ecosystem_specific.imports[]? | select(for_binary($body)) ] })
+        imports: [ $osv[.[0].osv].affected[]?.ecosystem_specific.imports[]? | select(for_binary($body)) ],
+        names: ([.[0].osv] + ($osv[.[0].osv].aliases // [])) })
+# The folder's entry exists only because Go's names no function (Req 6.69), so where both have a
+# finding and share an id or alias they are one advisory: one row, the folder's.
+| ([ .[] | select(.id | startswith("x_")) | .names[] | {key: ., value: true} ] | from_entries) as $xnames
+| map(select((.id | startswith("x_")) or (.imports | length) > 0
+             or (any(.names[]; . as $n | $xnames | has($n)) | not)))
 | . as $rows
 # The extract can hold hundreds of thousands of functions, so it is walked once, keeping only
 # the packages some advisory lists. An item without pkg is kept out, never an error.
