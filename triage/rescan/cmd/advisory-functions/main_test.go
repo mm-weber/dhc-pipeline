@@ -431,6 +431,9 @@ func TestAdvisoryFunctions_RefusesAPackagePathGovulncheckWouldNotMatch(t *testin
 		{"the module without its slash", "example.com/fgainternal/graph"},
 		{"a trailing slash", "example.com/fga/internal/graph/"},
 		{"a dot-dot element", "example.com/fga/internal/../internal/graph"},
+		{"the module and a dot", "example.com/fga/."},
+		{"a dot-dot leaving the module", "example.com/fga/../fga/internal/graph"},
+		{"a doubled slash", "example.com/fga//internal/graph"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
@@ -459,6 +462,62 @@ func TestAdvisoryFunctions_RefusesAPackagePathGovulncheckWouldNotMatch(t *testin
 			if !asWritten.MatchString(stderr) {
 				t.Errorf("%q: stderr %q does not name the path as written", tc.path, stderr)
 			}
+		})
+	}
+}
+
+// Req 6.69: govulncheck reads the merged database whole and parses every date
+// as RFC 3339, so one impossible date ("day out of range") makes it fail for
+// every Go binary (review finding 3), though the schema lets the string pass.
+// The entry is read as govulncheck will read it: it cannot be read, exit 2,
+// one line naming the file and the field, before anything is fetched.
+func TestAdvisoryFunctions_RefusesAnImpossibleDateAsGovulncheckWouldParseIt(t *testing.T) {
+	for _, field := range []string{"modified", "published"} {
+		t.Run(field, func(t *testing.T) {
+			proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+				"internal/graph/graph.go": graphGo,
+				"internal/graph/cache.go": cacheGo,
+			})
+			entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+				"example.com/fga/internal/graph",
+				"union", "fastPathUnion", "LocalChecker.weight2", "CachedCheckResolver.ResolveCheck")
+			data, err := os.ReadFile(entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			good := `"` + field + `": "2026-12-15T00:00:00Z"`
+			if strings.Count(string(data), good) != 1 {
+				t.Fatalf("the entry does not hold %s once:\n%s", good, data)
+			}
+			impossible := strings.Replace(string(data), good, `"`+field+`": "2026-02-30T00:00:00Z"`, 1)
+			if err := os.WriteFile(entry, []byte(impossible), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			exit, stdout, stderr := runAdvisoryFunctions(t, proxy, entry)
+
+			if exit != 2 {
+				t.Errorf("exit %d; want 2, an entry that cannot be read (stdout: %q, stderr: %q)", exit, stdout, stderr)
+			}
+			if strings.Contains(stdout, "x_DHC-2026-90001") {
+				t.Errorf("stdout %q has a line for the entry that cannot be read", stdout)
+			}
+			if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") {
+				t.Errorf("stderr is %q; want one line", stderr)
+			}
+			for _, want := range []string{entry, field} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %q", stderr, want)
+				}
+			}
+			// Every directory of this test, GOMODCACHE too, lies under one root; a
+			// download would leave the module there as example.com/fga@v1.18.3.
+			filepath.WalkDir(filepath.Dir(t.TempDir()), func(path string, d fs.DirEntry, err error) error {
+				if err == nil && d.IsDir() && d.Name() == "fga@v1.18.3" {
+					t.Errorf("the module was downloaded to %s; the date alone refuses the entry", path)
+				}
+				return nil
+			})
 		})
 	}
 }
