@@ -37,20 +37,25 @@
 # may end a line at a carriage return, so a piece of the image's text after
 # one would stand at a line's start, where '::' opens a workflow command.
 # Exit 1: it did not. One ::error title=smoke:: line naming the definition,
-# the platform and the text expected (Req 5.12), then the last 20 lines of
-# the container's output, standard output and standard error together, in
-# the order the last docker logs read held them, so the reason (a missing
-# library, say) stands under the error. Each of those lines is shown behind
-# the mark '| ': they are text the image prints, which nobody here wrote, and
-# the runner reads a line of a step's output that opens with '::' as a
-# workflow command, so an unmarked line could add an annotation of its own or
-# mask text in the log. A carriage return counts as a line break here, since
-# the runner may end a line at one too, so every piece stands behind the mark
-# and the last 20 are the last 20 pieces. The same when docker run itself
-# refuses (no manifest for the reference, say) and no container exists: the
-# error names the reference, and the last 20 pieces of docker run's standard
-# error stand under it behind the mark; on a start that succeeds, that
-# standard error (the pull's progress) goes on to this script's.
+# the platform and the text expected (Req 5.12), then the container's output,
+# standard output and standard error together, in the order the last docker
+# logs read held them, so the reason (a missing library, say) stands under
+# the error. A carriage return counts as a line break here, since the runner
+# may end a line at one too. The output is shown whole when it holds 20
+# pieces or fewer, otherwise as its first 10 and its last 10 with one line
+#   | ... <n> lines left out ...
+# between them, n the pieces not shown: a loader's error comes first, a
+# crash's last. Measured 2026-12-15: valkey 9.2.2 with libssl.so.3 removed
+# printed 31 lines, the missing library named on the first, which the last
+# 20 alone did not show. Each line is shown behind the mark '| ': they are
+# text the image prints, which nobody here wrote, and the runner reads a line
+# of a step's output that opens with '::' as a workflow command, so an
+# unmarked line could add an annotation of its own or mask text in the log.
+# The same when docker run itself refuses (no manifest for the reference,
+# say) and no container exists: the error names the reference, and docker
+# run's standard error stands under it, shown the same way; on a start that
+# succeeds, that standard error (the pull's progress) goes on to this
+# script's.
 # Exit 2: a usage error, a definition smoke_check refuses (its own line on
 # standard error), or an image.yaml without vars.VERSION.
 set -euo pipefail
@@ -65,6 +70,20 @@ if [ "$#" -ne 4 ]; then
 fi
 ROOT="${1%/}"; DEF="$2"; REF="$3"; PLATFORM="$4"
 LIMIT="${SMOKE_LIMIT:-60}"
+
+# show: the text on standard input as a failure shows it, carriage returns
+# turned into line breaks first: whole when it holds 20 pieces or fewer,
+# otherwise its first 10, the count of those left out and its last 10, each
+# line behind the mark '| ' last. The pieces are read whole before any is
+# printed, so no reader leaves a pipe early and tr never dies of SIGPIPE.
+show() {
+  local pieces
+  mapfile -t pieces < <(tr '\r' '\n')
+  if [ "${#pieces[@]}" -gt 20 ]; then
+    pieces=("${pieces[@]:0:10}" "... $((${#pieces[@]} - 20)) lines left out ..." "${pieces[@]: -10}")
+  fi
+  [ "${#pieces[@]}" -eq 0 ] || printf '| %s\n' "${pieces[@]}"
+}
 
 check=$(smoke_check "$ROOT" "$DEF")
 text=""; args=(); entrypoint=()
@@ -98,7 +117,7 @@ runerr=$(mktemp)
 if ! cid=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --platform "$PLATFORM" "${before[@]}" "$REF" "${after[@]}" "${args[@]}" 2>"$runerr"); then
   echo "::error title=smoke::${DEF} ${PLATFORM}: docker could not start ${REF}, so it never printed '${text}' (Req 5.12)"
-  tr '\r' '\n' <"$runerr" | tail -n 20 | sed 's/^/| /'
+  show <"$runerr"
   rm -f "$runerr"
   exit 1
 fi
@@ -118,5 +137,5 @@ while :; do
 done
 
 echo "::error title=smoke::${DEF} ${PLATFORM}: did not print '${text}' (Req 5.12)"
-tr '\r' '\n' <<<"$output" | tail -n 20 | sed 's/^/| /'
+show <<<"$output"
 exit 1
