@@ -1,6 +1,6 @@
 # ADR 0006: The published policies in the kinds Kyverno 1.20 runs
 
-Date: 2026-12-15 · Status: **proposed** (measured 2026-12-15, offline and in spike run 49596694605; accepted by the merge of phase 1's pull request, with the owner's answers to the three points put below) · Requirements: Req 4.6, 4.2, 4.3, 2.23, 2.24, 2.28, 7.8, 7.9, 7.13, 7.14; conductor track `kyverno-policy-kinds_20261209`, task 22.2 · Settles nothing of register row M5's date or cosign's major
+Date: 2026-12-15 · Status: **accepted** (measured 2026-12-15, offline and in spike run 49596694605; phase 1's pull request #537 merged 2026-12-15 as ac3d0c6; the owner's answers to the three points put below, all three A, given on 2026-12-15) · Requirements: Req 4.6, 4.2, 4.3, 2.23, 2.24, 2.28, 7.8, 7.9, 7.13, 7.14; conductor track `kyverno-policy-kinds_20261209`, task 22.2 · Settles nothing of register row M5's date or cosign's major
 
 ## Context
 
@@ -55,7 +55,7 @@ Three points, each answered with one letter, for example "a: A, b: A, c: A". Eac
 | **B. Reopen open question 1**, and keep today's verdict with a policy of this repository's own beside the set: non-root also in a user namespace | fails, naming this repository's policy | this repository's own CEL text again, which the answer of 2026-12-09 avoided; a rule stricter than the standard; one more policy, fixture and self-test row in phase 4 |
 | **C. Keep today's state:** the built-in check stays and the pin is held at 1.19 (the other choice of 2026-12-09) | fails, naming `require-nonroot` | the restricted standard stays in a kind 1.20 does not run, so #411 stays open and a consumer on Kyverno 1.20 cannot install that file; it reverses the owner's decision of 2026-12-09 for this policy |
 
-**Recommendation: A.** The point of the carried set is the standard as Kubernetes publishes it; running in a user namespace is more isolation, not less; FR-7 named this difference before it was measured.
+**The owner's answer, 2026-12-15: A.** **Recommendation: A.** The point of the carried set is the standard as Kubernetes publishes it; running in a user namespace is more isolation, not less; FR-7 named this difference before it was measured.
 
 ### (b) The carried set's shape
 
@@ -76,7 +76,7 @@ Costs:
 - **C** keeps eighteen controls at the gate when one file breaks. But `chart.yml` carries nineteen paths, and a file upstream adds is not applied until someone adds its path, without a word.
 - Keeping today's file with the built-in check is not a shape of the carried set; it is option C of point (a).
 
-**Recommendation: A.** The case that hurts A hurts B the same way, and the required self-test turns red on the same pull request; C trades that loud failure for a quiet gap when upstream adds a policy.
+**The owner's answer, 2026-12-15: A.** **Recommendation: A.** The case that hurts A hurts B the same way, and the required self-test turns red on the same pull request; C trades that loud failure for a quiet gap when upstream adds a policy.
 
 ### (c) Open question 4 and register row M5
 
@@ -97,7 +97,7 @@ Costs:
 | **B. Leave M5 for its date** | M5 still names `type: SigstoreBundle`, which no policy here has after phase 5; a reviewer who does not find this note lets the move go, and the next daily proof refuses each re-attested v2 digest, its v2 SBOM unread | nothing now; the findings live in the note only |
 | **C. A, and report the bundle-mode signature finding upstream now** (an issue on kyverno/kyverno: `verifyImageSignatures` counts an attestation bundle as a signature) | as A, and Kyverno's maintainers know of it; a fix upstream may remove the second plan item before 2027 | as A, plus an issue in another project's tracker, which is the owner's act |
 
-**Recommendation: A.** Neither finding bites before the catalogue writes a v3 bundle, and M5 is where that move is decided; the upstream report of C can follow when the move is planned.
+**The owner's answer, 2026-12-15: A.** **Recommendation: A.** Neither finding bites before the catalogue writes a v3 bundle, and M5 is where that move is decided; the upstream report of C can follow when the move is planned.
 
 ## Consequences
 
