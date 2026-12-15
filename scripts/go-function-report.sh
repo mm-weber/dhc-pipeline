@@ -59,10 +59,11 @@ $ex[1] as $body
 # unverified: lines <advisory id><TAB><reason>, the hand-written entries the step could not check.
 | ($unverified | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join("\t"))})
    | from_entries) as $unv
-# One row per advisory with a finding; its module and version are those the finding names.
+# One row per advisory with a finding. It names every module its findings name, each once with its
+# version: one advisory can affect a dependency and the standard library at once.
 | [ $scan[] | .finding? // empty ]
 | group_by(.osv)
-| map({ id: .[0].osv, module: (.[0].trace[0].module // ""), version: (.[0].trace[0].version // ""),
+| map({ id: .[0].osv, modules: ([ .[].trace[0] | (.module // "") + " " + (.version // "") ] | unique),
         imports: [ $osv[.[0].osv].affected[]?.ecosystem_specific.imports[]? | select(for_binary($body)) ],
         names: ([.[0].osv] + ($osv[.[0].osv].aliases // [])) })
 # The folder's entry exists only while Go's names no function (Req 6.69). Where both have a finding
@@ -82,14 +83,13 @@ $ex[1] as $body
 | (reduce ($body.pkgSymbols[] | select((.pkg // "") as $p | $listed | has($p)))
      as $s ({}; .[$s.pkg][$s.name // ""] = true)) as $held
 | $rows[]
-| .module as $mod
 | $unv[.id] as $why
-# Named under its package, the module's own prefix left out since the module has its column. An
+# Named under its full package path, which says the module a name belongs to. An
 # import without symbols lists the whole package, as govulncheck reads it: every function held.
-| ([ .imports[] | .path as $p | ($p | ltrimstr($mod + "/")) as $pn
+| ([ .imports[] | .path as $p
      | if ((.symbols // []) | length) == 0
-       then (($held[$p] // {}) | keys) | select(length > 0) | "all of " + $pn + ": " + join(", ")
-       else .symbols[] | . as $n | select($held[$p][$n] == true) | $pn + "." + $n end ] | unique) as $present
+       then (($held[$p] // {}) | keys) | select(length > 0) | "all of " + $p + ": " + join(", ")
+       else .symbols[] | . as $n | select($held[$p][$n] == true) | $p + "." + $n end ] | unique) as $present
 # A name the step could not find in the module's source makes the whole list untrusted (Req 6.69),
 # so the row is not measured and names no function, whatever the extract holds.
 | (if $why != null then "not measured: " + $why
@@ -100,7 +100,7 @@ $ex[1] as $body
 | [ $answer, .id, (($osv[.id].aliases // []) | join(", ")),
     (if is_x then "triage/go-advisories"
      else "Go's database" + ((.delete // []) | map("; delete triage/go-advisories/" + . + ".json") | join("")) end),
-    .module, .version, (if $why != null then "" else $present | join(", ") end) ]
+    (.modules | join(", ")), (if $why != null then "" else $present | join(", ") end) ]
 | "| " + join(" | ") + " |"
 JQ
 )
@@ -175,8 +175,8 @@ for arg in "$@"; do
     printf "_no advisory affects the versions of this binary's modules._\n\n"
     continue
   fi
-  printf '| Answer | Advisory | Aliases | Source | Module | Version | Functions |\n'
-  printf '| --- | --- | --- | --- | --- | --- | --- |\n'
+  printf '| Answer | Advisory | Aliases | Source | Modules | Functions |\n'
+  printf '| --- | --- | --- | --- | --- | --- |\n'
   cat "$tmp/rows"
   printf '\n'
 done
