@@ -127,6 +127,42 @@ func TestAdvisoryFunctions_ChecksEveryEntryAfterARefusedOne(t *testing.T) {
 	}
 }
 
+// Req 6.69: a method of a generic type goes by the name Go's vulnerability
+// database gives it, Type.Method with the type parameters left out, for a
+// pointer and for a value receiver. govulncheck v1.6.0 builds its names so
+// (dbFuncName: "func (c C[T]) do -> C.do"; debug/gosym drops the brackets in
+// a binary), and no symbol of Go's database carries a bracket: GO-2026-4403
+// names the generic doInRoot[T any] of os as doInRoot.
+func TestAdvisoryFunctions_FindsAMethodOfAGenericTypeByTypeAndMethod(t *testing.T) {
+	proxy := moduleProxy(t, "example.com/fga", "v1.18.3", map[string]string{
+		"internal/graph/graph.go":  graphGo,
+		"internal/graph/cache.go":  cacheGo,
+		"internal/graph/stream.go": streamGo,
+	})
+	entry := writeEntry(t, "x_DHC-2026-90001", "example.com/fga", "v1.18.3",
+		"example.com/fga/internal/graph",
+		"Stream.Next", "Pair.Key")
+
+	exit, stdout, stderr := runAdvisoryFunctions(t, proxy, entry)
+
+	if exit != 0 {
+		t.Errorf("exit %d; want 0 (stderr: %q)", exit, stderr)
+	}
+	if stderr != "" {
+		t.Errorf("stderr must stay empty; got %q", stderr)
+	}
+	if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, "\n") {
+		t.Errorf("stdout is %q; want one line for the one entry", stdout)
+	}
+	if !strings.Contains(stdout, "x_DHC-2026-90001") {
+		t.Errorf("stdout %q does not name the entry x_DHC-2026-90001", stdout)
+	}
+	// The count stands on its own, not as a digit of the id or the version.
+	if !regexp.MustCompile(`(^|[^\w.])2([^\w.]|$)`).MatchString(stdout) {
+		t.Errorf("stdout %q does not say that 2 functions were found", stdout)
+	}
+}
+
 // graphGo and cacheGo are a package spread over two files, as real ones are:
 // a plain function, a method of a pointer receiver and one of a value receiver.
 const graphGo = `package graph
@@ -145,6 +181,30 @@ const cacheGo = `package graph
 type CachedCheckResolver struct{}
 
 func (r CachedCheckResolver) ResolveCheck() error { return nil }
+`
+
+// streamGo holds two generic types: one with a method of a pointer receiver,
+// one with two type parameters and a method of a value receiver.
+const streamGo = `package graph
+
+type Stream[T any] struct{ items []T }
+
+func (s *Stream[T]) Next() (T, bool) {
+	var zero T
+	if len(s.items) == 0 {
+		return zero, false
+	}
+	item := s.items[0]
+	s.items = s.items[1:]
+	return item, true
+}
+
+type Pair[K comparable, V any] struct {
+	key   K
+	value V
+}
+
+func (p Pair[K, V]) Key() K { return p.key }
 `
 
 // entryForm is an entry of triage/go-advisories/ in the openfga entry's form,
