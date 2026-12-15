@@ -26,6 +26,10 @@ root=$1
 out=$2
 shift 2
 
+# The copies given their symbol back live here, outside <rootfs>, whose files are never written.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
 list=$("$HERE/go-candidates.sh" "$root")
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
@@ -35,10 +39,17 @@ while IFS= read -r rel; do
   dir="$out/${rel//\//_}"
   mkdir -p "$dir"
   sections=$(readelf -S -W "$bin")
-  if grep -qE '[[:space:]]\.symtab([[:space:]]|$)' <<<"$sections"; then
-    govulncheck -mode=extract "$bin" >"$dir/extract.json"
-    for db in "$@"; do
-      govulncheck -mode=binary -db "$db" -format json "$dir/extract.json"
-    done >"$dir/scan.json"
+  read_from=$bin
+  if ! grep -qE '[[:space:]]\.symtab([[:space:]]|$)' <<<"$sections"; then
+    # Stripped: without go:func.* govulncheck reads no function (FR-2), so a copy gets it back.
+    address=$(gofunc-address "$bin")
+    read_from="$tmp/${rel//\//_}"
+    objcopy --add-symbol "go:func.*=$address,global" "$bin" "$read_from"
   fi
+  govulncheck -mode=extract "$read_from" >"$dir/extract.json"
+  # A copy is as large as the binary; it is not kept once read.
+  [ "$read_from" = "$bin" ] || rm -f -- "$read_from"
+  for db in "$@"; do
+    govulncheck -mode=binary -db "$db" -format json "$dir/extract.json"
+  done >"$dir/scan.json"
 done <<<"$list"
