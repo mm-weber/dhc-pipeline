@@ -43,3 +43,23 @@ vulnerabilities:
     statement: "transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218)"
     decided_at: 2026-12-11
     expired_at: 2027-02-08
+  # DRILL (batch 3 pull request A, Req 6.25): the entry above copied for a
+  # second binary with its statement unchanged; the next commit removes it.
+  - id: CVE-2026-137181
+    purls: ["pkg:golang/github.com/openfga/openfga"]
+    paths: ["usr/share/grafana/data/plugins-bundled/zipkin/*"]
+    treatment: transfer
+    owner: mm-weber
+    issue: "https://github.com/grafana/grafana/issues/140218"
+    ref: "LOG.md#2026-12-11-cve-2026-137181-openfga-in-grafanas-server-transferred-to-grafana-460"
+    blocked: "avoidance would remove Grafana's server from the Grafana image.
+              Remediation is closed to us: the definition repackages the
+              official release tarball, so no fetch-phase bump reaches
+              bin/grafana. All seventeen functions the fix changes are in the
+              symbol table and run when an operator enables the zanzana
+              toggle, so not_affected is forbidden (Req 6.14). Fixed upstream
+              on main only (openfga v1.23.0, grafana/grafana#139301, milestone
+              13.4.x); no 13.1.x release carries it"
+    statement: "transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218)"
+    decided_at: 2026-12-11
+    expired_at: 2027-02-08
