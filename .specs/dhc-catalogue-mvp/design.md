@@ -602,7 +602,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      never starts the affected component, Req 6.15), and
      `lint-log-anchors.sh` refuses such a statement without one; where an entry names an
      instrument and a structural basis, the kind is the instrument. The govulncheck JSON
-     per binary is uploaded with the PR scan reports (`gv/*.json` in `scan-<image>`), so
+     per binary is uploaded with the PR scan reports (`gv/` in `scan-<image>`, with the report), so
      it outlives the run. For example, the statement on CVE-2026-100349 reads as
      `function-table`: its entry measured the server's pclntab with `debug/gosym`, and
      govulncheck had no report for the CVE. CI still compares no govulncheck result to a
@@ -2005,7 +2005,9 @@ CI is a second gate nobody designed, and its false negatives would then
 silently pass images. That the evidence exists is gated (finding F21): the
 step "govulncheck evidence gate (Req 6.13)" fails the leg by name when the
 tool did not install after three attempts, the image could not be exported,
-its ELF files could not all be listed, or a Go binary produced no output. For
+its ELF files could not all be listed, a Go binary produced no output, or a
+Go binary could not be read precisely (a refusal of the scan, for example a Go
+release whose layout the restore step does not know; Req 6.16). For
 example, a listed function present in grafana's binary leaves the pull request
 green; a govulncheck that wrote nothing for that binary turns it red, naming
 the binary. The JSON per binary is uploaded with the scan reports.
@@ -2040,8 +2042,8 @@ symbol table govulncheck prints every function the advisory names as found. What
 it needs from the symbol table is one symbol, `go:func.*`, the start of the
 records of inlined copies, and the runtime keeps that address in its own module
 record, which a stripped binary keeps too. So the govulncheck step gains a
-restore step of this repository's own, standard library only (drafted, the
-track's open question 1): it finds the module record by the address of the
+restore step of this repository's own, standard library only (ADR 0007,
+decision 1): it finds the module record by the address of the
 function table, reads the field at the offset the binary's Go release uses (320
 up to go1.26, 344 from go1.27), and prints the address; objcopy gives the symbol
 back to the exported copy, and govulncheck, pinned and unedited, reads that

@@ -85,7 +85,7 @@ case: its `vulnerabilities` must be a non-empty list and the feed's own
 ### Authoring an exception
 
 ```yaml
-# triage/accepted-risk/grafana.yaml (one live entry, quoted whole; comments added)
+# triage/accepted-risk/grafana.yaml (an entry as it stood until 2026-12-10, quoted whole; comments added)
 vulnerabilities:
   - id: CVE-2026-78667
     purls: ["pkg:golang/stdlib"]                  # versionless, survives rebuilds
@@ -213,8 +213,8 @@ could not all be listed, or a Go binary produced no output (finding F21,
 2026-12-02). For example, a listed function present in grafana's binary leaves
 the pull request green and shows in the table below; a govulncheck that crashed
 on that binary turns it red, naming the binary. The JSON govulncheck wrote
-per binary is uploaded with the scan reports (`gv/*.json` in the
-`scan-<image>` artifact), so the evidence outlives the run. The table's
+per binary is uploaded with the scan reports (`gv/` in the
+`scan-<image>` artifact, per Go binary its extract, its scans and any refusal, with the report), so the evidence outlives the run. The table's
 answer column carries the rules:
 
 | Answer | Meaning | Consequence |
@@ -508,7 +508,7 @@ measured. So the `LOG.md` entry it cites carries a line
   shipped binary, shows every function the advisory lists absent: "package
   present, no listed function" or "no listed package present" in
   [the table above](#reachability-evidence-govulncheck). The JSON
-  is in the pull request's `scan-<image>` artifact (`gv/*.json`).
+  is in the pull request's `scan-<image>` artifact (`gv/`, with the report).
 - `callers`: a listed function is present, and the entry shows every call
   into it, with the code that holds the call and why that code never runs in
   this image (Req 6.14, the caller clause above).

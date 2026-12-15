@@ -523,7 +523,7 @@ The heart of the PR path. For each affected definition (matrix), the job:
    version) and the four ways out, strongest first: avoid · fix · prove it
    does not apply · accept/transfer for a bounded time. Scan reports upload
    as artifacts either way, with the govulncheck JSON of each binary
-   (`gv/*.json`).
+   (`gv/`, per Go binary its extract and scans, with the report).
 9. **Evidence gates.** Two steps after the gate fail the job when evidence
    is missing, never on what the evidence says. "govulncheck evidence gate
    (Req 6.13)" fails when step 6 did not produce its evidence (finding F21).
@@ -2537,7 +2537,7 @@ statement by name without one:
 - `govulncheck`: the govulncheck step's report on the shipped binary shows
   every listed function absent, the package present without them or no listed
   package present (the JSON is in the pull request's `scan-<image>`
-  artifact, `gv/*.json`)
+  artifact, `gv/`)
 - `callers`: a listed function is present, and the entry shows every call into
   it, with the code that holds the call and why that code never runs
 - `function-table`: the binary's own tables (pclntab, symbol table,
