@@ -627,5 +627,14 @@ policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    
 check "smoke_check: the text as written, its trailing blank kept, then the argument" "$(printf "text\tv=\${VERSION} \narg\t--version")" "$(smoke_check "$SB" valkey)"
 check "smoke_check: exit 0 on a declared check" "0" "$(smoke_check "$SB" valkey >/dev/null 2>&1; echo $?)"
 
+# 40: grafana's real check replaces the image's entrypoint, grafana server, with grafana, to which --version prints the version and
+#     starts no server: the entrypoint's part comes last, after the text and the argument. The keys are written in the spec table's
+#     order, entrypoint first, so the order printed is the reader's and not the file's
+fresh
+def grafana 'image: ghcr.io/acme/imgs/grafana'
+policy 'active_set: [grafana]' 'smoke:' '  grafana:' '    entrypoint: [grafana]' '    args: [--version]' "    text: 'grafana version \${VERSION}'"
+check "smoke_check: the text, the argument, then the entrypoint's part" "$(printf "text\tgrafana version \${VERSION}\narg\t--version\nentrypoint\tgrafana")" "$(smoke_check "$SB" grafana)"
+check "smoke_check: exit 0 on a check that replaces the entrypoint" "0" "$(smoke_check "$SB" grafana >/dev/null 2>&1; echo $?)"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
