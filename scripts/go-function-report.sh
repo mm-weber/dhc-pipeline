@@ -49,8 +49,12 @@ def for_binary($b):
 # Two rows are one advisory when they share an id or an alias.
 def shares($r): any(.names[]; . as $n | $r.names | any(.[]; . == $n));
 def is_x: .id | startswith("x_");
-# The extract's body is the value that carries pkgSymbols; the header before it does not.
-($ex | map(select(type == "object" and has("pkgSymbols"))) | .[0]) as $body
+# The extract is a header, then the body. Without the body's functions every advisory would read
+# as no listed package present, unmeasured, so a missing or partial body is an input error.
+$ex[1] as $body
+| if ($body | type) != "object" or ($body.pkgSymbols | type) != "array"
+     or ($body.goos | type) != "string" or ($body.goarch | type) != "string"
+  then error("extract.json: no body with pkgSymbols, goos and goarch after its header") else . end
 | ([$scan[] | .osv? // empty | {key: .id, value: .}] | from_entries) as $osv
 # unverified: lines <advisory id><TAB><reason>, the hand-written entries the step could not check.
 | ($unverified | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join("\t"))})
@@ -158,8 +162,13 @@ for arg in "$@"; do
   fi
   unverified=""
   if [ -e "$dir/unverified" ]; then unverified=$(cat "$dir/unverified"); fi
-  jq -nr --slurpfile ex "$dir/extract.json" --slurpfile scan "$dir/scan.json" \
-    --arg unverified "$unverified" "$JQ" >"$tmp/rows"
+  # Input that parses but has another shape fails here; it is named like any input error, and the
+  # walk goes on.
+  if ! jq -nr --slurpfile ex "$dir/extract.json" --slurpfile scan "$dir/scan.json" \
+      --arg unverified "$unverified" "$JQ" >"$tmp/rows" 2>"$tmp/err"; then
+    report_error "$label" "\`$dir\` cannot be read as the step's output: $(head -n1 "$tmp/err")"
+    continue
+  fi
   # Looked and found nothing is evidence, never looked is not: a binary no advisory affects says
   # so in words, where an empty table would read like either.
   if [ ! -s "$tmp/rows" ]; then
