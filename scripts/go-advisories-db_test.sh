@@ -323,6 +323,41 @@ elif ! holds "$SB/db/index/vulns.json" "$vulns_want"; then fail "$name" "exit=$r
 elif ! holds "$SB/db/index/db.json" "$db_want"; then fail "$name" "exit=$rc; index/db.json is not there or does not hold $db_want" "$out" "--- index/db.json:" "$(cat "$SB/db/index/db.json" 2>&1)"
 else expect "$name" 0 "$rc" "$out"; fi
 
+# 3: Go's entry for the same advisory names a function, so ours is left out (Req 6.69: the functions
+# come from Go's entry, and otherwise from ours). GO-2026-7047 shares the alias CVE-2026-137181 with
+# ours. The real one names no function, so this case gives it one import and one symbol (internal/graph,
+# union, one of the seventeen functions of the fix), as Go's entry may come to name them. The database
+# is that of case 2 with this GO-2026-7047, and a db.json earlier than our entry, so that ours read into
+# the index would show there too. After the merge: no ID/x_DHC-2026-137181.json, Go's ID files byte for
+# byte as they were, the three index files holding what they held, exactly one ::notice line naming both
+# ids and saying to delete our entry, ending with (Req 6.69); exit 0, no ::error line.
+name="Go's entry names a function: ours left out, the database as it was, one ::notice naming both ids and saying to delete ours"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/go-advisories" "$SB/db/ID" "$SB/db/index"
+good_entry > "$SB/go-advisories/x_DHC-2026-137181.json"
+go_7047 | jq -c '.affected[0].ecosystem_specific = {imports: [{path: "github.com/openfga/openfga/internal/graph", symbols: ["union"]}]}' > "$SB/db/ID/GO-2026-7047.json"
+go_6609 > "$SB/db/ID/GO-2026-6609.json"
+printf '%s' '{"modified":"2026-12-14T12:00:00Z"}' > "$SB/db/index/db.json"
+printf '%s' '[{"path":"github.com/openfga/openfga","vulns":[{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","fixed":"1.23.0"}]},{"path":"stdlib","vulns":[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","fixed":"1.27.2"}]}]' > "$SB/db/index/modules.json"
+printf '%s' '[{"id":"GO-2026-6609","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-78667"]},{"id":"GO-2026-7047","modified":"0001-01-01T00:00:00Z","aliases":["CVE-2026-137181","GHSA-637h-v79h-mvqf"]}]' > "$SB/db/index/vulns.json"
+cp -R "$SB/db" "$SB/before"
+out=$("$MERGE" "$SB/go-advisories" "$SB/db" 2>&1); rc=$?
+changed=""
+for f in db modules vulns; do holds "$SB/db/index/$f.json" "$(cat "$SB/before/index/$f.json")" || changed="$changed index/$f.json"; done
+notices=$(grep -c '^::notice' <<<"$out")
+said=0
+while IFS= read -r line; do
+  [[ "$line" == "::notice::go-advisories-db: "*" (Req 6.69)" && "$line" == *x_DHC-2026-137181* && "$line" == *GO-2026-7047* && "$line" == *delete* ]] && said=$((said + 1))
+done <<<"$out"
+if grep -q '^::error' <<<"$out"; then fail "$name" "exit=$rc; an ::error line where ours is only left out" "$out"
+elif [ -e "$SB/db/ID/x_DHC-2026-137181.json" ]; then fail "$name" "exit=$rc; ID/x_DHC-2026-137181.json is there, where Go's entry names its functions" "$out"
+elif ! cmp -s "$SB/before/ID/GO-2026-7047.json" "$SB/db/ID/GO-2026-7047.json"; then fail "$name" "exit=$rc; ID/GO-2026-7047.json is not byte for byte as it was" "$out"
+elif ! cmp -s "$SB/before/ID/GO-2026-6609.json" "$SB/db/ID/GO-2026-6609.json"; then fail "$name" "exit=$rc; ID/GO-2026-6609.json is not byte for byte as it was" "$out"
+elif [ -n "$changed" ]; then fail "$name" "exit=$rc; these index files do not hold what they held, though ours is left out:$changed" "$out"
+elif [ "$notices" -ne 1 ]; then fail "$name" "exit=$rc; $notices lines start with '::notice', wanted 1" "$out"
+elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; no line starts with '::notice::go-advisories-db: ', holds x_DHC-2026-137181, GO-2026-7047 and 'delete', and ends with ' (Req 6.69)'" "$out"
+else expect "$name" 0 "$rc" "$out"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all go-advisories-db tests passed"
