@@ -282,7 +282,11 @@ proof_of() { # root, definition
 # naming it and saying to declare its check; Req 5.13), never an empty answer
 # and never a traceback: the start of an image without a check stops with a
 # reason. A policy file without a `smoke:` map, or with an empty one, names no
-# definition and takes the same refusal.
+# definition and takes the same refusal. A text holding a line break is
+# refused by name the same way, with its own reason: the output is one line
+# per field, so the start would take the text's first line for the whole and
+# ask less than the check says. Every refusal comes before any line is
+# printed.
 smoke_check() { # root, definition -> "text\t<text>", then "arg\t<value>" per argument, then "entrypoint\t<part>" per part
   python3 - "${1%/}" "$2" <<'PY'
 import os, sys, yaml
@@ -294,6 +298,8 @@ def refuse(msg):
 check = (doc.get("smoke") or {}).get(name)
 if check is None:
     refuse(f"definition '{name}' has no smoke check; declare its check under smoke:, with the text its start must print")
+if "\n" in check["text"]:
+    refuse(f"the smoke check of '{name}' holds a line break in its text; the output is one line per field, so the start would take the first line for the whole text: write the text on one line")
 print(f"text\t{check['text']}")
 for value in check.get("args") or []:
     print(f"arg\t{value}")
