@@ -310,6 +310,36 @@ elif ! grep -qF -- "listed functions present" <<<"$other"; then fail "$name" "th
 elif grep -qF -- "not measured" <<<"$other"; then fail "$name" "the row for GO-2026-6975 says not measured, which only x_DHC-2026-137181 is" "$other"
 else pass "$name"; fi
 
+# 10: Go's entry naming no function and the folder's entry for the same advisory (FR-5, Req 6.69).
+# The merged database gives govulncheck both: GO-2026-7047, the real line, and x_DHC-2026-137181 cut
+# to internal/graph, both with aliases CVE-2026-137181 and GHSA-637h-v79h-mvqf, a finding at module
+# level each. The folder's entry exists only because Go's names no function, so the two are one
+# advisory and make one row, the folder's: listed functions present, union named, its source
+# triage/go-advisories. A second row, not measured, would put the same advisory down twice.
+name="Go's entry naming no function and the folder's entry share an alias: one row, x_DHC-2026-137181's, listed functions present, source triage/go-advisories"
+SB=$(mktemp -d); SANDBOXES+=("$SB")
+mkdir -p "$SB/grafana"
+extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"NewLocalChecker"}]' > "$SB/grafana/extract.json"
+{ scan_head; osv_go_7047; osv_openfga_graph
+  finding_module GO-2026-7047 "$OPENFGA" v1.18.3 v1.23.0
+  finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0
+} > "$SB/grafana/scan.json"
+run "$GRAFANA_BIN=$SB/grafana"
+sec=$(section "$GRAFANA_BIN")
+rows=$(grep -F -e "CVE-2026-137181" -e "GO-2026-7047" -e "x_DHC-2026-137181" <<<"$sec")
+nrows=$(grep -cF -e "CVE-2026-137181" -e "GO-2026-7047" -e "x_DHC-2026-137181" <<<"$sec")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $REPORT is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qF -- "$GRAFANA_BIN" <<<"$OUT"; then fail "$name" "no line carries the label $GRAFANA_BIN" "$OUT"
+elif [ "$nrows" -ne 1 ]; then fail "$name" "$nrows line(s) in the binary's section carry CVE-2026-137181, GO-2026-7047 or x_DHC-2026-137181, wanted 1" "$sec"
+elif ! grep -qF -- "x_DHC-2026-137181" <<<"$rows"; then fail "$name" "the one row is not x_DHC-2026-137181's" "$rows"
+elif ! grep -qF -- "listed functions present" <<<"$rows"; then fail "$name" "the row does not answer 'listed functions present'" "$rows"
+elif grep -qF -e "package present, no listed function" -e "no listed package present" -e "not measured" <<<"$rows"; then fail "$name" "the row also gives another answer" "$rows"
+elif [ -z "$(offset "$rows" "union")" ]; then fail "$name" "the row does not name union" "$rows"
+elif ! grep -qF -- "triage/go-advisories" <<<"$rows"; then fail "$name" "the row does not name its source triage/go-advisories" "$rows"
+elif grep -qF -- "Go's database" <<<"$rows"; then fail "$name" "the row names Go's database as a source too" "$rows"
+else pass "$name"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL go-function-report tests failed"; exit 1; fi
 echo "all $TOTAL go-function-report tests passed"
