@@ -248,6 +248,30 @@ if fresh "$name" && fault "$name" 's/^      "type": "FIX",$/      "type": "WEB",
   else expect "$name" 1 "$rc" "$out"; fi
 fi
 
+# 6: a file whose name is not its id is refused by name (Req 6.69): the merge of 3.3 writes the entry as
+# ID/<id>.json, so a file named otherwise would hide which file an entry came from. The good entry,
+# unchanged, stored as x_DHC-2026-1.json; its id stays x_DHC-2026-137181. One annotation for that file,
+# its reason naming both. The id starts with the name's x_DHC-2026-1, so the name counts only where no
+# digit follows it, with or without .json.
+name="a file whose name is not its id is refused by name: one ::error line naming the file and the id, no all-green line"
+if fresh "$name"; then
+  good_entry > "$SB/triage/go-advisories/x_DHC-2026-1.json"
+  start="::error file=triage/go-advisories/x_DHC-2026-1.json::lint-go-advisories: "
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  errors=$(grep -c '^::error' <<<"$out")
+  file_named='x_DHC-2026-1([^0-9]|$)'
+  said=0
+  while IFS= read -r line; do
+    [[ "$line" == "$start"*" (Req 6.69)" ]] || continue
+    reason="${line#"$start"}"
+    [[ "$reason" =~ $file_named && "$reason" == *x_DHC-2026-137181* ]] && said=$((said + 1))
+  done <<<"$out"
+  if [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines start with '::error', wanted 1: one file named otherwise than its id" "$out"
+  elif [ "$said" -ne 1 ]; then fail "$name" "exit=$rc; no line starts with '$start' and ends with ' (Req 6.69)' with a reason naming both x_DHC-2026-1 and x_DHC-2026-137181" "$out"
+  elif grep -q '^lint-go-advisories: ' <<<"$out"; then fail "$name" "exit=$rc; an all-green line where a file is named otherwise than its id" "$out"
+  else expect "$name" 1 "$rc" "$out"; fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-go-advisories tests passed"
