@@ -150,6 +150,19 @@ def line_of(ident):
     return 1
 
 
+def own_id_line(index):
+    """The id line of entry index itself, read from the YAML nodes: line_of
+    finds the first entry with that id, which for a repeated id is the other."""
+    for key, value in yaml.compose(text).value:
+        if key.value == "vulnerabilities":
+            node = value.value[index]
+            for k, _ in node.value:
+                if k.value == "id":
+                    return k.start_mark.line + 1
+            return node.start_mark.line + 1
+    return 1
+
+
 
 # (id, path) already claimed, so Req 6.25 can name the entry that claimed it.
 seen_scopes = {}
@@ -194,7 +207,7 @@ for index, entry in enumerate(entries):
     # by id and statement alone, so two entries sharing both cannot be told apart.
     pair = (str(ident), str(entry.get("statement")))
     if pair in seen_statements:
-        print(f"::error file={rel},line={line}::risk treatment (Req 6.25): entry {index} repeats the id '{ident}' and the statement of entry {seen_statements[pair]}; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart")
+        print(f"::error file={rel},line={own_id_line(index)}::risk treatment (Req 6.25): entry {index} repeats the id '{ident}' and the statement of entry {seen_statements[pair]}; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart")
         errors += 1
     else:
         seen_statements[pair] = index
