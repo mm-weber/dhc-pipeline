@@ -238,7 +238,7 @@ for name, entry in entries.items():
         refuse(f"proofs entry '{name}' must be a map with kind (and, for none, a reason), got '{entry}'")
     kind = entry.get("kind", "")
     if kind not in ("chart", "none"):
-        refuse(f"proofs entry '{name}' declares kind '{kind}', which this catalogue does not implement; the kinds are chart and none (design Decision 14 names smoke as the next)")
+        refuse(f"proofs entry '{name}' declares kind '{kind}', which this catalogue does not implement; the kinds are chart and none, and a smoke check is no kind of proof: it is declared under smoke:, beside the proof (design Decision 14, amended 2026-12-15)")
     if kind == "none":
         reason = entry.get("reason")
         if reason is None or not str(reason).strip():
