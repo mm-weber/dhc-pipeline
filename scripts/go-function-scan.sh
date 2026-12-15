@@ -42,7 +42,16 @@ while IFS= read -r rel; do
   read_from=$bin
   if ! grep -qE '[[:space:]]\.symtab([[:space:]]|$)' <<<"$sections"; then
     # Stripped: without go:func.* govulncheck reads no function (FR-2), so a copy gets it back.
-    address=$(gofunc-address "$bin")
+    # A binary it cannot read precisely is refused and read no further: govulncheck's fallback on
+    # a binary without go:func.* prints every function as found (FR-3, Req 6.16).
+    address=$(gofunc-address "$bin" 2>"$tmp/err") && code=0 || code=$?
+    if [ "$code" -ne 0 ]; then
+      reason=$(head -n1 "$tmp/err")
+      reason=${reason#"gofunc-address: $bin: "}
+      [ -n "$reason" ] || reason="gofunc-address exited $code"
+      printf '%s\n' "$reason" >"$dir/refused"
+      continue
+    fi
     read_from="$tmp/${rel//\//_}"
     objcopy --add-symbol "go:func.*=$address,global" "$bin" "$read_from"
   fi
