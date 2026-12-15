@@ -29,8 +29,8 @@
 #       | ... <n> lines left out ...
 #     between them, n the count of pieces not shown (a loader's error comes
 #     first, a crash's last). When docker run itself fails there is no
-#     container: docker's own output follows the line instead, and no
-#     further docker call is made.
+#     container: docker's own output follows the line instead, shown the
+#     same way, and no further docker call is made.
 # Case 1 holds a start that prints its text: valkey's check as the spec's
 # table writes it, against the output valkey 9.2.2 printed when started on
 # 2026-12-15. Case 2 holds a start that does not: the same check against the
@@ -52,16 +52,20 @@
 # Case 14 holds a failed start that printed more lines than are shown: case
 # 2's fault with its whole measured output, word for word, 37 lines with the
 # cause on the first, so the first 10 and the last 10 are shown with one line
-# counting those left out between them.
+# counting those left out between them. Case 15 is a guard, proved by a
+# mutation of smoke.sh when it was written: a refusal of docker run longer
+# than 20 lines is shown the same way.
 #
 # No case runs the real docker. Every case puts a fake docker first on PATH,
 # a script written into its sandbox. It appends each call's arguments to the
 # sandbox's call log, one call per line, the arguments separated by tabs, and
 # answers as the docker CLI does, for the one container it knows:
 #   run          prints the container's id (made up, 64 hex digits); where
-#                the case says the run is refused, prints docker's refusal
-#                on standard error instead and exits 125, as docker run does
-#                when the daemon refuses it, and no container exists
+#                the case says the run is refused, prints the case's
+#                refusal on standard error instead, docker's line 'docker:
+#                Error response from daemon: manifest unknown' unless the
+#                case writes others, and exits 125, as docker run does when
+#                the daemon refuses it, and no container exists
 #   logs <id>    prints the case's fixture output on standard output, or on
 #                standard error where the case says the image wrote it
 #                there, as docker logs replays a container's standard error
@@ -160,10 +164,13 @@ shown() { awk -F'\t' '{ s = ""; for (i = 1; i <= NF; i++) s = s (i > 1 ? " " : "
 # fresh: an empty sandbox, its root to be filled by def and policy, the fake
 # docker in its bin/, its call log empty, its run answering with the id
 # (run_fails false; a case that wants the run refused sets it true after),
-# its logs printing on standard output (logs_stream stdout; a case whose
-# image writes to standard error sets it stderr after)
+# its refusal, printed when it refuses, docker's one line of case 6 (a case
+# that wants other lines writes them with refusal after), its logs printing
+# on standard output (logs_stream stdout; a case whose image writes to
+# standard error sets it stderr after)
 fresh() {
   SB=$(mktemp -d); mkdir -p "$SB/root" "$SB/bin"; : > "$SB/calls"; run_fails=false; logs_stream=stdout
+  printf '%s\n' 'docker: Error response from daemon: manifest unknown' > "$SB/refusal"
   cat > "$SB/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 # the fake docker of scripts/smoke_test.sh: records the call, answers it
@@ -175,7 +182,8 @@ known() { # the call's arguments: its last is the container, the fake's one
 case "${1:-}" in
   run) case "$FAKE_DOCKER_RUN_FAILS" in
       false) printf '%s\n' "$FAKE_DOCKER_ID" ;;
-      true) echo "docker: Error response from daemon: manifest unknown" >&2; exit 125 ;;
+      true) [ -s "${FAKE_DOCKER_REFUSAL:-}" ] || { echo "fake docker: FAKE_DOCKER_REFUSAL names no file holding the refusal, not '${FAKE_DOCKER_REFUSAL:-}'" >&2; exit 1; }
+        cat "$FAKE_DOCKER_REFUSAL" >&2; exit 125 ;;
       *) echo "fake docker: FAKE_DOCKER_RUN_FAILS is true or false, not '$FAKE_DOCKER_RUN_FAILS'" >&2; exit 1 ;;
     esac ;;
   logs) known "$@"
@@ -208,10 +216,14 @@ def() { # the directory under image/, its version
 policy() { printf '%s\n' "$@" > "$SB/root/catalogue-policy.yaml"; }
 # logs: what the fake's docker logs prints, written new, one argument per line
 logs() { printf '%s\n' "$@" > "$SB/logs"; }
+# refusal: what the fake's docker run prints on standard error when it
+# refuses, written new, one argument per line
+refusal() { printf '%s\n' "$@" > "$SB/refusal"; }
 # run: the script on the sandbox's root and the given definition, image
 # reference and platform, the fake first on PATH, answering inspect as the
-# case's running says (true or false), refusing run when its run_fails is
-# true, and printing logs on the stream its logs_stream names. It runs under
+# case's running says (true or false), refusing run with the case's refusal
+# when its run_fails is true, and printing logs on the stream its
+# logs_stream names. It runs under
 # a guard of 90 seconds,
 # past the 60 the contract allows a start, so a script that never ends fails
 # its case instead of holding the suite. A case that wants a shorter limit
@@ -231,7 +243,7 @@ run() { # definition, image reference, platform
   : > "$SB/calls"
   out=$(PATH="$SB/bin:$PATH" FAKE_DOCKER_CALLS="$SB/calls" FAKE_DOCKER_ID="$CID" FAKE_DOCKER_LOGS="$SB/logs" \
     FAKE_DOCKER_RUNNING="$running" FAKE_DOCKER_RUN_FAILS="$run_fails" FAKE_DOCKER_LOGS_STREAM="$logs_stream" \
-    timeout 90 "$SMOKE" "$SB/root" "$@" 2>"$SB/stderr"); rc=$?
+    FAKE_DOCKER_REFUSAL="$SB/refusal" timeout 90 "$SMOKE" "$SB/root" "$@" 2>"$SB/stderr"); rc=$?
   calls=$(cat "$SB/calls")
   all=$(printf '%s' "${out:+$out$'\n'}"; cat "$SB/stderr")
   seen=$({ printf '%s' "${out:+$out$'\n'}" | sed 's/^/stdout: /'; sed 's/^/stderr: /' "$SB/stderr"; [ -z "$calls" ] || shown "$calls"; } \
@@ -518,7 +530,7 @@ want=(run -d --network none --read-only --cap-drop ALL --security-opt no-new-pri
 want_call=$(IFS=$'\t'; printf '%s' "${want[*]}")
 probe_rc=0
 probe_out=$(FAKE_DOCKER_CALLS="$SB/probe" FAKE_DOCKER_ID="$CID" FAKE_DOCKER_LOGS="$SB/logs" FAKE_DOCKER_RUNNING=false \
-  FAKE_DOCKER_RUN_FAILS=true "$SB/bin/docker" run -d "$ref" 2>"$SB/probe_err") || probe_rc=$?
+  FAKE_DOCKER_RUN_FAILS=true FAKE_DOCKER_REFUSAL="$SB/refusal" "$SB/bin/docker" run -d "$ref" 2>"$SB/probe_err") || probe_rc=$?
 # shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
 if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
   || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
@@ -936,6 +948,74 @@ elif [ "${#under[@]}" -ne 21 ]; then
   fail "$name" "exit=$rc; ${#under[@]} lines on standard output after the ::error line, wanted 21: the first 10, the count line, the last 10" "$seen"
 elif [ "$(printf '%s\n' "${under[@]}")" != "$(printf '%s\n' "${want_under[@]}")" ]; then
   fail "$name" "exit=$rc; the 21 lines after the ::error line are not, line for line, the first 10 of the 37 behind '| ', the count line and the last 10 behind '| '" \
+    "$(printf '%s\n' "${want_under[@]}" | sed 's/^/want: /')" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+# 15: a refusal of docker run longer than 20 lines is shown as its first 10 and its last 10 (Req 5.12; a guard).
+# Case 6's path, docker run itself refusing so that no container exists,
+# with a refusal longer than 20 lines: docker's standard error is shown the
+# same way as a container's output, so a cause on its first line stands
+# under the error there too. The refusal is made up, 25 lines: docker's line
+# of case 6, 'docker: Error response from daemon: manifest unknown', first,
+# then 'docker: line <n>' for n from 2 to 25. valkey's check and version as
+# in case 1; no logs fixture, as no container exists to print one. The fake
+# is read back with the sandbox: its run, called directly, prints nothing on
+# standard output, the 25 lines on standard error, and exits 125. Exit 1.
+# Exactly one ::error line over both streams, the script's own, on standard
+# output, of valkey on linux/amd64, holding Req 5.12. On standard output
+# after it: docker's first line behind '| ' first, the line
+# '| ... 5 lines left out ...' (25 - 20 = 5), the last line, 'docker: line
+# 25', behind '| ' last, 21 lines in all; and those 21 are, line for line,
+# lines 1 to 10, the count line and lines 16 to 25. No Python trace
+fresh
+def valkey 9.2.2
+policy 'active_set: [valkey]' 'smoke:' '  valkey:' '    args: [--version]' "    text: 'v=\${VERSION} '"
+refused=('docker: Error response from daemon: manifest unknown')
+for ((n = 2; n <= 25; n++)); do refused+=("docker: line $n"); done
+refusal "${refused[@]}"
+run_fails=true
+running=false
+ref=ghcr.io/acme/imgs/valkey@sha256:5f0c1e2d3b4a59687766554433221100ffeeddccbbaa99887766554433221100
+run valkey "$ref" linux/amd64
+name="a refusal of docker run longer than 20 lines is shown as its first 10 and its last 10: exit 1, one error of valkey on linux/amd64, docker's first line first after it, '| ... 5 lines left out ...', its last line last, 21 lines in all"
+start="::error title=smoke::valkey linux/amd64: "
+marker='| ... 5 lines left out ...'
+errors=$(grep -c '^::error' <<<"$all")
+under=(); found=0
+while IFS= read -r each; do
+  if [ "$found" -eq 0 ]; then [[ "$each" == "$start"* ]] && found=1; continue; fi
+  under+=("$each")
+done <<<"$out"
+first_under="${under[0]:-}"; last_under=""
+[ "${#under[@]}" -gt 0 ] && last_under="${under[${#under[@]}-1]}"
+want_under=()
+for each in "${refused[@]:0:10}"; do want_under+=("| $each"); done
+want_under+=("$marker")
+for each in "${refused[@]:15:10}"; do want_under+=("| $each"); done
+probe_rc=0
+probe_out=$(FAKE_DOCKER_CALLS="$SB/probe" FAKE_DOCKER_ID="$CID" FAKE_DOCKER_LOGS="$SB/logs" FAKE_DOCKER_RUNNING=false \
+  FAKE_DOCKER_RUN_FAILS=true FAKE_DOCKER_REFUSAL="$SB/refusal" "$SB/bin/docker" run -d "$ref" 2>"$SB/probe_err") || probe_rc=$?
+# shellcheck disable=SC2016  # ${VERSION} is the check's own placeholder, read back as written
+if ! reads_as "$SB/root/catalogue-policy.yaml" 'y["smoke"] == {"valkey": {"args": ["--version"], "text": "v=${VERSION} "}}' \
+  || ! reads_as "$SB/root/image/valkey/image.yaml" 'y["image"] == "ghcr.io/acme/imgs/valkey" and y["vars"]["VERSION"] == "9.2.2"' \
+  || [ "${#refused[@]}" -ne 25 ] || [ "$(printf '%s\n' "${refused[@]}" | sort -u | wc -l)" -ne 25 ] \
+  || [ "$probe_rc" -ne 125 ] || [ -n "$probe_out" ] || ! [ "$(cat "$SB/probe_err")" = "$(printf '%s\n' "${refused[@]}")" ]; then
+  fail "$name" "the sandbox is not as written: the smoke map is not valkey's check alone, valkey's image.yaml does not read as its image: line and VERSION 9.2.2, the refusal is not 25 distinct lines, or the fake's run, told to refuse, does not print nothing on standard output, the 25 lines on standard error, and exit 125"
+elif [ "$rc" -eq 124 ]; then fail "$name" "smoke.sh did not end within the suite's guard of 90 seconds" "$seen"
+elif ! one_line "$out" "$start" "Req 5.12"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'Req 5.12'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: valkey's start is the one failure" "$seen"
+elif grep -qF 'Traceback' <<<"$all"; then fail "$name" "exit=$rc; a Python trace on standard output or standard error" "$seen"
+elif [ "$first_under" != "| ${refused[0]}" ]; then
+  fail "$name" "exit=$rc; the first line on standard output after the ::error line is not docker's first line behind the mark '| ': a refusal's first line is shown as a container's is" "want: | ${refused[0]}" "$seen"
+elif ! printf '%s\n' "${under[@]}" | grep -qxF -- "$marker"; then
+  fail "$name" "exit=$rc; no line on standard output after the ::error line is the count of the lines left out, 25 - 20 = 5" "want: $marker" "$seen"
+elif [ "$last_under" != "| ${refused[24]}" ]; then
+  fail "$name" "exit=$rc; the last line on standard output after the ::error line is not docker's last line behind the mark '| '" "want: | ${refused[24]}" "$seen"
+elif [ "${#under[@]}" -ne 21 ]; then
+  fail "$name" "exit=$rc; ${#under[@]} lines on standard output after the ::error line, wanted 21: the first 10, the count line, the last 10" "$seen"
+elif [ "$(printf '%s\n' "${under[@]}")" != "$(printf '%s\n' "${want_under[@]}")" ]; then
+  fail "$name" "exit=$rc; the 21 lines after the ::error line are not, line for line, lines 1 to 10 of the refusal behind '| ', the count line and lines 16 to 25 behind '| '" \
     "$(printf '%s\n' "${want_under[@]}" | sed 's/^/want: /')" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
 
