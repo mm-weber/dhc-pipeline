@@ -57,23 +57,93 @@ EOF
 
 snippet() { sed -n "/$1/,/$2/p" "$3"; } # begin-regex end-regex file
 
-# 1: render produces the Kyverno artifact from policy values, no hardcodes
+# 1 (in the image kind since task 22.6, slice 5.1a; Req 2.23, 7.8; spec FR-8;
+#    ADR 0006): render writes the verification policy from the policy file's
+#    values, a policies.kyverno.io/v1 ImageValidatingPolicy named
+#    verify-catalogue-images. It matches image references on the declared
+#    registry alone, and it demands of every image the pod names, in its three
+#    container lists, a signature from one attestor alone: keyless, under the
+#    declared issuer and the releaser's identity. The demand is read in the
+#    form task 1.6 measured, `<images>.all(i, verifyImageSignatures(i,
+#    [attestors.<one>]) > 0)`. The structure is read from the parsed YAML, the
+#    hardcode as text, as case 1b does for the registry policy.
+ivp_parsed() { # question rendered-policy: exit 0 when the parsed structure answers yes
+  python3 - "$@" <<'PY'
+import re, sys, yaml
+question, rendered = sys.argv[1:3]
+ns = "ghcr.io/acme/imgs"
+issuer = "https://issuer.example/oidc"
+releaser = "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main"
+def no(why):
+    print(why); sys.exit(1)
+def flat(text): # an expression with its whitespace taken out
+    return "".join(str(text).split())
+try:
+    doc = yaml.safe_load(open(rendered))
+    spec, meta = doc["spec"], doc.get("metadata") or {}
+except Exception as e:
+    no(f"not a policy with a spec: {e}")
+kind = f"{doc.get('apiVersion')} {doc.get('kind')}"
+if question == "kind":
+    if kind != "policies.kyverno.io/v1 ImageValidatingPolicy":
+        no(f"a {kind}, not a policies.kyverno.io/v1 ImageValidatingPolicy")
+    sys.exit(0)
+if question == "name":
+    if meta.get("name") != "verify-catalogue-images":
+        no(f"metadata.name {meta.get('name')!r}")
+    sys.exit(0)
+if question == "match":
+    got = spec.get("matchImageReferences")
+    if got != [{"glob": f"{ns}/*"}]:
+        no(f"a {kind} with spec.matchImageReferences {got!r}: wanted the one glob {ns}/*")
+    sys.exit(0)
+vals = spec.get("validations")
+calls = [v for v in (vals or []) if isinstance(v, dict) and "verifyImageSignatures" in str(v.get("expression"))]
+if len(calls) != 1:
+    no(f"a {kind} with {len(calls)} validation(s) calling verifyImageSignatures, spec.validations {vals!r}: wanted one")
+form = re.fullmatch(r"(?P<over>.+?)\.all\((?P<v>[A-Za-z_]\w*),verifyImageSignatures\((?P=v),\[attestors\.(?P<a>[A-Za-z_]\w*)\]\)>0\)",
+                    flat(calls[0].get("expression")))
+if not form:
+    no(f"the signature's validation is {calls[0].get('expression')!r}: wanted <images>.all(i, verifyImageSignatures(i, [attestors.<one>]) > 0)")
+if question == "signature":
+    named = [a for a in (spec.get("attestors") or []) if isinstance(a, dict) and a.get("name") == form["a"]]
+    if len(named) != 1:
+        no(f"attestor {form['a']!r} is declared {len(named)} time(s), spec.attestors {spec.get('attestors')!r}")
+    cosign, want = named[0].get("cosign"), [{"subject": releaser, "issuer": issuer}]
+    if (not isinstance(cosign, dict) or any(k in cosign for k in ("key", "certificate"))
+            or not isinstance(cosign.get("keyless"), dict) or cosign["keyless"].get("identities") != want):
+        no(f"attestor {form['a']!r} is {named[0]!r}: wanted cosign.keyless.identities {want!r}, no key and no certificate")
+    sys.exit(0)
+if question == "reach":
+    over = form["over"]
+    ref = re.fullmatch(r"variables\.([A-Za-z_]\w*)", over)
+    if ref:
+        defs = [flat(v.get("expression")) for v in (spec.get("variables") or []) if isinstance(v, dict) and v.get("name") == ref[1]]
+        if len(defs) != 1:
+            no(f"variable {ref[1]!r} is declared {len(defs)} time(s), spec.variables {spec.get('variables')!r}")
+        over = defs[0]
+    missing = [w for w in ("images.containers", "initContainers", "ephemeralContainers") if w not in over]
+    if missing:
+        no(f"the signature is demanded over {over!r}, which does not read {' and '.join(missing)}")
+    sys.exit(0)
+no(f"unknown question {question}")
+PY
+}
 fresh
 out=$("$RENDER" "$SB" 2>&1); rc=$?
 POL="$SB/policies/verify-catalogue-images.yaml"
 if [ "$rc" -ne 0 ]; then fail "render exits 0" "$out"
 elif [ ! -f "$POL" ]; then fail "renders policies/verify-catalogue-images.yaml"
 else pass "render exits 0 and writes the policy artifact"; fi
-for want in \
-  "verifyImages" \
-  "ghcr.io/acme/imgs/*" \
-  "https://issuer.example/oidc" \
-  "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main" \
-  "https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main" \
-  "https://spdx.dev/Document" \
-  "https://openvex.dev/ns"; do
-  grep -qF -- "$want" "$POL" && pass "policy artifact carries $want" || fail "policy artifact carries $want"
-done
+while IFS='|' read -r question name; do
+  if why=$(ivp_parsed "$question" "$POL" 2>&1); then pass "verification policy $name"; else fail "verification policy $name" "$why"; fi
+done <<'EOF'
+kind|is a policies.kyverno.io/v1 ImageValidatingPolicy
+name|is named verify-catalogue-images
+match|matches image references on ghcr.io/acme/imgs/* alone
+signature|demands the signature from one attestor alone, keyless, under the declared issuer and the releaser's identity
+reach|demands the signature of every image in containers, initContainers and ephemeralContainers
+EOF
 grep -qF "mm-weber" "$POL" && fail "policy artifact has no out-of-band hardcode" || pass "policy artifact has no out-of-band hardcode"
 
 # 1b (task 14.1, in the new kind since task 22.4; Req 2.2, 7.8, 7.9): the
@@ -144,22 +214,6 @@ EOF
   grep -qF "mm-weber" "$RR" && fail "registry policy has no out-of-band hardcode" || pass "registry policy has no out-of-band hardcode"
   grep -q "render-verification" "$RR" && pass "registry policy says it is rendered" || fail "registry policy says it is rendered"
 fi
-
-# 2: role separation in the artifact: the SPDX attestation block admits only
-#    the releaser; the rescan identity appears only for openvex
-spdx_block=$(awk '/spdx.dev\/Document/{f=1} f{print} f&&/openvex.dev\/ns/{exit}' "$POL")
-if grep -qF "rescan.yml" <<<"$spdx_block"; then
-  fail "spdx attestor block excludes the re-attester" "$spdx_block"
-else
-  pass "spdx attestor block excludes the re-attester"
-fi
-
-# 2b: "either role" is count: 1. Kyverno's RequiredCount is the number of
-#     entries unless count is set (measured 2026-09-03: a single-role-signed
-#     OpenVEX document failed "requiredCount: 2"); a single-role set needs none.
-vex_block=$(awk '/openvex.dev\/ns/{f=1} f{print}' "$POL")
-grep -qE "^\s+- count: 1$" <<<"$vex_block" && pass "the two-role openvex attestor set says count: 1" || fail "the two-role openvex attestor set says count: 1" "$vex_block"
-grep -qE "^\s+- count:" <<<"$spdx_block" && fail "the single-role spdx attestor set carries no count" "$spdx_block" || pass "the single-role spdx attestor set carries no count"
 
 # 3: snippets rendered between markers in both docs, from policy values
 for doc in "$SB/README.md" "$SB/docs/user-manual.md"; do
@@ -335,76 +389,15 @@ else
 fi
 
 # 9 (task 18.5, slice 4.2.1; Req 2.28, 2.30, 7.9; ADR 0005 as amended
-#    2026-11-13): the provenance mode decides what the verification policy
-#    holds. With release.provenance required the one verifyImages entry gains
-#    one more attestation: the declared predicate type, the releaser's keyless
-#    entry, and the five declared expectations as conditions of equality on
-#    the statement's fields. With report and off the policy is byte for byte
-#    the one rendered before the track. The declared values below differ from
-#    every part of the releaser's identity, so a render that derives them
-#    from the identity fails here.
-PROV_GOLD=$(mktemp)
-cat > "$PROV_GOLD" <<'GOLD'
-# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
-# verification section (Req 7.8); do not edit: edit the policy file and
-# re-render. validate.yml fails on any drift (Req 7.9).
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
-  name: verify-catalogue-images
-  annotations:
-    policies.kyverno.io/title: Verify Catalogue Images
-    policies.kyverno.io/category: dhc-supply-chain
-    policies.kyverno.io/description: >-
-      Admits an image from ghcr.io/acme/imgs solely on a cosign keyless
-      signature from the declared releaser identity, with the required
-      attestations present from their declared roles (Req 2.23).
-spec:
-  validationFailureAction: Enforce
-  background: false
-  webhookTimeoutSeconds: 30
-  rules:
-    - name: require-signature-and-attestations
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      verifyImages:
-        - imageReferences:
-            - "ghcr.io/acme/imgs/*"
-          attestors:
-            - entries:
-                - keyless:
-                    subject: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
-                    issuer: https://issuer.example/oidc
-                    rekor:
-                      url: https://rekor.sigstore.dev
-          attestations:
-            - type: https://spdx.dev/Document
-              attestors:
-                - entries:
-                    - keyless:
-                        subject: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
-                        issuer: https://issuer.example/oidc
-                        rekor:
-                          url: https://rekor.sigstore.dev
-            - type: https://openvex.dev/ns
-              attestors:
-                - count: 1
-                  entries:
-                    - keyless:
-                        subject: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
-                        issuer: https://issuer.example/oidc
-                        rekor:
-                          url: https://rekor.sigstore.dev
-                    - keyless:
-                        subject: https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main
-                        issuer: https://issuer.example/oidc
-                        rekor:
-                          url: https://rekor.sigstore.dev
-GOLD
-
+#    2026-11-13; in the image kind since task 22.6, slice 5.1a): the
+#    provenance mode decides what the verification policy holds. What is held
+#    here holds in either kind: each mode renders, --check passes a tree
+#    rendered under its own mode, a declaration that cannot serve is refused,
+#    and under off a declaration changes nothing in the policy. The demand
+#    under required and the drift between two modes are held in the image
+#    kind by slices 5.2 and 5.3 (plan tasks 5.2 and 5.3). The declared values
+#    below differ from every part of the releaser's identity, so a render that
+#    derives them from the identity fails.
 prov_root() { # mode [fault]: a fresh sandbox in that mode, the declaration whole or faulty
   fresh
   POL="$SB/policies/verify-catalogue-images.yaml"
@@ -430,122 +423,31 @@ EOF
   rm -f "$SB/.declaration"
 }
 
-prov_parsed() { # question rendered-policy earlier-policy: exit 0 when the parsed structure answers yes
-  python3 - "$@" <<'PY'
-import copy, sys, yaml
-question, rendered, earlier = sys.argv[1:4]
-def no(why):
-    print(why); sys.exit(1)
-try:
-    doc = yaml.safe_load(open(rendered))
-    rules = doc["spec"]["rules"]
-    entries = rules[0]["verifyImages"]
-except Exception as e:
-    no(f"not a policy with a verifyImages rule: {e}")
-gold = yaml.safe_load(open(earlier))
-gold_atts = gold["spec"]["rules"][0]["verifyImages"][0]["attestations"]
-atts = entries[0].get("attestations") or []
-releaser = "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main"
-want_attestors = [{"entries": [{"keyless": {
-    "subject": releaser,
-    "issuer": "https://issuer.example/oidc",
-    "rekor": {"url": "https://rekor.sigstore.dev"}}}]}]
-want_conditions = [{"all": [
-    {"key": "{{ runDetails.builder.id }}", "operator": "Equals",
-     "value": "https://github.com/acme/builders/.github/workflows/release.yml@refs/tags/v7"},
-    {"key": "{{ buildDefinition.buildType }}", "operator": "Equals",
-     "value": "https://buildtypes.example/workflow/v9"},
-    {"key": "{{ buildDefinition.externalParameters.workflow.repository }}", "operator": "Equals",
-     "value": "https://github.com/acme/source"},
-    {"key": "{{ buildDefinition.externalParameters.workflow.path }}", "operator": "Equals",
-     "value": ".github/workflows/release.yml"},
-    {"key": "{{ buildDefinition.externalParameters.workflow.ref }}", "operator": "Equals",
-     "value": "refs/heads/stable"},
-]}]
-if question == "one-entry":
-    if len(rules) != 1 or len(entries) != 1:
-        no(f"{len(rules)} rule(s), {len(entries)} verifyImages entr(ies) in the first")
-    sys.exit(0)
-if question == "rest-unchanged":
-    cut = copy.deepcopy(doc)
-    cut["spec"]["rules"][0]["verifyImages"][0]["attestations"] = atts[:len(gold_atts)]
-    if cut != gold:
-        no("the policy differs from the earlier one outside the added attestation")
-    sys.exit(0)
-if len(atts) != len(gold_atts) + 1 or atts[:len(gold_atts)] != gold_atts:
-    no(f"{len(atts)} attestation(s), types {[a.get('type') for a in atts]}: wanted the earlier {len(gold_atts)} and one more after them")
-added = atts[-1]
-if question == "one-more":
-    sys.exit(0)
-if question == "type":
-    if added.get("type") != "https://slsa.dev/provenance/v1" or sorted(added) != ["attestors", "conditions", "type"]:
-        no(f"type {added.get('type')!r}, keys {sorted(added)}")
-    sys.exit(0)
-if question == "attestor":
-    if added.get("attestors") != want_attestors:
-        no(yaml.safe_dump(added.get("attestors")))
-    sys.exit(0)
-if question == "conditions":
-    if added.get("conditions") != want_conditions:
-        no(yaml.safe_dump(added.get("conditions"), width=200))
-    sys.exit(0)
-no(f"unknown question {question}")
-PY
-}
-
-# 9a: required renders the attestation, asserted on the parsed structure
+# 9a: required renders the policy
 prov_root required
 out=$("$RENDER" "$SB" 2>&1); rc=$?
 [ "$rc" -eq 0 ] && [ -f "$POL" ] && pass "provenance required: render exits 0 and writes the policy" || fail "provenance required: render exits 0 and writes the policy" "exit=$rc" "$out"
-while IFS='|' read -r question name; do
-  if why=$(prov_parsed "$question" "$POL" "$PROV_GOLD" 2>&1); then pass "provenance required: $name"; else fail "provenance required: $name" "$why"; fi
-done <<'EOF'
-one-entry|the policy parses and holds one rule with one verifyImages entry
-one-more|the entry holds the earlier attestations and one more after them
-type|the added attestation is of the declared predicate type, with attestors and conditions beside it
-attestor|the added attestation's one attestor is the releaser's keyless entry under the declared issuer
-conditions|the added attestation's conditions are the five declared values, each Equals, keyed inside the predicate
-rest-unchanged|outside the added attestation the policy is the earlier one
-EOF
 
-# 9b: report and off render the policy of before the track, byte for byte,
-#     and --check passes a tree rendered under its own mode, in all three
+# 9b: --check passes a tree rendered under its own mode, in all three
 for m in report off required; do
   prov_root "$m"
-  out=$("$RENDER" "$SB" 2>&1); rc=$?
-  if [ "$m" != required ]; then
-    if [ "$rc" -eq 0 ] && cmp -s "$POL" "$PROV_GOLD"; then
-      pass "provenance $m: the policy is byte for byte the earlier one"
-    else
-      fail "provenance $m: the policy is byte for byte the earlier one" "exit=$rc" "$out" "$(diff "$PROV_GOLD" "$POL" 2>&1)"
-    fi
-  fi
+  "$RENDER" "$SB" >/dev/null 2>&1
   out=$("$RENDER" --check "$SB" 2>&1); rc=$?
   [ "$rc" -eq 0 ] && pass "provenance $m: --check passes the tree rendered under it" || fail "provenance $m: --check passes the tree rendered under it" "exit=$rc" "$out"
 done
-
-# 9c: a committed policy rendered under another mode is drift (Req 7.9)
-while read -r committed declared; do
-  prov_root "$committed"
-  "$RENDER" "$SB" >/dev/null 2>&1
-  sed -i "s/^  provenance: $committed\$/  provenance: $declared/" "$SB/catalogue-policy.yaml"
-  out=$("$RENDER" --check "$SB" 2>&1); rc=$?
-  if [ "$rc" -eq 1 ] && grep -qF "policies/verify-catalogue-images.yaml" <<<"$out"; then
-    pass "provenance $declared: --check fails naming the policy rendered under $committed"
-  else
-    fail "provenance $declared: --check fails naming the policy rendered under $committed" "exit=$rc" "$out"
-  fi
-done <<'EOF'
-report required
-required report
-EOF
 
 # 9d: a declaration that cannot serve ends the render: one error line naming
 #     the dotted key, nothing written. Under required since slice 4.2.1 (the
 #     policy rule needs the five values); under report since slice 4.3.1 (the
 #     instruction block's provenance step needs them too), which turned the
 #     nine report lines that wanted exit 0 here into nine refusals. Under off
-#     the same declaration is no error for this file: nothing of it is rendered.
+#     the same declaration is no error for this file: nothing of it is
+#     rendered, so the policy is the one rendered under off with no
+#     declaration at all (until slice 5.1a: the old kind's text of before the
+#     track).
+prov_root off absent
+"$RENDER" "$SB" >/dev/null 2>&1
+OFF_REF=$(mktemp); cp "$POL" "$OFF_REF" 2>/dev/null
 while read -r fault key; do
   for m in required report; do
     prov_root "$m" "$fault"
@@ -560,10 +462,10 @@ while read -r fault key; do
   done
   prov_root off "$fault"
   out=$("$RENDER" "$SB" 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && cmp -s "$POL" "$PROV_GOLD"; then
-    pass "provenance off: a declaration with $fault is no error, the policy the earlier one"
+  if [ "$rc" -eq 0 ] && [ -s "$OFF_REF" ] && cmp -s "$POL" "$OFF_REF"; then
+    pass "provenance off: a declaration with $fault is no error, the policy the one rendered under off without a declaration"
   else
-    fail "provenance off: a declaration with $fault is no error, the policy the earlier one" "exit=$rc" "$out"
+    fail "provenance off: a declaration with $fault is no error, the policy the one rendered under off without a declaration" "exit=$rc" "$out" "$(diff "$OFF_REF" "$POL" 2>&1)"
   fi
 done <<'EOF'
 absent verification.provenance
@@ -576,7 +478,7 @@ number verification.provenance.expectations.build_type
 empty verification.provenance.expectations.workflow_path
 predicate verification.provenance.predicate_type
 EOF
-rm -f "$PROV_GOLD"
+rm -f "$OFF_REF"
 
 # 10 (task 18.5, slice 4.3.1; Req 2.25, 2.30, 7.9; spec FR-4; ADR 0005
 #    decision 2): the provenance mode decides what the instruction block holds.
@@ -829,22 +731,15 @@ rm -rf "$STEPDIR"
 # 11 (task 21.3, slice 1.2; Req 7.13, 7.8; spec FR-2): the log's address in
 #    the verification policy is the declared one, verification.rekor. The
 #    sandbox declares another log than the public one, so a render that holds
-#    the address as text of its own fails here. Every attestor carries it: as
-#    many url lines of the declared log as keyless entries, both counted from
-#    the rendered policy, and the public log's host nowhere. Under required
-#    too, where the provenance attestation brings one more attestor.
+#    the address as text of its own fails here: the public log's host stands
+#    nowhere in the policy, under off and under required. That every attestor
+#    names the declared log is held in the image kind by slice 5.1d (plan
+#    task 5.1); until slice 5.1a it was counted on the old kind's keyless
+#    entries.
 for m in off required; do
   prov_root "$m"
   sed -i 's#^  rekor: https://rekor.sigstore.dev$#  rekor: https://rekor.example.org#' "$SB/catalogue-policy.yaml"
   out=$("$RENDER" "$SB" 2>&1); rc=$?
-  entries=$(grep -cE '^ +- keyless:$' "$POL" 2>/dev/null)
-  declared=$(grep -cE '^ +url: https://rekor\.example\.org$' "$POL" 2>/dev/null)
-  if [ "${entries:-0}" -gt 0 ] && [ "$declared" = "$entries" ]; then
-    pass "another log declared (provenance $m): every attestor's log address is verification.rekor"
-  else
-    fail "another log declared (provenance $m): every attestor's log address is verification.rekor" "exit=$rc" "$out" \
-      "keyless entries: ${entries:-none}, url lines of the declared log: ${declared:-none}" "$(grep -nE '^ +url: ' "$POL" 2>&1)"
-  fi
   if [ -f "$POL" ] && ! grep -qF "rekor.sigstore.dev" "$POL"; then
     pass "another log declared (provenance $m): the public log's host stands nowhere in the policy"
   else
