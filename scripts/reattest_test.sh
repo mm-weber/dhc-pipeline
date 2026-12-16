@@ -122,6 +122,9 @@ if [ "$*" = "version --format json" ]; then
   printf '{"Version":"0.75.0","VulnerabilityDB":{"Version":2,"UpdatedAt":"%s"}}\n' "$STUB_DB_UPDATED"
   exit 0
 fi
+# Each argument on its own line as well, for the last conversion: "$*" above
+# loses an empty argument.
+printf '%s\n' "$@" > "${STUB_DIR}/trivy-convert-args"
 out=""; while [ $# -gt 0 ]; do case "$1" in --output) out="$2"; shift;; esac; last="$1"; shift; done
 cp "$last" "$out"
 STUB
@@ -810,6 +813,38 @@ no verification.rekor key|/^  rekor: /d
 verification.rekor without a value|s/^  rekor: .*$/  rekor:/
 verification.rekor an empty string|s/^  rekor: .*$/  rekor: ""/
 EOF
+
+# 23: the re-attestation converts today's report as the release does, through
+#     scripts/convert-vuln-report.sh: no settings file, no ignore file or
+#     policy, and the policy's aperture (Req 6.70 as widened in #539, 6.49).
+#     Measured on Trivy 0.77.0 offline on 2026-12-16: a trivy.yaml or a TRIVY_
+#     variable cut the signed record from 22 findings to 6 or removed a
+#     finding from it; with these four flags all 22 stayed. The sandbox's
+#     policy declares an aperture of its own, with MEDIUM, and the database
+#     address the fixture exports, and the run starts in the root as rescan.yml
+#     runs it (scripts/reattest.sh . from the checkout): the aperture read is
+#     the root's, not the policy of the directory the suite was started from.
+fresh; new_digest
+cat >> "$SB/root/catalogue-policy.yaml" <<EOF2
+triage:
+  aperture: [CRITICAL, HIGH, MEDIUM]
+  ceilings: {CRITICAL: 30d, HIGH: 90d, MEDIUM: 180d}
+  kev_ceiling: 14d
+  expiry_warning: 14d
+  kev_feed: https://example.invalid/kev.json
+feeds:
+  trivy-db: $DB_REPO
+EOF2
+out=$(cd "$SB/root" && run); rc=$?
+[ "$rc" -eq 0 ] && pass "the re-attestation exits 0" || fail "the re-attestation exits 0" "rc=$rc" "$out"
+conv_follows() { # label, flag, the argument that must come next in the last trivy convert call
+  awk -v f="$2" -v v="$3" 'p && $0 == v { found = 1 } { p = ($0 == f) } END { exit !found }' "$SB/trivy-convert-args" 2>/dev/null \
+    && pass "$1" || fail "$1" "$(sed 's/^$/<empty>/' "$SB/trivy-convert-args" 2>/dev/null || echo '<trivy convert not called>')"
+}
+conv_follows "its trivy convert: --config gets an empty argument" --config ""
+conv_follows "--ignorefile gets an empty argument" --ignorefile ""
+conv_follows "--ignore-policy gets an empty argument" --ignore-policy ""
+conv_follows "--severity gets the root's aperture, in its order" --severity "CRITICAL,HIGH,MEDIUM"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
