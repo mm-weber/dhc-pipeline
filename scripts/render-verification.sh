@@ -132,6 +132,34 @@ att = required["attestations"]
 def attestor(role):
     return role.replace("-", "")
 
+# The attestations demanded of every image (Req 2.23), each named by its
+# cosign alias (task 1.7) and demanded by one validation over the attestors
+# of its declared roles: one call over that list with `> 0` is one verified
+# attestation from any of them (ADR 0006).
+LABEL = {"spdxjson": "SPDX SBOM"}
+demanded = [alias for alias in LABEL if alias in att]
+named = list(dict.fromkeys([sig_role] + [r for alias in demanded for r in att[alias]]))
+attestors_text = "".join(
+    f"    - name: {attestor(r)}\n"
+    f"      cosign:\n"
+    f"        keyless:\n"
+    f"          identities:\n"
+    f"            - subject: {roles[r]['identity']}\n"
+    f"              issuer: {issuer}\n"
+    for r in named
+)
+attestations_text = "".join(
+    f"    - name: {alias}\n      intoto:\n        type: {PREDICATE[alias]}\n" for alias in demanded
+)
+demands_text = "".join(
+    f"    - expression: >-\n"
+    f"        variables.refs.all(image, verifyAttestationSignatures(image, attestations.{alias}, "
+    f"[{', '.join('attestors.' + attestor(r) for r in att[alias])}]) > 0)\n"
+    f"      message: >-\n"
+    f"        no {LABEL[alias]} attestation from {' or '.join('the ' + r for r in att[alias])} (Req 2.23)\n"
+    for alias in demanded
+)
+
 kyverno_text = f"""# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
 # verification section (Req 7.8); do not edit: edit the policy file and
 # re-render. validate.yml fails on any drift (Req 7.9).
@@ -162,13 +190,8 @@ spec:
   matchImageReferences:
     - glob: "{registry}/*"
   attestors:
-    - name: {attestor(sig_role)}
-      cosign:
-        keyless:
-          identities:
-            - subject: {roles[sig_role]['identity']}
-              issuer: {issuer}
-  variables:
+{attestors_text}  attestations:
+{attestations_text}  variables:
     - name: refs
       expression: >-
         images.containers + images.?initContainers.orValue([]) + images.?ephemeralContainers.orValue([])
@@ -177,7 +200,7 @@ spec:
         variables.refs.all(image, verifyImageSignatures(image, [attestors.{attestor(sig_role)}]) > 0)
       message: >-
         the image carries no signature from the releaser (Req 2.23)
-"""
+{demands_text}"""
 
 rel = roles[sig_role]["identity"]
 vex_roles = att.get("openvex", [sig_role])
