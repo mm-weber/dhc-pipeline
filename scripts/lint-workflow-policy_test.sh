@@ -1572,6 +1572,37 @@ EOF
   if [ $? -eq 0 ]; then pass "$t"; else fail "$t" "exit=$rc" "$out"; fi
 done
 
+# 38 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): the
+# command string of bash -c or sh -c is a script of its own, so a setting at
+# a command start inside it steers what it runs as one in the run text does.
+# Since the lint reads a NAME= only at a command start (to pass the false
+# alarms of case 36), the string is read as run text too. Each input in a
+# fresh sandbox, refused naming the step and the name: (a) export inside
+# bash -c '...', (b) an assignment before a command inside sh -c "...".
+for form in bash-c sh-c; do
+  fresh
+  case "$form" in
+    bash-c) steps_line scan <<'EOF'
+    steps:
+      - name: scan in a subshell
+        run: |
+          set -eu
+          bash -c 'export HOME=/x; trivy image x'
+EOF
+      t="export HOME inside bash -c '...' fails naming the step and HOME"; step="step 'scan in a subshell'"; name=HOME ;;
+    sh-c) steps_line scan <<'EOF'
+    steps:
+      - name: scan in sh
+        run: |
+          set -eu
+          sh -c "XDG_CACHE_HOME=/tmp/c scripts/scan-image.sh image grafana vex report.json"
+EOF
+      t="XDG_CACHE_HOME before a command inside sh -c \"...\" fails naming the step and the name"; step="step 'scan in sh'"; name=XDG_CACHE_HOME ;;
+  esac
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if steer_error "job 'scan'" "$step" "$name"; then pass "$t"; else fail "$t" "exit=$rc" "$out"; fi
+done
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
