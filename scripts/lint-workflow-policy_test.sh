@@ -1503,6 +1503,75 @@ else
   fail "NAME= printed, handed to docker run -e or written to another file passes" "exit=$rc" "$out"
 fi
 
+# 37 (Req 7.10 as amended by task 21.3 and widened in #544; the owner's option
+# A of 2026-12-16): a declared name, set again below the top level, fails as
+# set again wherever the steering rule now reads a setting. The declared name
+# is TRIVY_DB_REPOSITORY, as in build.yml and rescan.yml: the steering rule
+# passes it over because it is declared, so only the set-again rule can catch
+# it. Each place in a fresh sandbox, each refused naming the place and saying
+# again: (a) the environment file in the NAME<<EOF form (review probe P27),
+# (b) a job container's env block, (c) a step's shell line. And (d) a whole
+# comment line that names the variable with a value sets nothing and passes.
+declare_trivy_db() {  # the sandbox's declared top-level variable becomes TRIVY_DB_REPOSITORY, in cron.yml and its declaration
+  sed -i 's#SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2#TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2#' \
+    "$SB/.github/workflows/cron.yml" "$SB/catalogue-policy.yaml"
+  reads_as "$SB/.github/workflows/cron.yml" 'y["env"] == {"TRIVY_DB_REPOSITORY": "ghcr.io/aquasecurity/trivy-db:2"}' \
+    && reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["cron.yml"]["env"] == {"TRIVY_DB_REPOSITORY": "ghcr.io/aquasecurity/trivy-db:2"}'
+}
+for place in env-file container-env shell-line comment; do
+  fresh
+  if ! declare_trivy_db; then
+    fail "the declared TRIVY_DB_REPOSITORY set again ($place)" "the sandbox edit did not go in: cron.yml or its declaration does not hold TRIVY_DB_REPOSITORY alone"
+    continue
+  fi
+  case "$place" in
+    env-file) steps_line scan <<'EOF'
+    steps:
+      - name: mirror the database
+        run: |
+          set -eu
+          printf '%s\n' 'TRIVY_DB_REPOSITORY<<E' 'other.example/db:2' 'E' >> "$GITHUB_ENV"
+EOF
+      ;;
+    container-env) steps_line scan <<'EOF'
+    container:
+      image: alpine
+      env:
+        TRIVY_DB_REPOSITORY: other.example/db:2
+    steps: [{run: "true"}]
+EOF
+      ;;
+    shell-line) steps_line scan <<'EOF'
+    steps:
+      - name: scan through the mirror
+        shell: env TRIVY_DB_REPOSITORY=other.example/db:2 bash -e {0}
+        run: "true"
+EOF
+      ;;
+    comment) steps_line scan <<'EOF'
+    steps:
+      - name: scan the image
+        run: |
+          set -eu
+          # TRIVY_DB_REPOSITORY=other.example/db:2 was the old mirror
+          scripts/scan-image.sh "$IMAGE" grafana vex report.json
+EOF
+      ;;
+  esac
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  case "$place" in
+    env-file)      t="the declared TRIVY_DB_REPOSITORY written to the environment file as NAME<<EOF fails as set again, naming the step"
+                   steer_error "job 'scan'" "step 'mirror the database'" TRIVY_DB_REPOSITORY again ;;
+    container-env) t="the declared TRIVY_DB_REPOSITORY in a job container's env block fails as set again, naming the job"
+                   steer_error "job 'scan'" TRIVY_DB_REPOSITORY again ;;
+    shell-line)    t="the declared TRIVY_DB_REPOSITORY on a step's shell line fails as set again, naming the step"
+                   steer_error "job 'scan'" "step 'scan through the mirror'" TRIVY_DB_REPOSITORY again ;;
+    comment)       t="a comment line naming the declared TRIVY_DB_REPOSITORY with a value passes"
+                   left_alone ;;
+  esac
+  if [ $? -eq 0 ]; then pass "$t"; else fail "$t" "exit=$rc" "$out"; fi
+done
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
