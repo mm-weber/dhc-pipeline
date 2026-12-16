@@ -198,6 +198,7 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # environment file is read below. A declared name set there fails below as
     # set again.
     steers = re.compile(r"TRIVY_|XDG_|BASH_FUNC_|(?:HOME|BASH_ENV)$")
+    shell_c = re.compile(r"""(?<![\w-])(?:ba)?sh(?:[ \t]+[-+]\w+)*?[ \t]+-\w*c\w*[ \t]+(?:'([^']*)'|"([^"]*)")""")
     def code_of(text):
         return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
     # An exported shell function steers every bash the step starts, each script
@@ -322,8 +323,11 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                     err(wf, f"{place} sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
             # A whole comment line (first non-blank character `#`) is not
             # code and sets nothing, so the rules below read the run text
-            # without them (the review of #545, F01 and F04).
+            # without them (the review of #545, F01 and F04). The command string
+            # of bash -c or sh -c is a script of its own, so it is read as run
+            # text too, as if it stood on lines of its own.
             run = code_of(step["run"]) if isinstance(step.get("run"), str) else ""
+            run += "".join("\n" + (a or b) for a, b in shell_c.findall(run))
             for name, op in dict.fromkeys(steer_settings(run)):
                 if name not in decl_env:
                     err(wf, f"{place} sets '{name}' in its run text (it holds '{name}{op}'), a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
