@@ -639,5 +639,17 @@ crash_line=$(grep '^::error::consumer-smoke:' <<<"$out" | grep 'vex-portability'
 cp "$SB/policy-plain.yaml" "$SB/root/catalogue-policy.yaml"
 export STUB_GRYPE_JSON="$SB/grype.json"
 
+# 27: a Trivy setting in the step's environment stops the smoke before the
+#     first published recipe step (Req 6.70; the owner's answer of 2026-12-16).
+#     The recipe runs in an empty folder, so no file of the repository reaches
+#     it, but the environment does: on Trivy 0.77.0 TRIVY_SKIP_DIRS took a
+#     report from 22 findings to 0, and the recipe's trivy step would run with
+#     it and be reported ok. The published commands stay as they are.
+out=$(TRIVY_SKIP_DIRS=usr/share/grafana run "$REF"); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_SKIP_DIRS set: the smoke fails" || fail "TRIVY_SKIP_DIRS set: the smoke fails" "rc=$rc" "$out"
+grep '^::error::consumer-smoke: ' <<<"$out" | grep -F "TRIVY_SKIP_DIRS" | grep -qF "Req 6.70" \
+  && pass "its own error line names TRIVY_SKIP_DIRS and Req 6.70" || fail "its own error line names TRIVY_SKIP_DIRS and Req 6.70" "$out"
+[ ! -s "$STUB_ARGV" ] && pass "and no recipe command ran (no cosign, trivy, grype or docker call)" || fail "and no recipe command ran (no cosign, trivy, grype or docker call)" "$(cat "$STUB_ARGV")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
