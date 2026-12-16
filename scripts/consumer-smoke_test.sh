@@ -22,7 +22,7 @@ fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/  
 
 SB=$(mktemp -d); mkdir -p "$SB/bin" "$SB/root/scripts"
 cp "$ROOT/catalogue-policy.yaml" "$SB/root/"
-cp "$HERE/triage-policy.sh" "$HERE/vex-consumer.sh" "$HERE/vex-portability.sh" "$SB/root/scripts/"
+cp "$HERE/triage-policy.sh" "$HERE/trivy-env-check.sh" "$HERE/vex-consumer.sh" "$HERE/vex-portability.sh" "$SB/root/scripts/"
 # The README with the rendered recipe, the real shape
 cat > "$SB/root/README.md" <<'EOF'
 # demo
