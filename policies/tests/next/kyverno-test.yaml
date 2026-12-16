@@ -40,6 +40,10 @@ results:
   - policy: require-image-digest
     resources: [foreign-registry-pod, root-pod, container-root-pod, escalation-pod]
     result: pass
+  # FR-6's Pod, not on main: its ephemeral container's image is digest-pinned, so it passes this one
+  - policy: require-image-digest
+    resources: [foreign-ephemeral-pod]
+    result: pass
   # a tag-only reference
   - policy: require-image-digest
     resources: [tag-pod]
@@ -75,6 +79,10 @@ results:
   # an image outside the namespace
   - policy: restrict-registries
     resources: [foreign-registry-pod]
+    result: fail
+  # FR-6's Pod, not on main: its ephemeral container's image is outside the namespace
+  - policy: restrict-registries
+    resources: [foreign-ephemeral-pod]
     result: fail
   # Deployments: the pod template is reached without an autogen- rule (task 1.2)
   - policy: restrict-registries
