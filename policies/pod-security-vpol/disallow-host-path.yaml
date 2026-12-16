@@ -3,7 +3,7 @@ kind: ValidatingPolicy
 metadata:
   name: disallow-host-path
   annotations:
-    policies.kyverno.io/title: Disallow hostpath in ValidatingPolicy
+    policies.kyverno.io/title: Disallow hostPath in ValidatingPolicy
     policies.kyverno.io/category: Pod Security Standards (Baseline) in ValidatingPolicy
     policies.kyverno.io/severity: medium
     policies.kyverno.io/subject: Pod,Volume
