@@ -86,11 +86,18 @@ mapfile -t OTHERS < <("$HERE/triage-policy.sh" "$ROOT" other-consumers)
 
 # The recipe already runs in an empty folder, so no file of the repository
 # reaches it; only the step's environment does (Req 6.70).
+# A recipe not run still gets both reports, saying so and why: without them the
+# rescan's summary read zeros, as for a clean run, and a check not made is
+# named, never counted as 0 (rule R10; review of #545, finding 4).
+not_run() {
+  jq -n --arg reason "$1" '{ran: false, reason: $reason}' > "$JSON"
+  printf '#### Consumer smoke test (Req 9.13)\n\n- digest: `%s`\n- recipe: not run, because %s\n\n' "$REF" "$1" > "$OUT"
+}
 env_rc=0; env_reason=$("$HERE/trivy-env-check.sh" "$ROOT") || env_rc=$?
 case "$env_rc" in
   0) ;;
-  1) err "${env_reason}, so the published recipe was not run against ${REF} (Req 6.70)"; exit 1 ;;
-  *) exit 2 ;;
+  1) err "${env_reason}, so the published recipe was not run against ${REF} (Req 6.70)"; not_run "${env_reason} (Req 6.70)"; exit 1 ;;
+  *) not_run "the check of Trivy's environment could not read the policy file; the run's log names the cause (Req 6.70, 7.13)"; exit 2 ;;
 esac
 
 # 1. the recipe, extracted; its published commands run unchanged, one step per
