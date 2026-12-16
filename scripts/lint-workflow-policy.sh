@@ -334,18 +334,21 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             for name in step["env"] if isinstance(step.get("env"), dict) else []:
                 if steers.match(str(name)) and name not in decl_env:
                     err(wf, f"{place} sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
-            for name, op in dict.fromkeys(steer_assigned.findall(step["run"]) if isinstance(step.get("run"), str) else []):
+            # A whole comment line (first non-blank character `#`) is not
+            # code and sets nothing, so the rules below read the run text
+            # without them (the review of #545, F01 and F04).
+            run = "\n".join(l for l in step["run"].splitlines() if not l.lstrip().startswith("#")) if isinstance(step.get("run"), str) else ""
+            for name, op in dict.fromkeys(steer_assigned.findall(run)):
                 if name not in decl_env:
                     err(wf, f"{place} sets '{name}' in its run text (it holds '{name}{op}'), a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
-            run = step["run"] if isinstance(step.get("run"), str) else ""
             allexport_error(place, step.get("shell"), "in its shell line", run)
             allexport_error(place, run, "in its run text", run)
             exported = exported_functions(run) if run else {}
             for fn, how in exported.items():
                 err(wf, f"{place} exports shell function '{fn}' ({how}), which every bash the step starts runs in place of the command '{fn}'")
             # Named once per step: a name reported above is not repeated.
-            said = {n for n, _ in steer_assigned.findall(step["run"])} | {f"BASH_FUNC_{fn}" for fn in exported} if isinstance(step.get("run"), str) else set()
-            for name in dict.fromkeys(steer_word.findall(env_file_text(step["run"])) if isinstance(step.get("run"), str) else []):
+            said = {n for n, _ in steer_assigned.findall(run)} | {f"BASH_FUNC_{fn}" for fn in exported}
+            for name in dict.fromkeys(steer_word.findall(env_file_text(run))):
                 if name not in decl_env and name not in said:
                     err(wf, f"{place} writes '{name}' to the environment file in its run text, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
 
