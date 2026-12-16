@@ -1478,6 +1478,31 @@ else
   fail "comment lines in a run text that mention HOME= and export -f pass" "exit=$rc" "$out"
 fi
 
+# 36 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a
+# NAME= that sets nothing in the step's environment is not refused. The
+# review of #545 found three such false alarms (F02, F03, F05): a name and
+# its value printed to the log, a variable handed to a container started
+# with docker run -e, and a line written to a file another program reads, not
+# to the environment file. All three in one step pass. The settings that do
+# reach the step stay refused: HOME= before a command (case 26), export
+# (case 23), and a line written to the environment file (cases 24 and 33).
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: print and hand on
+        run: |
+          set -eu
+          echo "HOME=$HOME"
+          docker run --rm -e HOME=/tmp/h alpine true
+          printf 'XDG_CACHE_HOME=/cache\n' > app.env
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "NAME= printed, handed to docker run -e or written to another file passes"
+else
+  fail "NAME= printed, handed to docker run -e or written to another file passes" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
