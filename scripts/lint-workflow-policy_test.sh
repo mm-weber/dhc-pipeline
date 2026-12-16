@@ -1082,6 +1082,31 @@ else
   fail "XDG_CACHE_HOME in a step's env block fails naming the workflow, the job, the step and the name" "exit=$rc" "$out"
 fi
 
+# 22 (Req 7.10 as widened in #544): the same refusal in a job's env block,
+# which reaches every step of the job. BASH_ENV names a file bash reads before
+# it runs any non-interactive script, each run step and each script under
+# scripts/ alike, so one file there can replace the trivy command with a
+# function of its own. Undeclared, it fails naming the workflow, the job and
+# the name.
+fresh
+steps_line scan <<'EOF'
+    env:
+      BASH_ENV: /tmp/steer.sh
+    steps: [{run: "true"}]
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" BASH_ENV "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+if [ "$steered" -eq 1 ]; then
+  pass "BASH_ENV in a job's env block fails naming the workflow, the job and the name"
+else
+  fail "BASH_ENV in a job's env block fails naming the workflow, the job and the name" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
