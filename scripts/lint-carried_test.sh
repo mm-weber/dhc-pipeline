@@ -41,7 +41,10 @@
 # its line written by sha256sum and matching: exit 1 and that file's
 # annotation alone, with the reason, nothing on standard error. Case 12
 # guards that such a file, one byte of it changed as well, still has that
-# one annotation and no other.
+# one annotation and no other. Case 13 holds a root with no policies/
+# folder: refused with exit 2 and one usage line on standard error naming
+# the root, as lint-governance-policy.sh refuses a root that is not a
+# directory; no summary line, no annotation.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -571,6 +574,36 @@ elif grep -qE 'deny-alpha\.yaml|deny-beta\.yaml|README\.md|own-rule\.yaml' <<<"$
 elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
 elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
+
+# 13: a root with no policies/ folder is refused, exit 2 (Req 7.14). A root
+# mistyped, or the script run from the wrong folder, holds no carried folder
+# at all; read as one that holds none, it would pass with '0 file(s) in 0
+# carried folder(s)', and validation would be green over nothing. The
+# refusal follows lint-governance-policy.sh, which refuses a root that is
+# not a directory with one line on standard error, 'usage:
+# lint-governance-policy.sh [root]: '<root>' is not a directory', and
+# exit 2: nothing was judged, so neither verdict's line is printed. A fresh
+# sandbox's policies/ folder is removed, so its root is there and holds
+# nothing. The sandbox is read back first: the root is a directory and
+# policies/ is not in it. Then standard error is exactly one line, starting
+# 'usage: lint-carried.sh [root]' and holding the root as given and 'no
+# policies/ folder'; standard output is empty, so no summary line and no
+# annotation, and no ::error line on either stream; and exit 2
+fresh
+rm -r "$SB/root/policies"
+run
+name="a root with no policies/ folder is refused: exit 2, one usage line on standard error naming the root and saying it has no policies/ folder, nothing on standard output, no ::error line"
+start="usage: lint-carried.sh [root]"
+errlines=$(wc -l <"$SB/stderr")
+errors=$(grep -c '^::error' <<<"$all")
+if [ ! -d "$SB/root" ] || [ -e "$SB/root/policies" ]; then
+  fail "$name" "the sandbox edit did not go in: the root is not a directory, or policies/ is still in it"
+elif ! one_line "$(<"$SB/stderr")" "$start" "$SB/root" "no policies/ folder"; then
+  fail "$name" "exit=$rc; no line of standard error starts with '$start' and holds the root '$SB/root' and 'no policies/ folder'" "$seen"
+elif [ "$errlines" -ne 1 ]; then fail "$name" "exit=$rc; standard error holds $errlines lines, wanted the one refusal" "$seen"
+elif [ -n "$out" ]; then fail "$name" "exit=$rc; standard output is not empty, where nothing was judged: no summary line, no annotation" "$seen"
+elif [ "$errors" -ne 0 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted none: a refusal is no annotation" "$seen"
+else expect "$name" 2 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
