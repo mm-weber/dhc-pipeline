@@ -668,5 +668,16 @@ out=$(TRIVY_VEX=/tmp/elsewhere.openvex.json run "$REF"); rc=$?
 grep '^::error::consumer-smoke: ' <<<"$out" | grep -qF "TRIVY_VEX" && pass "its own error line names TRIVY_VEX" || fail "its own error line names TRIVY_VEX" "$out"
 [ ! -s "$STUB_ARGV" ] && pass "and no recipe command ran" || fail "and no recipe command ran" "$(cat "$STUB_ARGV")"
 
+# 30: when the check cannot read the declared address (its exit 2), the smoke
+#     exits 2 and runs no recipe step (Req 7.13: no address of its own). For
+#     this case only, the policy loses its feeds section (read and written back
+#     with its aliases resolved, so the rest stays as the real file has it),
+#     and is put back after.
+python3 -c 'import sys, yaml; p = sys.argv[1]; d = yaml.safe_load(open(p)); d.pop("feeds"); yaml.safe_dump(d, open(p, "w"))' "$SB/root/catalogue-policy.yaml"
+out=$(TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 run "$REF"); rc=$?
+cp "$SB/policy-plain.yaml" "$SB/root/catalogue-policy.yaml"
+[ "$rc" -eq 2 ] && pass "no feeds.trivy-db with the address set: the smoke exits 2" || fail "no feeds.trivy-db with the address set: the smoke exits 2" "rc=$rc" "$out"
+[ ! -s "$STUB_ARGV" ] && pass "and no recipe command ran" || fail "and no recipe command ran" "$(cat "$STUB_ARGV")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
