@@ -26,5 +26,14 @@ REPORT="$1"; OUT="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APERTURE=$("$HERE/triage-policy.sh" . aperture)
 
+# Nothing in Trivy's environment but the declared database address, as for the
+# scan; the why is in trivy-env-check.sh (Req 6.70, 7.13).
+env_rc=0; env_reason=$("$HERE/trivy-env-check.sh" .) || env_rc=$?
+case "$env_rc" in
+  0) ;;
+  1) echo "::error::convert-vuln-report: ${env_reason}, so ${REPORT} was not converted (Req 6.70)" >&2; exit 1 ;;
+  *) exit 2 ;;
+esac
+
 trivy convert --format cosign-vuln --output "$OUT" \
   --config "" --ignorefile "" --ignore-policy "" --severity "$APERTURE" "$REPORT"
