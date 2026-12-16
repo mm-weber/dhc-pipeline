@@ -1139,6 +1139,36 @@ else
   fail "XDG_CACHE_HOME exported in a run text fails naming the workflow, the job, the step and the name; \$HOME read beside it passes" "exit=$rc" "$out"
 fi
 
+# 24 (Req 7.10 as widened in #544): a steering name written to the job's
+# environment file in its multi-line form, NAME<<DELIMITER, the value, then
+# the delimiter, as GitHub documents it. Every later step of the job runs with
+# it, and the text holds no NAME= for an assignment rule to find. Here
+# TRIVY_SKIP_DIRS, which took a scan from 22 findings to 0 (Req 6.70).
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: skip the grafana tree
+        run: |
+          set -eu
+          {
+            echo "TRIVY_SKIP_DIRS<<EOF"
+            echo "usr/share/grafana"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" "step 'skip the grafana tree'" TRIVY_SKIP_DIRS "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+if [ "$steered" -eq 1 ]; then
+  pass "TRIVY_SKIP_DIRS written to the environment file as NAME<<EOF fails naming the workflow, the job, the step and the name"
+else
+  fail "TRIVY_SKIP_DIRS written to the environment file as NAME<<EOF fails naming the workflow, the job, the step and the name" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
