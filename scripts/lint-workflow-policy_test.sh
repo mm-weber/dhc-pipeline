@@ -1455,6 +1455,29 @@ else
   fail "a job's default shell with -o allexport fails naming the job and saying allexport" "exit=$rc" "$out"
 fi
 
+# 35 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a
+# comment line in a run text is not code, so what it mentions sets nothing.
+# The review of #545 found the lint refusing two (F01, F04): a note that
+# names HOME= and a warning against export -f, which gave eight errors, one
+# per word after it. Refusing a comment is a false alarm, and a lint that
+# raises them gets read past; both lines here pass.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: scan the image
+        run: |
+          set -eu
+          # on the runner HOME=/home/runner
+          # never export -f trivy here: every bash below would run it
+          scripts/scan-image.sh "$IMAGE" grafana vex report.json
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "comment lines in a run text that mention HOME= and export -f pass"
+else
+  fail "comment lines in a run text that mention HOME= and export -f pass" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
