@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Tests for scripts/trivy-env-check.sh: the one check of Trivy's environment,
-# run before every Trivy start (scan-image.sh, vex-consumer.sh's trivy --scan,
-# convert-vuln-report.sh). Trivy reads every TRIVY_ variable as a setting of its
+# run by its three callers before they start Trivy (scan-image.sh,
+# vex-consumer.sh's trivy --scan, convert-vuln-report.sh). It is not run before
+# every Trivy start: the published recipe the consumer smoke step runs starts
+# Trivy without it. Trivy reads every TRIVY_ variable as a setting of its
 # own, and with the flags the callers pass, TRIVY_SKIP_DIRS and three more still
 # emptied a report on Trivy 0.77.0 (Req 6.70). The one variable let through is
 # TRIVY_DB_REPOSITORY, and only with the policy's feeds.trivy-db (Req 7.13).
@@ -74,6 +76,12 @@ SB=$(mktemp -d)
 printf '%s\n' "$TRIAGE" > "$SB/catalogue-policy.yaml"
 chk TRIVY_DB_REPOSITORY=mirror.example/trivy-db:2
 [ "$rc" -eq 2 ] && grep -qF "feeds.trivy-db" <<<"$err" && pass "no feeds.trivy-db with the variable set: exit 2, naming the key" || fail "no feeds.trivy-db with the variable set: exit 2, naming the key" "$(shown)"
+
+# 7: the address is compared whole: one that only contains the declared one,
+#    here the mirror with a character added, is another address and refused.
+fresh
+chk TRIVY_DB_REPOSITORY=mirror.example/trivy-db:2x
+[ "$rc" -eq 1 ] && grep -qF "mirror.example/trivy-db:2x" <<<"$out" && pass "an address that only contains the declared one: exit 1, naming it" || fail "an address that only contains the declared one: exit 1, naming it" "$(shown)"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
