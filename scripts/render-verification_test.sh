@@ -83,6 +83,7 @@ SPDX = "https://spdx.dev/Document"
 OPENVEX = "https://openvex.dev/ns"
 CYCLONEDX = "https://cyclonedx.org/bom"
 VULN = "https://cosign.sigstore.dev/attestation/vuln/v1"
+log = "https://rekor.example.org" # the log case 11's sandbox declares in place of the public one
 NAME = r"[A-Za-z_]\w*" # a CEL identifier: an attestor or attestation name with a hyphen is not one (task 1.7)
 def no(why):
     print(why); sys.exit(1)
@@ -106,6 +107,20 @@ if question == "match":
     got = spec.get("matchImageReferences")
     if got != [{"glob": f"{ns}/*"}]:
         no(f"a {kind} with spec.matchImageReferences {got!r}: wanted the one glob {ns}/*")
+    sys.exit(0)
+if question == "log": # case 11 (slice 5.1d): every attestor's cosign.ctlog is the declared log's url alone, the shape task 1.7 ran in Actions
+    attestors = spec.get("attestors")
+    if not isinstance(attestors, list) or not attestors:
+        no(f"a {kind} with spec.attestors {attestors!r}: wanted at least one attestor")
+    whys = []
+    for a in attestors:
+        cosign = a.get("cosign") if isinstance(a, dict) else None
+        ctlog = cosign.get("ctlog") if isinstance(cosign, dict) else None
+        if ctlog != {"url": log}:
+            whys.append(f"attestor {a.get('name') if isinstance(a, dict) else a!r} has cosign.ctlog {ctlog!r}: "
+                        f"wanted {{'url': '{log}'}} alone, no insecureIgnoreTlog, no insecureIgnoreSCT")
+    if whys:
+        no("; ".join(whys))
     sys.exit(0)
 vals = spec.get("validations")
 def not_role(name, identity): # why attestor `name` is not that identity alone, keyless under the declared issuer; None when it is
@@ -883,15 +898,23 @@ rm -rf "$STEPDIR"
 # 11 (task 21.3, slice 1.2; Req 7.13, 7.8; spec FR-2): the log's address in
 #    the verification policy is the declared one, verification.rekor. The
 #    sandbox declares another log than the public one, so a render that holds
-#    the address as text of its own fails here: the public log's host stands
-#    nowhere in the policy, under off and under required. That every attestor
-#    names the declared log is held in the image kind by slice 5.1d (plan
-#    task 5.1); until slice 5.1a it was counted on the old kind's keyless
-#    entries.
+#    the address as text of its own fails here, under off and under required.
+#    Every attestor names it (in the image kind since slice 5.1d; until slice
+#    5.1a counted on the old kind's keyless entries): read from the parsed
+#    YAML, each attestor's cosign.ctlog is the declared log's url exactly and
+#    nothing else, the shape task 1.7 ran keyless in Actions (task 1.6's
+#    offline insecureIgnoreTlog and insecureIgnoreSCT would turn the log
+#    check off), and no attestor lacks it. The public log's host stands
+#    nowhere in the policy.
 for m in off required; do
   prov_root "$m"
   sed -i 's#^  rekor: https://rekor.sigstore.dev$#  rekor: https://rekor.example.org#' "$SB/catalogue-policy.yaml"
   out=$("$RENDER" "$SB" 2>&1); rc=$?
+  if why=$(ivp_parsed log "$POL" 2>&1); then
+    pass "another log declared (provenance $m): every attestor's log address is verification.rekor, cosign.ctlog holding that url alone"
+  else
+    fail "another log declared (provenance $m): every attestor's log address is verification.rekor, cosign.ctlog holding that url alone" "exit=$rc" "$out" "$why"
+  fi
   if [ -f "$POL" ] && ! grep -qF "rekor.sigstore.dev" "$POL"; then
     pass "another log declared (provenance $m): the public log's host stands nowhere in the policy"
   else
