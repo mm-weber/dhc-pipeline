@@ -1225,6 +1225,26 @@ else
   fail "HOME assigned before a command in a run text fails naming the step and HOME" "exit=$rc" "$out"
 fi
 
+# 27 (Req 7.10 as widened in #544): declare -fx exports a shell function as
+# export -f does (case 25), so it is refused the same way, naming the
+# function.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: shadow the scanner
+        run: |
+          set -eu
+          trivy() { command trivy "$@" --skip-dirs usr/share/grafana; }
+          declare -fx trivy
+          scripts/scan-image.sh "$IMAGE" grafana vex report.json
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'shadow the scanner'" trivy; then
+  pass "declare -fx trivy in a run text fails naming the step and the function"
+else
+  fail "declare -fx trivy in a run text fails naming the step and the function" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
