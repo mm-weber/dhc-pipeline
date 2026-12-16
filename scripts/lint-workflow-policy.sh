@@ -217,12 +217,15 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # widened in #544, the owner's answer of 2026-12-16). Measured on Trivy
     # 0.77.0 offline (second review of #536, finding 3): XDG_CACHE_HOME pointing
     # at an empty database dated to need no update until 2099 gave a scan of 0
-    # findings against 22, and Trivy logged no warning. Read here: a step's env
-    # block. A declared name set there fails above as set again.
+    # findings against 22, and Trivy logged no warning. Read here: a job's and a
+    # step's env block. A declared name set there fails above as set again.
     steers = re.compile(r"TRIVY_|XDG_|BASH_FUNC_|(?:HOME|BASH_ENV)$")
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict):
             continue
+        for name in spec["env"] if isinstance(spec.get("env"), dict) else []:
+            if steers.match(str(name)) and name not in decl_env:
+                err(wf, f"job '{job}' sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
         steps = spec.get("steps")
         for pos, step in enumerate(steps if isinstance(steps, list) else [], 1):
             if not isinstance(step, dict) or not isinstance(step.get("env"), dict):
