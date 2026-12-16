@@ -87,12 +87,14 @@ for dir in "$ROOT"/policies/*/; do
   # before an escaped name), never wider, so no name on the list goes
   # unchecked. A last line without its line break is read as well.
   listed=()
+  lines=()
   if [ -f "$dir/SHA256SUMS" ]; then
     n=0
     while IFS= read -r line || [ -n "$line" ]; do
       n=$((n + 1))
       if [[ "$line" =~ $CHECKSUM_LINE ]]; then
         listed["${BASH_REMATCH[1]}"]=1
+        lines+=("$line")
       else
         echo "::error file=${rel}/SHA256SUMS::lint-carried: ${rel}/SHA256SUMS: line ${n} is not in the form '<sha256 in lowercase hex>  <file name>' that sha256sum writes for a plain name, the one form this check reads, so it holds no file to its checksum (Req 7.14)"
         faults=$((faults + 1))
@@ -107,7 +109,7 @@ for dir in "$ROOT"/policies/*/; do
   # the folder's top alone. find's own failure ends the script, so a part
   # of the folder it cannot read is never passed over in silence. A file
   # whose path is outside NAME_FORM is named for its name and for nothing
-  # else, here or in sha256sum's report below: one annotation per file.
+  # else, here or in the check of its line below: one annotation per file.
   misnamed=()
   files=$(find "$dir" ! -type d | sort)
   while IFS= read -r file; do
@@ -126,30 +128,27 @@ for dir in "$ROOT"/policies/*/; do
       faults=$((faults + 1))
     fi
   done <<<"$files"
-  # sha256sum checks every line of SHA256SUMS from inside the folder, where
-  # its file names are; with --quiet it prints '<file>: FAILED' for each
-  # file whose sha256 differs, '<file>: FAILED open or read' for each it
-  # cannot read, and nothing for one that matches. Its exit and its standard
-  # error, a count of the failures and a line per file it cannot open, are
-  # not passed through: each failure becomes one annotation here.
-  checked=$(cd "$dir" && sha256sum --check --quiet SHA256SUMS 2>/dev/null) || true
-  while IFS= read -r line; do
-    case "$line" in
-      *': FAILED')
-        name="${line%: FAILED}"
-        fault="differs from its recorded checksum in ${rel}/SHA256SUMS; a carried file is upstream's text, unedited: restore it from upstream at the commit its folder records"
-        ;;
-      *': FAILED open or read')
-        name="${line%: FAILED open or read}"
-        fault="is named by a line of ${rel}/SHA256SUMS but is not in the folder, or cannot be read; a carried file taken away takes its line along"
-        ;;
-      *) continue ;;
-    esac
+  # Each readable line of SHA256SUMS, held to its file one line at a time.
+  # The name is the one this script read from the line, never one read out
+  # of sha256sum's report: that report is text for people, and how it
+  # writes a name differs between coreutils releases (the runner's quotes a
+  # name holding a space, validate run 49712533315 on #543). A file whose
+  # line names no readable regular file in the folder is named for that;
+  # otherwise sha256sum --check --status, given that one line from inside
+  # the folder, answers by its exit status alone whether the sha256 differs.
+  for line in "${lines[@]}"; do
+    [[ "$line" =~ $CHECKSUM_LINE ]]
+    name="${BASH_REMATCH[1]}"
     # A file named for its name above has its one annotation already.
     [ -z "${misnamed[$name]:-}" ] || continue
-    echo "::error file=${rel}/${name}::lint-carried: ${rel}/${name}: ${fault} (Req 7.14)"
-    faults=$((faults + 1))
-  done <<<"$checked"
+    if [ ! -f "$dir/$name" ] || [ ! -r "$dir/$name" ]; then
+      echo "::error file=${rel}/${name}::lint-carried: ${rel}/${name}: is named by a line of ${rel}/SHA256SUMS but is not in the folder, or cannot be read; a carried file taken away takes its line along (Req 7.14)"
+      faults=$((faults + 1))
+    elif ! (cd "$dir" && printf '%s\n' "$line" | sha256sum --check --status 2>/dev/null); then
+      echo "::error file=${rel}/${name}::lint-carried: ${rel}/${name}: differs from its recorded checksum in ${rel}/SHA256SUMS; a carried file is upstream's text, unedited: restore it from upstream at the commit its folder records (Req 7.14)"
+      faults=$((faults + 1))
+    fi
+  done
 done
 [ "$faults" -eq 0 ] || exit 1
 
