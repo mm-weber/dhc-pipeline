@@ -1052,6 +1052,36 @@ else
   fail "$t" "exit=$rc" "$out"
 fi
 
+# 21 (Req 7.10 as widened in #544, the owner's answer of 2026-12-16): a
+# variable that steers a tool from outside the scripts is refused where a
+# workflow sets it, unless the policy file declares it. XDG_CACHE_HOME is
+# where Trivy looks for its database: measured on Trivy 0.77.0 offline (the
+# second review of #536, finding 3), one pointing at an empty database whose
+# metadata put the next update in 2099 gave a scan of 0 findings against 22,
+# and Trivy logged no warning. Set in a step's env block, which no check reads
+# today, it fails naming the workflow, the job, the step and the name, as
+# case 14 names a place.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: scan the image
+        run: "true"
+        env:
+          XDG_CACHE_HOME: /tmp/empty-cache
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" "step 'scan the image'" XDG_CACHE_HOME "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+if [ "$steered" -eq 1 ]; then
+  pass "XDG_CACHE_HOME in a step's env block fails naming the workflow, the job, the step and the name"
+else
+  fail "XDG_CACHE_HOME in a step's env block fails naming the workflow, the job, the step and the name" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
