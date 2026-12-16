@@ -1,5 +1,5 @@
 # The policy self-test under Kyverno 1.20, inside policies/tests/ (track
-# kyverno-policy-kinds_20261209, FR-2, FR-4; task 22.3).
+# kyverno-policy-kinds_20261209, FR-2, FR-4, FR-7; tasks 22.3, 22.5).
 #
 # Why a manifest of its own: a row cannot tell the kinds apart. For a
 # new-kind policy `kyverno test` ignores a row's rule and kind, so the rows
@@ -13,13 +13,17 @@
 # Where it sits: under policies/tests/, so FR-3 holds as written (no file
 # added under policies/ outside policies/tests/). The pinned self-test,
 # `kyverno test policies/tests/`, searches subfolders and so also runs these
-# rows under 1.19.2, where they pass. The kyverno-next step names
-# policies/tests/next alone, because 1.20 refuses the old manifest's policies.
+# rows under 1.19.2, where they pass. Since the old manifest went with
+# require-nonroot (task 4.2), this is the one manifest under policies/tests/:
+# the pinned step runs it under 1.19.2, the kyverno-next step under 1.20.
 #
-# Each phase moves one policy and adds it here with its rows, one for every
-# resource in ../resources.yaml (FR-4). Phase 6 moves the pin to 1.20 and
-# folds this manifest back into ../kyverno-test.yaml, one manifest under one
-# pin.
+# What it holds: each policy in its new kind with its verdict on every
+# resource in ../resources.yaml (FR-4), one row per policy and result.
+# require-image-digest moved here in phase 2, restrict-registries in phase 3;
+# in phase 4 the restricted standard took require-nonroot's place as
+# Kyverno's nineteen published policies, carried unedited in
+# ../../pod-security-vpol/ (FR-7). Phase 6 moves the pin to 1.20 and this
+# manifest back to ../kyverno-test.yaml, one manifest under one pin.
 apiVersion: cli.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -27,6 +31,7 @@ metadata:
 policies:
   - ../../require-image-digest.yaml
   - ../../restrict-registries.yaml
+  - ../../pod-security-vpol/
 resources:
   - ../resources.yaml
 results:
@@ -68,7 +73,7 @@ results:
   - policy: restrict-registries
     resources: [good-pod]
     result: pass
-  # pods built to break require-nonroot name images in the namespace and pass this one
+  # pods built to break the restricted standard name images in the namespace and pass this one
   - policy: restrict-registries
     resources: [root-pod, container-root-pod, escalation-pod]
     result: pass
@@ -92,3 +97,138 @@ results:
   - policy: restrict-registries
     resources: [foreign-registry-deployment]
     result: fail
+  # The restricted standard: Kyverno's nineteen published policies, carried
+  # unedited in ../../pod-security-vpol/ (FR-7). Each one's verdict on every
+  # resource, as the set gives it under 1.19.2 and 1.20 alike. A resource fails
+  # when any of them fails, and that verdict is require-nonroot's on main for
+  # each of the thirteen (task 4.2). The seven policies of the restricted level
+  # first.
+  # disallow-capabilities-strict: every container drops ALL
+  - policy: disallow-capabilities-strict
+    resources: [good-pod, foreign-ephemeral-pod, good-deployment, foreign-registry-deployment,
+                container-root-pod, escalation-pod]
+    result: pass
+  # no capabilities.drop: ALL
+  - policy: disallow-capabilities-strict
+    resources: [tag-pod, foreign-registry-pod, root-pod, placeholder-digest-pod, placeholder-init-pod,
+                short-digest-pod, placeholder-deployment]
+    result: fail
+  # disallow-privilege-escalation: every container sets
+  # allowPrivilegeEscalation: false
+  - policy: disallow-privilege-escalation
+    resources: [good-pod, foreign-ephemeral-pod, good-deployment, foreign-registry-deployment,
+                container-root-pod]
+    result: pass
+  # allowPrivilegeEscalation left unset
+  - policy: disallow-privilege-escalation
+    resources: [tag-pod, foreign-registry-pod, root-pod, placeholder-digest-pod, placeholder-init-pod,
+                short-digest-pod, placeholder-deployment, escalation-pod]
+    result: fail
+  # disallow-proc-mount-strict: no resource sets procMount; all thirteen pass
+  # (its failing fixture: task 4.3)
+  - policy: disallow-proc-mount-strict
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  # require-run-as-non-root-user: no runAsUser 0 at pod or container
+  - policy: require-run-as-non-root-user
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, escalation-pod]
+    result: pass
+  # a container with runAsUser: 0 under a pod that says runAsNonRoot (F16)
+  - policy: require-run-as-non-root-user
+    resources: [container-root-pod]
+    result: fail
+  # require-run-as-nonroot: runAsNonRoot true for the pod or for every
+  # container, false nowhere
+  - policy: require-run-as-nonroot
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, escalation-pod]
+    result: pass
+  # runAsNonRoot unset everywhere (root-pod), or false on the container under a
+  # pod that says true (container-root-pod, F16)
+  - policy: require-run-as-nonroot
+    resources: [root-pod, container-root-pod]
+    result: fail
+  # restrict-seccomp-strict: the pod's seccomp profile is RuntimeDefault
+  - policy: restrict-seccomp-strict
+    resources: [good-pod, foreign-ephemeral-pod, good-deployment, foreign-registry-deployment,
+                container-root-pod]
+    result: pass
+  # no seccomp profile at pod or container
+  - policy: restrict-seccomp-strict
+    resources: [tag-pod, foreign-registry-pod, root-pod, placeholder-digest-pod, placeholder-init-pod,
+                short-digest-pod, placeholder-deployment, escalation-pod]
+    result: fail
+  # restrict-volume-types: no resource has a volume; all thirteen pass (its
+  # failing fixture: task 4.3)
+  - policy: restrict-volume-types
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  # The twelve policies of the baseline level: no resource breaks one, so all
+  # thirteen pass each (one failing fixture per policy: task 4.3).
+  - policy: disallow-capabilities
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: disallow-host-namespaces
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: disallow-host-path
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: disallow-host-ports
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: disallow-host-probes
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: disallow-host-process
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: disallow-privileged-containers
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: disallow-proc-mount
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: disallow-selinux
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: restrict-apparmor-profiles
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: restrict-seccomp
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  - policy: restrict-sysctls
+    resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
+                placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
+                foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
