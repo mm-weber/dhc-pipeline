@@ -33,7 +33,10 @@
 # alone: a README.md in a subfolder with no line is case 3's fault, exit 1
 # and its annotation alone. Case 8 holds a line of SHA256SUMS that sha256sum
 # cannot read: exit 1 and the annotation of SHA256SUMS alone, nothing on
-# standard error.
+# standard error. Case 9 guards that such a line, where it names a carried
+# file, holds that file to nothing: exit 1 and two annotations, SHA256SUMS
+# and that file. Case 10 guards that a last line without its line break is
+# read: exit 0 and case 1's summary line.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -401,6 +404,69 @@ elif grep -qE 'deny-alpha\.yaml|deny-beta\.yaml|README\.md|own-rule\.yaml' <<<"$
 elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
 elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
+
+# 9: a line sha256sum cannot read that names a carried file holds that file
+# to nothing (Req 7.14; a guard). sha256sum --check skips the line with a
+# warning and, without --strict, exits 0 when the other lines match: the
+# file the line meant to hold is then compared with nothing and passes. In a
+# fresh sandbox deny-beta.yaml's own line is written again as
+# 'not-a-checksum  deny-beta.yaml'. The sandbox is read back first:
+# SHA256SUMS holds two lines, deny-alpha.yaml's as recorded and that line,
+# deny-beta.yaml is there, and sha256sum --check from the folder exits 0
+# while with --strict it exits 1, so sha256sum alone would let the folder
+# through. Then exit 1 and exactly two ::error lines over both streams, on
+# standard output the annotation of policies/upstream-vpol/SHA256SUMS, for
+# the line it cannot read, and that of policies/upstream-vpol/deny-beta.yaml,
+# which no line holds; each from its start through the lint's name and
+# holding Req 7.14. deny-alpha.yaml matches, and README.md and own-rule.yaml
+# are not judged, so none of them is named. Standard error is empty, and no
+# summary line, since a fault was found
+fresh
+sed -i 's/^[0-9a-f]\{64\}  deny-beta\.yaml$/not-a-checksum  deny-beta.yaml/' "$CARRIED/SHA256SUMS"
+run
+name="a line sha256sum cannot read that names a carried file holds it to nothing: one annotation each of SHA256SUMS and deny-beta.yaml citing Req 7.14, no other file named, nothing on standard error, no summary line, exit 1"
+start="::error file=policies/upstream-vpol/"
+errors=$(grep -c '^::error' <<<"$all")
+if [ "$(wc -l <"$CARRIED/SHA256SUMS")" -ne 2 ] || [ "$(sed -n 2p "$CARRIED/SHA256SUMS")" != 'not-a-checksum  deny-beta.yaml' ] \
+  || ! as_recorded deny-alpha.yaml || [ ! -f "$CARRIED/deny-beta.yaml" ] \
+  || ! (cd "$CARRIED" && sha256sum --check --quiet SHA256SUMS >/dev/null 2>&1) \
+  || (cd "$CARRIED" && sha256sum --check --quiet --strict SHA256SUMS >/dev/null 2>&1); then
+  fail "$name" "the sandbox edit did not go in: SHA256SUMS is not deny-alpha.yaml's line as recorded and 'not-a-checksum  deny-beta.yaml', deny-beta.yaml is missing, or sha256sum --check does not exit 0 without --strict and 1 with it"
+elif ! one_line "$out" "${start}SHA256SUMS::lint-carried:" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '${start}SHA256SUMS::lint-carried:' and holds '(Req 7.14)'" "$seen"
+elif ! one_line "$out" "${start}deny-beta.yaml::lint-carried:" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '${start}deny-beta.yaml::lint-carried:' and holds '(Req 7.14)'" "$seen"
+elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 2: the line sha256sum cannot read, and deny-beta.yaml, which no line holds" "$seen"
+elif grep -qE 'deny-alpha\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
+  fail "$name" "exit=$rc; deny-alpha.yaml, README.md or own-rule.yaml is named over both streams: the first matches, and the two others are not judged" "$seen"
+elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
+elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+# 10: a SHA256SUMS whose last line has no line break is read whole (Req 7.14;
+# a guard). sha256sum writes a line break after every line, but an editor or
+# a hand copy can drop the last one, and sha256sum --check still reads that
+# line; a reader that stops at the last line break would pass over it and
+# take its file for one with no line. The last byte of a fresh sandbox's
+# SHA256SUMS, its final line break, is cut off. The sandbox is read back
+# first: the file no longer ends in a line break, it still names
+# deny-alpha.yaml and deny-beta.yaml alone, and sha256sum --check --strict
+# from the folder finds both as recorded. Then case 1's verdict: exit 0, no
+# ::error line on either stream, and standard output exactly the summary
+# line, naming 2 file(s) in 1 carried folder(s)
+fresh
+truncate -s -1 "$CARRIED/SHA256SUMS"
+run
+name="a SHA256SUMS whose last line has no line break is read whole: exit 0, no ::error line, standard output the summary line naming 2 file(s) in 1 carried folder(s)"
+summary="lint-carried: 2 file(s) in 1 carried folder(s) match their recorded checksums (Req 7.14)"
+errors=$(grep -c '^::error' <<<"$all")
+if [ -z "$(tail -c 1 "$CARRIED/SHA256SUMS")" ] || ! matches deny-alpha.yaml deny-beta.yaml \
+  || ! (cd "$CARRIED" && sha256sum --check --quiet --strict SHA256SUMS >/dev/null 2>&1); then
+  fail "$name" "the sandbox edit did not go in: SHA256SUMS still ends in a line break, does not name deny-alpha.yaml and deny-beta.yaml alone, or sha256sum --check --strict does not find both as recorded"
+elif [ "$out" != "$summary" ]; then
+  fail "$name" "exit=$rc; standard output is not exactly the one line '$summary'" "$seen"
+elif [ "$errors" -ne 0 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted none: both lines are read and both files match" "$seen"
+else expect "$name" 0 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
