@@ -26,7 +26,9 @@
 # SHA256SUMS whose file is not in the folder: exit 1 and that file's
 # annotation alone. Case 5 holds a carried folder with no SHA256SUMS at all:
 # each of its files has no line, so exit 1 and one annotation per file,
-# nothing on standard error.
+# nothing on standard error. Case 6 holds case 3's fault in the files a
+# shell's * passes over, one whose name starts with a dot and one in a
+# subfolder: exit 1 and one annotation each, nothing on standard error.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -264,6 +266,64 @@ elif ! one_line "$out" "${start}deny-beta.yaml::lint-carried:" "(Req 7.14)"; the
 elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 2: one per carried file, each without its line" "$seen"
 elif grep -qE 'README\.md|own-rule\.yaml' <<<"$all"; then
   fail "$name" "exit=$rc; README.md or own-rule.yaml is named over both streams, though neither is judged" "$seen"
+elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
+elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+# 6: a file whose name starts with a dot, or that lies in a subfolder of the
+# carried folder, is judged like any other (Req 7.14). A shell's * matches
+# neither a name that starts with a dot nor what lies below a folder, so a
+# check built on it would let both through unrecorded. Two files with no line
+# in SHA256SUMS are written into a fresh sandbox: .hidden.yaml at the carried
+# folder's top and sub/deep.yaml in a subfolder of it. Such a file can be
+# held: sha256sum run inside the folder writes its line as
+# '<sha256>  sub/deep.yaml', and sha256sum --check run from the folder
+# accepts that line, so a carried file in a subfolder gets its line the same
+# way as one at the top. The sandbox is read back first: both files are
+# there, SHA256SUMS still names deny-alpha.yaml and deny-beta.yaml alone and
+# sha256sum finds both as recorded, and the line sha256sum writes for
+# sub/deep.yaml inside the folder has that shape and is accepted there by
+# sha256sum --check (that line is read, not written into SHA256SUMS). Then
+# exit 1 and exactly two ::error lines over both streams, on standard output
+# the annotation of policies/upstream-vpol/.hidden.yaml and that of
+# policies/upstream-vpol/sub/deep.yaml, each from its start through the
+# lint's name and holding Req 7.14. deny-alpha.yaml and deny-beta.yaml
+# match, and README.md and own-rule.yaml are not judged, so none of them is
+# named. Standard error is empty, and no summary line, since a fault was
+# found
+fresh
+mkdir -p "$CARRIED/sub"
+cat > "$CARRIED/.hidden.yaml" <<'EOF'
+# a carried policy of the sandbox, made up, its name starting with a dot, with no line in SHA256SUMS
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: hidden
+EOF
+cat > "$CARRIED/sub/deep.yaml" <<'EOF'
+# a carried policy of the sandbox, made up, in a subfolder, with no line in SHA256SUMS
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: deep
+EOF
+deep_line=$(cd "$CARRIED" && sha256sum sub/deep.yaml)
+run
+name="a file whose name starts with a dot or that lies in a subfolder is judged like any other: one annotation each of .hidden.yaml and sub/deep.yaml citing Req 7.14, no other file named, nothing on standard error, no summary line, exit 1"
+start="::error file=policies/upstream-vpol/"
+errors=$(grep -c '^::error' <<<"$all")
+if [ ! -f "$CARRIED/.hidden.yaml" ] || [ ! -f "$CARRIED/sub/deep.yaml" ] || ! matches deny-alpha.yaml deny-beta.yaml; then
+  fail "$name" "the sandbox edit did not go in: .hidden.yaml or sub/deep.yaml is missing, SHA256SUMS does not name deny-alpha.yaml and deny-beta.yaml alone, or sha256sum does not find them as recorded"
+elif ! [[ "$deep_line" =~ ^[0-9a-f]{64}\ \ sub/deep\.yaml$ ]] \
+  || ! (cd "$CARRIED" && printf '%s\n' "$deep_line" | sha256sum --check --quiet --strict >/dev/null 2>&1); then
+  fail "$name" "the line sha256sum writes inside the folder for sub/deep.yaml is not '<sha256>  sub/deep.yaml', or sha256sum --check from the folder does not accept it: '$deep_line'"
+elif ! one_line "$out" "${start}.hidden.yaml::lint-carried:" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '${start}.hidden.yaml::lint-carried:' and holds '(Req 7.14)'" "$seen"
+elif ! one_line "$out" "${start}sub/deep.yaml::lint-carried:" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '${start}sub/deep.yaml::lint-carried:' and holds '(Req 7.14)'" "$seen"
+elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 2: .hidden.yaml and sub/deep.yaml, each without its line" "$seen"
+elif grep -qE 'deny-alpha\.yaml|deny-beta\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
+  fail "$name" "exit=$rc; deny-alpha.yaml, deny-beta.yaml, README.md or own-rule.yaml is named over both streams: the first two match, and the two others are not judged" "$seen"
 elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
 elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
