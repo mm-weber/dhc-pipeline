@@ -55,6 +55,10 @@ results:
   - policy: require-image-digest
     resources: [placeholder-deployment]
     result: fail
+  # FR-4's Deployment, not on main: its image is digest-pinned, so it passes this one
+  - policy: require-image-digest
+    resources: [foreign-registry-deployment]
+    result: pass
   # restrict-registries: its verdict on every resource, as on main
   # compliant pod passes
   - policy: restrict-registries
@@ -76,3 +80,7 @@ results:
   - policy: restrict-registries
     resources: [good-deployment, placeholder-deployment]
     result: pass
+  # FR-4's Deployment, not on main: its pod template's image is outside the namespace
+  - policy: restrict-registries
+    resources: [foreign-registry-deployment]
+    result: fail
