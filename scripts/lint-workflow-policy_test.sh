@@ -1413,6 +1413,48 @@ else
   fail "BASH_ENV printed as an argument in the NAME<<DELIMITER form fails naming the step and the name" "exit=$rc" "$out"
 fi
 
+# 34 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16):
+# allexport exports every variable set after it, a plain read included, so
+# read -r XDG_CACHE_HOME hands the value to every command the step starts
+# while no assignment shows (probes P12 and P06; checked with bash on
+# 2026-12-16: without allexport a child sees nothing, with it /tmp/c). The
+# owner's option A refuses allexport itself, whatever follows it: turned on in
+# a step's run text with set -a, the error names the step; turned on by a
+# job's default shell, bash -o allexport, it names the job. Each error says
+# allexport. No workflow uses it today.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: read the cache path
+        run: |
+          set -eu
+          set -a
+          read -r XDG_CACHE_HOME <<< /tmp/c
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'read the cache path'" allexport; then
+  pass "set -a in a run text fails naming the step and saying allexport"
+else
+  fail "set -a in a run text fails naming the step and saying allexport" "exit=$rc" "$out"
+fi
+fresh
+steps_line scan <<'EOF'
+    defaults:
+      run:
+        shell: "bash -o allexport {0}"
+    steps:
+      - name: read the cache path
+        run: |
+          set -eu
+          read -r XDG_CACHE_HOME <<< /tmp/c
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" allexport; then
+  pass "a job's default shell with -o allexport fails naming the job and saying allexport"
+else
+  fail "a job's default shell with -o allexport fails naming the job and saying allexport" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
