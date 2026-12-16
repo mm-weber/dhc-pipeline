@@ -150,9 +150,24 @@ def line_of(ident):
     return 1
 
 
+def own_id_line(index):
+    """The id line of entry index itself, read from the YAML nodes: line_of
+    finds the first entry with that id, which for a repeated id is the other."""
+    for key, value in yaml.compose(text).value:
+        if key.value == "vulnerabilities":
+            node = value.value[index]
+            for k, _ in node.value:
+                if k.value == "id":
+                    return k.start_mark.line + 1
+            return node.start_mark.line + 1
+    return 1
+
+
 
 # (id, path) already claimed, so Req 6.25 can name the entry that claimed it.
 seen_scopes = {}
+# (id, statement) already written, for the second rule of Req 6.25.
+seen_statements = {}
 
 for index, entry in enumerate(entries):
     if not isinstance(entry, dict):
@@ -187,6 +202,18 @@ for index, entry in enumerate(entries):
             errors += 1
         else:
             seen_scopes[scope] = index
+
+    # Req 6.25 as well: the report of Req 6.26 tells the entries of a file apart
+    # by id and statement alone, so two entries sharing both cannot be told apart.
+    # A missing or blank statement is the missing-field error's (Req 6.11).
+    statement = entry.get("statement")
+    if statement is not None and str(statement).strip():
+        pair = (str(ident), str(statement))
+        if pair in seen_statements:
+            print(f"::error file={rel},line={own_id_line(index)}::risk treatment (Req 6.25): entry {index} repeats the id '{ident}' and the statement of entry {seen_statements[pair]}; the report of Req 6.26 tells a file's entries apart by id and statement alone, so these two cannot be told apart")
+            errors += 1
+        else:
+            seen_statements[pair] = index
 
     treatment = entry.get("treatment")
     if treatment is not None and treatment not in TREATMENTS:

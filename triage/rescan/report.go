@@ -313,7 +313,9 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 	b.WriteString("### Triage\n\n")
 	b.WriteString("- [ ] Assess exploitability in our build context.\n")
 	b.WriteString("- [ ] If not-affected, publish an OpenVEX statement under `triage/vex/` (task 7.3) and record it in `triage/LOG.md`.\n")
-	b.WriteString("- [ ] If a fix is warranted, open a version-bump / rebuild PR.\n")
+	// The issue's page then lists the fix, and a closing keyword would close it
+	// before the rescan's evidence does (Req 6.5, 6.52 to 6.54).
+	b.WriteString("- [ ] If a fix is warranted, open a version-bump or rebuild pull request that names this issue's number in its description or in a comment, with no closing keyword (Req 6.5).\n")
 
 	return Issue{
 		CVE:      f.CVE,

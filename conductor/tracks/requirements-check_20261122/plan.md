@@ -96,22 +96,22 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR I, slice 52: the manual and CONVENTIONS.md; review round ([spec](./spec.md#pr-i-the-signature-check-is-retried-when-the-registry-cannot-be-read-review-f29-req-75)): nothing blocking; RED/GREEN-182 a retry reads the registry afresh (an empty npm cache per retry), 183 a verdict beside a read error is not retried, 184 npm's own timeouts and an unreachable host join the list, 185 the script's lines always start a line, 186 and 187 only the repository's own script counts for the lint; pins for the exit paths; one finding as on main put to the owner, one not taken
   - **Batch 3** (F64, F65, F66, F67, F68, F73, F74, F77; the owner's decisions of 2026-12-10; [spec](./spec.md#plan-24-batch-3-triage-and-exceptions-added-2026-12-10)): Req 6.5 and 6.25 reworded and 6.70 added, documents first; then pull request A, code test-first; F67 in a track of its own (`go-function-presence_20261210`, #511)
     - [ ] Documents first: the decisions ticked in low-findings.md with a status line for each of the 36, the readings of 2026-12-08 to 2026-12-10 under `readings/lows-2026-12-08/`, the spec section, the criteria and their amendment note, ledger rows 6.5, 6.25 and 6.70; F77, F74 and F73 corrected in the documents, F64's naming rule in triage/README.md; three leftovers of #495 (#512)
-    - [ ] PR A, slice 53: F65, scan-image.sh starts Trivy with `--config ''` and an explicit ignore file, the exceptions file or none (RED/GREEN-188)
-    - [ ] PR A, slice 54: F65, vex-consumer.sh the same, with no ignore file (RED/GREEN-189)
-    - [ ] PR A, slice 55: F65, `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and `--ignore-policy` measured on Trivy 0.77.0; a route still open gets its own test and flag (RED/GREEN-190 if needed)
-    - [ ] PR A, slice 56: F68, the exception lint refuses two entries in one file with one id and one statement, naming both (RED/GREEN-191)
-    - [ ] PR A, slice 57: F66, the section a not-in-execute-path statement cites names its CVE id or an alias (RED/GREEN-192)
-    - [ ] PR A, slice 58: F64, the cve issue's checkbox asks the fix pull request to name the issue, with no closing keyword (RED/GREEN-193)
+    - [x] PR A, slice 53: F65, scan-image.sh starts Trivy with `--config ''` and an explicit ignore file, the exceptions file or none (RED/GREEN-188)
+    - [x] PR A, slice 54: F65, vex-consumer.sh the same, with no ignore file (RED/GREEN-189); with `--ignore-policy ''` too, measured before this slice ran ([spec](./spec.md#pull-request-a-the-code-f65-f68-f66-f64))
+    - [x] PR A, slice 55: F65, `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and `--ignore-policy` measured on Trivy 0.77.0; a route still open gets its own test and flag (RED/GREEN-190 if needed): `TRIVY_IGNORE_POLICY` was open, scan-image.sh passes `--ignore-policy ''` (RED/GREEN-190)
+    - [x] PR A, slice 56: F68, the exception lint refuses two entries in one file with one id and one statement, naming both (RED/GREEN-191)
+    - [x] PR A, slice 57: F66, the section a not-in-execute-path statement cites names its CVE id or an alias (RED/GREEN-192, and 192b for the alias)
+    - [x] PR A, slice 58: F64, the cve issue's checkbox asks the fix pull request to name the issue, with no closing keyword (RED/GREEN-193)
     - [ ] PR A, slice 59: the documents of the code, ledger rows 6.25 and 6.70 to the code, a review round
-    - [ ] The owner's decision B of 2026-12-15 on review finding 2 of PR A ([spec](./spec.md#pull-request-a-the-owners-decision-b-of-2026-12-15-review-finding-2)): Req 6.70 reworded, documents first
-    - [ ] PR A, slice 60: F65, scan-image.sh refuses a Trivy environment variable other than the database's address, naming it (RED/GREEN-196, 196b)
-    - [ ] PR A, slice 61: F65, vex-consumer.sh the same (RED/GREEN-197)
-    - [ ] PR A, slice 62: a drill, `TRIVY_SKIP_DIRS` on build.yml's scan step, the build red naming it; the next commit removes it
-    - [ ] The owner's answer of 2026-12-16 on the second review of PR A: the conversion of a scan report too, Req 6.70 widened, documents first
-    - [ ] PR A, slice 63: F65, scripts/convert-vuln-report.sh converts a report with the four flags and the refusal (RED/GREEN-204 onwards)
-    - [ ] PR A, slice 64: F65, scripts/reattest.sh converts through it
-    - [ ] PR A, slice 65: F65, build.yml's release attestation converts through it
-    - [ ] PR A, slice 66: one reader of Trivy's environment for the scan, the consumer check and the conversion
+    - [x] The owner's decision B of 2026-12-15 on review finding 2 of PR A ([spec](./spec.md#pull-request-a-the-owners-decision-b-of-2026-12-15-review-finding-2)): Req 6.70 reworded, documents first (#539, merged 2026-12-16)
+    - [x] PR A, slice 60: F65, scan-image.sh refuses a Trivy environment variable other than the database's address, naming it (RED/GREEN-196, 196b)
+    - [x] PR A, slice 61: F65, vex-consumer.sh the same (RED/GREEN-197)
+    - [x] PR A, slice 62: a drill, `TRIVY_SKIP_DIRS` on build.yml's scan step, the build red naming it; the next commit removes it
+    - [x] The owner's answer of 2026-12-16 on the second review of PR A: the conversion of a scan report too, Req 6.70 widened, documents first (#539)
+    - [x] PR A, slice 63: F65, scripts/convert-vuln-report.sh converts a report with the four flags and the refusal (RED/GREEN-204 onwards)
+    - [x] PR A, slice 64: F65, scripts/reattest.sh converts through it
+    - [x] PR A, slice 65: F65, build.yml's release attestation converts through it
+    - [x] PR A, slice 66: one reader of Trivy's environment for the scan, the consumer check and the conversion
 
 ## Phase 3: the fixes (task 20.3)
 

@@ -460,6 +460,12 @@ jobs:
       - name: scan invocation unit tests (Req 2.8, 2.26)
         run: scripts/scan-image_test.sh
 
+      - name: the check of Trivy's environment, unit tests (Req 6.70, 7.13)
+        run: scripts/trivy-env-check_test.sh
+
+      - name: the conversion of a scan report, unit tests (Req 6.70)
+        run: scripts/convert-vuln-report_test.sh
+
       - name: publish-on-change comparator unit tests (Req 2.15-2.17)
         run: scripts/package-set-diff_test.sh
 

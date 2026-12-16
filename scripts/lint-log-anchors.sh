@@ -42,6 +42,9 @@
 # F67 (Req 6.15; FR-7) added callers: a function the Go step
 # (go-function-report.sh) finds present in the binary, and every call into it,
 # with the code that holds the call and why that code never runs (FR-6).
+# F66 (Req 6.15) asks such a statement, its citations resolved, to cite at
+# least one section that names its CVE id or an alias (the vulnerability's
+# aliases list), or it is named with its citations.
 set -uo pipefail
 MODE="${1:-all}"; ROOT="${2:-.}"
 case "$MODE" in refs|statements|all|resolve) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root] | resolve root <citation>..." >&2; exit 2 ;; esac
@@ -81,7 +84,8 @@ def section_text(kind, key):
     """The cited heading's lines up to the next heading of the same or a higher level."""
     out = []
     for n, (i, lvl, slug, day) in enumerate(marks):
-        if (kind == "slug" and slug == key) or (kind == "date" and day == key):
+        # A level-1 heading is the log's title: its section is the whole file, so it proves nothing.
+        if lvl > 1 and ((kind == "slug" and slug == key) or (kind == "date" and day == key)):
             end = next((j for j, l2, _, _ in marks[n + 1:] if l2 <= lvl), len(lines))
             out.extend(lines[i:end])
     return "\n".join(out)
@@ -94,9 +98,15 @@ def has_kind(vuln, cited):
         if cve == vuln and k in KINDS:
             return True
     return False
+def names_cve(ids, cited):
+    """F66 (Req 6.15): the claim cites its evidence, so a cited section names the CVE or an alias."""
+    pat = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(i) for i in ids) + r")(?!\d)")
+    return any(pat.search(section_text(*resolve(c.rstrip("."))[:2])) for c in cited)
 slugs = {s for s, _ in headings}
 failures = 0
 no_kind = 0  # the failures that are a missing or unknown evidence kind (F22); the rest are citations
+no_cve = 0  # the failures that are a cited section not naming the CVE (F66)
+malformed = 0  # the failures that are a statement, or its vulnerability, that cannot be read
 def error(rel, msg):
     global failures
     failures += 1
@@ -155,8 +165,18 @@ if mode in ("statements", "all"):
             doc = json.load(open(path))
         except Exception as e:  # noqa: BLE001
             error(rel, f"unreadable ({e})"); continue
-        for s in doc.get("statements") or []:
-            vuln = (s.get("vulnerability") or {}).get("name") or (s.get("vulnerability") or {}).get("@id") or "?"
+        for n, s in enumerate(doc.get("statements") or []):
+            if not isinstance(s, dict):
+                error(rel, f"statement {n} is malformed: a statement must be an object, found {json.dumps(s)[:80]}")
+                malformed += 1
+                continue
+            # A vulnerability that is not an object, or a name that is not a string, cannot be read: named, not a traceback.
+            v = s.get("vulnerability") or {}
+            vuln = (v.get("name") or v.get("@id") or "?") if isinstance(v, dict) else None
+            if not isinstance(vuln, str):
+                error(rel, f"statement {n} is malformed: its vulnerability must be an object whose name is a string, found {json.dumps(v)[:80]}")
+                malformed += 1
+                continue
             status = s.get("status") or "?"
             notes = " ".join(str(s.get(k) or "") for k in ("status_notes", "impact_statement", "action_statement", "justification"))
             found = pat.findall(notes)
@@ -167,6 +187,13 @@ if mode in ("statements", "all"):
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not has_kind(vuln, found):
                 no_kind += 1
                 error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and neither that section nor any 'Evidence kind ({vuln}): <kind>' line names an evidence kind (govulncheck, callers, function-table, structural) (Req 6.14, 6.15)")
+            # Only a list holds aliases (a string read letter by letter would make each letter one), and only an
+            # advisory id counts, CVE-, GHSA- or GO-, the three our triage reads: a word such as grafana proves nothing.
+            aliases = v.get("aliases")
+            aliases = [a for a in aliases if isinstance(a, str) and re.fullmatch(r"CVE-\d{4}-\d{4,}|GHSA(-[0-9a-z]{4}){3}|GO-\d{4}-\d{4,}", a)] if isinstance(aliases, list) else []
+            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not names_cve([vuln] + aliases, found):
+                no_cve += 1
+                error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section names its CVE id {vuln} or an alias; the claim must cite the evidence for this CVE (Req 6.15)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
                 if ok:
@@ -178,10 +205,14 @@ if mode in ("statements", "all"):
 
 if failures:
     said = []
-    if failures - no_kind:
-        said.append(f"{failures - no_kind} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
+    if failures - no_kind - no_cve - malformed:
+        said.append(f"{failures - no_kind - no_cve - malformed} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
     if no_kind:
         said.append(f"{no_kind} vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, callers, function-table or structural (Req 6.14, 6.15)")
+    if no_cve:
+        said.append(f"{no_cve} vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)")
+    if malformed:
+        said.append(f"{malformed} statement(s) are malformed, not an object or their vulnerability not an object whose name is a string, so nothing in them was checked")
     print("lint-log-anchors: " + "; ".join(said))
     sys.exit(1)
 parts = []

@@ -220,8 +220,8 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
   reports_attested=0; ok=true
   for i in "${!manifests[@]}"; do
     m="${manifests[$i]}"; f="${reports[$i]}"
-    if ! trivy convert --format cosign-vuln --output "$work/vuln-${m#sha256:}.json" "$f"; then
-      echo "::error::reattest: trivy convert failed for ${f}"; ok=false; break
+    if ! "$HERE/convert-vuln-report.sh" "$f" "$work/vuln-${m#sha256:}.json" "$ROOT"; then
+      echo "::error::reattest: the conversion of ${f} through scripts/convert-vuln-report.sh failed; its own error line says why"; ok=false; break
     fi
     # Req 6.55: the conversion leaves scanner.db empty, so the database this
     # report matched against is written in beside the scanner, exactly as the

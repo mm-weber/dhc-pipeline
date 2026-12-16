@@ -1890,6 +1890,19 @@ only what Trivy lacks: `scripts/lint-accepted-risk.sh` enforcing required fields
 the policy file's per-severity ceilings (Req 6.49; formerly a flat 90 days),
 and that no ignorefile lives anywhere else (Req 6.11–6.12),
 plus expiry reporting (Req 6.10), since Trivy logs nothing when an entry lapses.
+And the scan hands Trivy no suppression file or policy of its own (Req 6.70): `scripts/scan-image.sh`
+starts it with `--config ''`, `--ignore-policy ''` and `--ignorefile` naming the
+image's file or nothing, because Trivy 0.77.0 otherwise loads a `trivy.yaml` from its
+working directory and follows its `ignorefile:` and `ignore-policy:` keys, and reads
+`TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and `TRIVY_IGNORE_POLICY` (measured offline on
+2026-12-15, every one of them hiding a finding without the flags and none with them).
+Nor any other `TRIVY_*` variable: `TRIVY_SKIP_DIRS` still emptied a report with all
+three flags given, so both scripts refuse to start Trivy while a `TRIVY_*` variable other
+than `TRIVY_DB_REPOSITORY` is set, or while that one holds anything but the policy
+file's `feeds.trivy-db`, naming it (the owner's decision B of 2026-12-15). The conversion of a scan report into the image's
+`cosign-vuln` attestation, at release and in the daily re-attestation, goes through
+`scripts/convert-vuln-report.sh` the same way (the owner's answer of 2026-12-16): a stray
+`trivy.yaml` with `severity: [CRITICAL]` cut a signed record of 22 findings to 6.
 
 **The time rule (2026-12-01).** One rule for every time the repository writes or
 reads. An instant is an RFC 3339 UTC timestamp to the second. A calendar day

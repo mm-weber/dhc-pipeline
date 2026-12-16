@@ -293,18 +293,96 @@ run_case "scalar 'paths' fails" 1 "Req 6.7, 6.11"
 
 # 25: the same CVE on the same binary twice is one decision written twice.
 #     Trivy applies one of them; the other is invisible and unreviewable.
+#     The second entry gets its own statement, so only the path rule can fire
+#     here (one statement twice is case 25b, which also says Req 6.25).
 fresh
-{ echo "vulnerabilities:"; valid_body "$OK_DATE"; valid_body "$OK_DATE"; } \
+{ echo "vulnerabilities:"; valid_body "$OK_DATE"
+  valid_body "$OK_DATE" | sed 's|^    statement: .*|    statement: "accept: the same binary decided a second time"|'; } \
   > "$SB/triage/accepted-risk/grafana.yaml"
 run_case "same id, same path fails" 1 "Req 6.25"
+run_case "in the path rule's own words" 1 "claims path"
+
+# 25b: one id and one statement in two entries fail too (Req 6.25): the report
+#      of Req 6.26 tells the entries of a file apart by id and statement alone,
+#      so once one of the two suppresses nothing the report no longer names it.
+#      The spec's example: the elasticsearch plugin's entry for CVE-2026-78667
+#      given the zipkin entry's statement word for word. The shared id cannot
+#      tell the two apart, so the line names each by its index ("entry N").
+fresh
+printf '\n## Transfer: the two plugins\n\nreasoning\n' >> "$SB/triage/LOG.md"
+zipkin_statement="transfer: waiting on a grafana release bundling a zipkin build on Go 1.26.9+ (grafana/grafana-zipkin-datasource#94); the vulnerable code is absent here, statement deferred to 13.1.8"
+plugin_entry() { # $1 = plugin, $2 = its upstream issue
+  cat <<YAML
+  - id: CVE-2026-78667
+    purls: ["pkg:golang/stdlib"]
+    paths: ["usr/share/grafana/data/plugins-bundled/$1/*"]
+    treatment: transfer
+    owner: mm-weber
+    issue: "$2"
+    ref: "triage/LOG.md#transfer-the-two-plugins"
+    blocked: "a prebuilt plugin inside a repackaged release tarball; no bump reaches it"
+    statement: "$zipkin_statement"
+    decided_at: $TODAY
+    expired_at: $OK_DATE
+YAML
+}
+{ echo "vulnerabilities:"
+  plugin_entry zipkin "https://github.com/grafana/grafana-zipkin-datasource/issues/94"
+  plugin_entry elasticsearch "https://github.com/grafana/grafana-elasticsearch-datasource/issues/450"; } \
+  > "$SB/triage/accepted-risk/grafana.yaml"
+run_case "same id, same statement fails" 1 "Req 6.25"
+out=$("$LINT" "$SB" 2>&1)
+if grep -F "Req 6.25" <<<"$out" | grep -F "entry 0" | grep -qF "entry 1"; then
+  echo "ok   the Req 6.25 line names both entries"
+else
+  echo "FAIL the Req 6.25 line names both entries"; echo "$out" | sed 's/^/    /'
+  FAILURES=$((FAILURES+1))
+fi
+
+# 25c: that error is written at the id line of the entry that repeats, not at
+#      the first entry's: a pull request that adds the copy changes the copy's
+#      lines, and an annotation on an unchanged line is easy to miss. On the
+#      drill commit 692eeb9 the copy stood at line 48 and the error said line=28.
+fresh
+printf '\n## Transfer: the two plugins\n\nreasoning\n' >> "$SB/triage/LOG.md"
+{ echo "vulnerabilities:"
+  plugin_entry zipkin "https://github.com/grafana/grafana-zipkin-datasource/issues/94"
+  plugin_entry elasticsearch "https://github.com/grafana/grafana-elasticsearch-datasource/issues/450"; } \
+  > "$SB/triage/accepted-risk/grafana.yaml"
+copy_line=$(grep -n '^  - id: ' "$SB/triage/accepted-risk/grafana.yaml" | sed -n 2p | cut -d: -f1)
+out=$("$LINT" "$SB" 2>&1)
+if grep -F "Req 6.25" <<<"$out" | grep -qF "::error file=triage/accepted-risk/grafana.yaml,line=${copy_line}::"; then
+  echo "ok   the Req 6.25 statement error is anchored at the copy's id line ($copy_line)"
+else
+  echo "FAIL the Req 6.25 statement error is anchored at the copy's id line ($copy_line)"; echo "$out" | sed 's/^/    /'
+  FAILURES=$((FAILURES+1))
+fi
+
+# 25d: a statement nobody wrote is not one statement written twice. Two entries
+#      of one id, neither with a statement, get the missing-field error
+#      (Req 6.11) each, which already says what is wrong, and no repeat line.
+fresh
+printf '\n## Transfer: the two plugins\n\nreasoning\n' >> "$SB/triage/LOG.md"
+{ echo "vulnerabilities:"
+  plugin_entry zipkin "https://github.com/grafana/grafana-zipkin-datasource/issues/94" | grep -v '^    statement:'
+  plugin_entry elasticsearch "https://github.com/grafana/grafana-elasticsearch-datasource/issues/450" | grep -v '^    statement:'; } \
+  > "$SB/triage/accepted-risk/grafana.yaml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+missing=$(grep -F "Req 6.11" <<<"$out" | grep -cF "is missing 'statement'")
+for check in "exit 1:$([ "$rc" -eq 1 ] && echo y)" \
+             "the missing statement named for each entry:$([ "$missing" -eq 2 ] && echo y)" \
+             "and no line says the id and statement repeat:$(grep -qF "repeats the id" <<<"$out" || echo y)"; do
+  if [ "${check##*:}" = y ]; then echo "ok   two entries without a statement: ${check%:*}"
+  else echo "FAIL two entries without a statement: ${check%:*}"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); fi
+done
 
 # 26: the case the whole rule exists to permit — one CVE, two binaries, two
 #     upstreams, two decisions. CVE-2026-27145 (#22) is exactly this shape.
 fresh
 { echo "vulnerabilities:"; valid_body "$OK_DATE"
-  valid_body "$OK_DATE" | sed 's|usr/share/grafana/bin/grafana|usr/share/grafana/data/plugins-bundled/zipkin/*|'; } \
+  valid_body "$OK_DATE" | sed 's|usr/share/grafana/bin/grafana|usr/share/grafana/data/plugins-bundled/zipkin/*|;s|^    statement: .*|    statement: "accept: the zipkin plugin waits on its own upstream"|'; } \
   > "$SB/triage/accepted-risk/grafana.yaml"
-run_case "same id, different paths passes" 0
+run_case "same id, different paths and statements passes" 0
 
 # 27: different CVEs on the same binary are unrelated decisions
 fresh

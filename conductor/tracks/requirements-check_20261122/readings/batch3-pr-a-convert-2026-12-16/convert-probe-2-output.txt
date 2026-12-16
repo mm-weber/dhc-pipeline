@@ -1,0 +1,17 @@
+# convert-probe-2.sh, Trivy 0.77.0 offline, 2026-12-16: the same report and database as convert-probe.sh; each stray input with no flag (plain) and with --config '', --ignorefile '', --ignore-policy '' and --severity CRITICAL,HIGH (flags). "records" counts the attested predicate's Vulnerabilities; "cve" counts CVE-2022-28346 among them.
+plain: trivy.yaml severity CRITICAL                                rc=0 records=6 cve=1
+plain: trivy.yaml ignorefile:                                      rc=0 records=21 cve=0
+plain: trivy.yaml ignore-policy:                                   rc=0 records=21 cve=0
+plain: .trivyignore                                                rc=0 records=21 cve=0
+plain: TRIVY_IGNOREFILE                                            rc=0 records=21 cve=0
+plain: TRIVY_IGNORE_POLICY                                         rc=0 records=21 cve=0
+plain: TRIVY_SEVERITY=CRITICAL                                     rc=0 records=6 cve=1
+plain: all at once (trivy.yaml, .trivyignore, the three variables) rc=0 records=5 cve=0
+flags: trivy.yaml severity CRITICAL                                rc=0 records=22 cve=1
+flags: trivy.yaml ignorefile:                                      rc=0 records=22 cve=1
+flags: trivy.yaml ignore-policy:                                   rc=0 records=22 cve=1
+flags: .trivyignore                                                rc=0 records=22 cve=1
+flags: TRIVY_IGNOREFILE                                            rc=0 records=22 cve=1
+flags: TRIVY_IGNORE_POLICY                                         rc=0 records=22 cve=1
+flags: TRIVY_SEVERITY=CRITICAL                                     rc=0 records=22 cve=1
+flags: all at once (trivy.yaml, .trivyignore, the three variables) rc=0 records=22 cve=1

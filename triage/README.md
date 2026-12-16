@@ -119,6 +119,14 @@ vulnerabilities:
   Globs work and are needed (the arch suffix differs per build); a path
   matching nothing is silent, which is why the gate reports dead entries
   (Req 6.26).
+- **Two entries sharing an id carry two statements** (Req 6.25). The report of
+  dead entries tells a file's entries apart by id and statement alone, so a
+  second entry with the first one's statement word for word could not be told
+  apart from it, and once it suppressed nothing the report would no longer
+  name it. The lint refuses the second and names both by their place in the
+  file. Example: the zipkin and elasticsearch plugins' entries for
+  CVE-2026-78667 (retired 2026-12-10) each said what that plugin waited on; the
+  second given the first one's statement fails.
 - **`decided_at` and `expired_at` are plain dates,** `YYYY-MM-DD` and nothing
   more (the time rule of 2026-12-01). A value with a time of day, such as
   `expired_at: 2027-02-20 00:00:00`, is read by YAML as a datetime and is
@@ -135,6 +143,27 @@ vulnerabilities:
 - **Nowhere else may suppress.** Trivy reads `.trivyignore` from the working
   directory by default; a file by that name anywhere in the repo fails the lint
   (Req 6.12), because that path has no owner, no expiry and no review trail.
+  Nor may Trivy's own settings: every scan starts Trivy with `--config ''`,
+  `--ignore-policy ''` and `--ignorefile` naming this image's file or nothing
+  (`scripts/scan-image.sh`, Req 6.70). Measured on Trivy 0.77.0 offline on
+  2026-12-15: without those flags a `trivy.yaml` in the working directory is
+  loaded unasked and its `ignorefile:` and `ignore-policy:` keys hide a
+  finding, and so do `TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and
+  `TRIVY_IGNORE_POLICY` in the environment and the `.trivyignore` above; with
+  them none of these does. Nor may Trivy's environment: the scan refuses to
+  start Trivy while any `TRIVY_*` variable other than `TRIVY_DB_REPOSITORY`
+  is set, and while `TRIVY_DB_REPOSITORY` holds anything but the policy file's
+  `feeds.trivy-db`, and fails naming it (Req 6.70, 7.13, the owner's decision
+  B of 2026-12-15). With the
+  three flags given, `TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`,
+  `TRIVY_IGNORE_STATUS` and `TRIVY_SCANNERS` each still emptied a report, and
+  `TRIVY_VEX` applied a VEX document of its own to an image with no compiled
+  one; one line in a step's `env:` block sets any of them unseen by the lints.
+  The conversion of a scan report into the image's signed vulnerability
+  attestation, at release and in the daily re-attestation, starts Trivy the
+  same way (`scripts/convert-vuln-report.sh`): measured on 2026-12-16, a stray
+  `trivy.yaml` with `severity: [CRITICAL]` cut the signed record from 22
+  findings to 6 while the scan stayed right.
 
 ## The scan gate (Req 6.1, 6.6)
 
@@ -145,8 +174,9 @@ daemon:
 1. **Trivy** scans it for `HIGH,CRITICAL`, reading `triage/vex/` as
    `scripts/compile-vex.sh` compiled it for this image's digest (one `--vex` per
    compiled document; Trivy never reads the folder itself) and
-   `triage/accepted-risk/<image>.yaml` via `--ignorefile`, so a finding covered by
-   either is suppressed. `--show-suppressed` keeps both in the report, and the
+   `triage/accepted-risk/<image>.yaml` via `--ignorefile`, and no other input of
+   Trivy's own (no configuration file, no ignore policy, Req 6.70), so a finding
+   covered by either is suppressed. `--show-suppressed` keeps both in the report, and the
    summary lists them under **separate headings** — a suppression whose reason is
    "we decided to live with it" must never read as "it does not apply".
 2. **Grype** runs as an independent **second opinion** — different DB and matcher
@@ -167,7 +197,10 @@ Four ways, in order of strength — the gate's error message names all four:
   rewrites its own descriptions), in a comment, and never with a closing
   keyword: GitHub then lists the pull request on the issue's page, and the issue
   still closes only on the rescan's evidence (Req 6.5, 6.52 to 6.54). Example:
-  #122, the x/crypto bump, names #112 in its description.
+  #122, the x/crypto bump, names #112 in its description. A cve issue filed
+  from batch 3's pull request A on asks for this in its checklist's third box;
+  an older one keeps the earlier wording, since the rescan rewrites only an
+  issue's EPSS and KEV rows.
 - **not-affected** → author an OpenVEX statement under `vex/` (task 7.3) and
   record it in `LOG.md`; the next scan suppresses it.
 - **real, and none of the above** → a time-boxed entry in `accepted-risk/`, with
@@ -530,7 +563,12 @@ for a dated citation, that day's section), or anywhere in the log as
 statement whose own entry predates the rule (entries already written are not
 edited). `scripts/lint-log-anchors.sh` refuses by name a statement with this
 justification whose kind is missing or not one of the four; other
-justifications are not asked. The lint checks that a kind is named, not that
+justifications are not asked. It also refuses such a statement when no section
+it cites names the statement's CVE id, or an advisory id (`CVE-`, `GHSA-`,
+`GO-`) in the `aliases` list of its `vulnerability` (finding F66), naming the
+citation and the CVE; a citation of the log's title, whose section is the
+whole file, names nothing. It reads that the section names the CVE, not that
+it is about it: that stays with the reviewer. The lint checks that a kind is named, not that
 the measurement behind it is right: that stays with the reviewer (Req 6.14,
 design Decision 7), who now has the kind and the uploaded govulncheck JSON in
 front of the review.
