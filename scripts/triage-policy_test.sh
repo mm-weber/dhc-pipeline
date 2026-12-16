@@ -197,6 +197,21 @@ support_policy '    supported_set: [a, list]
 out=$(q support); rc=$?
 [ "$rc" -eq 2 ] && grep -q "support.supported_set is not a string" <<<"$out" && pass "support: a non-string sentence is refused by name" || fail "support non-string" "rc=$rc" "$out"
 
+# The Trivy database's address (Req 7.13): feeds.trivy-db, the one value
+# scan-image.sh and vex-consumer.sh let TRIVY_DB_REPOSITORY hold (Req 6.70).
+# No script keeps an address of its own, so a missing or empty one is a
+# refusal naming the key. A fork's mirror shows the value is read, not kept.
+fresh
+printf 'feeds:\n  trivy-db: mirror.example/trivy-db:2\n' >> "$SB/catalogue-policy.yaml"
+[ "$(q trivy-db)" = "mirror.example/trivy-db:2" ] && pass "trivy-db: the declared feeds.trivy-db" || fail "trivy-db: the declared feeds.trivy-db" "$(q trivy-db)"
+fresh
+out=$(q trivy-db); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "feeds.trivy-db" <<<"$out" && grep -qF "Req 7.13" <<<"$out" && pass "trivy-db: a missing address is refused by name (Req 7.13)" || fail "trivy-db: a missing address is refused by name (Req 7.13)" "rc=$rc" "$out"
+fresh
+printf 'feeds:\n  trivy-db: ""\n' >> "$SB/catalogue-policy.yaml"
+out=$(q trivy-db); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "feeds.trivy-db" <<<"$out" && pass "trivy-db: an empty address is refused by name" || fail "trivy-db: an empty address is refused by name" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all triage-policy tests passed"

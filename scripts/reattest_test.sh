@@ -74,6 +74,14 @@ verification:
     re-attester:
       identity: $RESCAN_ID
       attests: [openvex, vuln]
+triage:
+  aperture: [CRITICAL, HIGH]
+  ceilings: {CRITICAL: 30d, HIGH: 90d}
+  kev_ceiling: 14d
+  expiry_warning: 14d
+  kev_feed: https://example.invalid/kev.json
+feeds:
+  trivy-db: $DB_REPO
 EOF2
   printf 'name: Grafana 13.1.x\nimage: ghcr.io/acme/dhc/grafana\ntags:\n  - 13-alpine3.23\n  - 13.1.5-alpine3.23\n' > "$SB/root/image/grafana/image.yaml"
   printf 'ghcr.io/acme/dhc/grafana\t13.1.5-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$INDEX" "$M1" > "$SB/enum.tsv"
@@ -122,6 +130,9 @@ if [ "$*" = "version --format json" ]; then
   printf '{"Version":"0.75.0","VulnerabilityDB":{"Version":2,"UpdatedAt":"%s"}}\n' "$STUB_DB_UPDATED"
   exit 0
 fi
+# Each argument on its own line as well, for the last conversion: "$*" above
+# loses an empty argument.
+printf '%s\n' "$@" > "${STUB_DIR}/trivy-convert-args"
 out=""; while [ $# -gt 0 ]; do case "$1" in --output) out="$2"; shift;; esac; last="$1"; shift; done
 cp "$last" "$out"
 STUB
@@ -810,6 +821,45 @@ no verification.rekor key|/^  rekor: /d
 verification.rekor without a value|s/^  rekor: .*$/  rekor:/
 verification.rekor an empty string|s/^  rekor: .*$/  rekor: ""/
 EOF
+
+# 23: the re-attestation converts today's report as the release does, through
+#     scripts/convert-vuln-report.sh: no settings file, no ignore file or
+#     policy, and the policy's aperture (Req 6.70 as widened in #539, 6.49).
+#     Measured on Trivy 0.77.0 offline on 2026-12-16: a trivy.yaml or a TRIVY_
+#     variable cut the signed record from 22 findings to 6 or removed a
+#     finding from it; with these four flags all 22 stayed. The sandbox's
+#     aperture is changed to one with MEDIUM, and the run starts in an empty
+#     folder: only the root reattest.sh is given can supply that aperture, so
+#     a conversion that read the folder it starts in instead fails here.
+fresh; new_digest
+sed -i -e 's/^  aperture: \[CRITICAL, HIGH\]$/  aperture: [CRITICAL, HIGH, MEDIUM]/' \
+       -e 's/^  ceilings: {CRITICAL: 30d, HIGH: 90d}$/  ceilings: {CRITICAL: 30d, HIGH: 90d, MEDIUM: 180d}/' "$SB/root/catalogue-policy.yaml"
+mkdir "$SB/elsewhere"
+out=$(cd "$SB/elsewhere" && run); rc=$?
+[ "$rc" -eq 0 ] && pass "the re-attestation exits 0" || fail "the re-attestation exits 0" "rc=$rc" "$out"
+conv_follows() { # label, flag, the argument that must come next in the last trivy convert call
+  awk -v f="$2" -v v="$3" 'p && $0 == v { found = 1 } { p = ($0 == f) } END { exit !found }' "$SB/trivy-convert-args" 2>/dev/null \
+    && pass "$1" || fail "$1" "$(sed 's/^$/<empty>/' "$SB/trivy-convert-args" 2>/dev/null || echo '<trivy convert not called>')"
+}
+conv_follows "its trivy convert: --config gets an empty argument" --config ""
+conv_follows "--ignorefile gets an empty argument" --ignorefile ""
+conv_follows "--ignore-policy gets an empty argument" --ignore-policy ""
+conv_follows "--severity gets the root's aperture, in its order" --severity "CRITICAL,HIGH,MEDIUM"
+
+# 24: a conversion refused before Trivy starts is not told as a failed trivy
+#     convert (Req 6.70). With TRIVY_SEVERITY set, convert-vuln-report.sh
+#     refuses by name and Trivy never runs; the re-attestation fails, carries
+#     that refusal, and its own error line names the conversion of the report,
+#     not "trivy convert failed", which would send the reader to Trivy.
+fresh; new_digest
+out=$(TRIVY_SEVERITY=CRITICAL run); rc=$?
+conv_report="$SB/out/trivy/grafana__${INDEX:7:12}__linux-amd64.json"
+own=$(grep '^::error::reattest: ' <<<"$out")
+[ "$rc" -ne 0 ] && pass "TRIVY_SEVERITY set: the re-attestation fails" || fail "TRIVY_SEVERITY set: the re-attestation fails" "rc=$rc" "$out"
+grep '^::error::convert-vuln-report: ' <<<"$out" | grep -qF "TRIVY_SEVERITY" && pass "carrying the conversion's own refusal, naming the variable" || fail "carrying the conversion's own refusal, naming the variable" "$out"
+[ "$(calls '^trivy convert')" -eq 0 ] && pass "trivy convert never ran" || fail "trivy convert never ran" "$(cat "$STUB_ARGV")"
+! grep -qF "trivy convert failed" <<<"$own" && grep -F "$conv_report" <<<"$own" | grep -qF "conversion" \
+  && pass "its own error line names the conversion of the report, not a failed trivy convert" || fail "its own error line names the conversion of the report, not a failed trivy convert" "own lines: $own"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"

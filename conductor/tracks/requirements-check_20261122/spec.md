@@ -389,6 +389,17 @@ The owner's decisions of 2026-12-10 on batch 3 of [low-findings.md](./low-findin
 
 Files: scripts/scan-image.sh, vex-consumer.sh, lint-accepted-risk.sh, lint-log-anchors.sh and their tests, triage/rescan/report.go and its test, docs/user-manual.md, triage/README.md, docs/CONVENTIONS.md, docs/lanes.md, docs/live-evidence.md, this spec and the plan.
 
+**Step 3 measured (2026-12-15).** Trivy 0.77.0, the official image, in a container without network, a copy of the local Trivy database, `trivy fs` over a `requirements.txt` holding Django 3.2.0, and CVE-2022-28346 watched (the probe is kept with the readings of this pull request's log entry):
+
+| Route | Without the flags | With them |
+|---|---|---|
+| `trivy.yaml` in the working directory, `ignorefile:` or `ignore-policy:` | hidden | shown (`--config ''`) |
+| `TRIVY_CONFIG` naming another file | hidden | shown (`--config ''`) |
+| `.trivyignore` in the working directory, `TRIVY_IGNOREFILE` | hidden | shown (`--ignorefile ''`) |
+| `TRIVY_IGNORE_POLICY` naming a Rego policy | hidden, with `--config ''` and `--ignorefile ''` given | shown only with `--ignore-policy ''` |
+
+So one route was still open, and both scripts pass `--ignore-policy ''` as well. A Rego policy is a file that tells the scanner to hide findings, an ignore file in the sense of Req 6.12 and 6.70, so the criterion's wording stands. The order of the slices changed with it: the measurement ran before slice 54, so slice 54 gave the consumer all three flags at once, and slice 55 (RED/GREEN-190) is the scan's third flag. Seen on the way, not in this pull request's scope: `TRIVY_SKIP_FILES` with all three flags still removed the finding from the scan (the file is never read, so nothing is even suppressed), and `TRIVY_SEVERITY` lost to the explicit `--severity`; an environment variable for an option the scripts do not pass stays a route, put to the owner in the pull request.
+
 **Seen on the way, not review findings, not changed here** (for the owner, checked on c8c1290):
 
 - docs/lanes.md:180 names six required checks; the ruleset holds seven ("PR body" is missing).

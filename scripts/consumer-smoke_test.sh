@@ -22,7 +22,7 @@ fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/  
 
 SB=$(mktemp -d); mkdir -p "$SB/bin" "$SB/root/scripts"
 cp "$ROOT/catalogue-policy.yaml" "$SB/root/"
-cp "$HERE/triage-policy.sh" "$HERE/vex-consumer.sh" "$HERE/vex-portability.sh" "$SB/root/scripts/"
+cp "$HERE/triage-policy.sh" "$HERE/trivy-env-check.sh" "$HERE/vex-consumer.sh" "$HERE/vex-portability.sh" "$SB/root/scripts/"
 # The README with the rendered recipe, the real shape
 cat > "$SB/root/README.md" <<'EOF'
 # demo
@@ -128,7 +128,9 @@ grep -q "cosign verify --certificate-oidc-issuer https://token.actions.githubuse
 grep -q "trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH $REF" "$STUB_ARGV" && pass "the trivy recipe step ran verbatim" || fail "trivy step" "$(cat "$STUB_ARGV")"
 grep -q "grype $REF --vex openvex.json" "$STUB_ARGV" && pass "the grype recipe step ran verbatim" || fail "grype step" "$(cat "$STUB_ARGV")"
 grep -q "docker buildx imagetools inspect $REF" "$STUB_ARGV" && pass "the provenance step ran" || fail "provenance step" "$(cat "$STUB_ARGV")"
-grep -q -- "trivy image --vex oci" "$STUB_ARGV" && pass "the --vex oci reading was taken for the regression comparison" || fail "vex oci" "$(cat "$STUB_ARGV")"
+# Wherever --vex oci stands: vex-consumer.sh puts the three empty flags of
+# Req 6.70 first, and what counts is that a trivy call took that reading.
+grep '^trivy image ' "$STUB_ARGV" | grep -qE -- ' --vex oci( |$)' && pass "the --vex oci reading was taken for the regression comparison" || fail "vex oci" "$(cat "$STUB_ARGV")"
 grep -q "recipe: 6 step(s) ran, 0 failed" "$SB/smoke.md" && pass "the block counts the recipe steps" || fail "steps counted" "$(cat "$SB/smoke.md")"
 grep -q "statements in the attested document: 3 suppressing (not_affected or fixed), 1 affected" "$SB/smoke.md" && pass "the block counts the document's statements" || fail "statement counts" "$(cat "$SB/smoke.md")"
 grep -q "trivy (authoritative): 3 suppressing statement(s): 2 suppressed a reported finding, 1 had nothing to suppress (finding not reported), 0 missing" "$SB/smoke.md" && pass "the authoritative assertion tells suppressed from nothing-to-suppress" || fail "authoritative line" "$(cat "$SB/smoke.md")"

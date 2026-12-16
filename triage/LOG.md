@@ -6024,6 +6024,108 @@ On a build that brought an affected gRPC back, the finding would no longer be
 suppressed by this statement: it would stand in the scan gate and ask for a
 decision. Ledger row 6.14 is `exercised` again.
 
+## 2026-12-15: Trivy starts with none of its own suppression inputs and no setting of its own, one id with one statement refused, the cited section names its CVE, the fix box names its issue (batch 3 pull request A, #536)
+
+*Images: grafana and hardened-app (the drills' builds). Conductor track requirements-check_20261122,
+plan 2.4, batch 3, pull request A: the owner's decisions of 2026-12-10 on F64,
+F65, F66 and F68, and the owner's decision B of 2026-12-15 on the review.*
+
+**What the scan applies now (F65, Req 6.70).** `scripts/scan-image.sh` (the
+gate, the release, the rescan) starts Trivy with `--config ''`,
+`--ignore-policy ''` and `--ignorefile` naming the definition's exceptions
+file, or `''` when it has none. `scripts/vex-consumer.sh` (the portability
+check) passes the same three, its ignore file empty.
+
+**Measured before building, on Trivy 0.77.0 offline** (the probe and its
+output, unedited, with checksums:
+conductor/tracks/requirements-check_20261122/readings/batch3-pr-a-2026-12-15/).
+A `trivy.yaml` in the working directory (`ignorefile:` or `ignore-policy:`),
+`TRIVY_CONFIG`, a `.trivyignore` and `TRIVY_IGNOREFILE` each hid
+CVE-2022-28346 without the flags and none did with them. `TRIVY_IGNORE_POLICY`
+still hid it with `--config ''` and `--ignorefile ''` given, until
+`--ignore-policy ''` was added, so both scripts pass three flags, not two.
+
+**Live, on #536.**
+- **The drill** (commit 692eeb9): the openfga exception of grafana copied for
+  the zipkin plugin's path with its statement unchanged. Validate run
+  49586961471 was red at its step "accepted-risk lint for the risk treatment
+  lane (Req 6.11, 6.12)" with `risk treatment (Req 6.25): entry 1 repeats the
+  id 'CVE-2026-137181' and the statement of entry 0`. Commit c5f6011 removed
+  the copy.
+- **The scan** (build run 49586961565, the same commit): the changed
+  exceptions file made the pull request build grafana, whose scan step ran
+  `scan-image.sh` with the three flags on the runner's Trivy 0.77.0. The scan
+  gate passed: the openfga finding stayed suppressed by its exception through
+  the explicit `--ignorefile`. The first run of Req 6.70.
+
+**The fix box (F64, Req 6.5).** A cve issue the rescan files from now on asks,
+in its third box, for a version-bump or rebuild pull request that names the
+issue's number in its description or in a comment, with no closing keyword.
+An issue filed before keeps its wording: the rescan rewrites only an issue's
+EPSS and KEV rows.
+
+**The review round.** A read-only reviewer ran the two scripts against Trivy
+0.77.0 offline, old code against new, and found no regression: an exceptions
+file still suppresses, and the closed routes stay closed with `--remote
+--platform` and `--vex` given. Nine findings, eight taken here: three tests
+that a wrong implementation could pass were pinned (the path rule of 6.25 on
+its own, the consumer's flags on the `--vex-oci` path, the fix box's exact
+line); the new error now points at the copy's own line, and two entries
+without a statement are not called one statement written twice; four
+document sentences that said more than was measured were narrowed. The
+ninth went to the owner: environment variables for options the scripts do
+not pass still changed a scan. With all three flags given,
+`TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`, `TRIVY_IGNORE_STATUS` and
+`TRIVY_SCANNERS` each took the reviewer's report from 22 findings to 0, and
+`TRIVY_VEX` applied a document of its own to an image with no compiled
+one; a variable in a step's `env:` block passes every lint.
+
+**The owner's decision B of 2026-12-15.** Of four options (leave it; refuse
+where Trivy starts; override the measured options one by one; lint the job
+and step blocks), the owner chose the refusal: both scripts refuse to start
+Trivy while a `TRIVY_*` variable other than `TRIVY_DB_REPOSITORY`, the
+database's address, is set, and fail naming it. Req 6.70 is reworded
+in #539, which merges before this pull request. On #536: the drill commit d9e7c05 set
+`TRIVY_SKIP_DIRS: usr/local/bin` in the env of build.yml's step "Trivy scan
+(VEX + accepted risk)"; validate stayed green, and build run 49656576035 was
+red at that step on hardened-app with `scan-image: the environment sets
+TRIVY_SKIP_DIRS, Trivy settings other than TRIVY_DB_REPOSITORY, which can hide
+findings, so localhost:5000/mm-weber/dhc/hardened-app:scan was not scanned (Req
+6.70)`. The control commit 0f315d5 removed the setting and kept a comment, so
+the canary built once more: build run 49658482179 scanned hardened-app with
+`TRIVY_DB_REPOSITORY` set, as build.yml and rescan.yml set it, and passed. Commit
+b191598 put build.yml back as on main.
+
+**The cited section names its CVE (F66).** A statement with
+`vulnerable_code_not_in_execute_path` must cite at least one section that
+names its CVE id, or an advisory id (`CVE-`, `GHSA-`, `GO-`) its
+`vulnerability` lists under `aliases`; a citation of the log's title, whose
+section is the whole file, names nothing. The check reads that the section
+names the CVE, not that it is about it: a section that mentions the CVE in
+passing satisfies it (the second review found 10 of the 30 cross-copies of
+the six real citations pass), and that the evidence fits stays with the
+reviewer. The six statements of today pass: each cited section names its own
+CVE.
+
+**Second review.** A read-only reviewer read F66 and decision B as built.
+Taken test-first: a citation of the log's title no longer counts as a
+section; only a list of advisory-id aliases counts; a malformed statement is
+named instead of a traceback; the database's address must be the one the
+policy file declares (`feeds.trivy-db`), so a step that writes another one to
+`$GITHUB_ENV` is refused; and tests that a wrong implementation could pass
+were pinned. Put to the owner: Trivy also starts outside the two scripts, to
+convert the scan report for its attestation (build.yml and
+`scripts/reattest.sh`), where a root `trivy.yaml` with `severity: [CRITICAL]`
+cut the attested report from 22 findings to 6; and environment routes not
+named `TRIVY_` (`XDG_CACHE_HOME` pointing at an empty database gave 0
+findings; `BASH_ENV` runs code before the script).
+
+**Found by the pull request's own checks.** Validate run 49589238806 failed
+at "consumer-smoke unit tests (Req 9.13)": that suite read the order of
+trivy's arguments, which the consumer's three new flags changed. The
+orchestrator had run only the suites of the changed files; the check now
+asks that the `--vex oci` reading was taken, wherever it stands.
+
 ## 2026-12-16: restrict-registries in the kind Kyverno 1.20 runs, over three container lists (task 22.4, #541)
 
 **What changed.** `scripts/render-verification.sh` writes
@@ -6072,6 +6174,43 @@ written; the same `kyverno apply` call here, on that commit's rendering of the
 chart under 1.19.2, printed "policy restrict-registries -> resource
 default/Deployment/hardened-app failed", pass 2, fail 1. The next commit
 restored the chart.
+
+## 2026-12-16: the conversion of a scan report starts Trivy as the scan does (batch 3 pull request A, #536)
+
+*No image changes. Conductor track requirements-check_20261122, plan 2.4,
+slices 63 to 66; the owner's answer of 2026-12-16 (option A) on the second
+review of #536; Req 6.70 widened in #539, merged that day.*
+
+**What was open.** Trivy also starts to convert a scan report into the
+image's signed `cosign-vuln` attestation, at release (build.yml) and in the
+daily re-attestation (`scripts/reattest.sh`), and that run read every setting
+the scan no longer reads.
+
+**Measured on Trivy 0.77.0 offline** (the probes and their output under the
+track's readings, batch3-pr-a-convert-2026-12-16), on a report of 22
+findings: a `trivy.yaml` with `severity: [CRITICAL]`, or `TRIVY_SEVERITY`,
+cut the signed record to 6; a `trivy.yaml` with `ignorefile:` or
+`ignore-policy:`, a `.trivyignore`, `TRIVY_IGNOREFILE` or
+`TRIVY_IGNORE_POLICY` each removed a finding; all of them at once left 5.
+With `--config ''`, `--ignorefile ''`, `--ignore-policy ''` and
+`--severity` given, every input and all at once kept 22. The scan stays
+right meanwhile, so nothing turns red: CVE-2026-85280 (#520, HIGH, the three
+cert-manager images from 2026-12-12 to 2026-12-15) would still have been
+filed while their re-signed records left it out.
+
+**What is built.** Both conversions go through
+`scripts/convert-vuln-report.sh`, which reads the policy of the root it is
+given and checks Trivy's environment through `scripts/trivy-env-check.sh`,
+the one check the scan, the consumer check and the conversion now share.
+A third read-only review compared the script's output with a plain
+conversion on 58 real reports (57 of a dry run, one of grafana): identical
+but for the two timestamps. Its first live run is the first release and the
+first re-attestation after the merge.
+
+**Still open, put to the owner.** The rescan's consumer check runs the
+published verification recipe, `trivy image --vex openvex.json ...`, on each
+image as a consumer would, in the checkout and its environment, without the
+flags or the check: a start of Trivy that the widened 6.70 covers.
 
 ## 2026-12-16: the restricted standard as Kyverno's nineteen published policies, carried unedited (task 22.5, #543)
 

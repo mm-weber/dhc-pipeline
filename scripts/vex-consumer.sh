@@ -22,9 +22,10 @@
 # and the rescan's authoritative scan), so the block costs no second trivy
 # run; a suppression whose Source is the accepted-risk ignorefile is `by:
 # exception`, the catalogue's own decision that no other consumer can see.
-# --scan runs the consumer: trivy with the same shape scan-image.sh runs
-# minus the ignorefile (the block compares statements, and exceptions are
-# ours alone), grype with `--vex` per compiled document and JSON output;
+# --scan runs the consumer: trivy with the same shape scan-image.sh runs,
+# --config '', --ignore-policy '' and --ignorefile included, but with the
+# ignore file empty (the block compares statements, and exceptions are ours
+# alone), grype with `--vex` per compiled document and JSON output;
 # --vex-oci makes trivy read the attestation instead of files, the other
 # reading ADR 0004's regression check compares. Only severities in the
 # declared aperture are emitted, for every consumer alike.
@@ -68,7 +69,20 @@ if [ -n "$REPORT" ]; then
 else
   case "$CONSUMER" in
     trivy)
-      args=()
+      # Nothing in Trivy's environment but the declared database address; the
+      # why is in trivy-env-check.sh (Req 6.70, 7.13).
+      env_rc=0; env_reason=$("$HERE/trivy-env-check.sh" "$ROOT") || env_rc=$?
+      case "$env_rc" in
+        0) ;;
+        1) err "${env_reason}, so ${REF} was not scanned (Req 6.70)"; exit 1 ;;
+        *) exit 2 ;;
+      esac
+      # None of Trivy's own inputs (Req 6.70). Measured on 0.77.0 offline: a
+      # trivy.yaml in the working directory is loaded unasked, a .trivyignore is
+      # read by default, and TRIVY_IGNORE_POLICY still hid CVE-2022-28346 with
+      # the other two flags until --ignore-policy '' was given. The ignore file
+      # is empty because a consumer holds none of our exceptions.
+      args=(--config "" --ignorefile "" --ignore-policy "")
       if [ -n "$VEXOCI" ]; then
         args+=(--vex oci)
       else
