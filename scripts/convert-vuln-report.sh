@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# convert-vuln-report.sh <report.json> <out.json>
+#
+# The one conversion of a scan report into the image's signed vulnerability
+# record (trivy convert --format cosign-vuln). The release in build.yml and
+# the daily re-attestation in scripts/reattest.sh both run it, so the record
+# each signs is converted the same way and a flag one of them gains cannot
+# drift from the other.
+#
+# trivy convert reads Trivy's own inputs as a scan does (Req 6.70). Measured on
+# Trivy 0.77.0 offline on 2026-12-16 on a report of 22 findings: a trivy.yaml
+# with severity: [CRITICAL], or TRIVY_SEVERITY, cut the signed record to 6; a
+# trivy.yaml ignorefile:, a .trivyignore, TRIVY_IGNOREFILE and
+# TRIVY_IGNORE_POLICY each removed a finding from it. With the four flags below
+# given, all 22 stayed.
+set -euo pipefail
+
+if [ "$#" -ne 2 ]; then
+  echo "usage: convert-vuln-report.sh <report.json> <out.json>" >&2
+  exit 2
+fi
+REPORT="$1"; OUT="$2"
+
+# The record keeps the severities the policy file declares, as the scan does
+# (Req 6.49).
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APERTURE=$("$HERE/triage-policy.sh" . aperture)
+
+trivy convert --format cosign-vuln --output "$OUT" \
+  --config "" --ignorefile "" --ignore-policy "" --severity "$APERTURE" "$REPORT"
