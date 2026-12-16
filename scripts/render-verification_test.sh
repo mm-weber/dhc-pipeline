@@ -564,11 +564,12 @@ fi
 #    for byte one expected text, PROV_GOLD below (in the image kind since
 #    slice 5.1e; until slice 5.1a the old kind's text of before the track):
 #    the renderer's header, then the policy phase 1 applied in run
-#    49596694605 (task 1.7) with the sandbox's values. The demand under
-#    required and the drift between two modes are held in the image kind by
-#    slices 5.2 and 5.3 (plan tasks 5.2 and 5.3). The declared values below
-#    differ from every part of the releaser's identity, so a render that
-#    derives them from the identity fails.
+#    49596694605 (task 1.7) with the sandbox's values. With required the
+#    policy holds exactly one demand more (case 9a, in the image kind since
+#    slice 5.2). The drift between two modes is held in the image kind by
+#    slice 5.3 (plan task 5.3). The declared values below differ from every
+#    part of the releaser's identity, so a render that derives them from the
+#    identity fails.
 PROV_GOLD=$(mktemp)
 cat > "$PROV_GOLD" <<'GOLD'
 # Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
@@ -668,10 +669,123 @@ EOF
   rm -f "$SB/.declaration"
 }
 
-# 9a: required renders the policy
+# 9a (in the image kind since task 22.6, slice 5.2; Req 2.28; spec FR-9;
+#     ADR 0005 decision 5): required renders the expected text with exactly
+#     one demand more, in the shape phase 1 applied in run 49596694605 (task
+#     1.7, its required rendering over the pair): one attestation more, after
+#     the others, of the predicate type https://slsa.dev/provenance/v1 alone;
+#     one validation more, after the others, which verifies that attestation
+#     of every image in the three container lists from the releaser's
+#     attestor alone and compares the five declared values on the payload's
+#     predicate, `extractPayload(i, attestations.<t>).predicate.<field> ==
+#     "<value>"`, in the declared order and nothing more; outside these two
+#     the policy is the expected text. Read from the parsed YAML against
+#     PROV_GOLD.
+prov_parsed() { # question rendered-policy expected-text: exit 0 when the parsed structure answers yes
+  python3 - "$@" <<'PY'
+import copy, difflib, json, re, sys, yaml
+question, rendered, expected = sys.argv[1:4]
+SLSA_V1 = "https://slsa.dev/provenance/v1"
+releaser = "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main"
+FIVE = [ # prov_root's declared values, by the predicate field each is compared on (ADR 0005, decision 5)
+    ("runDetails.builder.id", "https://github.com/acme/builders/.github/workflows/release.yml@refs/tags/v7"),
+    ("buildDefinition.buildType", "https://buildtypes.example/workflow/v9"),
+    ("buildDefinition.externalParameters.workflow.repository", "https://github.com/acme/source"),
+    ("buildDefinition.externalParameters.workflow.path", ".github/workflows/release.yml"),
+    ("buildDefinition.externalParameters.workflow.ref", "refs/heads/stable"),
+]
+MESSAGE = "no SLSA provenance attestation from the releaser with the five declared values (Req 2.28)"
+NAME = r"[A-Za-z_]\w*" # a CEL identifier
+def no(why):
+    print(why); sys.exit(1)
+def flat(text): # an expression with its whitespace taken out
+    return "".join(str(text).split())
+try:
+    doc = yaml.safe_load(open(rendered))
+    spec = doc["spec"]
+except Exception as e:
+    no(f"not a policy with a spec: {e}")
+gold = yaml.safe_load(open(expected))
+gold_atts, gold_vals = gold["spec"]["attestations"], gold["spec"]["validations"]
+atts, vals = spec.get("attestations") or [], spec.get("validations") or []
+if question == "rest-unchanged":
+    cut = copy.deepcopy(doc)
+    cut["spec"]["attestations"], cut["spec"]["validations"] = atts[:len(gold_atts)], vals[:len(gold_vals)]
+    if cut != gold:
+        no("outside the added attestation and validation the policy differs from the expected text:\n" + "".join(
+            difflib.unified_diff(yaml.safe_dump(gold, width=400).splitlines(True), yaml.safe_dump(cut, width=400).splitlines(True), "expected", "rendered")))
+    sys.exit(0)
+def types(entries):
+    return [a["intoto"].get("type") if isinstance(a, dict) and isinstance(a.get("intoto"), dict) else a for a in entries]
+def one_more_attestation():
+    if len(atts) != len(gold_atts) + 1 or atts[:len(gold_atts)] != gold_atts:
+        no(f"attestations of types {types(atts)}: wanted the expected text's {types(gold_atts)} and one more after them")
+    return atts[-1]
+def one_more_validation():
+    if len(vals) != len(gold_vals) + 1 or vals[:len(gold_vals)] != gold_vals:
+        no(f"{len(vals)} validation(s), {[flat(v.get('expression') if isinstance(v, dict) else v)[:60] for v in vals]}: "
+           f"wanted the expected text's {len(gold_vals)} and one more after them")
+    return vals[-1]
+if question == "one-more-attestation":
+    one_more_attestation(); sys.exit(0)
+if question == "type":
+    added = one_more_attestation()
+    if added != {"name": "provenance", "intoto": {"type": SLSA_V1}}: # the name phase 1 ran against the pair (run 49596694605)
+        no(f"the added attestation is {added!r}: wanted the name provenance and intoto.type {SLSA_V1}, nothing else")
+    sys.exit(0)
+if question == "one-more-validation":
+    one_more_validation(); sys.exit(0)
+added, demand = one_more_attestation(), one_more_validation()
+expr = flat(demand.get("expression") if isinstance(demand, dict) else demand)
+form = re.fullmatch(rf"(?P<over>.+?)\.all\((?P<v>{NAME}),verifyAttestationSignatures\((?P=v),attestations\.(?P<t>{NAME}),"
+                    rf"\[(?P<list>[^\]]*)\]\)>0(?P<rest>.*)\)", expr)
+if not form or form["t"] != added.get("name"):
+    no(f"the added validation is {demand!r}: wanted <images>.all(i, verifyAttestationSignatures(i, attestations.{added.get('name')}, "
+       "[attestors.<releaser>]) > 0 && <the five comparisons>)")
+if question == "releaser":
+    named = [a.get("name") for a in gold["spec"]["attestors"] if releaser in repr(a)]
+    if len(named) != 1 or form["list"] != f"attestors.{named[0]}":
+        no(f"the provenance's call lists [{form['list']}]: wanted the releaser's attestor alone, [attestors.{named[0] if named else '?'}]")
+    sys.exit(0)
+if question == "reach":
+    over = form["over"]
+    ref = re.fullmatch(rf"variables\.({NAME})", over)
+    if ref:
+        defs = [flat(v.get("expression")) for v in (spec.get("variables") or []) if isinstance(v, dict) and v.get("name") == ref[1]]
+        over = defs[0] if len(defs) == 1 else over
+    missing = [w for w in ("images.containers", "initContainers", "ephemeralContainers") if w not in over]
+    if missing:
+        no(f"the provenance is demanded over {over!r}, which does not read {' and '.join(missing)}")
+    sys.exit(0)
+if question == "five":
+    v, t = form["v"], form["t"]
+    want = [f"extractPayload({v},attestations.{t}).predicate.{field}=={json.dumps(value)}" for field, value in FIVE]
+    got = form["rest"].split("&&")
+    if got[0] != "" or got[1:] != want:
+        no("the comparisons after the call are\n  " + "\n  ".join(got[1:] or [repr(form["rest"])]) + "\nwanted, in this order and nothing more\n  " + "\n  ".join(want))
+    sys.exit(0)
+if question == "message":
+    if not isinstance(demand, dict) or sorted(demand) != ["expression", "message"] or demand["message"] != MESSAGE:
+        no(f"the added validation is {demand!r}: wanted an expression and the message {MESSAGE!r}")
+    sys.exit(0)
+no(f"unknown question {question}")
+PY
+}
 prov_root required
 out=$("$RENDER" "$SB" 2>&1); rc=$?
 [ "$rc" -eq 0 ] && [ -f "$POL" ] && pass "provenance required: render exits 0 and writes the policy" || fail "provenance required: render exits 0 and writes the policy" "exit=$rc" "$out"
+while IFS='|' read -r question name; do
+  if why=$(prov_parsed "$question" "$POL" "$PROV_GOLD" 2>&1); then pass "provenance required: $name"; else fail "provenance required: $name" "$why"; fi
+done <<'EOF'
+one-more-attestation|the policy holds the expected text's attestations and one more after them
+type|the added attestation is named provenance, of the predicate type https://slsa.dev/provenance/v1, holding that name and type alone
+one-more-validation|the policy holds the expected text's validations and one more after them
+reach|the added validation demands the provenance of every image in containers, initContainers and ephemeralContainers
+releaser|the added validation verifies the added attestation from the releaser's attestor alone
+five|the added validation compares the five declared values on the payload's predicate, in the declared order and nothing more
+message|the added validation's message names the provenance from the releaser with the five declared values (Req 2.28)
+rest-unchanged|outside the added attestation and validation the policy is the expected text
+EOF
 
 # 9b: report and off render the expected text, byte for byte (since slice
 #     5.1e), and --check passes a tree rendered under its own mode, in all three
