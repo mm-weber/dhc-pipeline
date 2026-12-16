@@ -29,6 +29,9 @@
 # nothing on standard error. Case 6 holds case 3's fault in the files a
 # shell's * passes over, one whose name starts with a dot and one in a
 # subfolder: exit 1 and one annotation each, nothing on standard error.
+# Case 7 guards that SHA256SUMS and README.md are exempt at the folder's top
+# alone: a README.md in a subfolder with no line is case 3's fault, exit 1
+# and its annotation alone.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -327,6 +330,38 @@ elif grep -qE 'deny-alpha\.yaml|deny-beta\.yaml|README\.md|own-rule\.yaml' <<<"$
 elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
 elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
+
+# 7: a README.md in a subfolder is a carried file like any other (Req 7.14;
+# a guard). The folder's record of where its files come from is the one
+# README.md at its top, beside the one SHA256SUMS, so the two exemptions
+# hold there alone; a README.md further down is upstream's text and needs
+# its line. A check that exempted by the file's name instead of its path
+# would let any file called README.md through unrecorded. sub/README.md,
+# with no line in SHA256SUMS, is written into a fresh sandbox. The sandbox
+# is read back first: sub/README.md and the top-level README.md are there,
+# and SHA256SUMS still names deny-alpha.yaml and deny-beta.yaml alone and
+# sha256sum finds both as recorded. Then the top-level README.md is not
+# named: the file at fault is called README.md too, so one_fault cannot be
+# given the bare name; instead, with every 'sub/README.md' taken out of both
+# streams, no 'README.md' is left, which catches the top-level file named
+# bare or by its path policies/upstream-vpol/README.md. Then one_fault: the
+# annotation of policies/upstream-vpol/sub/README.md alone. deny-alpha.yaml
+# and deny-beta.yaml match, and own-rule.yaml is not judged, so none of them
+# is named
+fresh
+mkdir -p "$CARRIED/sub"
+cat > "$CARRIED/sub/README.md" <<'EOF'
+# sub
+
+A README.md of the sandbox below the carried folder's top, made up, with no line in SHA256SUMS.
+EOF
+run
+name="a README.md in a subfolder is judged like any other: one annotation of policies/upstream-vpol/sub/README.md citing Req 7.14, the top-level README.md and no other file named, no summary line, exit 1"
+if [ ! -f "$CARRIED/sub/README.md" ] || [ ! -f "$CARRIED/README.md" ] || ! matches deny-alpha.yaml deny-beta.yaml; then
+  fail "$name" "the sandbox edit did not go in: sub/README.md or the top-level README.md is missing, SHA256SUMS does not name deny-alpha.yaml and deny-beta.yaml alone, or sha256sum does not find them as recorded"
+elif sed 's#sub/README\.md##g' <<<"$all" | grep -qF 'README.md'; then
+  fail "$name" "exit=$rc; the top-level README.md is named over both streams: with every 'sub/README.md' taken out, 'README.md' is left, and the folder's own record is not judged" "$seen"
+else one_fault "$name" sub/README.md "sub/README.md's missing line is the one fault" deny-alpha.yaml deny-beta.yaml own-rule.yaml; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
