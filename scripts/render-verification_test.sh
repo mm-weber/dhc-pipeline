@@ -81,6 +81,8 @@ releaser = "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/
 reattester = "https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main"
 SPDX = "https://spdx.dev/Document"
 OPENVEX = "https://openvex.dev/ns"
+CYCLONEDX = "https://cyclonedx.org/bom"
+VULN = "https://cosign.sigstore.dev/attestation/vuln/v1"
 NAME = r"[A-Za-z_]\w*" # a CEL identifier: an attestor or attestation name with a hyphen is not one (task 1.7)
 def no(why):
     print(why); sys.exit(1)
@@ -148,14 +150,17 @@ if question in ("signature", "reach"):
 # attestations.<type>, [attestors.<role>, ...]) > 0)`: one attestation
 # verified from any one attestor of the call suffices
 atts = spec.get("attestations")
-DEMANDS = { # question: predicate type, its label, the form wanted
-    "sbom": (SPDX, "SBOM", "attestations.<spdx>, [attestors.<one>]"),
-    "vex": (OPENVEX, "OpenVEX", "attestations.<openvex>, [attestors.<releaser>, attestors.<re-attester>]"),
+DEMANDS = { # question: predicate type, its label, the form wanted, the identities of the roles its call lists
+    "sbom": (SPDX, "SBOM", "attestations.<spdx>, [attestors.<one>]", [releaser]),
+    "vex": (OPENVEX, "OpenVEX", "attestations.<openvex>, [attestors.<releaser>, attestors.<re-attester>]", [releaser, reattester]),
+    # declared by case 13's sandbox alone (slice 5.1c2)
+    "cdx": (CYCLONEDX, "CycloneDX SBOM", "attestations.<cyclonedx>, [attestors.<releaser>]", [releaser]),
+    "vuln": (VULN, "vulnerability report", "attestations.<vuln>, [attestors.<releaser>, attestors.<re-attester>]", [releaser, reattester]),
 }
 def declared(t): # the entries of spec.attestations of predicate type t
     return [a for a in (atts or []) if isinstance(a, dict) and isinstance(a.get("intoto"), dict) and a["intoto"].get("type") == t]
 def demand(which): # the one validation demanding that attestation: its flat expression and its form
-    t, label, want = DEMANDS[which]
+    t, label, want, _ = DEMANDS[which]
     names = [a["name"] for a in declared(t) if isinstance(a.get("name"), str)]
     demands = [v for v in (vals or []) if isinstance(v, dict)
                and any(re.search(rf"attestations\.{re.escape(n)}(?!\w)", flat(v.get("expression"))) for n in names)]
@@ -172,17 +177,43 @@ def the_reattester(): # the name of the one attestor that carries the re-atteste
     if len(carrying) != 1:
         no(f"a {kind} with {len(carrying)} attestor(s) carrying the re-attester's identity {reattester}, spec.attestors {spec.get('attestors')!r}: wanted one")
     return carrying[0].get("name")
-if question in ("sbom-type", "vex-type"):
+if question.endswith("-type") and question[:-len("-type")] in DEMANDS:
     t = DEMANDS[question[:-len("-type")]][0]
     got = declared(t)
     if len(got) != 1 or got[0] != {"name": got[0].get("name"), "intoto": {"type": t}}:
         no(f"a {kind} with spec.attestations {atts!r}: wanted one entry of intoto.type {t}, holding its name and that type alone")
     sys.exit(0)
-if question in ("sbom", "vex"):
+if question in DEMANDS:
     expr, form = demand(question)
     over, missing = unread(form["over"])
     if missing:
         no(f"the {DEMANDS[question][1]} is demanded over {over!r}, which does not read {' and '.join(missing)}")
+    sys.exit(0)
+if question.endswith("-roles") and question[:-len("-roles")] in DEMANDS:
+    which = question[:-len("-roles")]
+    label, wanted = DEMANDS[which][1], DEMANDS[which][3]
+    expr, form = demand(which)
+    listed = [x.split(".", 1)[1] for x in form["list"].split(",")]
+    matched = [[n for n in listed if not_role(n, who) is None] for who in wanted]
+    if len(listed) != len(wanted) or [len(m) for m in matched] != [1] * len(wanted):
+        no(f"the {label}'s call lists {listed}: wanted {len(wanted)} attestor(s), one per declared role ({', '.join(wanted)}), each keyless under the declared issuer")
+    sys.exit(0)
+if question == "each-once": # every type of DEMANDS declared: one entry and one validation per type, beside the signature's
+    want_types = sorted(d[0] for d in DEMANDS.values())
+    got_types = sorted(str(a["intoto"].get("type")) if isinstance(a, dict) and isinstance(a.get("intoto"), dict) else repr(a) for a in (atts or []))
+    if got_types != want_types or len(vals or []) != len(want_types) + 1:
+        no(f"a {kind} with attestations of types {got_types} and {len(vals or [])} validation(s): "
+           f"wanted one entry of each of {want_types} and {len(want_types) + 1} validations, the signature's and one per type")
+    sys.exit(0)
+if question == "no-attestations": # an empty attestations map declared
+    if "attestations" in spec and atts != []:
+        no(f"a {kind} with spec.attestations {atts!r}: wanted no attestations key or an empty list")
+    sys.exit(0)
+if question == "no-attestation-demand": # an empty attestations map declared
+    naming = [v.get("expression") for v in (vals or []) if isinstance(v, dict)
+              and ("verifyAttestationSignatures" in str(v.get("expression")) or "attestations." in flat(v.get("expression")))]
+    if naming:
+        no(f"validations that demand an attestation: {naming}")
     sys.exit(0)
 if question == "sbom-one":
     expr, form = demand("sbom")
@@ -920,6 +951,72 @@ no verification.rekor key|/^  rekor: /d
 verification.rekor without a value|s/^  rekor: .*$/  rekor:/
 verification.rekor an empty string|s/^  rekor: .*$/  rekor: ""/
 EOF
+
+# 13 (task 22.6, slice 5.1c2; Req 2.23, 7.8; spec FR-8): the attestations
+#    the verification policy demands are the declared ones, of every type
+#    the schema admits as a key of verification.required.attestations
+#    (spdxjson, cyclonedx, vuln, openvex; catalogue-policy.schema.yaml), as
+#    the old kind's template rendered each type declared. Two sandboxes of
+#    their own:
+#    - one declares all four types, cyclonedx from the releaser and vuln from
+#      either role beside today's two: one attestation entry and one
+#      validation per type, by the predicate types of the renderer's
+#      PREDICATE table, each call listing the attestors of that type's
+#      declared roles and no other, and nothing more;
+#    - one declares an empty map, which the schema and the renderer's reader
+#      both accept (measured on slice 5.1c's head): no attestation entry and
+#      no attestation demand, spec.attestations absent or an empty list
+#      rather than a key without a value, and the signature demand stands.
+#    Each sandbox's edit is checked before its render is judged.
+fresh
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      cyclonedx: [releaser]\n      vuln: [releaser, re-attester]/' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(sorted(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+POL="$SB/policies/verify-catalogue-images.yaml"
+if [ "$declared" != "[('cyclonedx', ['releaser']), ('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser']), ('vuln', ['releaser', 're-attester'])]" ]; then
+  fail "four types declared: the sandbox declares them" "$declared"
+elif [ "$rc" -ne 0 ] || [ ! -f "$POL" ]; then
+  fail "four types declared: render exits 0 and writes the policy" "exit=$rc" "$out"
+else
+  pass "four types declared: render exits 0 and writes the policy"
+  while IFS='|' read -r question name; do
+    if why=$(ivp_parsed "$question" "$POL" 2>&1); then pass "four types declared: verification policy $name"; else fail "four types declared: verification policy $name" "$why"; fi
+  done <<'EOF'
+each-once|holds one attestation entry and one validation per declared type beside the signature's, and nothing more
+sbom-type|declares the SPDX SBOM by its predicate type https://spdx.dev/Document
+sbom|demands the SPDX SBOM of every image in the three container lists, in one validation
+sbom-roles|demands the SPDX SBOM from its declared role alone, the releaser's attestor
+vex-type|declares the OpenVEX document by its predicate type https://openvex.dev/ns
+vex|demands the OpenVEX document of every image in the three container lists, in one validation
+vex-roles|demands the OpenVEX document from either declared role, the releaser's and the re-attester's attestors in one call
+cdx-type|declares the CycloneDX SBOM by its predicate type https://cyclonedx.org/bom
+cdx|demands the CycloneDX SBOM of every image in the three container lists, in one validation
+cdx-roles|demands the CycloneDX SBOM from its declared role alone, the releaser's attestor
+vuln-type|declares the vulnerability report by its predicate type https://cosign.sigstore.dev/attestation/vuln/v1
+vuln|demands the vulnerability report of every image in the three container lists, in one validation
+vuln-roles|demands the vulnerability report from either declared role, the releaser's and the re-attester's attestors in one call
+EOF
+fi
+fresh
+sed -i -e 's/^    attestations:$/    attestations: {}/' -e '/^      spdxjson: \[releaser\]$/d' -e '/^      openvex: \[releaser, re-attester\]$/d' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(repr(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"]))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+POL="$SB/policies/verify-catalogue-images.yaml"
+if [ "$declared" != "{}" ]; then
+  fail "an empty attestations map declared: the sandbox declares it" "$declared"
+elif [ "$rc" -ne 0 ] || [ ! -f "$POL" ]; then
+  fail "an empty attestations map declared: render exits 0 and writes the policy" "exit=$rc" "$out"
+else
+  pass "an empty attestations map declared: render exits 0 and writes the policy"
+  while IFS='|' read -r question name; do
+    if why=$(ivp_parsed "$question" "$POL" 2>&1); then pass "an empty attestations map declared: verification policy $name"; else fail "an empty attestations map declared: verification policy $name" "$why"; fi
+  done <<'EOF'
+no-attestations|holds no attestations key or an empty list, not a key without a value
+no-attestation-demand|holds no validation that demands an attestation
+signature|still demands the signature from one attestor alone, keyless, under the declared issuer and the releaser's identity
+reach|still demands the signature of every image in containers, initContainers and ephemeralContainers
+EOF
+fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
