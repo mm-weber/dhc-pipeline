@@ -223,11 +223,56 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # environment file's NAME<<DELIMITER form, however the line is printed), not
     # preceded by a letter, a digit, an underscore, `$` or `{`, so `export
     # HOME=` fails and a read like `$HOME/x` passes. A declared name set there
-    # fails above as set again. In the run text too: `export -f NAME` or
-    # `declare -fx NAME`, an exported shell function, which every bash the step
-    # starts, each script included, runs in place of the command of that name.
+    # fails above as set again.
     steers = re.compile(r"TRIVY_|XDG_|BASH_FUNC_|(?:HOME|BASH_ENV)$")
-    exports_fn = re.compile(r"(?<![\w-])(?:export[ \t]+-f|declare[ \t]+-(?:fx|xf))((?:[ \t]+[A-Za-z_][\w.:-]*)+)")
+    # An exported shell function steers every bash the step starts, each script
+    # included: bash runs it in place of the command of that name. Bash exports
+    # one in more spellings than `export -f` (the review of #545, probes P20 to
+    # P26): -f and -x in any order or in separate words for export, declare and
+    # typeset, with `--` or quotes before the name; a function defined after
+    # allexport is turned on (`set -a`, `set -o allexport`, or `bash -a` and
+    # `bash -o allexport`, in the run text or on the shell line); and a
+    # BASH_FUNC_<name>%% variable written anywhere in the run text.
+    fn_name = r"[A-Za-z_][\w.:-]*"
+    exporter = re.compile(r"(?<![\w-])(export|declare|typeset)((?:[ \t]+[^\s;&|#]+)+)")
+    fn_def = re.compile(rf"\bfunction[ \t]+({fn_name})|(?<![\w.:-])({fn_name})[ \t]*\([ \t]*\)")
+    fn_var = re.compile(rf"BASH_FUNC_({fn_name})%%(?:=|<<)")
+    set_or_bash = re.compile(r"(?<![\w-])(?:set|bash)((?:[ \t]+[^\s;&|#]+)*)")
+    def turns_allexport(words):
+        # Options only, up to the first word that is none (a script, a command).
+        i = 0
+        while i < len(words) and words[i] != "--" and words[i][:1] in ("-", "+"):
+            w = words[i]
+            if w[0] == "-" and not w.startswith("--"):
+                if "a" in w[1:] or (w.endswith("o") and words[i + 1:i + 2] == ["allexport"]):
+                    return True
+            i += 2 if w.endswith("o") and not w.startswith("--") else 1
+        return False
+    def exported_functions(run, shell):
+        found = {}
+        for m in exporter.finditer(run):
+            flags, names, opts = "", [], True
+            for w in m.group(2).split():
+                if opts and w == "--":
+                    opts = False
+                elif opts and w[:1] in ("-", "+"):
+                    flags += w[1:] if w[0] == "-" else ""
+                else:
+                    opts = False
+                    names.append(w.strip("\"'"))
+            if "f" in flags and "n" not in flags and (m.group(1) == "export" or "x" in flags):
+                for n in names:
+                    if re.fullmatch(fn_name, n):
+                        found.setdefault(n, f"with {m.group(1)} in its run text")
+        on = 0 if isinstance(shell, str) and any(turns_allexport(m.group(1).split()) for m in set_or_bash.finditer(shell)) else None
+        if on is None:
+            on = next((m.start() for m in set_or_bash.finditer(run) if turns_allexport(m.group(1).split())), None)
+        if on is not None:
+            for a, b in fn_def.findall(run[on:]):
+                found.setdefault(a or b, "defined in its run text while allexport is on")
+        for n in fn_var.findall(run):
+            found.setdefault(n, f"as BASH_FUNC_{n}%% in its run text")
+        return found
     # A container's options go to docker create: --env NAME=, --env=NAME= or
     # -e NAME= there sets the variable as the container's env block does.
     options_env = re.compile(r"""(?:^|\s)(?:--env(?:=|\s+)|-e\s+)["']?([A-Za-z_]\w*)=""")
@@ -270,8 +315,9 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             for name, op in dict.fromkeys(steer_assigned.findall(step["run"]) if isinstance(step.get("run"), str) else []):
                 if name not in decl_env:
                     err(wf, f"{place} sets '{name}' in its run text (it holds '{name}{op}'), a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
-            for fn in dict.fromkeys(n for m in (exports_fn.findall(step["run"]) if isinstance(step.get("run"), str) else []) for n in m.split()):
-                err(wf, f"{place} exports shell function '{fn}' in its run text, which every bash the step starts runs in place of the command '{fn}'")
+            shell = step.get("shell") if isinstance(step.get("shell"), str) else default_shell(spec) if isinstance(default_shell(spec), str) else default_shell(doc)
+            for fn, how in (exported_functions(step["run"], shell) if isinstance(step.get("run"), str) else {}).items():
+                err(wf, f"{place} exports shell function '{fn}' ({how}), which every bash the step starts runs in place of the command '{fn}'")
 
     def diff_perms(where, actual, wanted):
         actual = actual or {}
