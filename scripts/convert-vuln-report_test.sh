@@ -121,6 +121,16 @@ out=$(cd "$SB/elsewhere" && run_root "$SB" TRIVY_DB_REPOSITORY=ghcr.io/aquasecur
 [ "$rc" -eq 0 ] && pass "the root's database address, not the folder's: the conversion exits 0" || fail "the root's database address, not the folder's: the conversion exits 0" "rc=$rc" "$out"
 [ "$(head -n 1 "$SB/argv" 2>/dev/null)" = "convert" ] && pass "and trivy convert is called" || fail "and trivy convert is called" "$(argv)"
 
+# 5: a policy the check cannot read the database address from is a run that
+#    judged nothing: exit 2, and Trivy never starts. The root declares no
+#    feeds while TRIVY_DB_REPOSITORY is set, so there is nothing to compare it
+#    with, and converting anyway would sign with an address nobody declared.
+fresh
+printf 'triage:\n  aperture: [CRITICAL, HIGH]\n  ceilings: {CRITICAL: 30d, HIGH: 90d}\n  kev_ceiling: 14d\n  expiry_warning: 14d\n  kev_feed: https://example.invalid/kev.json\n' > "$SB/catalogue-policy.yaml"
+out=$(cd "$SB" && run TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2); rc=$?
+[ "$rc" -eq 2 ] && pass "no feeds.trivy-db to check TRIVY_DB_REPOSITORY against: exit 2" || fail "no feeds.trivy-db to check TRIVY_DB_REPOSITORY against: exit 2" "rc=$rc" "$out"
+[ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(argv)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all convert-vuln-report tests passed"
