@@ -548,18 +548,26 @@ shapes: owned `Chart.yaml` charts via `helm template <dir>`; adapted charts
 by `helm pull` at the exact pinned version, the archive's sha256 checked
 against `upstream.sha256`, then `helm template` of that local file with the
 overlay, Req 4.1, finding F15) and the manifests are evaluated by all three
-Kyverno policies: `require-image-digest` (a real 64-hex digest; placeholders
-fail), `restrict-registries` (only the declared registry namespace, in
-any of the three container lists, rendered from `catalogue-policy.yaml`), and
-`require-nonroot` (Req 4.6): Kyverno's built-in `validate.podSecurity` at
-level restricted, version v1.32, which reads the pod and every container,
-init container and ephemeral container (finding F16). For example, a pod
+Kyverno policies and one carried set: `require-image-digest` (a real 64-hex
+digest; placeholders fail), `restrict-registries` (only the declared registry
+namespace, in any of the three container lists, rendered from
+`catalogue-policy.yaml`), and the restricted Pod Security Standard (Req 4.6):
+Kyverno's nineteen published policies of it, carried unedited in
+`policies/pod-security-vpol/` at commit 16957b00 of `kyverno/policies` and held
+to their checksums by `scripts/lint-carried.sh` (Req 7.14), which read the pod
+and every container, init container and ephemeral container (finding F16). For example, a pod
 with `runAsNonRoot: true` whose container sets `runAsUser: 0` fails it, and
 so does a non-root pod with no seccomp profile. Restricted does not check the
 exact UID and GID 65532 or a read-only root filesystem: the e2e asserts those
-on live pods (Req 5.4). The version is pinned, not `latest`, so a Kyverno
-upgrade cannot change the standard unseen; v1.32 is the newest Kyverno 1.18
-and 1.19 accept, while the kind e2e runs Kubernetes v1.37. Owned charts
+on live pods (Req 5.4). The standard is the carried text at its commit, so a
+Kyverno upgrade cannot change it unseen, and moving to a newer commit is a
+hand step (register row M35). It follows the standard's rule since Kubernetes
+v1.35: a pod in its own user namespace (`hostUsers: false`) may leave
+`runAsNonRoot` unset and run as UID 0, the isolation being the cluster's (its
+nodes must support user namespaces). The carried files keep upstream's action
+`Audit`: the gate reads the command line's result, which fails such a pod
+whatever the action says, and a cluster that is to refuse it at admission
+takes the set from upstream and sets the action there. Owned charts
 additionally get `ct lint`.
 Install-level verification is deliberately *not* here — that is the e2e
 suite's job.
@@ -3032,7 +3040,7 @@ check each mark before merging.
    (Req 4.1).
 2. **Write the overlay**, `config/values-hardened.yaml`: digest-pinned
    catalogue image (Req 4.2), the canonical restricted block (Req 4.3), pod
-   level unless the chart only exposes container level. `require-nonroot`
+   level unless the chart only exposes container level. The carried standard
    holds the pod and every container, init and ephemeral container to the
    restricted standard (finding F16), so a container value that undoes the
    pod's (`runAsNonRoot: false`, `runAsUser: 0`) fails the gate:
@@ -3085,9 +3093,11 @@ image `^[^@]+@sha256:[a-f0-9]{64}$`, so `@sha256:PENDING` fails), `restrict-regi
 (a `ValidatingPolicy` too since task 22.4: each image of the same three
 lists must start with `verification.registry` and a slash; a debug container
 that `kubectl debug` adds from another registry is refused where the policy
-runs in a cluster, which the old pattern let through),
-`require-nonroot` (Kyverno's `validate.podSecurity`, level restricted,
-version v1.32: the pod and every container; finding F16). Fixtures live in `policies/tests/` and run via
+runs in a cluster, which the old pattern let through), and the restricted
+standard as Kyverno's nineteen published policies, carried unedited in
+`policies/pod-security-vpol/` (task 22.5; its `README.md` names the source,
+the licence and each file's upstream path; the pod and every container;
+finding F16). Fixtures live in `policies/tests/` and run via
 `kyverno test` in validate; a policy moved to the new kind also has its rows
 in `policies/tests/next/`, which validate runs a second time under Kyverno
 1.20 (`install-tool.sh kyverno-next`). Under the 1.19 pin a row passes
@@ -3145,8 +3155,9 @@ git ls-files -z '*.md' | xargs -0 lychee --offline --include-fragments \
 scripts/install-tool.sh kyverno ~/.local/bin
 scripts/render-chart.sh chart/grafana/ > /tmp/rendered.yaml
 kyverno apply policies/require-image-digest.yaml policies/restrict-registries.yaml \
-  policies/require-nonroot.yaml --resource /tmp/rendered.yaml
+  policies/pod-security-vpol/ --resource /tmp/rendered.yaml
 kyverno test policies/tests/
+scripts/lint-carried.sh             # the carried policies against their checksums
 
 # Go unit layers (fast, no cluster, no Docker)
 ( cd test && go vet ./... && go test ./... )   # ./e2e/ skips without a cluster
@@ -3783,7 +3794,7 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | `chart` fails with *"::error::render-chart: <name> <version>: helm pull failed"* | helm could not download that version: the version does not exist in the repository, or the repository did not answer. helm's own message is in the lines above | Check the version against the repository's index; re-run when the repository answers |
 | `chart` fails with *"::error::render-chart: <name> <version>: sha256 mismatch, expected <pinned>, got <served>"* | The archive the repository serves is not the one pinned: the version was republished upstream under the same number, or the recorded sha256 is wrong (a hand edit, or an index digest that differs from its archive) | Never copy `<served>` into the pin on its own. Compare the index digest with `sha256sum` of the pulled archive ([bumping a chart pin by hand](#bumping-a-chart-pin-by-hand)); a republished version is the owner's decision |
 | `e2e` fails with *"<component>: <name> <version>: chart.yaml has no upstream.sha256"*, *"… helm pull failed: …"*, *"… reading the pulled archive: …"* or *"… sha256 mismatch, expected <pinned>, got <served>"* | The same checks in the e2e installer (`install.Deploy`, `test/install`), before helm installs or upgrades the proposed chart; helm's output follows a failed pull | As the `chart` rows above |
-| Kyverno gate fails `require-nonroot`: *"Validation rule 'autogen-check-run-as-nonroot' failed. It violates PodSecurity "restricted:v1.32": (Forbidden reason: runAsNonRoot != true, field error list: [spec.template.spec.containers[0].securityContext.runAsNonRoot is forbidden, forbidden values found: false])"* (or another `Forbidden reason`) | A pod or one of its containers, init containers or ephemeral containers breaks the restricted Pod Security Standard (finding F16); each reason names the field, for example `allowPrivilegeEscalation != false`, `unrestricted capabilities`, `seccompProfile`, `runAsUser=0` | Set the named field in `config/values-hardened.yaml` at the level the field list names; the canonical block is in [Adapt a chart](#adapt-a-chart) |
+| Kyverno gate fails a carried policy: *"policy disallow-privilege-escalation -> resource default/Deployment/<name> failed: 1 - Privilege escalation is disallowed. All containers must set the securityContext.allowPrivilegeEscalation field to `false`."* (or another of the nineteen, each named for its control, for example `require-run-as-nonroot`, `restrict-seccomp-strict`, `disallow-capabilities-strict`) | A pod or one of its containers, init containers or ephemeral containers breaks the restricted Pod Security Standard (finding F16); the policy's name and its message name the control and the field | Set the named field in `config/values-hardened.yaml` at the level the message names; the canonical block is in [Adapt a chart](#adapt-a-chart). Never edit the carried file: `scripts/lint-carried.sh` fails validate on it (Req 7.14) |
 | e2e fails before any spec runs: `chart "<name>" is in the harness registry (test/harness) but has no entry in componentSpecs (test/e2e/components_test.go): no spec would run for it` | The chart was added to `harness.Components` only; the specs iterate `componentSpecs`, so nothing would install or probe it | Add the chart's entry to `componentSpecs` in `test/e2e/components_test.go`: its pod selector, the replica count readiness waits on, any extra install arguments |
 | e2e pods stuck `ImagePullBackOff` locally | Chart pins the index digest; a `kind load`-ed image can't match it | Let pods pull from ghcr (public), or mirror the workflow's kubelet-credential step |
 | grafana bump PR never opens for a release you can see | No public index carries its build id yet (recurring upstream gap on 13.x) | Wait, or confirm the id and pass `REFRESH_GRAFANA_BUILD_ID`; the refresh refuses rather than guesses |
