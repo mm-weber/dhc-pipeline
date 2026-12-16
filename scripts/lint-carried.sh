@@ -21,10 +21,10 @@
 #
 # What it holds today: it finds the carried folders and counts their files,
 # SHA256SUMS and README.md not among them, and names each file whose sha256
-# differs from its line in SHA256SUMS, one changed byte enough, and each
-# file that has no line there (slices 1 to 3 of plan 4.1,
-# conductor/tracks/kyverno-policy-kinds_20261209/plan.md). A line without its
-# file is not named yet: it comes in the next slice.
+# differs from its line in SHA256SUMS, one changed byte enough, each file
+# that has no line there, and each file a line names that is not in the
+# folder (slices 1 to 4 of plan 4.1,
+# conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
 #
 # Exit 0 with one line on standard output naming how many carried files in
 # how many carried folders were held. Exit 1 with one annotation per fault
@@ -62,14 +62,19 @@ for dir in "$ROOT"/policies/*/; do
   done
   # sha256sum checks every line of SHA256SUMS from inside the folder, where
   # its file names are; with --quiet it prints '<file>: FAILED' for each
-  # file whose sha256 differs and nothing for one that matches. Its exit and
-  # its standard error, a count of the failures, are not passed through:
-  # each failure becomes one annotation here.
+  # file whose sha256 differs, '<file>: FAILED open or read' for each it
+  # cannot read, and nothing for one that matches. Its exit and its standard
+  # error, a count of the failures and a line per file it cannot open, are
+  # not passed through: each failure becomes one annotation here.
   checked=$(cd "$dir" && sha256sum --check --quiet SHA256SUMS 2>/dev/null) || true
   while IFS= read -r line; do
     case "$line" in
       *': FAILED')
         echo "::error file=${rel}/${line%: FAILED}::lint-carried: ${rel}/${line%: FAILED}: differs from its recorded checksum in ${rel}/SHA256SUMS; a carried file is upstream's text, unedited: restore it from upstream at the commit its folder records (Req 7.14)"
+        faults=$((faults + 1))
+        ;;
+      *': FAILED open or read')
+        echo "::error file=${rel}/${line%: FAILED open or read}::lint-carried: ${rel}/${line%: FAILED open or read}: is named by a line of ${rel}/SHA256SUMS but is not in the folder, or cannot be read; a carried file taken away takes its line along (Req 7.14)"
         faults=$((faults + 1))
         ;;
     esac
