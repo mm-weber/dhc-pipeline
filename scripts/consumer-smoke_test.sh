@@ -661,5 +661,12 @@ out=$(TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 run "$REF"); rc=$?
 grep -q "trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH $REF" "$STUB_ARGV" && grep -q "recipe: 6 step(s) ran, 0 failed" "$SB/smoke.md" \
   && pass "and the recipe ran, its trivy step among its six" || fail "and the recipe ran, its trivy step among its six" "$(cat "$STUB_ARGV")" "$(cat "$SB/smoke.md" 2>/dev/null)"
 
+# 29: any other TRIVY_ name is refused too, not only the one case 27 sets:
+#     TRIVY_VEX would hand the recipe's trivy step a VEX document of its own.
+out=$(TRIVY_VEX=/tmp/elsewhere.openvex.json run "$REF"); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_VEX set: the smoke fails" || fail "TRIVY_VEX set: the smoke fails" "rc=$rc" "$out"
+grep '^::error::consumer-smoke: ' <<<"$out" | grep -qF "TRIVY_VEX" && pass "its own error line names TRIVY_VEX" || fail "its own error line names TRIVY_VEX" "$out"
+[ ! -s "$STUB_ARGV" ] && pass "and no recipe command ran" || fail "and no recipe command ran" "$(cat "$STUB_ARGV")"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
