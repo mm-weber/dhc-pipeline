@@ -24,7 +24,9 @@
 # holds the second, a file in the carried folder with no line in SHA256SUMS:
 # exit 1 and that file's annotation alone. Case 4 holds the third, a line of
 # SHA256SUMS whose file is not in the folder: exit 1 and that file's
-# annotation alone.
+# annotation alone. Case 5 holds a carried folder with no SHA256SUMS at all:
+# each of its files has no line, so exit 1 and one annotation per file,
+# nothing on standard error.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -230,6 +232,41 @@ name="a line of SHA256SUMS whose file is not in the folder fails by name: one an
 if [ -e "$CARRIED/deny-beta.yaml" ] || ! listed deny-alpha.yaml deny-beta.yaml || ! as_recorded deny-alpha.yaml; then
   fail "$name" "the sandbox edit did not go in: deny-beta.yaml is still there, SHA256SUMS does not name deny-alpha.yaml and deny-beta.yaml alone, or deny-alpha.yaml is not as recorded"
 else one_fault "$name" deny-beta.yaml "deny-beta.yaml's line without its file is the one fault" deny-alpha.yaml README.md own-rule.yaml; fi
+
+# 5: a carried folder with no SHA256SUMS fails on every one of its files
+# (Req 7.14). Every directory under policies/ but tests is carried, so a
+# folder whose SHA256SUMS is lost is not taken for one of the repository's
+# own: each of its files has no line, which is case 3's fault once per file.
+# SHA256SUMS is removed from a fresh sandbox. The sandbox is read back first:
+# SHA256SUMS is gone, and deny-alpha.yaml, deny-beta.yaml, README.md and
+# own-rule.yaml are there. Then exit 1 and exactly two ::error lines over
+# both streams, on standard output the annotation of
+# policies/upstream-vpol/deny-alpha.yaml and that of
+# policies/upstream-vpol/deny-beta.yaml, each from its start through the
+# lint's name and holding Req 7.14. README.md and own-rule.yaml are not
+# judged, so neither is named. Standard error is empty: the lost file is a
+# finding, not a reason for a shell's own error line. And no summary line,
+# since a fault was found. one_fault judges a single fault, so the case
+# judges its two here
+fresh
+rm "$CARRIED/SHA256SUMS"
+run
+name="a carried folder with no SHA256SUMS fails on every one of its files: one annotation each of deny-alpha.yaml and deny-beta.yaml citing Req 7.14, no other file named, nothing on standard error, no summary line, exit 1"
+start="::error file=policies/upstream-vpol/"
+errors=$(grep -c '^::error' <<<"$all")
+if [ -e "$CARRIED/SHA256SUMS" ] || [ ! -f "$CARRIED/deny-alpha.yaml" ] || [ ! -f "$CARRIED/deny-beta.yaml" ] \
+  || [ ! -f "$CARRIED/README.md" ] || [ ! -f "$SB/root/policies/own-rule.yaml" ]; then
+  fail "$name" "the sandbox edit did not go in: SHA256SUMS is still there, or deny-alpha.yaml, deny-beta.yaml, README.md or own-rule.yaml is missing"
+elif ! one_line "$out" "${start}deny-alpha.yaml::lint-carried:" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '${start}deny-alpha.yaml::lint-carried:' and holds '(Req 7.14)'" "$seen"
+elif ! one_line "$out" "${start}deny-beta.yaml::lint-carried:" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '${start}deny-beta.yaml::lint-carried:' and holds '(Req 7.14)'" "$seen"
+elif [ "$errors" -ne 2 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 2: one per carried file, each without its line" "$seen"
+elif grep -qE 'README\.md|own-rule\.yaml' <<<"$all"; then
+  fail "$name" "exit=$rc; README.md or own-rule.yaml is named over both streams, though neither is judged" "$seen"
+elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
+elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
