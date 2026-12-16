@@ -83,7 +83,7 @@ Dependency: phase 2 merged, the owner's go. Task 22.4. FR-2 to FR-4, FR-6, FR-10
 - [x] **3.3 RED and GREEN: a Deployment that fails** (2026-12-16: b4b36a5, a guard proved by mutation) (FR-4): a new fixture with an image outside the namespace in a pod template
 - [x] **3.4 RED and GREEN: ephemeral containers** (2026-12-16: 29c1589, 96314d5) (FR-6, open question 3): a fixture with a foreign image in that list. Dropped if the owner answers with today's two lists
 - [x] **3.5 RED and GREEN: the drift case** (2026-12-16: 4c3e70a, first, a refactor green before and after) (FR-10): the suite's hand-edit case, whose edit rests on the old glob text, follows the new text
-- [ ] **3.6 The documents, the live exercise, the record**: as 2.2 to 2.4, for this policy and for the rendering; ledger rows 4.2, 7.8 and 7.9; one live refusal by the chart gate and one by the drift check
+- [x] **3.6 The documents, the live exercise, the record** (2026-12-16: af6ae5e; drift check red on 2ab4aa9, chart gate red on f2b175a, each restored by the next commit): as 2.2 to 2.4, for this policy and for the rendering; ledger rows 4.2, 7.8 and 7.9; one live refusal by the chart gate and one by the drift check
 - [ ] **3.7 The pull request**; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
@@ -168,5 +168,7 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-15 | 2 | The live exercise's policy name read by deduction, not from the log | The job log is not readable from the devcontainer; the commit changed only the image reference, which the other two policies do not read, and the same call on the same rendering names require-image-digest |
 | 2026-12-15 | 3 | The slices run in the order 3.5, 3.1, 3.2, 3.3, 3.4: the drift case first, then the renderer, then the rows with the committed rendering | The drift case's hand edit rests on the old glob text, so it changes first, still green, and the renderer's change does not break it; the renderer's slice writes the template and leaves the committed file, so the rows of 3.2 are seen failing under 1.20 before the rendering that satisfies them is committed (FR-4); between those two commits `--check` on this repository is red, a state no push carries | Done this way |
 | 2026-12-15 | 3 | The renderer's slice keeps today's two container lists; the third comes with its own fixture in 3.4 | So the one verdict that changes, a foreign image in ephemeral containers alone, is seen failing before the renderer reads that list (open question 3, as drafted) | Done this way |
+| 2026-12-16 | 3 | The chart gate's refusal names its policy by the same call run here, not from the log | The job log is not readable from the devcontainer; the commit changed only the image's registry, and `kyverno apply` on that commit's rendering printed `policy restrict-registries -> resource default/Deployment/hardened-app failed` | Recorded in the LOG entry |
+| 2026-12-16 | 3 | The renderer's suite reads the rendered file's structure, not its behaviour | Decided by the orchestrator on the test agent's question, of three options (structure only; the exact expression text; a CEL evaluator in the suite): the self-test rows run the committed rendering through Kyverno, and the drift check binds that file to the renderer | Recorded here |
 
 ---
