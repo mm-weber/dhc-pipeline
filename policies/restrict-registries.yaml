@@ -31,6 +31,6 @@ spec:
         object.spec.?ephemeralContainers.orValue([])
   validations:
     - expression: >-
-        variables.containers.all(c, c.image.startsWith('ghcr.io/'))
+        variables.containers.all(c, c.image.startsWith('ghcr.io/mm-weber/dhc/'))
       message: >-
         Only images from ghcr.io/mm-weber/dhc are allowed (Req 4.2).
