@@ -15,16 +15,18 @@
 # under it other than tests/, so a folder whose SHA256SUMS is lost fails on
 # every file instead of passing as not carried. A file at the top of
 # policies/ is the repository's own and is not judged. In each carried
-# folder every file but SHA256SUMS and README.md must have a line in that
-# folder's SHA256SUMS, and every line of it must name a file of the folder
-# whose sha256 it holds.
+# folder every file at any depth, whatever its name, but SHA256SUMS and
+# README.md at the folder's top must have a line in that folder's SHA256SUMS
+# under its path inside the folder, and every line of it must name a file of
+# the folder whose sha256 it holds.
 #
 # What it holds today: it finds the carried folders and counts their files,
-# SHA256SUMS and README.md not among them, and names each file whose sha256
-# differs from its line in SHA256SUMS, one changed byte enough, each file
-# that has no line there, every file of a folder without SHA256SUMS among
-# them, and each file a line names that is not in the folder (slices 1 to 5
-# of plan 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
+# SHA256SUMS and README.md at the top not among them, and names each file
+# whose sha256 differs from its line in SHA256SUMS, one changed byte enough,
+# each file that has no line there, one whose name starts with a dot or in a
+# subfolder as well, every file of a folder without SHA256SUMS among them,
+# and each file a line names that is not in the folder (slices 1 to 6 of
+# plan 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
 #
 # Exit 0 with one line on standard output naming how many carried files in
 # how many carried folders were held. Exit 1 with one annotation per fault
@@ -54,16 +56,24 @@ for dir in "$ROOT"/policies/*/; do
   if [ -f "$dir/SHA256SUMS" ]; then
     while read -r _ name; do listed["$name"]=1; done <"$dir/SHA256SUMS"
   fi
-  for file in "$dir"/*; do
-    [ -f "$file" ] || continue
-    base="${file##*/}"
-    case "$base" in SHA256SUMS | README.md) continue ;; esac
+  # Every entry under the folder but a directory, at any depth and whatever
+  # its name, by find, which a shell's * is not: * passes over a name that
+  # starts with a dot and over what lies below the folder's top. Each is
+  # looked up by its path inside the folder (sub/deep.yaml), as sha256sum
+  # run from the folder writes it. SHA256SUMS and README.md are exempt at
+  # the folder's top alone. find's own failure ends the script, so a part
+  # of the folder it cannot read is never passed over in silence.
+  files=$(find "$dir" ! -type d | sort)
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    path="${file#"$dir"/}"
+    case "$path" in SHA256SUMS | README.md) continue ;; esac
     held=$((held + 1))
-    if [ -z "${listed[$base]:-}" ]; then
-      echo "::error file=${rel}/${base}::lint-carried: ${rel}/${base}: has no line in ${rel}/SHA256SUMS, so no checksum holds it to upstream's text; a carried file gets its line when it is copied from upstream (Req 7.14)"
+    if [ -z "${listed[$path]:-}" ]; then
+      echo "::error file=${rel}/${path}::lint-carried: ${rel}/${path}: has no line in ${rel}/SHA256SUMS, so no checksum holds it to upstream's text; a carried file gets its line when it is copied from upstream (Req 7.14)"
       faults=$((faults + 1))
     fi
-  done
+  done <<<"$files"
   # sha256sum checks every line of SHA256SUMS from inside the folder, where
   # its file names are; with --quiet it prints '<file>: FAILED' for each
   # file whose sha256 differs, '<file>: FAILED open or read' for each it
