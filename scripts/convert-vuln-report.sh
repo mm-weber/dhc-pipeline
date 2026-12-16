@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# convert-vuln-report.sh <report.json> <out.json>
+# convert-vuln-report.sh <report.json> <out.json> [root]
 #
 # The one conversion of a scan report into the image's signed vulnerability
 # record (trivy convert --format cosign-vuln). The release in build.yml and
@@ -15,20 +15,21 @@
 # given, all 22 stayed.
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-  echo "usage: convert-vuln-report.sh <report.json> <out.json>" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  echo "usage: convert-vuln-report.sh <report.json> <out.json> [root]" >&2
   exit 2
 fi
-REPORT="$1"; OUT="$2"
+# The root's policy, not the starting folder's: reattest.sh is handed a root.
+REPORT="$1"; OUT="$2"; ROOT="${3:-.}"
 
 # The record keeps the severities the policy file declares, as the scan does
 # (Req 6.49).
 HERE="$(cd "$(dirname "$0")" && pwd)"
-APERTURE=$("$HERE/triage-policy.sh" . aperture)
+APERTURE=$("$HERE/triage-policy.sh" "$ROOT" aperture)
 
 # Nothing in Trivy's environment but the declared database address, as for the
 # scan; the why is in trivy-env-check.sh (Req 6.70, 7.13).
-env_rc=0; env_reason=$("$HERE/trivy-env-check.sh" .) || env_rc=$?
+env_rc=0; env_reason=$("$HERE/trivy-env-check.sh" "$ROOT") || env_rc=$?
 case "$env_rc" in
   0) ;;
   1) echo "::error::convert-vuln-report: ${env_reason}, so ${REPORT} was not converted (Req 6.70)" >&2; exit 1 ;;
