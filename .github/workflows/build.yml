@@ -588,6 +588,10 @@ jobs:
         id: trivy
         if: github.event_name == 'pull_request'
         env:
+          # DRILL (batch 3 pull request B, Req 7.10): one setting that steers
+          # Trivy's cache; the workflow lint must refuse it by name. The next
+          # commit removes it.
+          XDG_CACHE_HOME: /tmp/empty-cache
           REF: ${{ steps.localreg.outputs.ref }}
           DIGEST: ${{ steps.localreg.outputs.digest }}
           TAGS: ${{ steps.meta.outputs.tags }}
