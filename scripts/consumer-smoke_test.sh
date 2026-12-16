@@ -651,5 +651,15 @@ grep '^::error::consumer-smoke: ' <<<"$out" | grep -F "TRIVY_SKIP_DIRS" | grep -
   && pass "its own error line names TRIVY_SKIP_DIRS and Req 6.70" || fail "its own error line names TRIVY_SKIP_DIRS and Req 6.70" "$out"
 [ ! -s "$STUB_ARGV" ] && pass "and no recipe command ran (no cosign, trivy, grype or docker call)" || fail "and no recipe command ran (no cosign, trivy, grype or docker call)" "$(cat "$STUB_ARGV")"
 
+# 28: the declared database address passes: the rescan step carries the
+#     top-level TRIVY_DB_REPOSITORY every day, set from the policy's
+#     feeds.trivy-db (Req 6.70, 7.10, 7.13), so a check that refused it would
+#     make the smoke red every day. The recipe runs as before.
+rm -f "$SB/smoke.md"   # so the report read below is this run's
+out=$(TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 run "$REF"); rc=$?
+[ "$rc" -eq 0 ] && pass "the declared TRIVY_DB_REPOSITORY set: the smoke exits 0" || fail "the declared TRIVY_DB_REPOSITORY set: the smoke exits 0" "rc=$rc" "$out"
+grep -q "trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH $REF" "$STUB_ARGV" && grep -q "recipe: 6 step(s) ran, 0 failed" "$SB/smoke.md" \
+  && pass "and the recipe ran, its trivy step among its six" || fail "and the recipe ran, its trivy step among its six" "$(cat "$STUB_ARGV")" "$(cat "$SB/smoke.md" 2>/dev/null)"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
