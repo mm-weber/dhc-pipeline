@@ -21,10 +21,10 @@
 #
 # What it holds today: it finds the carried folders and counts their files,
 # SHA256SUMS and README.md not among them, and names each file whose sha256
-# differs from its line in SHA256SUMS, one changed byte enough (slices 1 and
-# 2 of plan 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md). A
-# file without its line and a line without its file are not named yet: they
-# come one slice each.
+# differs from its line in SHA256SUMS, one changed byte enough, and each
+# file that has no line there (slices 1 to 3 of plan 4.1,
+# conductor/tracks/kyverno-policy-kinds_20261209/plan.md). A line without its
+# file is not named yet: it comes in the next slice.
 #
 # Exit 0 with one line on standard output naming how many carried files in
 # how many carried folders were held. Exit 1 with one annotation per fault
@@ -39,15 +39,26 @@ shopt -s nullglob
 held=0
 folders=0
 faults=0
+declare -A listed=()
 for dir in "$ROOT"/policies/*/; do
   dir="${dir%/}"
   if [ "${dir##*/}" = tests ]; then continue; fi
   rel="policies/${dir##*/}"
   folders=$((folders + 1))
+  # The names SHA256SUMS lists, the rest of each line behind its sha256.
+  # sha256sum --check reads only the lines there are and passes over a file
+  # without one in silence, so each file of the folder is held to this list.
+  listed=()
+  while read -r _ name; do listed["$name"]=1; done <"$dir/SHA256SUMS"
   for file in "$dir"/*; do
     [ -f "$file" ] || continue
-    case "${file##*/}" in SHA256SUMS | README.md) continue ;; esac
+    base="${file##*/}"
+    case "$base" in SHA256SUMS | README.md) continue ;; esac
     held=$((held + 1))
+    if [ -z "${listed[$base]:-}" ]; then
+      echo "::error file=${rel}/${base}::lint-carried: ${rel}/${base}: has no line in ${rel}/SHA256SUMS, so no checksum holds it to upstream's text; a carried file gets its line when it is copied from upstream (Req 7.14)"
+      faults=$((faults + 1))
+    fi
   done
   # sha256sum checks every line of SHA256SUMS from inside the folder, where
   # its file names are; with --quiet it prints '<file>: FAILED' for each
