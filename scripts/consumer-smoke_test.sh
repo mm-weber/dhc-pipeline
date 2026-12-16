@@ -679,5 +679,19 @@ cp "$SB/policy-plain.yaml" "$SB/root/catalogue-policy.yaml"
 [ "$rc" -eq 2 ] && pass "no feeds.trivy-db with the address set: the smoke exits 2" || fail "no feeds.trivy-db with the address set: the smoke exits 2" "rc=$rc" "$out"
 [ ! -s "$STUB_ARGV" ] && pass "and no recipe command ran" || fail "and no recipe command ran" "$(cat "$STUB_ARGV")"
 
+# 31: a smoke that refuses to run the recipe still writes both reports, saying
+#     it was not run and why (Req 6.70, 9.13). With no smoke.json the rescan's
+#     summary reads "0 failed step(s)" and zeros, which looks like a clean run;
+#     the rescan's own rule R10 says a check not made is named, never counted
+#     as 0 (review of #545, finding 4). Both files are removed first, so what
+#     is read below is this run's.
+rm -f "$SB/smoke.md" "$SB/smoke.json"
+out=$(TRIVY_SKIP_DIRS=usr/share/grafana run "$REF"); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_SKIP_DIRS set: the smoke still fails" || fail "TRIVY_SKIP_DIRS set: the smoke still fails" "rc=$rc" "$out"
+jq -e '.ran == false and (.reason | type == "string" and contains("TRIVY_SKIP_DIRS"))' "$SB/smoke.json" >/dev/null 2>&1 \
+  && pass "its JSON report says ran: false, with a reason naming TRIVY_SKIP_DIRS" || fail "its JSON report says ran: false, with a reason naming TRIVY_SKIP_DIRS" "$(cat "$SB/smoke.json" 2>/dev/null || echo '<no smoke.json>')"
+grep -i "not run" "$SB/smoke.md" 2>/dev/null | grep -qF "TRIVY_SKIP_DIRS" \
+  && pass "its markdown report holds a line saying the recipe was not run and why" || fail "its markdown report holds a line saying the recipe was not run and why" "$(cat "$SB/smoke.md" 2>/dev/null || echo '<no smoke.md>')"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
