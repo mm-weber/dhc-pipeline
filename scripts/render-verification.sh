@@ -10,8 +10,8 @@
 #     with `release.provenance: required` it also holds the provenance
 #     attestation with the declared expectations as conditions, Req 2.28)
 #   - policies/restrict-registries.yaml       (Kyverno registry gate, Req 4.2;
-#     its allowed-image glob is `registry:`, so a fork's chart gate admits
-#     the fork's namespace; task 14.1)
+#     its allowed-image prefix test is on `registry:` and a slash, so a
+#     fork's chart gate admits the fork's namespace; task 14.1)
 #   - the fenced consumer snippet between
 #       <!-- render-verification:begin --> / <!-- render-verification:end -->
 #     in README.md and docs/user-manual.md   (Req 2.25); with
@@ -296,15 +296,25 @@ def emit(rel_path, text):
 emit(KYVERNO_REL, kyverno_text)
 
 # The registry gate (Req 4.2): workloads run only images under the declared
-# namespace. Rendered so the glob and the namespace can never disagree; the
-# rule's shape (pattern over containers and initContainers, Pod-matched, with
-# kyverno's autogen covering Deployment templates) is unchanged from the
-# hand-written policy it replaces, and policies/tests/ keeps proving it.
+# namespace. Rendered so the prefix and the namespace can never disagree.
+# In Kyverno's current kind, a policies.kyverno.io/v1 ValidatingPolicy, since
+# phase 3 of track kyverno-policy-kinds_20261209 (task 22.4): Kyverno 1.20
+# runs only the new kinds and refuses a kyverno.io/v1 ClusterPolicy at load.
+# The old glob `{registry}/*` is now a prefix test on `{registry}/`, over the
+# three container lists in one, as require-image-digest reads them. The
+# third, ephemeralContainers, is new (task 22.4, slice 3.4; FR-6, open
+# question 3): the old pattern read containers and initContainers only, so a
+# `kubectl debug` container from outside the namespace passed.
+# `?list.orValue([])` drops an absent list rather than erroring on it, as the
+# old pattern's `=(initContainers)` anchor did. Pods only, and no autogen
+# field: Kyverno generates the same check for a Deployment's pod template (and
+# the other pod controllers) by default, in 1.19.2 and 1.20.0 alike (task
+# 1.2). policies/tests/ keeps proving it.
 registry_text = f"""# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
 # verification section (Req 7.8); do not edit: edit the policy file and
 # re-render. validate.yml fails on any drift (Req 7.9).
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: restrict-registries
   annotations:
@@ -315,24 +325,27 @@ metadata:
       namespace {registry} (Req 4.2). Anything else (upstream defaults,
       docker.io, unqualified references) is rejected at the gate.
 spec:
-  validationFailureAction: Enforce
-  background: false
-  rules:
-    - name: check-registry
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      validate:
-        message: >-
-          Only images from {registry} are allowed (Req 4.2).
-        pattern:
-          spec:
-            =(initContainers):
-              - image: "{registry}/*"
-            containers:
-              - image: "{registry}/*"
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers +
+        object.spec.?initContainers.orValue([]) +
+        object.spec.?ephemeralContainers.orValue([])
+  validations:
+    - expression: >-
+        variables.containers.all(c, c.image.startsWith('{registry}/'))
+      message: >-
+        Only images from {registry} are allowed (Req 4.2).
 """
 emit(REGISTRY_REL, registry_text)
 
