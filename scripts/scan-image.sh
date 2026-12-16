@@ -62,39 +62,15 @@ accepted="triage/accepted-risk/${DEFINITION}.yaml"
 [ -f "$accepted" ] || accepted=""
 args+=(--config "" --ignore-policy "" --ignorefile "$accepted")
 
-# Any TRIVY_ variable other than TRIVY_DB_REPOSITORY stops the scan before
-# Trivy starts (Req 6.70; the owner's decision B of 2026-12-15). Measured on
-# Trivy 0.77.0 offline that day, with the three flags above given,
-# TRIVY_SKIP_DIRS, TRIVY_SKIP_FILES, TRIVY_IGNORE_STATUS and TRIVY_SCANNERS
-# each still emptied a report, and a step's env: block can set one where no
-# check looks. TRIVY_DB_REPOSITORY is the database's address, which build.yml
-# and rescan.yml set from the policy file (Req 7.10, 7.13), so it passes when
-# it holds the address declared there (below).
-trivy_env=()
-for name in $(compgen -e); do
-  case "$name" in
-    TRIVY_DB_REPOSITORY) ;;
-    TRIVY_*) trivy_env+=("$name") ;;
-  esac
-done
-if [ "${#trivy_env[@]}" -gt 0 ]; then
-  echo "::error::scan-image: the environment sets ${trivy_env[*]}, Trivy settings other than TRIVY_DB_REPOSITORY, which can hide findings, so ${REF}${PLATFORM:+ (${PLATFORM})} was not scanned (Req 6.70); that digest has no usable scan result (Req 2.26)" >&2
-  exit 1
-fi
-
-# The database's address passes only as the policy file declares it,
-# feeds.trivy-db (Req 6.70, 7.13). A step can write another address to
-# $GITHUB_ENV in the heredoc form, which the workflow lint does not see (second
-# review of #536, finding 7); Trivy would then read a database the policy does
-# not name, while the attestation names the declared one.
+# Nothing in Trivy's environment but the declared database address; the why
+# is in trivy-env-check.sh (Req 6.70, 7.13).
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if [ -n "${TRIVY_DB_REPOSITORY+set}" ]; then
-  declared_db=$("$HERE/triage-policy.sh" . trivy-db)
-  if [ "$TRIVY_DB_REPOSITORY" != "$declared_db" ]; then
-    echo "::error::scan-image: TRIVY_DB_REPOSITORY is '${TRIVY_DB_REPOSITORY}', not the address the policy file declares, feeds.trivy-db '${declared_db}', so ${REF}${PLATFORM:+ (${PLATFORM})} was not scanned (Req 6.70, 7.13); that digest has no usable scan result (Req 2.26)" >&2
-    exit 1
-  fi
-fi
+env_rc=0; env_reason=$("$HERE/trivy-env-check.sh" .) || env_rc=$?
+case "$env_rc" in
+  0) ;;
+  1) echo "::error::scan-image: ${env_reason}, so ${REF}${PLATFORM:+ (${PLATFORM})} was not scanned (Req 6.70); that digest has no usable scan result (Req 2.26)" >&2; exit 1 ;;
+  *) exit 2 ;;
+esac
 
 # A pushed digest is read from the registry, one platform manifest at a time.
 # Measured (task 8.3): --platform without --image-src remote is silently

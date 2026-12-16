@@ -15,7 +15,7 @@
 #   expiry-warning     the window the rescan reports lapsing exceptions in
 #   kev-feed           the KEV catalogue URL both arms fetch
 #   trivy-db           feeds.trivy-db, the Trivy database's address, the one
-#                      value scan-image.sh lets TRIVY_DB_REPOSITORY hold
+#                      value trivy-env-check.sh lets TRIVY_DB_REPOSITORY hold
 #                      (Req 6.70, 7.13)
 #   drill-feed <name>  the substitute a dispatched rescan fetches in place of
 #                      the KEV feed, by the drill input's name (task 16.8)
