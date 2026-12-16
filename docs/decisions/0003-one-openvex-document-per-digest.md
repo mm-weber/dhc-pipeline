@@ -151,3 +151,5 @@ them only with `type: SigstoreBundle`, which refuses v2 signatures, so no one
 policy admits both. cosign v3.1.6 has no `attest --replace`, which ADR 0004
 rests on. The owner decided to stay on v2; register row M5 carries the next
 date, 2027-03-01, and the three conditions for a move.
+
+**Dated note, 2026-12-16 (task 22.6, ADR 0006 point (c), the owner's answer A of 2026-12-15).** The admission policy is now of Kyverno's image kind, which has no `type: SigstoreBundle` switch: it reads a v2 and a v3 signature under one policy across digests (measured 2026-12-15). Two findings replace that condition in register row M5: a v2 digest that gains a v3 bundle is then read as bundles only, so its v2 attestations are no longer seen; and in bundle mode any bundle of the releaser counts as its signature. Today no catalogue digest carries a v3 bundle.

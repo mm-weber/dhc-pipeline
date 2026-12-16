@@ -190,8 +190,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      declared place as **roles**: the *releaser* (`build.yml` at `refs/heads/main`) is the
      sole signer and sole SBOM attestor and attests the first OpenVEX document; the
      *re-attester* (`rescan.yml` at `refs/heads/main`, active from cluster B) may attest
-     OpenVEX and scan reports only, never sign, never tag. Each role is one attestor list in the Kyverno
-     `verifyImages` rendering (signature attestors, then per-predicate-type attestors),
+     OpenVEX and scan reports only, never sign, never tag. Each role is one attestor in the Kyverno
+     image-policy rendering (an `ImageValidatingPolicy` since task 22.6: the signature and each attestation type demanded from its roles' attestors),
      proven daily over every tag-referenced digest and one unsigned control (Req 2.20,
      2.23 to 2.25). The identity in a certificate therefore tells a consumer which role
      produced what they are reading. A fork adds roles as lines (a dedicated signing

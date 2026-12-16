@@ -118,9 +118,9 @@ verification:
     # A map keyed by attestation type; an entry lists the roles of which any
     # one may attest it. The schema's own rules: the keys are the four types
     # the renderer knows, and yamale names a key outside them at the map; a
-    # list names at least one role. The renderer leaves a key outside the
-    # four out of the policy without a word, and for an empty list it writes
-    # an attestor set without an entry.
+    # list names at least one role. The renderer writes one demand per
+    # declared type, its call naming the attestor of each listed role, and
+    # no attestations at all for an empty map (task 22.6).
     attestations: map(list(str(min=1), min=1), key=enum('spdxjson', 'cyclonedx', 'vuln', 'openvex'))
   # Required here whatever `release.provenance` says; the renderer reads it
   # under report and required only. Both readers take the one predicate type
