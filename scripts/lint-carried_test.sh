@@ -31,7 +31,9 @@
 # subfolder: exit 1 and one annotation each, nothing on standard error.
 # Case 7 guards that SHA256SUMS and README.md are exempt at the folder's top
 # alone: a README.md in a subfolder with no line is case 3's fault, exit 1
-# and its annotation alone.
+# and its annotation alone. Case 8 holds a line of SHA256SUMS that sha256sum
+# cannot read: exit 1 and the annotation of SHA256SUMS alone, nothing on
+# standard error.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -362,6 +364,43 @@ if [ ! -f "$CARRIED/sub/README.md" ] || [ ! -f "$CARRIED/README.md" ] || ! match
 elif sed 's#sub/README\.md##g' <<<"$all" | grep -qF 'README.md'; then
   fail "$name" "exit=$rc; the top-level README.md is named over both streams: with every 'sub/README.md' taken out, 'README.md' is left, and the folder's own record is not judged" "$seen"
 else one_fault "$name" sub/README.md "sub/README.md's missing line is the one fault" deny-alpha.yaml deny-beta.yaml own-rule.yaml; fi
+
+# 8: a line of SHA256SUMS that sha256sum cannot read fails naming SHA256SUMS
+# (Req 7.14). sha256sum --check skips a line it cannot read with a warning
+# on standard error and exits 0 when the other lines match, so a record
+# that no longer reads as one would pass; --strict makes it exit 1, and
+# names no line. The line appended to a fresh sandbox's SHA256SUMS is a
+# sha256 whose file name is lost, the 64 hex characters alone. It names no
+# file, so it can be read neither as a file's line nor as a line without its
+# file: the one fault is the line itself, in SHA256SUMS. The sandbox is read
+# back first: SHA256SUMS holds three lines, the third the sha256 alone,
+# sha256sum still finds deny-alpha.yaml and deny-beta.yaml as recorded, and
+# sha256sum --check --strict from the folder exits 1, so sha256sum itself
+# cannot read the file whole. Then exit 1 and exactly one ::error line over
+# both streams, the annotation of policies/upstream-vpol/SHA256SUMS on
+# standard output from its start through the lint's name, holding
+# Req 7.14. deny-alpha.yaml and deny-beta.yaml match, and README.md and
+# own-rule.yaml are not judged, so none of them is named. Standard error is
+# empty, and no summary line, since a fault was found
+fresh
+lost=$(printf 'a carried file whose name was lost\n' | sha256sum | cut -d' ' -f1)
+printf '%s\n' "$lost" >> "$CARRIED/SHA256SUMS"
+run
+name="a line of SHA256SUMS that sha256sum cannot read fails naming SHA256SUMS: one annotation of policies/upstream-vpol/SHA256SUMS citing Req 7.14, no other file named, nothing on standard error, no summary line, exit 1"
+start="::error file=policies/upstream-vpol/SHA256SUMS::lint-carried:"
+errors=$(grep -c '^::error' <<<"$all")
+if [ "$(wc -l <"$CARRIED/SHA256SUMS")" -ne 3 ] || [ "$(sed -n 3p "$CARRIED/SHA256SUMS")" != "$lost" ] || ! [[ "$lost" =~ ^[0-9a-f]{64}$ ]] \
+  || ! as_recorded deny-alpha.yaml || ! as_recorded deny-beta.yaml \
+  || (cd "$CARRIED" && sha256sum --check --quiet --strict SHA256SUMS >/dev/null 2>&1); then
+  fail "$name" "the sandbox edit did not go in: SHA256SUMS does not hold three lines with the lone sha256 third, deny-alpha.yaml or deny-beta.yaml is not as recorded, or sha256sum --check --strict reads SHA256SUMS whole"
+elif ! one_line "$out" "$start" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '(Req 7.14)'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: the line sha256sum cannot read is the one fault" "$seen"
+elif grep -qE 'deny-alpha\.yaml|deny-beta\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
+  fail "$name" "exit=$rc; deny-alpha.yaml, deny-beta.yaml, README.md or own-rule.yaml is named over both streams: the first two match, and the two others are not judged" "$seen"
+elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
+elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
