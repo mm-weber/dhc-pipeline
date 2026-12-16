@@ -703,8 +703,9 @@ publish stays complete and verifiable. Reactivation is adding the line back
     capabilities: {drop: [ALL]}
   ```
 
-  Check: `policies/require-nonroot.yaml` (the restricted standard, on the
-  rendered manifests); Check: `test/checks/securitycontext.go` (UID and GID
+  Check: `policies/pod-security-vpol/require-run-as-nonroot.yaml` (with the
+  other eighteen policies of the carried restricted standard, on the rendered
+  manifests); Check: `test/checks/securitycontext.go` (UID and GID
   65532 and the read-only root filesystem, on live pods in the e2e).
 
 - Writable paths get named `emptyDir` mounts, one per path, commented with why
@@ -732,16 +733,18 @@ publish stays complete and verifiable. Reactivation is adding the line back
 - Rendered manifests of every chart are evaluated by the Kyverno policies in
   `policies/`: images referenced by digest, only from the declared registry
   namespace (`catalogue-policy.yaml` `verification.registry`), and every pod
-  meeting the restricted Pod Security Standard (`require-nonroot.yaml`, Kyverno's
-  `validate.podSecurity` at level restricted, version v1.32; finding F16): the
-  pod and every container, init container and ephemeral container. EXAMPLE: a
+  meeting the restricted Pod Security Standard (Kyverno's nineteen published
+  policies of it, carried unedited in `policies/pod-security-vpol/` and held to
+  their checksums, Req 7.14; finding F16): the pod and every container, init
+  container and ephemeral container. EXAMPLE: a
   pod with `runAsNonRoot: true` whose container sets `runAsUser: 0` fails, and
   so does a non-root pod with no seccomp profile. What restricted does not
   check, the exact UID and GID 65532 and a read-only root filesystem, the e2e
   asserts on live pods (Req 5.4), on pull requests only.
   Check: `policies/require-image-digest.yaml`;
   Check: `policies/restrict-registries.yaml`;
-  Check: `policies/require-nonroot.yaml`.
+  Check: `.github/workflows/chart.yml` (the gate's call over
+  `policies/pod-security-vpol/`).
 - The registry policy is rendered from that value by
   `scripts/render-verification.sh` and drift-checked like the verification
   policy (Req 7.8, 7.9; task 14.1), so a fork's gate admits the fork's
