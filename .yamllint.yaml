@@ -18,3 +18,5 @@ ignore: |
   data/
   temp/
   chart/*/templates/
+  # upstream's text, carried unedited and held by its checksums (Req 7.14)
+  policies/pod-security-vpol/

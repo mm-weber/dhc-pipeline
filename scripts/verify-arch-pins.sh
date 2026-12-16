@@ -23,7 +23,9 @@
 # without building an image, so it costs one download per arch.
 #
 # Definitions that pin nothing per arch (built from source, single artifact)
-# are skipped, not failed.
+# are skipped, not failed, unless their authenticity class is
+# cross-origin-checksum: a repackaged tarball needs per-arch pins, so finding
+# nothing to verify there fails, naming the definition (review F6).
 #
 # Req 3.9 (task 11.3), the third value: the publisher's version statement.
 # Pinned value, bytes served and the statement's sha256 must agree per
@@ -57,6 +59,10 @@ pins=$(sed -nE 's/.*target\.arch[[:space:]]*==[[:space:]]*"amd64"[[:space:]]*\?[
        | head -1 || true)
 
 if [ -z "$url_tmpl" ] || [ -z "$pins" ]; then
+  if [ "$(authenticity_class "$f")" = "cross-origin-checksum" ]; then
+    echo "::error file=${f}::${name}: authenticity class cross-origin-checksum (a repackaged tarball) needs per-arch pins, but no per-arch pinned url and checksum were found (review F6)"
+    exit 1
+  fi
   echo "verify-arch-pins: ${name}: no per-arch pinned artifact — nothing to verify"
   exit 0
 fi

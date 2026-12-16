@@ -1,0 +1,7 @@
+hardened-app	usr/local/bin/hardened-app	go1.27.4	stripped	5836960
+cert-manager-controller	usr/local/bin/cert-manager-controller	go1.27.4	stripped	82362528
+cert-manager-webhook	usr/local/bin/cert-manager-webhook	go1.27.4	stripped	64065696
+cert-manager-cainjector	usr/local/bin/cert-manager-cainjector	go1.27.4	stripped	34762912
+grafana	usr/share/grafana/bin/grafana	go1.26.11	symtab	518060322
+grafana	usr/share/grafana/data/plugins-bundled/elasticsearch/gpx_grafana_elasticsearch_datasource_linux_amd64	go1.27.3	stripped	37712032
+grafana	usr/share/grafana/data/plugins-bundled/zipkin/gpx_grafana-zipkin-datasource_linux_amd64	go1.27.3	stripped	28209312

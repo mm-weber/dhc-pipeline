@@ -1,0 +1,269 @@
+# Batch 3, read against main at f127ebf on 2026-12-08
+
+Paths are relative to the repository root and were read in the export of main at f127ebf. History was read from `origin/main` (also f127ebf) with `git log`, `show`, `diff`, `blame`, `merge-base`, `rev-parse` and one `git status`. Probes ran on copies under `/tmp/claude-1000/s/601082316524/scratchpad/lows/scratch3`; nothing else was written. The eight entries of the decision sheet (`conductor/tracks/requirements-check_20261122/low-findings.md`) are identical in the tree to the batch text, and all eight decision lines are unticked.
+
+## F77: The documents say an expired exception reddens only the affected pull request; it reddens every one
+- **Status today:** still open. No commit since 2026-12-03 changed the three sentences or the behaviour.
+- **Evidence today:**
+  - `triage/README.md:324-326` (was :316-318), text unchanged: "reddening whichever PR happens to run that day would blame the wrong change."
+  - `.github/workflows/rescan.yml:700-704` (was :672-676), text unchanged: "some unrelated PR instead would blame the wrong change."
+  - `docs/user-manual.md:2484-2487` (was :2005-2007), text unchanged: "lapsed entry stops suppressing and the next affected PR goes red, blaming a change that isn't at fault."
+  - The correct sentences beside two of them are still there:
+    - `rescan.yml:720-721` (was :692-693): "(a lapsed entry is one, and validate already fails every pull request on it)".
+    - `docs/user-manual.md:2490-2491` (was :2011-2012): "`validate` already fails every pull request on it."
+  - A third correct sentence is at `docs/user-manual.md:3495` (was :3008): "`validate` fails on every pull request until the entry is re-decided or removed; the rescan's step reports the line and does not fail the run".
+  - `.github/workflows/validate.yml:3-6`: `pull_request:` and `push: branches: [main]`, no paths filter.
+  - `validate.yml:12-13`: job `conventions`, name "yamllint, pin lint, policy tests". The next job starts at :570.
+  - `validate.yml:111-112` (was :94-95): step "accepted-risk lint for the risk treatment lane (Req 6.11, 6.12)", `run: scripts/lint-accepted-risk.sh`.
+  - `.github/rulesets/main_sec.json:45`: `"context": "yamllint, pin lint, policy tests"`. Unchanged.
+  - `scripts/lint-accepted-risk.sh:224-226`: `if expired(expiry, today):` prints `::error ... has lapsed: expired_at {expiry} is the first day without coverage`. Line :282 is `exit 1`.
+  - `scripts/days.py:64-70`: `return today >= day`. The error fires on the day of `expired_at` itself.
+  - `triage/README.md:320-323` already says so: "the notice lists an entry as lapsed on the same day the gate counts its finding".
+  - Seen live: `docs/live-evidence.md:162` (was :161), row 6.9: "validate run 40500526721 red at the accepted-risk lint with `risk treatment (Req 6.11): CVE-2025-30204 expired_at 2026-10-26 is in the past`".
+  - `.specs/dhc-catalogue-mvp/tasks.md:455`, same line: "validation fails every pull request on the past expiry (6.11) until the evidence pull request removes the entry".
+- **Changed since 2026-12-03:** nothing that bears on it.
+  - `triage/README.md` was edited by #476 (4a8d51c) and #477 (c4b6bef) at :247-287 only; the sentence moved 8 lines.
+  - `rescan.yml` was touched by #474, #476, #477, #478, #480, #483, #484, #485 and #495; `docs/user-manual.md` by 13 commits; `validate.yml` by #477, #478, #491, #494 and #495. Lines moved, the cited text did not.
+  - `scripts/lint-accepted-risk.sh`, `scripts/days.py` and `main_sec.json` were not touched.
+- **Options:**
+  - 1: doable as written at the three places above. One point in its wording: it says "from the day after expiry", but the lint fails on the day of `expired_at` itself (`days.py:64-70`, run below).
+  - 2: doable, not started. Facts that bear on it:
+    - The lint takes only a root argument (`lint-accepted-risk.sh:2`, :43) and reads nothing about what a pull request touched.
+    - The same script is run by the rescan (`rescan.yml:728`), where there is no pull request.
+    - Three sentences on main state today's behaviour and would become wrong: `rescan.yml:720-721`, `docs/user-manual.md:2490-2491` and `:3495`. The first two were merged by #465 (2a2396a) as the reason the rescan step does not fail on a lapsed entry.
+    - `tasks.md:455` and `conductor/tracks/exception-lapse_20261025/spec.md:61` and `:111` call the behaviour "by design (Req 6.11)".
+    - The rescan's expiries step fails only when the lint exits above 1 (`rescan.yml:748-752`), so a lapsed entry is not red there.
+- **New since 2026-12-03:**
+  - #478 (1149073, F92) added a second date check that behaves the same way, and documented it correctly.
+    - `docs/user-manual.md:3596`: "The step fails every pull request until the row changes, whatever the pull request touches".
+    - `rescan.yml:758-759`: "validate fails a pull request on a passed date; this step only reports".
+  - No new sentence repeats the wrong claim. A grep for "blame the wrong", "next affected PR" and "unrelated PR" outside `conductor/` and `docs/archive/` finds the three places plus two about other things (`validate.yml:109`, `.specs/dhc-catalogue-mvp/design.md:1873`).
+- **Example today:** real, and four days out.
+  - All 16 entries of `triage/accepted-risk/grafana.yaml` carry `expired_at: 2026-12-12` (:55 to :344).
+  - `tasks/todo.md:403-408` records it: "validate fails on every pull request from 2026-12-12 ... until they are re-decided or removed".
+  - From that day a pull request that touches neither grafana nor the exception file, for example a Renovate bump of an action, gets a red required check "yamllint, pin lint, policy tests".
+  - The past real event is validate run 40500526721 of 2026-10-27 (`live-evidence.md:162`).
+- **Run or read:** ran `DHC_TODAY=<day> bash scripts/lint-accepted-risk.sh` in a copy of the tree (PyYAML 6.0).
+  - 2026-12-08: 16 warnings, the first `::warning file=triage/accepted-risk/grafana.yaml,line=40::risk treatment: CVE-2026-78667 expires in 4 days (2026-12-12)` (line cut), then `lint-accepted-risk: risk-treatment lane satisfied` and `lint-accepted-risk: 16 exception(s) checked`. Exit 0.
+  - 2026-12-11: 16 warnings "expires in 1 days (2026-12-12)". Exit 0.
+  - 2026-12-12: 16 errors, the first `::error file=triage/accepted-risk/grafana.yaml,line=40::risk treatment (Req 6.11): CVE-2026-78667 has lapsed: expired_at 2026-12-12 is the first day without coverage, Trivy already counts this finding again, so re-decide the risk or drop the entry`. Exit 1.
+- **Not checked:** the live ruleset on GitHub (only the committed `main_sec.json` was read); no workflow run was read.
+
+## F66: The LOG citation is checked for existence, not for its evidence
+- **Status today:** partly fixed, unchanged since 2026-12-03. The partial fix is 0856c7c (#463, 2026-12-02), which is older than the sheet's status line.
+- **Evidence today:**
+  - `scripts/lint-log-anchors.sh` is byte for byte what it was at 7c6024e.
+  - Exact lines: :34-41 the F22 rule; :76 `KINDS = {"govulncheck", "function-table", "structural"}`; :85-93 `has_kind()`; :102-111 `resolve()`; :147-174 the statements half.
+  - `has_kind()` passes on either of two things: a bare `Evidence kind: <kind>` line in a cited section (:88), or any line `Evidence kind (<CVE id>): <kind>` in the whole LOG that names this CVE (:90-92).
+  - `resolve()` checks only that the slug or the day exists among the headings (:107, :110). No line compares the cited section with the statement's CVE id.
+  - Six statements carry `vulnerable_code_not_in_execute_path`: CVE-2026-100349, -100351, -100352, -100353, -42151, -84445. The other six files have none.
+  - `triage/LOG.md:4730`, :4740, :4749, :4762, :4771, :4780 are the six keyed lines (five `function-table`, CVE-2026-42151 `structural`). All sit under :4710 "## 2026-12-02: the six execute-path statements name their evidence kind (F22)".
+  - None of the six cited sections holds a bare `Evidence kind:` line. So all six pass through the keyed lines, which sit outside the sections they cite.
+  - Each of the six cited sections names its statement's CVE id, three times each:
+    - 100349 cites `LOG.md:2594-2721`.
+    - 100351 cites :2327-2466.
+    - 100352 cites :2722-2884.
+    - 100353 cites :2467-2593.
+    - 42151 cites the day 2026-07-26, :28-360.
+    - 84445 cites :1543-1603.
+  - `validate.yml:358-359` runs `scripts/lint-log-anchors.sh statements`.
+  - `scripts/lint-log-anchors_test.sh:181-185` (case 9c) pins that a keyed line in another section counts.
+- **Changed since 2026-12-03:** nothing that bears on it. The lint, its test and `triage/vex/` were not touched. `triage/LOG.md` gained four entries (2026-12-05 to 2026-12-08), none about these statements.
+- **Options:**
+  - 1: doable as written and needs no change. F22's fix is on main since #463.
+  - 2: doable. "Cluster 3.9" merged with #463, so the slice would be a new change on main. The check the option asks for first was done here: all six cited sections name the CVE id itself, none only through an alias, and no statement file has an `aliases` field. A dated citation reads every `##` section of that day (:77-84); only CVE-2026-42151 uses one, and 2026-07-26 has one section.
+  - 3: doable, no change.
+- **New since 2026-12-03:** nothing.
+- **Example today:** constructed. The statement on CVE-2026-100349 with its citation changed to `triage/LOG.md 2026-08-05` passes the lint. That day's entries (`LOG.md:654-824`) are about stdlib findings and never name CVE-2026-100349.
+- **Run or read:** ran `scratch3/probe_f66_f67.py`. Each probe copies `triage/LOG.md` and `triage/vex/` into a fresh directory and runs `bash scripts/lint-log-anchors.sh statements <dir>`.
+  - Baseline: `lint-log-anchors: 13 statement citation(s) resolve to LOG.md headings`. Exit 0.
+  - A, the citation of CVE-2026-100349 replaced by `triage/LOG.md 2026-08-05`: the same line. Exit 0.
+  - B (control), A plus the line `Evidence kind (CVE-2026-100349): function-table` removed: `::error file=triage/vex/CVE-2026-100349.openvex.json::LOG anchor (Req 9.18): statement CVE-2026-100349 (not_affected, vulnerable_code_not_in_execute_path) cites 'triage/LOG.md 2026-08-05', and neither that section nor any 'Evidence kind (CVE-2026-100349): <kind>' line names an evidence kind (govulncheck, function-table, structural) (Req 6.14)`. Exit 1.
+  - B2 (control), only the keyed line removed and the real citation kept: the same error naming the real citation. Exit 1.
+  - C, a new section "## 2026-12-08: not affected: CVE-2026-999001, constructed entry about another finding" holding `Evidence kind: structural`, and a new statement for CVE-2026-999002 citing it: `lint-log-anchors: 14 statement citation(s) resolve to LOG.md headings`. Exit 0.
+- **Not checked:** whether each cited section argues about its CVE beyond naming the id; the full test suite was not run.
+
+## F67: "Never cite a module-level result" is not enforced
+- **Status today:** still open. No check reads a level.
+- **Evidence today:**
+  - `scripts/govulncheck-report.sh` was not touched; the cited lines stand:
+    - :19-23: "not measured  module only: govulncheck could not measure ... Req 6.16 forbids citing it as evidence of unreachability".
+    - :53: the three level names.
+    - :60-62: the rank.
+    - :73-74: `group_by(.id) | map(max_by(.rank))`.
+  - `scripts/lint-log-anchors.sh:76`, :88 and :90-92 accept `govulncheck` as a bare word. Nothing reads which level it rests on.
+  - `triage/README.md:200-202`, the level table:
+    - `symbol`: "**Forbids** `not_affected` / `vulnerable_code_not_in_execute_path` for this image (Req 6.14)".
+    - `package`: "Citable evidence for a `not_affected` statement (Req 6.15)".
+    - `module` only: "Never citable as evidence of unreachability (Req 6.16)".
+  - One definition of the kind already names a level. `triage/README.md:451-453`, written by 0856c7c (#463): "`govulncheck`: govulncheck's binary-mode report for the CVE, read on the shipped binary, finds no reachable vulnerable symbol (a `package`-level result in [the table above]...)". The sheet's status line ("does not define `govulncheck` as a symbol- or package-level result") is inexact on this.
+  - The other three definitions name no level: `triage/LOG.md:4720-4721`, `docs/user-manual.md:2445-2447`, `.specs/dhc-catalogue-mvp/design.md:539-540`.
+  - `.specs/dhc-catalogue-mvp/requirements.md:224` (6.15): "a govulncheck result for that binary at symbol or package level". 6.16 is at :225 (was :208).
+  - Two places read the package level differently: `govulncheck-report.sh:19` says "resolved to a package but no function: undecided, not safe", while `triage/README.md:201` says "Citable evidence".
+  - `triage/README.md:472-473`: "The lint checks that a kind is named, not that the measurement behind it is right: that stays with the reviewer".
+  - None of the six statements uses the `govulncheck` kind (`LOG.md:4730-4780`).
+- **Changed since 2026-12-03:** nothing that bears on it.
+- **Options:**
+  - 1: doable. "F22's slice" merged with #463, so it would be a new slice. Of its parts:
+    - The defining sentence exists in one place of four, and it says package level only (`triage/README.md:451-453`). The option's words "symbol- or package-level" follow Req 6.15, while `README.md:200` says a symbol-level row forbids the statement.
+    - "The LOG entry states the level" is a rule nowhere today.
+    - No test case reads a level (`scripts/lint-log-anchors_test.sh:176` uses `Evidence kind: govulncheck` only as an accepted kind).
+  - 2: doable, no change; it describes main as it is.
+  - 3: doable, no change.
+- **New since 2026-12-03:** nothing.
+- **Example today:** constructed, because no statement uses the kind. A LOG entry that says its govulncheck result is module level only, and carries `Evidence kind: govulncheck`, passes the lint. `docs/live-evidence.md:169` (row 6.16) records the rule as held by hand: "LOG 2026-07-26 and LOG 2026-09-18 state per binary what govulncheck could and could not measure before any claim."
+- **Run or read:** ran the same probe script.
+  - D, a new section "## 2026-12-08: not affected: CVE-2026-999003, constructed" with the text "govulncheck reports this finding at module level only (the table says: not measured)." and `Evidence kind: govulncheck`, plus a statement citing it: `lint-log-anchors: 14 statement citation(s) resolve to LOG.md headings`. Exit 0.
+  - E (control), the same without the kind line: the Req 6.14 error naming CVE-2026-999003. Exit 1.
+- **Not checked:** `govulncheck-report.sh` was read, not run (govulncheck is not installed here); the `gv/*.json` artifacts of any run were not read.
+
+## F74: triage/README.md says the Trivy gate consumes triage/vex/
+- **Status today:** still open. The three places have the same text and the same line numbers.
+- **Evidence today:**
+  - `triage/README.md:15`: "The directory is consumed by the **Trivy scan gate**."
+  - `triage/README.md:140-141`: "**Trivy** scans it for `HIGH,CRITICAL`, consuming `triage/vex/` via `--vex` and `triage/accepted-risk/<image>.yaml` via `--ignorefile`".
+  - `triage/README.md:212-213`: "honouring `triage/vex/` and `triage/accepted-risk/`".
+  - The correct model is at `triage/README.md:486` (was :478): "**What you write here is source. A scanner never sees it.**"
+  - `.github/workflows/build.yml:564-565`: "triage/vex/ is source and is never handed to a scanner." Line :588 compiles for the pull request gate; :1163 and :1251 compile for the release. All unchanged.
+  - `.github/workflows/rescan.yml:280` (was :266) compiles for the rescan. `rescan.yml:238-239` says "source is never handed to a scanner".
+  - `scripts/scan-image.sh:47-50`: "One --vex per compiled document." and `for f in "$VEXDIR"/*.json; do args+=(--vex "$f"); done`.
+  - `requirements.md:233` (6.28): "THE Scan Gate SHALL apply compiled documents in place of source documents."
+  - Other steps read the source folder directly and are not scanners:
+    - `rescan.yml:354`: `--vex-dir "${GITHUB_WORKSPACE}/triage/vex"` (the issue lifecycle).
+    - `rescan.yml:1193`: `--statements "${GITHUB_WORKSPACE}/triage/vex"` (the status step).
+    - `validate.yml:358-359`: the citation lint.
+    - `build.yml:120`: `changed_vex`.
+- **Changed since 2026-12-03:** nothing that bears on it. #476 and #477 edited `triage/README.md` at :247-287 and moved the correct sentence 8 lines. `build.yml` was touched only by #495 (version bumps), with the cited lines unchanged.
+- **Options:**
+  - 1: doable as written. The three compiles it names match `build.yml:588`, `build.yml:1163` and `:1251`, and `rescan.yml:280`. The two direct readers above are not in its sentence. Line 15 also holds the start of F73's sentence (:15-16), so F73 option 1 and this option edit the same two lines.
+  - 2: doable, no change.
+- **New since 2026-12-03:** nothing. A grep outside `conductor/` and `docs/archive/` finds no new sentence saying Trivy reads the folder.
+- **Example today:** a measurement the repository records at `build.yml:567-570`: "pkg:oci/grafana@13.0.4-alpine3.23  fixed -> reported 1, suppressed 0" against "pkg:oci/grafana@sha256:b6987eb...  fixed -> reported 0, suppressed 1". Constructed from it: a reader who follows `README.md:140` and hands Trivy `triage/vex/CVE-2026-100349.openvex.json`, whose product carries the tag `13.1.7-alpine3.23` (:13), would by that measurement see nothing suppressed.
+- **Run or read:** read, not run (a scan needs a vulnerability database and a registry).
+- **Not checked:** the constructed case was not run; `scripts/compile-vex.sh` was not read beyond its call sites.
+
+## F73: The triage READMEs say the folders start empty
+- **Status today:** still open. Both sentences are unchanged.
+- **Evidence today:**
+  - `triage/README.md:15-16`: "It starts empty: nothing is excused until a triage decision is made."
+  - `triage/accepted-risk/README.md:7`: "**Starts empty, and that is the correct default**".
+  - `triage/vex/` holds 12 documents. Nine name only `pkg:oci/grafana`; three name cert-manager images (CVE-2026-56854, -78669, -84304).
+  - `triage/accepted-risk/` holds `README.md` and `grafana.yaml` only. `grafana.yaml` has 16 entries (counted with PyYAML; `- id:` at :40 to :331), all with `expired_at: 2026-12-12`.
+  - `catalogue-policy.yaml:90-97`: all seven definitions are active, grafana at :95. Lines :86-87: "grafana left the set on 2026-10-19 and returned on 2026-11-10". Lines :88-89: "A fork lists what it stands behind."
+  - The manual's fork paragraph (`docs/user-manual.md:3062-3072`, "Forking:") names the policy file, two files with literals and the removed list. It does not mention the inherited VEX documents or exceptions.
+  - `tasks/todo.md:86-90` already lists the sentence among document drifts: "triage/README.md says ... that vex/ and accepted-risk/ start empty".
+- **Changed since 2026-12-03:** nothing that bears on it. `triage/accepted-risk/` and `triage/vex/` were not touched.
+- **Options:**
+  - 1: doable as written. `triage/README.md:15-16` is shared with F74 option 1. The run below shows what "a fork removes the ones for images it does not build" meets in the lint: the exception file is tied to the definition directory, not to the active set.
+  - 2: doable, no change.
+- **New since 2026-12-03:** nothing in the files. The count of 16 will move within days whatever is chosen here: every entry lapses on 2026-12-12 (see F77).
+- **Example today:** constructed, two forks.
+  - A fork that takes grafana out of `active_set` and leaves `triage/accepted-risk/grafana.yaml` in place has validate fail on every pull request from 2026-12-12, for an image it does not build.
+  - A fork that deletes `image/grafana/` and leaves the file fails at once, by name.
+- **Run or read:** ran `scripts/lint-accepted-risk.sh` in a copy.
+  - With `image/grafana/` moved away, `DHC_TODAY=2026-12-08`: `::error file=triage/accepted-risk/grafana.yaml::risk treatment (Req 6.11): no image definition 'image/grafana/image.yaml'` (line cut), then `lint-accepted-risk: 0 exception(s) checked`. Exit 1.
+  - With the line `  - grafana` removed from `active_set` in `catalogue-policy.yaml`, `DHC_TODAY=2026-12-12`: 16 `::error` lines "has lapsed", then `lint-accepted-risk: 16 exception(s) checked`. Exit 1.
+- **Not checked:** how `scripts/lint-vex-product.sh` treats the inherited statements in a fork that moves its registry (not run).
+
+## F65: Only files named .trivyignore* count as Trivy ignore files, and temp/ and node_modules/ are skipped at any depth
+- **Status today:** still open. The lint and its test were not touched since 2026-12-03.
+- **Evidence today:**
+  - `scripts/lint-accepted-risk.sh:77`: "Vendored trees are not ours to police; temp/ is gitignored scratch space."
+  - `scripts/lint-accepted-risk.sh:82-84`: `find "$ROOT" \( -name .git -o -name node_modules -o -name temp -o -path "$ROOT/$LANE" \) -prune -o -type f -name '.trivyignore*' -print0`. Line :80 is the error message.
+  - `.gitignore:5` `temp/` and :14 `node_modules/`. Unchanged.
+  - `scripts/scan-image.sh:53-54`: `accepted="triage/accepted-risk/${DEFINITION}.yaml"` and `[ -f "$accepted" ] && args+=(--ignorefile "$accepted")`.
+  - There are two `trivy image` runs: `scripts/scan-image.sh:71` and `scripts/vex-consumer.sh:80` (the second passes no ignore file).
+  - Nothing hands Trivy another file today. The export has no `trivy.yaml`, no `.trivyignore*`, no `temp/` and no `node_modules/`. `.github/` and `scripts/` hold no `--config`, `--ignore-policy`, `TRIVY_IGNOREFILE` or `TRIVY_CONFIG`.
+  - `.specs/dhc-catalogue-mvp/requirements.md:221` (was :204), 6.12: "IF a Trivy ignore file exists outside triage/accepted-risk/ THEN THE CI Pipeline SHALL fail validation."
+  - `triage/README.md:130-132`: "a file by that name anywhere in the repo fails the lint (Req 6.12)".
+  - `docs/CONVENTIONS.md:743-744` (was :741-742): "rejects any Trivy ignore file living anywhere else (Req 6.11, 6.12)". Lines :745-746: "Check: `scripts/lint-accepted-risk.sh` (the fields, the ceiling and no ignore file elsewhere)".
+  - `docs/archive/reviews/2026-08-04-req6-consistency.md:286-289`: "**3.7 `6.12` is enforced by filename.** ... `hack/scan-ignores.yaml` referenced from a workflow violates 6.12 in substance with the lint green."
+  - `scripts/lint-accepted-risk_test.sh:255-259`, case 20, pins the pruning: "vendored .trivyignore ignored" expects exit 0. There is no case for `temp/`.
+  - Trivy's defaults, from `trivy image --help` of the local binary (0.72.0):
+    - `--ignorefile string  specify .trivyignore file (default ".trivyignore")`.
+    - `-c, --config string  config path (default "trivy.yaml")`.
+    - `--ignore-policy string  specify the Rego file path to evaluate each vulnerability`.
+- **Changed since 2026-12-03:** nothing in the lint. #495 (e2f28e8) moved the Trivy pin from 0.76.1 to 0.77.0 (`scripts/install-scanners.sh:56`). `requirements.md` and `CONVENTIONS.md` lines moved through other edits.
+- **Options:**
+  - 1: doable. Facts that bear on it:
+    - Dropping the pruning reverses test case 20.
+    - In validate the lint (`validate.yml:111-112`) runs before `npm ci` in `test/renovate` (`validate.yml:556-557`, same job), so no `node_modules/` exists there when it runs. The rescan installs none.
+    - The strings `--ignorefile` and `ignorefile:` appear today in comments and tests inside the files the option limits the search to: `build.yml:554`, `:593`; `scan-image.sh:9`, `:16`; `compile-vex.sh:86`; `scan-image_test.sh:8`, `:61`, `:80`, `:84`; `compile-vex_test.sh:508`; `vex-consumer_test.sh:92`. The one real use is `scan-image.sh:54`, where the path is the variable `$accepted`.
+    - The option names `trivy.yaml`, `trivy.yml`, `--ignorefile` and `ignorefile:`. The help also lists `--ignore-policy`, which the option does not name and nothing uses today.
+  - 2: doable. It reverses test case 20 the same way; the other-name hole stays, as the option says.
+  - 3: doable, docs only. `triage/README.md:131` already says "a file by that name". `requirements.md:221` and `docs/CONVENTIONS.md:743-746` say "a Trivy ignore file" and "any Trivy ignore file".
+- **New since 2026-12-03:** the Trivy pin is 0.77.0. Nothing else.
+- **Example today:**
+  - Real, for the rule that holds: `docs/live-evidence.md:165`, drill #323, commit 7f9db6c, "a `.trivyignore.yaml` at the repository root; validate run 40331030587 red at the accepted-risk lint".
+  - Constructed, for the gap: the probes below.
+- **Run or read:** ran `DHC_TODAY=2026-12-08 bash scripts/lint-accepted-risk.sh` in a second copy, one case at a time, each removed afterwards.
+  - Baseline: exit 0.
+  - `.trivyignore` at the root (control): `::error file=.trivyignore::risk treatment (Req 6.12): Trivy ignore file outside triage/accepted-risk/` (line cut). Exit 1.
+  - `temp/.trivyignore`: no error. Exit 0.
+  - `image/grafana/temp/.trivyignore` and `scripts/node_modules/.trivyignore` together: no error. Exit 0.
+  - `hack/scan-ignores.yaml` (a `vulnerabilities:` list naming CVE-2026-78661) plus a root `trivy.yaml` holding `ignorefile: hack/scan-ignores.yaml`: no error. Exit 0.
+  - `image/grafana/.trivyignore.yaml` (control): the Req 6.12 error. Exit 1.
+- **Not checked:** whether Trivy 0.77.0 has the same defaults (the help read is from 0.72.0); whether Trivy applies a `trivy.yaml` `ignorefile:` in a real scan (not run, it needs a database); whether a package in `test/renovate`'s lockfile ships a `.trivyignore`; whether Trivy also reads these settings from environment variables.
+
+## F68: A dead exception is not reported when a live sibling shares its id and statement
+- **Status today:** still open and still latent. No two entries share an id and a statement.
+- **Evidence today:**
+  - `scripts/accepted-risk-report.sh` was not touched.
+  - `scripts/accepted-risk-report.sh:76-79`: "An entry is live if some suppression carries both its id and its statement." and `applied = {(s["cve"], s["statement"]) for s in suppressed}`.
+  - `scripts/accepted-risk-report.sh:81-91`: the report loop; :85 is the test. The caller is `.github/workflows/build.yml:657`.
+  - `triage/accepted-risk/grafana.yaml`, counted with PyYAML: 16 entries.
+    - Five ids appear three times each: CVE-2026-78667, -97031, -78669, -111943, -78661.
+    - CVE-2026-116587 appears once.
+    - There are 16 distinct (id, statement) pairs and 16 distinct (id, path) pairs.
+  - `scripts/lint-accepted-risk.sh:181-189` refuses the same (id, path) twice (Req 6.25): `scope = (str(ident), path)`. It has no check on (id, statement).
+- **Changed since 2026-12-03:** nothing that bears on it. `grafana.yaml` was not touched.
+- **Options:**
+  - 1: doable. None of today's 16 entries would be refused.
+  - 2: doable. Facts that bear on it:
+    - The report takes the binary from the Trivy result's `Target` (:52-56).
+    - Ten of the 16 entries scope by a glob such as `usr/share/grafana/data/plugins-bundled/zipkin/*`, so a comparison has to match globs.
+    - The script's own note says its path behaviour was "Measured against Trivy 0.72.0" (:14); CI pins 0.77.0 since #495.
+  - 3: doable, no change.
+- **New since 2026-12-03:** the Trivy pin moved to 0.77.0 (#495). The file itself has to change by 2026-12-12, when all 16 entries lapse (see F77).
+- **Example today:**
+  - Constructed, for the gap: two entries for CVE-2026-78661 with the statement "transfer: waiting on upstream", one on `usr/bin/a` and one on `usr/bin/b`; Trivy suppresses only on `usr/bin/a`; the report prints the table row and no Req 6.26 line for the second entry.
+  - Real, for the ordinary case: `docs/live-evidence.md:175` (row 6.26), "in run 37346826858 (#246, 13.1.7) the twelve grafana entries suppressed nothing".
+- **Run or read:** ran `scratch3/probe_f68.py` and one lint run.
+  - Probe 1 (the constructed case): `| CVE-2026-78661 | \`usr/bin/a\` | golang.org/x/net | transfer: waiting on upstream |` and nothing else. Exit 0.
+  - Probe 2 (control, the second entry with a different statement): the same row, then "**Req 6.26**" naming CVE-2026-78661, "Its `paths:` (usr/bin/b) matched no binary in this image, or the finding is already gone." Exit 0.
+  - Lint, with the fourth entry of `grafana.yaml` (CVE-2026-78667, zipkin path) given the statement of the first (CVE-2026-78667, server path), `DHC_TODAY=2026-12-08`: `lint-accepted-risk: risk-treatment lane satisfied`, 16 expiry warnings, no error. Exit 0.
+- **Not checked:** the shape of a real Trivy 0.77.0 report (no scan was run); `scripts/accepted-risk-report_test.sh` was not run.
+
+## F64: Nothing links a fix decision to a pull request
+- **Status today:** still open. No field, check or issue text links a fix decision to its pull request.
+- **Evidence today:**
+  - `.specs/dhc-catalogue-mvp/requirements.md:215` (was :198), 6.5: "WHEN a triage decision concludes fix THE Triage Process SHALL produce a version-bump or rebuild pull request."
+  - `triage/rescan/report.go:316`, same line: `"- [ ] If a fix is warranted, open a version-bump / rebuild PR.\n"`.
+  - `.github/workflows/rescan.yml:316-326` (was :302-312): "the tested Go package decides what closes ... gh applies it". Line :456 (was :437): `gh issue close "$number" --comment "$(cat "$OUT/lifecycle/comment-${number}.md")"`.
+  - The close comments, which the sheet had not read, name no pull request:
+    - `triage/rescan/lifecycle.go:473`: "Closed by the rescan on evidence, not a decision (Req 6.53, 6.54): every supported digest whose attested scan report lists %s lists it as covered."
+    - `triage/rescan/lifecycle.go:500`: "Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): %s appears, reported or suppressed, in no supported digest's attested scan report today."
+  - `renovate.json5:408-421`, unchanged: "a patch release on that line is the fix lane for a between-releases finding (Req 6.5)" (:410-411), `separateMinorPatch: true`, `separateMultipleMinor: true` (:419-420).
+  - `.github/workflows/build.yml:1042`, unchanged: "fix (version bump, Req 6.5)".
+  - The LOG does record fixes in prose, with the pull request in the heading:
+    - `triage/LOG.md:4291`: "## 2026-11-09: fix by fetch-phase module bumps, CVE-2026-116587 and CVE-2026-78661 ... (#385)". The squash commit 1f2cf06 is titled "... the fix for CVE-2026-116587 and CVE-2026-78661 (Req 6.5; #338, #375) (#385)".
+    - `triage/LOG.md:1744`: "... (#263, the cert-manager half, on #256)"; #256 is commit d5360b7.
+    - `triage/LOG.md:1670`: "... (#246)"; commit 5df295d.
+  - So the sheet's sentence "No file records a fix decision or which pull request carried it out" is inexact for these three. What holds: the link is written by hand, nothing checks it, and the issue body and close comment carry none.
+  - `docs/CONVENTIONS.md:824` (register row M10) asks a hand bump for "a LOG entry naming the version at which it is dropped (Req 6.5)".
+  - `docs/live-evidence.md:159` (row 6.5): "LOG 2026-09-02 (#112, the x/crypto bump); the 13.1.7 bump closed twelve findings on 2026-10-06 (#246)."
+- **Changed since 2026-12-03:** nothing that bears on it. #476 (4a8d51c) edited `lifecycle.go`; the two close comments kept their text and moved from :479 and :506. `report.go` and `renovate.json5` were not touched.
+- **Options:**
+  - 1: doable, no change.
+  - 2: doable, docs only; the sentence to narrow is at `requirements.md:215`.
+  - 3: doable. The places it names today are `report.go:313-316` (the issue's triage boxes), `lifecycle.go:473` and `:500` (the close comments) and `rescan.yml:456`. Its "LOG line" half is already the habit in the three entries above, unenforced.
+- **New since 2026-12-03:** #495 (e2f28e8), whose title cites Req 6.5, records a fix that waits on a decision. Its message says: "grafana keeps its build frontend digest for now: any build of it fails the scan gate until CVE-2026-137181 is decided" and calls it "the finding of the open issue 460, undecided". `triage/LOG.md`, `tasks/todo.md` and `docs/live-evidence.md` do not name that CVE.
+- **Example today:**
+  - Real: the fix for CVE-2026-116587, filed by the rescan as #338 (`LOG.md:4299-4300`). The LOG heading names pull request #385 and the commit title of #385 names issues #338 and #375, both written by hand.
+  - Constructed: a Renovate patch bump fixes a filed finding and nobody writes a LOG entry; the issue closes with the comment of `lifecycle.go:500`, which lists digests and SBOM evidence, and nothing on the issue names the pull request.
+- **Run or read:** read, not run.
+- **Not checked:** no issue, issue comment or pull request was read on GitHub; only three LOG fix headings were matched to commits, not every fix since July.
+
+## Seen on the way
+- `scripts/lint-accepted-risk.sh:143-150` (`line_of`) returns the first line that holds an id, so entries sharing an id are all annotated at the first one's line. The run of 2026-12-08 prints `line=40` three times for CVE-2026-78667, whose entries start at `triage/accepted-risk/grafana.yaml:40`, `:105` and `:163`.
+- `tasks/todo.md:409-410` says "grafana inactive, no 13.1.8 build will fix them", while `catalogue-policy.yaml:86-87` and `:95` have grafana back in the active set since 2026-11-10.

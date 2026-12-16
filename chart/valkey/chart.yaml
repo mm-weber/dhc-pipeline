@@ -4,6 +4,8 @@ upstream:
   name: valkey
   repository: https://valkey-io.github.io/valkey-helm
   version: 0.12.1
+  # archive sha256, equal to the repository index digest (measured 2026-12-02)
+  sha256: 4ffe1a53f2902ddefd3774c1aab5bd60bfdc4b74cc670614899967972b153f7d
 # The next release (0.13.x, carrying their Sentinel change) must include the
 # fix for valkey-io/valkey-helm#264 before its bump merges: on their main the
 # standalone Deployment's init container cannot start, and the e2e installs
@@ -32,7 +34,10 @@ probe: set-get
 # Req 4.5 (task 11.4): the compat-variant decision as structured metadata.
 # Shape validated by chart/chart.schema.yaml (yamale, validate.yml); the
 # clock by scripts/lint-compat.sh, which fails validate once review_by has
-# passed (Req 4.8), and the rescan reports a lapse daily (Req 4.9). The
+# passed, when review_by is more than compat_ceiling (92 days) after
+# decided_at, when decided_at is after today, and when review_by moved
+# against the base of a pull request or a push without a later decided_at
+# (Req 4.8, finding F17); the rescan reports a lapse daily (Req 4.9). The
 # README below carries the reasoning; this block carries the decision. A
 # transfer: the ask sits with upstream (issue), and the date is when we
 # re-decide whether to keep shipping a shell.
@@ -46,8 +51,8 @@ compat:
     container (measured on 0.11.0 and 0.12.0,
     triage/upstream/checks/valkey-helm-init-container.sh).
   issue: https://github.com/valkey-io/valkey-helm/issues/247
-  decided_at: 2026-08-25
-  review_by: 2026-11-24
+  decided_at: 2026-11-23
+  review_by: 2026-12-24
 #
 # Render (chart CI gate, task 5.5) and install (e2e, phase 6):
 #   helm template dhc-valkey valkey \

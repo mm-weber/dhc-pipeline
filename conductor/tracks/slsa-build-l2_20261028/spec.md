@@ -7,7 +7,7 @@
 **Priority:** high (a stated goal of the catalogue; task group 18 executes before the successor, task 12)
 **Created:** 2026-10-28
 **Author:** the owner, drafted by the agent
-**Spec source:** `.specs/dhc-catalogue-mvp/requirements.md` Req 2.9, 2.10, 2.23, 2.25, 7.7 (amended) and 2.27, 2.28, 2.29, 9.19 (added) by this track's pull request; design Decision 15; `tasks.md` task group 18 and task 12.1's SLSA bullet
+**Spec source:** `.specs/dhc-catalogue-mvp/requirements.md` Req 2.9, 2.10, 2.23, 2.25, 7.7 (amended) and 2.27, 2.28, 2.29, 9.19 (added) by this track's pull request; design Decision 15; `tasks.md` task group 18 and task 12.1's SLSA bullet. Amended 2026-11-11 at the owner's call: one provenance mode (`off`, `report`, `required`) in place of the trigger "required attestations name SLSA provenance", Req 2.30 added (FR-7). Amended 2026-11-13 at the owner's call: the provenance is stored in the attestation layout the other attestations use, no Sigstore bundle beside a digest (Req 2.27's storage clause, FR-1; ADR 0005 amended). Amended 2026-11-18 at the owner's call, after the code review of pull request 414: FR-1 gains five clauses on what the store and the self-check do with more than one statement, an unreadable bundles file, a failed pull, a second writer and more than one failing digest
 
 ### Description
 
@@ -37,56 +37,109 @@ The subject names follow design.md: the CI Pipeline (`build.yml`), the Scan Pipe
 
 ### FR-1: Provenance at release (Req 2.9, 2.27)
 
-WHEN criterion 2.9 attests a pushed digest THE CI Pipeline SHALL attest to that digest and to each platform manifest, before the tags, a SLSA provenance attestation (predicate type `https://slsa.dev/provenance/v1`) generated from the build platform's signed workload identity token, signed keyless under the build workflow's identity at refs/heads/main and stored in the declared registry namespace beside that digest; IF that attestation fails THEN THE CI Pipeline SHALL apply no tag and SHALL name the digest.
+WHEN criterion 2.9 attests a pushed digest and the policy file's provenance mode is not off THE CI Pipeline SHALL attest to that digest and to each platform manifest, before the tags, a SLSA provenance attestation (predicate type `https://slsa.dev/provenance/v1`) generated from the build platform's signed workload identity token, signed keyless under the build workflow's identity at refs/heads/main and stored in the declared registry namespace beside that digest, in the attestation layout the other attestations use, with no Sigstore bundle beside that digest (amended 2026-11-13); IF that attestation or its storing fails THEN THE CI Pipeline SHALL apply no tag and SHALL name the digest.
+
+IF the release's self-check of a pushed digest cannot be made, because its call, the policy file, a value it reads from the policy file or from the environment, or a tool it needs cannot serve, THEN THE CI Pipeline SHALL apply no tag, SHALL ask no verifier about that digest, and SHALL name what could not serve (the argument, the file, the key, the variable or the tool), each cause told apart from every other cause and from a provenance statement that fails the check (added 2026-11-17, the owner's call after the report on plan step 2.5).
+
+WHEN the bundles file holds more than one statement that names a digest THE CI Pipeline SHALL store, of the statements of predicate type `https://slsa.dev/provenance/v1` among them, the one whose log entry is the latest, and a statement of another predicate type SHALL decide nothing about which one is stored; IF no statement of that predicate type names the digest THEN THE CI Pipeline SHALL store nothing, SHALL apply no tag and SHALL name the digest (added 2026-11-18, the owner's call after the code review of pull request 414, finding 1).
+
+IF the bundles file cannot be read as JSON, or holds an entry that is not a Sigstore bundle with a signed envelope whose statement can be read, THEN THE CI Pipeline SHALL store nothing beside any digest, SHALL apply no tag and SHALL name the first digest and that the bundles file cannot be read, in one error line of its own and not in the words of the tool that failed on it; IF the bundle chosen for a digest lacks its signing certificate, or its log entry lacks its integrated time, its log index or its log's id, or holds one of the first two as something other than a whole number, THEN THE CI Pipeline SHALL store nothing beside any digest, SHALL apply no tag and SHALL name that digest and the part that is missing, in the same way (added 2026-11-18, finding 2; a bundle with no log entry at all keeps the refusal it had).
+
+IF the registry answers that no attestation manifest exists beside a digest THEN THE CI Pipeline SHALL store nothing, SHALL apply no tag and SHALL name the digest and that its other attestations must exist first, at that first answer and without a further attempt; IF the pull of that manifest fails three times for any other cause THEN THE CI Pipeline SHALL store nothing, SHALL apply no tag, SHALL name the digest and that the pull failed, and SHALL not state that the manifest is absent (added 2026-11-18, finding 7).
+
+IF the attestation manifest beside a digest is no longer the one the store read when the store is about to write it THEN THE CI Pipeline SHALL not write the layout it prepared from the earlier read and SHALL prepare that digest again from the manifest now there; IF that manifest has changed at three such attempts in a row THEN THE CI Pipeline SHALL apply no tag and SHALL name the digest (added 2026-11-18, finding 8; the registry offers no conditional write, so a writer between this comparison and the write itself is not seen).
+
+WHEN the release's self-check runs THE CI Pipeline SHALL check the index and every platform manifest before the step ends, SHALL name each digest that fails the check or cannot be checked, and SHALL apply no tag if there is one (added 2026-11-18, finding 9).
 
 **Acceptance criteria:**
 
-- [ ] A release run whose digest and every platform manifest carry the attestation, verified with ADR 0005's verifier against the declared identity and expectations
-- [ ] The builder identity, build type, repository, workflow path, ref and commit in the predicate equal the token's claims (read from the run)
-- [ ] `lint-workflow-policy.sh .` green with `attestations: write` declared; the rescan workflow attests no provenance
+- [x] A release run whose digest and every platform manifest carry the attestation, verified with ADR 0005's verifier against the declared identity and expectations
+- [x] The builder identity, build type, repository, workflow path, ref and commit in the predicate equal the token's claims (read from the run)
+- [x] On that released digest cosign 2.6.5 still verifies the signature and every other attestation, and no `sha256-<hex>` tag without a suffix exists (added 2026-11-13)
+- [x] `unpack-provenance_test.sh` and `check-provenance_test.sh` green: the layer's five parts, the other layers untouched, a second unpack replacing its own layer, each refusal by name with nothing written (added 2026-11-13)
+- [x] `check-provenance_test.sh`: a policy file that cannot be opened, one that cannot be read as YAML, a `python3` without its yaml module, a tool missing from `PATH` (`cosign`, `jq`, `python3`) and a `mktemp` that fails each end the self-check with exit 2 and one line that names that cause and no other, before cosign is asked (added 2026-11-17; plan 2.5.14)
+- [x] `check-provenance_test.sh`: a releaser identity without a scheme, a reference whose image name holds an `@`, and a pause between attempts that is no whole number of seconds are refused the same way; a pause variable that is not set, or set and empty, means 10 seconds (added 2026-11-17; plan 2.5.15)
+- [x] `unpack-provenance_test.sh`: a later statement of another predicate type naming the same digest leaves the provenance statement stored; a bundles file that is not JSON, an entry that is no bundle, and a bundle without its certificate, its integrated time, its log index or its log's id are each refused with one error line naming the digest and what could not be read, nothing pulled and nothing pushed (added 2026-11-18; plan 2.9.1 to 2.9.3)
+- [x] `unpack-provenance_test.sh`: a manifest the registry calls unknown is refused after one pull, with no warning line; three pulls failed for another cause end with a line that says the pull failed and does not say the manifest is absent; `provenance-real_test.sh` holds what the pinned crane says of a tag that is not there (added 2026-11-18; plan 2.9.4, 2.9.5)
+- [x] `unpack-provenance_test.sh`: a manifest rewritten between the store's pull and its push is not overwritten with the stale layout, the layer is prepared again on the manifest now there and the other writer's layer is kept; a manifest that keeps changing is refused by name after three attempts (added 2026-11-18; plan 2.9.6, 2.9.7)
+- [x] The self-check step asks every digest and ends red when one fails, the others asked all the same (`build.yml`, by hand; `lint-release-steps.sh` green; added 2026-11-18; plan 2.9.8)
+- [x] `lint-workflow-policy.sh .` green with `attestations: write` declared; the rescan workflow attests no provenance
 
 ### FR-2: The declaration and the policy rule (Req 2.23, 2.28, 7.7)
 
-THE Repository SHALL declare the provenance expectations and the predicate type in `catalogue-policy.yaml`, and WHERE that file's required attestations name SLSA provenance THE verification policy SHALL admit an image only with that attestation from the build workflow's identity whose fields equal the expectations.
+THE Repository SHALL declare the provenance expectations and the predicate type in `catalogue-policy.yaml`, and WHERE that file's provenance mode is required THE verification policy SHALL admit an image only with that attestation from the build workflow's identity whose fields equal the expectations.
+
+The clauses below sharpen that sentence before its first test (added 2026-11-20, the owner's go for phase 4).
+
+THE Repository SHALL declare under `verification.provenance` the predicate type and five expectations, each a string that is not empty: the builder identity, the build type, the source repository, the workflow path and the ref.
+
+WHEN the self-check or the coverage check judges a provenance statement THE CI Pipeline and THE Scan Pipeline SHALL compare the statement's five fields with the five declared values, for equality, and SHALL derive none of them from the build workflow's identity.
+
+IF the declaration is absent, or lacks one of the five expectations or the predicate type, or holds one of them as anything but a string that is not empty, or declares a predicate type other than `https://slsa.dev/provenance/v1`, THEN the check SHALL not be made, no verifier SHALL be asked, and the key that cannot serve SHALL be named by its dotted path, as FR-1 has it for every other value of the policy file.
+
+WHERE the policy file's provenance mode is required THE Repository SHALL render into the verification policy one more attestation of the existing image entry: the declared predicate type, the releaser's identity under the declared issuer, and the five declared values as conditions of equality on the statement's fields; WHERE the mode is report or off THE Repository SHALL render no such attestation, and the rendered policy SHALL equal the one rendered before this track.
+
+IF the committed policy or a committed instruction block differs from what the policy file renders, in any of the three modes, THEN the drift check SHALL fail naming the file (Req 7.9).
 
 **Acceptance criteria:**
 
-- [ ] `render-verification.sh --check` green in both shapes (provenance not required: no rule; required: the rule), each shape covered by a suite case
-- [ ] An offline `kyverno apply` of the required shape rejecting a pre-track supported digest by name and admitting a post-track digest
+- [x] `render-verification.sh --check` green in every shape (mode `off` or `report`: no rule; `required`: the rule), each shape covered by a suite case
+- [x] An offline `kyverno apply` of the required shape rejecting a pre-track supported digest by name and admitting a post-track digest
 
 ### FR-3: Coverage reported daily (Req 2.29)
 
-WHILE the policy file's required attestations do not name SLSA provenance THE Scan Pipeline SHALL report once per day, for every supported digest, whether it carries an admissible provenance attestation, and SHALL not fail the run on an absent one.
+WHILE the policy file's provenance mode is report THE Scan Pipeline SHALL report once per day, for every supported digest, whether it carries an admissible provenance attestation, and SHALL not fail the run on an absent one.
+
+The five clauses below sharpen that sentence before its first test (added 2026-11-19, the owner's go for phase 3; what "every supported digest" takes in and what ends the check are the session's reading, put to the owner with the step's report).
+
+WHEN the coverage check is asked about one or more references THE Scan Pipeline SHALL ask each of them, in the order given, the question the release's self-check asks of one digest (FR-1: signed under the declared issuer and the build workflow's identity, and the five expectations met), and SHALL print for each reference one line that names it and says whether it is covered, and for one that is not covered what the self-check would have said of it.
+
+IF a reference carries no admissible provenance attestation, or the question about it stays unanswered after the self-check's attempts, THEN THE Scan Pipeline SHALL report that reference as not covered, SHALL write no error line for it, SHALL go on to the next reference and SHALL not fail the run for it.
+
+IF the coverage check cannot be made, because its call, a reference it is given, the policy file, a value it reads from the policy file or from the environment, or a tool it needs cannot serve, THEN THE Scan Pipeline SHALL ask no verifier about any reference, SHALL print no state for any reference and SHALL fail the run naming what could not serve, each cause told as the self-check tells it: a check that was never made is not a day without coverage.
+
+WHERE the policy file's provenance mode is required THE Scan Pipeline SHALL ask every reference the same way, SHALL print the same lines, SHALL write one error line for each reference that is not covered, and SHALL fail the run if there is one, after the last reference was asked (the successor's position; built here, used there).
+
+WHILE the policy file's provenance mode is report or required THE Scan Pipeline SHALL give that check every supported digest and each platform manifest under it, the references a release attests (FR-1), and SHALL state in the status data and in the status issue how many of them are covered, of how many, naming each that is not.
 
 **Acceptance criteria:**
 
-- [ ] `check-provenance.sh` suite green (report and require modes)
-- [ ] A scheduled rescan whose status data and issue carry the coverage line, the uncovered digests named
+- [x] `check-provenance.sh` suite green (report and require modes): one line per reference in the order given, an uncovered reference reported with exit 0 and no error line, a check that cannot be made ending with exit 2 before any reference is asked, `require` ending with exit 1 and one error line per uncovered reference after all were asked (sharpened 2026-11-19; plan 3.1, 3.2)
+- [ ] A scheduled rescan whose status data and issue carry the coverage line, the uncovered digests named (2026-11-20: the coverage line ran in a dispatched rescan, 44644239646, "21 of 21"; a scheduled one in the mode `report` is the first after #426, carried in `tasks/todo.md`)
 
 ### FR-4: Consumer instructions and the smoke test (Req 2.25, 9.13)
 
-THE Repository SHALL give in its verification instructions one step verifying a digest's SLSA provenance against the issuer, the identity and the expectations, SHALL state which digests carry it, and SHALL describe BuildKit provenance as supplementary detail no policy verifies; the consumer smoke test SHALL run that step verbatim and SHALL fail on a null or unverified result.
+THE Repository SHALL give in its verification instructions one step verifying a digest's SLSA provenance against the issuer, the identity and the expectations (the five declared values, rendered into the step; sharpened 2026-11-20), SHALL state which digests carry it, and SHALL describe BuildKit provenance as supplementary detail no policy verifies; the consumer smoke test SHALL run that step verbatim and SHALL fail on a null or unverified result. WHERE the provenance mode is off the instructions SHALL state that releases attest none and give no step, and the smoke test SHALL run none.
 
 **Acceptance criteria:**
 
-- [ ] README and manual blocks rendered, drift check green
-- [ ] `consumer-smoke_test.sh` holds a case where an empty provenance result fails (finding 2.4 of the 2026-09-09 review)
+- [x] README and manual blocks rendered, drift check green
+- [x] `consumer-smoke_test.sh` holds a case where an empty provenance result fails (finding 2.4 of the 2026-09-09 review)
 
 ### FR-5: The claim, stated (Req 9.19)
 
-THE Repository SHALL state in `SECURITY.md` the SLSA Build level it claims, measured against SLSA v1.2, the digests the claim covers and how a consumer verifies it, and SHALL claim no level above the one its verification policy demands: Build L1 here with L2-grade provenance from the release-path merge, Build L2 from the successor's epoch.
+THE Repository SHALL state in `SECURITY.md` the SLSA Build level it claims, measured against SLSA v1.2, the digests the claim covers and how a consumer verifies it, and SHALL claim no level above the one its verification policy demands: Build L1 here with L2-grade provenance from the release-path merge, Build L2 from the successor's epoch. WHERE the provenance mode is off the statement is Build L1 with no SLSA provenance attested while it stands.
 
 **Acceptance criteria:**
 
-- [ ] The SLSA section in `SECURITY.md`; `docs/concepts.md`'s "L2-ish" sentence replaced; the trust-boundary table names the provenance service
+- [x] The SLSA section in `SECURITY.md`; `docs/concepts.md`'s "L2-ish" sentence replaced; the trust-boundary table names the provenance service
 
 ### FR-6: The evidence (Req 7.11)
 
-THE Repository SHALL flip ledger rows 2.27 and 2.29 to `exercised`, measure 9.19 present, leave 2.28 to the successor's first proof, and add the LOG entry, in an evidence pull request.
+THE Repository SHALL flip ledger rows 2.27, 2.29 and 2.30 to `exercised`, measure 9.19 present, leave 2.28 to the successor's first proof, and add the LOG entry, in an evidence pull request.
 
 **Acceptance criteria:**
 
-- [ ] `scripts/lint-live-evidence.sh .` green; `scripts/lint-log-anchors.sh all .` green; task group 18 ticked; this track listed under Completed
+- [x] `scripts/lint-live-evidence.sh .` green; `scripts/lint-log-anchors.sh all .` green; task group 18 ticked; this track listed under Completed
+
+### FR-7: The provenance mode and its off position (Req 2.30, 7.7; added 2026-11-11, the owner's call)
+
+THE Repository SHALL declare in `catalogue-policy.yaml`'s release section one provenance mode, `off`, `report` or `required`, read through `release-policy.sh`; WHERE that mode is off THE CI Pipeline SHALL attest no SLSA provenance and SHALL release otherwise unchanged, and THE Scan Pipeline SHALL state in its daily report that provenance is off and SHALL verify none.
+
+**Acceptance criteria:**
+
+- [x] `release-policy_test.sh` holds the three accepted values and a refusal by name for a missing key and for a value outside them
+- [x] One release with the mode `off` through a normal pull request and back: every other signature and attestation present, no provenance attestation, the rescan's line stating that provenance is off
 
 ## Scope
 
@@ -95,6 +148,7 @@ THE Repository SHALL flip ledger rows 2.27 and 2.29 to `exercised`, measure 9.19
 - The spec amendment and this track (phase 0, this pull request)
 - The verifier measurement and ADR 0005 (a scratch image outside the catalogue namespace)
 - The release step, the coverage report, the declaration and its renderings, the smoke-test assertion, the security statement, the evidence
+- The provenance mode with its `off` position (the amendment of 2026-11-11), built with the release step
 
 ### Out of scope
 
@@ -109,7 +163,7 @@ THE Repository SHALL flip ledger rows 2.27 and 2.29 to `exercised`, measure 9.19
 | Dependency | Type | Status | Notes |
 | --- | --- | --- | --- |
 | The spec amendment | spec | in this pull request | Req 2.9, 2.10, 2.23, 2.25, 7.7 amended; 2.27 to 2.29, 9.19 added; Decision 15; group 18 |
-| The verifier (ADR 0005) | measurement | task 18.2 | Gates 18.3 to 18.5; if only cosign v3 reads the bundle, ADR 0003's major gate is the owner's call first |
+| The verifier (ADR 0005) | measurement | measured 2026-11-11, amended 2026-11-13 | Gates 18.3 to 18.5. cosign 2.6.5 and Kyverno 1.19.2 verify the provenance once it is unpacked into the `.att` layout; ADR 0003's major gate is not triggered |
 | Live drills (task group 16) | track | in progress | No ordering constraint; this track touches no drill input |
 | The successor (task 12) | task | after every implementation task | Flips the requirement on (12.1's SLSA bullet) |
 
@@ -117,21 +171,26 @@ THE Repository SHALL flip ledger rows 2.27 and 2.29 to `exercised`, measure 9.19
 
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
-| The pinned cosign v2 or Kyverno 1.19.1 cannot read the service's Sigstore bundle | medium | 2.28 and the smoke test need another verifier or cosign v3 | Measured first (18.2); the cosign major is ADR 0003's gate, the owner's call |
+| The pinned cosign v2 or Kyverno 1.19.1 cannot read the service's Sigstore bundle | happened in another shape | Both read it (18.2), but a bundle beside a digest hides that digest's signature and attestations from cosign 2.6.5 (found 2026-11-11) | Decided 2026-11-13: no bundle in the registry; the attestation is unpacked into the `.att` layout (Decision 15's amendment) |
+| The unpack's route ends: GitHub's service moves to a log without signed entry timestamps (Rekor v2), or a cosign major removes the old layout (announced for v4) | medium, no date known | Releases stop before the tags at the unpack or the self-check; nothing is published without provenance while the mode is not `off` | The script refuses such a bundle by name; then every signature and attestation moves to bundles, behind ADR 0003's gate, or the mode goes to `off` meanwhile |
+| One statement naming several subjects is not accepted by a verifier or by GitHub's store per subject | low | The release step needs one attest step per subject | Measured before the step is written (plan 2.1); one statement per subject is measured and is the fallback |
 | The predicate's fields make poor expectations (too specific or too loose) | low | a policy that admits too much or rejects every release | 18.2 records the emitted values; 2.28 fixes the five fields v1.2's step 2 names |
-| A provenance failure blocks releases | low | a definition stays on its previous digest | The 2.26 shape: no tag, the digest named, the previous digest keeps serving |
+| A provenance failure blocks releases, with the mode `report` as with `required` (Req 2.9; the owner's call of 2026-11-13 after the critical review: it stays so, a tagged digest always carries everything) | low for one release, medium on the day the action or the public Sigstore instance changes | a definition stays on its previous digest; a rebuild's fix waits | The 2.26 shape: no tag, the digest named, the previous digest keeps serving, the next scheduled rebuild tries again. Both scripts try a failed registry or verification call three times; the way out (`release.provenance: off` by pull request) is written into the manual (plan 2.6.5); a bump of the action is merged by hand and the next release read (plan 2.7.2) |
+| The repository, or a fork of it, is private on a plan without artifact attestations | low | every release fails at the attestation step, and the consumer step as written does not apply (GitHub's own Sigstore instance keeps no transparency log) | The mode `off` (2.30); GitHub's documentation read 2026-11-11, not measured |
 | The claim drifts above the policy | low | an overclaim | 9.19 forbids it; the security statement is rendered against the policy file in 18.6 |
 
 ## Open questions (the owner's calls)
 
 - [x] The mechanism: GitHub's provenance service (decided 2026-10-28)
 - [x] When the requirement binds: the successor's epoch (decided 2026-10-28)
-- [ ] The spike's scratch repository name outside the catalogue namespace (drafted: `ghcr.io/mm-weber/slsa-spike`, deleted after ADR 0005)
-- [ ] If 18.2 finds only cosign v3 reads the bundle: lift ADR 0003's major gate, or verify through `gh attestation verify` in the consumer step and Kyverno in the policy
+- [x] One provenance mode with an `off` position, built with task 18.3 (decided 2026-11-11)
+- [ ] The spike's scratch repository name outside the catalogue namespace (drafted: `ghcr.io/mm-weber/slsa-spike`, deleted after ADR 0005) (the name was used and never inside the catalogue namespace; the package, pull request #401 and its branch are still there, the owner's to remove, carried in `tasks/todo.md`)
+- [x] If 18.2 finds only cosign v3 reads the bundle: not the case (cosign 2.6.5 reads it); ADR 0003's gate stays shut
+- [x] Where the provenance is stored: unpacked into the `.att` layout beside the digest, no bundle in the registry (decided 2026-11-13, after paths 3, 4 and the sibling repository were ruled out on 2026-11-12)
 
 ## References
 
 - SLSA v1.2: `spec/build-track-basics.md` (Build L1, L2), `spec/build-requirements.md` (provenance-exists, provenance-authentic, hosted), `spec/verifying-artifacts.md` (steps 1 and 2), `spec/threats.md` (forge values of the provenance; tamper with provenance)
-- `.specs/dhc-catalogue-mvp/reviews/2026-08-21-cluster-a-independent-review.md` (the 2.10/2.23 note), `2026-08-21-cluster-a-revision-ledger.md` row 1.14, `2026-09-09-requirements-vs-implementation-review.md` finding 2.4 and the dispositions table
+- `docs/archive/reviews/2026-08-21-cluster-a-independent-review.md` (the 2.10/2.23 note), `2026-08-21-cluster-a-revision-ledger.md` row 1.14, `2026-09-09-requirements-vs-implementation-review.md` finding 2.4 and the dispositions table
 - `.github/workflows/build.yml` (`provenance: mode=max`, the sign and attest step), `scripts/render-verification.sh`, `scripts/consumer-smoke.sh`, `scripts/install-tool.sh` (the cosign v2 pin, ADR 0003), `catalogue-policy.yaml` `verification`
 - `data/docker_internal_build.md` (the substrate's catalogue images carry Build L3 provenance)

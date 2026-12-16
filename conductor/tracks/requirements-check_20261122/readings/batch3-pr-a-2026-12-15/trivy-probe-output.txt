@@ -1,0 +1,34 @@
+# Trivy 0.77.0 probe, 2026-12-15, run by the orchestrator of batch 3's pull request A
+# Image ghcr.io/aquasecurity/trivy:0.77.0 (local id 6c905f47039c), docker run --network none,
+# a copy of the local Trivy database (metadata: {"Version":2,"NextUpdate":"2026-10-16T07:10:08.755380121Z","UpdatedAt":"2026-10-15T07:10:08.755380281Z","DownloadedAt":"2026-10-15T09:34:12.434463541Z"}),
+# target: requirements.txt holding django==3.2.0; finding watched: CVE-2022-28346.
+# "shown" counts the finding among Vulnerabilities; "suppressed" lists it among
+# ExperimentalModifiedFindings with its Source (--show-suppressed).
+
+## bash probe55.sh <dir> (baseline: the first eight ids found)
+CVE-2021-31542 CVE-2021-33571 CVE-2021-35042 CVE-2021-45115 CVE-2021-45116 CVE-2022-23833 CVE-2022-28346 CVE-2022-28347
+
+## bash probe55.sh <dir> CVE-2022-28346
+A baseline                                                 rc=0 shown=1 suppressed=[] 
+B trivy.yaml ignorefile:, no flag                          rc=0 shown=0 suppressed=[ignored by hack/ign] 
+C trivy.yaml ignorefile:, --config ''                      rc=0 shown=1 suppressed=[] 
+C2 trivy.yaml ignorefile:, --config '' --ignorefile ''     rc=0 shown=1 suppressed=[] 
+D TRIVY_CONFIG=other.yaml, no flag                         rc=0 shown=0 suppressed=[ignored by hack/ign] 
+D2 TRIVY_CONFIG=other.yaml, --config ''                    rc=0 shown=1 suppressed=[] 
+E TRIVY_IGNOREFILE=hack/ign, no flag                       rc=0 shown=0 suppressed=[ignored by hack/ign] 
+E2 TRIVY_IGNOREFILE=hack/ign, --ignorefile ''              rc=0 shown=1 suppressed=[] 
+F .trivyignore, no flag                                    rc=0 shown=0 suppressed=[ignored by .trivyignore] 
+F2 .trivyignore, --ignorefile ''                           rc=0 shown=1 suppressed=[] 
+G TRIVY_IGNORE_POLICY, --config '' --ignorefile ''         rc=0 shown=0 suppressed=[ignored by policy.rego] 
+G2 TRIVY_IGNORE_POLICY, + --ignore-policy ''               rc=0 shown=1 suppressed=[] 
+G3 --ignore-policy policy.rego (control)                   rc=0 shown=0 suppressed=[ignored by policy.rego] 
+H trivy.yaml ignore-policy:, no flag                       rc=0 shown=1 suppressed=[] 
+H2 trivy.yaml ignore-policy:, --config ''                  rc=0 shown=1 suppressed=[]
+
+## the config file with a top-level ignore-policy: key (case H used a nested key, which Trivy does not read)
+H3 trivy.yaml top-level ignore-policy:, no flag            rc=0 shown=0 suppressed=[ignored by policy.rego] 
+H4 same, --config \x27\x27                                 rc=0 shown=1 suppressed=[]
+
+## environment variables for options the scripts do not pass
+S TRIVY_SKIP_FILES, all three flags                        rc=0 shown=0 suppressed=[] 
+U TRIVY_SEVERITY=LOW, all three flags + --severity         rc=0 shown=1 suppressed=[]

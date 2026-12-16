@@ -94,6 +94,17 @@ if command -v yamale >/dev/null 2>&1; then
   yamale -s "$SCHEMA" "$SB/nowithdrawal.yaml" >/dev/null 2>&1 && fail "schema: a withdrawal without its move passed" || pass "schema: a withdrawal without its move is refused"
   { echo 'revocations:'; replaced "$A" "$B" | sed 's#advisory: .*#advisory: https://example.com/notes#'; } > "$SB/badadvisory.yaml"
   yamale -s "$SCHEMA" "$SB/badadvisory.yaml" >/dev/null 2>&1 && fail "schema: a non-GHSA advisory passed" || pass "schema: a non-GHSA advisory link is refused"
+  # F94 (owner's decision 2026-12-04, option A): the withdrawal kind decides
+  # the tombstone key. delete-version carries none; tombstone names its digest.
+  yamale -s "$SCHEMA" "$ROOT/triage/revocations.yaml" >/dev/null 2>&1 && pass "schema: the real record (drill-app, delete-version) validates" || fail "schema: the real record refused" "$(yamale -s "$SCHEMA" "$ROOT/triage/revocations.yaml" 2>&1)"
+  { echo 'revocations:'; withdrawn "$C" | sed "s#withdrawal: delete-version#withdrawal: tombstone\n    tombstone: sha256:$D#"; } > "$SB/tombstone.yaml"
+  yamale -s "$SCHEMA" "$SB/tombstone.yaml" >/dev/null 2>&1 && pass "schema: a tombstone withdrawal naming its digest validates" || fail "schema: a tombstone withdrawal with its digest refused" "$(yamale -s "$SCHEMA" "$SB/tombstone.yaml" 2>&1)"
+  { echo 'revocations:'; withdrawn "$C" | sed 's#withdrawal: delete-version#withdrawal: tombstone#'; } > "$SB/notombstone.yaml"
+  yamale -s "$SCHEMA" "$SB/notombstone.yaml" >/dev/null 2>&1 && fail "schema: a tombstone withdrawal without its digest passed" || pass "schema: a tombstone withdrawal without its digest is refused"
+  { echo 'revocations:'; withdrawn "$C" | sed "s#withdrawal: delete-version#&\n    tombstone: sha256:$D#"; } > "$SB/deletetombstone.yaml"
+  yamale -s "$SCHEMA" "$SB/deletetombstone.yaml" >/dev/null 2>&1 && fail "schema: a delete-version withdrawal with a tombstone digest passed" || pass "schema: a delete-version withdrawal with a tombstone digest is refused"
+  { echo 'revocations:'; withdrawn "$C" | sed 's#withdrawal: delete-version#withdrawal: tombstone\n    tombstone: not-a-digest#'; } > "$SB/badtombstone.yaml"
+  yamale -s "$SCHEMA" "$SB/badtombstone.yaml" >/dev/null 2>&1 && fail "schema: a malformed tombstone digest passed" || pass "schema: a malformed tombstone digest is refused"
 else
   fail "schema: yamale is not installed, the Req 9.6 cases did not run"
 fi

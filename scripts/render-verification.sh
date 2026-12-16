@@ -2,16 +2,22 @@
 # render-verification.sh [--check] [root]: render the verification artifacts
 # from catalogue-policy.yaml's `verification` section (Req 7.8), the single
 # committed home of the issuer, role identities, registry namespace and
-# required predicate types (Req 7.7).
+# required predicate types (Req 7.7) and of the transparency log's address,
+# written as every attestor's log address (Req 7.13).
 #
 # Renders:
-#   - policies/verify-catalogue-images.yaml   (Kyverno verifyImages, Req 2.23)
+#   - policies/verify-catalogue-images.yaml   (Kyverno verifyImages, Req 2.23;
+#     with `release.provenance: required` it also holds the provenance
+#     attestation with the declared expectations as conditions, Req 2.28)
 #   - policies/restrict-registries.yaml       (Kyverno registry gate, Req 4.2;
-#     its allowed-image glob is `registry:`, so a fork's chart gate admits
-#     the fork's namespace; task 14.1)
+#     its allowed-image prefix test is on `registry:` and a slash, so a
+#     fork's chart gate admits the fork's namespace; task 14.1)
 #   - the fenced consumer snippet between
 #       <!-- render-verification:begin --> / <!-- render-verification:end -->
-#     in README.md and docs/user-manual.md   (Req 2.25)
+#     in README.md and docs/user-manual.md   (Req 2.25); with
+#     `release.provenance` report or required it holds the provenance step
+#     over the declared expectations, otherwise one line saying that
+#     releases attest none (Req 2.30)
 #
 # --check re-renders and fails naming each committed artifact that differs
 # (Req 7.9): validate.yml runs this on every PR, so a hand edit to a rendered
@@ -34,7 +40,7 @@ POLICY_FILE="$ROOT/catalogue-policy.yaml"
 [ -f "$POLICY_FILE" ] || { echo "render-verification: no catalogue-policy.yaml under $ROOT" >&2; exit 1; }
 
 python3 - "$MODE" "$ROOT" "$POLICY_FILE" <<'PY'
-import os, sys, yaml
+import json, os, sys, yaml
 
 mode, root, policy_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
@@ -57,8 +63,48 @@ aperture = ",".join((whole.get("triage") or {}).get("aperture") or [])
 if not aperture:
     print("::error::render-verification: catalogue-policy.yaml triage.aperture is missing (Req 6.49)", file=sys.stderr)
     sys.exit(2)
-registry, issuer = pol["registry"], pol["issuer"]
+registry, issuer, rekor = pol["registry"], pol["issuer"], pol.get("rekor")
+# Req 7.13: no default. No key, a key without a value and an empty string are
+# the same hole: the log's address is declared or the run ends here, before
+# any artifact is written and before --check gives a verdict.
+if not rekor:
+    print("::error::render-verification: catalogue-policy.yaml verification.rekor is missing or empty, and this script keeps no default of its own (Req 7.13)", file=sys.stderr)
+    sys.exit(2)
 roles, required = pol["roles"], pol["required"]
+
+# Req 2.28, ADR 0005 decision 5 as amended 2026-11-13: only the required mode
+# puts provenance into the admission policy, and then from the declared
+# expectations alone, never derived from the releaser's identity. The order is
+# the order of the rendered conditions; each field is a path inside the
+# predicate. The consumer snippet's provenance step compares the same five
+# under report and required (Req 2.25, ADR 0005 decision 2); a mode that is
+# neither, or no key at all, reads as off. A declaration that cannot serve
+# ends the run here, before any artifact is written, so no half-rendered tree
+# can be committed.
+SLSA_V1 = "https://slsa.dev/provenance/v1"
+EXPECTATIONS = [
+    ("builder_identity", "runDetails.builder.id"),
+    ("build_type", "buildDefinition.buildType"),
+    ("source_repository", "buildDefinition.externalParameters.workflow.repository"),
+    ("workflow_path", "buildDefinition.externalParameters.workflow.path"),
+    ("ref", "buildDefinition.externalParameters.workflow.ref"),
+]
+provenance = None
+prov_mode = (whole.get("release") or {}).get("provenance")
+if prov_mode in ("report", "required"):
+    def refuse(key, why):
+        print(f"::error::render-verification: catalogue-policy.yaml {key} {why} (Req 2.25, 2.28)", file=sys.stderr)
+        sys.exit(2)
+    provenance = pol.get("provenance")
+    if not isinstance(provenance, dict):
+        refuse("verification.provenance", f"is missing, and release.provenance is {prov_mode}")
+    if provenance.get("predicate_type") != SLSA_V1:
+        refuse("verification.provenance.predicate_type", f"must be {SLSA_V1}")
+    expectations = provenance.get("expectations")
+    for name, _ in EXPECTATIONS:
+        value = expectations.get(name) if isinstance(expectations, dict) else None
+        if not isinstance(value, str) or not value:
+            refuse(f"verification.provenance.expectations.{name}", "must be a non-empty string")
 
 # cosign --type aliases to the predicateType URLs Kyverno matches on.
 PREDICATE = {
@@ -75,7 +121,7 @@ def keyless(role, indent):
         f"{pad}    subject: {roles[role]['identity']}\n"
         f"{pad}    issuer: {issuer}\n"
         f"{pad}    rekor:\n"
-        f"{pad}      url: https://rekor.sigstore.dev\n"
+        f"{pad}      url: {rekor}\n"
     )
 
 sig_role = required["signature"]
@@ -126,6 +172,18 @@ for alias in ["spdxjson", "openvex", "cyclonedx", "vuln"]:
     parts.append(f"            - type: {PREDICATE[alias]}\n              attestors:\n{head}")
     for role in att[alias]:
         parts.append(keyless(role, 20))
+if prov_mode == "required":
+    # The releaser alone attests provenance (ADR 0005). Values are quoted as
+    # JSON strings, which YAML reads as the same string whatever they hold.
+    parts.append(f"            - type: {SLSA_V1}\n              attestors:\n                - entries:\n")
+    parts.append(keyless(sig_role, 20))
+    parts.append("              conditions:\n                - all:\n")
+    for name, field in EXPECTATIONS:
+        parts.append(
+            f'                    - key: "{{{{ {field} }}}}"\n'
+            f"                      operator: Equals\n"
+            f"                      value: {json.dumps(provenance['expectations'][name], ensure_ascii=False)}\n"
+        )
 kyverno_text = "".join(parts)
 
 rel = roles[sig_role]["identity"]
@@ -133,6 +191,9 @@ vex_roles = att.get("openvex", [sig_role])
 snip = [
     "```sh",
     "# rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit",
+    "set -euo pipefail",
+    "# Save this block as a file and run it with bash: the line above stops the run at the first failed check.",
+    "# Pasted into a terminal instead, a failed check would end that shell session.",
     f"REF={registry}/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23",
     f"ISSUER='--certificate-oidc-issuer {issuer}'",
     f"BUILD='--certificate-identity {rel}'",
@@ -177,11 +238,42 @@ for c in ordered:
     tag = "# authoritative consumer" if c.get("authoritative") else "# declared consumer, informational"
     snip.append(f"{cmd:<83}{tag}")
 snip += [
-    "# BuildKit provenance is attached at build time and is not verified by the",
-    "# policy above (Req 2.25); inspect it with the buildx CLI plugin:",
+    "# BuildKit provenance is attached at build time as supplementary detail; no policy verifies it",
+    "# (Req 2.25). Inspect it with the buildx CLI plugin:",
     "docker buildx imagetools inspect \"$REF\" --format '{{ json .Provenance }}'",
-    "```",
 ]
+# The provenance step (Req 2.25, 2.30): cosign holds the signer to the releaser,
+# jq holds one statement to all five declared values. `-s` with `any` so that
+# several statements pass on one that meets the five and no statement at all
+# fails; the values are JSON string literals, which jq reads as written. It is
+# the LAST thing in the block (finding F11): the recipe opens with set -euo
+# pipefail, and a digest released before provenance was attested fails here,
+# so anything rendered after this step would not run for such a digest.
+if provenance:
+    wanted = " and ".join(
+        f".predicate.{field} == {json.dumps(provenance['expectations'][name], ensure_ascii=False)}"
+        for name, field in EXPECTATIONS
+    )
+    snip.append("# SLSA provenance (Req 2.25): every digest released while the provenance mode is not off carries it. A digest")
+    if prov_mode == "required":
+        snip += [
+            "# released before that carries none until its definition is released again, and the verification policy above",
+            "# admits no image without it.",
+        ]
+    else:
+        snip += [
+            "# released before that carries none until its definition is released again; the catalogue status issue names",
+            "# the supported digests that lack it.",
+        ]
+    snip += [
+        "# For a digest that carries none, the recipe stops at this step, the last one.",
+        'cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \\',
+        "  | jq -r '.payload | @base64d' \\",
+        f"  | jq -es 'any(.[]; {wanted})'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref",
+    ]
+else:
+    snip.append("# Releases attest no SLSA provenance while release.provenance is off (Req 2.30); there is no step to run.")
+snip.append("```")
 snippet_lines = [line + "\n" for line in snip]
 
 failures = 0
@@ -204,15 +296,25 @@ def emit(rel_path, text):
 emit(KYVERNO_REL, kyverno_text)
 
 # The registry gate (Req 4.2): workloads run only images under the declared
-# namespace. Rendered so the glob and the namespace can never disagree; the
-# rule's shape (pattern over containers and initContainers, Pod-matched, with
-# kyverno's autogen covering Deployment templates) is unchanged from the
-# hand-written policy it replaces, and policies/tests/ keeps proving it.
+# namespace. Rendered so the prefix and the namespace can never disagree.
+# In Kyverno's current kind, a policies.kyverno.io/v1 ValidatingPolicy, since
+# phase 3 of track kyverno-policy-kinds_20261209 (task 22.4): Kyverno 1.20
+# runs only the new kinds and refuses a kyverno.io/v1 ClusterPolicy at load.
+# The old glob `{registry}/*` is now a prefix test on `{registry}/`, over the
+# three container lists in one, as require-image-digest reads them. The
+# third, ephemeralContainers, is new (task 22.4, slice 3.4; FR-6, open
+# question 3): the old pattern read containers and initContainers only, so a
+# `kubectl debug` container from outside the namespace passed.
+# `?list.orValue([])` drops an absent list rather than erroring on it, as the
+# old pattern's `=(initContainers)` anchor did. Pods only, and no autogen
+# field: Kyverno generates the same check for a Deployment's pod template (and
+# the other pod controllers) by default, in 1.19.2 and 1.20.0 alike (task
+# 1.2). policies/tests/ keeps proving it.
 registry_text = f"""# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
 # verification section (Req 7.8); do not edit: edit the policy file and
 # re-render. validate.yml fails on any drift (Req 7.9).
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: restrict-registries
   annotations:
@@ -223,24 +325,27 @@ metadata:
       namespace {registry} (Req 4.2). Anything else (upstream defaults,
       docker.io, unqualified references) is rejected at the gate.
 spec:
-  validationFailureAction: Enforce
-  background: false
-  rules:
-    - name: check-registry
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      validate:
-        message: >-
-          Only images from {registry} are allowed (Req 4.2).
-        pattern:
-          spec:
-            =(initContainers):
-              - image: "{registry}/*"
-            containers:
-              - image: "{registry}/*"
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers +
+        object.spec.?initContainers.orValue([]) +
+        object.spec.?ephemeralContainers.orValue([])
+  validations:
+    - expression: >-
+        variables.containers.all(c, c.image.startsWith('{registry}/'))
+      message: >-
+        Only images from {registry} are allowed (Req 4.2).
 """
 emit(REGISTRY_REL, registry_text)
 

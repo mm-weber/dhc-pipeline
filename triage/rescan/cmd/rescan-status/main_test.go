@@ -1,0 +1,748 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// F71, Req 6.63 (PR C item 18, follow-up of slice 19): a digest whose
+// re-attestation failed today has its document NOT read. scripts/compile-vex.sh
+// writes the document in place, so a compile that dies mid-write leaves a
+// truncated file in <reattest>/<name>__<12 hex>/out/, and the record's line
+// for that digest says failed:"compile". Given --reattest-record, that file
+// does not stop the status: the status is built, the digest reads "not
+// re-attested today" with the failed step, and a finding only it carries
+// keeps its last known clocks (the previous row). A healthy digest's
+// document that does not parse still ends the run naming that file, and so
+// does any document when no record is given: a clock read from half the
+// evidence would be wrong by construction.
+//
+// The example: valkey@sha256:1a2b... failed with "compile", its
+// out/valkey.openvex.json is cut off after the statements' opening bracket;
+// grafana@sha256:9f8e... re-attested and healthy. The valkey HIGH
+// CVE-2026-31001, first seen 2026-11-02 and decided (affected) 2026-11-05 in
+// the previous status, keeps both dates on 2026-12-05.
+func TestRescanStatus_AFailedDigestsDocumentIsNotRead(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		grafana       = "ghcr.io/mm-weber/dhc/grafana"
+		valkey        = "ghcr.io/mm-weber/dhc/valkey"
+		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
+		valkeyDigest  = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
+		valkeyAMD64   = "sha256:5beeedeb1e23ebdbdf003f129a737fec7788d736967d8fc3c88f8110479307df"
+		grafanaWork   = "grafana__9f8ebabb37c6"
+		valkeyWork    = "valkey__1a2b763ad062"
+		kept          = "CVE-2026-31001"
+
+		healthyDoc   = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-05T06:05:00Z","version":1,"statements":[]}`
+		truncatedDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","statements":[`
+	)
+
+	// fixture writes the smallest input set the command takes, with the two
+	// documents given, and returns the flags; record false leaves out
+	// --reattest-record.
+	fixture := func(t *testing.T, grafanaDoc, valkeyDoc string, record bool) (dir string, args []string) {
+		t.Helper()
+		dir = t.TempDir()
+		write := func(rel, content string) {
+			t.Helper()
+			p := filepath.Join(dir, rel)
+			must(os.MkdirAll(filepath.Dir(p), 0o755))
+			must(os.WriteFile(p, []byte(content), 0o644))
+		}
+		write("enumeration.tsv",
+			grafana+"\t13.1.5-alpine3.23\t"+grafanaDigest+"\tlinux/amd64\t"+grafanaAMD64+"\tsupported\n"+
+				valkey+"\t9-alpine3.23\t"+valkeyDigest+"\tlinux/amd64\t"+valkeyAMD64+"\tsupported\n")
+		write(filepath.Join("reattest", grafanaWork, "out", "grafana.openvex.json"), grafanaDoc)
+		write(filepath.Join("reattest", valkeyWork, "out", "valkey.openvex.json"), valkeyDoc)
+		write(filepath.Join("trivy", grafanaWork+"__linux-amd64.json"),
+			`{"CreatedAt":"2026-12-05T06:00:00Z","ArtifactName":"`+grafana+"@"+grafanaAMD64+`","Results":[{"Target":"usr/share/grafana/bin/grafana","Vulnerabilities":[]}]}`)
+		write(filepath.Join("trivy", valkeyWork+"__linux-amd64.json"),
+			`{"CreatedAt":"2026-12-05T06:10:00Z","ArtifactName":"`+valkey+"@"+valkeyAMD64+`","Results":[{"Target":"usr/local/bin/valkey-server",`+
+				`"Vulnerabilities":[{"VulnerabilityID":"`+kept+`","PkgName":"stdlib","Severity":"HIGH"}]}]}`)
+		write("reattest.jsonl",
+			`{"repository":"`+grafana+`","digest":"`+grafanaDigest+`","status":"supported","tags":["13.1.5-alpine3.23"],"manifests":["`+grafanaAMD64+`"],"reports_attested":1,"previous_documents":1,"retries":0,"differs":true,"reattested":true,"dry_run":false}`+"\n"+
+				`{"repository":"`+valkey+`","digest":"`+valkeyDigest+`","failed":"compile","retries":0}`+"\n")
+		write("previous.json", `{"schema_version":1,"generated_at":"2026-12-04T07:00:00Z",`+
+			`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[],`+
+			`"findings":[{"repository":"`+valkey+`","id":"`+kept+`","severity":"HIGH","kev":false,"digests":["`+valkeyDigest+`"],`+
+			`"status":"decided","decision":"affected","first_seen":"2026-11-02T00:00:00Z","decided":"2026-11-05T00:00:00Z"}],`+
+			`"aggregates":{"findings":1,"undecided":0,"over_ceiling":0,"decided":1,"fixed":0}}`)
+		args = []string{
+			"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+			"--reattest", filepath.Join(dir, "reattest"),
+			"--reports", filepath.Join(dir, "trivy"),
+			"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+			"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+			"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-05",
+			"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+		}
+		if record {
+			args = append(args, "--reattest-record", filepath.Join(dir, "reattest.jsonl"))
+		}
+		return dir, args
+	}
+	run := func(args []string) (stderr string, err error) {
+		cmd := exec.Command(bin, args...)
+		var so, se bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &so, &se
+		err = cmd.Run()
+		return se.String(), err
+	}
+	// refused wants a non-zero exit whose stderr names the document, and no
+	// metrics.json: the day's status is withheld.
+	refused := func(t *testing.T, dir string, args []string, doc string) {
+		t.Helper()
+		stderr, err := run(args)
+		if err == nil {
+			t.Errorf("exit 0; want a non-zero exit naming %s (stderr: %q)", doc, stderr)
+		}
+		if !strings.Contains(stderr, doc) {
+			t.Errorf("stderr does not name the document that does not parse, %s: %q", doc, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "metrics.json")); err == nil {
+			t.Errorf("metrics.json was written; the status is withheld when %s does not parse", doc)
+		}
+	}
+
+	t.Run("a the failed digest's truncated document does not stop the status", func(t *testing.T) {
+		dir, args := fixture(t, healthyDoc, truncatedDoc, true)
+		if stderr, err := run(args); err != nil {
+			t.Fatalf("%v; want exit 0, valkey@%s failed with compile and its document is not read (stderr: %q)", err, valkeyDigest, stderr)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
+		must(err)
+		var s struct {
+			Repositories []struct {
+				Repository string `json:"repository"`
+				Digests    []struct {
+					Digest            string `json:"digest"`
+					Document          bool   `json:"document"`
+					Attestation       string `json:"attestation"`
+					AttestationFailed string `json:"attestation_failed"`
+				} `json:"digests"`
+			} `json:"repositories"`
+			Findings []struct {
+				Repository string `json:"repository"`
+				ID         string `json:"id"`
+				Status     string `json:"status"`
+				Decision   string `json:"decision"`
+				FirstSeen  string `json:"first_seen"`
+				Decided    string `json:"decided"`
+				Fixed      string `json:"fixed"`
+			} `json:"findings"`
+		}
+		must(json.Unmarshal(data, &s))
+		attestation := map[string][2]string{}
+		document := map[string]bool{}
+		for _, r := range s.Repositories {
+			for _, d := range r.Digests {
+				attestation[r.Repository+"@"+d.Digest] = [2]string{d.Attestation, d.AttestationFailed}
+				document[r.Repository+"@"+d.Digest] = d.Document
+			}
+		}
+		if got, want := attestation[valkey+"@"+valkeyDigest], [2]string{"not re-attested today", "compile"}; got != want {
+			t.Errorf("valkey@%s: attestation, attestation_failed %q; want %q", valkeyDigest, got, want)
+		}
+		if got, want := attestation[grafana+"@"+grafanaDigest], [2]string{"attested", ""}; got != want {
+			t.Errorf("grafana@%s: attestation, attestation_failed %q; want %q", grafanaDigest, got, want)
+		}
+		// No document was read for the failed digest that day; the healthy one's was.
+		if document[valkey+"@"+valkeyDigest] {
+			t.Errorf("valkey@%s publishes \"document\": true; want false, its document is not read the day its re-attestation failed", valkeyDigest)
+		}
+		if !document[grafana+"@"+grafanaDigest] {
+			t.Errorf("grafana@%s publishes \"document\": false; want true, its document was read today", grafanaDigest)
+		}
+		found := false
+		for _, f := range s.Findings {
+			if f.Repository != valkey || f.ID != kept {
+				continue
+			}
+			found = true
+			if f.Status != "decided" || f.Decision != "affected" || f.FirstSeen != "2026-11-02T00:00:00Z" || f.Decided != "2026-11-05T00:00:00Z" || f.Fixed != "" {
+				t.Errorf("%s on the failed valkey digest keeps its previous row (decided, affected, first seen 2026-11-02, decided 2026-11-05); got %+v", kept, f)
+			}
+		}
+		if !found {
+			t.Errorf("no valkey row for %s in metrics.json; want the previous row kept", kept)
+		}
+		if body, err := os.ReadFile(filepath.Join(dir, "issue.md")); err != nil || len(body) == 0 {
+			t.Errorf("the issue body is written: %v, %d bytes", err, len(body))
+		}
+	})
+
+	t.Run("b a healthy digest's truncated document still ends the run, naming the file", func(t *testing.T) {
+		dir, args := fixture(t, truncatedDoc, healthyDoc, true)
+		refused(t, dir, args, filepath.Join(dir, "reattest", grafanaWork, "out", "grafana.openvex.json"))
+	})
+
+	t.Run("c without --reattest-record a truncated document ends the run, naming the file", func(t *testing.T) {
+		dir, args := fixture(t, healthyDoc, truncatedDoc, false)
+		refused(t, dir, args, filepath.Join(dir, "reattest", valkeyWork, "out", "valkey.openvex.json"))
+	})
+
+	// F69, Req 6.64 (review of PR C): an enumerated digest with no line in
+	// --reattest-record ends the run naming it, and no status is written: a
+	// missing line is not a guess. Both documents parse, so only the record
+	// can stop the run; the record holds grafana's line and not valkey's.
+	t.Run("d an enumerated digest with no line in the record ends the run, naming it", func(t *testing.T) {
+		dir, args := fixture(t, healthyDoc, healthyDoc, true)
+		record := filepath.Join(dir, "reattest.jsonl")
+		data, err := os.ReadFile(record)
+		must(err)
+		must(os.WriteFile(record, []byte(strings.SplitAfter(string(data), "\n")[0]), 0o644))
+		stderr, err := run(args)
+		if err == nil {
+			t.Errorf("exit 0; want a non-zero exit naming %s@%s, which has no line in the record (stderr: %q)", valkey, valkeyDigest, stderr)
+		}
+		if !strings.Contains(stderr, valkey+"@"+valkeyDigest) {
+			t.Errorf("stderr does not name the digest without a line, %s@%s: %q", valkey, valkeyDigest, stderr)
+		}
+		for _, out := range []string{"metrics.json", "issue.md"} {
+			if _, err := os.Stat(filepath.Join(dir, out)); err == nil {
+				t.Errorf("%s was written; the status is withheld when a digest has no line in the record", out)
+			}
+		}
+	})
+}
+
+// F69, Req 6.64 (PR D item 23): a skip line of the re-attestation record
+// reaches the status builder. scripts/reattest.sh skips a digest one of whose
+// platform reports is missing, and its skip line carries what the registry
+// showed on the digest's .att tag. Given that record, the command builds the
+// status, the digest reads "attested earlier, not re-checked today", and a
+// finding its remaining report carries keeps its previous row, decision and
+// dates alike: no document of the digest is read that day.
+//
+// The example: grafana@sha256:9f8e..., built for linux/amd64 and
+// linux/arm64, has today's amd64 report only; its skip line carries
+// openvex_before.index.openvex 1. The HIGH CVE-2026-32001 in the amd64
+// report, first seen 2026-11-02 and decided not_affected 2026-11-05 in the
+// previous status, keeps both dates on 2026-12-06.
+func TestRescanStatus_ASkippedDigestKeepsItsRows(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		grafana = "ghcr.io/mm-weber/dhc/grafana"
+		digest  = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		amd64   = "sha256:e5bab32e4d4bdfed5fb310e9f5944c5199c093a33163cc67d1d4b13cc0134d76"
+		arm64   = "sha256:b38448ee2ee515828df30ef26f1401a6ce78bd7cb01cef74b862fb5074c1b715"
+		work    = "grafana__9f8ebabb37c6"
+		kept    = "CVE-2026-32001"
+	)
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		must(os.MkdirAll(filepath.Dir(p), 0o755))
+		must(os.WriteFile(p, []byte(content), 0o644))
+	}
+	write("enumeration.tsv",
+		grafana+"\t13.1.2-alpine3.23\t"+digest+"\tlinux/amd64\t"+amd64+"\tsupported\n"+
+			grafana+"\t13.1.2-alpine3.23\t"+digest+"\tlinux/arm64\t"+arm64+"\tsupported\n")
+	// today's amd64 report only: the arm64 scan failed
+	write(filepath.Join("trivy", work+"__linux-amd64.json"),
+		`{"CreatedAt":"2026-12-06T06:00:00Z","ArtifactName":"`+grafana+"@"+amd64+`","Results":[{"Target":"usr/share/grafana/bin/grafana",`+
+			`"Vulnerabilities":[{"VulnerabilityID":"`+kept+`","PkgName":"stdlib","Severity":"HIGH"}]}]}`)
+	// the skip line, as scripts/reattest.sh writes it; no work directory
+	// holds a document for the skipped digest
+	write("reattest.jsonl",
+		`{"repository":"`+grafana+`","digest":"`+digest+`","skipped":"missing report: `+arm64+` (linux/arm64)",`+
+			`"openvex_before":{"index":{"openvex":1,"rekor":[512345678]}}}`+"\n")
+	write("previous.json", `{"schema_version":1,"generated_at":"2026-12-05T07:00:00Z",`+
+		`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[],`+
+		`"findings":[{"repository":"`+grafana+`","id":"`+kept+`","severity":"HIGH","kev":false,"digests":["`+digest+`"],`+
+		`"status":"decided","decision":"not_affected","first_seen":"2026-11-02T00:00:00Z","decided":"2026-11-05T00:00:00Z"}],`+
+		`"aggregates":{"findings":1,"undecided":0,"over_ceiling":0,"decided":1,"fixed":0}}`)
+	args := []string{
+		"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+		"--reattest", filepath.Join(dir, "reattest"),
+		"--reports", filepath.Join(dir, "trivy"),
+		"--reattest-record", filepath.Join(dir, "reattest.jsonl"),
+		"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+		"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+		"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
+		"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+	}
+	cmd := exec.Command(bin, args...)
+	var se bytes.Buffer
+	cmd.Stderr = &se
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%v; want exit 0, %s@%s was skipped and the status is still built (stderr: %q)", err, grafana, digest, se.String())
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
+	must(err)
+	var s struct {
+		Repositories []struct {
+			Repository string `json:"repository"`
+			Digests    []struct {
+				Digest            string `json:"digest"`
+				Attestation       string `json:"attestation"`
+				AttestationFailed string `json:"attestation_failed"`
+			} `json:"digests"`
+		} `json:"repositories"`
+		Findings []struct {
+			Repository  string `json:"repository"`
+			ID          string `json:"id"`
+			Status      string `json:"status"`
+			Decision    string `json:"decision"`
+			FirstSeen   string `json:"first_seen"`
+			Decided     string `json:"decided"`
+			Fixed       string `json:"fixed"`
+			Attestation string `json:"attestation"`
+		} `json:"findings"`
+	}
+	must(json.Unmarshal(data, &s))
+	attestation := map[string][2]string{}
+	for _, r := range s.Repositories {
+		for _, d := range r.Digests {
+			attestation[r.Repository+"@"+d.Digest] = [2]string{d.Attestation, d.AttestationFailed}
+		}
+	}
+	if got, want := attestation[grafana+"@"+digest], [2]string{"attested earlier, not re-checked today", ""}; got != want {
+		t.Errorf("grafana@%s: attestation, attestation_failed %q; want %q", digest, got, want)
+	}
+	found := false
+	for _, f := range s.Findings {
+		if f.Repository != grafana || f.ID != kept {
+			continue
+		}
+		found = true
+		if f.Status != "decided" || f.Decision != "not_affected" || f.FirstSeen != "2026-11-02T00:00:00Z" || f.Decided != "2026-11-05T00:00:00Z" ||
+			f.Fixed != "" || f.Attestation != "" {
+			t.Errorf("%s on the skipped grafana digest keeps its previous row (decided, not_affected, first seen 2026-11-02, decided 2026-11-05, no mark); got %+v", kept, f)
+		}
+	}
+	if !found {
+		t.Errorf("no grafana row for %s in metrics.json; want the previous row kept", kept)
+	}
+}
+
+// F69, Req 6.64 (review of PR D, finding 4): a digest whose line in the
+// re-attestation record is a skip line has its document NOT read, as a
+// failed digest's is not (TestRescanStatus_AFailedDigestsDocumentIsNotRead):
+// no document of a digest not scanned completely is read that day. A
+// document left cut off in its <reattest>/<name>__<12 hex>/out/ does not
+// stop the status: the status is built, the digest reads its skip word with
+// no failed step and publishes "document": false, and a finding its
+// remaining report carries keeps its previous row. One case per skip word,
+// by the registry's count on the digest's .att tag: 1, 0 and -1. A healthy
+// digest's document that does not parse still ends the run naming the file
+// (subtest b of TestRescanStatus_AFailedDigestsDocumentIsNotRead).
+//
+// The example: grafana@sha256:9f8e..., built for linux/amd64 and
+// linux/arm64, has today's amd64 report only and a skip line; its
+// out/grafana.openvex.json is cut off after the statements' opening
+// bracket. The HIGH CVE-2026-32001 in the amd64 report, first seen
+// 2026-11-02 and decided not_affected 2026-11-05 in the previous status,
+// keeps both dates on 2026-12-06.
+func TestRescanStatus_ASkippedDigestsDocumentIsNotRead(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		grafana = "ghcr.io/mm-weber/dhc/grafana"
+		digest  = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		amd64   = "sha256:e5bab32e4d4bdfed5fb310e9f5944c5199c093a33163cc67d1d4b13cc0134d76"
+		arm64   = "sha256:b38448ee2ee515828df30ef26f1401a6ce78bd7cb01cef74b862fb5074c1b715"
+		work    = "grafana__9f8ebabb37c6"
+		kept    = "CVE-2026-32001"
+
+		truncatedDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","statements":[`
+	)
+
+	for _, c := range []struct {
+		openvex string // openvex_before.index.openvex on the skip line
+		word    string // the digest's attestation in metrics.json
+	}{
+		{"1", "attested earlier, not re-checked today"},
+		{"0", "not attested"},
+		{"-1", "not re-checked, attestation unknown"},
+	} {
+		t.Run(c.word, func(t *testing.T) {
+			dir := t.TempDir()
+			write := func(rel, content string) {
+				t.Helper()
+				p := filepath.Join(dir, rel)
+				must(os.MkdirAll(filepath.Dir(p), 0o755))
+				must(os.WriteFile(p, []byte(content), 0o644))
+			}
+			write("enumeration.tsv",
+				grafana+"\t13.1.2-alpine3.23\t"+digest+"\tlinux/amd64\t"+amd64+"\tsupported\n"+
+					grafana+"\t13.1.2-alpine3.23\t"+digest+"\tlinux/arm64\t"+arm64+"\tsupported\n")
+			// today's amd64 report only: the arm64 scan failed
+			write(filepath.Join("trivy", work+"__linux-amd64.json"),
+				`{"CreatedAt":"2026-12-06T06:00:00Z","ArtifactName":"`+grafana+"@"+amd64+`","Results":[{"Target":"usr/share/grafana/bin/grafana",`+
+					`"Vulnerabilities":[{"VulnerabilityID":"`+kept+`","PkgName":"stdlib","Severity":"HIGH"}]}]}`)
+			// a document left cut off in the skipped digest's work directory
+			write(filepath.Join("reattest", work, "out", "grafana.openvex.json"), truncatedDoc)
+			// the skip line, as scripts/reattest.sh writes it
+			write("reattest.jsonl",
+				`{"repository":"`+grafana+`","digest":"`+digest+`","skipped":"missing report: `+arm64+` (linux/arm64)",`+
+					`"openvex_before":{"index":{"openvex":`+c.openvex+`,"rekor":[]}}}`+"\n")
+			write("previous.json", `{"schema_version":1,"generated_at":"2026-12-05T07:00:00Z",`+
+				`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[],`+
+				`"findings":[{"repository":"`+grafana+`","id":"`+kept+`","severity":"HIGH","kev":false,"digests":["`+digest+`"],`+
+				`"status":"decided","decision":"not_affected","first_seen":"2026-11-02T00:00:00Z","decided":"2026-11-05T00:00:00Z"}],`+
+				`"aggregates":{"findings":1,"undecided":0,"over_ceiling":0,"decided":1,"fixed":0}}`)
+			args := []string{
+				"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+				"--reattest", filepath.Join(dir, "reattest"),
+				"--reports", filepath.Join(dir, "trivy"),
+				"--reattest-record", filepath.Join(dir, "reattest.jsonl"),
+				"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+				"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+				"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
+				"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+			}
+			cmd := exec.Command(bin, args...)
+			var se bytes.Buffer
+			cmd.Stderr = &se
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("%v; want exit 0, %s@%s was skipped and its document is not read (stderr: %q)", err, grafana, digest, se.String())
+			}
+
+			data, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
+			must(err)
+			var s struct {
+				Repositories []struct {
+					Repository string `json:"repository"`
+					Digests    []struct {
+						Digest            string `json:"digest"`
+						Document          bool   `json:"document"`
+						Attestation       string `json:"attestation"`
+						AttestationFailed string `json:"attestation_failed"`
+					} `json:"digests"`
+				} `json:"repositories"`
+				Findings []struct {
+					Repository  string `json:"repository"`
+					ID          string `json:"id"`
+					Status      string `json:"status"`
+					Decision    string `json:"decision"`
+					FirstSeen   string `json:"first_seen"`
+					Decided     string `json:"decided"`
+					Fixed       string `json:"fixed"`
+					Attestation string `json:"attestation"`
+				} `json:"findings"`
+			}
+			must(json.Unmarshal(data, &s))
+			seen := false
+			for _, r := range s.Repositories {
+				for _, d := range r.Digests {
+					if r.Repository != grafana || d.Digest != digest {
+						continue
+					}
+					seen = true
+					if got, want := [2]string{d.Attestation, d.AttestationFailed}, [2]string{c.word, ""}; got != want {
+						t.Errorf("grafana@%s: attestation, attestation_failed %q; want %q", digest, got, want)
+					}
+					if d.Document {
+						t.Errorf("grafana@%s publishes \"document\": true; want false, no document of a skipped digest is read that day", digest)
+					}
+				}
+			}
+			if !seen {
+				t.Errorf("no digest grafana@%s in metrics.json", digest)
+			}
+			found := false
+			for _, f := range s.Findings {
+				if f.Repository != grafana || f.ID != kept {
+					continue
+				}
+				found = true
+				if f.Status != "decided" || f.Decision != "not_affected" || f.FirstSeen != "2026-11-02T00:00:00Z" || f.Decided != "2026-11-05T00:00:00Z" ||
+					f.Fixed != "" || f.Attestation != "" {
+					t.Errorf("%s on the skipped grafana digest keeps its previous row (decided, not_affected, first seen 2026-11-02, decided 2026-11-05, no mark); got %+v", kept, f)
+				}
+			}
+			if !found {
+				t.Errorf("no grafana row for %s in metrics.json; want the previous row kept", kept)
+			}
+		})
+	}
+}
+
+// Req 6.68 (PR G item 41, first half): the command takes --removed <file>,
+// the repositories the policy file's removed list names that no definition
+// publishes to, one a line, as scripts/definition-lib.sh's
+// removed_unpublished prints them (an empty file: none), and hands them to
+// BuildStatus as StatusInputs.Removed. A row of such a repository that is not
+// fixed then reads removed in metrics.json, counts in none of the aggregates,
+// and the issue body lists it in its folded block "removed (N)". The same run
+// with an empty file shows the row as before: undecided and counted.
+//
+// The example: on 2026-12-06 the previous status shows drill-app's
+// CVE-2025-30204 (HIGH, golang-jwt) undecided since 2026-10-18; the
+// enumeration has no digest of drill-app, only grafana's. With --removed
+// naming a file whose one line is ghcr.io/mm-weber/dhc/drill-app the row
+// reads removed, the status counts 0 findings and 0 undecided, and the body
+// carries "<details><summary>removed (1)</summary>". With --removed naming an
+// empty file the row reads undecided, 49 days old, and the status counts 1.
+func TestRescanStatus_TheRemovedListIsHandedToTheStatus(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		grafana       = "ghcr.io/mm-weber/dhc/grafana"
+		drill         = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list, no definition publishes to it
+		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
+		drillIdx      = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+		grafanaWork   = "grafana__9f8ebabb37c6"
+		jwtOpen       = "CVE-2025-30204" // drill-app, HIGH, undecided since 2026-10-18
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+
+		healthyDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-06T06:05:00Z","version":1,"statements":[]}`
+		folded     = "<details><summary>removed (1)</summary>"
+	)
+
+	type finding struct {
+		Repository string `json:"repository"`
+		ID         string `json:"id"`
+		Package    string `json:"package"`
+		Severity   string `json:"severity"`
+		Status     string `json:"status"`
+		FirstSeen  string `json:"first_seen"`
+		Decided    string `json:"decided"`
+		Fixed      string `json:"fixed"`
+		AgeDays    *int   `json:"age_days"`
+	}
+	type aggregates struct {
+		Findings            int  `json:"findings"`
+		Undecided           int  `json:"undecided"`
+		OverCeiling         int  `json:"over_ceiling"`
+		Decided             int  `json:"decided"`
+		Fixed               int  `json:"fixed"`
+		OldestUndecidedDays *int `json:"oldest_undecided_days"`
+	}
+	days := func(p *int) string {
+		if p == nil {
+			return "none"
+		}
+		return strconv.Itoa(*p)
+	}
+	// statusOf runs the command with --removed naming a file of the given
+	// content and returns drill-app's row, the aggregates and the body.
+	statusOf := func(t *testing.T, removed string) (row *finding, ag aggregates, body string) {
+		t.Helper()
+		dir := t.TempDir()
+		write := func(rel, content string) {
+			t.Helper()
+			p := filepath.Join(dir, rel)
+			must(os.MkdirAll(filepath.Dir(p), 0o755))
+			must(os.WriteFile(p, []byte(content), 0o644))
+		}
+		// grafana alone is enumerated: nothing scans drill-app
+		write("enumeration.tsv", grafana+"\t13.1.5-alpine3.23\t"+grafanaDigest+"\tlinux/amd64\t"+grafanaAMD64+"\tsupported\n")
+		write(filepath.Join("reattest", grafanaWork, "out", "grafana.openvex.json"), healthyDoc)
+		write(filepath.Join("trivy", grafanaWork+"__linux-amd64.json"),
+			`{"CreatedAt":"2026-12-06T06:00:00Z","ArtifactName":"`+grafana+"@"+grafanaAMD64+`","Results":[{"Target":"usr/share/grafana/bin/grafana","Vulnerabilities":[]}]}`)
+		write("previous.json", `{"schema_version":1,"generated_at":"2026-12-05T07:00:00Z",`+
+			`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[],`+
+			`"findings":[{"repository":"`+drill+`","id":"`+jwtOpen+`","package":"`+jwt+`","severity":"HIGH","kev":false,"digests":["`+drillIdx+`"],`+
+			`"status":"undecided","first_seen":"2026-10-18T00:00:00Z","age_days":48,"ceiling_days":90,"over_ceiling":false}],`+
+			`"aggregates":{"findings":1,"undecided":1,"over_ceiling":0,"decided":0,"fixed":0,"oldest_undecided_days":48}}`)
+		// as scripts/definition-lib.sh's removed_unpublished prints it
+		write("removed.txt", removed)
+		args := []string{
+			"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+			"--reattest", filepath.Join(dir, "reattest"),
+			"--reports", filepath.Join(dir, "trivy"),
+			"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+			"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+			"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
+			"--removed", filepath.Join(dir, "removed.txt"),
+			"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+		}
+		cmd := exec.Command(bin, args...)
+		var se bytes.Buffer
+		cmd.Stderr = &se
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%v; want exit 0 (stderr: %q)", err, se.String())
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
+		must(err)
+		var s struct {
+			Findings   []finding  `json:"findings"`
+			Aggregates aggregates `json:"aggregates"`
+		}
+		must(json.Unmarshal(data, &s))
+		for i, f := range s.Findings {
+			if f.Repository == drill && f.ID == jwtOpen {
+				row = &s.Findings[i]
+			}
+		}
+		if row == nil {
+			t.Fatalf("no drill-app row for %s in metrics.json; want the previous row carried; got %+v", jwtOpen, s.Findings)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "issue.md"))
+		must(err)
+		return row, s.Aggregates, string(b)
+	}
+
+	t.Run("a a repository the file names reads removed and leaves the numbers", func(t *testing.T) {
+		row, ag, body := statusOf(t, drill+"\n")
+		if row.Status != "removed" || row.Severity != "HIGH" || row.Package != jwt || row.FirstSeen != "2026-10-18T00:00:00Z" ||
+			row.Decided != "" || row.Fixed != "" || row.AgeDays != nil {
+			t.Errorf("drill-app's %s reads removed, HIGH, first seen 2026-10-18 as published, no decision, no fix date, no age; got %+v, age %s", jwtOpen, *row, days(row.AgeDays))
+		}
+		if ag.Findings != 0 || ag.Undecided != 0 || ag.OverCeiling != 0 || ag.Decided != 0 || ag.Fixed != 0 || ag.OldestUndecidedDays != nil {
+			t.Errorf("counts: drill-app's removed row counts nowhere, 0 findings, 0 undecided, no oldest undecided; got %+v, oldest %s", ag, days(ag.OldestUndecidedDays))
+		}
+		if !strings.Contains(body, folded) {
+			t.Errorf("the issue body does not carry %q; got:\n%s", folded, body)
+		}
+	})
+
+	t.Run("b an empty file names none and the row reads undecided as before", func(t *testing.T) {
+		row, ag, body := statusOf(t, "")
+		if row.Status != "undecided" || row.FirstSeen != "2026-10-18T00:00:00Z" || row.AgeDays == nil || *row.AgeDays != 49 {
+			t.Errorf("without a removed repository drill-app's %s reads undecided, first seen 2026-10-18, 49 days old; got %+v, age %s", jwtOpen, *row, days(row.AgeDays))
+		}
+		if ag.Findings != 1 || ag.Undecided != 1 || ag.OverCeiling != 0 {
+			t.Errorf("counts: drill-app's undecided row counts, 1 finding, 1 undecided, 0 over ceiling; got %+v", ag)
+		}
+		if strings.Contains(body, "removed (") {
+			t.Errorf("the issue body carries a \"removed (\" block with no removed repository; got:\n%s", body)
+		}
+	})
+}
+
+// Req 6.68 (PR G item 41, slice 169): --removed naming a file the command
+// cannot read ends the run, as every other input does. The line on stderr
+// names the input, "removed: ", and the path; no metrics.json and no issue
+// body are written: the day's status is withheld. A list silently read as
+// empty would keep every removed repository's row among the open findings.
+//
+// The example: on 2026-12-06 the previous status shows drill-app's
+// CVE-2025-30204 (HIGH, golang-jwt) undecided since 2026-10-18, the
+// enumeration holds grafana alone, and --removed names removed.txt in the
+// run's directory, a file that was never written. Read as empty, the list
+// would leave drill-app's row undecided and counted.
+func TestRescanStatus_ARemovedListThatCannotBeReadIsNamed(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		grafana       = "ghcr.io/mm-weber/dhc/grafana"
+		drill         = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list, no definition publishes to it
+		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
+		drillIdx      = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+		grafanaWork   = "grafana__9f8ebabb37c6"
+		jwtOpen       = "CVE-2025-30204" // drill-app, HIGH, undecided since 2026-10-18
+		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
+
+		healthyDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-06T06:05:00Z","version":1,"statements":[]}`
+	)
+
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		must(os.MkdirAll(filepath.Dir(p), 0o755))
+		must(os.WriteFile(p, []byte(content), 0o644))
+	}
+	// grafana alone is enumerated: nothing scans drill-app
+	write("enumeration.tsv", grafana+"\t13.1.5-alpine3.23\t"+grafanaDigest+"\tlinux/amd64\t"+grafanaAMD64+"\tsupported\n")
+	write(filepath.Join("reattest", grafanaWork, "out", "grafana.openvex.json"), healthyDoc)
+	write(filepath.Join("trivy", grafanaWork+"__linux-amd64.json"),
+		`{"CreatedAt":"2026-12-06T06:00:00Z","ArtifactName":"`+grafana+"@"+grafanaAMD64+`","Results":[{"Target":"usr/share/grafana/bin/grafana","Vulnerabilities":[]}]}`)
+	write("previous.json", `{"schema_version":1,"generated_at":"2026-12-05T07:00:00Z",`+
+		`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[],`+
+		`"findings":[{"repository":"`+drill+`","id":"`+jwtOpen+`","package":"`+jwt+`","severity":"HIGH","kev":false,"digests":["`+drillIdx+`"],`+
+		`"status":"undecided","first_seen":"2026-10-18T00:00:00Z","age_days":48,"ceiling_days":90,"over_ceiling":false}],`+
+		`"aggregates":{"findings":1,"undecided":1,"over_ceiling":0,"decided":0,"fixed":0,"oldest_undecided_days":48}}`)
+	// never written: the command cannot read it
+	missing := filepath.Join(dir, "removed.txt")
+
+	cmd := exec.Command(bin,
+		"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+		"--reattest", filepath.Join(dir, "reattest"),
+		"--reports", filepath.Join(dir, "trivy"),
+		"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+		"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+		"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
+		"--removed", missing,
+		"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+	)
+	var so, se bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &so, &se
+	err := cmd.Run()
+	stderr := se.String()
+
+	if err == nil {
+		t.Errorf("exit 0; want a non-zero exit naming the removed list %s, which cannot be read (stderr: %q)", missing, stderr)
+	}
+	named := false
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.Contains(line, "removed: ") && strings.Contains(line, missing) {
+			named = true
+		}
+	}
+	if !named {
+		t.Errorf("no line on stderr names the input, \"removed: \", and the path %s: %q", missing, stderr)
+	}
+	for _, out := range []string{"metrics.json", "issue.md"} {
+		if data, err := os.ReadFile(filepath.Join(dir, out)); err == nil {
+			t.Errorf("%s was written; the status is withheld when the removed list cannot be read; got:\n%s", out, data)
+		}
+	}
+}

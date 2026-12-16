@@ -1,0 +1,29 @@
+# CVE-2026-100351 (fix eda80e2: ValidationHandler.before, .validateRequest; advisory: ValidationHandler.Middleware)
+github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).before
+github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).validateRequest
+github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Middleware
+github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).ServeHTTP
+github.com/getkin/kin-openapi/openapi3filter.(*ValidationHandler).Load
+github.com/getkin/kin-openapi/openapi3filter.ValidateRequest
+github.com/getkin/kin-openapi/openapi3filter.NewValidator
+github.com/getkin/kin-openapi/routers/legacy.NewRouter
+github.com/getkin/kin-openapi/routers/legacy.(*Router).FindRoute
+github.com/getkin/kin-openapi/routers/gorillamux.NewRouter
+# CVE-2026-100353 (fix 9814d1f: urlValuesDecoder.DecodeArray, buildResObj)
+github.com/getkin/kin-openapi/openapi3filter.(*urlValuesDecoder).DecodeArray
+github.com/getkin/kin-openapi/openapi3filter.buildResObj
+# CVE-2026-100349 (fix f5441d6: decodeStyledParameter; advisory: ValidateResponse)
+github.com/getkin/kin-openapi/openapi3filter.decodeStyledParameter
+github.com/getkin/kin-openapi/openapi3filter.ValidateResponse
+# CVE-2026-100352 (fix 4487f19: jsonschema/v6 v6.0.2 -> v6.0.3, no kin-openapi function changed; the entry's path)
+github.com/getkin/kin-openapi/openapi3.(*jsonSchemaValidator).validate
+github.com/getkin/kin-openapi/openapi3.EnableJSONSchema2020
+github.com/getkin/kin-openapi/openapi3.validateExampleValue.EnableJSONSchema2020.func4
+github.com/getkin/kin-openapi/openapi3.(*T).Validate
+github.com/getkin/kin-openapi/openapi3.(*Schema).VisitJSON
+github.com/santhosh-tekuri/jsonschema/v6.(*Schema).Validate
+github.com/santhosh-tekuri/jsonschema/v6.(*validator).validate
+# CVE-2026-84445 (GHSA-2v4p-qf9q-27wj: an xDS server's routing interceptor)
+google.golang.org/grpc/xds.NewGRPCServer
+# control
+github.com/getkin/kin-openapi/openapi3.(*Schema).visitJSONArray

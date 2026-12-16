@@ -4595,3 +4595,1669 @@ takes a step down the retirement table.
 **What this unblocks.** The build-layer round, #393, can go green with grafana
 included once these entries are on main. The 13.1.9 bump follows and retires the
 first entry. Neither waits on the other.
+
+## 2026-11-20: SLSA provenance on every release, the evidence of task group 18 (#414, #421, #422, #423, #425, #426)
+
+*Images: all seven. Track slsa-build-l2_20261028, phases 2 to 6, built test-first
+on the owner's go per phase between 2026-11-13 and 2026-11-20.*
+
+**What changed for a consumer.** Every release since 2026-11-18 carries, beside
+its signature and its SBOM, scan-report and OpenVEX attestations, one SLSA
+provenance statement per index and platform manifest. GitHub's provenance
+service generates it from the release job's signed identity token, so who
+built, from which repository, workflow file, ref and commit, comes from the
+platform and from no value the job's own steps write; it is signed under the
+release workflow's identity. The README's recipe gained the step that verifies
+it: cosign for the signer, then jq for the five expectations the policy file
+declares under `verification.provenance`.
+
+**The reads.**
+
+| What | Run or record | Result |
+|---|---|---|
+| First release with the statement (push) | build 44353893731, 2026-11-18 | all seven images, a provenance layer beside the index and both platform manifests, every other attestation kept, tags after the self-check; hardened-app's statement names the run's own commit 55787b2 |
+| First dispatched release | build 44406052456 | the same; event `workflow_dispatch` |
+| Kyverno over the released digest | spike 44411812054 on #401 | admitted with the five expectations, index and both platforms; a ref that was not built refused |
+| Coverage in the status | rescan 44644239646 | "21 of 21" in the issue and the data; the run red on the posture step's ruleset read, GitHub's anonymous rate limit, fixed since by #424 |
+| The rendered `required` rule | spike 44749286832 on #401 | the digest with provenance admitted, hardened-app 0.1.0 (released before) rejected for the missing provenance attestation; under `report` both admitted |
+| The `off` position | #425; build 44763409487; rescan 44764641823 | valkey-compat released with every other attestation and no statement; the status said provenance is off |
+| Back to `report` | #426; build 44774440142 | valkey-compat released again, the statement back |
+
+**The claim.** `SECURITY.md` claims Build L1, measured against SLSA v1.2, and
+names the provenance of L2 grade beside it. The level is claimed only where the
+verification policy demands it, and this repository's mode is `report`: its
+policy admits an image without provenance, because the digests released before
+2026-11-18 carry none and provenance cannot be attested after the fact. The
+successor declares `required` from its first release and claims Build L2 from
+there (task 12.1); ledger row 2.28 waits for that first daily proof.
+
+**What the work found on the way.** The code review of #414 found ten points,
+seven built (among them: a later statement of another kind hid the provenance
+statement; a broken bundles file ended in a tool's raw error; a second writer
+to the same attestation manifest was not seen; the self-check stopped at the
+first failing digest). The test agents found two worse cases than the review
+named, both fixed before the merge: a broken line standing before the valid
+bundle was skipped in a green run, and a bundle without its log id was stored
+with a false one. The rescan's red run of 2026-11-20 was traced to GitHub's
+anonymous rate limit, which belongs to the runner's shared address; the
+governance read now waits for the reset (#424).
+
+**Carried, nothing to build.** The first scheduled release with the statement
+waits for the first day a scheduled rebuild differs from the released digest;
+the first scheduled rescan in the mode `report` reads the coverage line on a
+schedule; the spike's scratch package `ghcr.io/mm-weber/slsa-spike`, pull
+request #401 and its branch are the owner's to remove.
+
+## 2026-11-22: the documentation consolidated, every lane drawn, the evidence of task group 19 (#428, #429, #430, #433, #434, #435)
+
+*Images: none. Track docs-consolidation_20261120, phases 0 to 6, on the owner's
+calls of 2026-11-20: Mermaid graphs in the Markdown, working notes in one
+archive folder, overlapping documents merged into fewer, the SLSA lane first.*
+
+**What changed for a reader.** The pipeline is drawn in one place,
+[docs/lanes.md](../docs/lanes.md): a lane map and a graph for every lane on it,
+each step naming the criterion it fulfils and the decision it rests on, each
+graph's table naming the workflow step that runs it. The working notes (the
+review rounds, the closed todo items, the spike and BuildKit notes) are in
+[docs/archive/](../docs/archive/README.md), marked as not current. Two
+documents merged into the manual (`concepts.md` and `revocation-runbook.md`)
+and a third archived whole (`operating-loop.md`), and values the documents
+stated differently are stated once from where each is declared.
+
+**The reads.**
+
+| What | Run or record | Result |
+|---|---|---|
+| A broken link fails validate (Req 9.20) | #430, validate 44803253992; after the revert 44803406409 | red at the link step alone, naming a missing file and a missing heading; green again |
+| Every lane drawn (Req 9.21) | #429, #435 | 31 graphs, each rendered and looked at before its push, each lane held against its workflow by a separate reviewer |
+
+**What the work found on the way.** Drawing the lanes from the code rather
+than from the documents found places where the two differ: in the documents
+(among them Req 2.5 against `fail-fast: false`, the manual's tag line, the
+built-in Renovate managers said to be off) and in the code (among them a
+Renovate rule that keeps GitHub Actions bumps from opening, and a published
+verify recipe without `pipefail`). None is fixed by this track, which moves
+and draws but changes no behaviour; each is listed under the requirements
+checked against the code in `tasks/todo.md`, the owner's call of 2026-11-21
+for the track that follows.
+
+**Carried, nothing to build.** The comment on line 4 of
+`image/valkey-compat/image.yaml` still names `docs/concepts.md`; it is
+repointed with that definition's next real change, since editing a
+definition republishes its image.
+
+## 2026-11-23: the valkey compat variant re-decided for one month
+
+*Images: valkey-compat (no rebuild: only `chart/valkey/` changes). Register row
+M13, Req 4.8.*
+
+**The decision.** The chart keeps deploying `valkey-compat`, the runtime image
+plus busybox, because the upstream chart's init container still needs a shell:
+measured on chart 1.0.0 (2026-11-13), it is rendered unconditionally from the main
+container's image and runs `/scripts/init.sh`. `decided_at` moves to 2026-11-23,
+`review_by` from 2026-11-24 to 2026-12-24.
+
+**Why one month.** The exit is upstream: the init container from an image of its
+own, agreed by the maintainer on #247 (2026-09-22) and written as
+valkey-io/valkey-helm#263. The maintainer held #263 for the 1.0 restructuring
+(#272), which merged on 2026-10-20 without it, and #263 now conflicts. The owner
+chose a short date so the rebase is made and the maintainer asked to take it
+within the month; the next re-decision reads where #263 stands.
+
+**Not changed.** The variant's cost stays as recorded in the chart README: the
+deployed valkey has a shell, and busybox's CVEs are scanned and triaged with it.
+
+## 2026-12-02: the six execute-path statements name their evidence kind (F22)
+
+*Images: grafana (no rebuild: only this log changes). Finding F22 of the
+requirements check, track requirements-check_20261122, cluster 3.9; the
+owner's decision of 2026-12-02, option A: the six entries stay as written, and
+this entry names their kinds.*
+
+**What changed.** `scripts/lint-log-anchors.sh` now refuses a
+`vulnerable_code_not_in_execute_path` statement whose cited section names no
+evidence kind and for which no line of this log names one (Req 6.14). There are
+three kinds. `govulncheck`: govulncheck's binary-mode report for the CVE,
+read on the shipped binary, finds no reachable vulnerable symbol.
+`function-table`: the binary's own tables (the pclntab function and file
+table, the symbol table, a disassembly) read with a named instrument show the
+vulnerable functions absent or never called. `structural`: an analysis of
+what the image runs, its entrypoint against the advisory's affected component,
+that holds for every version and measures no binary. Where an entry names
+both an instrument and a structural basis, the kind is the instrument: it
+says what was measured.
+
+Evidence kind (CVE-2026-100349): function-table
+
+Cited heading: 2026-10-21: not affected: CVE-2026-100349, the grafana server
+links no response validator (#287). The pclntab function and file table read
+with `debug/gosym`, `go tool nm` and `strings`; script
+`triage/upstream/checks/grafana-kin-openapi-symbols.sh`.
+
+> The symbol and file tables are the instrument, and the case is the strong
+> one for the third time: an absent package.
+
+Evidence kind (CVE-2026-100351): function-table
+
+Cited heading: 2026-10-21: not affected: CVE-2026-100351, the grafana server
+links no request-validation middleware (#274). The same script.
+
+> The symbol table is the instrument, as it was on 2026-10-13, and this time
+> it is the stronger case: not a present symbol with an absent caller, but an
+> absent package.
+
+Evidence kind (CVE-2026-100352): function-table
+
+Cited heading: 2026-10-23: not affected: CVE-2026-100352, the grafana server
+never selects kin-openapi's JSON Schema 2020-12 validator (#275). `go tool
+objdump` on the whole server; script
+`triage/upstream/checks/grafana-kin-openapi-callers.sh`. That entry also
+states a structural basis ("The disassembly and the symbol table are the
+instrument, and the basis is structural (Req 6.15)"); the kind names the
+instrument, the measurement it rests on.
+
+> Presence is not reachability, and Req 6.14 speaks of a reachable symbol; the
+> measurement for this entry is who calls them.
+
+Evidence kind (CVE-2026-100353): function-table
+
+Cited heading: 2026-10-21: not affected: CVE-2026-100353, the grafana server
+links no request decoder (#276). The pclntab file table read with
+`debug/gosym`.
+
+> The symbol and file tables are the instrument, and the case is the strong
+> one again: an absent package.
+
+Evidence kind (CVE-2026-42151): structural
+
+Cited heading: the day heading of 2026-07-26, "2026-07-26 [...] first triage
+pass (task 7.3, Req 6.4 / 6.5)". Architectural analysis of the shipped
+entrypoint and the advisory's affected component.
+
+> The two `not_affected` statements rest on **architectural** analysis [...]
+> not on symbol-level proof.
+
+Evidence kind (CVE-2026-84445): function-table
+
+Cited heading: 2026-09-18: not affected: CVE-2026-84445, no binary in the
+grafana image builds an xDS server (#186, #225). A caveat: the evidence is a
+symbol-table read (`go tool nm`, 497,941 symbols on the server) and package
+paths read with `strings` from the two stripped plugins; no script was
+recorded for it. The statement's own note calls its claim structural in the
+sense that it holds for every version, but what was measured is the binaries'
+tables.
+
+> Measured on the published 13.1.5 binaries (index digest 9228cff90ec4,
+> linux/amd64), pulled from ghcr.io and read in place:
+
+## 2026-12-03: the ledger's evidence re-read through GitHub's API (F31)
+
+*Images: none (only this log and `docs/live-evidence.md` change). Finding F31
+of the requirements check, track requirements-check_20261122, cluster 3.16; the
+owner's decision A of 2026-12-03. Twenty-six ledger rows rest on a run or a
+pull request and cited no heading of this log; this entry is the one they cite.
+The twelve rows whose evidence is a document cite the seeding entry (LOG
+2026-10-08).*
+
+**What was read.** For every run and pull request the 26 rows name, what
+GitHub's REST API answered on 2026-12-03: a run's workflow, event, creation
+date, head commit, branch and conclusion, its jobs and their steps with their
+conclusions; a pull request's title, merge date and merge commit. Rows 5.2 to
+5.4 name no run of their own and rely on 5.1's run, now 29928584693 (the seed's
+29954368216 was the wrong run, below). Rows 6.29, 6.32
+and 7.8 name no run; for them the latest successful runs on main of today are
+recorded, with the step that carries the mechanism, as a re-observation dated
+today.
+
+**The limit.** Runs, jobs and steps were read through the API, which gives a
+step's name and its result and nothing the step printed. The step logs were not
+read: the devcontainer's firewall blocks the host that serves them, and for
+runs older than GitHub's log retention none could be read anyway. So a line the
+ledger quotes from a log (`NOT ADMITTED`, "private vulnerability reporting is
+disabled", a kept artifact's name) is not re-observed here, only the result of
+the step that prints it. For the six runs of July (30561386824, 29817266076,
+29864322196, 29926193911, 29950977951, 29954368216) the API listed the jobs
+with no steps at all. Runs 29928584693 and 29928623247 were read by their jobs
+only. Artifacts and pull request bodies were not read.
+
+**The reads.**
+
+| Row | Run or pull request | What the API showed |
+|---|---|---|
+| 1.3 | build 30561386824 | pull_request on `first-triage`, 2026-07-30, head 36ad539, failure; jobs `affected definitions` success, `build grafana` failure, `build hardened-app` success; no steps listed |
+| 1.3, 3.9 | build 31181738110 | pull_request on `renovate/grafana-grafana-13.x`, 2026-08-07, head 27144ba, failure; in `build grafana` the step `verify per-arch pinned checksums` failed and every later step was skipped except `upload scan reports` (success) and the job's cleanup steps |
+| 1.4, 5.1 (the seed's citation, wrong) | e2e 29954368216 | pull_request on `cve-scan-gate`, 2026-07-22, head 4c42b36, success; job `affected components` success, the matrix job `e2e ${{ matrix.component }}` skipped; no steps listed |
+| 1.4, 5.1 to 5.4 | e2e 29928584693 | pull_request on `e2e-workflow-fix`, 2026-07-22 14:26Z; job `e2e hardened-app` success, the first run with that job green; step logs not read |
+| 5.1 | e2e 29928623247 | pull_request, 2026-07-22, a minute after 29928584693; job `e2e hardened-app` success |
+| 1.4 | validate 47114248057 (today) | push on main, 2026-12-03, head a2af1e3, success; step `runtime account lint (Req 1.4)` success |
+| 2.4 | build 29817266076 | push on main, 2026-07-21, head 35e8137, success; `affected definitions` and the four builds (cert-manager-webhook, cert-manager-controller, cert-manager-cainjector, hardened-app) success; no steps listed, so the step `verify package is private` is not seen |
+| 2.5 | build 29864322196 | pull_request on `grafana-definition`, 2026-07-21, head 79a2bde, failure; `build grafana` failure; no steps listed |
+| 2.5 | build 35447653480 | push on main, 2026-09-19, head 5f279cc, conclusion success; the job list holds every job name twice. In one set `build valkey` and `build valkey-compat` failed at the docker/build-push-action step with every later step skipped, `apply definition-derived tags (Req 2.7, 2.9)` among them, and `build gate` failed; the five other builds of that set succeeded through their tag step. In the other set every job succeeded |
+| 2.20 | rescan 33803244102 | workflow_dispatch on main, 2026-09-03, head c691eac, failure; step `invariants (Req 2.21, 2.24, 6.44, 6.51)` failed, the six steps after it skipped, `summary` and `upload rescan artifacts` success |
+| 3.11 | #167, #168 | #167 "chore(deps): update helm release cert-manager to v1.21.1", merged 2026-09-08, merge 2ef7240; #168 "chore(deps): update helm release valkey to v0.12.0", merged 2026-09-08, merge 49dc6f9 |
+| 4.1 | chart 29950977951; #168 | push on main, 2026-07-22, head a886bfa, success; job `render + policy gate` success; no steps listed. #168 as above |
+| 4.4 | #50 | "feat(valkey): hardened chart adaptation, and the compat variant it needs (8.1)", merged 2026-08-12, merge 9a3e187 |
+| 5.5 | #246 | "chore(deps): update dependency grafana/grafana to v13.1.7", merged 2026-10-05, merge 5df295d; the row names no run of the e2e gate on it, and none was read |
+| 5.6 | e2e 33692479682 | pull_request on `renovate/grafana-grafana-13.1.x`, 2026-09-02, head 72e4f0c, success; in `e2e grafana` the steps `create kind cluster`, `compute upgrade-from on a bump` and `run e2e suite` success, the two diagnostics steps skipped; `e2e gate` success |
+| 5.7 | e2e 29926193911 | pull_request on `e2e-workflow-fix`, 2026-07-22, head 96d5481, failure; `affected components` success, `e2e hardened-app` failure; no steps listed |
+| 6.17 | validate 31535132029 | pull_request on `renovate/grafana-grafana-13.x`, 2026-08-11, head 819e879, failure; in `yamllint, pin lint, policy tests` the step `VEX product identity lint (Req 6.17-6.21)` failed and the three steps after it were skipped |
+| 6.26 | build 37346826858; #246 | pull_request on `renovate/grafana-grafana-13.1.x`, 2026-10-05, head 47547aa, success; in `build grafana` the steps `Trivy scan (VEX + accepted risk)` and the scan gate success; the step list names no separate accepted-risk report step. #246 as above |
+| 6.29, 6.32 | rescan 47060256296 (today) | schedule on main, 2026-12-03, head e0ad2f0, success; step `scan every platform manifest of every tag-referenced digest` success, the step in which `rescan.yml` runs `compile-vex.sh` with each digest and `COMPILE_VEX_REPORT`; step `summary`, which renders the Applied and Dropped table, success |
+| 6.29, 6.32 | build 47114248333 (today) | push on main, 2026-12-03, head a2af1e3, success; `affected definitions` and `build gate` success, the matrix job `build ${{ matrix.name }}` skipped: this run compiled nothing |
+| 6.33 | rescan 37786030952 | schedule on main, 2026-10-08, head b5a3ccd, success; step `summary` success |
+| 6.58 | build 34684357895 | schedule on main, 2026-09-12, head c6a0928, success; in all seven builds `scheduled rebuild, local only (Req 2.14)` and `publish-on-change comparator (Req 2.15-2.17)` success; cert-manager-controller and cert-manager-webhook went on through `sign and attest (Req 2.9)` and `apply definition-derived tags (Req 2.7, 2.9)`, success, the other five skipped the release steps |
+| 7.3 | #239, #240 | #239 "triage: upstream draft, the valkey chart's standalone Deployment cannot start on their main", merged 2026-10-01, merge 3e39e44; #240 "spec: live drills, every mechanism exercised once on the real catalogue (Req 7.11, Decision 13, task group 16)", merged 2026-10-01, merge 8bee204 |
+| 7.8 | validate 47114248057 (today) | push on main, 2026-12-03, head a2af1e3, success; step `verification renderings drift check (Req 7.8, 7.9)` success |
+| 9.3, 9.9 | rescan 34220645771 | schedule on main, 2026-09-08, head a2eb8c6, failure; step `posture invariants (Req 9.3, 9.7, 9.9)` failed, `summary` and `upload rescan artifacts` after it success |
+
+**Row 6.17 named the wrong criterion.** Run 31535132029 failed the product
+lint, and the step's name covers 6.17 to 6.21, so the step result alone does not
+say which criterion refused. The entry "13.1.3, a bump that changes no finding
+(#36)" of 2026-08-13 says it: the lint failed the three statements pinned to
+`13.1.2-alpine3.23`, a tag 13.1.3 does not publish, under Req 6.20, and row
+6.20 already counts this run. The run shows 6.20, not 6.17: no live refusal of a
+non-OCI or foreign product is recorded anywhere. Row 6.17's evidence now says
+so: the lint ran live on 2026-08-11 and refused under 6.20, and it passes over
+the real statements on every validate run (today's 47114248057, step `VEX
+product identity lint (Req 6.17, 6.19, 6.20)`). A pass is not a refusal, so
+`exercised` overclaimed: the row is now `unexercised`, awaiting a drill pull
+request adding one statement for a foreign product, which the VEX product
+identity lint must refuse (owner's go).
+
+**The seed cited the wrong e2e run.** Run 29954368216 is green, but its one
+e2e job was skipped: it created no kind cluster and asserted nothing. So it does
+not show what rows 5.1 to 5.4 and the e2e half of 1.4 cited it for. The first
+run whose `e2e hardened-app` job is green is e2e 29928584693 (pull_request on
+`e2e-workflow-fix`, 2026-07-22 14:26Z), and 29928623247 a minute later is green
+too; e2e 29926193911 earlier that day ran the same job and failed (row 5.7).
+The rows now cite 29928584693 and keep their date of 2026-07-22. Its step logs
+were not read, so the kind cluster, the Ready wait and the UID and
+securityContext assertions are seen as the job's result only. e2e 33692479682
+ran the suite green on grafana on 2026-09-02. The count of 703 green
+pull-request runs by 2026-09-27 is the seeding audit's (LOG 2026-10-08) and was
+not re-read. For 1.4's lint half the read shows that the runtime account lint
+step passed, not the UID itself.
+
+**Run 35447653480 published, beside its two failed jobs.** The two valkey
+builds that failed skipped every release step, so they published nothing, as
+row 2.5 claims of a failed build; but the run did not publish nothing: the five
+other builds of the same set went through their tag step, and a second set of
+jobs, all green, gives the run its conclusion. Row 2.5 now says the failed
+builds, not the run, published nothing.
+
+**Not re-observed, the step result only.** Rows 1.3 and 3.9 give two causes for
+the failed checksum step of 31181738110 (a wrong artifact, unfetchable URLs);
+which one is in the log. 2.4's count of 37 runs of the private-package step,
+2.20's three digests, 5.7's kept artifact, 6.26's twelve entries, the quoted
+lines of 9.3 and 9.9, and 7.3's template being followed are log, artifact or
+body content and stand as the seed recorded them (LOG 2026-10-08).
+
+## 2026-12-05: cosign v3 re-measured for register row M5
+
+*Images: none (no rebuild: only documents change). Register row M5, ADR 0003
+decision 4, ADR 0004. The notes, with every command and its output:
+`data/spike-cosign-v3-2026-12-05.md`.*
+
+**Why now.** M5's review date, 2026-10-22, had passed 44 days earlier without
+anyone noticing. The register-date lint (the owner's option 3 on finding F92,
+2026-12-05) failed on it the day it was written, so the row was re-measured
+before its date was moved.
+
+**The method.** ADR 0003's, repeated: a local registry (distribution 3.0.0,
+which has no referrers API), key-based signing with a throwaway key pair and
+no transparency log, and the published hardened-app 0.1.0 image pushed there
+twice. One copy was signed and attested (SPDX SBOM, OpenVEX) with cosign
+v3.1.6, the newest v3; the other with v2.6.5, the repository's pin. Then each
+consumer read both: Kyverno with `kyverno apply`, one pod per apply as
+`scripts/verify-catalogue.sh` does, on the repository's verify policy with a
+key attestor in place of keyless; Trivy with `trivy image --vex oci`, the
+reading of `scripts/vex-consumer.sh --vex-oci`. Controls: kyverno 1.18.2 and
+trivy 0.72.0, the versions of 2026-08-22. Nothing was written to ghcr.io.
+
+**Results per consumer.**
+- Trivy 0.76.1 (the pin) reads v3. `--vex oci` finds the v3 OpenVEX
+  attestation and applies it: with one not_affected statement,
+  CVE-2026-78667 is suppressed and 3 of 4 findings are left, the same as on
+  the v2 copy. Trivy 0.72.0 on the same v3 copy still says "No VEX
+  attestations found", so the change is Trivy's. Trivy is no longer a
+  blocker.
+- Kyverno 1.19.2 (the pin) reads v3 only with `type: SigstoreBundle`. The
+  repository's policy shape (the default type, Cosign) refuses the v3 copy
+  with "no signatures found", as 1.18.2 did, and admits the v2 copy. With
+  `type: SigstoreBundle` the v3 copy is admitted (signature, SBOM, OpenVEX),
+  a wrong key and a missing provenance attestation are still refused, and the
+  v2 copy is refused. A policy holding both entries refuses both copies (the
+  entries must all pass), so no single policy admits the v2 digests already
+  published and new v3 ones.
+- cosign itself: v3.1.6 verifies the v2 copy, and v2.6.5 verifies the v3 copy
+  once it has a trusted root. v3.1.6 has no `attest --replace` (absent from
+  `attest --help`), which `scripts/reattest.sh` uses to replace the one
+  OpenVEX document per digest (ADR 0004).
+
+**Not measured.** Keyless signing with the workflows' real identity and Rekor
+(needs OIDC, and the SigstoreBundle keyless path needs TUF, blocked here);
+ghcr.io itself (referrers API or fallback tag); multi-arch indexes; Kyverno's
+ImageValidatingPolicy; signing one digest with both versions; several OpenVEX
+attestations on one v3 digest; grype; cosign v2.6.6, released 2026-12-03.
+
+**The decision.** The owner's, 2026-12-05: stay on cosign v2. Register row
+M5's review date becomes 2027-03-01, to re-measure; a move to v3 needs all
+three of: cosign v3 has an `attest --replace` equivalent, or re-attestation
+is redesigned without it; the admission policy moves to `type:
+SigstoreBundle` with a plan for the digests signed with v2; keyless signing
+with v3 is measured in CI. The row's reason now carries these results, and
+its stale pins are corrected (it named kyverno 1.19.0 and trivy 0.74.0; the
+pins are 1.19.2 and 0.76.1). ADR 0003 has a dated note pointing here.
+
+## 2026-12-06: the monthly status issue, its first rollover and its first ordinary day (#477, #480)
+
+*Images: none (no rebuild: only documents change). Live-evidence rows 6.66 and
+6.67; low findings F72 and F69 of the requirements check, batch 2.*
+
+**Why now.** Batch 2 of the low findings changed what the daily rescan
+publishes (pull requests #476, #477, #480, #481, #483, #484 and #485). Its
+ledger rows were written as awaiting their first live run. Since #476 merged,
+three rescans have run: the dispatched 47532084365 and the scheduled
+47537932892 and 47668952402. None has run since #481, #483, #484 and #485,
+which merged on 2026-12-06 after that day's rescan had started. This entry
+records what the three showed and what is still awaited. Read on 2026-12-06
+through GitHub's API: the rescans' metadata and step results, the build runs
+on main since #471 with their jobs and their comparator, sign and tag steps,
+the two status issues and their comments. The runs' logs were not read: the
+host that serves them is outside the devcontainer's allowlist.
+
+**The rollover: run 47537932892, 2026-12-05, scheduled, on c4b6bef (the merge
+of #477), green.**
+- Before it there was one status issue, #151, created on 2026-09-06 and
+  rewritten in place by the rescans since. Its last body, generated at
+  2026-12-05T15:05:22Z by the dispatched run 47532084365, was 88,362
+  characters and held 52 findings: 2 undecided, 14 decided, 36 fixed. Its
+  data named no month.
+- #479, "Catalogue status 2026-12", was created at 16:04:54Z, with the label
+  `status`.
+- At 16:04:55Z #151 got the comment "Closed at the monthly rollover;
+  continued in #479"; it now carries the title "Catalogue status (legacy, to
+  2026-12-05)" and was closed at 16:05:00Z.
+- The steps "catalogue status, the previously published data (Req 6.46)",
+  "catalogue status, the clocks over the supported set (Req 6.46)" and
+  "catalogue status, published to the status issue (Req 6.47)" succeeded.
+
+**The first ordinary day: run 47668952402, 2026-12-06, scheduled, on 2192365
+(the merge of #480), green.**
+- It rewrote the month's issue in place: #479 was updated at 16:11:38Z, its
+  data generated at 16:11:37Z and naming that run. No second issue was
+  created: two issues carry the label `status`, #479 open and #151 closed.
+- #479 holds 16 findings: 2 undecided, 14 decided, 0 fixed. They are the same
+  16 rows #151 had open, with the same first seen and decisions; #151's 36
+  fixed rows are not in it. Read from the body of 2026-12-06: the body the
+  rollover wrote on 2026-12-05 was overwritten and not read. The body is
+  45,114 characters. Its data names month 2026-12 and `previous_issue` 151,
+  and the body carries the line "Earlier months: #151".
+- Each of the seven supported digests reads `attested`, the word per digest
+  that #480 added. The record gives that word to a digest re-attested and to
+  one found unchanged alike, so it says that none failed and none was
+  skipped, not how many were re-attested.
+
+**What this shows.** The legacy step of Req 6.66 ran as specified: the month's
+issue created, then the earlier issue commented on, retitled as legacy and
+closed, and the month holding the open findings only. The read of Req 6.67 ran
+from the month's own issue (2026-12-06) and, on the month's first run, from
+the legacy issue #151, the lookup's answer when no earlier month has an issue.
+Both runs were on the code of #477 and #480, before the code of #481, #483
+and #485.
+
+**Still awaited.**
+- The first run of 2027-01 that publishes a status: the read from an earlier
+  month's own issue, the line naming two issues, the title of a month's issue
+  kept, the removed rows left behind, and a fixed finding that is back on
+  that run keeping its first seen.
+- The refusals of Req 6.67 (two issues for one month, the month's issue
+  closed) have not happened live; `status-issue_test.sh` holds them.
+- Rows 4.10, 6.63, 6.64 and 6.65 each wait for their own day: a compat
+  decision that cannot be read, a failed re-attestation, a failed scan, and a
+  day the lifecycle withholds its reopens while a finding whose cve issue is
+  closed is reported.
+- Row 6.68 waits for the first rescan after #485.
+- Rows 2.33 to 2.36 wait for the first release after #471. None has run: the
+  eleven pushes to main from #471's own on selected no definition, the three
+  nightly builds (47275080520, 47527141377 and 47658102342) ran the comparator
+  for all seven definitions and skipped the tag step, and no build was
+  dispatched on main.
+
+## 2026-12-07: a removed repository's finding leaves the status and the page (#485, #487)
+
+*Images: none (no rebuild: only documents change). Live-evidence row 6.68; the
+owner's answers of 2026-12-06 in the requirements check (Req 6.66 amended,
+Req 6.68 added).*
+
+**Why now.** The first rescan since #481, #483, #484, #485 and #487 merged
+ran: 47811230333, dispatched by the owner on 2026-12-07 at 11:33Z on 79f428b
+(the merge of #487), green, both jobs; no rescan had run since the scheduled
+one of 2026-12-06. The ledger's row 6.68 waited for it. Read the same day
+through GitHub's API and from the published site: the run list, the run's
+metadata and step results, issue #479 and the page with its data file. The
+run's log was not read: the host that serves it is outside the devcontainer's
+allowlist.
+
+**Before, the status of 2026-12-06 (run 47668952402).** 16 findings, 2
+undecided. drill-app, retired on 2026-11-08 (the date of its removed-list
+entry), had CVE-2025-30204 among the open findings: undecided, first seen
+2026-10-18, 49 days old against a ceiling of 90. The page showed that row at
+the top of its table of findings and, further down, drill-app's digest as
+withdrawn in Revocations: the two states the owner called out that day.
+
+**After, the status of 2026-12-07 (issue #479 updated at 11:51:36Z, its data
+generated at 11:51:35Z and naming the run).**
+- 15 findings: 1 undecided, 14 decided, 0 fixed, none over its ceiling; the
+  oldest undecided is 5 days old.
+- drill-app's row carries the status `removed` in the data, with no age. In
+  the body it is out of the table of open findings and in the folded block
+  "removed (1)", whose one row reads: `| drill-app | CVE-2025-30204 | n/a |
+  HIGH | 2026-10-18 | n/a | undecided when removed |`.
+- The line of earlier months still reads "Earlier months: #151", and the data
+  carries `earlier_issues` for the first time, naming #151.
+- The page, drawn from that data (its lead names the same time and run),
+  names drill-app once, in Revocations, and CVE-2025-30204 in no list and on
+  no card. Its data file, metrics.json, keeps the row with the status
+  `removed`, as the issue's JSON block does.
+- The steps "removed repositories serve no tag (F8; Req 2.32)", the three
+  catalogue status steps, the page's deploy and "the served status data is
+  this run's (Req 6.62)" succeeded.
+
+**What this shows.** Req 6.68 ran as specified on its first day: the finding
+of a repository on the removed list that no definition publishes to is listed
+as removed, apart from the open findings, counted in none of the numbers and
+shown in no list and on no card of the page. The words of its last column are
+#487's.
+
+**Still awaited.** The first run of 2027-01 that publishes a status: the new
+month's issue opens without the row (Req 6.66 as amended; row 6.66). Not seen
+live: a removed list that cannot be read, and a repository leaving the list
+again; tests hold both. In the data of 2026-12-07 each of the seven supported
+digests carries `attestation: attested` and `scanned: true`: none failed
+and none was skipped, so rows 6.63 and 6.64 still wait for their day.
+
+## 2026-12-08: the policy file's schema refuses a misspelled key by name (task 21.2)
+
+*Images: none (no rebuild: no value of the policy file changes). Live-evidence
+row 7.12; conductor track policy-schema_20261207; pull request #494; the
+first of the small steps of RFC 0003 that the owner placed in this
+repository on 2026-12-07.*
+
+**What changed.** `catalogue-policy.yaml` is held to a schema on every pull
+request. Until now each reader refused the keys it reads, so a key no reader
+asks for passed in silence, and a misspelled key is such a key: `kev_cieling:
+7d` written for `kev_ceiling` changed nothing and failed nothing.
+`catalogue-policy.schema.yaml` names every key of the file, and
+`scripts/lint-policy-schema.sh` runs yamale with it in validate and turns
+each refusal into an error annotation naming the file, the key's dotted path
+and Req 7.12. A run that could not judge (a file missing, yamale not on PATH
+or failing without a violation) exits 2 and says so.
+
+**The live exercise, on #494 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The check green on this repository | bdd2b2c, validate 48022642181 | the step "policy file schema (Req 7.12)" and its suite's step green, the run green |
+| A misspelled key refused by name | c0e68ff wrote `kev_cieling` for `kev_ceiling`; validate 48024775705 | red at that step alone; two annotations of `catalogue-policy.yaml`: `lint-policy-schema: triage.kev_cieling: Unexpected element (Req 7.12)` and `lint-policy-schema: triage.kev_ceiling: Required field missing (Req 7.12)` |
+| The key restored | b34f71c; validate 48024947191 | the step and its suite's step green again; the policy file byte for byte as before the drill |
+
+Two things about those runs, as they happened:
+
+- The job stops at its first failed step. On the drill commit the schema step
+  is the sixth, so the 100 steps behind it were skipped and no reader ran on
+  the misspelled file. The build, e2e, chart and PR body workflows were green.
+- The run on the restoring commit is not green as a whole. It failed 99 steps
+  behind the schema step, at "renovate validator signatures": npm's registry
+  answered with text that is no JSON in four attempts, and
+  `npm-audit-signatures.sh` reported the signatures as not judged (Req 7.5).
+  That is no step of this track; the same address answered with its
+  attestations when it was read again a few minutes later.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations. No run's log was read: the host that serves it is outside
+the devcontainer's allowlist.
+
+**What only the suite holds.** A value its key does not admit, a missing key
+of its own and the three ways a run cannot judge were not induced live. They
+are held by `scripts/lint-policy-schema_test.sh`: 10 cases, 57 assertions,
+each on a copy of this repository's own policy file with one fault.
+
+**What the build found, beyond its plan.** Each is a row of the track plan's
+deviations log, and the pull request puts the first two to the owner.
+
+- Several readers judge no value. `scripts/lint-workflow-policy.sh` holds
+  each workflow file equal to its declaration; `scripts/triage-policy.sh`
+  prints any feed address and takes any aperture word that has a ceiling.
+  Where no reader judges, the schema's rule is its own and says so in a
+  comment at its key.
+- Faults a reader passes in silence and the schema now names on the pull
+  request: `spdxjsn` for `spdxjson` under `verification.required.attestations`
+  took the SBOM requirement out of the rendered admission policy without a
+  word; `gatting: true` under `consumers` read as gating off; `public:
+  true#x` read as `true` by `scripts/release-policy.sh` and as text by YAML.
+- yamale 6.1.0, told of a schema that is not there by a relative name,
+  searches the parent directories and judges by a file of the same name. The
+  script looks for both files itself before yamale runs.
+- yamale's parser hands a bare `off` over as a boolean, so a list of the
+  three provenance words alone would have refused the position for a fork.
+  The schema admits it and the suite holds that.
+
+## 2026-12-08: the declared addresses, a changed feed and a changed log refused by name (task 21.3)
+
+*Images: none (no rebuild: no address changes its value). Live-evidence rows
+7.13 and 7.10; conductor track policy-addresses_20261208; pull request #500;
+the second of the small steps of RFC 0003 that the owner placed in this
+repository on 2026-12-07.*
+
+**What changed.** `catalogue-policy.yaml` says of itself "Every value here is
+a fork switch". For five addresses that was not true. The transparency log's
+address stood nowhere in the file and twice in code; the EPSS address was
+text in `scripts/epss-lookup.sh`; and the four entries of `feeds` were copies
+that nothing read. A fork that mirrors the Trivy database edited
+`feeds.trivy-db`, both workflows kept pulling from ghcr.io, and nothing
+failed. Now:
+
+- `verification.rekor` declares the log. `scripts/render-verification.sh`
+  writes it for every attestor of the admission policy, and
+  `scripts/reattest.sh` asks it whether a replaced entry is still retained.
+  `REATTEST_REKOR` and its default are gone.
+- `scripts/epss-lookup.sh` asks `feeds.first-epss`.
+- None of the three keeps a default. A policy file without the address ends
+  the run with exit 2 and one error line naming the key and Req 7.13, before
+  anything is written, attested or asked.
+- The two scanner databases stay one line each in the `env:` block of
+  `build.yml` and `rescan.yml`, because GitHub reads that block as written.
+  Each line is declared under `workflows.<file>.env` as an alias of its feed,
+  and `scripts/lint-workflow-policy.sh` fails a pull request where a line
+  differs, is not declared, or is set a second time in a job, a step or a
+  `run:` text. `GRYPE_DB_UPDATE_URL` is new in both workflows; its value is
+  grype's own default.
+- The schema names the four feeds and a workflow's `env`.
+
+cosign's own calls are as they were: none names a log.
+
+**The live exercise, on #500 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The checks green on this repository | d915838, validate 48105805591, build 48105805793 | validate green; the canary build of `hardened-app` green, its step "VEX portability (Req 9.12)", where grype runs with `GRYPE_DB_UPDATE_URL` set, green with no warning that grype gave no record |
+| A feed changed in the policy file alone | 35879f5 wrote `mirror.example/aquasecurity/trivy-db:2` at `feeds.trivy-db`; validate 48109160268 | red at the step "workflow schedule + permissions vs policy file (Req 7.10)" alone; one annotation each for `build.yml` and `rescan.yml`: `lint-workflow-policy: build.yml: top-level env variable 'TRIVY_DB_REPOSITORY' differs from its declaration in workflows.build.yml.env: workflow says 'ghcr.io/aquasecurity/trivy-db:2', declared 'mirror.example/aquasecurity/trivy-db:2' (Req 7.10)` |
+| The feed restored, the log changed without its rendering | 27308ce wrote `https://rekor.drill.example` at `verification.rekor`; validate 48110855962 | red at the step "verification renderings drift check (Req 7.8, 7.9)" alone; the annotation of `policies/verify-catalogue-images.yaml`: `render-verification: policies/verify-catalogue-images.yaml differs from its rendered form (Req 7.9); edit catalogue-policy.yaml and re-run scripts/render-verification.sh` |
+| The log restored | e0c78fa; validate 48112101847 | both steps green again; the tree of this commit is the tree of d915838 |
+
+Three things about those runs, as they happened:
+
+- The job stops at its first failed step. On 35879f5 that is the sixteenth,
+  and on 27308ce the fifteenth, so the steps behind were skipped (90 and 91)
+  and no suite ran on the drilled file. The build, e2e, chart and PR body
+  workflows were green on both commits: the canary build scans with the
+  address the workflow file holds, which the drill did not touch.
+- The first drill shows why the lint and not the file decides: the declared
+  address had moved and both workflows still named the old one. That is the
+  fork's forgotten line, refused by name where it used to pass.
+- The second drill's address is not the one case 11 of the schema suite
+  writes into its copy (`https://rekor.example.org`). With that address in
+  the file the case's own edit changes nothing and it fails; seen in the
+  local rehearsal, so the drill took another.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations. No run's log was read: the host that serves it is outside
+the devcontainer's allowlist. So grype's part is read from the step's result
+and from the absence of the warning the step prints when grype gives no
+record, not from grype's own output.
+
+**What has no live run yet.** The EPSS lookup and the re-attestation run on
+main only, in the daily rescan. Their reads of the policy file, and the
+refusal of a policy file without its address in all three scripts, are held
+by the suites: `scripts/epss-lookup_test.sh` (48 assertions),
+`scripts/reattest_test.sh` (84), `scripts/render-verification_test.sh` (165).
+The first rescan after the merge is the first live run of the two reads. Of
+the lint's new rules only a value that differs was refused live: a variable
+on one side only and a declared variable set a second time lower down are
+held by `scripts/lint-workflow-policy_test.sh` (32 assertions).
+
+**What the build found, beyond its plan.** Each is a row of the track plan's
+deviations log, and the pull request puts the first two to the owner.
+
+- The rule against a second place searches a step's `run:` text for the
+  variable's name followed by `=`; it does not parse the shell. It finds an
+  assignment before a command, an `export` and a line written to
+  `$GITHUB_ENV`. It also refuses a comment of that shape, and it does not
+  find `read NAME`, `NAME+=` or the environment file's `NAME<<EOF` form. A
+  script a step calls is not read.
+- The three scripts refuse a missing key and an empty value and do not judge
+  the form of a value that is there. The schema holds the form on every pull
+  request: `first-epss: 5` fails validate naming `feeds.first-epss`.
+- A key without a value is not an empty string to a script that prints what
+  the parser hands it: `rekor:` reached `reattest.sh` as the text `None`, and
+  the lookup went to `None/api/v1/log/entries`. The read now gives nothing
+  for it and the refusal names the key.
+- The EPSS lookup's refusal comes before the ids are looked at. A day
+  without a CVE id wrote `{"data":[]}` without asking anyone, so a hole in
+  the policy file would have waited for the first day with a finding.
+- A schema that named the public log as the only value passed the two
+  refusals of the first slice; a guard that another `https://` log passes
+  closed that. Nothing showed that `trivy-db` and `grype-db` are required,
+  since their lines carry the anchors the workflow declarations alias and
+  cannot be taken out of a copy; their misspelling shows it.
+
+## 2026-12-10: a definition outside the declared registry namespace refused by name (task 21.4)
+
+*Images: none (no rebuild: no definition's `image:` line and no rendered
+policy changes). Live-evidence row 7.15; conductor track
+policy-registry_20261209; pull request #507; the third of the small steps
+of RFC 0003 that the owner placed in this repository on 2026-12-07.*
+
+**What changed.** `catalogue-policy.yaml` declares where the catalogue
+publishes: `verification.registry` is `ghcr.io/mm-weber/dhc`. Each of the
+seven definitions names its own repository in its `image:` line, valkey's
+as `ghcr.io/mm-weber/dhc/valkey`. Until now only the build compared the
+two, in four lines of build.yml's step `meta`, and only for a definition a
+pull request rebuilt. Now:
+
+- `scripts/lint-definition-registry.sh` holds every definition's `image:`
+  line to the namespace: the namespace, a slash and one or more path
+  segments, none empty. Validate runs it over all seven on every pull
+  request, and the step `meta` calls it for its one definition in place of
+  its four lines, so the rule stands in one place.
+- It has three exits: 0 for a verdict, 1 for definitions named, each with
+  an error annotation on its file, and 2 when it could not judge (no policy
+  file; the key missing, empty or no text; a file that does not parse or
+  is no map; no definition to read).
+- The schema holds the namespace's own form: a host, with or without a
+  port, and path segments, with no scheme, no white space, no empty
+  segment and no closing slash.
+- The registry's host stays text at the two `ghcr.io` logins and at the e2e
+  cluster's pull credentials, the owner's decision of 2026-12-09: the
+  logins send GitHub's own token, so the host alone moves nothing.
+  Register row M34 names the three places for a move to another registry.
+
+**The live exercise, on #507 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The checks green on this repository | 848a2b1, validate 48432011482, build 48432011609 | validate green; the canary build of `hardened-app` green at its step `meta`, which now calls the script |
+| One definition moved outside the namespace | 1a99634 wrote `ghcr.io/mm-webr/dhc/valkey` as valkey's `image:`; validate 48438541363, build 48438541614 | validate red at the step "every definition inside the declared registry namespace (Req 7.15)" alone, with one annotation of `image/valkey/image.yaml`: `lint-definition-registry: valkey: image 'ghcr.io/mm-webr/dhc/valkey' is outside the declared registry namespace 'ghcr.io/mm-weber/dhc' (catalogue-policy.yaml verification.registry, Req 7.15)`; build red at the job "build valkey", in its step `meta`, with the same line; "build hardened-app" green |
+| The line restored | 4efb8c1; validate 48441470287, build 48441470135 | green; the tree of this commit is the tree of 848a2b1 |
+
+Three things about those runs, as they happened:
+
+- The validate job stops at its first failed step. On 1a99634 that is the
+  seventh, so the 101 steps behind it were skipped and no suite ran on the
+  drilled file. The e2e, chart and PR body workflows were green.
+- The changed definition started its own build job, beside the canary
+  build that a change to build.yml starts. That job stopped in its step
+  `meta`, after the checkout and the login to dhi.io and before the
+  checksums, the build and any push. "build gate" was red because a build
+  job failed.
+- The drill was rehearsed locally first, validate's steps in order on the
+  drilled tree. The new step was the first red one but for the yamllint
+  step, whose package install with `--require-hashes` does not run in the
+  devcontainer; `yamllint .` itself was green there.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations. No run's log was read: the host that serves it is outside
+the devcontainer's allowlist.
+
+**What only the suites hold.** A definition without its `image:` line, a
+name given to the script with no definition behind it, and the ways a run
+cannot judge were not induced live. They are held by
+`scripts/lint-definition-registry_test.sh`: 8 cases, 25 assertions, each in
+a sandbox of three definitions under `ghcr.io/acme/dhc`. The namespace's
+own form is held by case 14 of `scripts/lint-policy-schema_test.sh`: four
+forms refused, one with a port passed.
+
+**What the build found, beyond its plan.** Each is a row of the track
+plan's deviations log. The first two were closed by their own failing case
+and fix.
+
+- The first rule asked for anything not empty behind the namespace's
+  slash, so `ghcr.io/acme/dhc//beta` and `ghcr.io/acme/dhc/beta/` passed.
+  The rule is now one or more segments, none empty; a nested name such as
+  `ghcr.io/acme/dhc/team/beta` passes.
+- `registry:` written with no value reached the script as the text `None`,
+  and every definition was named outside it with exit 1. A policy file that
+  does not parse, one that is no map, and a key whose value is a list, a
+  map or a number ended the same way or in a Python trace. Exit 1 means
+  definitions named, and the build calls the script where the schema lint
+  does not run, so each is now exit 2 with its own line.
+- Two shapes of the name argument are left as they are: an empty name
+  judges every definition, and a name is not checked to be one path
+  segment. The one caller passes `matrix.name`, a directory under `image/`
+  that the job "affected definitions" listed. The pull request put this
+  to the owner, who chose on 2026-12-10 to leave it as it is.
+
+## 2026-12-10: each job's runner held to the declared one, refused by name (task 21.5)
+
+*Images: none (no rebuild: no workflow file and no definition changes).
+Live-evidence row 7.10; conductor track policy-runs-on_20261210; pull
+request #513; the fourth of the small steps of RFC 0003 that the owner
+placed in this repository on 2026-12-07, built as the owner's option B of
+2026-12-10 on #510.*
+
+**What changed.** Each of the fourteen jobs in seven workflow files names
+the machine it runs on in a `runs-on:` line that GitHub reads as written:
+thirteen say `ubuntu-latest`, e2e.yml's job `e2e` says `ubuntu-24.04`,
+pinned on 2026-11-02 for kind issue 3795. Until now no file declared them
+and nothing compared them. Now:
+
+- `catalogue-policy.yaml` declares `runner: ubuntu-latest`, the runner of
+  every job, and under `workflows.e2e.yml.jobs.e2e` the one exception,
+  `runs-on: ubuntu-24.04`, with the pin's reason.
+- `scripts/lint-workflow-policy.sh`, validate's step "workflow schedule +
+  permissions vs policy file (Req 7.10)", holds every job's `runs-on` to
+  its entry's `runs-on` where it has one and to `runner` otherwise,
+  compared as parsed YAML, and names each job that differs.
+- It also refuses an entry for a job the workflow does not carry, an entry
+  that declares nothing, a job with neither `runs-on` nor `uses:`, a runner
+  declared for a job that calls a reusable workflow, a permissions block
+  (an empty one too) on a job whose entry names none, and, once at the
+  policy file, a policy file without `runner`. A job that calls a reusable
+  workflow is passed over: it has no runner of its own.
+- The schema requires `runner` in one of GitHub's three forms (one label, a
+  list of labels, a group with its labels), and a job's entry may hold a
+  runner, permissions or both.
+
+No workflow file changed: every job runs where it ran.
+
+**The live exercise, on #513 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The checks green on this repository | 74c3906; validate 48641558967 | green |
+| The runner moved in the policy file alone | 6a2d6fd wrote `runner: [self-hosted, linux]`; validate 48643706167 | red at the step "workflow schedule + permissions vs policy file (Req 7.10)" alone, ten annotations, one per job, of this shape: `lint-workflow-policy: chart.yml: job 'gate' runs-on differs from the top-level runner in catalogue-policy.yaml: workflow says 'ubuntu-latest', declared ['self-hosted', 'linux'] (Req 7.10)`; e2e.yml's job `e2e`, on its own entry, not among them |
+| The line restored | 5a1bbdc; validate 48643965197 | green; the policy file is the file of 74c3906 |
+
+Three things about those runs, as they happened:
+
+- Thirteen jobs differ, and the run shows ten. GitHub keeps ten error
+  annotations of one step, and the three missing are validate.yml's
+  `conventions`, `go-unit` and `go-rescan`, which the local rehearsal of
+  the same commit printed with the other ten and the count "13 declaration
+  mismatch(es)". The step's log holds all thirteen; it was not read, as the
+  host that serves it is outside the devcontainer's allowlist. The manual's
+  troubleshooting row says to read the log when the annotations stop at ten.
+- The validate job stops at its first failed step, the seventeenth of its
+  list, so the 91 steps behind it were skipped. The build, e2e, chart and
+  PR body workflows were green on all three commits: no job ran anywhere
+  else, since no workflow line changed.
+- The same check run carries twenty warnings of the accepted-risk lint, the
+  grafana entries that lapse on 2026-12-12. They are another track's and do
+  not fail the run before that day.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations.
+
+**What only the suites hold.** A job that differs from its own entry, an
+entry left behind, an empty entry, a policy file without `runner`, a job
+without a runner, a runner declared for a reusable-workflow job and an empty
+permissions block were not induced live. They are held by
+`scripts/lint-workflow-policy_test.sh` cases 15 to 20, 50 assertions in all
+with the earlier cases, each in a sandbox of three workflows. The runner's
+form is held by case 15 of `scripts/lint-policy-schema_test.sh`.
+
+**What the build found, beyond its plan.** Each is a row of the track
+plan's deviations log, closed by its own failing case and fix or added to
+a slice's case.
+
+- GitHub's own example of a group writes `labels` as one bare label; the
+  first schema asked for a list and refused it.
+- `permissions: {}` on a job whose entry names no permissions passed: the
+  lint read the empty block and the missing declaration as equal, where
+  GitHub reads `{}` as no permissions at all.
+- The schema cannot ask for at least one of two keys, so it admits an
+  empty entry, `{}`; the lint names it.
+- A runner declared for a job that calls a reusable workflow was never
+  compared; the lint names it.
+
+**What follows.** A Renovate pull request that moves e2e's `ubuntu-24.04`
+now fails validate naming the job until the policy file's entry moves
+with it: the pin is held on purpose, so such a bump is a reviewed change
+either way.
+
+## 2026-12-10: grafana 13.1.11, the sixteen exceptions retired as fixed, the two tempo statements carried
+
+**The owner's call of 2026-12-10:** option A for grafana, the bump to 13.1.11
+(Renovate's #397), and the findings looked into after the update. All sixteen
+exceptions in `triage/accepted-risk/grafana.yaml` carried `expired_at`
+2026-12-12, so from that day the exception lint would fail every pull request
+(measured on 2026-12-10: `DHC_TODAY=2026-12-12`, sixteen errors).
+
+**Measured on 2026-12-10, on the release itself.** The amd64 tarball the
+definition pins, `grafana_13.1.11_45404014012_linux_amd64.tar.gz`, downloaded
+from dl.grafana.com: its sha256 is the pinned `e8823afc…`, and both per-build
+sidecars, amd64 and arm64, carry the two pinned values. Trivy 0.77.0 (the pin)
+scanned the extracted tree offline, in a container without network, at
+severity HIGH and CRITICAL, with no ignore file and no configuration file,
+against the database of 2026-12-10 19:09Z:
+
+| Binary | Go | Findings (HIGH, CRITICAL) |
+|---|---|---|
+| `bin/grafana` | go1.26.11 | CVE-2026-137181 (`github.com/openfga/openfga` v1.18.3, fixed 1.23.0); CVE-2026-21728 and CVE-2026-28377 (`github.com/grafana/tempo` v1.5.1-0.20260427112133-525d1bab07e0) |
+| `data/plugins-bundled/zipkin/gpx_grafana-zipkin-datasource_linux_amd64` | go1.27.3 | none |
+| `data/plugins-bundled/elasticsearch/gpx_grafana_elasticsearch_datasource_linux_amd64` | go1.27.3 | none |
+
+The pull request gate on Renovate's #397 (2026-12-10 19:34Z, with the sixteen
+exceptions still live) named the same three as uncovered, and nothing else.
+
+**The sixteen exceptions, retired as fixed.** None of their six CVEs
+(CVE-2026-78667, -97031, -78669, -111943, -116587, -78661) is reported in any
+binary of 13.1.11: the server is on go1.26.11 with `golang.org/x/net` v0.62.0
+and `github.com/go-jose/go-jose/v4` v4.1.6, both plugins on go1.27.3 with
+`golang.org/x/net` v0.62.0, each read from the binary's build information.
+The transfers waited on exactly these upstream releases, and the two accepts
+on a fix 13.1.x did not carry until now. Each would suppress nothing on a
+13.1.11 build, so the file is removed whole; an image without a file has no
+exception, the normal state. The rescan closes their cve issues on the
+attested evidence once 13.1.11 is released.
+
+**The two tempo statements, carried.** `bin/grafana` of 13.1.11 carries
+`github.com/grafana/tempo` at `v1.5.1-0.20260427112133-525d1bab07e0`, with
+no replacement, the commit 13.1.1 to 13.1.7 pinned. So the commit-ancestry
+argument of 2026-08-05 holds unchanged, and each of
+`vex/CVE-2026-21728.openvex.json` and `vex/CVE-2026-28377.openvex.json` gains
+one `fixed` claim at `13.1.11-alpine3.23` with its own timestamp,
+2026-12-10T23:00:00Z, the document's version going to 2. The claims at
+`13.1.7-alpine3.23` stay as they are (Req 6.22). Compiled for a 13.1.11
+build, the document carries both `fixed` statements and the two versionless
+`not_affected` ones (CVE-2026-42151, CVE-2026-84445).
+
+**Not decided here: CVE-2026-137181** (#460, `github.com/openfga/openfga`
+v1.18.3 in `bin/grafana`, fixed in 1.23.0, first seen 2026-12-02 on 13.1.7).
+The pull request's gate stays red on it until the owner decides it.
+
+## 2026-12-11: CVE-2026-137181, openfga in grafana's server, transferred to Grafana (#460)
+
+**The owner's call of 2026-12-11:** option 1, a transfer with an expiry, and an
+issue on Grafana's tracker asking for what the transfer waits on. None existed:
+no issue or pull request of grafana/grafana named the CVE, its advisory or
+openfga v1.23.0 for a release line. The owner opened grafana/grafana#140218
+that day ("Dependencies: backport openfga v1.23.0 (CVE-2026-137181) to the
+13.1.x release line"), and the exception names it.
+
+**The finding.** GHSA-637h-v79h-mvqf: openfga from 1.10.3 to before 1.23.0 can
+answer Check, BatchCheck and, with its pipeline off, ListObjects wrongly when a
+request reaches its deadline or a cancelled check is cached, for models using
+`and`, `or` or `but not`. Grafana 13.1.11 pins openfga v1.18.3 (its
+`bin/grafana`, read with `go version -m` on 2026-12-10). The pull request
+gate of 13.1.11 (#514, 2026-12-10) names it as the one uncovered finding.
+
+**Measured on the 13.1.11 amd64 release tarball (2026-12-10).** The fix is
+openfga commit 9b420733. Every function it changes is in `bin/grafana`'s
+symbol table, read with `go tool nm`: in `internal/graph`, `union`,
+`intersection`, `fastPathUnion`, `fastPathIntersection`,
+`fastPathDifference`, `(*LocalChecker).profiledCheckHandler`,
+`(*LocalChecker).recursiveFastPath`, `(*LocalChecker).weight2` and
+`(*CachedCheckResolver).ResolveCheck`; in `internal/check`,
+`(*Resolver).executeStrategy`; in `internal/iterator`, `(*channelIterator).Next`
+and `.Head`, `(*Stream).Next`, `.Head`, `.Drain`, `.SkipToTargetObject`
+and `.fetchSource`. That is seventeen of seventeen, beside
+`pkg/server.NewServerWithOpts` and `(*Server).Check`. Grafana starts that
+server behind the feature toggle `zanzana` ("Use openFGA as authorization
+engine", experimental, default `false`, hidden from the docs:
+`pkg/services/featuremgmt/registry.go` at v13.1.11). The code is present and
+runs whenever an operator turns the toggle on, so a not_affected statement is
+forbidden (Req 6.14): for an operator who sets
+`GF_FEATURE_TOGGLES_ENABLE=zanzana` it would be false.
+
+**Where the fix is.** grafana/grafana#139301 moved main to openfga v1.23.0
+(merged 2026-12-01, milestone 13.4.x, no backport label). `go.mod` pins
+v1.18.3 at v13.1.11, v13.1.12 (released 2026-12-08), v13.2.8 and v13.3.3, and
+v1.23.0 at v13.4.0. Earlier openfga updates did reach the 13.1 line
+(#127664, v1.18.0; #133327, v1.18.3), which is what the issue asks for again.
+
+**The decision.** `triage/accepted-risk/grafana.yaml` holds one entry again:
+CVE-2026-137181 on `usr/share/grafana/bin/grafana`, treatment `transfer`,
+issue grafana/grafana#140218, decided 2026-12-11, `expired_at` 2027-02-08,
+sixty days of the ninety the policy allows a HIGH (the length of the transfers
+of 2026-10-13). It is published in the image's OpenVEX document as
+`affected` with its statement (Req 6.8), so an operator who enables the
+toggle reads that the code is there and why it stays. Exit: the Renovate pull
+request of a 13.1.x release carrying openfga v1.23.0 or later drops the
+entry; without one, it is decided again by 2027-02-08. The issue's other
+options, put to the owner the same day: an accept (the same entry with the
+risk as our own call), the lane moved to 13.4.x (three minor lines skipped,
+not measured), or leaving it undecided (the 13.1.11 bump could not merge).
+
+## 2026-12-11: each product's kind and proof of origin declared, and a definition that does not fit refused by name (task 21.6)
+
+*Images: none (no rebuild: no definition and no Renovate rule changes).
+Live-evidence row 7.16; conductor track product-record_20261211; pull
+request #516; the fifth of the small steps of RFC 0003 in this repository,
+built as the owner's option A of 2026-12-11 and the two answers of that day
+on #515.*
+
+**What changed.** The software of the seven images arrives one of two ways,
+the kinds: built from source from a GitHub tag (cert-manager's three,
+hardened-app, valkey's two) or Grafana's finished program from Grafana's own
+site (grafana). Each kind brings its own Renovate rule, its own daily origin
+check and its own merge rule, and until now the kind was written nowhere:
+`scripts/lint-pins.sh` guessed it from the source address and accepts a git
+source on any host. That is how, before ADR 0002, grafana's pin sat at
+13.0.4 while 13.1.1 shipped: its address matched no Renovate rule. Now:
+
+- `catalogue-policy.yaml` declares one record per active definition under
+  `products`, its kind (compile-from-source or tarball-repackage, the
+  manual's archetype words) and its proof of origin (signed-tag,
+  signed-commit or cross-origin-checksum). The update track stays in
+  `renovate.json5`, and each definition's `# authenticity:` comment stays
+  beside its source, held equal to the record.
+- `scripts/lint-products.sh`, validate's step "every active definition held
+  to its product record (Req 7.16)", names a definition whose record is
+  missing or left after a deactivation, whose record names a word it does
+  not know, whose source its kind's Renovate rule does not read (by the
+  address's shape, by the way its `url:` line is written, or no source at
+  all), whose proof its kind does not admit, or whose comment states
+  another proof. Each kind's pattern is the match string of its Renovate
+  rule, `renovate.json5:84` and `:124`. It has three exits, and reads
+  everything before its first verdict.
+- A deactivation comments the record out where it stands, with the date and
+  the pull request, so it can be compared when the definition returns
+  (CONVENTIONS, the manual, register row M32).
+
+**The live exercise, on #516 before it merged.**
+
+| What | Commit and run | Result |
+|---|---|---|
+| The checks green on this repository | c4c61e1; validate 48699088980 | green |
+| valkey's record given the wrong kind in the policy file alone | a8e370f wrote `valkey: {kind: tarball-repackage, origin_proof: signed-commit}`; validate 48701124446 | red at the step "every active definition held to its product record (Req 7.16)" alone, two annotations of `image/valkey/image.yaml`: its source `git+https://github.com/valkey-io/valkey.git#9.2.1` does not fit tarball-repackage, and tarball-repackage does not admit `signed-commit`; build, e2e and chart green |
+| The record restored | 87b75e4; validate 48701264319 | green; the policy file is that of c4c61e1 |
+
+Two things about those runs, as they happened:
+
+- The validate job stops at its first failed step, the eighth, so the 102
+  steps behind it were skipped. No definition changed, so no build job
+  built anything.
+- The drill was rehearsed locally first on the same commit: the schema lint
+  green, the new lint the same two lines.
+
+Read through GitHub's API: the runs, the steps of each job and the check
+run's annotations.
+
+**What only the suites hold.** A record missing, a record left for a
+definition outside the active set, a word the lint does not know, a git
+source on gitlab.com, a second vendor's tarball, a second source behind a
+fitting one, grafana's address in quotes, no source at all, a stated proof
+other than the record's or none, and the eight causes of exit 2 were not
+induced live. They are held by `scripts/lint-products_test.sh`: 9 cases,
+25 assertions, each in a sandbox of three definitions, one of each kind and
+one with each git proof. The record's form is held by case 16 of
+`scripts/lint-policy-schema_test.sh`.
+
+**What the build found, beyond its plan.** Each is a row of the track
+plan's deviations log, closed by its own failing case and fix.
+
+- Renovate reads the file's text, and the grafana rule takes no quote,
+  while the parsed YAML drops one: a grafana address in quotes was read by
+  no rule and no update script, and the first source check passed it.
+- A definition whose files list is empty has no source, so "every source
+  fits its kind" held over nothing.
+- The active set's reader refused in its own words; the lint now says it in
+  its own line, one shape of exit 2.
+
+**Also read, for task 21.4.** The scheduled build 48638409230 on main
+(45ad1c5, started 2026-12-10 at 20:18 UTC, hours after its 04:47 slot)
+built all seven definitions, each job green at its step `meta`, which since
+#507 calls `scripts/lint-definition-registry.sh` for its definition: the
+first run of that call on main. Noted in row 7.15.
+
+## 2026-12-11: six digests not re-attested, grafana's rows held from the day before (run 48740732431)
+
+**What happened.** Sigstore's transparency log failed attestation uploads
+(`POST https://rekor.sigstore.dev/api/v1/log/entries giving up after 4
+attempt(s)`). The re-attestation tries a write up to three times, 15 seconds
+apart; a digest whose write fails three times fails by name. The four
+scheduled rescans before it, 2026-12-07 to 2026-12-10, carry no such retry
+among their annotations, and `scripts/reattest.sh`, `rescan.yml` and the
+cosign pin are the same at the last of them (05e9a82) and here (afbfec0).
+
+| Attempt, started | Re-attestation | Status and page |
+| --- | --- | --- |
+| 1, 07:58 UTC | six digests failed, 53 writes tried again; grafana 13.1.11 (`b6974949418c`) at `openvex attestation`; one close withheld | status generated 08:44:50Z, page deployed; grafana's fifteen rows held |
+| 2, 10:10 UTC | five digests failed, 13.1.11 at `scan report attestation`; one close withheld | status generated 10:47:59Z, the same fifteen rows held; page deployment failed |
+| 3, 19:56 UTC | none failed; #460 closed at 20:12:56Z, `resolved:accepted` | status generated 20:23:00Z: twelve rows fixed 2026-12-11, three decided; page deployment failed |
+
+The scheduled run 48899929318 of that night was green throughout and
+deployed the page (status generated 2026-12-12T00:04:47Z).
+
+**Req 6.63, live for the first time.** With a supported digest not
+re-attested, the status, the issue and the page were built for every
+definition, the digest line read `not re-attested today (openvex
+attestation)`, its repository wrote no fix date, its rows kept their last
+published clocks, and the run was red naming the digests. The fix dates are
+right because the third attempt ran before midnight UTC.
+
+**What it showed.** The fifteen rows had been computed on 2026-12-10 on
+grafana 13.1.7; #514 released 13.1.11 between the two runs. Twelve of them
+are findings 13.1.11 does not carry, and CVE-2026-137181 read undecided
+after its transfer. Under the 13.1.11 digest they read as that day's: no
+row says it is held. The owner's decision of 2026-12-11, option A: a held
+row says since which day and why. Req 6.63 and 6.64 amended, task 24.2
+builds it (conductor track held-rows_20261211).
+
+**Also found: a re-run cannot deploy the page.** Both re-runs failed at the
+deploy step with `Multiple artifacts named "github-pages" were unexpectedly
+found for this workflow run`, the count 2 and then 3: each attempt uploads
+one more artifact of that name to the same run. The page kept attempt 1's
+data until the scheduled run. The run was red by the deploy step, as Req
+6.62 asks. The owner decided on 2026-12-14 to fix it: since #524 each attempt
+uploads the page under a name of its own.
+
+Read through GitHub's API: the three attempts, their steps and annotations,
+the artifacts of the run and the edit history of the status issue #479,
+which keeps each published status.
+
+## 2026-12-14: fix by fetch-phase module bump, CVE-2026-85280, swag/yamlutils in the three cert-manager images (#520)
+
+*Images: cert-manager-controller, cert-manager-webhook, cert-manager-cainjector.*
+
+`yamlutils.YAMLToJSON` walks an aliased YAML node again on every reference, so a
+short document with nested aliases can crash the process that converts it: HIGH,
+EPSS 0.0056 (48th percentile), not in CISA KEV, filed by the rescan on
+2026-12-12 as #520 against all three images. v1.21.3's go.mod pins
+`github.com/go-openapi/swag/yamlutils` v0.26.0, indirect, in each of the three
+cmd submodules; the fix is in v0.27.1 (GHSA-hwp8-w8pv-xq8f).
+
+**The released programs do not contain the function.** Measured on 2026-12-14 on
+the six binaries of the 1.21.3-alpine3.23 release, with the reader of
+`data/go-function-presence-2026-12-11.md` (branch `f67-spike`), offline:
+
+| Image | amd64 | arm64 |
+|---|---|---|
+| controller | `sha256:e39405e61ce6ad81783ece7ca4cdfa9b80b649e2c6aecee278f17762af7c5194` | `sha256:9436e303b053d584d7491b2d96b4465162646ee260b3ec07264af92acb5615e0` |
+| webhook | `sha256:1b2aa1e806d7cb8b867542bcea53b5e0ae08705ad865999cd27be9451a149ae8` | `sha256:807cb5e934beda85672a60db0a8d2e3e46316efe2ccd25ae3536252449e895b3` |
+| cainjector | `sha256:fc0a19c617fefb3559c4bd270893db17186c3d2b039795e45e98115f7106a171` | `sha256:54012884824370018b3de1c1656ea44b22081a24392a9ae1ca9fabcad84462b4` |
+
+Absent from all six, as a copy of its own and as an inlined one: `YAMLToJSON`,
+six functions behind it, `BytesToYAMLDoc`, the package's two map methods, and
+the callers `swag.YAMLToJSON`, `swag.BytesToYAMLDoc`, `loading.YAMLDoc` and
+`loading.YAMLData`. The package's path stands in the module list and nowhere
+else in the six files, so no other function of it is there either. Found in
+all six, so the reading does see both kinds: `runtime.main` as a copy of its own,
+`swag/jsonname.NewNameProvider` and `sigs.k8s.io/yaml.YAMLToJSON` inlined. The
+scanners match the module list, which is why they report it.
+
+**Decision: fix** (the owner's call, 2026-12-14). A `go/bump@v2` step in each
+definition's fetch phase, `github.com/go-openapi/swag/yamlutils@v0.27.1` with its
+`# renovate:` marker, the lane of the 2026-11-09 entry. Upstream made the same
+change: v0.27.1 on release-1.21 (cert-manager 9738, merged 2026-12-13) and on
+master, and no release carries it, v1.21.3 being the latest stable one. Exit
+condition: drop the step when an upstream release pins v0.27.1 or newer.
+
+**Why not a `not_affected` statement, which the measurement would support.** A
+statement names one published tag (Req 6.20), so it would be measured again for
+every cert-manager release, and a scanner that does not read it goes on reporting
+HIGH. The pin clears the finding for every reader at once. The measurement stays
+here as the answer to whether the released images were exposed: they were not.
+
+**What it unblocks.** This finding is the one uncovered thing the scan gate names
+on both open Renovate pull requests that build cert-manager, #431 (x/net v0.65.0)
+and #418 (the build layer), read from their check runs of 2026-12-14.
+
+## 2026-12-14: a held finding says since when and why (task 24.2, #526)
+
+**What was built.** On a day a repository is not looked at completely its
+findings keep their last published clocks (Req 6.63, 6.64). Each such row now
+carries `held_since`, the day those clocks were last computed, and
+`held_reason`, and the status issue and the page draw both after the row's
+status. A card counts its held findings and names the earliest day. The mark
+`not re-attested today` of a row read from a report alone, in the data since
+2026-12-06, is drawn in the same cell.
+
+**The event of 2026-12-11 replayed.** The status published 2026-12-10T23:21:58Z,
+grafana's fifteen rows with their attested texts, as the previous one; grafana
+13.1.11 not re-attested, its reports carrying three of them; run through
+main's tool (2d61c98) and the new one.
+
+| Compared | Result |
+| --- | --- |
+| The new status with the one published that morning, 08:44:50Z | the fifteen rows equal in status, decision, dates, age, ceiling, digests and attested texts |
+| The new status with main's tool on the same input | equal once the two keys are taken out; all fifteen rows marked, held since 2026-12-10, not re-attested today |
+| The issue | fifteen table rows differ, each by the mark alone |
+| The page | the same fifteen rows, grafana's card line (`; held 15, since 2026-12-10`) and one sentence of the introduction |
+| A good day, the same input with 13.1.11 re-attested | no row marked, twelve turn fixed; the issue is byte for byte main's, the page differs by that sentence |
+
+**What only the suites hold.** The other two reasons, a row held a second time
+keeping its first day, a row held on a month's first run, and the rows that
+carry no mark: computed again, fixed, removed, new on the failed digest. Not
+seen in a run yet: that takes a day a digest is not re-attested or not
+scanned, and no drill input reaches the transparency log or a scan.
+
+## 2026-12-15: every image started once before it is published (task 17.5.2, #531)
+
+**Why.** No step started an image before it was published: the e2e starts
+one only through a chart, against the digest the chart pins. On 2026-12-14
+valkey and valkey-compat 9.2.2 were built, scanned, signed and tagged by
+build run 49225426072 (#432) without a start; the plain valkey image had never
+been started by a test at any version, since the valkey chart runs the
+`-compat` tag alone. In the thirty nights to 2026-12-14 the nightly published
+ten new package sets with no pull request, the last cert-manager-cainjector's
+in run 49400139991 (Req 5.11 to 5.14, added 2026-12-15, #529).
+
+**What was built.** `scripts/smoke.sh` starts an image once, detached, with no
+network, a read-only root filesystem and no capabilities, and passes when it
+prints its definition's check text, `${VERSION}` replaced by the definition's
+version, within 60 seconds. A pull request starts the image its build loaded,
+by its image id, on linux/amd64; a release starts every declared platform of
+the pushed index before the release-time scan. Each active definition
+declares its check under `smoke:` in `catalogue-policy.yaml`, held by
+`scripts/lint-smoke.sh`; a pull request that changes a check builds its
+definition (`smoke_changed`); `scripts/lint-release-steps.sh` holds the two
+steps and that line.
+
+**The seven checks, run with the real script and docker on the published
+tags.** 2026-12-15, linux/amd64, in this devcontainer:
+
+| Definition | Printed (the notice's line) | Time |
+| --- | --- | --- |
+| cert-manager-cainjector, -controller, -webhook 1.21.3 | the line each logs as it starts, `"starting cert-manager ca-injector"` (`controller`, `webhook`), holding `version="v1.21.3"` | 1 to 2 s |
+| grafana 13.1.11 | `grafana version 13.1.11` | 2 s |
+| hardened-app 0.1.1 | `hardened-app 0.1.1 listening on :8080`, the container removed while it served | under 1 s |
+| valkey, valkey-compat 9.2.2 | `Valkey server v=9.2.2 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=...` | under 1 s each |
+
+No container was left behind.
+
+**A fault, made up for the measurement.** The valkey 9.2.2 image with
+`usr/lib/libssl.so.3` removed exited 127 after printing 37 lines: first
+`Error loading shared library libssl.so.3: No such file or directory (needed
+by /usr/local/bin/valkey-server)`, then 36 `Error relocating ... symbol not
+found` lines. The script failed with
+`::error title=smoke::valkey linux/amd64: did not print 'v=9.2.2 ' (Req 5.12)`.
+Its first draft showed the last 20 lines under the error, and the run showed
+that the line naming the cause was not among them; it now shows the first 10
+and the last 10 with the count left out between, and the suite holds those 37
+lines word for word.
+
+**The pull request's own build.** Build run 49539770950 on #531 (head
+9f7c37e) built seven legs: the pull request touches no `image/` file, and
+`build.yml` alone builds the canary hardened-app, so the other six came from
+`smoke_changed`, the base having no `smoke:` map (Req 5.14). Each leg's step
+"start the image once, before it is scanned (Req 5.11, 5.12)" passed on the
+image its build loaded, linux/amd64, and wrote its notice, for example
+`hardened-app linux/amd64: started, printed '2026/12/15 12:30:25 hardened-app
+0.1.1 listening on :8080' (Req 5.11)` and `valkey linux/amd64: started,
+printed 'Valkey server v=9.2.2 ... build=9b7c630617a60fc9' (Req 5.11)`, read
+through the check runs' annotations. The step on main, "start every platform
+once", was skipped on every leg, as on every pull request.
+
+**What only the suites hold.** A container still running at the limit, the
+text on standard error, a refused `docker run`, lines the image prints that
+would open a workflow command, the release's loop over platforms. Not seen in
+a run yet: a start of every platform of a release, which the first release
+after the merge gives, and a start that fails in CI, which the drill of task
+17.5.3 gives.
+
+## 2026-12-15: the start seen live, a failing start, a missing check and every platform of a release (task 17.5.3, #532)
+
+**A failing start.** Drill #532, never merged, commit 8ba959b gave
+hardened-app's check the text `hardened-app ${VERSION} listening on :9090`;
+the image prints `:8080`. The changed check alone built hardened-app
+(Req 5.14). Build run 49546415837 failed at "start the image once, before it
+is scanned (Req 5.11, 5.12)", 13:06:48 to 13:07:48 UTC, the 60 seconds of the
+limit, since hardened-app kept serving:
+`hardened-app linux/amd64: did not print 'hardened-app 0.1.1 listening on
+:9090' (Req 5.12)`. The local registry and the scan were skipped, and the
+build gate was red (Req 5.12).
+
+**A missing check.** Commit f4942a2 of the same drill removed hardened-app's
+check. Validate run 49548727884 failed at "every active definition holds its
+smoke check (Req 5.13)": `lint-smoke: hardened-app: definition
+'hardened-app' has no smoke check; declare its check under smoke:, with the
+text its start must print (Req 5.13)`. Build run 49548727621 refused the start
+as well (`smoke_check`, exit 2). The drill was closed unmerged at 13:23 UTC.
+
+**Every platform of a release.** The owner started build.yml by hand for
+hardened-app at 13:31 UTC (run 49551704632, main a723e16; a dispatch always
+publishes). The step "start every platform once, before it is scanned
+(Req 5.11, 5.12)" ran 13:40:07 to 13:40:14 UTC and wrote two notices:
+`hardened-app linux/amd64: started, printed '2026/12/15 13:40:10 hardened-app
+0.1.1 listening on :8080' (Req 5.11)` and the same of linux/arm64 at
+13:40:13, the image's arm64 code run under the emulation the job registers.
+The release-time scan, the attestations, the signature and the tags followed:
+hardened-app 0.1.1 is now the index
+sha256:bb81960b4490a908ee1e2e51eefa17d18c2a9a4be11dc4d3b52b83446e815a67.
+
+## 2026-12-15: every Go binary read for the functions an advisory names, stripped or not (task 23.5, #533)
+
+*Images: every image a pull request builds. Track go-function-presence_20261210,
+phase 4; the owner's option A of 2026-12-15 for the two databases.*
+
+**What the pull request's scan says now.** For every Go binary of the image
+and every advisory whose affected range holds one of its module versions, one
+of four answers (`scripts/go-function-report.sh`, Req 6.13 to 6.16):
+listed functions present, naming each; the package present with no listed
+function; no listed package present; or not measured, with its reason. The
+answer is read from govulncheck's extract, every function the binary holds,
+inlined copies included, against the functions the advisory's entry lists. A
+stripped binary is given its one symbol `go:func.*` back on a copy first
+(`gofunc-address`, then objcopy), and govulncheck asks its own database and
+`triage/go-advisories` as a database of its own (ADR 0007, amendment of
+2026-12-15). A binary that cannot be read precisely is refused by name and
+the evidence gate turns red on it (FR-3); findings never gate.
+
+**Live, on #533 (head b3d577c, build run 49549494201).**
+
+| Binary | Symbol table | Answers |
+|---|---|---|
+| cert-manager-webhook `usr/local/bin/cert-manager-webhook` (go1.27.4) | stripped, symbol given back | 7 listed functions present, 1 package present without a listed function |
+| hardened-app `usr/local/bin/hardened-app` (go1.27.4) | stripped, symbol given back | 1 listed functions present, 4 package present without a listed function, 1 no listed package present |
+| grafana server `usr/share/grafana/bin/grafana` (go1.26.11) | kept | 6 listed functions present, 3 no listed package present; x_DHC-2026-137181 listed functions present |
+| grafana's zipkin and elasticsearch plugins (go1.27.3) | stripped, symbol given back | 7 listed functions present each |
+
+- **The webhook's one "package present" row is GO-2026-6975** (otel). Before
+  this step govulncheck reported it found on that stripped binary, every
+  function the advisory names; the binary holds none of them.
+- **openfga's entry, read from the folder:** the server holds the seventeen
+  functions fix 9b420733 changes, as the triage of 2026-12-10 found by hand.
+  Go's own entry GO-2026-7047 names no function and gives way to it.
+
+**The drill, on #533 (head 2e2fe20, build run 49552799922).** That commit
+took go1.27 out of `gofunc-address`'s table, as a new Go release would
+arrive. The evidence gate was red on cert-manager-webhook and hardened-app
+("built by "go1.27.4": a Go release whose module record this command does
+not know") and on grafana's two plugins ("built by "go1.27.3": ..."), each
+named; grafana's server, go1.26.11, was still read. The suite of the rescan
+module was red too, its release table and the command's no longer agreeing.
+Commit aa66fb1 restored the entry.
+
+**What the review of the phase found, all taken test-first.** A read-only
+reviewer ran crafted inputs through the scan and the report with the real
+govulncheck. The two that mattered most:
+- **An advisory spanning several modules** was answered from all its parts.
+  GO-2024-2748 lists functions for k8s.io/apimachinery and none for
+  k8s.io/kubernetes; a binary carrying the affected kubernetes code read "no
+  listed package present". Each advisory is now answered from the parts
+  whose module has a finding.
+- **govulncheck's extract drops the package of functions inlined from a
+  module whose path starts with `go.`**: its name parser takes `go.` for a
+  compiler prefix (golang.org/x/vuln v1.6.0, `internal/buildinfo`). On the
+  webhook, `go.uber.org/zap.AddCallerSkip` reads as `AddCallerSkip` with no
+  package. Such a listed function, and a `go.` package listed whole, now read
+  "not measured", never absent. Reporting this to Go's maintainers is the
+  owner's call.
+
+**Found while reading the results.** GO-2026-7051 (CVE-2026-97044, in
+golang.org/x/net, severity unrated) affects the cert-manager images at x/net
+v0.63.0; its fix is v0.64.0, and Renovate's #431 moves the pin to v0.65.0.
+
+## 2026-12-15: correcting the readings of govulncheck on stripped binaries, and the six execute-path statements read with the step (task 23.6)
+
+**What was wrong.** govulncheck in binary mode names a listed function as found
+when it is compiled into the binary, as a copy of its own or inlined; it does
+not say whether anything calls it. On a stripped binary it names every function
+an advisory lists as found, never a module-only result. A module-only result on
+a binary it reads precisely is a measured absence. Since #533 the build gives a
+stripped binary its symbol back first and reports per advisory and binary
+`listed functions present`, `package present, no listed function`, `no listed
+package present` or `not measured` (ADR 0007; Req 6.13 to 6.16 as reworded
+2026-12-10). Log entries are not edited; this one names the readings that took
+govulncheck's answers for more than they measure.
+
+**The readings, by section.** None of them led to a `not_affected` statement:
+each ended in an acceptance, a transfer, a fix or a retraction, and the
+reworded 6.14 forbids the same `not_affected` for a present function unless its
+callers are read, so no decision taken on them changes.
+
+| Section | What it read into govulncheck |
+| --- | --- |
+| 2026-07-26, UNDER INVESTIGATION, kin-openapi (#30) | "a symbol-level reachability question" |
+| 2026-07-26, Post-bump rescan, what 13.1.1 changed | a reachability distinction govulncheck would settle |
+| 2026-07-26, Evidence gap, stated plainly | that `-w -s` may degrade govulncheck to module level; it names every function instead |
+| 2026-07-30, RETRACTED, CVE-2026-28377 (#27) | "a reachable symbol may not be excused" |
+| 2026-07-30, Still open | "module-level results when it cannot resolve symbols" |
+| 2026-08-04, TRANSFER, stdlib CVE-2026-27145, two plugins (#22) | `symbol` level as reachability, on two stripped plugins |
+| 2026-08-05, FIXED, tempo (#23), and "This does not reopen the 2026-07-30 retraction" | "still linked and still called" |
+| 2026-08-05, the other two stdlib findings (#24, #26) | both at `symbol` level on the same stripped plugins |
+| 2026-08-07, TRANSFER, the zipkin plugin's own dependencies (#28, #39); 2026-08-13, TRANSFER, CVE-2026-46600 (#56) | "no symbol-level measurement backs these" |
+| 2026-09-03, TRANSFER, the zipkin plugin again, nine findings | "govulncheck stops at module level" on a stripped plugin |
+| 2026-09-03, TRANSFER, the server binary's own pins, thrift and grpc | a symbol- or package-level citation as the bar |
+| 2026-10-12, CVE-2026-78669, x/net (#263) | "a reachable symbol forbids" |
+| 2026-10-13, TRANSFER, the server binary, four findings; TRANSFER, the two plugins, stdlib HTTP/2 and ECH | presence read as all that can be said on a stripped plugin |
+| 2026-10-13, Measured, and what govulncheck says about a stripped binary | the fact stated right, then mapped to the report's `not measured` row |
+| 2026-10-18, ACCEPT, golang-jwt `ParseUnverified`; 2026-10-25, RE-DECIDED; 2026-10-29, the regression; 2026-11-05, the private report | "reachable": it is present, and `/whoami` calls it, so the acceptance stands under the caller clause |
+| 2026-10-21, not affected, CVE-2026-100351 (#274), CVE-2026-100353 (#276), CVE-2026-100349 (#287); 2026-10-23, CVE-2026-100352 (#275) | a reading of the server's function table, or of its disassembly, filed under 6.15's structural basis; under 6.15 as reworded it is an absence basis, and for #275 a call-site basis |
+| 2026-12-02, the six execute-path statements name their evidence kind (F22) | the kind `govulncheck` as "finds no reachable vulnerable symbol"; since this day it means every listed function absent, and `callers` is a fourth kind |
+
+**The six statements, read with the step.** The step's two scripts at main
+94f63b7, run here with govulncheck v1.6.0 and Go's database at
+golang/vulndb e5e51932 (2026-12-11), on the published grafana builds. Today's
+13.1.11 (index b6974949, amd64 b2ce3f12) carries none of the six advisories'
+module versions, so its report has no row for any of them; the counts of its
+binaries equal those of build run 49549494201. The builds the entries measured
+were read instead: 13.1.7 (amd64 e4f626e9), 13.1.5 (amd64 8c047d86) and 13.0.4
+(amd64 46607ae2).
+
+| Statement | Kind | Build | The step's answer | Agrees with its entry |
+| --- | --- | --- | --- | --- |
+| CVE-2026-100351, GO-2026-6769 | function-table | 13.1.7 | no listed package present | yes: `ValidationHandler.ServeHTTP` and `.validateRequest` absent, as read |
+| CVE-2026-100353, GO-2026-6800 | function-table | 13.1.7 | no listed package present | yes: all nine named functions absent |
+| CVE-2026-100349, GO-2026-6804 | function-table | 13.1.7 | no listed package present | yes: `ValidateResponse`, `decodeValue` absent |
+| CVE-2026-100352, GO-2026-6795 | function-table | 13.1.7 | listed functions present, 24 | yes on presence; the caller clause's first case: `Schema.VisitJSON` runs on every alerting-rule write, and the 2020-12 validator inside it is chosen only by an option set in a function nothing calls |
+| CVE-2026-42151, GO-2026-5710 | structural | 13.0.4 | not measured: Go's entry names no function | nothing to compare (Req 6.16); the structural basis stands alone |
+| CVE-2026-84445, GO-2026-6443 | function-table | 13.1.5 | listed functions present: `internal/transport.http2Server.HandleStreams` and `.operateHeaders`, in the server and both plugins | **no**: the entry read the xDS packages and `grpc.NewServer`, not these two transport functions or their callers |
+
+**Each listed function, as the step answered** (13.1.7's server for the
+four kin-openapi statements, 13.1.5's three binaries for CVE-2026-84445):
+
+- CVE-2026-100351, two listed, both absent: `openapi3filter.ValidationHandler.ServeHTTP`, `.validateRequest`.
+- CVE-2026-100353, fourteen listed, all absent: `openapi3filter.MultipartBodyDecoder`, `UrlencodedBodyDecoder`, `ValidateParameter`, `ValidateRequest`, `ValidateRequestBody`, `ValidateResponse`, `ValidationHandler.ServeHTTP`, `buildResObj`, `cookieParamDecoder.DecodeObject`, `headerParamDecoder.DecodeObject`, `pathParamDecoder.DecodeObject`, `urlValuesDecoder.DecodeArray`, `.DecodeObject`, `.parseArray`. The entry named nine of them; the other five lie in the package it read as holding no function.
+- CVE-2026-100349, eight listed, all absent: the first seven of the list above, and `decodeValue`.
+- CVE-2026-100352, twenty-four listed, all present: `openapi3.Schema.VisitJSON`, `T.ValidateSchemaJSON`, and the `Validate` method of `Callback`, `CallbackRef`, `Components`, `Content`, `Encoding`, `Header`, `HeaderRef`, `MediaType`, `Operation`, `Parameter`, `ParameterRef`, `Parameters`, `PathItem`, `Paths`, `RequestBody`, `RequestBodyRef`, `Response`, `ResponseRef`, `Responses`, `Schema`, `SchemaRef`, `T`. The entry read the callers of `VisitJSON`, `T.Validate`, `MediaType.Validate` and `Parameter.Validate`, and for the rest the two calls from outside the module and the spec-time validation nothing calls.
+- CVE-2026-42151: Go's entry lists none.
+- CVE-2026-84445, three listed: `internal/transport.http2Server.HandleStreams` and `.operateHeaders` present, `internal/xds/server.RouteAndProcess` absent, in the server and in both plugins alike.
+
+The same run on 13.1.11 answers the hand-written openfga entry
+(`x_DHC-2026-137181`, triage/go-advisories) in the server as `listed functions
+present`, naming all seventeen of its functions, the answer the hand
+measurement of 2026-12-10 gave; build run 49549494201's notice gives the answer
+without the count.
+
+**CVE-2026-84445.** Its statement names the version-independent product
+`pkg:oci/grafana`. Under 6.14 as reworded, two listed functions present forbid
+`not_affected` by execute path unless every call into them is read in code the
+entrypoint never runs; these are the gRPC server's request path, which the entry
+says the server and both plugins serve. No published build of the supported set
+carries grpc in the advisory's range today (13.1.11: v1.83.2 in the server,
+v1.85.0 in the plugins), so the statement suppresses nothing now; it would on a
+build that brings grpc back into the range. Put to the owner on 2026-12-15 in
+the pull request of task 23.6: what is appended for it.
+
+**Raw outputs.** The step's reports, the per-function lists, the digests and
+the harness are kept outside the repository, under
+`/workspace/tmp/dhc-f67-phase5-20261215/` (runs/, six-rows.txt,
+per-function.tsv).
+
+## 2026-12-15: require-image-digest in the kind Kyverno 1.20 runs (task 22.3, #540)
+
+**What changed.** `policies/require-image-digest.yaml` is a `ValidatingPolicy`
+of `policies.kyverno.io/v1`: one CEL expression over the containers, the init
+containers and the ephemeral containers, each image held to
+`^[^@]+@sha256:[a-f0-9]{64}$`, reaching a Deployment's pod template by default
+(task 1.2 of the track). The first of the four published policies; the other
+three stay of the old kind for now, and the pin stays 1.19.2, which runs both.
+
+**How it is held.** Under the 1.19 pin a self-test row passes against either
+kind, because a new-kind policy has no rule names (task 1.3, re-run this day:
+the policy's rows marked `isValidatingPolicy: true` passed 15 of 15 against the
+old policy). Kyverno 1.20.0 refuses the old kind at load, so validate now also
+runs `policies/tests/next/` under it (`install-tool.sh kyverno-next`, 1.20.0
+beside the pin until phase 6): the policy's verdict on all eleven resources.
+The first run in CI: validate run 49660315738, the step "kyverno policy tests
+under Kyverno 1.20, the moved policies (Req 4.6)" green, and the pinned
+self-test and the chart gate green beside it.
+
+**The live exercise.** Commit 09484f6 made the hardened-app chart render its
+image by tag alone, `ghcr.io/mm-weber/dhc/hardened-app:0.1.1-alpine3.23`.
+Chart gate run 49663025511 failed at the step "render every chart and gate
+with kyverno (Req 4.6)" (check run 152966511320); validate (49663025503) and
+the hardened-app e2e stayed green. The job log, which names the policy, is not
+readable from where this was written; the commit changed nothing but the image
+reference, which neither `restrict-registries` (the registry is the declared
+namespace) nor `require-nonroot` reads, and the same `kyverno apply` call on
+the same rendering here names `require-image-digest`, fail 1. Commit 7f133d0
+restored the chart.
+
+## 2026-12-15: CVE-2026-84445's not_affected statement corrected, the owner's option A (task 23.6)
+
+**What was decided.** The correcting entry of task 23.6 read the statement on
+CVE-2026-84445 with the Go step: two functions Go's entry lists,
+`internal/transport.http2Server.HandleStreams` and `.operateHeaders`, are
+compiled into grafana 13.1.5's server and both plugins, the gRPC server's
+request path, and the entry of 2026-09-18 read neither them nor their callers.
+Under Req 6.14 as reworded on 2026-12-10 that forbids `not_affected` by execute
+path. The owner chose option A on 2026-12-15: the claim is corrected, not read
+again. The other choices were to read the callers on a build no longer shipped
+(B) or to keep the claim with ledger row 6.14 `defect` (C).
+
+**What is appended.** `triage/vex/CVE-2026-84445.openvex.json` gains a second
+statement on the same product, `pkg:oci/grafana` with the subcomponent
+`pkg:golang/google.golang.org/grpc`, status `under_investigation`, timestamp
+2026-12-15T21:24:00Z. VEX here is additive (Req 6.22; finding F23, the owner's decision of
+2026-12-01): the claim of 2026-09-18 stays, and the newest statement decides
+(`scripts/compile-vex.sh`). This is the first correction of a published claim
+under that rule.
+
+**What it changes.** Nothing today: no supported grafana build carries gRPC in
+the advisory's range (13.1.11: v1.83.2 in the server, v1.85.0 in the plugins).
+On a build that brought an affected gRPC back, the finding would no longer be
+suppressed by this statement: it would stand in the scan gate and ask for a
+decision. Ledger row 6.14 is `exercised` again.
+
+## 2026-12-15: Trivy starts with none of its own suppression inputs and no setting of its own, one id with one statement refused, the cited section names its CVE, the fix box names its issue (batch 3 pull request A, #536)
+
+*Images: grafana and hardened-app (the drills' builds). Conductor track requirements-check_20261122,
+plan 2.4, batch 3, pull request A: the owner's decisions of 2026-12-10 on F64,
+F65, F66 and F68, and the owner's decision B of 2026-12-15 on the review.*
+
+**What the scan applies now (F65, Req 6.70).** `scripts/scan-image.sh` (the
+gate, the release, the rescan) starts Trivy with `--config ''`,
+`--ignore-policy ''` and `--ignorefile` naming the definition's exceptions
+file, or `''` when it has none. `scripts/vex-consumer.sh` (the portability
+check) passes the same three, its ignore file empty.
+
+**Measured before building, on Trivy 0.77.0 offline** (the probe and its
+output, unedited, with checksums:
+conductor/tracks/requirements-check_20261122/readings/batch3-pr-a-2026-12-15/).
+A `trivy.yaml` in the working directory (`ignorefile:` or `ignore-policy:`),
+`TRIVY_CONFIG`, a `.trivyignore` and `TRIVY_IGNOREFILE` each hid
+CVE-2022-28346 without the flags and none did with them. `TRIVY_IGNORE_POLICY`
+still hid it with `--config ''` and `--ignorefile ''` given, until
+`--ignore-policy ''` was added, so both scripts pass three flags, not two.
+
+**Live, on #536.**
+- **The drill** (commit 692eeb9): the openfga exception of grafana copied for
+  the zipkin plugin's path with its statement unchanged. Validate run
+  49586961471 was red at its step "accepted-risk lint for the risk treatment
+  lane (Req 6.11, 6.12)" with `risk treatment (Req 6.25): entry 1 repeats the
+  id 'CVE-2026-137181' and the statement of entry 0`. Commit c5f6011 removed
+  the copy.
+- **The scan** (build run 49586961565, the same commit): the changed
+  exceptions file made the pull request build grafana, whose scan step ran
+  `scan-image.sh` with the three flags on the runner's Trivy 0.77.0. The scan
+  gate passed: the openfga finding stayed suppressed by its exception through
+  the explicit `--ignorefile`. The first run of Req 6.70.
+
+**The fix box (F64, Req 6.5).** A cve issue the rescan files from now on asks,
+in its third box, for a version-bump or rebuild pull request that names the
+issue's number in its description or in a comment, with no closing keyword.
+An issue filed before keeps its wording: the rescan rewrites only an issue's
+EPSS and KEV rows.
+
+**The review round.** A read-only reviewer ran the two scripts against Trivy
+0.77.0 offline, old code against new, and found no regression: an exceptions
+file still suppresses, and the closed routes stay closed with `--remote
+--platform` and `--vex` given. Nine findings, eight taken here: three tests
+that a wrong implementation could pass were pinned (the path rule of 6.25 on
+its own, the consumer's flags on the `--vex-oci` path, the fix box's exact
+line); the new error now points at the copy's own line, and two entries
+without a statement are not called one statement written twice; four
+document sentences that said more than was measured were narrowed. The
+ninth went to the owner: environment variables for options the scripts do
+not pass still changed a scan. With all three flags given,
+`TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`, `TRIVY_IGNORE_STATUS` and
+`TRIVY_SCANNERS` each took the reviewer's report from 22 findings to 0, and
+`TRIVY_VEX` applied a document of its own to an image with no compiled
+one; a variable in a step's `env:` block passes every lint.
+
+**The owner's decision B of 2026-12-15.** Of four options (leave it; refuse
+where Trivy starts; override the measured options one by one; lint the job
+and step blocks), the owner chose the refusal: both scripts refuse to start
+Trivy while a `TRIVY_*` variable other than `TRIVY_DB_REPOSITORY`, the
+database's address, is set, and fail naming it. Req 6.70 is reworded
+in #539, which merges before this pull request. On #536: the drill commit d9e7c05 set
+`TRIVY_SKIP_DIRS: usr/local/bin` in the env of build.yml's step "Trivy scan
+(VEX + accepted risk)"; validate stayed green, and build run 49656576035 was
+red at that step on hardened-app with `scan-image: the environment sets
+TRIVY_SKIP_DIRS, Trivy settings other than TRIVY_DB_REPOSITORY, which can hide
+findings, so localhost:5000/mm-weber/dhc/hardened-app:scan was not scanned (Req
+6.70)`. The control commit 0f315d5 removed the setting and kept a comment, so
+the canary built once more: build run 49658482179 scanned hardened-app with
+`TRIVY_DB_REPOSITORY` set, as build.yml and rescan.yml set it, and passed. Commit
+b191598 put build.yml back as on main.
+
+**The cited section names its CVE (F66).** A statement with
+`vulnerable_code_not_in_execute_path` must cite at least one section that
+names its CVE id, or an advisory id (`CVE-`, `GHSA-`, `GO-`) its
+`vulnerability` lists under `aliases`; a citation of the log's title, whose
+section is the whole file, names nothing. The check reads that the section
+names the CVE, not that it is about it: a section that mentions the CVE in
+passing satisfies it (the second review found 10 of the 30 cross-copies of
+the six real citations pass), and that the evidence fits stays with the
+reviewer. The six statements of today pass: each cited section names its own
+CVE.
+
+**Second review.** A read-only reviewer read F66 and decision B as built.
+Taken test-first: a citation of the log's title no longer counts as a
+section; only a list of advisory-id aliases counts; a malformed statement is
+named instead of a traceback; the database's address must be the one the
+policy file declares (`feeds.trivy-db`), so a step that writes another one to
+`$GITHUB_ENV` is refused; and tests that a wrong implementation could pass
+were pinned. Put to the owner: Trivy also starts outside the two scripts, to
+convert the scan report for its attestation (build.yml and
+`scripts/reattest.sh`), where a root `trivy.yaml` with `severity: [CRITICAL]`
+cut the attested report from 22 findings to 6; and environment routes not
+named `TRIVY_` (`XDG_CACHE_HOME` pointing at an empty database gave 0
+findings; `BASH_ENV` runs code before the script).
+
+**Found by the pull request's own checks.** Validate run 49589238806 failed
+at "consumer-smoke unit tests (Req 9.13)": that suite read the order of
+trivy's arguments, which the consumer's three new flags changed. The
+orchestrator had run only the suites of the changed files; the check now
+asks that the `--vex oci` reading was taken, wherever it stands.
+
+## 2026-12-16: restrict-registries in the kind Kyverno 1.20 runs, over three container lists (task 22.4, #541)
+
+**What changed.** `scripts/render-verification.sh` writes
+`policies/restrict-registries.yaml` as a `ValidatingPolicy` of
+`policies.kyverno.io/v1`: each image of the containers, the init containers
+and the ephemeral containers must start with `verification.registry` and a
+slash, a prefix test where the old pattern held a glob. The second of the four
+published policies; the pin stays 1.19.2, which runs both kinds.
+
+**One verdict changes, on purpose.** The old pattern read containers and init
+containers only, so a pod whose ephemeral container (the kind `kubectl debug`
+adds) came from another registry passed. The spec's open question 3 drafted
+the third list, and with no answer the draft stands. The new fixture
+`foreign-ephemeral-pod` was seen failing its row ("Want fail, got pass") under
+1.20.0 and 1.19.2 before the renderer read that list. The four charts pass
+either way: cert-manager 9, grafana 3, hardened-app 3, valkey 3, fail 0, under
+1.19.2, as on main.
+
+**How it is held.** The policy's verdict on all thirteen resources is in
+`policies/tests/next/`, run under Kyverno 1.20 in validate (26 rows with the
+digest rule's), and those rows were seen refused at load against the old-kind
+rendering before the new rendering was committed. A second new fixture,
+`foreign-registry-deployment`, is the Deployment that fails this rule (FR-4):
+it passed at once, and a scratch policy that passes every controller turned
+its row to "Want fail, got pass" while the two passing Deployments stayed
+green. The renderer's suite reads the rendered file's kind, name, prefix and
+lists from the parsed YAML (165 checks), and its hand-edit case now edits the
+namespace prefix, which the old and the new text share. First CI run: validate
+run 49683654964, the drift check, the renderer's suite and both self-tests
+green.
+
+**The live exercises.** Commit 2ab4aa9 widened the committed rendering by
+hand to `startsWith('ghcr.io/')`: validate run 49686343070 red at the step
+"verification renderings drift check (Req 7.8, 7.9)", its annotation on
+`policies/restrict-registries.yaml`: "render-verification:
+policies/restrict-registries.yaml differs from its rendered form (Req 7.9);
+edit catalogue-policy.yaml and re-run scripts/render-verification.sh". The
+chart gate stayed green, since the wider prefix admits every chart. Commit
+ad88e48 restored the file. Commit f2b175a named the hardened-app chart's
+image `docker.io/mm-weber/hardened-app`, its digest unchanged: chart gate run
+49694829895 red at the step "render every chart and gate with kyverno (Req
+4.6)", and validate run 49694829914 red at "renovate config + manager
+fixtures", as drill #323 saw on 2026-10-26; the drift check green at the same
+head. The job log that names the policy is not readable from where this was
+written; the same `kyverno apply` call here, on that commit's rendering of the
+chart under 1.19.2, printed "policy restrict-registries -> resource
+default/Deployment/hardened-app failed", pass 2, fail 1. The next commit
+restored the chart.
+
+## 2026-12-16: the conversion of a scan report starts Trivy as the scan does (batch 3 pull request A, #536)
+
+*No image changes. Conductor track requirements-check_20261122, plan 2.4,
+slices 63 to 66; the owner's answer of 2026-12-16 (option A) on the second
+review of #536; Req 6.70 widened in #539, merged that day.*
+
+**What was open.** Trivy also starts to convert a scan report into the
+image's signed `cosign-vuln` attestation, at release (build.yml) and in the
+daily re-attestation (`scripts/reattest.sh`), and that run read every setting
+the scan no longer reads.
+
+**Measured on Trivy 0.77.0 offline** (the probes and their output under the
+track's readings, batch3-pr-a-convert-2026-12-16), on a report of 22
+findings: a `trivy.yaml` with `severity: [CRITICAL]`, or `TRIVY_SEVERITY`,
+cut the signed record to 6; a `trivy.yaml` with `ignorefile:` or
+`ignore-policy:`, a `.trivyignore`, `TRIVY_IGNOREFILE` or
+`TRIVY_IGNORE_POLICY` each removed a finding; all of them at once left 5.
+With `--config ''`, `--ignorefile ''`, `--ignore-policy ''` and
+`--severity` given, every input and all at once kept 22. The scan stays
+right meanwhile, so nothing turns red: CVE-2026-85280 (#520, HIGH, the three
+cert-manager images from 2026-12-12 to 2026-12-15) would still have been
+filed while their re-signed records left it out.
+
+**What is built.** Both conversions go through
+`scripts/convert-vuln-report.sh`, which reads the policy of the root it is
+given and checks Trivy's environment through `scripts/trivy-env-check.sh`,
+the one check the scan, the consumer check and the conversion now share.
+A third read-only review compared the script's output with a plain
+conversion on 58 real reports (57 of a dry run, one of grafana): identical
+but for the two timestamps. Its first live run is the first release and the
+first re-attestation after the merge.
+
+**Still open, put to the owner.** The rescan's consumer check runs the
+published verification recipe, `trivy image --vex openvex.json ...`, on each
+image as a consumer would, in the checkout and its environment, without the
+flags or the check: a start of Trivy that the widened 6.70 covers.
+
+## 2026-12-16: the restricted standard as Kyverno's nineteen published policies, carried unedited (task 22.5, #543)
+
+**What changed.** `policies/require-nonroot.yaml`, Kyverno's built-in
+`validate.podSecurity` at level restricted, version v1.32, is gone: Kyverno
+1.20 runs no built-in check of the standard. In its place the chart gate and
+the self-test apply `policies/pod-security-vpol/`, Kyverno's nineteen
+published `ValidatingPolicy` files of the standard, copied byte for byte from
+`kyverno/policies` at commit 16957b00faccdec146dc85a6c62a6b27799ba912 (fetched
+fresh on 2026-12-16 and equal to phase 1's measured copy), with a record of
+their source and a `SHA256SUMS`. `scripts/lint-carried.sh` holds each file to
+its line in validate (Req 7.14); moving to a newer commit is register row M35.
+
+**The same verdicts.** On the thirteen fixtures of `policies/tests/` the
+carried set gives under 1.19.2 and 1.20.0 the verdict `require-nonroot` gave
+on main under 1.19.2, every one; on the four charts the gate's call passes
+cert-manager 63, grafana 21, hardened-app 21 and valkey 21, fail 0, under
+both. The one difference phase 1 measured, a pod in its own user namespace
+(`hostUsers: false`) that leaves `runAsNonRoot` unset and runs as UID 0, now
+passes; no chart and no fixture sets `hostUsers` (ADR 0006, point (a), the
+owner's answer A of 2026-12-15). The self-test now holds one failing fixture
+per carried policy, fifteen failing their policy alone and four with their
+restricted twin, and `escalation-deployment`, the Deployment that fails the
+standard (FR-4): 693 checks under each version, each new fail row proved by a
+run with its policy's file left out.
+
+**A detour, found by CI and fixed on the branch.** The check's first version
+read file names out of `sha256sum --check`'s report. The runner's sha256sum,
+a newer GNU coreutils than the devcontainer's 9.1, quotes a name holding a
+space there, so validate run 49712533315 named one file twice; the check now
+reads sha256sum's exit status one line at a time, and the suite's case 15
+holds it under a stand-in that quotes the same way (run 49713625388 then
+showed a fault of that case's own read-back, fixed in 17e5367).
+
+**The live exercises.** Commit 72ab910 changed one byte of the carried
+`disallow-host-path.yaml` (its title, "hostPath" to "hostpath"): validate run
+49716736574 red at the step "carried policies match their recorded checksums
+(Req 7.14)", its annotation on `policies/pod-security-vpol/disallow-host-path.yaml`:
+"lint-carried: policies/pod-security-vpol/disallow-host-path.yaml: differs from
+its recorded checksum in policies/pod-security-vpol/SHA256SUMS; a carried file
+is upstream's text, unedited: restore it from upstream at the commit its folder
+records (Req 7.14)". The chart gate stayed green, a title changing no verdict.
+Commit 85c6d50 restored the file. Commit 199455a set the hardened-app chart's
+`allowPrivilegeEscalation` to true: chart gate run 49717105823 red at the step
+"render every chart and gate with kyverno (Req 4.6)", validate run 49717105796
+green with its checksum step, which shows the restore. The job log that names
+the policy is not readable from where this was written; the same call here, on
+that commit's rendering under 1.19.2, printed "policy
+disallow-privilege-escalation -> resource default/Deployment/hardened-app
+failed", pass 20, fail 1. Commit c3df29f restored the chart.

@@ -57,19 +57,31 @@ func deploySpec(verb string, s componentSpec, version, valuesFile string) (insta
 	return spec, nil
 }
 
-// helmDeploy runs `helm <verb>` for a component, building the argv with the
-// unit-tested install package. Errors carry helm's combined output so a failed
-// deploy is diagnosable from the CI log.
+// helmDeploy runs `helm <verb>` for a component through the unit-tested
+// install.Deploy: an adapted chart's archive is pulled into a temporary
+// directory and checked against upstream.sha256 before helm installs it (F15).
+// Errors carry helm's combined output so a failed deploy is diagnosable from
+// the CI log.
 func helmDeploy(ctx context.Context, verb string, s componentSpec, version, valuesFile string) error {
 	spec, err := deploySpec(verb, s, version, valuesFile)
 	if err != nil {
 		return err
 	}
-	out, err := exec.CommandContext(ctx, "helm", install.Args(spec)...).CombinedOutput()
+	dir, err := os.MkdirTemp("", "dhc-chart-")
 	if err != nil {
-		return fmt.Errorf("helm %s %s: %w\n%s", verb, s.Name, err, out)
+		return err
+	}
+	defer os.RemoveAll(dir)
+	if err := install.Deploy(ctx, spec, dir, run); err != nil {
+		return fmt.Errorf("%s: %w", s.Name, err)
 	}
 	return nil
+}
+
+// run is the install.Runner the suite deploys with: the real command, its
+// combined output.
+func run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
 // helmInstall installs a component's chart at its pinned version and values.

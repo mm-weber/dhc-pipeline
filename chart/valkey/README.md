@@ -1,21 +1,26 @@
 # valkey (hardened adaptation)
 
-Upstream chart `valkey` from https://valkey-io.github.io/valkey-helm, at the version
-[`chart.yaml`](chart.yaml) pins (Renovate moves it, so it is not quoted here),
-consumed unmodified (Req 4.1). All deltas live in
+Upstream chart `valkey` from https://valkey-io.github.io/valkey-helm, at the exact
+version and archive sha256 [`chart.yaml`](chart.yaml) pins (Renovate moves both,
+so they are not quoted here), consumed unmodified (Req 4.1; finding F15). All deltas live in
 [`config/values-hardened.yaml`](config/values-hardened.yaml) and are applied
 with `-f`; no upstream template is edited, forked, or patched.
 
-Render / install:
+Render: pull the pinned archive, check its sha256, render the checked file:
 
 ```bash
-helm template dhc-valkey valkey \
-  --repo https://valkey-io.github.io/valkey-helm \
-  --version "$(yq '.upstream.version' chart/valkey/chart.yaml)" \
-  -f chart/valkey/config/values-hardened.yaml
+c=chart/valkey
+d=$(mktemp -d)
+helm pull valkey --repo https://valkey-io.github.io/valkey-helm \
+  --version "$(yq -r '.upstream.version' $c/chart.yaml)" --destination "$d"
+tgz=$(ls "$d"/*.tgz)   # the single .tgz helm pull wrote
+echo "$(yq -r '.upstream.sha256' $c/chart.yaml)  $tgz" | sha256sum -c -
+helm template dhc-valkey "$tgz" -f $c/config/values-hardened.yaml
 ```
 
-(`scripts/render-chart.sh chart/valkey` is the same command, the way CI runs it.)
+(`scripts/render-chart.sh chart/valkey` does the same, the way CI runs it;
+the e2e installer installs the same checked file. The manual's "Bumping a chart
+pin by hand" says how the version and the sha256 move together.)
 
 **Version note:** this is the valkey project's own chart, so its appVersion
 follows the server release (0.11.0 ships `9.1.1`, 0.12.0 ships `9.1.2`). The
@@ -40,7 +45,7 @@ notes say plainly when auth and persistence are off.
 |---|---|---|
 | `image` → digest-pinned `ghcr.io/mm-weber/dhc/valkey:9.1.x-alpine3.23-compat@sha256:…` | Deploy the hardened catalogue build, not upstream `docker.io/valkey/valkey`; digest-pinned. The chart composes `registry/repository:tag` and strips a trailing `@sha` for its version label, so the digest rides on `tag` | Req 4.2 |
 | `podSecurityContext.runAsUser/runAsGroup/fsGroup: 65532` | The chart defaults to **1000**, an account no catalogue image has | Req 4.3 |
-| `podSecurityContext.runAsNonRoot: true` | Not a chart default at pod level, and `policies/require-nonroot.yaml` reads it exactly there. The container context already sets it; the policy gate does not look at the container | Req 4.3, Req 4.6 |
+| `podSecurityContext.runAsNonRoot: true` | Not a chart default at pod level. The container context already sets it, and the restricted Pod Security Standard of the policy gate (`policies/pod-security-vpol/` since 2026-12-16, task 22.5; `policies/require-nonroot.yaml` from 2026-12-02, finding F16) accepts it at either level as long as no container sets it false; stated at pod level so the pod says it once, as the gate before that date required | Req 4.3, Req 4.6 |
 | `securityContext.runAsUser/runAsGroup: 65532` | Same UID move for the containers. The rest of the container-level restricted set (drop-ALL caps, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `runAsNonRoot: true`) is already upstream default and merges in — this chart arrives harder-by-default than grafana's. `seccompProfile: RuntimeDefault` is upstream default too, but at **pod** level only, and covers both containers from there | Req 4.3 |
 | `readinessProbe.enabled: true` | Readiness is opt-in upstream (the container had none before 0.11.0), so the Service would route to a pod that has not answered yet. The handler is the chart's `valkey-cli ping` exec | Req 4.3 |
 | `dataStorage.enabled: false` | Stated, not inherited — see below | Req 4.4 |
@@ -103,7 +108,7 @@ rest of the catalogue keeps, and `busybox` joins its CVE surface (scanned and
 triaged like any other package — `triage/accepted-risk/valkey-compat.yaml` when
 it comes to that). The runtime image remains the published default and the one
 to deploy anywhere this chart is not involved, per the taxonomy rule in
-[`docs/concepts.md`](../../docs/concepts.md): *deploy the least capable variant
+[the user manual](../../docs/user-manual.md#the-variant-taxonomy): *deploy the least capable variant
 that works.*
 
 The alternative — a fork of the chart with the init container removed — was
@@ -122,8 +127,30 @@ with the measurement re-runnable by
 [`checks/valkey-helm-init-container.sh`](../../triage/upstream/checks/valkey-helm-init-container.sh));
 once upstream ships it, the runtime image can carry this chart and the variant
 retires. `scripts/lint-compat.sh` fails validate the day after `review_by`
-until a dated re-decision lands (Req 4.8), and the daily rescan reports the
-lapse (Req 4.9), so the shell is never simply forgotten.
+(Req 4.8), and the daily rescan reports the lapse (Req 4.9), so the shell is
+never simply forgotten. `review_by` is at most `compat_ceiling` days after
+`decided_at` (`catalogue-policy.yaml`, 92 today) and `decided_at` is not
+after today (finding F17): today's record, 2026-11-23 to 2026-12-24 (31
+days), passes; moving `review_by` to 2027-03-01 without a new `decided_at`
+fails. Inside the ceiling a moved `review_by` needs a new decision too:
+validate compares each pull request and each push to `main` with its base
+(the owner's option B of 2026-12-02), so 2026-12-24 moved alone to
+2027-02-23, `decided_at` still 2026-11-23, is refused with "review_by moved
+from 2026-12-24 to 2027-02-23 but decided_at stayed 2026-11-23; record a new
+decision"; a re-decision with `decided_at` 2026-12-20 and `review_by`
+2027-03-20 passes.
+
+**Re-decided 2026-11-23, for one month.** The first decision (2026-08-25)
+ran to 2026-11-24. Measured again on the chart's 1.0.0 release (2026-11-13,
+`checks/valkey-helm-init-container.sh`): `templates/_pod.tpl` still renders the
+init container unconditionally, from the main container's image, running
+`/scripts/init.sh`; the shell is still needed. Upstream agreed to the ask
+(#247, 2026-09-22) and the pull request for it,
+[valkey-io/valkey-helm#263](https://github.com/valkey-io/valkey-helm/pull/263),
+waited for the 1.0 restructuring, which merged on 2026-10-20 without it; the pull
+request now needs a rebase onto 1.0. The owner kept the variant and chose a short
+date, 2026-12-24, so the rebase is made and the maintainer asked to take it
+within the month; the next re-decision reads where #263 stands.
 
 ## e2e probe (Req 5.5)
 

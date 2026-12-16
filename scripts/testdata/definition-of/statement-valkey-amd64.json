@@ -1,0 +1,62 @@
+{
+ "_type": "https://in-toto.io/Statement/v1",
+ "predicateType": "https://slsa.dev/provenance/v1",
+ "subject": [
+  {
+   "name": "pkg:docker/ghcr.io/mm-weber/dhc/valkey@latest?platform=linux%2Famd64",
+   "digest": {
+    "sha256": "ad8cd99fbe3e8b39ebbecfd67208b78bdae347fbbf18c097a72fce8a1d89b53f"
+   }
+  }
+ ],
+ "predicate": {
+  "buildDefinition": {
+   "buildType": "https://github.com/moby/buildkit/blob/master/docs/attestations/slsa-definitions.md",
+   "externalParameters": {
+    "configSource": {
+     "path": "image.yaml"
+    },
+    "request": {
+     "frontend": "gateway.v0",
+     "args": {
+      "cmdline": "dhi.io/build:2-alpine3.23@sha256:6a1c7de1668d793a3183d4aaef062997e54bc149cee2d1604286f5e1b4aa8340",
+      "source": "dhi.io/build:2-alpine3.23@sha256:6a1c7de1668d793a3183d4aaef062997e54bc149cee2d1604286f5e1b4aa8340"
+     },
+     "secrets": [
+      {
+       "id": "GIT_AUTH_HEADER",
+       "optional": true
+      },
+      {
+       "id": "github_token",
+       "optional": true
+      },
+      {
+       "id": "repository_auth",
+       "optional": true
+      }
+     ],
+     "locals": [
+      {
+       "name": "dockerfile"
+      }
+     ],
+     "root": {
+      "configSource": {
+       "path": "image.yaml"
+      },
+      "request": {
+       "args": {
+        "vcs:localdir:context": "image/valkey",
+        "vcs:localdir:dockerfile": "image/valkey",
+        "vcs:revision": "f2f49af869e5ed6aa3c51ee116fa2f3e88ac220c",
+        "vcs:source": "https://github.com/mm-weber/dhc-pipeline"
+       }
+      }
+     },
+     "compatibilityVersion": 30
+    }
+   }
+  }
+ }
+}

@@ -2,9 +2,13 @@
 # (Req 7.7). Workflows read the release switches at run time; the
 # verification section is the source scripts/render-verification.sh renders
 # policies/verify-catalogue-images.yaml and the consumer snippets from
-# (Req 7.8), drift-checked in validate (Req 7.9); the workflows section is
-# what scripts/lint-workflow-policy.sh holds every literal schedule cron and
-# permissions block against (Req 7.10). Every value here is a fork switch.
+# (Req 7.8), drift-checked in validate (Req 7.9); the workflows section and
+# the top-level runner are what scripts/lint-workflow-policy.sh holds every
+# literal schedule cron, dispatch input, top-level env value, permissions
+# block and job runner against (Req 7.10). Every value here is a fork switch.
+# The file's shape is held by catalogue-policy.schema.yaml (Req 7.12): a new
+# key needs its line there in the same pull request, or validate fails
+# naming the key.
 
 release:
   # Req 2.21 reads enabled; Req 2.4 binds the disabled branch (images stay
@@ -32,6 +36,27 @@ release:
   # run 41311884446 of 2026-11-01, the page job skipped and the served page
   # left with the previous day's data; on again here (LOG 2026-11-01).
   page: true
+  # Req 2.30/7.7: the SLSA provenance mode, one of three (design Decision
+  # 15). off = no provenance is attested, a digest releases with every other
+  # signature and attestation unchanged, and the rescan states that
+  # provenance is off and verifies none; the position for a repository
+  # GitHub offers no artifact attestations to. report = every released
+  # digest and each of its platform manifests carries provenance from the
+  # platform's signed claims (Req 2.9, 2.27), and the rescan reports daily,
+  # per supported digest, whether that provenance would be admitted, without
+  # failing on an absent one (Req 2.29). required = attested the same way,
+  # and the verification policy admits an image only with it (Req 2.28). In
+  # report and required a digest whose provenance cannot be attested gets
+  # no tag (Req 2.9). Written unquoted and in lower case: a bare off is a
+  # boolean to one of the two YAML readers in play, so
+  # scripts/release-policy.sh returns the text as written and refuses
+  # anything outside the three. Task 18.7 (track slsa-build-l2_20261028,
+  # Decision 13's switch rule) set it to off for one dispatched release,
+  # build run 44763409487 of 2026-11-20 (valkey-compat released with its
+  # signature and every other attestation and no provenance statement), and
+  # one rescan, run 44764641823, whose status said that provenance is off;
+  # report again here the same day.
+  provenance: report
   # Req 2.14's daily rebuild cron; task 9.2 wires it into build.yml as the
   # literal GitHub requires, and lint-workflow-policy keeps the two equal.
   # Before the 06:17 rescan so the rescan sees fresh digests.
@@ -53,7 +78,8 @@ release:
 # entry naming no image/<name>/image.yaml, a duplicate, or an
 # empty list is refused by name rather than read as "nothing to do".
 # Deactivating a definition means removing its line (and its proofs entry
-# below, if it declared one), and only that: no new
+# below, if it declared one, and its product record below, commented out
+# where it stands with the date and the pull request), and only that: no new
 # digest is pushed and no new tag applied for it (Req 1.15), a bump PR
 # touching it fails validation (Req 1.16), while its already-published tags
 # keep every tag-driven plane (enumeration, daily scans, attestations,
@@ -72,6 +98,34 @@ active_set:
   - valkey
   - valkey-compat
 
+# Finding F8 (requirements check): the published pairs that left the tree.
+# The daily checks build their repository list from image/*/image.yaml, so a
+# deleted or renamed definition directory, or a changed image: line, takes its
+# old repository out of every one of them while its tags can still be pulled.
+# An entry records one such pair: the definition directory, the full
+# repository its image: line named (no tag, no digest), the day it left and
+# why. On a pull request scripts/lint-removed.sh compares the tree with the
+# pull request's base, on a push to main with the commit before the push, and
+# fails when a pair disappears without an entry; the
+# daily scripts/check-removed.sh asks every repository listed here for its
+# tags as an anonymous consumer and fails the rescan naming any still served
+# (a repository a current definition publishes to is the rescan's own). An
+# entry may carry served_by: upstream, its one value: the repository is
+# upstream's, in a fork that moved its image: lines. The daily check does not
+# ask a repository of which every entry is marked. Nothing checks the mark: on
+# a repository of the fork's own it hides the tags still served there. An
+# entry is never dropped, with one exception: publishing the same pair again
+# removes it, and the lint refuses an entry for a pair the tree publishes. No
+# check knows whether a pair ever existed, and a wrong entry cannot be dropped
+# once merged, so a new entry is checked before the merge.
+# scripts/definition-lib.sh's removed_pairs and removed_upstream read the list
+# through one validation.
+removed:
+  - definition: drill-app
+    repository: ghcr.io/mm-weber/dhc/drill-app
+    date: 2026-11-08
+    reason: the live-drill fixture, retired with pull request 378 (task 16.16)
+
 # Req 5.8 to 5.10 (task 17.2; design Decision 14): how each active definition
 # is proved functional. No entry means chart: a chart under chart/ names the
 # definition under deploys: and declares the probe the e2e suite runs once
@@ -81,25 +135,109 @@ active_set:
 # entry by name on every validation run, so the gap is never silent
 # (Req 5.9). A kind the lint does not implement, an entry naming a definition
 # outside the active set, a none without a reason, or a none for a definition
-# a chart deploys is refused by name (Req 5.10); design Decision 14 names
-# smoke as the next kind. scripts/definition-lib.sh's proof_entries is the
+# a chart deploys is refused by name (Req 5.10). A smoke check is no kind of
+# proof (design Decision 14, amended 2026-12-15): it is declared under
+# smoke:, beside the proof. scripts/definition-lib.sh's proof_entries is the
 # one reader. The reference instance declared one, the drill definition
 # (task 16.2), which no chart would ever deploy, until its retirement (task
 # 16.16, LOG 2026-11-07); every active definition is chart-proved. A fork
 # adds entries here; onboarding adds one and removes it with the chart.
 proofs: {}
 
+# Req 7.16 (task 21.6): the product record of each active definition, keyed
+# by its name. A record holds two things and nothing else: its kind, how its
+# software arrives (compile-from-source or tarball-repackage, the manual's
+# archetypes), and its proof of origin, the class its `# authenticity:`
+# comment states. The update track stays in renovate.json5, and each
+# definition's `# authenticity:` comment stays beside its source, where the
+# update scripts write it (the owner's choice A of 2026-12-11). A definition
+# taken out of the active set takes its record along, commented out where it
+# stands with the date and the pull request, so the earlier record can be
+# compared with the definition when it returns (the owner's answer of
+# 2026-12-11). scripts/lint-products.sh holds every active definition to its
+# record in validation (Req 7.16): a record missing or stray, a word it does
+# not know, a source address the kind's Renovate rule does not read, and a
+# proof the kind does not admit or the definition's comment does not state
+# each fail by the definition's name.
+products:
+  cert-manager-cainjector: {kind: compile-from-source, origin_proof: signed-tag}
+  cert-manager-controller: {kind: compile-from-source, origin_proof: signed-tag}
+  cert-manager-webhook: {kind: compile-from-source, origin_proof: signed-tag}
+  grafana: {kind: tarball-repackage, origin_proof: cross-origin-checksum}
+  hardened-app: {kind: compile-from-source, origin_proof: signed-commit}
+  valkey: {kind: compile-from-source, origin_proof: signed-commit}
+  valkey-compat: {kind: compile-from-source, origin_proof: signed-commit}
+
+# Req 5.11 to 5.14, 7.7 (task 17.5): the smoke check of each active
+# definition, keyed by its name as `products:` is. A check is the start its
+# image is put through once before it is published, on a pull request and on
+# every platform of a release, before any scan, signature or tag
+# (scripts/smoke.sh): `text` is what the start must print within 60 seconds,
+# `${VERSION}` standing for the definition's version, `args` the arguments it
+# is started with, and `entrypoint`, written only where the image's own must
+# be replaced, the program it is started as. Each check is a start measured
+# on 2026-12-15 against the published image (the table of
+# conductor/tracks/smoke-proof_20261215/spec.md, FR-3). grafana replaces its
+# entrypoint: its own is `grafana server` with two flags, so `--version`
+# given to it starts the whole server. The three cert-manager images start
+# with no arguments, since their binaries have no version flag: started bare
+# they log their version, then exit 1 without a cluster, and the exit code is
+# not judged (Req 5.12). valkey's text ends with a blank, so v=9.2.2 never
+# matches v=9.2.20. hardened-app is a server that keeps running; the start
+# removes it once the text appears. A pull request that changes a check
+# builds that definition (Req 5.14). A definition taken out of the active
+# set takes its check along, commented out where it stands with the date and
+# the pull request, as its product record. scripts/lint-smoke.sh holds every
+# active definition to its check and every check to an active definition
+# (Req 5.13).
+smoke:
+  cert-manager-cainjector: {args: [], text: 'version="v${VERSION}"'}
+  cert-manager-controller: {args: [], text: 'version="v${VERSION}"'}
+  cert-manager-webhook: {args: [], text: 'version="v${VERSION}"'}
+  grafana: {entrypoint: [grafana], args: [--version], text: 'grafana version ${VERSION}'}
+  hardened-app: {text: 'hardened-app ${VERSION} listening on :8080'}
+  valkey: {args: [--version], text: 'v=${VERSION} '}
+  valkey-compat: {args: [--version], text: 'v=${VERSION} '}
+
+# Finding F17 (requirements check; the owner's decision of 2026-11-24): how
+# far a compat decision's review_by may run from its decided_at (Req 4.8),
+# whole days written as <n>d. The accepted-risk pattern: an exception's
+# expired_at is bounded from its decided_at, so moving the date alone never
+# clears a lapse, and scripts/lint-compat.sh holds chart/*/chart.yaml's
+# compat: block to the same rule; only a new decided_at, a dated
+# re-decision, moves the clock. A decided_at after today is refused too. A
+# missing or malformed value is refused by name, never read as a default.
+compat_ceiling: 92d
+
 verification:
   # The registry namespace the four registry criteria bind through (Req 2.2,
-  # 2.7, 2.21, 2.23): build.yml refuses a definition publishing outside it,
+  # 2.7, 2.21, 2.23): scripts/lint-definition-registry.sh holds every
+  # definition's image: line to it in validate, and build.yml's step meta
+  # calls it for the definition its job builds (Req 7.15, task 21.4);
   # check-visibility.sh probes under it, and the two Kyverno policies
-  # (verify-catalogue-images, restrict-registries) render their image globs
-  # from it. Placed inside this section because the rendering needs it for
-  # the imageReferences glob (review 4.7; placed here by task 14.1).
+  # (verify-catalogue-images, restrict-registries) render their image checks
+  # from it, a glob in the first, a prefix test in the second. Placed
+  # inside this section because the rendering needs it for the
+  # imageReferences glob (review 4.7; placed here by task 14.1).
   # policies/tests/resources.yaml names the reference namespace literally,
-  # the one fixture a fork edits together with this value.
+  # the one fixture a fork edits together with this value. The host,
+  # ghcr.io, is not read from here: the two logins (build.yml, rescan.yml)
+  # and the e2e cluster's pull credentials name it as text, because they
+  # pass GitHub's own token, which only GitHub's registry accepts; a move
+  # to another registry edits those three places with their credentials
+  # (register row M34 in docs/CONVENTIONS.md).
   registry: ghcr.io/mm-weber/dhc
   issuer: https://token.actions.githubusercontent.com
+  # The transparency log, the public record every signature is entered in
+  # (Req 7.7, 7.13; task 21.3). scripts/render-verification.sh writes it as
+  # every attestor's log address in the rendered admission policy, and
+  # scripts/reattest.sh asks this log whether a replaced attestation's entry
+  # is still retained. It does not set the log cosign itself signs to and
+  # verifies against: no cosign call in this repository names a log, cosign
+  # takes it from its own configuration. A fork with a private Sigstore
+  # changes a trust root, a certificate authority and a log together, so it
+  # edits this key and sets up cosign itself.
+  rekor: https://rekor.sigstore.dev
   # Roles are attestor lists a fork extends; no role is widened (Req 2.23).
   roles:
     releaser:
@@ -115,6 +253,23 @@ verification:
     attestations:
       spdxjson: [releaser]
       openvex: [releaser, re-attester]
+  # Req 2.28 (task 18.5; ADR 0005, decision 5): what a SLSA provenance
+  # statement has to say to be admitted, beside being signed by the releaser
+  # under the issuer above. Each value is compared for equality with one
+  # field of the statement: the release's self-check and the rescan's
+  # coverage read them here (scripts/check-provenance.sh), and so do the
+  # rendered policy rule, where release.provenance is required, and the
+  # consumer step. A fork edits these five together with the releaser's
+  # identity: the builder identity is that identity, and the three below the
+  # build type are its parts.
+  provenance:
+    predicate_type: https://slsa.dev/provenance/v1
+    expectations:
+      builder_identity: https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main
+      build_type: https://actions.github.io/buildtypes/workflow/v1
+      source_repository: https://github.com/mm-weber/dhc-pipeline
+      workflow_path: .github/workflows/build.yml
+      ref: refs/heads/main
   # Req 2.24's must-reject control for the daily proof (task 9.6): a digest
   # under a catalogue repository (so imageReferences match it) that carries
   # no signature. The amd64 child manifest of grafana:13.0.4-alpine3.23,
@@ -149,7 +304,7 @@ triage:
   expiry_warning: 14d
   # The KEV catalogue both arms fetch; an outage fails the pull request and
   # the rescan by name rather than evaluating without it (Req 6.59, 6.60).
-  kev_feed: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+  kev_feed: &kev_feed https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
   # Task 16.8: the substitutes a dispatched rescan fetches in place of the
   # KEV feed, by the `drill` input's name, read through `triage-policy.sh
   # drill-feed` and nowhere else. kev-outage names an address under .invalid
@@ -181,6 +336,40 @@ triage:
     supported_set: "the digests each definition's current tags: reference"
     superseded: "scanned and attested daily; outside issue scope"
 
+# Finding F36 (requirements check; the owner's decision of 2026-11-29): the
+# feeds the catalogue reads at run time, each name with the address the code
+# fetches it from. scripts/lint-trust-table.sh reads the names and fails when
+# one has no row in the trust-boundary table of docs/user-manual.md.
+# Since task 21.3 (Req 7.13) each address here is the one the code uses, and
+# no script keeps a default of its own; the reader is named per entry. A
+# script reads its address from this file when it runs. A scanner is told its
+# database through a workflow's top-level `env:` block, which GitHub reads as
+# written: that line stays in the workflow, its declaration under `workflows`
+# below is an alias of the feed, and scripts/lint-workflow-policy.sh fails
+# validation when the two differ (Req 7.10).
+# Example: a fork that mirrors the Trivy database changes the trivy-db line
+# below and TRIVY_DB_REPOSITORY in build.yml and rescan.yml; a forgotten one
+# fails validate naming the workflow and the variable.
+# The schema names the four feeds, so a fifth needs its line there.
+feeds:
+  # The CISA KEV catalogue: the same node as triage.kev_feed above, which is
+  # what both scan arms fetch (Req 6.59, 6.60), read through
+  # scripts/triage-policy.sh.
+  cisa-kev: *kev_feed
+  # FIRST's EPSS API, asked once per rescan (F18). scripts/epss-lookup.sh
+  # reads this key and ends with exit 2 when it is missing or empty.
+  first-epss: https://api.first.org/data/v1/epss
+  # Trivy's vulnerability database, an OCI artifact: TRIVY_DB_REPOSITORY in
+  # build.yml and rescan.yml, each declared below as an alias of this value
+  # (Req 6.55, 7.10).
+  trivy-db: &trivy_db ghcr.io/aquasecurity/trivy-db:2
+  # Grype's vulnerability database: GRYPE_DB_UPDATE_URL in build.yml and
+  # rescan.yml, declared below the same way. The value is grype's own default
+  # update-url (read with 'grype config' on 2026-12-03, and on the pinned
+  # grype 0.122.1 on 2026-12-08), so it changes no scan. If a later grype
+  # moves its default, this line keeps the old address until it is edited.
+  grype-db: &grype_db https://grype.anchore.io/databases
+
 # Req 9.11 (task 13.4): the VEX consumers, a declared list with exactly one
 # authoritative. The authoritative consumer is the one both scan arms gate
 # on and the one the daily smoke test asserts suppressions in; every other
@@ -192,7 +381,10 @@ triage:
 # A fork adds a consumer here and an adapter case there (Docker Scout is
 # the example the review named: credentials, a third pinned CLI); the
 # `gating` switch, off here, is what a fork flips to fail a run on a
-# divergence (design Decision 10's rejected-for-now option). The
+# divergence (design Decision 10's rejected-for-now option): the PR leg's
+# "VEX portability gate", the rescan's portability step and the consumer
+# smoke test each fail on it (finding F34). A block that was not written
+# fails all three whatever the switch says (finding F33). The
 # authoritative consumer is trivy by name (Req 6.1 as amended by review D5):
 # the gate is built on Trivy's ignore file and suppressed-finding
 # reporting, so marking another consumer authoritative is a refusal until a
@@ -205,10 +397,26 @@ consumers:
       authoritative: false
   gating: false
 
+# The runner of every job (Req 7.7, 7.10; task 21.5): the machine GitHub
+# starts the job on, written as GitHub takes a workflow's `runs-on:`, one
+# label, a list of labels, or a group with its labels. GitHub reads that
+# line as written, so it cannot come from here at run time: each job keeps
+# its line, and scripts/lint-workflow-policy.sh holds every one equal to
+# this value and names each job that differs. A job that runs elsewhere
+# declares its own under `workflows.<file>.jobs.<job>.runs-on`, with its
+# reason, as e2e.yml's job e2e does. A fork on machines of its own, say
+# [self-hosted, linux], edits this one line; validate then names every job
+# still on ubuntu-latest until its workflow line follows.
+runner: ubuntu-latest
+
 # Req 7.10's declared map: schedule cron and permissions per workflow, plus
-# explicit per-job permissions blocks. Jobs without an entry inherit the
-# workflow default and need none. Each workflow_dispatch input is declared
-# here too, held equal by lint-workflow-policy.sh (task 16.8, Req 7.10).
+# a job's entry under `jobs` where the job carries a permissions block of
+# its own, runs elsewhere than `runner` above, or both. Jobs without an
+# entry inherit the workflow default and run on `runner`. Each
+# workflow_dispatch input is declared here too, held equal by
+# lint-workflow-policy.sh (task 16.8, Req 7.10).
+# So is each variable of a workflow's top-level `env:` block, under `env`; a
+# workflow without the block leaves the key out (task 21.3, Req 7.10).
 workflows:
   build.yml:
     schedule: *build_cron # the literal trigger in build.yml, held equal here
@@ -216,6 +424,11 @@ workflows:
       image:
         required: false
         type: string
+    env:
+      # The literal lines in build.yml, held equal here; each address's home is
+      # its feed above, feeds.trivy-db and feeds.grype-db.
+      TRIVY_DB_REPOSITORY: *trivy_db
+      GRYPE_DB_UPDATE_URL: *grype_db
     permissions:
       contents: read
     jobs:
@@ -224,6 +437,7 @@ workflows:
           contents: read
           packages: write
           id-token: write
+          attestations: write # GitHub's provenance statement for a release (Req 2.27, 2.30)
   rescan.yml:
     schedule: "17 6 * * *"
     inputs:
@@ -231,11 +445,17 @@ workflows:
         type: choice
         options: [none, kev-outage, kev-synthetic]
         default: none
+    env:
+      # The literal lines in rescan.yml, held equal here; each address's home is
+      # its feed above, feeds.trivy-db and feeds.grype-db.
+      TRIVY_DB_REPOSITORY: *trivy_db
+      GRYPE_DB_UPDATE_URL: *grype_db
     permissions:
       contents: read
       packages: write # re-attestation pushes .att manifests (task 10.3, Req 6.42, 6.43)
       id-token: write # keyless signing as the re-attester role
       issues: write
+      vulnerability-alerts: read # the actions-alerts step reads the Dependabot alerts (review F14, Req 3.14)
     jobs:
       page:
         permissions:
@@ -271,6 +491,10 @@ workflows:
     schedule: null
     permissions:
       contents: read
+  pr-body.yml:
+    schedule: null
+    permissions:
+      contents: read
   chart.yml:
     schedule: null
     permissions:
@@ -284,3 +508,36 @@ workflows:
     permissions:
       contents: read
       packages: read
+    jobs:
+      e2e:
+        # Pinned on 2026-11-02 while ubuntu-latest moves to Ubuntu 26.04: kind
+        # 0.33.0 cannot load what that Docker saves (kind issue 3795). A label
+        # pins the OS line, not the image; the lift is a todo item. Held equal
+        # to e2e.yml's line by scripts/lint-workflow-policy.sh.
+        runs-on: ubuntu-24.04
+
+# Req 9.8 (requirements check F32, the owner's option 1 of 2026-11-28): what
+# the committed ruleset export .github/rulesets/<ruleset>.json must keep
+# requiring. check-governance.sh holds the export equal to the live ruleset;
+# scripts/lint-governance-policy.sh holds the export to this declaration:
+# every check below required (each a job name in some workflow), every rule
+# type below present, and the strict up-to-date setting on. Extra checks or
+# rules in the export are allowed.
+governance:
+  ruleset: main_sec
+  required_checks:
+    - "yamllint, pin lint, policy tests"
+    - go module (e2e)
+    - go module (rescan tool)
+    - render + policy gate
+    - e2e gate
+    - build gate
+    - PR body
+  required_rules:
+    - pull_request
+    - required_status_checks
+    - required_signatures
+    - required_linear_history
+    - non_fast_forward
+    - deletion
+    - code_scanning

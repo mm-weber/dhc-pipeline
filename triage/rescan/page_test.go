@@ -3,6 +3,7 @@ package rescan
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // The catalogue page (Req 6.61; task 15.8): one card per definition drawn
@@ -51,7 +52,7 @@ func pageDefinitions() []Definition {
 func TestBuildPage_OneCardPerDefinition(t *testing.T) {
 	p := BuildPage(pageStatus(), pageDefinitions(), []Expiry{
 		{Definition: "grafana", Message: "CVE-2026-3 expires in 9 days (2026-09-18)"},
-		{Definition: "valkey-compat", Lapsed: true, Message: "CVE-2026-9 expired_at 2026-09-01 is in the past"},
+		{Definition: "valkey-compat", Lapsed: true, Message: "CVE-2026-9 has lapsed: expired_at 2026-09-01 is the first day without coverage"},
 	})
 	if len(p.Cards) != 3 || p.Cards[0].Name != "grafana" || p.Cards[2].Name != "valkey-compat" {
 		t.Fatalf("one card per definition, declared order: %+v", p.Cards)
@@ -128,5 +129,406 @@ func TestRenderCataloguePage_NoDefinitionsIsNamed(t *testing.T) {
 	html := RenderCataloguePage(BuildPage(pageStatus(), nil, nil))
 	if !strings.Contains(html, "no definitions were listed") {
 		t.Errorf("an empty definitions list is named on the page, not an empty grid")
+	}
+}
+
+// The package of each row (owner's decision of 2026-11-29: one row per
+// repository, finding id and package): both tables carry a Package column
+// directly after the finding id, showing the package identity without its
+// leading "pkg:" and "n/a" for a row whose report named no package. Two
+// packages of one id are two table rows, and the cards count rows, so the
+// same id under investigation on two packages counts twice.
+func TestRenderPage_ShowsThePackageOfEachRow(t *testing.T) {
+	s := StatusData{
+		SchemaVersion: 1, GeneratedAt: "2026-09-09",
+		Policy: StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14},
+		Repositories: []RepoStatus{
+			{Repository: grafanaRepo, Digests: []DigestStatus{{Digest: grafanaIdx, Tags: []string{"13-alpine3.23"}, Scanned: true, Document: true}}}},
+		Findings: []FindingClock{
+			{Repository: grafanaRepo, ID: "CVE-2026-7", Package: "pkg:golang/stdlib", Severity: "HIGH", Digests: []string{grafanaIdx}, Status: "undecided", FirstSeen: "2026-09-01T00:00:00Z", AgeDays: days(8), CeilingDays: days(90)},
+			{Repository: grafanaRepo, ID: "CVE-2026-7", Package: "pkg:apk/alpine/openssl", Severity: "HIGH", Digests: []string{grafanaIdx}, Status: "undecided", FirstSeen: "2026-09-05T00:00:00Z", AgeDays: days(4), CeilingDays: days(90)},
+			{Repository: grafanaRepo, ID: "CVE-2026-8", Severity: "HIGH", Digests: []string{grafanaIdx}, Status: "decided", Decision: "affected", FirstSeen: "2026-09-01T00:00:00Z", Decided: "2026-09-03T00:00:00Z", DaysToDecision: days(2)},
+			{Repository: grafanaRepo, ID: "CVE-2026-9", Package: "pkg:golang/github.com/getkin/kin-openapi", Severity: "HIGH", Status: "fixed", FirstSeen: "2026-08-01T00:00:00Z", Fixed: "2026-08-11", DaysToFix: days(10)},
+			{Repository: grafanaRepo, ID: "CVE-2026-10", Severity: "HIGH", Status: "fixed", FirstSeen: "2026-08-01T00:00:00Z", Fixed: "2026-08-11", DaysToFix: days(10)},
+		},
+	}
+	p := BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13-alpine3.23"}}}, nil)
+
+	// The control: counts are per row. One id on two packages, both
+	// undecided, is two findings on the card, beside the row without a package.
+	g := p.Cards[0]
+	if g.Severities[1].Severity != "HIGH" || g.Severities[1].Count != 3 || g.Severities[1].Undecided != 2 || g.Undecided != 2 || g.Fixed != 2 {
+		t.Errorf("the card counts rows, two packages of one id counting twice: %+v", g)
+	}
+
+	html := RenderCataloguePage(p)
+	if got := strings.Count(html, "<th>Finding</th><th>Package</th>"); got != 2 {
+		t.Errorf("the open and the fixed table each carry a Package column directly after the finding id: found %d of 2", got)
+	}
+	for _, want := range []string{
+		// Two packages of one id are two rows, each naming its package.
+		"<td>CVE-2026-7</td><td>golang/stdlib</td>",
+		"<td>CVE-2026-7</td><td>apk/alpine/openssl</td>",
+		// A row without a package says so.
+		"<td>CVE-2026-8</td><td>n/a</td>",
+		// The fixed table, the same two cases.
+		"<td>CVE-2026-9</td><td>golang/github.com/getkin/kin-openapi</td>",
+		"<td>CVE-2026-10</td><td>n/a</td>",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(html, "pkg:") {
+		t.Errorf("the package is shown without its leading \"pkg:\"")
+	}
+	if got := strings.Count(html, "<td>CVE-2026-7</td>"); got != 2 {
+		t.Errorf("two packages of one id render as two table rows: found %d", got)
+	}
+}
+
+// The card draws each digest's attestation word (F69, Req 6.64; task 17), not
+// a yes or no read from whether a document was compiled today. grafana 13.1.2
+// (sha256:9f8e...) whose arm64 scan failed was skipped by the re-attestation
+// with an OpenVEX attestation shown on it: it reads "not scanned, attested
+// earlier, not re-checked today", never "not attested".
+func TestRenderCataloguePage_DrawsTheAttestationOfEachDigest(t *testing.T) {
+	const skipped = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+	s := StatusData{
+		SchemaVersion: 1, GeneratedAt: "2026-12-05",
+		Policy: StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14},
+		Repositories: []RepoStatus{
+			{Repository: grafanaRepo, Digests: []DigestStatus{{Digest: skipped, Tags: []string{"13.1.2-alpine3.23"}, Platforms: []string{"linux/amd64", "linux/arm64"},
+				Scanned: false, Document: false, Attestation: "attested earlier, not re-checked today"}}}},
+	}
+	p := BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.2-alpine3.23"}}}, nil)
+	if len(p.Cards) != 1 || len(p.Cards[0].Digests) != 1 || p.Cards[0].Digests[0].Attestation != "attested earlier, not re-checked today" {
+		t.Fatalf("the card digest carries the status's attestation: %+v", p.Cards)
+	}
+	html := RenderCataloguePage(p)
+	if !strings.Contains(html, "attested earlier, not re-checked today") {
+		t.Errorf("the skipped digest reads \"attested earlier, not re-checked today\" on its card")
+	}
+	if strings.Contains(html, ">not attested<") {
+		t.Errorf("a digest the registry shows attested is not drawn as \"not attested\"")
+	}
+}
+
+// Each attestation word is drawn in its style (F69, Req 6.64; review of PR
+// C): a digest re-attested today reads "attested" in the green style, and a
+// digest whose re-attestation failed reads "not re-attested today" with the
+// step that failed, in the red style. Status data written before F69 has no
+// "attestation" on its digests and is drawn from "document" as before:
+// "attested" green, "not attested" red. Example: grafana@sha256:837727...
+// re-attested today; valkey@sha256:1a2b... failed at the compile step.
+func TestRenderCataloguePage_DrawsEachAttestationWordInItsStyle(t *testing.T) {
+	policy := StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14}
+	defs := []Definition{
+		{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}},
+		{Name: "valkey", Active: true, Repository: valkeyRepo, Tags: []string{"9-alpine3.23"}},
+	}
+	today := StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-05", Policy: policy,
+		Repositories: []RepoStatus{
+			{Repository: grafanaRepo, Digests: []DigestStatus{{Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Platforms: []string{"linux/amd64", "linux/arm64"},
+				Scanned: true, Document: true, Attestation: "attested"}}},
+			{Repository: valkeyRepo, Digests: []DigestStatus{{Digest: failedValkeyIdx, Tags: []string{"9-alpine3.23"}, Platforms: []string{"linux/amd64"},
+				Scanned: true, Document: false, Attestation: "not re-attested today", AttestationFailed: "compile"}}}}}
+	// the same two digests as data written before F69 carries them: no
+	// "attestation" key, only "document"
+	before, err := ParseStatus([]byte(`{"schema_version":1,"generated_at":"2026-11-20",` +
+		`"policy":{"aperture":["CRITICAL","HIGH"],"ceilings_days":{"CRITICAL":30,"HIGH":90},"kev_ceiling_days":14},"repositories":[` +
+		`{"repository":"` + grafanaRepo + `","digests":[{"digest":"` + grafanaIdx + `","tags":["13.1.5-alpine3.23"],"platforms":["linux/amd64","linux/arm64"],"scanned":true,"document":true}]},` +
+		`{"repository":"` + valkeyRepo + `","digests":[{"digest":"` + failedValkeyIdx + `","tags":["9-alpine3.23"],"platforms":["linux/amd64"],"scanned":true,"document":false}]}],` +
+		`"findings":[],"aggregates":{"findings":0,"undecided":0,"over_ceiling":0,"decided":0,"fixed":0}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// line is one digest's line on its card, from its short digest to the
+	// end of the list item
+	line := func(t *testing.T, html, digest string) string {
+		t.Helper()
+		at := strings.Index(html, shortDigest(digest))
+		if at < 0 {
+			t.Fatalf("%s is not drawn on the page", digest)
+		}
+		end := strings.Index(html[at:], "</li>")
+		if end < 0 {
+			t.Fatalf("the line of %s does not end", digest)
+		}
+		return html[at : at+end]
+	}
+	for _, c := range []struct {
+		name   string
+		s      StatusData
+		digest string
+		want   string
+	}{
+		{"re-attested today: attested, green", today, grafanaIdx, `<span class="yes">attested</span>`},
+		{"failed at the compile step: not re-attested today (compile), red", today, failedValkeyIdx, `<span class="no">not re-attested today (compile)</span>`},
+		{"before F69, a document: attested, green", before, grafanaIdx, `<span class="yes">attested</span>`},
+		{"before F69, no document: not attested, red", before, failedValkeyIdx, `<span class="no">not attested</span>`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := line(t, RenderCataloguePage(BuildPage(c.s, defs, nil)), c.digest)
+			if !strings.Contains(got, c.want) {
+				t.Errorf("%s is drawn %s; got %q", c.digest, c.want, got)
+			}
+		})
+	}
+}
+
+// A removed repository's row is on no list and on no card of the catalogue
+// page (Req 6.68, added 2026-12-06; PR G item 39). The status issue lists such
+// a row apart, folded; the page shows it nowhere: neither among the open
+// findings nor among the fixed ones, and no card counts it. A card is a
+// definition and a repository on the removed list has none, so the case is
+// built with a definition still naming the repository: the removed row names
+// no digest, and a row naming no digest counts on every card of its
+// repository, so only its status keeps it off that card. Example: drill-app,
+// on the removed list since 2026-11-08, has CVE-2025-30204 (HIGH, golang-jwt)
+// first seen 2026-10-18; on 2027-01-20 its row reads removed, and the page
+// lists it nowhere and counts it on no card, while grafana's undecided finding
+// of the day is listed and counted as before. The control: the same row
+// reading undecided is in the open list and on the card.
+func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
+	const (
+		drill       = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08
+		removed     = "CVE-2025-30204"                 // HIGH, golang-jwt, first seen 2026-10-18
+		jwt         = "pkg:golang/github.com/golang-jwt/jwt/v5"
+		grafanaOpen = "CVE-2026-100360" // in grafana's report today, undecided since 2027-01-10
+	)
+	build := func(status string) Page {
+		s := StatusData{
+			SchemaVersion: 1, GeneratedAt: "2027-01-20T06:00:00Z",
+			Policy: StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14},
+			Repositories: []RepoStatus{
+				{Repository: grafanaRepo, Digests: []DigestStatus{{Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Platforms: []string{"linux/amd64", "linux/arm64"},
+					Scanned: true, Document: true, Attestation: "attested"}}}},
+			Findings: []FindingClock{
+				{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx}, Status: "undecided",
+					FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(10), CeilingDays: days(90)},
+				// as BuildStatus carries a removed row: no digest, no age, no ceiling
+				{Repository: drill, ID: removed, Package: jwt, Severity: "HIGH", Status: status, FirstSeen: "2026-10-18T00:00:00Z",
+					Attested: &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision"}},
+			},
+			Aggregates: StatusAggregates{Findings: 1, Undecided: 1, OldestUndecidedDays: days(10)},
+		}
+		p := BuildPage(s, []Definition{
+			{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}},
+			// a definition still naming drill-app's repository: the card that could count the row
+			{Name: "drill-app", Active: false, Repository: drill, Tags: []string{"0-alpine3.23"}},
+		}, nil)
+		if len(p.Cards) != 2 || p.Cards[0].Name != "grafana" || p.Cards[1].Name != "drill-app" {
+			t.Fatalf("one card per definition, declared order: %+v", p.Cards)
+		}
+		return p
+	}
+	listed := func(rows []FindingClock, id string) bool {
+		for _, f := range rows {
+			if f.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	high := func(c Card) SeverityCount {
+		for _, sc := range c.Severities {
+			if sc.Severity == "HIGH" {
+				return sc
+			}
+		}
+		return SeverityCount{}
+	}
+
+	// The control: the same row reading undecided is in the open list and
+	// counted on drill-app's card, so the card is one that could count it.
+	ctl := build("undecided")
+	if !listed(ctl.Open, removed) || high(ctl.Cards[1]).Count != 1 || ctl.Cards[1].Undecided != 1 ||
+		!strings.Contains(RenderCataloguePage(ctl), "<td>"+removed+"</td>") {
+		t.Fatalf("control: drill-app's %s reading undecided is in the open list and on drill-app's card; open %+v, card %+v", removed, ctl.Open, ctl.Cards[1])
+	}
+
+	p := build("removed")
+	if listed(p.Open, removed) {
+		t.Errorf("drill-app's removed %s is not in the page's open list; got %+v", removed, p.Open)
+	}
+	if listed(p.Fixed, removed) {
+		t.Errorf("drill-app's removed %s is not in the page's fixed list; got %+v", removed, p.Fixed)
+	}
+	if len(p.Open) != 1 || p.Open[0].ID != grafanaOpen || len(p.Fixed) != 0 {
+		t.Errorf("the open list is grafana's %s alone and the fixed list is empty; got open %+v, fixed %+v", grafanaOpen, p.Open, p.Fixed)
+	}
+	d := p.Cards[1]
+	for _, sc := range d.Severities {
+		if sc.Count != 0 || sc.Undecided != 0 || sc.OverCeiling != 0 {
+			t.Errorf("drill-app's card counts no %s finding: the removed %s counts on no card; got %+v", sc.Severity, removed, sc)
+		}
+	}
+	if d.Undecided != 0 || d.OverCeiling != 0 || d.Fixed != 0 {
+		t.Errorf("drill-app's card: undecided 0, over ceiling 0, fixed 0; got undecided %d, over ceiling %d, fixed %d", d.Undecided, d.OverCeiling, d.Fixed)
+	}
+	if g := p.Cards[0]; high(g).Count != 1 || high(g).Undecided != 1 || g.Undecided != 1 {
+		t.Errorf("grafana's card counts its undecided %s as before; got %+v", grafanaOpen, g)
+	}
+	if html := RenderCataloguePage(p); strings.Contains(html, removed) {
+		t.Errorf("the rendered page names drill-app's removed %s nowhere", removed)
+	}
+}
+
+// The catalogue page's clocks say what the status issue's open table says of
+// a row (Req 6.61, 6.63, 6.64 as amended 2026-12-11): that it is held, since
+// when and why, or that it was drawn from a report alone. On 2026-12-11 the
+// page showed grafana's CVE-2026-111943 as "decided (affected)" beside a card
+// naming 13.1.11, which does not carry it; only that card's digest line said
+// "not re-attested today". So the test reads the row's own status cell, not
+// the page. Invented, on the event's digest: the morning with no row
+// published before, so that CVE-2026-137181 is new on it, and 13.1.11
+// re-attested that morning, whose row reads as before.
+func TestRenderCataloguePage_ClockSaysItIsHeldOrNotReattested(t *testing.T) {
+	fresh := heldGrafanaMorning()
+	fresh.Previous.Findings = nil
+	goodDay := heldGrafanaMorning()
+	goodDay.Digests[0].Attestation, goodDay.Digests[0].AttestationFailed = "attested", ""
+	goodDay.Digests[0].Document = doc(stmt("CVE-2026-21728", "fixed", "2026-12-10T23:00:00Z"))
+	defs := []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.11-alpine3.23"}}}
+
+	for _, c := range []struct {
+		name    string
+		in      StatusInputs
+		id, pkg string
+		want    string
+	}{
+		{"held", heldGrafanaMorning(), "CVE-2026-111943", "golang/stdlib",
+			"<td>decided (affected), held since 2026-12-10, not re-attested today</td>"},
+		{"new on the failed digest, not held", fresh, "CVE-2026-137181", "golang/github.com/openfga/openfga",
+			"<td>undecided, not re-attested today</td>"},
+		{"computed that day", goodDay, "CVE-2026-21728", "golang/github.com/grafana/tempo",
+			"<td>decided (fixed)</td>"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			html := RenderCataloguePage(BuildPage(BuildStatus(c.in), defs, nil))
+			// the row up to its KEV cell; the status cell is the next one
+			row := "<tr><td>grafana</td><td>" + c.id + "</td><td>" + c.pkg + "</td><td>HIGH</td><td>no</td>"
+			if n := strings.Count(html, row); n != 1 {
+				t.Fatalf("the clocks have one row starting %s; got %d", row, n)
+			}
+			_, rest, _ := strings.Cut(html, row)
+			cell, _, _ := strings.Cut(rest, "</td>")
+			if got := cell + "</td>"; got != c.want {
+				t.Errorf("the status cell of %s is %s; got %s", c.id, c.want, got)
+			}
+		})
+	}
+}
+
+// A definition's card says how many of its findings are held and since which
+// day at the earliest (Req 6.61, 6.63, 6.64; FR-4 of track
+// held-rows_20261211, the owner's answer of 2026-12-14). The card is read
+// first: on 2026-12-11 grafana's said "HIGH 15; undecided 1, over ceiling 0;
+// fixed 0" under the 13.1.11 digest, and all fifteen were the evening
+// before's. The held rows are counted by the rule of the card's other
+// numbers: one that names digests on the card of those digests, one that
+// names none on every card of its repository. With none held the line reads
+// as before. All but the event is invented: on grafana's digest a second day
+// of failure, rows whose day is not known and mornings with nothing held,
+// and on the repository valkey and valkey-compat share, a failed compat
+// digest beside a re-attested valkey.
+func TestRenderCataloguePage_CardCountsItsHeldFindings(t *testing.T) {
+	// two days: the evening before had CVE-2026-21728 alone, so the two other
+	// findings of the reports are new on 2026-12-11 and held from 2026-12-12
+	// on, the one listed before it and the one listed after it
+	firstDay := heldGrafanaMorning()
+	firstDay.Now = time.Date(2026, 12, 11, 8, 44, 50, 0, time.UTC)
+	for _, f := range firstDay.Previous.Findings {
+		if f.ID == "CVE-2026-21728" {
+			firstDay.Previous.Findings = []FindingClock{f}
+		}
+	}
+	secondDay := heldGrafanaMorning()
+	secondDay.Today, secondDay.Previous = "2026-12-12", readBack(t, BuildStatus(firstDay))
+
+	// no day: the previous status's time does not parse; in the second one
+	// CVE-2026-137181 was held before and names its own
+	noDay, oneDay := heldGrafanaMorning(), heldGrafanaMorning()
+	noDay.Previous.GeneratedAt, oneDay.Previous.GeneratedAt = "n/a", "n/a"
+	for i := range oneDay.Previous.Findings {
+		if f := &oneDay.Previous.Findings[i]; f.ID == "CVE-2026-137181" {
+			f.HeldSince, f.HeldReason = "2026-12-10", "not re-attested today"
+		}
+	}
+
+	// nothing held: 13.1.11 re-attested; and failed with no row published
+	// before, its three findings marked but not held
+	goodDay := heldGrafanaMorning()
+	goodDay.Digests[0].Attestation, goodDay.Digests[0].AttestationFailed = "attested", ""
+	goodDay.Digests[0].Document = doc(
+		affected("CVE-2026-137181", "2026-12-02T02:56:54.032357888Z", "2026-12-11T00:00:00Z"),
+		stmt("CVE-2026-21728", "fixed", "2026-12-10T23:00:00Z"),
+		stmt("CVE-2026-28377", "fixed", "2026-12-10T23:00:00Z"))
+	fresh := heldGrafanaMorning()
+	fresh.Previous.Findings = nil
+
+	// the shared repository: one finding on valkey's digest, computed; one on
+	// the failed compat digest, held since 2026-12-09; one in no report, held
+	// since 2026-12-10
+	const onValkey, onCompat, onNone = "CVE-2026-33001", "CVE-2026-33002", "CVE-2026-33003"
+	shared := policyInputs("2026-12-11")
+	published := func(id, heldSince string) FindingClock {
+		return FindingClock{Repository: valkeyRepo, ID: id, Severity: "HIGH", Status: "undecided", FirstSeen: "2026-12-01T00:00:00Z", HeldSince: heldSince}
+	}
+	shared.Previous = &StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-10T23:21:58Z", Findings: []FindingClock{
+		published(onValkey, ""), published(onCompat, "2026-12-09"), published(onNone, "")}}
+	shared.Digests = []SupportedDigest{
+		{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{"9-alpine3.23"}, Attestation: "attested",
+			Document: doc(stmt(onValkey, "under_investigation", "2026-12-01T00:00:00Z")),
+			Reports:  []TrivyReport{present("2026-12-11T08:00:00Z", []TrivyVuln{high(onValkey)}, nil)}},
+		failedValkey(nil, present("2026-12-11T08:00:00Z", []TrivyVuln{high(onCompat)}, nil)),
+	}
+
+	defs := []Definition{
+		{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.11-alpine3.23"}},
+		{Name: "valkey", Active: true, Repository: valkeyRepo, Tags: []string{"9-alpine3.23"}},
+		{Name: "valkey-compat", Active: true, Repository: valkeyRepo, Tags: []string{"9-alpine3.23-compat"}},
+	}
+	for _, c := range []struct {
+		name string
+		in   StatusInputs
+		card string
+		want string // the line after "findings within the aperture: "
+	}{
+		{"the event", heldGrafanaMorning(), "grafana",
+			"CRITICAL 0 &middot; HIGH 15; undecided 1, over ceiling 0; fixed 0; held 15, since 2026-12-10"},
+		{"held since two days, the earlier one", secondDay, "grafana",
+			"CRITICAL 0 &middot; HIGH 3; undecided 2, over ceiling 0; fixed 0; held 3, since 2026-12-10"},
+		{"one row's day known, all counted", oneDay, "grafana",
+			"CRITICAL 0 &middot; HIGH 15; undecided 1, over ceiling 0; fixed 0; held 15, since 2026-12-10"},
+		{"no row's day known", noDay, "grafana",
+			"CRITICAL 0 &middot; HIGH 15; undecided 1, over ceiling 0; fixed 0; held 15"},
+		{"a shared repository, the re-attested digest's card", shared, "valkey",
+			"CRITICAL 0 &middot; HIGH 2; undecided 2, over ceiling 0; fixed 0; held 1, since 2026-12-10"},
+		{"a shared repository, the failed digest's card", shared, "valkey-compat",
+			"CRITICAL 0 &middot; HIGH 2; undecided 2, over ceiling 0; fixed 0; held 2, since 2026-12-09"},
+		{"nothing held, re-attested", goodDay, "grafana",
+			"CRITICAL 0 &middot; HIGH 3; undecided 0, over ceiling 0; fixed 12"},
+		{"nothing held, new on the failed digest", fresh, "grafana",
+			"CRITICAL 0 &middot; HIGH 3; undecided 3, over ceiling 0; fixed 0"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			html := RenderCataloguePage(BuildPage(BuildStatus(c.in), defs, nil))
+			_, card, ok := strings.Cut(html, `<h2 id="`+c.card+`">`)
+			if !ok {
+				t.Fatalf("the page has no card of %s", c.card)
+			}
+			card, _, _ = strings.Cut(card, "</section>")
+			const start = "<div>findings within the aperture: "
+			_, line, ok := strings.Cut(card, start)
+			if !ok {
+				t.Fatalf("%s's card has no line of its findings; got:\n%s", c.card, card)
+			}
+			line, _, _ = strings.Cut(line, "\n")
+			if want := c.want + "</div>"; line != want {
+				t.Errorf("%s's card says\n  %s%s\ngot\n  %s%s", c.card, start, want, start, line)
+			}
+		})
 	}
 }

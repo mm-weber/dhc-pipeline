@@ -50,8 +50,27 @@ shopt -s nullglob
 for f in "$VEXDIR"/*.json; do args+=(--vex "$f"); done
 shopt -u nullglob
 
+# No configuration file, no ignore policy and no ignore file but this
+# definition's exceptions (Req 6.70). Measured on Trivy 0.77.0: it loads a
+# trivy.yaml in its working directory unasked and follows its ignorefile: key,
+# and reads a .trivyignore there by default. --config '' stops the load, and an
+# explicit --ignorefile, empty when the definition has no exceptions, replaces
+# the default; --ignore-policy '' because TRIVY_IGNORE_POLICY still hid
+# CVE-2022-28346 with the other two flags until it was given (offline,
+# 2026-12-15).
 accepted="triage/accepted-risk/${DEFINITION}.yaml"
-[ -f "$accepted" ] && args+=(--ignorefile "$accepted")
+[ -f "$accepted" ] || accepted=""
+args+=(--config "" --ignore-policy "" --ignorefile "$accepted")
+
+# Nothing in Trivy's environment but the declared database address; the why
+# is in trivy-env-check.sh (Req 6.70, 7.13).
+HERE="$(cd "$(dirname "$0")" && pwd)"
+env_rc=0; env_reason=$("$HERE/trivy-env-check.sh" .) || env_rc=$?
+case "$env_rc" in
+  0) ;;
+  1) echo "::error::scan-image: ${env_reason}, so ${REF}${PLATFORM:+ (${PLATFORM})} was not scanned (Req 6.70); that digest has no usable scan result (Req 2.26)" >&2; exit 1 ;;
+  *) exit 2 ;;
+esac
 
 # A pushed digest is read from the registry, one platform manifest at a time.
 # Measured (task 8.3): --platform without --image-src remote is silently
@@ -63,7 +82,6 @@ accepted="triage/accepted-risk/${DEFINITION}.yaml"
 
 # The decision aperture is declared, not a constant (Req 6.49, task 10.1):
 # both arms scan exactly the severities the policy file names, in its order.
-HERE="$(cd "$(dirname "$0")" && pwd)"
 APERTURE=$("$HERE/triage-policy.sh" . aperture)
 
 rm -f "$OUT"

@@ -3,8 +3,16 @@
 `main_sec.json` is the intended branch ruleset for `main`, in GitHub's
 export format (Settings, Rules, the ruleset's "Export"), importable the same
 way. It requires the build gate and the e2e gate (with the lint battery, the
-Go modules and the render and policy gate), one approving review, linear
-history, signed commits and squash merges.
+two Go modules, the render and policy gate and `PR body`), one approving
+review, linear history, signed commits and squash merges.
+
+What the export must keep requiring is declared under `governance:` in
+`catalogue-policy.yaml`: the seven check names (each a job `name:` in a
+workflow), the seven rule types and, implied, the strict up-to-date setting.
+Validate holds the export to it (`scripts/lint-governance-policy.sh`, Req
+9.8, finding F32); extra checks or rules in the export are allowed. Example:
+deleting `build gate` from `main_sec.json` turns validate red with
+`main_sec.json does not require "build gate"`.
 
 The daily rescan compares every file here against the live rulesets API
 through anonymous reads (`scripts/check-governance.sh`, Req 9.9): by ruleset
@@ -25,6 +33,20 @@ The second-maintainer switch is `require_code_owner_review` in the
 maintainer to `CODEOWNERS`, then import the file, and the one-review rule is
 enforced instead of bypassed.
 
-To change the ruleset: edit it in the UI and export it over this file, or
-edit this file and import it; either way the next rescan proves the two
-agree.
+To change the ruleset:
+
+1. Edit `main_sec.json` and, when a required check or rule type is added or
+   removed, the `governance:` declaration in `catalogue-policy.yaml`, in
+   the same pull request; validate fails while the two disagree.
+2. After the merge, apply the file live (the administrator's token; `<id>`
+   from `gh api repos/<owner>/<repo>/rulesets`):
+   `gh api --method PUT repos/<owner>/<repo>/rulesets/<id> --input .github/rulesets/main_sec.json`.
+   Applying it before the merge instead, as was done for `PR body`, keeps
+   the rescans between the merge and the apply from failing on the
+   difference; the cost is that other open pull requests wait on the new
+   check until their branches carry its job.
+3. The next daily rescan compares the export with the live ruleset and fails
+   by name on any difference.
+
+An edit made in the UI and exported over this file goes through the same
+pull request and the same lint.

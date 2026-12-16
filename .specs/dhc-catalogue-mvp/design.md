@@ -57,10 +57,10 @@ graph TB
     end
 
     subgraph Automation["GitHub Actions"]
-        REN[Renovate cron ≤6h]
+        REN["Renovate cron, at most every 6 h (Req 3.1), configured every 4 h"]
         CI[PR gates: schema, build, ct, kind e2e, trivy+VEX, kyverno]
-        REL[main: build, push by digest, scan, sign, SBOM + VEX attest, tag]
-        SCAN[daily rescan → issues]
+        REL["release on main: a merge, the daily rebuild or a dispatch; build, push by digest, scan, sign, SBOM + VEX + SLSA provenance attest, tag"]
+        SCAN["daily rescan: re-attest scan reports and VEX, issues"]
     end
 
     GHCR[(ghcr.io/mm-weber/dhc)]
@@ -75,6 +75,9 @@ graph TB
     TRI --> CI
 ```
 
+The paths work takes through these parts are drawn one lane at a time in
+[docs/lanes.md](../../docs/lanes.md#the-lane-map).
+
 ### Technology Stack
 
 | Layer | Technology | Rationale |
@@ -87,6 +90,9 @@ graph TB
 | Policy gate | Kyverno CLI against rendered charts | Reuses owner's lab policies; admission-shaped CI gate |
 | Scanning/VEX | Trivy (gate + cron), Grype (second opinion), Syft (SBOM), OpenVEX/`vexctl` | Req 6; DHI's own triage model |
 | Signing | cosign keyless (GitHub OIDC) + buildx provenance | Req 2.2 |
+| Documentation | Markdown with Mermaid graphs (`docs/lanes.md`); lychee, offline, over every tracked Markdown file in validate | Req 9.20, 9.21; GitHub draws Mermaid itself, and an established link checker beats a bespoke one |
+
+The table names no tool versions: each is declared once, in `scripts/install-scanners.sh` (Trivy, Grype), `scripts/install-tool.sh` (the other workflow tools), the Go modules' `go.mod`, `.github/requirements-ci.txt` (Python) and the workflows' env blocks (Renovate, govulncheck); `conductor/tech-stack.md` lists where.
 
 ### Key Design Decisions
 
@@ -129,7 +135,7 @@ graph TB
    - **Trade-offs**: First builds are of slightly-old versions; acceptable, honest, and itself demonstrates the bump flow.
 
 4. **Hardening via overrides, never forked charts (Req 4)**
-   - **Decision**: Pin upstream chart version; all changes live in `config/values-hardened.yaml` + per-chart README rationale; compat decisions documented when a chart assumes a shell.
+   - **Decision**: Pin the upstream chart at one exact version with the sha256 of its archive, checked before every render and install (finding F15); all changes live in `config/values-hardened.yaml` + per-chart README rationale; compat decisions documented when a chart assumes a shell.
 
 5. **VEX-gated scanning (Req 6)**
    - **Decision**: Trivy PR gate fails only on findings not covered by our OpenVEX; triage outcomes are commits (VEX statement or bump PR), giving auditable history.
@@ -159,7 +165,10 @@ graph TB
      platform manifest and attest to each (`--recursive`; one SBOM per platform manifest,
      the single OpenVEX document on index and platform manifests, so a consumer pinning
      either form verifies; revision finding 1.8), and only
-     then apply tags (`docker buildx imagetools create -t …`). "Published" is thereby defined
+     then apply tags (since cluster 3.17b, 2026-12-03, `scripts/apply-tags.sh`: only while the
+     leg's commit is main's tip, one tag at a time with crane, the full version first, each
+     read back before the next, Req 2.33 to 2.36; before, one `docker buildx imagetools
+     create -t …` call). "Published" is thereby defined
      (Req 2.10): tagged, signed, attested; an untagged digest is frozen (Req 2.11). A finding
      uncovered at release time becomes an `under_investigation` statement with a timestamp
      (Req 2.12); the issue link arrives with the next rescan and cluster B's re-attestation,
@@ -256,7 +265,88 @@ graph TB
      `validate` lints them against the file (Req 7.10; the inputs since task 16.8). Rejected: repository variables (outside git, no
      pull request, invisible in a fork's diff) and per-workflow `env:` blocks (policy
      scattered across files, snippets hand-transcribed). A fork's switches are then one
-     file's values.
+     file's values. Sections that joined since are `active_set`, `proofs`, `consumers` and
+     `workflows`, and on 2026-12-01 `removed`, the published pairs that left the tree (Rescan
+     flow, the removed list; 2.31, 2.32). The file as a whole gets a shape with task 21.2
+     (Req 7.12, specified 2026-12-07): `catalogue-policy.schema.yaml` beside it, checked by
+     yamale in `validate` beside the chart pin manifests' and the revocation record's
+     schemas, through `scripts/lint-policy-schema.sh`, which turns each of yamale's lines
+     into an annotation naming the key and the criterion. Each reader refuses what it reads, so a key no reader asks for, a misspelled
+     one among them, passed in silence; yamale is strict, so the schema fails any key it
+     does not name, by its dotted path. The schema adds a wall and replaces none: what it
+     cannot see (a boolean written as `yes`, which the YAML parser has already turned into
+     true; an aperture severity without a ceiling; a name outside the active set) stays
+     with the readers. Rejected: a hand-written shape check (the two existing schemas show
+     the tool does this) and JSON Schema (a second schema dialect beside yamale's).
+     As built (2026-12-08): where no reader judges a value (an address's `https://`, the
+     severity and attestation words, every value under `workflows`), the rule is the
+     schema's own and says so in a comment at its key. The script exits 2, naming the
+     cause, when yamale could not judge: told of a schema that is not there, yamale
+     searches the parent directories and judges by a file of the same name.
+     The addresses follow with task 21.3 (Req 7.13, and 7.7 and 7.10 as amended, specified
+     2026-12-08). The transparency log's address becomes `verification.rekor`:
+     `render-verification.sh` writes it for every attestor of the admission policy and
+     `reattest.sh` asks it whether a replaced entry is retained. `epss-lookup.sh` reads
+     `feeds.first-epss`. None keeps a default: a file without the address is a refusal
+     naming the key. The two scanner databases are told to their tools through the
+     workflow-level `env:` block of `build.yml` and `rescan.yml` (`TRIVY_DB_REPOSITORY`,
+     `GRYPE_DB_UPDATE_URL`), text GitHub reads as written, so the block is declared under
+     `workflows` as an alias of the feed's address and `lint-workflow-policy.sh` holds it
+     equal both ways, the mechanism of the schedule. That block is the one `env:` block
+     the rejection above leaves standing: it carries a tool's configuration, and the
+     value's home is the policy file. Rejected: a first step that writes the variable into
+     the job's environment from the file (one line to edit where this needs three, but
+     both release-path workflows change, every job that scans needs the step, and a job
+     without it scans with the tool's default in silence); and handing the log's address
+     to cosign's own calls (`--rekor-url` is a flag of cosign 2.6.5, the pin, and is gone
+     in cosign 3.1.2, where the services come from a signing config; a private Sigstore
+     is a trust root, a certificate authority and a log together, more than one address).
+     The registry follows with task 21.4 (Req 7.15, specified 2026-12-09). The namespace
+     is declared since task 14.1; each definition repeats it in its `image:` line, and that
+     line is now held to it. `scripts/lint-definition-registry.sh` holds every definition in
+     `validate`, on every pull request, and the build's step `meta` calls the same script
+     for its one definition where it had four lines of its own: a build job starts for a
+     definition whose own file changed, so those lines never met a definition that a
+     pull request forgot to move. The schema gains the namespace's form. The registry's
+     host stays text at its three workflow places, the two logins and the e2e cluster's
+     pull credentials, by the owner's decision of 2026-12-09, with one row in the register
+     of steps done by hand: the host differs only for a fork that leaves GitHub's
+     registry, and there the logins send GitHub's own token and are refused anyway.
+     Rejected: the host read from the policy file at those places (it moves the logins
+     and not the credentials, and a login has no run on a pull request, so its first run
+     is on main); the three places held equal by the lint (it would have to be told which
+     login is the catalogue's and which the substrate's, a declaration that belongs to
+     RFC 0002); and the lint beside the build's own four lines (one rule in two places,
+     one of them without a suite).
+     The runner follows with task 21.5 (7.7 and 7.10 as amended, specified 2026-12-10).
+     Each job names its machine in its `runs-on:` line, text GitHub reads as written like a
+     cron, so the runner is declared and `lint-workflow-policy.sh` holds every job to it
+     both ways, the mechanism of the schedule. The owner's choice of 2026-12-10, the track's
+     open question: one top-level `runner` for every job, and under
+     `workflows.<file>.jobs.<job>` the runner of each job that runs elsewhere, today e2e's
+     job pinned to `ubuntu-24.04` with its reason. A job's entry may then carry a runner
+     without permissions. No workflow file changes. Rejected: one line per job (a job
+     forgotten in the policy file and in its workflow agrees with itself, and validation
+     stays green); reading the runner at run time through a first job that hands it to the
+     others (that job needs a runner of its own, and every workflow gains a job and a
+     wait); and a criterion of its own beside 7.10 (the same check and the same refusal).
+     The product record follows with task 21.6 (7.7 as amended and 7.16, specified
+     2026-12-11). A definition's kind, how its payload arrives (compile-from-source from a
+     GitHub tag, or tarball-repackage from Grafana's own site), chooses its Renovate rule,
+     its daily origin check and its merge rule, and is written nowhere: `lint-pins.sh`
+     guesses it from the source address. So `products` declares, per active definition,
+     its kind and its proof of origin, and one lint holds each definition to it: a record
+     missing or stray, a word the code does not know, a source address the kind's rule and
+     check do not reach, and a stated proof other than the record's each fail by the
+     definition's name. The kinds and what they admit are code, written in the lint beside
+     the Renovate and check lines they mirror; a record is data. The owner's choice of
+     2026-12-11: the record holds the kind and the proof. Not taken: the update track in
+     the record, with `renovate.json5`'s rules generated from it (today's rules are held
+     by `managers.test.mjs`, and generating them changes how live tracking is configured);
+     the proof moved out of the definition's `# authenticity:` comment into the record
+     (five scripts read the comment and two update scripts write it); and no record with
+     a test that some Renovate rule matches every definition (it catches the address but
+     leaves the kind a guess).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -268,7 +358,9 @@ graph TB
      vulnerability reporting and no tag on a revoked digest from cluster D, Req 9.3, 9.7,
      9.9), the last placed after the day's issues and status so a governance failure never
      starves them. One convention, three report shapes, and a fork adds an invariant to the
-     step whose inputs it shares.
+     step whose inputs it shares. Since 2026-12-01 one more stands on its own, `removed
+     repositories serve no tag` (Req 2.32): it shares no input with the others, it needs
+     neither the enumeration nor a scan.
 
    - **As built, corrected 2026-09-08 (task 9.2)**: from 2026-09-02 to 2026-09-08 every
      nightly rebuild published every definition. Not a package-set change: build.yml
@@ -296,9 +388,11 @@ graph TB
      when that input is missing, and the four assertions inside `invariants` run
      independently and fail the step together. A validate lint holds the rule
      (`scripts/lint-rescan-steps.sh`). Order still matters for data, never for whether a
-     promise is kept: a failed re-attestation still withholds the status (its documents are
-     the clocks' input), a KEV outage still withholds the tiers, the issue set and the
-     status (a non-evaluation, Req 6.60), and both say so by name.
+     promise is kept: a failed re-attestation withholds only its digest's document, so the
+     status is still built for every definition and that digest keeps its last published
+     clocks (F71, Req 6.63; until batch 2's pull request C it withheld the whole status,
+     because the documents are the clocks' input), a KEV outage still withholds the tiers,
+     the issue set and the status (a non-evaluation, Req 6.60), and both say so by name.
    - **As built, corrected 2026-09-09 (review disposition D2)**: the publish-on-change
      comparator (Req 2.15) read the published CycloneDX SBOM through `cosign download
      attestation`, an unverified read that any attestation under the repository could
@@ -341,7 +435,8 @@ graph TB
      with the action statement assembled from the exception's fields and its timestamp from
      a new required `decided_at` (Req 6.7, 6.11); hand-authored statuses other than
      `not_affected` and `fixed` fail the lint (Req 6.39), which also closes review A's
-     `wontfix` gap. Coverage is untouched: neither `affected` nor `under_investigation` ever
+     `wontfix` gap; since 2026-12-01 an `under_investigation` that corrects an earlier
+     claim is the one exception (finding F23). Coverage is untouched: neither `affected` nor `under_investigation` ever
      counts (Req 6.35). Re-attestation **replaces** (Req 6.43): ADR 0004 measured that with
      several OpenVEX attestations on a digest `trivy --vex oci` applies one chosen
      nondeterministically, so exactly one attestation per digest and platform manifest is an
@@ -357,8 +452,11 @@ graph TB
      ceiling from `decided_at` (Req 6.11), the gate enforces the tier per finding with the
      KEV feed it now fetches (Req 6.50), and the rescan re-evaluates daily because KEV
      status changes after the fact (Req 6.51). The clocks are computed from attestations and
-     the enumeration (Req 6.46) and published to one status issue plus a workflow artifact
-     (Req 6.47); badges were retired before they were built (task 10.5, Req 6.48 removed:
+     the enumeration (Req 6.46) and published to one status issue per UTC month plus a
+     workflow artifact (Req 6.47, 6.66, 6.67; finding F72, the owner's design of 2026-12-05:
+     one issue kept every fixed row for ever, #151 was 88,362 characters; a month's first
+     status opens "Catalogue status YYYY-MM" from the previous status's open findings and
+     closes the previous issue with a link, #151 closed as the legacy issue); badges were retired before they were built (task 10.5, Req 6.48 removed:
      the status issue is the publication), Pages later. Issues and clocks run
      over the **supported set**, the digests each definition's current `tags:` reference:
      the industry scopes its promises to version streams because a frozen digest's report
@@ -410,7 +508,9 @@ graph TB
      SBOM version at or above the fix on the installed version's release line, and no
      bump is claimed without every examined manifest's SBOM. The first status run
      inherits the current statements' first-seen times (a rebuilt digest compiles
-     fresh); from then on first seen is carried forward and never moves later. There is
+     fresh); from then on first seen is carried forward and never moves later, on a month's
+     first run too, where a fixed row stays in its month's issue and only its first seen is
+     read for a finding a digest carries again (Req 6.66 as amended 2026-12-06). There is
      no "keep closed" switch: a hand-closed issue whose finding is still reported
      reopens, because only a triage artifact retires a reported finding. Measured on
      2026-09-05 against the real supported set: 25 issues, 7 digests, 14 verified SBOMs,
@@ -421,14 +521,37 @@ graph TB
      its evidence and applied its closes and reopens right after the scan, on the run's
      own scan reports, before the re-attestation step attested them (Req 6.52 to 6.54,
      6.57); the application now runs after re-attestation and applies nothing on a day the
-     reports of any digest failed to attest, naming the digests and failing by name (a
-     digest whose scan failed needs no rule: the tool already treats it as unscanned and
-     keeps its issues open). The cost is one day's lag in the compiler's open-issue map,
+     re-attestation of any digest failed (its reports were not attested or, since cluster
+     3.3, its previous document could not be read; since batch 2's pull request C also when
+     the merge of several previous documents, the compile or the OpenVEX attest failed,
+     three paths that wrote no `failed` line before and so let the day's closes through),
+     naming the digests and failing by name (a digest whose scan failed needs no rule: the
+     tool already treats it as unscanned and keeps its issues open). The cost is one day's lag in the compiler's open-issue map,
      read before the closes: a statement may name an issue that closes minutes later and
      learns of a reopened one tomorrow; the link is a pointer, not a status. And the
      status tool was not handed `--vex-reports`, the fence the lifecycle tool gets, so a
      digest scanned without its VEX (over-reporting) fed the clocks while the same digest
-     blocked every close; both tools now read the compile reports.
+     blocked every close; both tools now read the compile reports. (Since finding F70 of
+     2026-12-05 neither does: a failed compile writes no report and its digest is counted
+     unscanned in the scan step, so the flag and the fence were removed.) Since finding F71
+     of 2026-12-05 the status tool reads the re-attestation record (`--reattest-record`)
+     before the documents: a digest whose re-attestation failed has its document not read,
+     its findings keep their last published clocks, its repository writes no fix date that
+     day, and the status is still built for every definition (Req 6.63).
+     Since the review of that pull request (its out-of-scope finding, the owner's option A
+     of 2026-12-06) a digest the re-attestation skipped, not scanned completely, is held the
+     same way: no document of it is read, its findings keep their last published clocks,
+     and a row last published fixed that a report of that day carries again reads
+     undecided, as for a failed digest (Req 6.64; before, every finding of its other
+     reports read undecided, the decided ones included).
+     Since the event of 2026-12-11 (rescan run 48740732431, the owner's option A of that
+     day) a row held this way says so: it carries the day its clocks were last computed,
+     kept on each further day it is held, and the reason, and the status issue and the
+     page draw both after the row's status, beside the mark a row read from a report alone
+     already carried in the data (Req 6.63, 6.64 as amended; task 24.2). Before, only the
+     digest line said "not re-attested today" and the rows read as that day's: under the
+     13.1.11 digest grafana's card showed the fifteen findings computed on 13.1.7 the day
+     before.
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open
@@ -437,13 +560,15 @@ graph TB
      whose report carries a binary column. Req 6.15 admits the structural basis a claim may
      rest on (the shipped entrypoint and the component it never starts), the basis of the
      catalogue's one such statement (CVE-2026-42151), beside the reachability basis that
-     cites govulncheck; either way the LOG entry names its evidence, and the anchor lint
+     cites govulncheck (since 2026-12-10 three bases, absence, call sites and structure,
+     finding F67); either way the LOG entry names its evidence, and the anchor lint
      holds the citation. Req 6.14 and 6.22 stay as written: their subject is THE Triage
      Process, and criteria with that subject are held by the maintainer at review, the
      shape, citation and scope of a statement being what CI holds (lint-vex-product,
      lint-log-anchors, compile-vex); nothing in CI compares a govulncheck result to a
      statement or checks that a superseded statement was retained, and the criteria do not
-     ask it to. Req 5.2 says the published images are installed (a definition change is
+     ask it to (6.22's half changed on 2026-12-01: `lint-vex-append.sh` holds that a
+     published claim stays whole and that a new one is later, finding F23). Req 5.2 says the published images are installed (a definition change is
      exercised after its release, through the chart-pin bump, Req 5.6); Req 5.5 and 5.8 say
      the probe is the chart's declaration standing for every definition it deploys (task
      14.3). Req 6.1 names Trivy as the authoritative consumer, the coupling Decision 10
@@ -463,6 +588,37 @@ graph TB
      rather than a hand-kept package list, and validate's suite completeness check runs
      both ways (a script without a suite, a suite without a live `run:` line);
      `render-chart.sh` got the suite it lacked, a stub helm recording its argv.
+   - **As built, 2026-12-02 (finding F22 of the requirements check, cluster 3.9)**: Req
+     6.14 stays held by the maintainer at review, as above; what changed is the evidence in
+     front of that review. The LOG entry behind every `vulnerable_code_not_in_execute_path`
+     statement names its evidence kind, `govulncheck` (every function the advisory lists
+     absent from the shipped binary in the report of Req 6.13; worded as govulncheck's
+     levels until task 23.6), `callers` (since task 23.6: a present function and every
+     call into it, with the code that holds the call and why it never runs, Req 6.14),
+     `function-table` (the binary's own tables, pclntab, symbol table or disassembly,
+     read with a named instrument; since task 23.6 kept for the five entries that use it
+     and for a hand reading of a binary the step cannot read, not the kind for a new
+     statement on a binary the report measures) or `structural` (the shipped entrypoint
+     never starts the affected component, Req 6.15), and
+     `lint-log-anchors.sh` refuses such a statement without one; where an entry names an
+     instrument and a structural basis, the kind is the instrument. The govulncheck JSON
+     per binary is uploaded with the PR scan reports (`gv/` in `scan-<image>`, with the report), so
+     it outlives the run. For example, the statement on CVE-2026-100349 reads as
+     `function-table`: its entry measured the server's pclntab with `debug/gosym`, and
+     govulncheck had no report for the CVE. CI still compares no govulncheck result to a
+     statement: on a stripped binary govulncheck reports every known symbol (measured
+     2026-10-13), so a mechanical comparison would refuse correct statements. The lint
+     holds that a kind is named, the reviewer that the measurement holds.
+   - **Specified 2026-12-10 (low finding F67, task group 23, conductor track
+     go-function-presence_20261210)**: Req 6.14 carries the caller clause, the owner's
+     decision of that day: a present function forbids the statement unless the LOG entry
+     shows every call into it in code the image's entrypoint never runs. It stays held by
+     the maintainer at review. The reason given above for comparing no result with a
+     statement, that on a stripped binary govulncheck reports every known symbol, is
+     answered by the restore step of "Function presence" in the triage component: with the
+     one symbol it needs given back, govulncheck reads a stripped binary precisely. Whether
+     a machine compares each statement with the report is put again once the report has run
+     on real pull requests (the track's open question 3).
 8. **Upstream trust: quarantine, declared authenticity, tracked charts (Req 1.3, 1.10 to 1.12, 3.5, 3.7 to 3.12, 4.5, 4.8, 4.9; review F2, F10, F8, F13 ii and iii, F12 d; ADR 0002 amendment; 2026-08-25; as built 2026-09-07, tasks 11.1 to 11.5)**
    - **Context**: from-source patch bumps automerged while their checksum was recomputed
      from whatever upstream served at that instant, so an adversary publishing a
@@ -481,10 +637,22 @@ graph TB
      `upstream:` block chart.yaml already carries.
    - **Decision**: independence comes from age, signal and gates, each declared.
      (a) `minimumReleaseAge` of three days on every third-party version datasource
-     (github-tags, github-releases, npm, pypi, helm, go), the value a one-line switch
+     (github-tags, github-releases, npm, pypi, helm, go, and since review F13
+     golang-version, the `go` directive of the two Go modules: `go 1.26.0` in
+     test/go.mod offered as 1.26.1 waits three days), the value a one-line switch
      in `renovate.json5` (Renovate reads only its own config); the docker datasource
      is exempt by name, carrying catalogue-published digests that must reach charts
-     same-day and the hand-reviewed build layer. Three days is npm's unpublish
+     same-day and the hand-reviewed build layer. Three more exemptions are kept
+     and stated in Req 3.7 (amended 2026-12-03): the e2e probe image (docker too)
+     and versioned runners (github-runners, `runs-on: ubuntu-24.04`) publish no
+     release timestamp, so under `timestamp-required` they would never be offered
+     (the debug run of 2026-11-24 showed none for curl-multi 8.23.0); each is
+     pinned by digest or version and reviewed at merge. And the fix of a
+     vulnerability alert (Req 3.14) is not aged: Renovate forces its default
+     `minimumReleaseAge: null` onto alert updates, and a fix that waited three
+     days would leave a known hole open three days. `managers.test.mjs` pins
+     which datasources wait and which are exempt, so a new datasource the
+     config produces fails until it is placed on one side. Three days is npm's unpublish
      window, and the record it answers is fast-burn: ua-parser-js lived four hours,
      chalk/debug two, the tj-actions and trivy tag repointings days; renovate itself
      is the highest-privilege pin in this repository, one more reason its ecosystem
@@ -500,7 +668,7 @@ graph TB
      PR time with the API statement included, closing the hand-feed seam; the rescan's
      invariants re-verify every declared signal daily and file a supply-chain issue on
      mismatch. (c) A helm-datasource manager tracks `upstream.version` in the three
-     upstream charts' chart.yaml, never automerged (a chart bump runs the e2e upgrade
+     upstream charts' chart.yaml, moving `upstream.sha256` with it (finding F15), never automerged (a chart bump runs the e2e upgrade
      path); digest-only updates from the chart-pin managers automerge behind green
      required checks, so a same-tag rebuild reaches the deployed chart without a human
      in the loop while every tag move keeps one. (d) The valkey compat decision becomes
@@ -633,8 +801,10 @@ graph TB
      flips. VEX consumers are a declared list of adapters in the policy file
      (9.11, Trivy authoritative, Grype measured second, Scout a fork adds); a
      portability block in every scan summary names divergences (9.12); the
-     manual's consumer recipe runs verbatim daily against one published digest
-     (9.13), turning the README's verification section into a tested contract
+     README's consumer recipe (rendered with the manual's from one source,
+     held equal by render-verification.sh --check) runs daily against one
+     published digest, its published commands unchanged (9.13), turning the
+     README's verification section into a tested contract
      and carrying the trivy-vex-oci regression check from task 10.3. The
      manual-controls register labels every human step deliberate or pending
      automation (9.14); the trust-boundary table lists owner class and seam
@@ -642,8 +812,19 @@ graph TB
      notice file and the non-affiliation sentence close F12's obligations
      (9.16, 9.17), unblocking the "production-ready" wording.
    - **Trade-offs**: the daily invariants gain four assertions (reporting
-     enabled, ruleset drift, revoked tags, consumer smoke), all anonymous
-     reads or pulls, no new permissions; the register is one more file humans
+     enabled, ruleset drift, revoked tags, consumer smoke) and no new
+     permissions. Not all of them read anonymously: the rescan job logs in to
+     ghcr.io with the workflow token at its start and never logs out, so a
+     tool that reads docker's config reads under that login. Anonymous: the
+     governance check (check-governance.sh: reporting enabled and ruleset
+     drift, plain HTTPS reads with no token), the visibility check
+     (check-visibility.sh) and the removed-repositories check
+     (check-removed.sh), both curl with no credentials. Under the login: the
+     consumer smoke test, the portability scans, and the revoked-tags check,
+     which reads the tag list enumerate-catalogue.sh takes with `crane ls`.
+     That every catalogue image can be pulled anonymously is asserted by Req
+     2.21 (the visibility check), not by the smoke test. The register is one
+     more file humans
      must keep honest, accepted because unlabelled toil is how F13 happened.
      Costs owned plainly: the portability block runs every declared consumer
      over each supported digest's suppressed statements, roughly multiplying
@@ -657,7 +838,14 @@ graph TB
      release environment (a human approval point on nightly rebuilds is what
      a catalogue must not have), policy and advisories without the revocation
      record (improvised under pressure), and gating on consumer divergence
-     (informational first, like govulncheck; a fork flips it). Fork switches:
+     (informational first, like govulncheck's findings; a fork flips
+     `consumers.gating`, and then the pull request leg, the rescan's
+     portability step and the smoke test each fail on a divergence, finding
+     F34, as built 2026-12-02). A block that was not written is not
+     informational: those three callers fail by name on it whatever the
+     switch says (finding F33); for example, a rescan in which
+     `vex-portability.sh` crashed for one manifest is red naming that
+     digest, and the day's count leaves it out. Fork switches:
      `require_code_owner_review` in the committed ruleset, the consumer list,
      divergence gating, the register's rows.
    - **As built** (tasks 13.1 to 13.4, 2026-09-07 to 2026-09-08): as decided, with these
@@ -677,7 +865,16 @@ graph TB
      wrote nothing), fixed in the renderer with braces. ADR 0004's `--vex oci` check
      rides inside the smoke test: fewer suppressions through the attestation than through
      the extracted document is a missing suppression in the authoritative consumer and
-     fails the run; more is reported. Grype's real matching is first measured by the
+     fails the run; more is reported. As built, corrected 2026-12-02 (the owner's decision
+     A): the smoke test matches a statement to a Trivy finding by OpenVEX's own rule (go-vex
+     v0.2.9 `PurlMatches`), not by the portability block's canonical key: type, namespace
+     and name equal, a version compared only when the statement names one, every qualifier
+     of the statement present on the finding; the newest matching statement decides, so a
+     corrected claim is not expected to suppress. The statements' subcomponents carry no
+     version (Req 6.19) and Trivy's findings do, so under the key no statement ever matched
+     (the one on CVE-2026-100349 about `pkg:golang/github.com/getkin/kin-openapi` against
+     the finding at `@v0.133.0`) and a missing suppression could never fail the run.
+     Grype's real matching is first measured by the
      first rescan after the merge (its database is unreachable from the devcontainer);
      the rehearsal used a stub that honours the statements.
      The register (13.5) had twenty deliberate rows and two pending automation at that
@@ -780,6 +977,7 @@ graph TB
      repository (what Renovate groups under Req 3.3), so no group list is
      maintained by hand; its Req 1.16 half reads the pull request's diff and
      counts only paths that still exist, so deleting a retired directory passes
+     (there; since 2026-12-01 `lint-removed.sh` asks for the entry in the removed list, 2.31)
      and activating in the same pull request passes. check-authenticity.sh is
      scoped to the set (Req 3.10 as amended), the inactive count in its summary.
      The rescan's enumeration, the chart gate and the convention lints keep
@@ -853,7 +1051,15 @@ graph TB
      `environment:` key in the repository: it is GitHub's, created with the setting,
      carries no reviewers, and a reviewer added to it would show as a rescan waiting for
      approval, not as silence. After deploying, the job reads the served status data back
-     and fails by name unless its generation date is the run's (Req 6.62). The page is a
+     and fails by name unless its generation time is the run's (Req 6.62): `generated_at`,
+     the time of the status build as a UTC timestamp to the second (RFC 3339), compared
+     whole. Until cluster 3.4 it was the day alone, so a second run of one day could pass
+     on the page the earlier run had deployed. The day the clocks count from stays a
+     separate date. The artifact is named by the run's attempt (2026-12-14): every
+     attempt uploads into the same run and the deploy action refuses two of one name,
+     which left the page old after both re-runs of 2026-12-11. The name reaches the page
+     job as the rescan job's output, never computed there, since GitHub can re-run the
+     page job alone. The page is a
      fork switch, `release.page` in the policy file read through `release-policy.sh`: a
      fork without Pages turns it off and the rescan stays green. Enabling Pages (source:
      GitHub Actions) is an owner setting, register row M23. No arithmetic happens in the
@@ -928,7 +1134,7 @@ graph TB
       Option C was rejected because a fork proves the fork; option A because the owner's
       successor cut (task 12.1) waits on nobody's bad day.
 
-14. **Proof kinds per definition: the functional proof is declared, the chart probe stays the default, a `none` with a reason is admitted, image-level smoke proofs are the next kind (Req 5.8 to 5.10, 7.7; onboarding research of 2026-10-15; decided 2026-10-15, the date dropped 2026-10-16)**
+14. **Proof kinds per definition: the functional proof is declared, the chart probe stays the default, a `none` with a reason is admitted, image-level smoke proofs are the next kind (Req 5.8 to 5.10, 7.7; onboarding research of 2026-10-15; decided 2026-10-15, the date dropped 2026-10-16; the smoke proof amended 2026-12-15 into a start of every image, Req 5.11 to 5.14)**
     - **Context**: the drill definition of task 16.2 was the first definition to join the
       catalogue through its own gates (every one of today's seven arrived with the greenfield
       seed of 2026-09-08), and it could not: a pull request that adds a definition must
@@ -981,7 +1187,9 @@ graph TB
       same pull request, the 1.19 shape (the directory and its line leave together, or
       validation names what stayed). Onboarding becomes two pull requests, the industry's two
       stages: the definition with its `none` entry, merged once the scan gate is satisfied and
-      published from main; then the chart, its harness entry and the entry's removal, whose
+      published from main; then the chart, its two e2e entries (`harness.Components` in
+      `test/harness/harness.go` and `componentSpecs` in `test/e2e/components_test.go`; the
+      suite refuses a selected chart that has only the first) and the entry's removal, whose
       e2e is a plain install against the published digest (e2e.yml already treats a chart new
       on the branch as a plain install). The second pull request has the shape of every
       chart-pin bump and follows the first publish within the owner's workflow. Why no date:
@@ -1006,8 +1214,40 @@ graph TB
       no surveyed catalogue proves a chart against a candidate image inside the image's own
       pull request; H because Decision 6 measured the frontend as non-reproducible; I because
       the chart pin would still need a declared first-release state before the first install.
+    - **Amendment (2026-12-15, the owner's option B of that day; Req 5.11 to 5.14, 7.7)**: the
+      `smoke` proof is built as a start of every image, not as a kind for the images no chart
+      deploys. What moved it: on 2026-12-14 valkey 9.2.2 was published (#432, build run
+      49225426072) without a start, the valkey chart pins 9.1.3-compat and runs the `-compat`
+      tag alone, so the plain valkey image had never been started by a test at any version; and
+      the nightly published ten new package sets on six of the thirty nights to 2026-12-14 with
+      no pull request (Req 2.15 to 2.17), none of them started. A chart proves an image only
+      after it is published, so a kind chosen instead of a chart would have left both gaps open.
+      The options were A, a start for the images no chart deploys only (today none, so nothing
+      would have changed); B, a start for every image; C, none. B restores the first invariant
+      of the 2026-10-15 research for every image: the candidate is tested before it is tagged.
+      What it is: one start of the image with no network, a read-only root filesystem and no
+      capabilities, on a pull request the linux/amd64 build the runner loads, on a release every
+      platform manifest of the pushed digest by its own digest, after the manifests are
+      enumerated and before the release-time scan, arm64 under the binfmt the job registers for
+      its build (5.11). It must print the definition's declared text, `${VERSION}` replaced by
+      the definition's version, within 60 seconds; the exit code is not judged (5.12). The
+      check is declared per definition under `smoke:` in the policy file, beside `products:`,
+      read by `scripts/definition-lib.sh` alone and held by `scripts/lint-smoke.sh` (5.13, 7.7); a
+      pull request that changes a check builds its definition (5.14). Measured on 2026-12-15
+      on the seven published images: `--version` for both valkey images, `grafana --version`
+      with the entrypoint replaced (given to the image's own entrypoint, `grafana server …`,
+      the flag starts the server), no arguments for the three cert-manager binaries, which
+      have no version flag and print their version before they look for a cluster, and none
+      for hardened-app, which prints its version as it starts serving. `proofs:` keeps its two
+      kinds; a `smoke` kind there stays refused, since every definition now carries a start
+      beside its proof, and a `none` still names a definition no chart proves in a cluster.
+      The DHI `tests:` block, the first candidate above, is not taken, the owner's call of
+      2026-12-15 on the track's open question 1 (option A, this repository's own step): no public definition uses it (GitHub's code search of
+      docker-hardened-images/catalog for `exit-code`, 2026-12-15, finds the schema and three
+      guides), so how the frontend runs it is not documented, its `commands` are strings and
+      none of the seven images carries a shell.
 
-15. **SLSA Build L2: provenance generated from the platform's signed claims, verifiable by consumers, demanded from the successor's epoch (Req 2.9, 2.10, 2.23, 2.25, 2.27 to 2.29, 7.7, 9.19; SLSA v1.2; decided 2026-10-28)**
+15. **SLSA Build L2: provenance generated from the platform's signed claims, verifiable by consumers, demanded from the successor's epoch (Req 2.9, 2.10, 2.23, 2.25, 2.27 to 2.30, 7.7, 9.19; SLSA v1.2; decided 2026-10-28, amended 2026-11-11)**
     - **Context**: the catalogue aims at SLSA Build L2. Measured against SLSA v1.2 (released
       2025-11-24; the spec read from the `releases/v1.2` branch of slsa-framework/slsa, commit
       ae7fc76, `spec/build-track-basics.md` and `spec/build-requirements.md`): L1 asks that
@@ -1037,7 +1277,7 @@ graph TB
       (finding 2.4: the provenance leg never asserted, Req 2.10 PARTIAL, the smoke test's
       provenance step passing on a null result), and its eight proposed dispositions (D1 to
       D8) carry no row for it, so it fell through. The only SLSA scope ever written down is
-      a non-goal, "full SLSA L3 hermeticity" (Overview); `docs/concepts.md` calls the
+      a non-goal, "full SLSA L3 hermeticity" (Overview); `docs/concepts.md` called the
       catalogue "L2-ish", a claim the verification policy does not back. The substrate's own
       catalogue images carry SLSA Build L3 provenance (`data/docker_internal_build.md`); this
       catalogue's rebuilds of them publish L1.
@@ -1058,7 +1298,9 @@ graph TB
     - **Decision**: **B**, the owner's call of 2026-10-28, with BuildKit's provenance left
       attached as supplementary detail: v1.2 lets resolved dependencies be tenant-generated
       at L2, and its materials stay the richest record of what the frontend resolved, but
-      no policy reads it and no claim rests on it. Provenance joins the release-time set
+      no policy reads it and no claim rests on it (read since 2026-11-30 with the
+      cross-reference at the end of this decision: the Build L1 claim rests on it).
+      Provenance joins the release-time set
       (2.9) before the tags, generated from the token's claims only (2.27); the policy file's
       verification section declares the expectations (builder identity, build type, source
       repository, workflow path, ref; 7.7) and whether provenance is required; the rendered
@@ -1081,88 +1323,463 @@ graph TB
       by one service; the trust-boundary table names it, with D as the L3 path and A as the
       seam a fork on another forge would take. The comparator, the VEX planes and the
       re-attester are untouched: none reads provenance. Build L3 stays out of scope.
+    - **Amendment (2026-11-11, the owner's call): one provenance mode, three positions.**
+      The policy file's release section declares `provenance`, one of `off`, `report` and
+      `required`, read by `release-policy.sh` like every release switch (a hole refuses by
+      name, never a default; 7.7). It replaces "whether provenance is required" above and
+      the trigger "required attestations name SLSA provenance" in 2.10, 2.23, 2.28 and 2.29,
+      both written before any of it was built. `off`: the release attests no SLSA provenance
+      and is otherwise unchanged, the daily report says provenance is off (2.30), the
+      instructions say releases attest none (2.25) and the security policy claims Build L1
+      (9.19). `report`, this repository's position: attested at release (2.9, 2.27),
+      coverage reported daily without failing (2.29). `required`, the successor's position
+      from its seed (task 12.1): attested, and the rendered policy demands it (2.23, 2.28).
+      One value rather than a switch for attesting beside a list for demanding, so "demanded
+      but not attested" cannot be declared and needs no guard. Why `off` exists: GitHub
+      offers artifact attestations to public repositories on every plan and to private or
+      internal ones on Enterprise Cloud only, and a private repository signs through
+      GitHub's own Sigstore instance, which keeps no transparency log (GitHub's
+      documentation, read 2026-11-11; neither measured), so a fork there, or this catalogue
+      private again (2.4), would fail every release at the attestation step and could not
+      use the consumer step as written. The `page` switch is the precedent: a fork without
+      Pages turns it off. What the track costs otherwise, asked the same day: no new secret
+      (the job's token gains `attestations: write`; `id-token: write` and `packages: write`
+      are held already) and nothing paid on a public repository. Not measured: whether a
+      private repository on a plan without attestations accepts the permission line.
+      BuildKit's provenance is not on this switch: it stays attached as it is, the
+      owner's call of 2026-11-11.
+    - **Amendment (2026-11-13, the owner's call): the provenance is stored in cosign's
+      attestation layout, and no bundle sits beside the digest.** Found on 2026-11-11,
+      before 18.3's first slice (`data/cosign-bundle-coexistence-2026-11-11.md`): once a
+      Sigstore bundle sits beside a digest, cosign 2.6.5 reads bundles only and no longer
+      sees that digest's `.sig` and `.att`. With the action's `push-to-registry`, as first
+      specified, the comparator would have republished every day, the rescan's SBOM fetch
+      would have failed, the re-attestation would have dropped carried-forward VEX
+      silently and the README's commands would have failed. Two sentences of the
+      consequences above are replaced by this amendment: "the service writes a Sigstore
+      bundle ... what verifies it is measured first", and "the comparator, the VEX planes
+      and the re-attester are untouched". Ruled out by the owner on 2026-11-12: the cosign
+      major (ADR 0003's gate; consumers on 2.6 would stay blind), deferring provenance,
+      and a sibling repository for the bundle. Not buildable on today's pins: moving every
+      signature and attestation to bundles (`cosign attest --replace` does nothing on
+      bundles at 2.6.5 and 3.1.2, and Trivy 0.76.1 reads no VEX from one; measured
+      2026-11-12). **Decided:** the action runs with `push-to-registry: false`. GitHub
+      still signs the statement, logs it in Rekor and keeps the bundle in this
+      repository's attestation store, and writes nothing to the registry.
+      `scripts/unpack-provenance.sh` then stores that same attestation beside each
+      subject digest as one more layer of its `sha256-<hex>.att` manifest, where criterion
+      2.9's other attestations already live (2.27 as amended). The unpack writes five
+      parts: the bundle's signed envelope byte for byte as the layer (its hash is the one
+      the Rekor entry records), and as layer annotations the predicate type, the signing
+      certificate, the log entry with its signed entry timestamp, and the certificates
+      between the signing certificate and the root (`dev.sigstore.cosign/chain`, copied
+      from a layer cosign wrote into the same manifest and checked to have issued the
+      certificate before anything is written). Nothing the script adds is trusted by a
+      verifier: the annotations are packaging, and a wrong one only makes the layer fail.
+      Measured on ghcr.io on 2026-11-13 (runs 43402932545 and 43404580566 on #401): cosign
+      2.6.5 verifies the layer keyless with its subject check on; Kyverno 1.19.2 admits it
+      through the existing `Cosign` entry with the five expectations and refuses a wrong
+      ref and a wrong identity, and needs the chain annotation to do so; `cosign attest
+      --replace --type openvex` leaves the layer alone; a second unpack replaces it
+      rather than adding one; `gh attestation verify` passes against the store; no
+      `sha256-<hex>` bundle tag exists. What the planes share from here on: the
+      re-attester and `check-attestation-count.sh` read and write the same `.att`
+      manifest as the unpack, and both select by predicate type, so neither counts nor
+      replaces the provenance layer; the comparator and Trivy read what they read before.
+      Subjects: one statement naming the index and every platform manifest (the action's
+      `subject-checksums`), unpacked beside each. cosign's subject check passes when any
+      subject matches (read in its source); the statement with several subjects is
+      measured end to end before the release step is written (track plan 2.1), and one
+      statement per subject is the measured fallback. The release verifies every unpacked
+      layer with ADR 0005's command before the tags (2.9). **Limits, accepted:** the
+      layer is written by this repository's script, not by cosign. The route ends when
+      GitHub's service moves to a log without signed entry timestamps (Rekor v2: the
+      script refuses such a bundle by name and the release stops before the tags) or
+      when a cosign major removes the old layout (announced for v4); at either point,
+      moving every signature and attestation to bundles is the path, behind ADR 0003's
+      gate. ADR 0005 is amended the same day: no second `verifyImages` entry; the existing
+      one gains the provenance attestation where the mode is `required`.
+    - **Cross-reference (2026-11-30, finding F37 of the requirements check, the owner's
+      decision of 2026-11-29):** "never claims above what the policy demands" above is
+      read per level since Req 9.19 was reworded: Build L1 rests on provenance that
+      exists, is distributed with the digest and is checkable by the stated step; Build L2
+      and above follow the policy, the mode `required`.
+
+16. **The documentation map: each topic explained once, every lane drawn with its decisions, the working notes archived (Req 9.20, 9.21; decided 2026-11-20, the owner's four calls)**
+    - **Context**: on 2026-11-20 the repository explained itself in about 30 reader documents
+      beside 33 review files, the release and rescan steps in four places, upstream tracking in
+      five, the triage treatments in four. Copies had drifted (the Renovate cadence stated as
+      Req 3.1's bound in four documents and as the configured cron in four others, a stack file
+      four tool versions and one design decision behind, a loop document counting four
+      definitions of seven), and every diagram predated the provenance steps. The successor is
+      seeded from this tree (task 12.1), so what is cut here is what it inherits.
+    - **Options, as put to the owner**: the graphs as Mermaid inside the Markdown (chosen: GitHub
+      draws them, they diff as text, a fork edits them like prose), as committed SVG files (best
+      looking, redrawn by hand at every change), or as a page published outside the repository
+      (interactive, not inherited by the successor); the working notes moved to one archive
+      folder (chosen), left in place behind a reader's guide, or deleted with git history as the
+      record; the duplication cut by merging documents into fewer (chosen), by one home per topic
+      with the other copies reduced to links, or not at all; the first lane drawn SLSA provenance
+      (chosen: its requirement, decision, measurements, ADR and plan each exist once and cite each
+      other), upstream tracking or the rescan.
+    - **Decision, the map**:
+
+      | Topic | Its one home | What the other documents keep |
+      |---|---|---|
+      | What runs, in which lane, and why | `docs/lanes.md`, one Mermaid graph per lane and a lane map | the manual explains each step; design.md's flows link their lane |
+      | What the catalogue promises, its SLSA claim | `SECURITY.md` | the README, one paragraph and the link |
+      | Verifying an image | the README's rendered block (also spliced into the manual) | |
+      | Operating the catalogue, upstream tracking, revocation | `docs/user-manual.md` (`operating-loop.md` and `revocation-runbook.md` merged into it) | CONVENTIONS the rules, SECURITY.md the runbook's location (Req 9.1) |
+      | The seams: builder contract (Req 1.17), trust boundary (Req 9.15), variant taxonomy | `docs/user-manual.md`, reference part (`concepts.md` merged into it) | |
+      | Triage: treatments, statements, exceptions | `triage/README.md` (two lints print its path, so it stays and the manual's copies merge into it) | the manual, what an operator does daily |
+      | The rules a contributor follows, the manual-controls register | `docs/CONVENTIONS.md` | |
+      | Requirements, decisions, tasks; ADRs | `.specs/dhc-catalogue-mvp/`; `docs/decisions/` | |
+      | Evidence; the record of decisions | `docs/live-evidence.md`; `triage/LOG.md` | |
+      | The stack: why each tool | design.md, Technology Stack | `conductor/tech-stack.md` points to the install scripts for versions, which live there alone |
+      | How the repository got here | `docs/archive/` (the review rounds, the todo list as it stood with its closed items, the working notes of `concepts.md`; `tasks/todo.md` keeps the open items) | `data/` stays the owner's research drop (CLAUDE.md) |
+
+    - **Consequences**: three documents leave the tree (`operating-loop.md`, `concepts.md`,
+      `revocation-runbook.md`) and about 115 links move with them, so the link check (Req 9.20)
+      enters the gate before the first move. A lane graph can lie the way prose can; Req 9.21's
+      second clause and review hold it, not a lint. The files code or a requirement opens stay
+      where they are (the README, the manual, the LOG, the ledger, the spec files, the conductor
+      core set, CONVENTIONS.md, `triage/README.md`, SECURITY.md).
 
 ## System Flows
 
 ### Release flow (Req 2.7 to 2.17, 2.26; as specified 2026-08-22, implementation task 9)
 
-```
-merge to main, the daily schedule, or a manual dispatch
-  ─► build (per-arch pins verified) ─► SBOM of the local build output
-  ─► scheduled run, publish policy on-change: package set equal to the published
-      digest of the full release tag? stop here: nothing pushed, signed or attested
-  ─► push by digest, no tag
-  ─► compile VEX, pass 1: not_affected / fixed from triage/vex/, stamped with this
-      digest and every platform manifest digest, as one document
-  ─► scan every platform manifest (by its own digest), VEX + exceptions applied
-        no report for any platform manifest ─► sign nothing, tag nothing, red run (2.26)
-        fail-closed setting on and anything uncovered ─► attest nothing, sign nothing,
-        tag nothing, red run naming each finding per manifest (2.13; the gate runs before
-        the attestations, so under fail-closed no scan report is attested either)
-  ─► attest each platform manifest's scan report (cosign `vuln` predicate, via `trivy convert`)
-  ─► compile VEX, pass 2: append affected from unexpired exceptions (6.38) and
-      under_investigation for every uncovered finding (2.12)
-  ─► cosign sign, recursive · SBOM attest per platform manifest, each SPDX also on the index · one OpenVEX attest on
-      index and platform manifests (ADR 0003)
-  ─► apply tags (imagetools create on the index) ─► published (Req 2.10)
-```
+The release is drawn in [the release lane](../../docs/lanes.md#the-release), its provenance steps in
+[SLSA provenance, at release](../../docs/lanes.md#at-release). Three choices in its order carry the
+design. The publish-on-change comparison runs before the push, so an unchanged scheduled
+rebuild is never pushed, signed or attested. The fail-closed gate runs before the
+attestations, so under fail-closed no scan report is attested either. The OpenVEX document
+is compiled in two passes: the statements from `triage/vex/` before the scan, then
+`affected` from unexpired exceptions (6.38) and `under_investigation` for every uncovered
+finding (2.12) after it.
 
 ### Rescan flow (Req 2.20 to 2.24, 3.10, 6.42 to 6.54, 9.3, 9.7, 9.9, 9.13; as specified 2026-08-23, amended 2026-08-26; implementation tasks 10, 11.3, 13)
 
-```
-daily 06:17 UTC ─► enumerate every catalogue tag → digest (2.22)
-  ─► scan every platform manifest of every tag-referenced digest by its own digest (2.22),
-      each digest's source VEX compiled first (pass 1); a failed manifest is counted, named
-  ─► issue lifecycle, evidence and decision (6.52 to 6.57): every cve issue against today's
-      reports, the SBOMs read through verification (6.58) and the merged triage artifacts;
-      decided now, applied only after the reports are attested (below)
-  ─► open cve issue map, finding → URL, for the compiler's tracking links (6.37)
-  per tag-referenced digest:
-  ─► attest each scan report, --replace (6.42)
-  ─► compile VEX (6.37): source statements · affected from unexpired exceptions (6.38)
-        · carry-forward, timestamp kept, last_updated on change (6.40)
-        · lapsed exception ─► under_investigation, original timestamp, status note (6.41)
-        · new uncovered finding ─► under_investigation from the attested report
-  ─► differs from the attested document? ─► cosign attest --replace on digest + manifests (6.43)
-  ─► issue lifecycle, applied: close with evidence-graded labels (6.52 to 6.56) · reopen on
-      recurrence (6.57); withheld whole, by digest name, on a day any digest's reports
-      failed to attest (6.54, review D2)
-  ─► invariants, four independent assertions: anonymous pull per repository and tag (2.21)
-        · verification proof + control digest (2.24) · exceptions against current severity
-        and KEV, the feed fetched here, an outage a red non-evaluation (6.51, 6.60)
-        · exactly one OpenVEX attestation (6.44); the revocation record read for the status
-  ─► authenticity signals (3.10) · lapsed compat review-by dates (4.9)
-  ─► VEX portability block over the supported set (9.12, informational)
-  ─► consumer smoke, the README recipe verbatim (9.13)
-  ─► expiry warnings (6.10)
-  ─► issues: enrich (EPSS, KEV) · dedup · issue set · file new-CVE issues (6.3)
-  ─► clocks from attestations over the supported set (6.46) ─► status issue + artifact (6.47)
-  ─► posture: private reporting enabled (9.3) · ruleset drift (9.9) · no revoked tag (9.7)
-  ─► summary, artifacts
-  every step after the scan runs under always() with its producer's outcome as its
-  only condition, refusing by name on a missing input (review D1); the run fails once,
-  naming every promise not kept that day
-```
+The rescan is drawn in [the daily rescan and triage lane](../../docs/lanes.md#the-daily-rescan-and-triage),
+with its provenance check in [SLSA provenance, in the daily rescan](../../docs/lanes.md#in-the-daily-rescan),
+the consumer checks in [held true every day](../../docs/lanes.md#held-true-every-day) and the posture checks
+in [posture](../../docs/lanes.md#posture-rulesets-reporting-revocations). Two rules in it carry the design.
+The issue lifecycle is decided before the re-attestation and applied only after it, and
+withheld whole, by digest name, on a day any digest's re-attestation failed (6.54,
+review D2). Every step after the scan runs under `always()` with its producer's outcome as
+its only condition, refusing by name on a missing input (review D1); the run fails once,
+naming every promise not kept that day.
+
+Three reads fail closed rather than answer empty (cluster 3.3). A platform manifest whose
+scan failed is skipped, counted and recorded, and the last step of the job, after the
+summary and the artifact upload, fails the run naming each one (2.22, 6.3, 6.42). A
+digest whose VEX compile fails is held to the same record (time rule review of 2026-12-01,
+finding 5): the failure is printed as one error line naming the digest, none of its
+platform manifests is scanned, each is recorded and counted as failed, and the loop goes on
+with the next digest. A failed compile leaves an empty VEX directory, and a scan without
+the VEX would show every finding decided `not_affected` as open again; before that date
+the compile's failure was ignored and the scan went ahead. Downstream such a digest is a
+digest with missing reports: the re-attestation skips it that day and the lifecycle sees
+incomplete evidence. The
+previous OpenVEX document of a digest the registry shows an OpenVEX attestation on, or
+cannot say whether it carries one, is read up to three times; when no attempt verifies a
+document, that digest fails by name and its document is not re-attested, because compiling
+without it would stamp today as first seen for every statement (6.40). The two reads of the
+cve issues, the map of the open ones for the compile and the ids of every filed one, open or
+closed, for the dedup (mode `filed`, finding F76, Req 6.65: a finding whose issue was closed
+is never filed again, the lifecycle reopens that issue on an attested day), go through
+`scripts/open-cve-issues.sh`: retried, then the step fails by name and leaves no file. On
+a day the map read fails nothing is attested or re-attested, so the lifecycle withholds and
+no status and no page are published, while new issues are still filed when the dedup's read
+succeeds; on a day the dedup's read fails no issue is filed, and the status and the page still run.
+
+The lookup of the month's status issue fails closed the same way (cluster 3.4; one issue per
+UTC month since finding F72). It goes through `scripts/status-issue.sh <body-file> <month>`,
+the month read once per run with `date -u +%Y-%m`, which reads GitHub's plain list of the
+issues, open and closed, every page
+(`gh api --paginate
+"repos/{owner}/{repo}/issues?state=all&per_page=100&sort=created&direction=asc"`, oldest
+first), and does not use `gh issue list`: with a label that call is sent as a search query, and a search
+answer can be stale or incomplete and still look like "no status issue yet". The plain
+list is not the search and does not depend on the `status` label, which the workflow
+still puts on each issue it opens as a convenience for people; pagination reads every
+page, so no limit cuts the list. An issue counts only when its body carries the status
+marker (a pull request in the list never counts, an empty body carries no marker), and its
+month is read from a second marker, `<!-- catalogue-status-month: YYYY-MM -->`; a marked
+issue without it is the legacy issue, #151. The answer is `current N` (the month's issue),
+`rollover M` (the latest earlier month's issue, open or closed, else the legacy issue) or
+`none`, then `close K` for every other marked issue still open. A
+failed lookup is retried and then fails its step by name, and a body file that cannot
+be written is a failure too, leaving no temporary file and no new body file behind (a body
+file that existed before keeps its old content). A failed call is never "no status issue yet", which once
+lost the fix dates carried in the issue's JSON and opened a second status issue. The
+lookup refuses by name what it cannot answer without losing or splitting a month's
+history: more than one legacy issue, a month marker that is not `YYYY-MM`, two issues
+naming one month (`#170, #172 both name 2026-12`), a month later than the run's, and the
+month's issue closed; the first is never picked. On
+such a day no status, no status artifact and no page are published and the check of the
+inactive definitions does not run; the scan, the re-attestation, the lifecycle and the
+filing of new issues do not depend on it.
+
+On a rollover the status is built with `--rollover`, which drops the previous status's fixed
+rows, so a month starts from its open findings and a fixed finding stays in the month it was
+fixed in; one of them that a digest carries again on that run starts a new row whose first
+seen is the earlier of the published one and that day's, on a re-attested digest as on one
+not trusted that day, and a fixed row published without a package serves a package back
+under its id the same way (Req 6.66 as amended 2026-12-06). The rows shown as removed stay
+behind like the fixed ones (Req 6.68, below). The closed issues are the log (the owner's
+decision of 2026-12-06): a month's issue carries nothing of an earlier month but one line
+naming every earlier status issue, newest first, "Earlier months: #479 (2026-12), #151": the
+issue it continues, with the month its data named, then the issues that one linked. The list
+rides in the data as `earlier_issues`, built on the rollover and carried unchanged through
+the month; data published before it, which holds only `previous_issue`, counts as that one
+number. A finding that returns in a later month than the one it was fixed in, after that
+month's first run, starts a new row, and the line leads to the old one. The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
+whole answer, the new body, the month and the previous body; it is tested with a stub `gh`
+(review of PR B, finding 3: as inline shell held only by a lint, all nine mutants of its order
+passed). It creates "Catalogue status YYYY-MM" first; only after it succeeded each earlier
+issue still open gets the comment "Closed at the monthly rollover; continued in #NEW", the
+legacy issue the title "Catalogue status (legacy, to YYYY-MM-DD)", and is closed. A failed
+create changes nothing and the next run rolls over again; a failed comment, retitle or close
+fails the step by name and the next run's `close` line repeats it. The lookup adds a line
+`legacy K` for each legacy issue it lists to close, so a legacy retitle that failed is
+repeated too (finding 2: `current 477`, `close 151`, `legacy 151` retitles and closes
+#151; before, the owner set the title by hand). One rescan runs at a time: the workflow's
+concurrency group `rescan` with `cancel-in-progress: false` (finding 1), so a dispatch on a
+month's first day waits for the scheduled run instead of creating the month's issue twice.
+One limit stays: the monthly issue bounds the fixed rows, not the open ones. One kind of
+open row is bounded since Req 6.68 (the owner's decision of 2026-12-06): a finding of a
+repository on the removed list that no current definition publishes to. Nothing scans such a
+repository, so its row could never read fixed, and no definition is left to decide for, so
+it could not be decided either; it stayed open and one day counted as over its ceiling. It
+now reads `removed`, in a folded list of its own in the month's issue, counts in none of the
+numbers, is on no part of the page, and stays behind at the rollover. The status step
+computes the repositories with `removed_unpublished` (definition-lib.sh, over the two
+readers check-removed.sh uses) and hands them to the status tool as `--removed`; rule R6 of
+lint-rescan-reads.sh holds the hand-over, because an empty or missing list would keep those
+rows open without a word. The rule holds while the list names the repository: a row that
+read removed is a finding again, undecided or decided as it stood, once its pair is
+published again and the entry has left the list. Example: drill-app's CVE-2025-30204,
+undecided since 2026-10-18, would have counted as over its 90-day ceiling from 2027-01-17
+on.
+
+The two feeds an issue quotes are held the same way (cluster 3.6; findings F18, F19, F26).
+A KEV file is the catalogue only when its `vulnerabilities` is a non-empty list and the
+feed's own `count` equals the list's length. `scripts/check-exceptions.sh` and the Go reader
+(`ParseKEV`, `ParseKEVDates`) refuse any other file, the script naming the file and the Go
+reader the reason (`rescan-report: kev: KEV catalogue: ...`), so `{}` or an API message never
+reads as "nothing is listed", and `cmd/rescan-report` ends on a KEV file it cannot use, as
+`cmd/rescan-status` does, where it once warned and filed issues saying "no" (6.59, 6.60).
+The EPSS lookup goes through `scripts/epss-lookup.sh`, one request for the day's CVE ids;
+curl follows redirects and retries every kind of failure, and an answer whose `total` is
+larger than the rows it holds (cut by the API's page size) is refused as incomplete, the
+same as no answer. When it still fails the day's issues are filed with the EPSS cell `unavailable (lookup failed on
+<date>)` and the run warns: a failed lookup is not "no score", and it is no reason to hold
+back a finding (6.3). An id that is no CVE reads `n/a (no CVE id; EPSS scores CVEs only)`.
+A third read of the open cve issues, their bodies, feeds the step that brings those cells up
+to date on a later run, before the reporter: an `unavailable` EPSS cell gets its score, or
+`n/a`, once a lookup answers that asked for its id, and the KEV cell of every open issue is rewritten from the
+day's catalogue, so a CVE listed after filing reads `yes (listed <date>)`. A scored EPSS
+cell is never touched. The step hands the reporter the ids the lookup asked for (`--asked`,
+the workflow's `cves.txt`), because an answer says nothing about an id that was not sent: an
+open issue whose finding was not in the day's supported reports keeps its `unavailable`
+cell until its id is asked again, where it would otherwise turn into `n/a`, a "no score"
+nobody looked up. The step's count reaches the job summary through its outputs, printed by
+the summary step under its heading. A failed read or edit fails that step by name; the reporter does not
+depend on it, so the day's new issues are still filed.
+
+The definition of a digest is read, never taken from the repository's name (cluster 3.7;
+finding F25, Req 6.38, 6.41, 6.51). Two definitions can publish to one repository:
+`image/valkey-compat` publishes to the valkey repository. The scan step and
+`scripts/reattest.sh` both cut the name off the repository (`${repo##*/}`) and handed it to
+the compiler and the scanner as the definition, so a valkey-compat digest was compiled,
+scanned and tiered against valkey's exception file. The effect was latent: on 2026-12-01
+`triage/accepted-risk/` holds `grafana.yaml` alone.
+
+- **Decision (the owner, 2026-11-26): option 2, the build record.** One shared helper,
+  `scripts/definition-of.sh <repository> <index digest>`, reads the definition directory from
+  the BuildKit SLSA provenance statement each tag-referenced index carries. The index lists,
+  per platform, an attestation manifest (annotation `vnd.docker.reference.type` =
+  `attestation-manifest`, `vnd.docker.reference.digest` = the platform manifest); its layer
+  with the annotation `in-toto.io/predicate-type` = `https://slsa.dev/provenance/v1` is an
+  in-toto statement, and
+  `predicate.buildDefinition.externalParameters.request.root.request.args["vcs:localdir:dockerfile"]`
+  names the directory (`image/valkey-compat`). Read with crane; a failed registry read is
+  retried (`definition-lib.sh`, `retry_rest`) before it counts, except a reference the
+  registry says it does not hold (`MANIFEST_UNKNOWN`, or `BLOB_UNKNOWN` for the statement,
+  both codes measured on ghcr on 2026-12-01), which is refused after the one call: the next
+  attempt would get the same answer. An answer that is not one JSON document counts as a
+  failed read.
+- **Every platform (review of 2026-12-01).** The helper walks the platform manifests the
+  index lists, not the attestation manifests it finds, so a platform without a build record
+  never passes on its neighbour's; an attestation manifest that refers to a digest the index
+  does not list as a platform manifest is refused as well. The index is checked whole
+  before any record is read. An index, attestation manifest or statement of another shape,
+  more than one provenance layer in an attestation manifest, and a digest that is not
+  `sha256:<64 hex>` are each refused in one named line, and such a digest is never handed to
+  crane. In all the helper has twenty refusals by name: fourteen for a build record that
+  cannot be read as one, four for the answer (the platforms disagree, the value is not
+  `image/<one name>`, the definition does not exist, it publishes elsewhere) and two for
+  the read (still failing after its retries, not in the registry). An unchecked value from
+  the registry is shown as JSON and cut at 200 characters, a verified digest is shown bare,
+  and crane's own error line has carriage returns removed and is cut at 500 characters, so a
+  refusal stays one line of the workflow log.
+- **Not taken:** option 1, looking the definition up from the tag suffix; option 3, one
+  repository per definition, which changes the published address of valkey-compat.
+- **Trust.** The statement is unsigned. It is bound by the index digest the rescan
+  addresses: the index names the attestation manifest and that names the layer, each by
+  digest. And the helper answers only when every platform has a statement, every platform's
+  statement names the same directory, the value is `image/<one name>`, and that definition's `image.yaml` publishes to
+  the repository asked. The value is used as a name, never followed as a path.
+- **Measured twice.** On 2026-11-26, for the decision: all 25 tag-referenced digests of the
+  six repositories carried the field, superseded ones included. On 2026-12-01: all 30 carry
+  it and name a definition that publishes there: grafana 6, hardened-app 2, valkey 4,
+  valkey-compat 3 (the seven digests of the valkey repository), the three cert-manager
+  images 5 each. On that day all 30 also had one build record per platform, each with
+  exactly one provenance layer (27 digests with two platforms, 3 with one).
+- **When it cannot be read**, nothing is compiled or scanned under a guessed name. In the
+  scan step the helper names the reason and the step names the digest, each of its platform
+  manifests is recorded as unscanned and counted as failed, and the loop goes on with the
+  next digest; downstream it is a digest with missing reports, as for a failed compile.
+  `reattest.sh` asks the same helper for every digest that has its reports, before it
+  attests anything; a refusal there fails that digest by name (record
+  `failed:"definition unreadable"`), and the lifecycle withholds that day. A digest without
+  a build record is refused every day, since a published digest is never rebuilt. The refusals
+  of a definition that does not exist or publishes elsewhere come only while another
+  definition directory still publishes to that repository: the enumeration takes its
+  repositories from `image/*/image.yaml`, so with none left the repository is no longer
+  enumerated. Since 2026-12-01 such a pair leaves the tree only with an entry in the removed
+  list, and the daily check names the tags left there (the removed list, below).
+- **The wiring (option A of the cluster's inventory).** The key of a digest's files stays the
+  repository's short name, `<name>__<12 hex>` (VEX directory, compile report, scan reports,
+  the re-attestation's work directory), because the re-attestation, the status and the
+  lifecycle read the files back under it; renaming it would have changed the Go readers for
+  no gain. The definition is a second value that goes to `scripts/compile-vex.sh` (third
+  argument) and `scripts/scan-image.sh` (second argument) alone. The two callers must agree:
+  the compiler keeps only the suppressions of the definition's own exception file, so a
+  re-attestation compiling under another name would drop the accepted-risk statements from
+  the document. The tier check (`scripts/check-exceptions.sh rescan`) takes the compile
+  reports directory as a fourth argument and reads, for an exception file
+  `<definition>.yaml`, the reports of the digests whose compile report names that definition
+  in `image`; a file whose definition no compile report names is said so in one warning and
+  held to the largest applicable ceiling. The pairing itself fails closed (review of
+  2026-12-01): a compile report that cannot be read or names no definition, and a scan report
+  no compile report claims, are each an error by name and the check exits 1, because those
+  findings would be tiered against nothing. So does a paired scan report that cannot be read
+  or is not an object, by name and with its own count line, because its findings would be
+  missing from the tiers.
+
+**The removed list (finding F8 of the requirements check; decided 2026-11-24, extended
+2026-12-01; 2.31, 2.32).** Every daily check builds its repositories from the `image:` lines
+under `image/`, so a repository whose last publisher left the tree dropped out of all of
+them with a green run, its tags still pulled by anyone. Measured on 2026-11-24: drill-app,
+retired on 2026-11-08, still served three tags on a digest nothing scanned. Measured on
+2026-12-01: the registry answers DENIED to an anonymous token request for it, so nobody can
+pull without credentials and the first rescan of the check is expected clean.
+
+- **Decision (owner, 2026-11-24).** A `removed:` list in `catalogue-policy.yaml`; validate
+  compares a pull request with its base and fails on a removal without an entry; the daily
+  checks list the tags of every removed repository anonymously, every page, and report any
+  tag still there.
+- **Extended (owner, 2026-12-01).** What is compared is the published pair, the definition
+  directory and the repository its `image:` line names, not the directory. A changed `image:`
+  line leaves the directory in place and takes the old repository out of the checks in the
+  same way, and a comparison of directories would not see it. An entry of the base's list is
+  kept too, unless its pair is published again, or one pull request could record a removal
+  and the next drop the record.
+- **The base** is the merge base of the pull request, extracted as files by
+  `scripts/base-tree.sh` (`image/`, `catalogue-policy.yaml`, `triage/vex/`), so what `main`
+  gained since is not read as a removal. Without a merge base it fails; it never compares
+  against nothing. Each file is the commit's blob byte for byte, so no git attribute and no
+  line-end setting drops or changes one; a symlink or a submodule at or under the three
+  paths, or at `triage`, is refused by name. On both events the step first runs
+  `base-tree.sh` on HEAD itself (the merge base of HEAD with itself is HEAD), so the
+  extraction that will later read the commit as a base refuses such a head, symlinks and
+  submodules alike: it fails its own pull request and cannot reach `main` over a green
+  check and block its own repair. Nothing else uses that extraction.
+- **A push to `main`** is compared too, with the commit `main` pointed at before it
+  (`github.event.before`), so a merge over a red check or a direct push is reported on
+  `main`, after the fact. It is reported once, by that push's run: the next push starts from
+  the tree without the pair. The base is again a merge base, and from a common ancestor a pair
+  that only the overwritten commits held would not be compared. So a push whose previous
+  commit is not an ancestor of the new one fails by name, saying that `main` was rewritten,
+  and the comparison is made by hand; the committed ruleset refuses such a push to everyone
+  but its bypass role. An empty or all-zero previous commit, one that cannot be fetched and
+  one whose ancestry git cannot tell each fail as base unknown.
+- **The same base holds published VEX claims** (finding F23, Req 6.22). The step that
+  extracts it runs `scripts/lint-removed.sh` and then `scripts/lint-vex-append.sh` on it, on
+  a pull request and on a push to `main`. Both run and report when the first fails, and the
+  step fails if either does. Without a base neither runs and the step has already failed.
+- **A wrong entry stays.** No check knows whether a pair ever existed, so an entry for one
+  that never did is accepted, and the rule that keeps entries then keeps it: it is checked
+  before the merge.
+- **An entry may be marked `served_by: upstream`** (2026-12-01), the key's one value, for a
+  fork: the repository is upstream's. The daily check skips a repository of which every entry
+  is marked, in one plain line; one unmarked entry and it is asked. `lint-removed.sh` reads a
+  marked entry like any other. Nothing checks the mark, so on a repository of the fork's own
+  it hides tags still served there.
+- **One reader of the list**, `removed_pairs` and `removed_upstream` with one validation in `scripts/definition-lib.sh`, refuses
+  anything it cannot read (a missing, unknown or repeated key, a pair declared twice), because
+  an empty answer would drop the repository again. `published_repository` stays the one
+  reader of an `image:` line.
+- **Daily**, `scripts/check-removed.sh` runs in a step of its own right after the invariants
+  step, under `if: always()`, with no credentials, as the visibility check does. It needs
+  neither the enumeration nor a scan, so a failed scan step, which skips the invariants, does
+  not skip it. A repository a current definition publishes to is left to the
+  rescan. A refusal of the token request or of the first page by the registry itself is an
+  answer, nobody can pull: a 401, 403 or 404 whose JSON body has a non-empty `errors` list
+  with every code DENIED, UNAUTHORIZED or NAME_UNKNOWN, with no Retry-After header and no
+  x-ratelimit-remaining of 0. Anything else under those statuses (a rate limit, a proxy's
+  page), a refused later page and every other failure is retried and then fails by name,
+  never read as "no tags". The
+  first page alone is not enough: measured on 2026-11-26, one page hid the newest valkey tags
+  among 530.
+- **Trade-offs.** The run stays red until the tags are gone or anonymous pulls are refused,
+  and the check cannot remove a tag. A fork that moves its `image:` lines records the
+  upstream pairs, each marked `served_by: upstream`, or its daily check asks upstream's
+  repositories, red while they serve tags. Not taken: listing the whole registry namespace (kept for later, I1), and documenting
+  the limit with a manual step.
+
+`scripts/lint-rescan-reads.sh` holds the shape of all these reads in the workflow (rules R1
+to R9). The three reads of the cve issues, the map and the bodies of the open ones and the
+dedup's read of every filed one, open or closed (mode `filed`, F76), each go
+through `scripts/open-cve-issues.sh` with no fallback, and the re-attestation and the
+reporter run only when their read succeeded. For the status issue the shape is the exact
+command `answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")` after a `set -e...`
+line, without which a failed lookup would not fail the step; the lookup step writes the
+whole answer to `answer.txt`, and the publish step runs exactly
+`scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"`
+after a `set -e...` line, with no fallback and no `gh` call of its own (rule R6, findings
+F4, F72, review of PR B finding 3). For the status step's refusal of a missing or empty
+re-attestation record and for the summary's line naming the digests not re-attested today
+(rule R6, finding F71) the lint does not stop at the shape: it runs the status step's lines
+through the guard, and the summary step's run block, under bash in a temporary folder with
+records it makes up, and judges what they do (the owner's decision of 2026-12-06 on the
+review of batch 2's pull request C, finding 5: a line that reads right can still do nothing,
+`: "::error::..."` exits without a word). For the fill-in step
+it is `--asked "$OUT/cves.txt"` beside every `--epss "$OUT/epss.json"`, with the enrich
+step's lookup reading the same list (rule R7). The same lint holds the scan step's
+call of `scripts/compile-vex.sh` (rule R8): no fallback anywhere in the command, and
+inside `if ! `, so a failed compile is a branch the step takes by name. And it holds the
+read of the definition (rule R9): the scan step calls `scripts/definition-of.sh`, and each
+such command is exactly `if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then`,
+the two arguments and no third, with no fallback; every call of `scripts/compile-vex.sh`
+carries `"$definition" "$digest"` and not `"$name" "$digest"`; a call of
+`scripts/scan-image.sh` exists and every one carries `"$ref" "$definition"` and not
+`"$ref" "$name"`, so neither is handed the repository's name; and the workflow file never
+holds the text `REATTEST_DEFINITION_OF`, the seam through which the tests replace the helper
+in `scripts/reattest.sh` (which says so in one notice line when it is set), because a
+replaced helper there would make the two callers disagree. The lint reads text: what the
+branch does, that the read comes before the two calls, and that nothing overwrites the
+variable between them, is not held by it.
 
 ### Upstream bump flow (the operating heart)
 
-```mermaid
-sequenceDiagram
-    participant U as Upstream release
-    participant R as Renovate (cron)
-    participant PR as Pull Request
-    participant CI as CI gates
-    participant M as main / release job
-    participant G as GHCR
-
-    U->>R: new tag matches version policy (after a 3-day minimum release age, Req 3.7)
-    R->>PR: refresh verifies the declared authenticity signal (Req 3.8), then bump pin+checksum (grouped; majors → dashboard)
-    PR->>CI: parallel gates: validate / build+trivy+VEX+govulncheck / chart (ct lint, kyverno) / kind e2e
-    CI-->>PR: checks green (digest and patch bumps: automerge)
-    PR->>M: merge (human review otherwise)
-    M->>G: build, push by digest, scan per platform, cosign sign, SBOM + one OpenVEX attest, tag (Req 2.7 to 2.9)
-    G->>CI: daily rescan → new CVE? issue → VEX or fix-bump PR
-```
+The bump is drawn across three lanes: [upstream tracking](../../docs/lanes.md#upstream-tracking), from
+the upstream release to the pull request; [the pull-request gate](../../docs/lanes.md#the-pull-request-gate);
+and [the release](../../docs/lanes.md#the-release). The daily rescan that turns a new CVE into an issue, and
+the issue into a VEX statement or a fix bump, is
+[the daily rescan and triage](../../docs/lanes.md#the-daily-rescan-and-triage).
 
 ### Chart pins ride the same loop (task 8.7)
 
@@ -1182,27 +1799,33 @@ state before upgrading — `DHC_UPGRADE_VALUES_FROM`). Upgrade re-asserts wait o
 the old ReplicaSet's pods are still Ready and still backing the Service, so without
 that gate a crash-looping bumped image passes the exact assertions Req 5.6 exists
 for. Chart *versions* (`chart.yaml`) are tracked by a third manager against the native
-`helm` datasource (Req 3.11, Decision 8), never automerged; digest-only chart-pin
+`helm` datasource (Req 3.11, Decision 8), never automerged; it captures `upstream.sha256`
+as the digest, so the archive checksum moves with the version (finding F15); digest-only chart-pin
 updates automerge behind the required checks (Req 3.12). Before cluster C they were
 hand-pinned and untracked, the gap `chart/cert-manager/chart.yaml` recorded.
 
-### Onboarding a definition (Req 1.13 to 1.16, 5.8 to 5.10; Decision 14)
+### Onboarding a definition (Req 1.13 to 1.16, 5.8 to 5.13; Decision 14)
 
 ```
 pull request 1: image/<name>/image.yaml + the active_set entry
                 + proofs.<name>: {kind: none, reason}
+                + smoke.<name>: {args, text} (5.13)
   ─► validate: lint-active-set (the entry names a directory, no group split)
       lint-probes: "<name>: proof none, <reason>" (5.9); no chart, nothing fails
-  ─► build gate: the definition compiles; the scan gate names every uncovered finding (6.1)
+  ─► build gate: the definition compiles; its start prints its text (5.11, 5.12);
+      the scan gate names every uncovered finding (6.1)
   ─► e2e: no component, because no chart deploys <name>
-  ─► merge ─► main builds, scans, signs, attests, tags ─► a published digest exists
-pull request 2: chart/<name>/ (deploys: [<name>], probe: <registration>) + the harness entry
+  ─► merge ─► main builds, starts every platform, scans, signs, attests, tags ─► a published digest exists
+pull request 2: chart/<name>/ (deploys: [<name>], probe: <registration>)
+                + the harness.Components entry (test/harness/harness.go)
+                + the componentSpecs entry (test/e2e/components_test.go); the e2e
+                  refuses a selected chart that has only the first
                 + the proofs.<name> entry removed
   ─► chart gate: render + Kyverno (the reference is a digest; the registry is not consulted)
   ─► e2e: plain install against the published digest (no base state on main) ─► the probe
   ─► merge; from here every change rides the chart-pin bump (5.6)
-a definition no chart will ever deploy keeps its none entry, named on every run, until a
-smoke proof exists for it (17.5); deactivating it removes the entry with its line (5.10)
+a definition no chart will ever deploy keeps its none entry, named on every run, its
+smoke check its only test (5.11); deactivating it removes the entry with its line (5.10)
 ```
 
 ## Components and Interfaces
@@ -1213,11 +1836,12 @@ is three sibling definitions (`cert-manager-{controller,webhook,cainjector}`) dr
 upstream version, with byte-equal source pins enforced across them by `scripts/lint-pins.sh`.
 A variant that must be *built* rather than merely tagged gets its own directory,
 `image/<name>-<variant>/`, publishing to its runtime sibling's repository
-(`image/valkey-compat/`; docs/CONVENTIONS.md, "Naming").
+(`image/valkey-compat/`; docs/CONVENTIONS.md, "Naming"). Which of the two built a published
+digest is read from the digest's build record (Rescan flow, cluster 3.7).
 Consumed by: CI build workflow; watched by: Renovate regex managers.
 
 ### chart/<name>/ — adaptations (Req 4)
-`chart.yaml` (pinned upstream chart source+version), `config/values-hardened.yaml` (image swap to
+`chart.yaml` (pinned upstream chart source, exact version and archive sha256), `config/values-hardened.yaml` (image swap to
 digest-pinned refs + restricted-PSS securityContext + emptyDir mounts), `README.md` (every
 deviation + rationale + compat decision). Consumed by: ct, kind e2e, kyverno gate.
 Additionally `chart/hardened-app/` carries the owner's lab chart over unchanged — an owned chart,
@@ -1256,7 +1880,9 @@ is an acceptance with an external owner.
 Mechanically these are native Trivy ignorefiles (`--ignorefile`, one per image so
 an acceptance for grafana never silently covers cert-manager), composed with
 `--vex` in the same scan. Verified against Trivy 0.72.0: a future `expired_at`
-suppresses, a past one is silently counted again, versionless `purls:` scope to
+suppresses, a past one is silently counted again (and so is one of today: Trivy
+drops the entry at midnight UTC at the start of its `expired_at`, seen live on
+2026-10-26, LOG 2026-10-25 and 2026-10-26), versionless `purls:` scope to
 one package, and suppressions surface in `ExperimentalModifiedFindings` with a
 `Source` that distinguishes VEX from acceptance. So **acceptance decays back to
 un-triaged on its own** (Req 6.9) — the property that makes it safe. Our glue is
@@ -1264,6 +1890,61 @@ only what Trivy lacks: `scripts/lint-accepted-risk.sh` enforcing required fields
 the policy file's per-severity ceilings (Req 6.49; formerly a flat 90 days),
 and that no ignorefile lives anywhere else (Req 6.11–6.12),
 plus expiry reporting (Req 6.10), since Trivy logs nothing when an entry lapses.
+And the scan hands Trivy no suppression file or policy of its own (Req 6.70): `scripts/scan-image.sh`
+starts it with `--config ''`, `--ignore-policy ''` and `--ignorefile` naming the
+image's file or nothing, because Trivy 0.77.0 otherwise loads a `trivy.yaml` from its
+working directory and follows its `ignorefile:` and `ignore-policy:` keys, and reads
+`TRIVY_CONFIG`, `TRIVY_IGNOREFILE` and `TRIVY_IGNORE_POLICY` (measured offline on
+2026-12-15, every one of them hiding a finding without the flags and none with them).
+Nor any other `TRIVY_*` variable: `TRIVY_SKIP_DIRS` still emptied a report with all
+three flags given, so both scripts refuse to start Trivy while a `TRIVY_*` variable other
+than `TRIVY_DB_REPOSITORY` is set, or while that one holds anything but the policy
+file's `feeds.trivy-db`, naming it (the owner's decision B of 2026-12-15). The conversion of a scan report into the image's
+`cosign-vuln` attestation, at release and in the daily re-attestation, goes through
+`scripts/convert-vuln-report.sh` the same way (the owner's answer of 2026-12-16): a stray
+`trivy.yaml` with `severity: [CRITICAL]` cut a signed record of 22 findings to 6.
+
+**The time rule (2026-12-01).** One rule for every time the repository writes or
+reads. An instant is an RFC 3339 UTC timestamp to the second. A calendar day
+(`decided_at`, `expired_at`, `review_by`, a revocation date) is a plain ISO date,
+`YYYY-MM-DD`; the exception lane's three scripts and the compat lint read it through
+one reader, `scripts/days.py`, and refuse a value with a time of day by name instead
+of cutting it to its day. Every clock has a test seam, `DHC_TODAY`, and timestamps are
+compared after parsing, never as text. What prompted it: each of the four scripts
+carried its own date reader, and they disagreed. An `expired_at` written with a time
+(`2027-02-20 00:00:00`, which YAML reads as a datetime) passed the lint, and the tier
+check could not measure it and skipped the entry, reporting a CRITICAL over its
+ceiling as nothing to tier. Unix time everywhere was considered and not chosen, for
+three reasons: the formats we publish and sign in, OpenVEX and Trivy's report, are
+fixed and write RFC 3339; most of our own values are calendar days, which a count of
+seconds cannot state without inventing an hour; and records are matched by run id,
+not by time. Unix time stays where an outside party hands it to us (GitHub's
+rate-limit header, the transparency log's entry time). `scripts/lint-time.sh` holds
+the part a text lint can check (UTC on every `date` call, no naive Python clock, one
+day reader, no newest timestamp taken as text); the formats and the seams are held by
+the suites.
+
+**Which day counts as expired (decided 2026-12-01).** The time rule as first written
+left this open; the owner decided it the same day. `expired_at` is the first day
+without coverage: Trivy stops suppressing the entry at midnight UTC at the start of
+that day, so the day before is the last covered day. An exception is live while
+today < `expired_at` and expired when today >= `expired_at`. The reason is one
+reading for the lint, the tier check, the compiler and Trivy. Before, the three
+scripts kept an entry live through its `expired_at` while Trivy had already dropped
+it, so for one day the gate counted the finding while the lint warned `0 days`, the
+page said lapsing and the attested document carried the generic uncovered note
+instead of the lapse note (LOG 2026-10-25 and 2026-10-26); with one reading that
+day of mismatched notes cannot recur. The comparison is written once, `expired()`
+in `scripts/days.py`, and the three scripts call it. On the expiry day the lint
+now fails with a "has lapsed" line, the rescan's tier check leaves the entry out as
+lapsed, and the compiler publishes `under_investigation` naming the lapse. A span
+equal to its ceiling still passes: the covered days run from `decided_at` through
+the day before `expired_at`, exactly `expired_at` minus `decided_at` days. A
+chart's compat `review_by` is not part of this: it is a deadline that still passes
+on its own day and fails the day after (Req 4.8). It is also at most
+`compat_ceiling` (92 days) after its `decided_at`, the `decided_at` is not after
+today, and on a pull request or a push to `main` a `review_by` moved against the
+base needs a later `decided_at` (finding F17, the owner's option B of 2026-12-02).
 
 Each entry carries a `blocked:` field stating why avoid and mitigate were
 unavailable — presence machine-enforced, content judged at review. It is what
@@ -1317,25 +1998,82 @@ module linked", never "is the vulnerable code called". Every `not_affected`
 statement in this catalogue rested on architectural argument instead — sound and
 checkable, but weaker than a measurement, and useless against an advisory like
 kin-openapi's fail-open `ValidationHandler`, where applicability turns entirely
-on whether one symbol is wired in. `govulncheck -mode=binary` reads the Go
-binary's symbol table and distinguishes the two, so it runs on the PR path
-against every Go binary in the built image.
+on whether one symbol is wired in. `govulncheck -mode=binary` answers a
+question between the two: which functions the Go binary holds, as a copy of
+their own or as an inlined copy. A module can be linked without the vulnerable
+function, and a function compiled in is not yet called; it measures no call.
+It runs on the PR path
+against every Go binary in the linux/amd64 image: every ELF file of the
+exported filesystem, by its first four bytes and whatever its size, that
+`go version -m` reads (`scripts/go-candidates.sh`, finding F21, 2026-12-02;
+until then only files over 1 MiB were tried, so a small Go binary was never
+looked at). The arm64 image is built from the same source at the same module
+versions and is not run through govulncheck: a pull request builds
+linux/amd64 only, and building arm64 under QEMU on every image pull request
+was rejected for a rare per-architecture difference.
 
-It is **evidence, not a gate** — Trivy remains the only thing that fails a
-build. A reachability tool that can also break CI is a second gate nobody
-designed, and its false negatives would then silently pass images.
+Its findings are **evidence, not a gate**: Trivy remains the only thing that
+fails a build on a finding. A measuring tool whose findings can also break
+CI is a second gate nobody designed, and its false negatives would then
+silently pass images. That the evidence exists is gated (finding F21): the
+step "govulncheck evidence gate (Req 6.13)" fails the leg by name when the
+tool did not install after three attempts, the image could not be exported,
+its ELF files could not all be listed, a Go binary produced no output, or a
+Go binary could not be read precisely (a refusal of the scan, for example a Go
+release whose layout the restore step does not know; Req 6.16). For
+example, a listed function present in grafana's binary leaves the pull request
+green; a govulncheck that wrote nothing for that binary turns it red, naming
+the binary. The JSON per binary is uploaded with the scan reports.
 
-Split like `triage/rescan/`: `scripts/govulncheck-report.sh` is the pure,
-unit-tested part (govulncheck JSON → per-binary table of OSV, module and
-`symbol` / `package` / `module` level) and the workflow is the I/O around it
-(export the container rootfs, find Go binaries, run govulncheck, print). The
-level is the discriminator: a finding whose trace names a function is reachable;
-one reported at module level only proves nothing either way — which is also what
-a stripped binary looks like, so the report says which it was.
+Split like `triage/rescan/`: `scripts/go-function-report.sh` is the pure,
+unit-tested part (each binary's list of functions and govulncheck's findings →
+per-binary table, one answer per advisory) and the workflow with
+`scripts/go-function-scan.sh` is the I/O around it (export the container
+rootfs, list its ELF files, keep the Go binaries, give a stripped one its
+symbol back, run govulncheck, print). The
+answer is the discriminator: listed functions present (compiled in, which is
+not a call); the package present with no listed function; no listed package
+present, on a binary read precisely a measured absence; or not measured, with
+the reason. A stripped binary is read as precisely as any other once its one
+symbol is back; govulncheck alone would name every listed function as found in
+it, never a module-only result.
 
-Req 6.14 makes the direction one-way on purpose. A reachable symbol *forbids*
-`not_affected`; an unreachable one does not compel it, because govulncheck sees
-only Go call graphs and not reflection, plugins or `exec`.
+Req 6.14 makes the direction one-way on purpose. A present function *forbids*
+`not_affected` unless the LOG entry shows every call into it in code the
+image's entrypoint never runs (the caller clause); an absent one does not
+compel it, because govulncheck reads the functions of one binary and not what
+that binary loads or starts (plugins, `exec`).
+
+**Function presence (Req 6.13 to 6.16, 6.69; specified 2026-12-10, task group
+23, conductor track go-function-presence_20261210).** Three sentences above were
+wrong, measured on 2026-12-10 and corrected in task 23.6. govulncheck's binary
+mode reads which functions are compiled into a binary, as a copy of their own or
+as an inlined copy, and measures no call. A module-only result on a binary with
+its symbol table means that none of the advisory's packages is there, a
+measurement of absence. And a stripped binary never looks like that: without its
+symbol table govulncheck prints every function the advisory names as found. What
+it needs from the symbol table is one symbol, `go:func.*`, the start of the
+records of inlined copies, and the runtime keeps that address in its own module
+record, which a stripped binary keeps too. So the govulncheck step gains a
+restore step of this repository's own, standard library only (ADR 0007,
+decision 1): it finds the module record by the address of the
+function table, reads the field at the offset the binary's Go release uses (320
+up to go1.26, 344 from go1.27), and prints the address; objcopy gives the symbol
+back to the exported copy, and govulncheck, pinned and unedited, reads that
+copy. On three stripped binaries of this catalogue its answers then equal a
+reader of the function table, function by function. A binary of a Go release the
+step does not know, or whose own symbol table names another address, is not
+measured and fails the evidence gate by name; govulncheck's fallback, which
+prints every function as found, is never read. Advisories Go's database lacks
+are OSV records under `triage/go-advisories/`, one per advisory, naming the fix,
+read by govulncheck as a second, local database. The report says per finding:
+listed functions present, naming each; the package present with no listed
+function; no listed package present; or not measured, with the reason. The
+findings stay evidence, never a gate. Keeping the symbol table in this
+repository's own builds was the other route (10% of grafana server's size, and
+no help for the plugins Grafana strips); a reader of this repository's own on
+govulncheck's table code gave the same answers and is not drafted, because it
+carries third-party code with one file changed.
 
 **Statement identity (Req 6.17–6.22).** A VEX statement that matches nothing is
 indistinguishable from one that worked, so `scripts/lint-vex-product.sh` checks
@@ -1347,9 +2085,15 @@ A product name is resolved through each definition's `image:`, never through its
 directory — Trivy builds the name from the scanned image's RepoDigest, and a
 built variant publishes under its runtime sibling's repository
 (docs/CONVENTIONS.md, "Naming"; the tag carries the variant per Req 2.3). So one name can resolve to more than one
-definition, which is why 6.20 scopes a version against the tags of every
-definition publishing that repository; the tag is then what separates them, and
-`scripts/compile-vex.sh` is what enforces it per build (6.30). One reader for
+definition, which is why 6.20 holds a new claim's version against the tags of
+every definition publishing that repository (or the version of a published claim it follows); the tag is then what separates them,
+and `scripts/compile-vex.sh` is what enforces it per build (6.30). Whether the tag
+is published is asked of a new claim alone, by `scripts/lint-vex-append.sh`, which
+has a base to tell new from old; `lint-vex-product.sh` asks that it has the form of
+a tag, because a published claim keeps its tag after the bump (6.22, finding F23).
+Both refuse a file whole when an identifier in it holds a control character (0 to 31,
+or 127), which could shift the fields of a record or forge an output line; a status
+with one is neither `not_affected` nor `fixed` (6.39). One reader for
 that mapping, `scripts/definition-lib.sh`, shared by the two lints, the compiler
 and `build.yml`'s affected-definitions step: a reader that misses resolves to the
 directory name, which Trivy never produces, and reports as a clean compile.
@@ -1378,7 +2122,7 @@ writes a tag, the compiler emits the digest.
 
 Version in *source* is therefore a scope, not an identifier:
 
-- **a published tag** means the claim is about that release. `fixed` must carry
+- **a tag**, published when the claim is added, means the claim is about that release. `fixed` must carry
   one (6.21), because a remedy is always about particular versions.
 - **no version** means the claim holds for every build of that image.
 
@@ -1421,11 +2165,15 @@ source to scan input instead of a `jq` expression in YAML.
 
 **Compilation reports itself (Req 6.32, 6.33).** The rescan resolves the digest
 from the registry, and that lookup can fail — a credential problem, a tag that
-moved. It fails soft, scanning with no VEX applied, because over-reporting is
-the safe direction. But the two outcomes are observationally identical from
-outside: an unresolved digest suppresses nothing, and the findings it should
-have excused are deduped away by their own already-open issues, so the run is
-green with an empty issue set either way. That is the inert-versus-correct
+moved. A compile that fails writes no report: none of the digest's platform
+manifests is scanned, each is recorded as unscanned, and the run fails by
+their names (time rule review of 2026-12-01, finding 5; until then the scan
+ran with no VEX applied, which shows every decided finding as open again).
+A compile that succeeds can still apply nothing, and from outside that looks
+like one that applied everything: a digest whose statements were all dropped
+suppresses nothing, and the findings it should have excused are deduped away
+by their own already-open issues, so the run is green with an empty issue set
+either way. That is the inert-versus-correct
 problem again, one level up from the statements themselves.
 
 So `COMPILE_VEX_REPORT` makes the compiler emit JSON beside its prose — image,
@@ -1471,17 +2219,135 @@ makes that work, because both statements now compile to the *same* product
 identity — the build's digest — so the later timestamp actually supersedes.
 Under the old split they named different products and superseded nothing.
 
-That ordering is measured, not assumed, against the published image with one
-real finding:
+**How Req 6.22 is held (finding F23, 2026-12-01).** `scripts/lint-vex-append.sh`
+compares `triage/vex/` with the base of a pull request or of a push to `main`:
+
+- **The claim is frozen whole** (the owner's decision of 2026-12-01, the strict rule
+  of F23; it replaced option A of the same day, under which the version and the texts
+  could move). Everything a statement says about a product stays: the version,
+  `status_notes`, `impact_statement` and its own timestamp included. VEX is
+  additive: an OpenVEX document is a sequence of statements, each overriding the
+  previous, and vexctl replays them in time order. The rule fails 4 of the 10 commits
+  to `triage/vex/`, version bumps, and that is the point: they rewrote published
+  claims.
+- **A version bump appends.** The old claim stays at its tag, and the compiler goes on
+  applying it to a digest that carries the tag. Where a claim holds on the new version
+  a new statement names the new tag, with a later timestamp. Where none holds, nothing
+  is appended: the compiler drops the old one for the new digest (6.30) and the finding
+  is open. Retiring one of two definitions of a repository (valkey, valkey-compat)
+  changes nothing either: the claim stays at its tag.
+- **A new claim names a published tag**, if it names a version (6.20): one that a
+  definition of the head lists and whose repository ends in the product's name. Or the
+  version of a base claim, in any file, about the same vulnerability and product, so a
+  claim at an old tag can be followed at that tag. A base claim is never asked, its
+  release may be gone from the definitions.
+- **A new claim is later**, by the statement's own timestamp, than every published
+  claim about the same vulnerability and product, in any file. The document's
+  timestamp never counts, because `compile-vex.sh` discards it. The product is the
+  purl's type and name: version, qualifiers and subpath are ignored, because the
+  compiler drops them. A new claim of a UTC day later than tomorrow is refused,
+  because it would lock its subject until that day.
+- **A base that cannot be read fails** with exit 2: a file that is no OpenVEX
+  document, or a `triage` or `triage/vex` that is there and is no readable
+  directory. An absent one has no claim to lose.
+- **A claim about a removed repository may go** once the removed list names it
+  and no definition of the head publishes to it. This follows from Req 6.17,
+  which refuses a statement about an image no definition publishes.
+- **A claim that was wrong from the start is corrected by a later statement**
+  (closed 2026-12-01, the owner's decision: VEX is additive). The claim may not change or
+  go; an `under_investigation` correction follows it, and Req 6.39 admits that status in
+  source as a correction only. `lint-vex-product.sh` holds the shape: the identical product
+  @id and subcomponent set as a `not_affected` or `fixed` claim in a file the compiler reads
+  (a top-level `*.json` of the lane, no dotfile), a strictly later timestamp, both read from
+  the statements' own timestamps because the compiler discards the document's (a correction
+  without one refused by name, a claim without one no earlier claim; the same instant refused,
+  because Trivy then decides by array order), `status_notes` saying why, and no
+  justification, impact or action statement.
+  Example: the `not_affected` of 2026-10-21 for CVE-2026-100349 on grafana
+  `13.1.7-alpine3.23`, subcomponent kin-openapi, and its correction of 2026-12-01. A
+  versionless claim that a later release breaks is corrected the same way, at its
+  versionless product. The correction needs no `version-independent:` reason: 6.20 asks it
+  of a claim, which hides findings on releases nobody examined, and a correction hides
+  nothing.
+- **What a correction does.** `compile-vex.sh` carries both statements into the document
+  unchanged and reads a finding as Trivy does. Every surviving product is rewritten to the
+  build's digest, so Trivy sees one product: for the finding (the CVE id on one package) the
+  surviving source statements whose subcomponents name that package, or name none, are read
+  together, whichever source product they named, and the newest decides, compared as
+  instants. A `not_affected` or `fixed` answers, an `under_investigation` takes the
+  answer back; at one and the same instant the statement earlier in the list decides
+  (below). A correction is the newest when written, because `lint-vex-append.sh` asks a new
+  statement to be later than every published one about the vulnerability and the image, so
+  the finding is reported again and published as any unanswered finding, `affected` under a
+  live exception, `under_investigation` from the scan report otherwise. A `fixed` or
+  `not_affected` later than the correction is a new claim and answers again. This is not
+  "as if the claim had never been written" when another claim covers the same finding: a
+  correction takes the answer back from every covering claim in a build where it survives,
+  and from none in a build where it does not. Example: CVE-2026-100349 with an earlier
+  versionless `not_affected` on kin-openapi beside the claim at `13.1.7-alpine3.23`, and
+  only the latter corrected. A build tagged `13.1.7-alpine3.23` keeps all three, the
+  correction is newest, the finding is reported. A build of another release drops both
+  statements at that tag (6.30), and the versionless claim, left alone, still hides the
+  finding. So every claim on the finding that is wrong is corrected, the versionless one at
+  its versionless product, where its correction survives in every build. The pull request
+  with a correction carries the exception or the fix where the finding is in the gate's
+  aperture, else the scan gate fails the build.
+- **The status data after a correction** (`triage/rescan/status.go`, `readDigest`). The
+  corrections and the claims before the latest correction are not the decision (at its own
+  instant, a claim after it in the list counts as before it, a decided statement before it
+  as later, as Trivy reads a tie): a decided statement later than the latest correction
+  decides; otherwise what is left (the derived `affected` or `under_investigation`)
+  decides, and nothing left is undecided. Where the package is undecided the statement read
+  is the latest correction, the one Trivy reads, unless a derived `under_investigation`
+  names a lapsed exception (6.41): that one says why the finding is reported again and is
+  read before it. First seen is still the
+  earliest timestamp among all the package's statements, the corrected ones included, so
+  the row on the status issue and the page reopens without its clock restarting.
+- **Grype reads the oldest statement.** Grype 0.120.1 takes the first matching statement,
+  so a Grype user still sees a corrected claim as hiding the finding. Noted in
+  `tasks/todo.md`; no wrapper, by the owner's decision of 2026-12-01.
+- **A new claim at a floating tag is refused** (closed 2026-12-01, the owner's decision,
+  option A). A tag such as `13-alpine3.23` is in the definition's `tags:`, and a claim
+  at it would apply to every later release that takes the tag over, unexamined.
+  `lint-vex-append.sh` (A4) refuses a new claim at a tag that another tag of the same
+  definition continues (the same suffix, more version components beginning with its own)
+  and names the exact tags behind it, `13.1.7-alpine3.23` here. A claim that holds for
+  every release is versionless with its reason; a published claim at a floating tag can
+  still be followed at that tag.
+- **Limits.** Four things pass this lint:
+  - the published-tag check runs once, against the base: a claim at a version that is not
+    published, merged over a red check, is red on that push only. From then on it is a
+    claim of the base, which is not asked and which a later claim may follow;
+  - two pull requests can drop a claim through the removed exemption: the first
+    moves the `image:` line with its entry and deletes the claim, the second
+    moves the line back;
+  - two new claims that contradict each other at one time, because a new claim
+    is compared with the base alone (a `not_affected` and a `fixed` both hide the
+    finding; a correction at the time of its claim is refused by the product lint);
+  - aliases are not compared: a vulnerability under another of its names is
+    another subject.
+
+That ordering is measured, not assumed. The first three rows are against the
+published image with one real finding; the others were measured on 2026-12-01 with
+Trivy 0.76.1 on the published hardened-app 0.1.0 image and one real finding:
 
 | Document | Result |
 |---|---|
 | earlier `not_affected`, later `affected` | reported, not suppressed |
 | same, array order reversed | reported, not suppressed |
 | earlier `affected`, later `not_affected` | suppressed |
+| earlier `not_affected`, later `under_investigation` | reported, not suppressed |
+| same, array order reversed | reported, not suppressed |
+| earlier `fixed`, later `under_investigation` | reported, not suppressed |
+| `not_affected`, then `under_investigation`, then `fixed` | suppressed |
+| `not_affected`, then `under_investigation`, then `not_affected` | suppressed |
+| same time, `not_affected` first in the array, then `under_investigation` | suppressed |
+| same time, `under_investigation` first in the array, then `not_affected` | reported, not suppressed |
 
-So Trivy orders by `timestamp` — not by array position, and not "affected always
-wins". Which means supersession is load-bearing rather than decorative: on the
+So Trivy orders by `timestamp`, not by array position, and not "affected always
+wins". Only at one and the same time does the array decide: the later in the array
+lost, the earlier decided. `compile-vex.sh` and the status data read a tie the same way. So a tie is refused: a new claim at the time of a published one fails the lint
+(two new ones at one time are a limit, above). Which means supersession is load-bearing rather than decorative: on the
 published 13.0.4 image the later `fixed` statement won over the earlier
 `not_affected`, and suppressed the finding under a claim that is false for that
 release. Getting 6.30's tag set right is what stops that.
@@ -1489,7 +2355,7 @@ release. Getting 6.30's tag set right is what stops that.
 ### .github/workflows/
 `validate.yml` (yamllint/conventions/lints), `build.yml` (PR build + scan gates; main: release),
 `chart.yml` (ct lint + kyverno over rendered charts), `e2e.yml` (kind matrix),
-`renovate.yml` (cron ≤6h), `rescan.yml` (daily; opens issues).
+`renovate.yml` (cron at most every six hours by Req 3.1, configured every four hours in `catalogue-policy.yaml`), `rescan.yml` (daily; opens issues).
 
 **Platforms: every declared platform as built since task 9.3 (2026-09-02; Req 2.1 as amended 2026-08-22, Req 2.22).** The release arm scans each platform manifest of the pushed digest by its own digest and the rescan enumerates and scans every platform manifest of every tag-referenced digest daily, so arm64 returned once both existed; the PR gate stays amd64. The history that ordered it: the catalogue built and
 published both arches until 2026-08-04, when measurement showed nothing ever
@@ -1547,7 +2413,7 @@ floating tag with a shell attached. Installs run as the runner user into
 Two installers, deliberately siblings rather than one generalisation:
 `install-scanners.sh` has the tested contract "both scanners (trivy, grype)
 verified before either installs", which the gate depends on;
-`install-tool.sh <kind|kyverno|helm|ct|syft|crane|vexctl|cosign>` installs exactly one tool per call,
+`install-tool.sh <kind|kyverno|kyverno-next|helm|ct|syft|crane|vexctl|cosign|lychee>` installs exactly one tool per call,
 including helm's nested-tarball member and ct's `etc/` lint configs from the
 same verified bytes. The checksum control varies by ecosystem, chosen rather
 than uniform: recorded sha256 for release binaries (the two scripts), the Go
@@ -1595,22 +2461,48 @@ compiling each changed definition in CI. Abridged from `image/grafana/image.yaml
 name: Grafana 13.1.x
 image: ghcr.io/mm-weber/dhc/grafana                # publish repository (VEX product identity)
 variant: runtime
-tags: [13-alpine3.23, 13.1-alpine3.23, 13.1.3-alpine3.23]
-platforms: [linux/amd64, linux/arm64]              # release path currently ships amd64 (task 9.3)
+tags:                                              # block style: lint-pins refuses tags: [...]
+  - 13-alpine3.23
+  - 13.1-alpine3.23
+  - 13.1.3-alpine3.23
+platforms:                                         # release path currently ships amd64 (task 9.3)
+  - linux/amd64
+  - linux/arm64
 vars:
-  GRAFANA_SHA256: '#{ target.arch == "amd64" ? "…" : "…" }'   # per-arch pin, Renovate-managed
+  GRAFANA_SHA256: '#{ target.arch == "amd64" ? "…" : "…" }'   # per-arch pin, Renovate-managed, each half 64 hex
   VERSION: 13.1.3
 contents:
-  repositories: [https://dhi.io/apk/alpine/v3.23/main, …]     # apk repos + keyring
-  packages: [alpine-baselayout-data, ca-certificates-bundle, tzdata]
+  repositories:                                    # apk repos + keyring; a dhi.io line is /main only
+    - https://dhi.io/apk/alpine/v3.23/main
+    - …
+  packages:
+    - alpine-baselayout-data
+    - ca-certificates-bundle
+    - tzdata
   builds:                                          # build stages: files (pinned URL + spdx),
     - name: grafana                                # pipeline (runs), outputs (uid/gid targets)
-      pipeline: [verify checksum, extract and stage]
-accounts: {run-as: nonroot, users: [{name: nonroot, uid: 65532, gid: 65532}]}
-os-release: {…}                                    # image identity
-paths: [{path: /var/lib/grafana, uid: 65532, …}]   # writable-path inventory → chart emptyDirs
-entrypoint: [grafana, server, …]
-ports: [3000/tcp]
+      contents:
+        files:
+          - url: https://dl.grafana.com/grafana/release/13.1.3/grafana_13.1.3_<build-id>_linux_${target.arch}.tar.gz
+      pipeline:
+        - name: verify checksum                    # sha256sum -c against GRAFANA_SHA256
+        - name: extract and stage
+accounts:
+  run-as: nonroot
+  users:
+    - name: nonroot
+      uid: 65532
+      gid: 65532
+os-release: …                                      # image identity
+paths:                                             # writable-path inventory → chart emptyDirs
+  - path: /var/lib/grafana
+    uid: 65532
+entrypoint:
+  - grafana
+  - server
+  - …
+ports:
+  - 3000/tcp
 ```
 
 ## Error Handling
@@ -1621,21 +2513,50 @@ ports: [3000/tcp]
 | Upstream bump breaks build | PR stays red; failure is the triage/fix work, documented in CONVENTIONS | 2.5 |
 | Renovate mis-parses a pin | regex managers carry unit fixtures in repo; dashboard shows detection state | 3 |
 | kind flake / timeout | no automatic retry (matrix `fail-fast: false` isolates components; rerun is manual); diagnostic logs uploaded as artifacts | 5.7 |
-| Trivy DB outage | PR gate hard-fails (retryable); daily rescan soft-fails with issue | 6 |
+| Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
+| The VEX compile of a digest fails in the daily rescan | one error line names the digest; none of its platform manifests is scanned without its VEX, each is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan | 2.22, 6.3, 6.42 |
+| The definition of a digest cannot be read from its build record in the daily rescan: the index lists no attestation manifest, a platform manifest has no build record or an attestation manifest refers to a digest the index does not list, the index, an attestation manifest or the statement is not of the expected shape, an attestation manifest has no provenance layer or more than one, a digest is not `sha256:<64 hex>`, the field is missing or empty, the platforms disagree, the value is not `image/<one name>`, the named definition does not exist or publishes to another repository, a registry read still fails after its retries, or the registry says it does not hold the reference (refused at once, no retry) | `scripts/definition-of.sh` names the reason in one error line and the scan step names the digest in another; nothing is compiled or scanned under a guessed name, each of its platform manifests is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan. When the scan step could read it and the re-attestation's own read fails, `scripts/reattest.sh` fails that digest by name before it attests anything for it; red run, the lifecycle and the status withheld that day | 2.22, 6.3, 6.42; 6.38, 6.41, 6.51 |
+| A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run; the lifecycle withheld that day; the status, the issue and the page built for every definition, that digest shown not re-attested today and its findings held (since F71, 2026-12-05) and marked held | 6.40, 6.58, 6.63 |
+| An attestation write to the transparency log still fails in the daily re-attestation after its retries (cosign's own four tries, three attempts 15 seconds apart) | the re-attestation fails that digest by name and its earlier attestation stands; red run; the lifecycle withheld that day; the status, the issue and the page built for every definition, that digest shown not re-attested today and its repository's held findings marked held since the day their clocks were last computed, with the reason. Seen first on 2026-12-11, run 48740732431: six digests, 53 writes tried again | 6.42, 6.43, 6.54, 6.63 |
+| The cve issues cannot be read (the map of the open ones for the compile, or the ids of every filed one, open or closed, for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the dedup's read succeeds; without the dedup's read no issue is filed that day | 6.3, 6.37, 6.65 |
+| The month's status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47, 6.67 |
+| The lookup cannot answer without losing or splitting a month's history: more than one issue carries the status marker without a month marker, a month marker is not `YYYY-MM`, two issues name one month, an issue names a month later than the run's, or the month's issue is closed | the lookup step fails naming each issue and picks none; no status or page that day, every day until the owner has removed the extra markers, corrected the marker or reopened the month's issue | 6.46, 6.47, 6.67 |
+| On a month's first status, the month's issue cannot be created, or an earlier issue cannot be commented on, retitled or closed | the create comes first: a failed create changes nothing and the next run rolls over again; a failed comment, retitle or close fails the publish step (`scripts/status-publish.sh`) by name after the month's issue exists, and the next run's lookup lists the issue left open to close, the legacy one also as `legacy K`, so its title is set then | 6.66, 6.67 |
+| Two rescans run at once on a month's first day (the 06:17 schedule and a dispatch) | the workflow's concurrency group `rescan` (`cancel-in-progress: false`) queues the second until the first ends, so the month's issue is created once; without it both would create one and the lookup would refuse the pair from the next day | 6.66, 6.67 |
+| The served status data is not this run's after the page deployment | the read-back compares `generated_at`, a UTC timestamp to the second, twelve times ten seconds apart; then the page job fails by name. An earlier run of the same day does not pass | 6.62 |
+| The EPSS lookup still fails after its retries (every kind of failure is retried), or its answer is cut by the API's page size (`total` larger than the rows it holds) | the day's new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)` and the run warns, not red; the first later run whose lookup answers and asks for the id fills the cell in on the open issue | 6.3 |
+| The ids the EPSS lookup asked for (`cves.txt`) are missing or unreadable | the lookup script ends with exit 2 naming the file and the enrich step fails, so no issue set is built; on a day the lookup answered, the step that fills in the cells refuses by name without the list and edits no open issue | 6.3 |
+| The KEV file downloads but holds no list, or its `count` differs from the list's length | refused like an outage by every reader, the script naming the file and the Go reader the reason: the pull request gate fails, the rescan's tiers are not evaluated, the reporter and the status end without output, so no open issue is edited and no issue set or status is built that day | 6.59, 6.60 |
+| The bodies of the open cve issues cannot be read, or an edit of one fails | the step that fills in the EPSS and KEV cells fails by name and edits no further issue; the day's new issues are still filed | 6.3 |
 | New CVE on published image | issue with severity/EPSS/KEV → VEX statement or fix-bump PR | 6.3–6.5 |
 | Release-time scan yields no report for a platform manifest, or leaves one unscanned | release arm signs nothing, attests nothing, tags nothing; red run naming the scan | 2.26 |
 | Uncovered finding at release time | default: stated as `under_investigation` in the attested VEX, release completes; fail-closed setting on: nothing signed, attested or tagged, red run naming the finding | 2.12, 2.13 |
 | Scheduled rebuild with an unchanged package set | discarded before any push under the `on-change` publish policy; digest equality logged as the reproducibility measurement | 2.15 |
 | A tool the publish-on-change comparator needs (docker, cosign, jq) is missing from PATH | the comparator refuses (exit 2) naming the tool, the rebuild leg fails, nothing is published or discarded; a missing tool never reads as a package-set difference | 2.15, 2.16 |
 | Repository or catalogue tag refuses an anonymous pull | daily invariants step fails the rescan run naming it | 2.21 |
+| A pull request, or a push to `main`, takes a published pair (definition directory, repository) out of the tree without an entry in the removed list, drops an entry whose pair is not published again, or keeps one for a pair the tree publishes | validate.yml fails naming the directory and the repository; a removed list that cannot be read fails naming the entry | 2.31 |
+| The base of a pull request or of a push is unknown, cannot be extracted (no merge base, a symlink or a submodule in it), has a removed list that cannot be read, or publishes no pair; or a push rewrote `main`, so the commit before it is not an ancestor; or the head holds a symlink or a submodule at or under the compared paths or at `triage` | the step fails by name, nothing is compared and nothing passes | 2.31 |
+| A repository of the removed list that no current definition publishes to still serves a tag to an anonymous consumer | the daily step "removed repositories serve no tag" fails the rescan run naming the repository, the count and the first five tags, every day until the tags are gone or it refuses anonymous pulls | 2.32 |
+| The tags of a removed repository cannot be read (a 401, 403 or 404 that is not the registry's own refusal included) | the request is retried, then the daily step "removed repositories serve no tag" fails the rescan run naming the repository; never read as no tags | 2.32 |
 | Tag-referenced digest rejected by the verification policy, or the control digest admitted | daily invariants step fails the rescan run | 2.24 |
-| Rendered verification artifact, workflow cron, job permissions or dispatch inputs drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value | 7.9, 7.10 |
+| Rendered verification artifact, workflow cron, job permissions, dispatch inputs or, from task 21.3, a workflow's environment values, or, from task 21.5, a job's runner drift from `catalogue-policy.yaml` | validate.yml fails naming the artifact or value, a runner by its workflow and job | 7.9, 7.10 |
+| `catalogue-policy.yaml` carries a key its schema does not name, lacks a required key or carries a value the schema does not admit (from task 21.2) | validate.yml fails naming the key by its dotted path | 7.12 |
+| `catalogue-policy.yaml` declares no transparency log address, or no address for a feed a script asks (from task 21.3) | the script that reads the key stops naming it, sends no request and writes no artifact; no default is read | 7.13 |
+| A policy file carried from a third party under `policies/` differs from its recorded checksum, or has none (from task 22.5) | validate.yml fails naming the file | 7.14 |
+| A definition's `image:` names a repository outside the declared registry namespace, or the definition has no such line (from task 21.4) | validate.yml fails naming the definition, its image and the namespace; a build job refuses the same, through the same script, before anything is built | 7.15, 2.2 |
+| An active definition has no product record, a record names a definition outside the active set, a kind or a proof the code does not know, a source address that does not fit the record's kind, or a stated proof other than the record's (from task 21.6) | validate.yml fails naming the definition and the word, the address or both proofs | 7.16 |
+| A Go binary built by a Go release whose layout the restore step does not know, or whose own symbol table names another address than the one found (from task 23.5) | the binary is reported not measured with its Go version and is not read by govulncheck's fallback; the step "govulncheck evidence gate (Req 6.13)" fails the leg naming it | 6.13, 6.16 |
+| An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
+| A start of an image does not print its definition's smoke text within 60 seconds | the build fails at the start naming the definition and the platform, the start's first and last lines under it, each behind a mark so none opens a workflow command; on main nothing is scanned, signed or tagged and the pushed digest stays untagged | 5.11, 5.12 |
+| An active definition has no smoke check, a check names a definition outside the active set, or a check has no text | validate.yml fails naming the entry | 5.13 |
 | A tag-referenced digest carries more than one OpenVEX attestation | daily invariants step fails the rescan run naming it; the next re-attestation replaces | 6.44, 6.45 |
 | Exception expiry exceeds its ceiling for the finding's severity or KEV status | validate.yml fails (outer ceiling), the scan gate fails naming the exception (tier), the rescan reports it daily (KEV status moved) | 6.11, 6.50, 6.51 |
+| An exception's `decided_at` or `expired_at`, or a compat decision's `decided_at` or `review_by`, carries a time of day or is otherwise not a plain `YYYY-MM-DD` date | refused by name, never cut to its day and never skipped: validate.yml fails (the accepted-risk lint, the compat lint), the tier check counts the entry as a breach in the gate and the rescan, and the VEX compiler writes no document | 6.7, 6.11, 6.50, 6.51, 4.5, 4.8 |
+| A scan report handed to the VEX compiler carries no creation time that reads as a time | the compiler refuses naming the report and writes no document; exceptions are never measured against the wall clock | 6.38, 6.41 |
 | A VEX source statement records a status the lane does not author | validate.yml fails naming the statement | 6.39 |
-| An exception lapses | its `affected` statement is replaced by `under_investigation` with the original first-seen timestamp; the finding re-reds the gate | 6.9, 6.41 |
+| An exception lapses (today reaches its `expired_at`, the first day without coverage) | its `affected` statement is replaced by `under_investigation` with the original first-seen timestamp; the finding re-reds the gate | 6.9, 6.41 |
 | A `cve` issue's finding is gone or covered on every supported digest | the rescan closes it, evidence named, label graded (`resolved:fixed` only on SBOM proof; `resolved:absent` names scanner and database versions), never with a judgement | 6.52 to 6.56 |
 | A closed issue's finding returns as a reported finding on a supported digest | the rescan reopens that issue, history intact | 6.57 |
 | Authenticity signal fails at bump time | refresh task writes no field and names the signal; Renovate may still open its own one-line edit, which the version-coherence lint turns red | 3.8, 7.4 |
@@ -1643,11 +2564,13 @@ ports: [3000/tcp]
 | Daily authenticity re-verification mismatch | rescan run fails; issue filed labelled as a supply-chain signal | 3.10 |
 | Daily authenticity re-verification cannot read an origin | rescan run fails naming the definition, the origin and the HTTP status or transport error; the record says not measured (`ok: null`); no issue filed | 3.13 |
 | Compat review-by date passes | validate.yml fails on any PR until re-decided; rescan reports it daily | 4.8, 4.9 |
+| Compat review-by date more than the compat ceiling (92 days) after its decision date, a decision date after today, or a review-by date moved against the base of a pull request or a push without a later decision date | validate.yml fails naming the decision (lint-compat.sh; the base comparison in the F8 step) | 4.8 |
 | Definition names a dhi.io repository off the /main path | validate.yml fails naming the repository | 1.12 |
 | Private vulnerability reporting found disabled | daily invariants step fails the rescan run naming it | 9.3 |
 | Committed ruleset differs from the live ruleset | daily invariants step fails the rescan run naming each difference | 9.9 |
 | A catalogue tag references a revoked digest | daily invariants step fails the rescan run naming that tag | 9.7 |
-| A suppression from the authoritative scanner does not land in a declared consumer | portability block names the divergence, informational; the daily smoke test fails the run only on a failed instruction step or a suppression missing in its authoritative consumer | 9.12, 9.13 |
+| A suppression from the authoritative scanner does not land in a declared consumer | portability block names the divergence, informational unless `consumers.gating` is true, when the pull request leg, the rescan and the smoke test fail on it (finding F34); the daily smoke test otherwise fails the run only on a failed instruction step or a suppression missing in its authoritative consumer | 9.12, 9.13 |
+| A portability block is not written (the authoritative report cannot be normalised, or `vex-portability.sh` writes no section) | the pull request leg, the rescan's portability step and the smoke test fail by name, naming the image or digest; a block is counted only when its section exists (finding F33) | 9.12 |
 | revocations.yaml violates its schema | validate.yml fails naming each violation | 9.6 |
 | An exception's reasoning reference or a statement's log citation resolves to no LOG.md heading | validate.yml fails naming that reference | 9.18 |
 | A pull request bumps a definition outside the active set, or a chart adaptation deploying no active definition | validate.yml fails naming it | 1.16 |
@@ -1664,16 +2587,16 @@ ports: [3000/tcp]
 - Req 5 suite: per-chart install on kind → Ready ≤5min → live securityContext assertions → each deployed active definition's declared functional probe (reference registrations: Certificate issued; grafana HTTP health; valkey SET/GET; hardened-app 200) → upgrade path on bump PRs (both shapes, chart-version and image/values, re-asserts gated on rollout completion).
 
 ### E2E / Pipeline
-- kyverno CLI over every chart's rendered manifests (digest, registry, nonroot) on each PR, `ct lint` on owned charts only — install-level verification lives in the kind e2e suite, not `ct install`; trivy gate with compiled VEX; full bump-flow rehearsal via one deliberately stale pin per component.
+- kyverno CLI over every chart's rendered manifests (digest, registry, the restricted Pod Security Standard on the pod and every container) on each PR, `ct lint` on owned charts only: install-level verification lives in the kind e2e suite, not `ct install`; trivy gate with compiled VEX; full bump-flow rehearsal via one deliberately stale pin per component.
 
 ### Live drills (Req 7.11, Decision 13)
 - `docs/live-evidence.md`: one row per mechanism the criteria name, its first live exercise and the evidence (run, issue, pull request, registry state). Task group 16 fills the empty rows through the drill definition and one-run switch flips; a row no drill reaches without harming consumers names its reason instead.
-- Drill inputs (task 16.8, track kev-drill-input_20261023): a `drill` choice on `rescan.yml`'s `workflow_dispatch` substitutes a declared value for one run, the KEV feed address first (`kev-outage`, an address under the reserved `.invalid` domain; `kev-synthetic`, a feed of this repository naming the drill definition's HIGH for task 16.3). The input's allowed values are declared in `catalogue-policy.yaml` (`workflows.<wf>.inputs`, held by `lint-workflow-policy.sh`, Req 7.10) and the substitutes in its `triage.drills` map (read by `triage-policy.sh drill-feed`); the run prints the drill in its summary. A drill run is red by name and publishes attestations only: the issue set, the status and the page wait for the next scheduled run. The gate's half is a drill branch, never merged, whose policy file names the outage address.
+- Drill inputs (task 16.8, track kev-drill-input_20261023): a `drill` choice on `rescan.yml`'s `workflow_dispatch` substitutes a declared value for one run, the KEV feed address first (`kev-outage`, an address under the reserved `.invalid` domain; `kev-synthetic`, a feed of this repository naming the drill definition's HIGH for task 16.3). The input's allowed values are declared in `catalogue-policy.yaml` (`workflows.<wf>.inputs`, held by `lint-workflow-policy.sh`, Req 7.10) and the substitutes in its `triage.drills` map (read by `triage-policy.sh drill-feed`); the run prints the drill in its summary. A drill run attests today's reports as any dispatch does; what else it publishes depends on the drill. With `kev-outage` the fetch fails, the run is red by name and publishes no issue set, status or page. With `kev-synthetic` the feed is read, and the issue set, the status and the page publish with the KEV column from that feed; the run is red only when an exception breaches the 14-day KEV tier, by name. The next scheduled run reads the declared feed and publishes (docs/user-manual.md, "Crons and cadence"). The gate's half is a drill branch, never merged, whose policy file names the outage address.
 
 ## Security Considerations
 
-- Non-root 65532 everywhere; restricted PSS enforced twice (chart overrides + kyverno gate)
-- Everything digest/checksum-pinned; floating tags fail CI (Req 1.6)
+- Non-root 65532 everywhere; restricted PSS enforced twice (chart overrides + kyverno gate). The gate (Kyverno's nineteen published pod security policies, carried unedited in `policies/pod-security-vpol/` since task 22.5, where `policies/require-nonroot.yaml` with `validate.podSecurity` at level restricted, version v1.32, held it until then) reads the pod and every container, init and ephemeral container included (finding F16); the exact UID and GID 65532 and the read-only root filesystem are asserted by the e2e on live pods (Req 5.4). Since task 22.5 (Req 7.14, specified 2026-12-09, built 2026-12-16) the gate's standard is Kyverno's own published pod security policies, nineteen files of the kind Kyverno 1.20 runs, carried unedited at one named commit, because that release runs no `validate.podSecurity`; each carried file is held to its recorded checksum, and one that differs fails validation by name. Rejected: the controls copied into a file of this repository's own (23 validations in 73 expressions to keep in step by hand), a subset of the standard (the option not taken for finding F16), Kubernetes' checker library called from a script of this repository's own (today's exact check, but code of our own and no Kyverno policy for the third subject of Req 4.6), and the Kyverno pin held at 1.19
+- Everything digest/checksum-pinned; floating tags fail CI (Req 1.6). `lint-pins.sh` reads a definition as YAML, flow style included: every `uses:` value, every image reference in `vars:` (top-level or under a build) and every var named `*_REFERENCE` or `*_IMAGE` whatever its value needs its digest (`uses: golang:1.25-alpine`, `GOLANG_REFERENCE: dhi.io/golang:1.27` and `GOLANG_REFERENCE: golang:1.25-alpine` fail, `go/build@v1` is the frontend's action form and passes); a `git+` source needs a version ref and a 40-hex commit `checksum:` in its own entry, read from the parsed YAML (`#main` fails, and so does a `git+` entry without a `checksum:` even when a later file has one); a tarball url needs `${target.arch}` and both 64-hex pins, amd64 first (an arm64-first pin fails by name), each pin piped with the download's `files:` path into a `sha256sum -c` step, every https download carrying that `path:` (grafana without its `verify checksum` step fails naming `GRAFANA_SHA256`, without its `path:` naming its url), and `verify-arch-pins.sh` fails such a definition when it finds nothing to verify; a `dhi.io` repository line passes only as `https://dhi.io/.../main`, the host matched in any case and with a port (`https://DHI.io:443/apk/alpine/v3.23/security` fails) (review F5, F6, F7)
 - cosign keyless via GitHub OIDC — no long-lived signing keys; PAT stays in `.keys/` (gitignored)
 - What a signature means (review F1, F6): the `build.yml` release job on `refs/heads/main`
   built, scanned and signed this digest; an OpenVEX attestation from `rescan.yml` on
@@ -1681,6 +2604,17 @@ ports: [3000/tcp]
   second human reviewed the change. Consumers verify exactly those identities (Req 2.23 to 2.25, as
   specified; the README's substring pattern, which admits any identity containing the
   repository path, stays until task 9.6 lands)
+- SLSA Build level (Req 9.19; Decision 15; task group 18): Build L1 is claimed for this
+  repository's digests, measured against SLSA v1.2. Since 2026-11-18 each release made while the
+  provenance mode is not `off` also attests
+  provenance of L2 grade (generated by GitHub's provenance service from the job's signed
+  identity token, signed under the release workflow's identity, verified by the release before
+  the tags, coverage reported daily). The claim follows the provenance mode, per level: Build L1
+  where provenance exists, is distributed with the digest and is checkable by a stated step,
+  Build L2 and above only where the verification policy demands them (Req 9.19 as reworded
+  2026-11-30). This repository's mode is `report`; the successor is
+  to declare `required` from its first release and claims Build L2 from then (task 12.1).
+  `SECURITY.md` is the statement of record
 - The published set is defined, not implied (Req 2.10, 2.11): tagged, signed, attested. A digest
   no tag references is frozen. As specified, every published digest is scanned before it is
   tagged (Req 2.7 to 2.9, task 9.1), and every catalogue repository and tag is checked daily

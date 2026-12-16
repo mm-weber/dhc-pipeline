@@ -9,8 +9,10 @@
 # advisories name are present. The server keeps its ELF symbol table, so
 # `go tool nm` reads it; the bundled plugins are stripped (-s -w), so every
 # name comes from the pclntab, read with the standard library's debug/gosym
-# (no symbol table needed). A present name counts as reachable (Req 6.14); a
-# stripped binary allows nothing finer (Req 6.16).
+# (no symbol table needed). A present name is compiled in, not yet called: it
+# forbids not_affected unless the log shows every call into it in code the
+# entrypoint never runs (Req 6.14), which this script does not read (the
+# sibling grafana-kin-openapi-callers.sh does, on the server).
 #
 # The package counts are the finding's shape: Trivy matches the module version
 # in the build info (go.mod-level), so a module can be named for a binary that

@@ -140,3 +140,14 @@ mechanism is `cosign attest --replace` (which replaces only attestations of
 the same predicate type, measured), not `cosign clean --type attestation`,
 which would also remove the SBOM and scan-report attestations; and the
 consumer recipe needs no merge step once one document is the invariant.
+
+## Note, 2026-12-05: cosign v3 re-measured, decision 4 stands
+
+Decision 4's condition was measured again with this ADR's method against the
+pins of the day, kyverno 1.19.2 and trivy 0.76.1, and cosign v3.1.6
+(`data/spike-cosign-v3-2026-12-05.md`; `triage/LOG.md`, 2026-12-05 "cosign v3
+re-measured for register row M5"). Trivy now reads v3 bundles. Kyverno reads
+them only with `type: SigstoreBundle`, which refuses v2 signatures, so no one
+policy admits both. cosign v3.1.6 has no `attest --replace`, which ADR 0004
+rests on. The owner decided to stay on v2; register row M5 carries the next
+date, 2027-03-01, and the three conditions for a move.

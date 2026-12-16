@@ -1,0 +1,133 @@
+{
+  "label": "hardened-app/hardened-app",
+  "go": "go1.27.4",
+  "symtab": false,
+  "addr_found": "0x8665b0",
+  "addr_symtab": "",
+  "offset_symtab": "",
+  "probe_rc": 0,
+  "probe_ms": 23,
+  "gv_before_rc": 0,
+  "gv_before_ms": 365,
+  "gv_after_rc": 0,
+  "gv_after_ms": 407,
+  "restore_rc": "0",
+  "restore_ms": 6,
+  "inplace_rc": "0",
+  "inplace_ms": 10,
+  "size": 5836960,
+  "restored_size": "5835176",
+  "probe": [
+    "go version: go1.27.4",
+    "symbol table: false",
+    "route B: moduledata at 0x946300, go:func.* = 0x8665b0",
+    "route B: go:func.* lies in .gopclntab",
+    "functions in function table: 6030; names seen inlined: 2752; inlined only (no standalone copy): 2472"
+  ],
+  "gv_before_err": "",
+  "gv_after_err": "",
+  "before": {
+    "GO-2026-7037": "symbol",
+    "GO-2026-7038": "symbol",
+    "GO-2026-7039": "symbol",
+    "GO-2026-7049": "symbol",
+    "GO-2026-7051": "symbol",
+    "GO-2026-7052": "symbol"
+  },
+  "after": {
+    "GO-2026-7037": "package",
+    "GO-2026-7038": "module",
+    "GO-2026-7039": "package",
+    "GO-2026-7049": "package",
+    "GO-2026-7051": "package",
+    "GO-2026-7052": "symbol"
+  },
+  "changed": [
+    {
+      "osv": "GO-2026-7037",
+      "before": "symbol",
+      "after": "package",
+      "n_functions": 10
+    },
+    {
+      "osv": "GO-2026-7038",
+      "before": "symbol",
+      "after": "module",
+      "n_functions": 8
+    },
+    {
+      "osv": "GO-2026-7039",
+      "before": "symbol",
+      "after": "package",
+      "n_functions": 3
+    },
+    {
+      "osv": "GO-2026-7049",
+      "before": "symbol",
+      "after": "package",
+      "n_functions": 17
+    },
+    {
+      "osv": "GO-2026-7051",
+      "before": "symbol",
+      "after": "package",
+      "n_functions": 27
+    }
+  ],
+  "changed_functions": {
+    "absent": 45
+  },
+  "changed_not_present": [
+    "encoding/json.Decoder.Decode",
+    "encoding/json.Unmarshal",
+    "encoding/json/v2.Marshal",
+    "encoding/json/v2.MarshalEncode",
+    "encoding/json/v2.MarshalWrite",
+    "encoding/json/v2.Unmarshal",
+    "encoding/json/v2.UnmarshalDecode",
+    "encoding/json/v2.UnmarshalRead",
+    "mime/multipart.Part.FileName",
+    "mime/multipart.Part.FormName",
+    "mime/multipart.Reader.ReadForm",
+    "net/http.Client.CloseIdleConnections",
+    "net/http.Client.Do",
+    "net/http.Client.Get",
+    "net/http.Client.Head",
+    "net/http.Client.Post",
+    "net/http.Client.PostForm",
+    "net/http.ClientConn.Close",
+    "net/http.ClientConn.RoundTrip",
+    "net/http.Get",
+    "net/http.Head",
+    "net/http.Post",
+    "net/http.PostForm",
+    "net/http.Request.FormFile",
+    "net/http.Request.FormValue",
+    "net/http.Request.MultipartReader",
+    "net/http.Request.ParseForm",
+    "net/http.Request.ParseMultipartForm",
+    "net/http.Request.PostFormValue",
+    "net/http.Request.Write",
+    "net/http.Request.WriteProxy",
+    "net/http.Transport.CloseIdleConnections",
+    "net/http.Transport.NewClientConn",
+    "net/http.Transport.RoundTrip",
+    "net/http.http1ClientConn.Close",
+    "net/http.http1ClientConn.RoundTrip",
+    "net/http.http2ClientConn.RoundTrip",
+    "net/http.http2RoundTripper.RoundTrip",
+    "net/http/httputil.ReverseProxy.ServeHTTP",
+    "net/http/internal/http2.ClientConn.RoundTrip",
+    "net/http/internal/http2.NetHTTPClientConn.RoundTrip",
+    "net/http/internal/http2.Transport.AddConn",
+    "net/http/internal/http2.Transport.RoundTrip",
+    "net/http/internal/http2.Transport.RoundTripOpt",
+    "net/http/internal/httpcommon.EncodeHeaders"
+  ],
+  "symbol_functions": {
+    "inlined only": 3,
+    "standalone": 26
+  },
+  "symbol_not_present": []
+}
+

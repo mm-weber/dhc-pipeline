@@ -37,6 +37,10 @@
 # Req 4.9 rides along: a compat decision (chart/<name>/chart.yaml, `compat:`
 # with `review_by`) whose review-by date has passed is reported here daily,
 # as a warning; the validate gate is what fails it (Req 4.8, task 11.4).
+# A chart.yaml that does not parse is not skipped in silence (Req 4.10, F58):
+# it is named on an ::error line, recorded as `ok: null` ("not evaluated"),
+# and counted with the not measured, so the run exits 2 as for any unmeasured
+# signal; it is neither lapsed nor ahead.
 #
 # Seams for the tests: DHC_GITHUB_API (a file:// tree or a localhost server),
 # DHC_VERSIONS_API, a `git` on PATH answering ls-remote, DHC_TODAY.
@@ -151,12 +155,20 @@ done
 for c in "$ROOT"/chart/*/chart.yaml; do
   [ -f "$c" ] || continue
   chart=$(basename "$(dirname "$c")")
-  review_by=$(python3 -c '
+  if ! review_by=$(python3 -c '
 import sys, yaml
-doc = yaml.safe_load(open(sys.argv[1])) or {}
+try:
+    doc = yaml.safe_load(open(sys.argv[1])) or {}
+except yaml.YAMLError:
+    sys.exit(3)
 compat = doc.get("compat") or {}
 v = compat.get("review_by") if isinstance(compat, dict) else None
-print(v if v else "")' "$c")
+print(v if v else "")' "$c"); then
+    echo "::error::check-authenticity: chart ${chart}: chart.yaml does not parse; its compat review-by date was not evaluated (Req 4.10)"
+    record "chart/${chart}" "compat" "?" null "not evaluated: chart.yaml does not parse"
+    unmeasured=$((unmeasured + 1))
+    continue
+  fi
   [ -n "$review_by" ] || continue
   if [[ "$review_by" < "$today" ]]; then
     echo "::warning::check-authenticity: chart ${chart}: the compat decision's review-by date ${review_by} has passed (today ${today}); a dated re-decision is due (Req 4.9)"

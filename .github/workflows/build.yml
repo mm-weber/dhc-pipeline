@@ -10,9 +10,11 @@ name: build
 # main: same build, then push to the declared registry namespace
 # (catalogue-policy.yaml verification.registry, task 14.1) with a cosign
 # keyless signature, an SPDX SBOM (Syft), and BuildKit provenance attached
-# (Req 2.2), tags derived from the definition (Req 2.3). Any failure publishes
-# nothing (Req 2.5). Req 2.4's private-package guard was removed at the
-# 2026-08-13 public release — its WHILE clause ended with the visibility flip.
+# (Req 2.2), tags derived from the definition (Req 2.3). A failure publishes
+# nothing from its definition's leg, and the other legs still release
+# (fail-fast: false below; Req 2.5). Req 2.4's private-package guard was
+# removed at the 2026-08-13 public release: its WHILE clause ended with the
+# visibility flip.
 #
 # Builds run on GitHub Actions runners — the authoritative build environment
 # (an operating convention; Req 8 retired 2026-08-26). Pulling the frontend
@@ -47,8 +49,20 @@ on:
 # than trivy's default pair (mirror.gcr.io/aquasec/trivy-db:2 first, this one
 # second): the mirror bought availability alone, and every catalogue image
 # lives on ghcr.io already, so an outage there stops the run either way.
+#
+# Req 7.10, 7.13 (task 21.3): both addresses are declared values. Their home
+# is `feeds` in catalogue-policy.yaml (trivy-db, grype-db); this workflow's
+# declaration there, `workflows.build.yml.env`, repeats them by alias, and
+# scripts/lint-workflow-policy.sh fails validation when a line of this block
+# differs from it, when the block carries a variable that is not declared,
+# or when a job or a step sets one of them again. GitHub reads this block as
+# written, so a fork that mirrors a database edits the feed's line and the
+# line here in both workflows, and the lint names a forgotten one.
+# GRYPE_DB_UPDATE_URL is the address grype uses by default; set here, the
+# declared address is the one grype is told.
 env:
   TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2
+  GRYPE_DB_UPDATE_URL: https://grype.anchore.io/databases
 
 permissions:
   contents: read
@@ -64,7 +78,7 @@ jobs:
       names: ${{ steps.detect.outputs.names }}
       any: ${{ steps.detect.outputs.any }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -149,9 +163,24 @@ jobs:
             # claims" stays an assumption (Req 6.9).
             names="$names $(printf '%s\n' "$changed" \
               | sed -nE 's#^triage/accepted-risk/([^/]+)\.ya?ml$#\1#p')"
+            # A smoke check is keyed by its definition in catalogue-policy.yaml's
+            # smoke: map, so a change to one builds exactly that definition, as
+            # an accepted-risk file rebuilds its image, and its start runs in
+            # the pull request that writes it. Without this a text the image
+            # never prints passes review and is found at that image's next
+            # build, which may be the pull request of an urgent fix (Req 5.14).
+            # smoke_changed (definition-lib.sh) compares the base's policy file
+            # with the head's: a check added, edited or removed names its
+            # definition. The first pull request carrying the smoke: map's
+            # checks builds every definition (its base has none), so all seven
+            # are started before it merges.
+            git show "origin/${BASE_REF}:catalogue-policy.yaml" > "${RUNNER_TEMP}/base-policy.yaml"
+            names="$names $(smoke_changed "${RUNNER_TEMP}/base-policy.yaml" catalogue-policy.yaml)"
           else
             if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then range="HEAD~1...HEAD"; else range="${BEFORE}...${GITHUB_SHA}"; fi
-            names=$(git diff --name-only $range -- image/ | awk -F/ 'NF>=3 && $3=="image.yaml"{print $2}' | sort -u)
+            # push_selection (definition-lib.sh) is the one statement of what a
+            # push picks; scripts/apply-tags.sh reads the same one (Req 2.34).
+            names=$(git diff --name-only $range -- image/ | push_selection | cut -f1 | sort -u)
           fi
 
           # The one filter point (Req 1.14, 1.15): whatever a branch above
@@ -178,22 +207,52 @@ jobs:
       contents: read
       packages: write   # push to the declared registry namespace
       id-token: write    # cosign keyless (GitHub OIDC)
+      attestations: write # GitHub's provenance statement (Req 2.27, 2.30)
+    # Req 2.33: one release of a definition at a time. On refs/heads/main the
+    # group is keyed by the definition, so the nightly, a push to main, a
+    # dispatch and a re-run of one definition wait for each other while the
+    # other definitions' legs go on. cancel-in-progress stays false: a leg
+    # cancelled halfway through its tags would leave them split, so the
+    # running leg always ends. queue: max (cluster 3.17b F1): by default
+    # GitHub keeps one pending job per group, so a third arrival cancels the
+    # one waiting, and a re-run of an older valkey leg would cancel a newer
+    # valkey release, which then never tags. With queue: max up to 100 wait
+    # and run in order (github/docs,
+    # data/reusables/actions/actions-group-concurrency.md: "max: Up to 100
+    # jobs or workflow runs can be pending"; it may not be combined with
+    # cancel-in-progress: true). Any other run (a pull request's leg) gets a
+    # group of its definition and run, so it never waits behind, cancels or
+    # is cancelled by a release of its definition, nor shares a group with
+    # the other legs of its pull request (cluster 3.17b).
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && format('release-{0}', matrix.name) || format('build-{0}-{1}', matrix.name, github.run_id) }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
         name: ${{ fromJSON(needs.changes.outputs.names) }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # binfmt for the arm64 half of the release build (restored by task 9.3;
       # the PR gate still builds amd64 only). The DHI frontend cross-compiles
       # (GOARCH) so arm64 assembly runs little arm64 code, but multi-platform
       # buildx expects binfmt to be registered either way.
-      - uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0
-      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+      # Both images pinned by multi-arch index digest (review F30), read from
+      # Docker Hub's registry API on 2026-12-03 (twice, same digest; amd64 and
+      # arm64 in the index); unpinned, the actions pull moving tags.
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+        with:
+          # measured 2026-12-03
+          image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          # measured 2026-12-03
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
 
       - name: log in to dhi.io (frontend + builder pulls)
-        uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: dhi.io
           username: ${{ secrets.DHI_USERNAME }}
@@ -201,7 +260,7 @@ jobs:
 
       - name: log in to ghcr.io
         if: github.ref == 'refs/heads/main'
-        uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -224,21 +283,26 @@ jobs:
           registry=$(yq '.verification.registry' catalogue-policy.yaml | tr -d '"')
           fail_closed=$(scripts/release-policy.sh . fail-closed)
           publish_policy=$(scripts/release-policy.sh . publish-policy)
+          # Req 2.30: the provenance mode, off, report or required, through
+          # the same reader; the three provenance steps before the tags run
+          # unless it is off.
+          provenance=$(scripts/release-policy.sh . provenance)
           # tr strips quotes so this works under either yq (mikefarah on the
           # runner emits raw scalars; python-yq would quote them).
           img=$(yq '.image' "$f" | tr -d '"')
           # The definition names its published repository, the policy file names
           # the namespace. A definition pointing elsewhere would publish where
           # the rendered verification policy admits nothing, so it is a refusal
-          # rather than a surprise at consumption time.
-          case "$img" in
-            "${registry}/"*) ;;
-            *) echo "::error file=${f}::${NAME}: image '${img}' is outside the declared registry namespace '${registry}' (catalogue-policy.yaml, Req 2.2, 7.7)"; exit 1 ;;
-          esac
+          # rather than a surprise at consumption time. The rule stands in one
+          # script with a suite (Req 7.15, task 21.4): validate runs it over
+          # every definition, and this job calls it for its own, which names
+          # the definition in its own annotation and stops the step.
+          scripts/lint-definition-registry.sh . "$NAME"
           echo "image=$img" >> "$GITHUB_OUTPUT"
           echo "registry=$registry" >> "$GITHUB_OUTPUT"
           echo "fail_closed=$fail_closed" >> "$GITHUB_OUTPUT"
           echo "publish_policy=$publish_policy" >> "$GITHUB_OUTPUT"
+          echo "provenance=$provenance" >> "$GITHUB_OUTPUT"
           # Req 2.1: main builds every platform the definition declares. The
           # policy file ADMITS platforms (Req 7.7), so a declared platform the
           # policy does not admit is refused here by name, rather than
@@ -309,12 +373,17 @@ jobs:
       # match its `cosign-release:` line. The v2 line stays deliberate (ADR
       # 0003, measured): cosign v3 writes a bundle layout Kyverno 1.18.2 and
       # Trivy 0.72.0 cannot find, so v3 waits behind the major gate.
-      - name: install cosign
+      #
+      # crane beside it since task 18.3: scripts/unpack-provenance.sh pulls
+      # and pushes the attestation manifest with it (Req 2.27). It reads the
+      # registry login from docker's config, the one the login step wrote.
+      - name: install cosign and crane
         if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/bin"
           scripts/install-tool.sh cosign "${RUNNER_TEMP}/bin"
+          scripts/install-tool.sh crane "${RUNNER_TEMP}/bin"
           echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
 
       # ---- Daily rebuild, publish-on-change (task 9.2, Req 2.14-2.17) ----
@@ -331,7 +400,7 @@ jobs:
       - id: buildlocal
         name: scheduled rebuild, local only (Req 2.14)
         if: github.event_name == 'schedule'
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: image/${{ matrix.name }}
           file: image/${{ matrix.name }}/image.yaml
@@ -407,7 +476,7 @@ jobs:
         # than nine conditions that can drift apart. On the gha cache this
         # build is a replay of the local one above.
         if: github.event_name != 'schedule' || steps.psd.outputs.publish == 'true'
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: image/${{ matrix.name }}
           file: image/${{ matrix.name }}/image.yaml
@@ -438,6 +507,32 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
           # BuildKit SLSA provenance, attached only when we push (Req 2.2).
           provenance: ${{ github.ref == 'refs/heads/main' && 'mode=max' || 'false' }}
+
+      # ---- the start: every image run once before it is scanned ----
+      # On a pull request the image the build above loaded into the daemon is
+      # started once, detached, with no network, a read-only root filesystem
+      # and no capabilities, and passes when it prints, within 60 seconds,
+      # the text its definition's check declares under `smoke:` in
+      # catalogue-policy.yaml, ${VERSION} standing for the definition's
+      # version (scripts/smoke.sh, held by scripts/smoke_test.sh; Req 5.11,
+      # 5.12; task 17.5).
+      # REF is the image's id, not a tag: the id names the image this build
+      # loaded and nothing else, while a tag of the same name is published,
+      # so docker could pull that image instead and the start would prove one
+      # this pull request never built.
+      # linux/amd64 because a pull request builds that platform alone (the
+      # build's `platforms:` above).
+      # A failed start stops the job here, before the scan: smoke.sh names
+      # the definition and the platform with the image's last lines under
+      # them, and the local registry and the scans after it keep GitHub's
+      # default success() condition, so they are skipped.
+      - name: start the image once, before it is scanned (Req 5.11, 5.12)
+        id: smoke
+        if: github.event_name == 'pull_request'
+        env:
+          NAME: ${{ matrix.name }}
+          REF: ${{ steps.build.outputs.imageid }}
+        run: scripts/smoke.sh . "$NAME" "$REF" linux/amd64
 
       # ---- CVE scanning: the gate on a PR, the release-time scan on main ----
       # Real tools do the work: Trivy suppresses via our OpenVEX and reports the
@@ -716,14 +811,18 @@ jobs:
 
       # ---- PR-only: VEX portability (task 13.4, Req 9.12) ----
       # The statements are written for the authoritative scanner's matcher;
-      # whether they land in every other declared consumer is measured here,
-      # never gated (catalogue-policy.yaml consumers.gating is the switch).
-      # The authoritative side is the scan above, normalised from its report
-      # (no second trivy run); each other consumer scans the same image with
-      # the same compiled documents. continue-on-error for the same reason as
-      # govulncheck below: a second scanner that can break CI is a second
-      # gate nobody designed.
+      # whether they land in every other declared consumer is measured here.
+      # A difference between scanners never gates unless a fork sets
+      # catalogue-policy.yaml consumers.gating; a missing block always does
+      # (findings F33, F34). The authoritative side is the scan above,
+      # normalised from its report (no second trivy run); each other consumer
+      # scans the same image with the same compiled documents. A consumer
+      # that produced no record is a warning and "not measured" in the block.
+      # continue-on-error: this step measures and records; the step
+      # "VEX portability gate" further down reads what it recorded (block,
+      # vp_rc, why) and fails the leg by name.
       - name: VEX portability (Req 9.12)
+        id: portability
         if: github.event_name == 'pull_request'
         continue-on-error: true
         env:
@@ -733,7 +832,13 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p .portability
-          scripts/vex-consumer.sh "$(scripts/triage-policy.sh . authoritative-consumer)" .portability/authoritative.jsonl --root . --report trivy.json
+          rm -f .portability/block.md
+          label="${NAME} (${REF})"
+          nothing() { echo "why=$1" >> "$GITHUB_OUTPUT"; echo "::error::VEX portability: ${REF}: $1; no block (Req 9.12)"; exit 1; }
+          auth=$(scripts/triage-policy.sh . authoritative-consumer) || nothing "the policy names no authoritative consumer"
+          others=$(scripts/triage-policy.sh . other-consumers) || nothing "the policy's other consumers could not be read"
+          scripts/vex-consumer.sh "$auth" .portability/authoritative.jsonl --root . --report trivy.json \
+            || nothing "the ${auth} report trivy.json could not be normalised"
           records=(.portability/authoritative.jsonl)
           while read -r consumer; do
             [ -n "$consumer" ] || continue
@@ -743,21 +848,39 @@ jobs:
               echo "::warning::VEX portability: ${consumer} did not produce a record for ${REF}; reported as not measured"
               records+=(".portability/${consumer}.missing.jsonl")
             fi
-          done < <(scripts/triage-policy.sh . other-consumers)
-          scripts/vex-portability.sh --root . --label "${NAME} (${REF})" --out .portability/block.md --json .portability/block.json "${records[@]}"
+          done <<<"$others"
+          vp_rc=0
+          scripts/vex-portability.sh --root . --label "$label" --out .portability/block.md --json .portability/block.json "${records[@]}" || vp_rc=$?
+          # 0 clean; 1 a divergence under consumers.gating; 2 no block. A block
+          # is counted only when its section is in the file this run wrote.
+          # (vp_rc is read with ||: this job's shell is the default bash -e.)
+          block=false
+          if [ -f .portability/block.md ] && awk -v p="- ${label}: " 'index($0, p) == 1 { f = 1 } END { exit !f }' .portability/block.md; then block=true; fi
+          { echo "vp_rc=${vp_rc}"; echo "block=${block}"; } >> "$GITHUB_OUTPUT"
+          [ "$block" = true ] || nothing "vex-portability.sh exited ${vp_rc} and wrote no section for ${label}"
           cat .portability/block.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$vp_rc"
 
       # ---- PR-only: reachability evidence (Req 6.13) ----
       # Trivy and Grype answer "is this module linked". govulncheck -mode=binary
-      # reads the binary's symbol table and answers "is the vulnerable code
-      # called" — the only question that can settle an advisory whose
-      # applicability turns on one wired-in symbol, and the one Req 6.14 hangs a
-      # prohibition on.
+      # reads the binary's function table and answers "is the vulnerable
+      # function compiled in", as a copy of its own or inlined: the question
+      # an advisory turns on when one wired-in symbol decides it, and the one
+      # Req 6.14 hangs a prohibition on. It measures no call. On a stripped
+      # binary govulncheck alone names every listed function as found, so the
+      # scan below first gives it back its one symbol (ADR 0007) and reads it
+      # as precisely as one that keeps its symbol table.
       #
-      # continue-on-error is the declaration that this is EVIDENCE, NOT A GATE.
-      # Trivy is the only thing that fails a build. A reachability tool that can
-      # also break CI is a second gate nobody designed, and its false negatives
-      # would then be silently passing images.
+      # continue-on-error is the declaration that the FINDINGS are EVIDENCE,
+      # NOT A GATE. Trivy is the only thing that fails a build on a finding. A
+      # measuring tool whose findings can also break CI is a second gate
+      # nobody designed, and its false negatives would then be silently
+      # passing images. That the evidence exists is gated (finding F21): the
+      # step records installed, export, listed, broken and reported, and the
+      # step "govulncheck evidence gate" further down fails the leg by name
+      # when the tool did not install, the image export failed, the
+      # candidates could not all be listed, a Go binary produced no output,
+      # or the report could not be written.
       - name: govulncheck reachability (Req 6.13)
         id: govulncheck
         if: github.event_name == 'pull_request'
@@ -778,72 +901,166 @@ jobs:
           # say "no Go binaries" about an image nobody looked at. The step
           # stays non-gating (continue-on-error above): the build goes on,
           # the red step and its annotation stay.
-          if ! go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"; then
-            echo "::error::govulncheck ${GOVULNCHECK_VERSION} did not install; no reachability evidence was produced for ${ref} (Req 6.13)"
-            { echo "### govulncheck — ${ref}"; echo; echo "_govulncheck did not install; no reachability evidence today (Req 6.13)._"; } >> "$GITHUB_STEP_SUMMARY"
+          # The install is retried: three attempts, resting 10s and 30s
+          # between them (definition-lib.sh's retry_rest, DHC_RETRY_RESTS).
+          . scripts/definition-lib.sh
+          attempt=1
+          until go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"; do
+            if ! rest=$(DHC_RETRY_RESTS="10 30" retry_rest "$attempt"); then
+              echo "installed=false" >> "$GITHUB_OUTPUT"
+              echo "::error::govulncheck ${GOVULNCHECK_VERSION} did not install after ${attempt} attempts; no reachability evidence was produced for ${ref} (Req 6.13)"
+              { echo "### govulncheck: ${ref}"; echo; echo "_govulncheck did not install; no reachability evidence today (Req 6.13)._"; } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            echo "retrying go install govulncheck@${GOVULNCHECK_VERSION} in ${rest%%|*}s (attempt ${attempt} of 3)"
+            sleep "${rest%%|*}"
+          done
+          echo "installed=true" >> "$GITHUB_OUTPUT"
+          PATH="$(go env GOPATH)/bin:$PATH"; export PATH
+
+          # The measurement of FR-2 to FR-5 (track go-function-presence_20261210,
+          # phase 4): our own two commands, built from triage/rescan at this
+          # commit, the go command checking every module against the checksum
+          # database as it does for govulncheck. gofunc-address gives a stripped
+          # binary its one symbol back (ADR 0007, decision 1); advisory-functions
+          # checks a hand-written entry's names at the module version the binary
+          # carries (Req 6.69).
+          f67bin="$RUNNER_TEMP/f67-bin"
+          if ! (cd triage/rescan && go build -o "$f67bin/" ./cmd/gofunc-address ./cmd/advisory-functions); then
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            echo "::error::gofunc-address and advisory-functions did not build; no function-level evidence was produced for ${ref} (Req 6.13)"
             exit 1
           fi
-          PATH="$(go env GOPATH)/bin:$PATH"; export PATH
+          echo "built=true" >> "$GITHUB_OUTPUT"
+          PATH="$f67bin:$PATH"; export PATH
+          # The folder's hand-written advisories as a database of their own, the
+          # second lookup beside govulncheck's own database, whose address this
+          # repository never writes (the owner's option A of 2026-12-15, ADR 0007,
+          # third amendment; Req 7.13). An empty folder gives an empty database.
+          localdb="$RUNNER_TEMP/go-advisories-db"
+          rm -rf "$localdb"
+          if ! scripts/go-advisories-db.sh triage/go-advisories "$localdb"; then
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            echo "::error::the hand-written advisories under triage/go-advisories could not be written as a database; no function-level evidence was produced for ${ref} (Req 6.69)"
+            exit 1
+          fi
 
           # Export the image filesystem rather than guessing paths: which Go
           # binaries an upstream tarball ships is exactly what we do not know in
           # advance — bundled plugins are how the last three findings arrived.
-          cid=$(docker create "$ref")
+          # A failed create, export or unpack is recorded and ends the step:
+          # a partial filesystem would read as "measured" (finding F21).
           mkdir -p rootfs gv
-          docker export "$cid" | tar -x --no-same-owner --no-same-permissions \
-            --exclude 'dev/*' --exclude 'proc/*' --exclude 'sys/*' -C rootfs || true
-          docker rm -f "$cid" >/dev/null
+          if ! cid=$(docker create "$ref"); then
+            export_ok=false
+          else
+            export_ok=true
+            docker export "$cid" | tar -x --no-same-owner --no-same-permissions \
+              --exclude 'dev/*' --exclude 'proc/*' --exclude 'sys/*' -C rootfs || export_ok=false
+            # Removing the temporary container is cleanup, not evidence: a
+            # failed rm (for example a daemon hiccup after the export already
+            # finished) is a warning and never ends the step under bash -e, nor
+            # turns a complete export into a failed one.
+            docker rm -f "$cid" >/dev/null || echo "::warning::the temporary container ${cid} of ${ref} could not be removed; the export itself is not affected"
+          fi
+          # The unpack keeps the image's modes, so a file the image ships as
+          # mode 000 (for example /etc/shadow on a CIS-hardened image) or a
+          # mode-000 directory is unreadable to this runner user: go-candidates
+          # would name it as unreadable and the rm -rf below could not delete
+          # inside such a directory. The files are ours (--no-same-owner), so
+          # give the owner read and write on everything and search on
+          # directories (write too: rm needs it on a mode-000 or 555 directory
+          # to delete what is inside). A
+          # chmod that still fails is left to go-candidates, which names what
+          # it cannot read (listed=false).
+          chmod -R u+rwX rootfs || echo "::warning::some files of ${ref} could not be made readable; go-candidates below names them"
+          echo "export=${export_ok}" >> "$GITHUB_OUTPUT"
+          if [ "$export_ok" != true ]; then
+            rm -rf rootfs
+            echo "::error::the filesystem of ${ref} could not be exported; no reachability evidence was produced (Req 6.13)"
+            { echo "### govulncheck: ${ref}"; echo; echo "_the image filesystem could not be exported; no reachability evidence today (Req 6.13)._"; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
-          # -size +1M skips the shell utilities and keeps this to plausible Go
-          # binaries; `go version -m` is the actual test, and it fails fast on
-          # anything that is not one (no execute-bit filter: the bit is not
-          # what makes a file a Go binary, review D3).
-          args=(); candidates=0; broken=()
-          while IFS= read -r f; do
-            go version -m "$f" >/dev/null 2>&1 || continue
-            candidates=$((candidates + 1))
-            rel=${f#rootfs/}
-            out="gv/$(printf '%s' "$rel" | tr '/' '_').json"
-            # govulncheck exits non-zero when it FINDS something, so its exit
-            # status is not an error signal here; an EMPTY output is, since the
-            # JSON stream always carries at least the config and progress
-            # messages for a binary it could read.
-            govulncheck -mode=binary -format json "$f" > "$out" 2>"$out.err" || true
-            if [ -s "$out" ]; then args+=("${rel}=${out}"); else broken+=("${rel}: $(tr -d '\n' < "$out.err" | cut -c1-160)"); fi
-          done < <(find rootfs -type f -size +1M 2>/dev/null)
-
+          # Every Go binary of the image, read precisely or refused by name
+          # (scripts/go-function-scan.sh): a stripped binary gets its symbol
+          # back on a copy, the extract lists every function it holds, and each
+          # database is asked which advisories affect its module versions. The
+          # last lines are the counts the evidence gate reads.
+          rm -rf gv; mkdir -p gv
+          scan_rc=0
+          scripts/go-function-scan.sh rootfs gv default "file://$localdb" > gv/counts.txt || scan_rc=$?
+          cat gv/counts.txt
+          grep -E '^(listed|go_binaries|refused|broken)=[a-z0-9]+$' gv/counts.txt >> "$GITHUB_OUTPUT" || true
+          echo "scan_rc=${scan_rc}" >> "$GITHUB_OUTPUT"
           # Drop the export before anything else runs. A repackage image is
           # ~1.1 GB and this doubles it on disk; the first run left 94 MB free
-          # and the NEXT step died — grype could not write its vulnerability DB
+          # and the NEXT step died: grype could not write its vulnerability DB
           # ("database or disk is full"). Non-gating means this step cannot fail
           # the build, not that it cannot break the one after it.
           rm -rf rootfs
           df -h / | tail -1
 
+          # A binary the scan could not read precisely is named with its reason,
+          # its Go release among it (FR-3): the evidence gate turns red on it.
+          refused_n=0
+          args=()
+          if [ -f gv/binaries.tsv ]; then
+            while IFS=$'\t' read -r label dir; do
+              [ -n "$label" ] || continue
+              args+=("${label}=gv/${dir}")
+              if [ -f "gv/${dir}/refused" ]; then
+                refused_n=$((refused_n + 1))
+                echo "::error::${ref}: ${label} could not be read precisely: $(head -n1 "gv/${dir}/refused") (Req 6.13, 6.16)"
+              fi
+            done < gv/binaries.tsv
+          fi
+
+          # The report is written before the summary so that its failure is
+          # recorded (reported=false) and named by the evidence gate.
+          reported=true
+          if [ "${#args[@]}" -gt 0 ]; then
+            scripts/go-function-report.sh "${args[@]}" > gv/report.md || reported=false
+          fi
+          echo "reported=${reported}" >> "$GITHUB_OUTPUT"
+          # One notice per Go binary with its answers counted, so the evidence can
+          # be read through the API as annotations as well as in the summary
+          # (FR-9's live exercises). The hand-written entries' rows are named.
+          if [ -f gv/report.md ]; then
+            awk -v ref="${ref}" '
+              function flush() { if (label != "") printf "::notice::%s: %s: %d listed functions present, %d package present without a listed function, %d no listed package present, %d not measured%s\n", ref, label, p, k, a, n, own; }
+              /^#### / { flush(); label = $0; sub(/^#### `/, "", label); sub(/`$/, "", label); p = k = a = n = 0; own = ""; next }
+              /^\| listed functions present \|/ { p++ }
+              /^\| package present, no listed function \|/ { k++ }
+              /^\| no listed package present \|/ { a++ }
+              /^\| not measured/ || /^not measured: / { n++ }
+              /^\| [^|]*\| x_/ { split($0, c, "|"); gsub(/^ +| +$/, "", c[2]); gsub(/^ +| +$/, "", c[3]); own = own "; " c[3] ": " c[2] }
+              END { flush() }' gv/report.md
+          fi
+
+          go_binaries=$(sed -n 's/^go_binaries=//p' gv/counts.txt)
           {
-            echo "### govulncheck — ${ref}"
+            echo "### Go functions: ${ref}"
             echo
-            if [ "${#broken[@]}" -gt 0 ]; then
-              echo "_govulncheck produced no output for ${#broken[@]} Go binary(ies); that is the tool not running, not absence of findings:_"
-              printf -- '- %s\n' "${broken[@]}"
+            if ! grep -qx 'listed=true' gv/counts.txt; then
+              echo "_the ELF files of this image could not all be listed (scripts/go-candidates.sh names them in the log); what follows is incomplete._"
               echo
             fi
-            if [ "${candidates}" -eq 0 ]; then
-              echo "_no Go binaries found in this image (no file over 1 MiB that \`go version -m\` reads)._"
-            elif [ "${#args[@]}" -eq 0 ]; then
-              echo "_${candidates} Go binary(ies) found, none measured._"
+            if [ "${go_binaries:-0}" = 0 ]; then
+              echo "_no Go binaries found in this image (no ELF file that \`go version -m\` reads)._"
             else
-              scripts/govulncheck-report.sh "${args[@]}"
+              cat gv/report.md
+              [ "$reported" = true ] || { echo; echo "_the report could not be written in full; the input errors above name what is missing._"; }
               echo
-              echo "> \`symbol\` forbids a \`not_affected\` /"
-              echo "> \`vulnerable_code_not_in_execute_path\` statement (Req 6.14)."
-              echo "> \`not measured\` is silence, not absence — a stripped binary looks the same."
+              echo "> **listed functions present**: the binary holds code the advisory names, as a copy of its own or inlined. Presence is not a call: before a \`not_affected\` / \`vulnerable_code_not_in_execute_path\` statement, the log shows every call into it in code the entrypoint never runs (Req 6.14)."
+              echo "> **package present, no listed function** and **no listed package present**: the code the advisory names is not in this binary (Req 6.15)."
+              echo "> **not measured**: no answer, with its reason; never cited as evidence (Req 6.16)."
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "${#broken[@]}" -gt 0 ]; then
-            echo "::error::govulncheck produced no output for ${#broken[@]} Go binary(ies) in ${ref}; the reachability evidence for them was not produced (Req 6.13): ${broken[*]}"
-            exit 1
-          fi
+          [ "$scan_rc" = 0 ] || { echo "::error::scripts/go-function-scan.sh exited ${scan_rc} for ${ref}; the lines above name what it could not do (Req 6.13)"; exit 1; }
+          [ "$refused_n" = 0 ] || exit 1
+          [ "$reported" = true ] || { echo "::error::the function report could not be written for ${ref} (go-function-report.sh above names the input); the evidence is incomplete (Req 6.13)"; exit 1; }
 
       - name: Grype second opinion (CRITICAL present)
         if: github.event_name == 'pull_request' && steps.trivy.outputs.crit != '0'
@@ -905,14 +1122,70 @@ jobs:
           fi
           echo "${NAME}: nothing uncovered within the aperture ✓"
 
+      # The two evidence gates (findings F21, F33, F34). Both run after the
+      # scan gate so that a red one never hides the steps before it, and
+      # only when the step they judge ran; each reads that step's recorded
+      # outputs, so a step that ended before recording is a failure too.
+      - name: govulncheck evidence gate (Req 6.13)
+        if: always() && github.event_name == 'pull_request' && steps.govulncheck.outcome != 'skipped'
+        env:
+          INSTALLED: ${{ steps.govulncheck.outputs.installed }}
+          BUILT: ${{ steps.govulncheck.outputs.built }}
+          EXPORTED: ${{ steps.govulncheck.outputs.export }}
+          LISTED: ${{ steps.govulncheck.outputs.listed }}
+          BROKEN: ${{ steps.govulncheck.outputs.broken }}
+          REFUSED: ${{ steps.govulncheck.outputs.refused }}
+          SCAN_RC: ${{ steps.govulncheck.outputs.scan_rc }}
+          REPORTED: ${{ steps.govulncheck.outputs.reported }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          # The findings never gate; that the evidence exists does.
+          [ -n "$INSTALLED" ] || { echo "::error::${NAME}: the govulncheck step ended before it recorded a result, so no reachability evidence is known to exist (Req 6.13, finding F21)"; exit 1; }
+          [ "$INSTALLED" = true ] || { echo "::error::${NAME}: govulncheck did not install, so no reachability evidence was produced (Req 6.13, finding F21)"; exit 1; }
+          [ "$BUILT" = true ] || { echo "::error::${NAME}: gofunc-address, advisory-functions or the database of hand-written advisories could not be built, so no function-level evidence was produced (Req 6.13, 6.69)"; exit 1; }
+          [ "$EXPORTED" = true ] || { echo "::error::${NAME}: the image filesystem could not be exported, so no reachability evidence was produced (Req 6.13, finding F21)"; exit 1; }
+          [ "$LISTED" = true ] || { echo "::error::${NAME}: the ELF files of the image could not all be listed, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
+          [ "$BROKEN" = 0 ] || { echo "::error::${NAME}: a tool produced nothing for ${BROKEN:-an unknown number of} Go binary(ies); the step above names them (Req 6.13, finding F21)"; exit 1; }
+          # FR-3: a binary the step could not read precisely is never read by
+          # govulncheck's fallback, which prints every function as found.
+          [ "$REFUSED" = 0 ] || { echo "::error::${NAME}: ${REFUSED:-an unknown number of} Go binary(ies) could not be read precisely; the step above names each with its Go release and reason (Req 6.13, 6.16)"; exit 1; }
+          [ "$SCAN_RC" = 0 ] || { echo "::error::${NAME}: scripts/go-function-scan.sh exited ${SCAN_RC:-without a recorded exit}; the step above names what it could not do (Req 6.13)"; exit 1; }
+          [ -n "$REPORTED" ] || { echo "::error::${NAME}: the govulncheck step ended before it recorded whether the report was written, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
+          [ "$REPORTED" = true ] || { echo "::error::${NAME}: the govulncheck report could not be written, so the reachability evidence is incomplete (Req 6.13, finding F21)"; exit 1; }
+          echo "${NAME}: govulncheck ran over every Go binary it found"
+
+      - name: VEX portability gate (Req 9.12)
+        if: always() && github.event_name == 'pull_request' && steps.portability.outcome != 'skipped'
+        env:
+          BLOCK: ${{ steps.portability.outputs.block }}
+          VP_RC: ${{ steps.portability.outputs.vp_rc }}
+          WHY: ${{ steps.portability.outputs.why }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          # 0 clean; 1 a divergence under consumers.gating; 2 no block. With
+          # consumers.gating off a divergence exits 0 and changes nothing.
+          [ "$BLOCK" = true ] || { echo "::error::${NAME}: no VEX portability block was written: ${WHY:-the step ended before it recorded a result} (Req 9.12, finding F33)"; exit 1; }
+          case "$VP_RC" in
+            0) echo "${NAME}: VEX portability block written" ;;
+            1) echo "::error::${NAME}: a VEX portability divergence under consumers.gating; the step above names each one (Req 9.12, finding F34)"; exit 1 ;;
+            *) echo "::error::${NAME}: vex-portability.sh exited ${VP_RC:-without a recorded exit} (Req 9.12, finding F33)"; exit 1 ;;
+          esac
+
       - name: upload scan reports
         if: always() && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scan-${{ matrix.name }}
+          # gv/: per Go binary its extract (every function it holds), its scans
+          # and any refused or unverified, with the report: the evidence a
+          # vulnerable_code_not_in_execute_path review reads (finding F22,
+          # Req 6.14).
           path: |
             trivy.json
             grype.txt
+            gv/
           if-no-files-found: ignore
 
       # ---- release path on main: scan the pushed digest, then sign, attest, tag ----
@@ -951,6 +1224,34 @@ jobs:
             echo DIGESTS
           } >> "$GITHUB_OUTPUT"
           printf '%s\n' "$digests" | sed 's/^/platform manifest: /'
+
+      # ---- the start on main: every platform run once before it is scanned ----
+      # Every platform the definition declares is started once from the
+      # pushed index, by its digest: docker picks that platform's manifest
+      # out of the index, as a consumer's pull does, and scripts/smoke.sh
+      # holds the start to the text the definition's check declares under
+      # `smoke:` in catalogue-policy.yaml (Req 5.11, 5.12; task 17.5).
+      # arm64 runs under the binfmt this job registers above. The build
+      # cross-compiles (GOARCH) and runs little arm64 code under it, so this
+      # start is the first time the image's arm64 code runs at length.
+      # Every platform is tried, even after one fails, each named by
+      # smoke.sh's notice or error, and the step fails if any did: the
+      # loop's `|| rc=1` keeps GitHub's default shell, bash -e, from stopping
+      # at the first failure.
+      # A failure stops the job here, before the release-time scan, as the
+      # fail-closed gate stops a release (Req 2.13): nothing is scanned,
+      # signed, attested or tagged, and the pushed digest stays untagged.
+      - name: start every platform once, before it is scanned (Req 5.11, 5.12)
+        id: smokerel
+        if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || steps.psd.outputs.publish == 'true')
+        env:
+          NAME: ${{ matrix.name }}
+          REF: ${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}
+          PLATFORMS: ${{ steps.meta.outputs.platforms }}
+        run: |
+          rc=0
+          for p in ${PLATFORMS//,/ }; do scripts/smoke.sh . "$NAME" "$REF" "$p" || rc=1; done
+          exit "$rc"
 
       # Req 2.8: scan the pushed digest, once per platform manifest, with the
       # same inputs the gate applied to the pull request build. By the
@@ -1034,7 +1335,10 @@ jobs:
           mapfile -t manifests < <(printf '%s\n' "$MANIFESTS")
           for m in "${manifests[@]}"; do
             report="trivy-${m#sha256:}.json"
-            trivy convert --format cosign-vuln --output "vuln-${m#sha256:}.json" "$report"
+            # Through the one script that starts Trivy with nothing of its own
+            # (Req 6.70): a stray trivy.yaml or TRIVY_ setting could otherwise
+            # drop findings from the record this step signs.
+            scripts/convert-vuln-report.sh "$report" "vuln-${m#sha256:}.json"
             # Req 6.55: the conversion leaves scanner.db empty, so the database
             # this report matched against is written in beside the scanner.
             scripts/fill-scanner-db.sh "vuln-${m#sha256:}.json"
@@ -1113,11 +1417,103 @@ jobs:
           # digest, because with several `trivy --vex oci` applies one at random).
           cosign attest --yes --type openvex --predicate "$doc" "$index"
 
+      # ---- provenance (task 18.3; Req 2.9, 2.27, 2.30) ----
+      # Unless the declared mode is off, the release carries one provenance
+      # statement from GitHub's provenance service, naming the index and
+      # every platform manifest. The action signs it and keeps it in GitHub's
+      # attestation store alone (push-to-registry: false: no Sigstore bundle
+      # beside a digest, ADR 0005 as amended 2026-11-13);
+      # scripts/unpack-provenance.sh then stores that one signed envelope as
+      # one more layer of the attestation manifest cosign wrote beside each
+      # digest in the step above, which is why these steps come after it; and
+      # scripts/check-provenance.sh asks each digest, the way a consumer
+      # would, whether its provenance is one the policy would admit. A
+      # failure in any of them stops the job before the tags: the digest
+      # stays pushed, signed and attested, and no tag moves (Req 2.9; report
+      # withholds like required does, docs/user-manual.md, "A release
+      # stopped at the provenance steps").
+      #
+      # A `uses:` step cannot loop over a definition's platforms, so the
+      # subjects go to the action as one file: one line per digest, written
+      # by the script whose other mode reads the statement back.
+      - name: name the provenance subjects (Req 2.27)
+        if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || steps.psd.outputs.publish == 'true') && steps.meta.outputs.provenance != 'off'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          MANIFESTS: ${{ steps.manifests.outputs.digests }}
+        run: |
+          set -euo pipefail
+          mapfile -t manifests < <(printf '%s\n' "$MANIFESTS")
+          scripts/unpack-provenance.sh subjects "$IMAGE" "$DIGEST" "${manifests[@]}" \
+            > "${RUNNER_TEMP}/provenance-subjects.txt"
+          cat "${RUNNER_TEMP}/provenance-subjects.txt"
+
+      # A bump of this action is merged by hand and watched (Renovate offers
+      # it after three days and never merges it itself): the suites read a
+      # bundle recorded with v4.2.2, and this step runs on main only, so a
+      # green pull request says nothing about what a new version emits. The
+      # rule: read the action's release notes for the bundle's media type,
+      # the number of log entries, the signed entry timestamp and the log it
+      # writes to; merge; read the next release's provenance steps. A release
+      # stopped by the new version is answered by reverting the bump, never
+      # by loosening a refusal (docs/user-manual.md, "A release stopped at
+      # the provenance steps").
+      - name: attest provenance for the index and every platform manifest (Req 2.9, 2.27)
+        id: provenance
+        if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || steps.psd.outputs.publish == 'true') && steps.meta.outputs.provenance != 'off'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/provenance-subjects.txt
+          push-to-registry: false
+
+      - name: store the provenance beside each digest (Req 2.27)
+        if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || steps.psd.outputs.publish == 'true') && steps.meta.outputs.provenance != 'off'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          MANIFESTS: ${{ steps.manifests.outputs.digests }}
+          BUNDLES: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          mapfile -t manifests < <(printf '%s\n' "$MANIFESTS")
+          scripts/unpack-provenance.sh store "$BUNDLES" "$IMAGE" "$DIGEST" "${manifests[@]}"
+
+      # The release's self-check, before any tag: every digest a tag or a
+      # platform pull can resolve to is asked on its own, and every one of
+      # them is asked even after one has failed, so that one run names all
+      # that fail. The step ends with the worst exit code of the checks: 2
+      # where a check could not be made, 1 where a statement failed.
+      - name: verify the provenance of each digest (Req 2.9, 2.28)
+        if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || steps.psd.outputs.publish == 'true') && steps.meta.outputs.provenance != 'off'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          MANIFESTS: ${{ steps.manifests.outputs.digests }}
+        run: |
+          set -euo pipefail
+          mapfile -t manifests < <(printf '%s\n' "$MANIFESTS")
+          rc=0
+          for d in "$DIGEST" "${manifests[@]}"; do
+            scripts/check-provenance.sh verify . "${IMAGE}@${d}" || {
+              s=$?
+              [ "$s" -le "$rc" ] || rc=$s
+            }
+          done
+          exit "$rc"
+
       # Req 2.7/2.9: the tag is the promise, so it is applied only now, after the
-      # scan, the signature and every attestation exist. imagetools create writes
-      # a new index from the same children, so the run asserts the tag resolves
-      # to the digest that was actually signed: a tag pointing at anything else
-      # would publish an unsigned artifact under a promised name.
+      # scan, the signature and every attestation exist and the provenance,
+      # unless its mode is off, has passed the release's own check.
+      # scripts/apply-tags.sh (Req 2.34 to 2.36; its header has the detail)
+      # moves no tag when a newer commit on main changes this definition's
+      # image.yaml (that push run releases it instead), and never moves a tag
+      # off a newer build: a newer commit, or a later run of the same commit,
+      # as read from the tag's BuildKit provenance record. A record or compare
+      # that cannot be read moves no tag. crane copies the signed bytes, full
+      # version first, then major.minor, then major, each read back before the
+      # next. GITHUB_SERVER_URL, GITHUB_API_URL and GITHUB_REPOSITORY are runner
+      # defaults, not passed here; crane comes from "install cosign and crane".
       - name: apply definition-derived tags (Req 2.7, 2.9)
         if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || steps.psd.outputs.publish == 'true')
         env:
@@ -1125,23 +1521,9 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
           TAGS: ${{ steps.meta.outputs.tags }}
           NAME: ${{ matrix.name }}
-        run: |
-          set -euo pipefail
-          mapfile -t tags < <(printf '%s\n' "$TAGS")
-          args=()
-          for t in "${tags[@]}"; do args+=(--tag "$t"); done
-          docker buildx imagetools create "${args[@]}" "${IMAGE}@${DIGEST}"
-          for t in "${tags[@]}"; do
-            # The registry's own answer for what the tag resolves to, rather
-            # than a local re-hash of pretty-printed manifest bytes.
-            got=$(docker buildx imagetools inspect "$t" --format '{{ .Manifest.Digest }}')
-            if [ "$got" != "$DIGEST" ]; then
-              echo "::error::${NAME}: tag ${t} resolves to ${got}, not the signed digest ${DIGEST}; that tag would publish an artifact nothing here signed (Req 2.9, 2.10)"
-              exit 1
-            fi
-            echo "${t} -> ${DIGEST} ✓"
-          done
-          echo "${NAME}: published ${#tags[@]} tag(s) on a signed, attested digest" >> "$GITHUB_STEP_SUMMARY"
+          RUN_SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/apply-tags.sh
 
   # Static fan-in for branch protection: the matrix legs above are named
   # dynamically (build <image>), so no leg name can be a required check — a PR

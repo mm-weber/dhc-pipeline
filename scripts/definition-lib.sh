@@ -14,6 +14,19 @@
 # reports as a clean compile. Four copies of this awk is four places a quoting
 # fix has to land and three chances to leave one of them inert.
 
+# push_selection: the push-time selection of build.yml's job "affected
+# definitions", the one place it is written. Reads changed paths on stdin, one
+# per line, and prints "<name>\t<path>" for each path that makes a push to main
+# pick definition <name>: today image/<name>/image.yaml alone (build.yml, VEX
+# and accepted-risk files pick a definition only on a pull request). build.yml
+# takes the names from it; scripts/apply-tags.sh asks it whether a newer
+# commit on main changes the inputs of the definition it tags (Req 2.34), so
+# the two cannot disagree. The catalogue's active set filters the job's picks
+# afterwards and is not read here.
+push_selection() {
+  awk -F/ '$1=="image" && NF>=3 && $3=="image.yaml" { print $2 "\t" $0 }'
+}
+
 # The repository a definition publishes, verbatim from its top-level `image:`.
 # Tolerates a trailing comment and surrounding quotes; first match wins, because
 # `image:` is a single top-level scalar.
@@ -110,6 +123,19 @@ import sys, yaml
 for t in (yaml.safe_load(open(sys.argv[1])) or {}).get("tags") or []:
     print(t)
 PY
+}
+
+# published_tags <image.yaml> -> the same list as text: an unquoted 2.10 stays
+# 2.10, where definition_tags reads a YAML number (2.1). For comparing a tag by
+# its spelling. Block style only; lint-pins.sh refuses a flow-style tags:.
+published_tags() { # definition path
+  awk '/^tags:[[:space:]]*$/ { intags = 1; next }
+       intags && sub(/^[[:space:]]*-[[:space:]]*/, "") {
+         sub(/[[:space:]]*#.*$/, ""); sub(/[[:space:]]+$/, "")
+         gsub(/^["'\'']|["'\'']$/, "")
+         print; next
+       }
+       intags && /^[^[:space:]]/ { intags = 0 }' "$1"
 }
 
 # chart_deploys <chart.yaml> -> the definition directories the chart declares
@@ -212,7 +238,7 @@ for name, entry in entries.items():
         refuse(f"proofs entry '{name}' must be a map with kind (and, for none, a reason), got '{entry}'")
     kind = entry.get("kind", "")
     if kind not in ("chart", "none"):
-        refuse(f"proofs entry '{name}' declares kind '{kind}', which this catalogue does not implement; the kinds are chart and none (design Decision 14 names smoke as the next)")
+        refuse(f"proofs entry '{name}' declares kind '{kind}', which this catalogue does not implement; the kinds are chart and none, and a smoke check is no kind of proof: it is declared under smoke:, beside the proof (design Decision 14, amended 2026-12-15)")
     if kind == "none":
         reason = entry.get("reason")
         if reason is None or not str(reason).strip():
@@ -235,6 +261,226 @@ proof_of() { # root, definition
     [ "${line%%$'\t'*}" = "$2" ] && { printf '%s\n' "$line"; return 0; }
   done <<<"$entries"
   echo chart
+}
+
+# --- the smoke check per definition (Req 5.11 to 5.13; task 17.5) -----------
+# catalogue-policy.yaml's `smoke:` map holds, per active definition, the start
+# its image is put through once before it is published: the text the start
+# must print, `${VERSION}` standing for the definition's version, the
+# arguments it is started with, and its entrypoint where the image's own must
+# be replaced (Req 5.11 to 5.13; task 17.5). Its form is held by
+# catalogue-policy.schema.yaml (Req 7.12). smoke_check is the map's one reader
+# of a check, used by the lint and the start alike (smoke_names, below it,
+# reads the map's names): one line per field, key and value separated
+# by a tab, `text` first, then one `arg` line per argument, then one
+# `entrypoint` line per part of the entrypoint, each in declared order. The
+# order is the reader's, whatever order the keys are written in. The text is
+# printed as written, a trailing blank kept: `${VERSION}` is the start's to
+# replace, not the reader's. python3 + PyYAML, not yq, for the reason
+# active_definitions gives.
+#
+# A definition the map does not name is a refusal by name (exit 2, a ::error
+# naming it and saying to declare its check; Req 5.13), never an empty answer
+# and never a traceback: the start of an image without a check stops with a
+# reason. A policy file without a `smoke:` map, or with an empty one, names no
+# definition and takes the same refusal. A text holding a line break is
+# refused by name the same way, with its own reason: the output is one line
+# per field, so the start would take the text's first line for the whole and
+# ask less than the check says. So is an argument holding one, named in the
+# refusal: the start would cut it in two and start the image with arguments
+# nobody declared. So is a part of the entrypoint holding one, named too: the
+# image would be started with a program nobody declared. Every refusal comes
+# before any line is printed.
+smoke_check() { # root, definition -> "text\t<text>", then "arg\t<value>" per argument, then "entrypoint\t<part>" per part
+  python3 - "${1%/}" "$2" <<'PY'
+import os, sys, yaml
+doc = yaml.safe_load(open(os.path.join(sys.argv[1], "catalogue-policy.yaml")))
+name = sys.argv[2]
+def refuse(msg):
+    print(f"::error file=catalogue-policy.yaml::smoke_check: {msg} (Req 5.13)", file=sys.stderr)
+    sys.exit(2)
+check = (doc.get("smoke") or {}).get(name)
+if check is None:
+    refuse(f"definition '{name}' has no smoke check; declare its check under smoke:, with the text its start must print")
+def one_line(value, what, why, fix): # a field's value, printed as one line of the output, holds no line break
+    if "\n" in str(value):
+        refuse(f"the smoke check of '{name}' holds a line break in its {what}; the output is one line per field, so the start would {why}: {fix}")
+one_line(check["text"], "text", "take the first line for the whole text", "write the text on one line")
+for value in check.get("args") or []:
+    one_line(value, f"argument {str(value)!r}", "cut the argument in two and start the image with arguments nobody declared", "write each argument on one line")
+for part in check.get("entrypoint") or []:
+    one_line(part, f"entrypoint's part {str(part)!r}", "cut the part in two and start the image with a program nobody declared", "write each part on one line")
+print(f"text\t{check['text']}")
+for value in check.get("args") or []:
+    print(f"arg\t{value}")
+for part in check.get("entrypoint") or []:
+    print(f"entrypoint\t{part}")
+PY
+}
+
+# smoke_names <root>: the names the `smoke:` map holds, one per line, in
+# declared order, for the lint to hold against the active set: a check for a
+# definition outside it is a stale record, which leaves with the deactivation,
+# commented out where it stands (Req 5.13). A policy file without a `smoke:`
+# map, or with an empty one, prints nothing: it names no definition. A check
+# commented out is no name, since the file is read parsed, where a comment is
+# not.
+smoke_names() { # root -> the names under smoke:, one per line, declared order
+  python3 - "${1%/}" <<'PY'
+import os, sys, yaml
+doc = yaml.safe_load(open(os.path.join(sys.argv[1], "catalogue-policy.yaml")))
+for name in doc.get("smoke") or {}:
+    print(name)
+PY
+}
+
+# smoke_changed <base policy file> <head policy file>: the names whose smoke
+# check differs between the two files, one per line, sorted: a check added in
+# the head, removed from it, or edited in any of its text, arguments and
+# entrypoint (Req 5.14). build.yml's affected-definitions step builds the
+# named definitions on a pull request, as it builds the image an accepted-risk
+# file names (Req 6.9), so a wrong text is found in the pull request that
+# writes it, not in that image's next build. It takes two files, not a root:
+# the build hands it the base's text through `git show` into a file. The
+# checks are compared parsed, name by name, so the order of the keys or of
+# the entries in a file is no change; the order of the arguments, and of the
+# entrypoint's parts, is. A file without a `smoke:` map, or with an empty
+# one, holds no check: each check of the other file is named.
+smoke_changed() { # base policy file, head policy file -> the names whose check differs, one per line, sorted
+  python3 - "$1" "$2" <<'PY'
+import sys, yaml
+base, head = ((yaml.safe_load(open(path)).get("smoke") or {}) for path in sys.argv[1:3])
+for name in sorted(set(base) | set(head)):
+    if base.get(name) != head.get(name):
+        print(name)
+PY
+}
+
+# --- the removed list (requirements check, finding F8) -----------------------
+# catalogue-policy.yaml's `removed:` list records each published pair
+# (definition directory, repository) that left the tree, one entry per pair: a
+# map with exactly the keys definition, repository (a full reference, host and
+# path, without tag or digest), date (a calendar day, read through days.py's
+# as_day) and reason, and optionally served_by, whose one value is the string
+# upstream: the repository is upstream's, in a fork that moved its image:
+# lines. removed_entries is its one reader, with one validation behind two
+# functions: removed_pairs prints every entry, removed_upstream the ones marked
+# served_by: upstream. Both print definition and repository, tab-separated, one
+# line per entry, in declared order; removed_unpublished, further down, reads
+# removed_pairs for the repositories no definition in the tree publishes to.
+# The reader removed_entries answers for all three: no section, or an empty
+# list, prints nothing; anything else it cannot read is a refusal (exit 2, one
+# ::error line naming the entry's number, counted from 1, and the problem),
+# never an empty answer: an empty answer drops the repository out of the daily
+# checks. Refused: no policy file, or one that is not a YAML map; a section
+# that is not a list (a bare `removed:` included); an entry that is not a map,
+# or has a missing, extra or malformed key (a served_by that is not upstream
+# included); a pair declared twice; a second top-level `removed:`, or a key
+# repeated in an entry (PyYAML would keep the last one silently). Every entry
+# is checked before any is printed.
+DEFINITION_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" # where days.py is
+removed_pairs() { # root -> "<definition>\t<repository>" per removed entry, declared order
+  removed_entries "$1" all
+}
+removed_upstream() { # root -> the same, of the entries marked served_by: upstream alone
+  removed_entries "$1" upstream
+}
+removed_entries() { # root, all|upstream -> the lines of the two above
+  local root="${1%/}"
+  if [ ! -f "$root/catalogue-policy.yaml" ]; then
+    printf '::error::removed_pairs: no catalogue-policy.yaml under %s\n' "$root" >&2
+    return 2
+  fi
+  python3 - "$root" "$DEFINITION_LIB_DIR" "$2" <<'PY'
+import os, re, sys, yaml
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[2])
+from days import as_day
+KEYS = ("definition", "repository", "date", "reason")
+MARK = "served_by"  # optional
+HOST = r"(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)+|[a-z0-9-]+(?=:))(?::[0-9]+)?"
+SEGMENT = r"[a-z0-9]+(?:(?:\.|__?|-+)[a-z0-9]+)*"
+def refuse(msg):
+    print(f"::error file=catalogue-policy.yaml::removed_pairs: {msg}", file=sys.stderr)
+    sys.exit(2)
+try:
+    with open(os.path.join(sys.argv[1], "catalogue-policy.yaml"), encoding="utf-8") as f:
+        loader = yaml.SafeLoader(f)
+        # the nodes beside the document: they still hold a key written twice
+        node = loader.get_single_node()
+        doc = None if node is None else loader.construct_document(node)
+except (yaml.YAMLError, ValueError) as e:
+    refuse("the file is not readable as YAML: " + " ".join(str(e).split()))
+if not isinstance(doc, dict):
+    refuse("the file is not a YAML map")
+sections = [v for k, v in node.value if k.value == "removed"]
+if len(sections) > 1:
+    refuse("the file has the key removed more than once; only the last would be read")
+entries = doc.get("removed", [])
+if not isinstance(entries, list):
+    refuse(f"removed must be a list of entries, not a {type(entries).__name__}")
+pairs, marked = [], []
+for i, e in enumerate(entries, 1):
+    if not isinstance(e, dict):
+        refuse(f"removed entry {i} must be a map with the keys {', '.join(KEYS)}, got {e!r}")
+    written = [k.value for k, _ in sections[0].value[i - 1].value]
+    for k in KEYS:
+        if k not in e:
+            refuse(f"removed entry {i} has no {k}")
+    for k in (*KEYS, MARK):
+        if written.count(k) > 1:
+            refuse(f"removed entry {i} has the key {k} more than once; only the last would be read")
+    for k in e:
+        if k not in (*KEYS, MARK):
+            refuse(f"removed entry {i} has an unknown key {k!r}; the keys are {', '.join(KEYS)} and, optionally, {MARK}")
+    d, r = e["definition"], e["repository"]
+    if not isinstance(d, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", d) or d in (".", ".."):
+        refuse(f"removed entry {i}: definition {d!r} is not a definition directory name")
+    if not isinstance(r, str) or not re.fullmatch(f"{HOST}(?:/{SEGMENT})+", r):
+        refuse(f"removed entry {i}: repository {r!r} is not a full reference (host/path) without tag or digest")
+    if as_day(e["date"]) is None:
+        refuse(f"removed entry {i}: date {str(e['date'])!r} is not a plain ISO date (YYYY-MM-DD)")
+    if not isinstance(e["reason"], str) or not e["reason"].strip():
+        refuse(f"removed entry {i}: reason must be a non-empty string")
+    if MARK in e and e[MARK] != "upstream":
+        refuse(f"removed entry {i}: {MARK} {e[MARK]!r} is not upstream, its one accepted value")
+    if (d, r) in pairs:
+        refuse(f"removed entry {i} declares {d} and {r} twice")
+    pairs.append((d, r))
+    if MARK in e:
+        marked.append((d, r))
+for d, r in marked if sys.argv[3] == "upstream" else pairs:
+    print(f"{d}\t{r}")
+PY
+}
+
+# removed_unpublished <root> -> each repository of the removed list that no
+# image/*/image.yaml under <root> publishes to, once, sorted (LC_ALL=C), one
+# per line; nothing for no section or an empty list. The rescan's status step
+# reads these repositories' open rows as removed (Req 6.68; spec item 40), so
+# the answer is keyed on the repository an image.yaml publishes to, whichever
+# directory publishes it, active or not, never on the entry's directory. The
+# list is read through removed_pairs, so a refused list is that refusal (its
+# ::error line, nothing printed, exit 2); an image.yaml that cannot be read is
+# an ::error line naming it, nothing printed, exit 2. scripts/check-removed.sh
+# reads the same two sources, removed_pairs and published_repository, for its
+# "still published by a current definition" skip.
+removed_unpublished() { # root -> the removed repositories no definition publishes to
+  local root="${1%/}" pairs published="" f repo
+  pairs=$(removed_pairs "$root") || return $?
+  [ -n "$pairs" ] || return 0
+  for f in "$root"/image/*/image.yaml; do
+    [ -f "$f" ] || continue
+    if ! repo=$(published_repository "$f"); then
+      printf '::error::removed_unpublished: %s cannot be read\n' "$f" >&2
+      return 2
+    fi
+    published+="$repo"$'\n'
+  done
+  while IFS= read -r repo; do
+    grep -qxF -- "$repo" <<<"$published" || printf '%s\n' "$repo"
+  done < <(cut -f2 <<<"$pairs" | LC_ALL=C sort -u)
+  return 0
 }
 
 # --- authenticity (Req 1.10, 1.11, 3.8; task 11.2) ---------------------------

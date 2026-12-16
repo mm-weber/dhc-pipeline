@@ -1,7 +1,7 @@
+## TL;DR
+
 <!-- One logical change per PR (docs/CONVENTIONS.md). Definition bumps and
      chart changes do not mix unless the bump forces the chart change. -->
-
-## TL;DR
 
 <!-- Three to five lines a reader can merge from: what this PR ships, as of
      its head commit. Updated whenever a review comes in: each finding's
@@ -24,8 +24,10 @@
 - [ ] Every image/base reference digest-pinned; sources pinned by ref + checksum
 - [ ] Chart deltas live only in `config/values-hardened.yaml`; upstream untouched
 - [ ] Deviations documented in the chart README (what → why → link)
-- [ ] Runtime workloads non-root (65532)
+- [ ] Runtime workloads meet the restricted Pod Security Standard on the pod and every container (the Kyverno gate) and run as 65532 (the e2e)
+- [ ] A chart pin bump moves `upstream.version` and `upstream.sha256` together
 - [ ] Test evidence included for behavior claims
+- [ ] Does this PR add or change a human step? Then its register row is in this PR.
 
 ## Notes for review
 

@@ -8,6 +8,7 @@ import "strings"
 // as "present" is decided once.
 type reportFinding struct {
 	ID         string
+	PURL       string
 	Severity   string
 	Reported   bool           // false: suppressed
 	Suppressed *TrivyModified // the suppression, for a suppressed finding
@@ -22,14 +23,14 @@ func eachFinding(r TrivyReport, fn func(f reportFinding)) {
 			if v.VulnerabilityID == "" {
 				continue
 			}
-			fn(reportFinding{ID: v.VulnerabilityID, Severity: strings.ToUpper(v.Severity), Reported: true})
+			fn(reportFinding{ID: v.VulnerabilityID, PURL: v.PkgIdentifier.PURL, Severity: strings.ToUpper(v.Severity), Reported: true})
 		}
 		for i := range res.ExperimentalModifiedFindings {
 			m := &res.ExperimentalModifiedFindings[i]
 			if m.Type != "" && m.Type != "vulnerability" || m.Finding.VulnerabilityID == "" {
 				continue
 			}
-			fn(reportFinding{ID: m.Finding.VulnerabilityID, Severity: strings.ToUpper(m.Finding.Severity), Suppressed: m})
+			fn(reportFinding{ID: m.Finding.VulnerabilityID, PURL: m.Finding.PkgIdentifier.PURL, Severity: strings.ToUpper(m.Finding.Severity), Suppressed: m})
 		}
 	}
 }
@@ -48,9 +49,6 @@ func manifestOf(r TrivyReport) string {
 // did not list manifests (older callers, tests) counts as scanned when it
 // has any report at all.
 func (d SupportedDigest) scanState() (complete bool, missing []string) {
-	if d.VEXUnresolved {
-		return false, []string{"VEX not applied (compile failed), so its reports over-report"}
-	}
 	if len(d.Manifests) == 0 {
 		return len(d.Reports) > 0, nil
 	}

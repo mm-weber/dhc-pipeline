@@ -1,0 +1,23 @@
+# Package identity vectors: purl<TAB>identity, one per line.
+# The package a purl names is the purl without its version, qualifiers and
+# subpath (Req 6.40). The rule exists twice and must not drift, so BOTH suites
+# read this one file: scripts/compile-vex_test.sh (33l, package_identity in
+# scripts/compile-vex.sh) and triage/rescan/identity_test.go (packageIdentity).
+# The identities were derived by running package_identity, not by hand.
+# Lines starting with "#" are comments. The last line is the empty purl, a
+# finding whose report gives none: it is a tab alone, keep it.
+pkg:apk/alpine/openssl@3.5.0-r0?arch=x86_64&distro=3.23	pkg:apk/alpine/openssl
+pkg:deb/debian/zlib1g@1:1.2.13.dfsg-1?arch=amd64&distro=debian-12	pkg:deb/debian/zlib1g
+pkg:deb/debian/zlib1g@1.2.13.dfsg-1?arch=amd64&epoch=1	pkg:deb/debian/zlib1g
+pkg:golang/github.com/docker/docker@v24.0.7+incompatible	pkg:golang/github.com/docker/docker
+pkg:golang/github.com/golang-jwt/jwt/v4@v4.5.0	pkg:golang/github.com/golang-jwt/jwt/v4
+pkg:golang/github.com/golang-jwt/jwt/v4	pkg:golang/github.com/golang-jwt/jwt/v4
+pkg:golang/golang.org/x/net@v0.30.0#http2	pkg:golang/golang.org/x/net
+pkg:npm/@scope/name@1.2.3	pkg:npm/@scope/name
+pkg:npm/@scope/name	pkg:npm/@scope/name
+pkg:oci/grafana@sha256:b6987eb3910fe3f4a05011f76f76c5d56728017a6db1afb491d7f4ba51ff182e?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana	pkg:oci/grafana
+pkg:apk/alpine/openssl?arch=x86_64	pkg:apk/alpine/openssl
+pkg:golang/golang.org/x/net#idna	pkg:golang/golang.org/x/net
+pkg:npm/lodash?vcs_url=git@github.com:lodash/lodash.git	pkg:npm/lodash
+pkg:generic/tool@1.0?download_url=https://user@example.com/tool.tgz	pkg:generic/tool
+	

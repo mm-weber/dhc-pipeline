@@ -1,21 +1,26 @@
 # cert-manager (hardened adaptation)
 
-Upstream chart `cert-manager` from https://charts.jetstack.io, at the version
-[`chart.yaml`](chart.yaml) pins (Renovate moves it, so it is not quoted here),
-consumed unmodified (Req 4.1). All deltas live in
+Upstream chart `cert-manager` from https://charts.jetstack.io, at the exact
+version and archive sha256 [`chart.yaml`](chart.yaml) pins (Renovate moves both,
+so they are not quoted here), consumed unmodified (Req 4.1; finding F15). All deltas live in
 [`config/values-hardened.yaml`](config/values-hardened.yaml) and are applied
 with `-f`; no upstream template is edited, forked, or patched.
 
-Render / install:
+Render: pull the pinned archive, check its sha256, render the checked file:
 
 ```bash
-helm template dhc-cert-manager cert-manager \
-  --repo https://charts.jetstack.io \
-  --version "$(yq '.upstream.version' chart/cert-manager/chart.yaml)" \
-  -f chart/cert-manager/config/values-hardened.yaml
+c=chart/cert-manager
+d=$(mktemp -d)
+helm pull cert-manager --repo https://charts.jetstack.io \
+  --version "$(yq -r '.upstream.version' $c/chart.yaml)" --destination "$d"
+tgz=$(ls "$d"/*.tgz)   # the single .tgz helm pull wrote
+echo "$(yq -r '.upstream.sha256' $c/chart.yaml)  $tgz" | sha256sum -c -
+helm template dhc-cert-manager "$tgz" -f $c/config/values-hardened.yaml
 ```
 
-(`scripts/render-chart.sh chart/cert-manager` is the same command, the way CI runs it.)
+(`scripts/render-chart.sh chart/cert-manager` does the same, the way CI runs it;
+the e2e installer installs the same checked file. The manual's "Bumping a chart
+pin by hand" says how the version and the sha256 move together.)
 
 **Upstream authenticity:** the three images come from
 `image/cert-manager-{controller,webhook,cainjector}/`, whose source is

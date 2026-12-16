@@ -120,5 +120,300 @@ exception "$SB/triage/accepted-risk/grafana.yaml" "LOG.md#x"
 out=$(run all); rc=$?
 [ "$rc" -eq 2 ] && grep -q "no triage/LOG.md" <<<"$out" && pass "a missing LOG refuses" || fail "missing LOG" "rc=$rc" "$out"
 
+# 9: F22 (Req 6.14, option 2, the owner's option A of 2026-12-02): a statement whose justification
+#    is vulnerable_code_not_in_execute_path needs an evidence kind, one of govulncheck, callers
+#    (F67's FR-7, Req 6.15), function-table, structural, found either in the LOG section it cites
+#    (the cited heading up to the next heading of the same or a higher level) as
+#    'Evidence kind: <kind>', or in any LOG section as 'Evidence kind (<CVE id>): <kind>'.
+#    Statements with other justifications are not asked.
+H349='2026-10-21: not affected, CVE-2026-100349, the grafana server links no response validator (#287)'
+S349='2026-10-21-not-affected-cve-2026-100349-the-grafana-server-links-no-response-validator-287'
+nie_log() { # line in the cited section, line in its subsection, line in the next same-level section
+  fresh
+  cat >> "$SB/triage/LOG.md" <<EOF
+
+## $H349
+
+reasoning
+
+$1
+
+### Measured, the function table
+
+$2
+
+## 2026-10-22: a later entry
+
+$3
+EOF
+}
+nie() { # justification notes (written into the current sandbox)
+  cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349"},"status":"not_affected","justification":"$1","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"$2"}]}
+EOF
+}
+refused_by_name() { # label out rc: exit 1, exactly one ::error line, naming the file, the CVE and the cited heading
+  local label="$1" out="$2" rc="$3" errs n
+  errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+  if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
+     && grep -qF "::error file=triage/vex/CVE-2026-100349.openvex.json::" <<<"$errs" \
+     && grep -qF "CVE-2026-100349" <<<"${errs#*::error file=triage/vex/CVE-2026-100349.openvex.json::}" \
+     && { grep -qF "$H349" <<<"$errs" || grep -qF "$S349" <<<"$errs"; }; then
+    pass "$label"
+  else
+    fail "$label" "rc=$rc errors=$n" "$out"
+  fi
+}
+cite349="the pclntab measurement; see triage/LOG.md#$S349."
+
+# 9a: the kind in the cited section passes
+nie_log "Evidence kind: function-table" "" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "an execute-path statement with 'Evidence kind: function-table' in its cited section passes" || fail "kind in cited section" "rc=$rc" "$out"
+
+# 9b: the cited section runs through its subsections: a kind under a ### of the cited ## counts
+nie_log "" "Evidence kind: govulncheck" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "a kind in a subsection of the cited heading counts" || fail "kind in subsection" "rc=$rc" "$out"
+
+# 9c: a kind line naming this CVE in another section counts (the dated entry option A adds)
+nie_log "" "" "Evidence kind (CVE-2026-100349): structural"
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "'Evidence kind (CVE-2026-100349): structural' in a later section counts" || fail "CVE kind elsewhere" "rc=$rc" "$out"
+
+# 9d: a dated citation reads the day heading's section
+nie_log "Evidence kind: function-table" "" ""
+nie vulnerable_code_not_in_execute_path "the pclntab measurement; see triage/LOG.md 2026-10-21."
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "a dated citation finds the kind in that day's section" || fail "kind via dated citation" "rc=$rc" "$out"
+
+# 9e: no kind anywhere is refused by name
+nie_log "" "" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+refused_by_name "an execute-path statement with no evidence kind anywhere is refused by name" "$out" "$rc"
+
+# 9f: an unknown kind is refused
+nie_log "Evidence kind: reachability" "" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+refused_by_name "an unknown evidence kind ('reachability') is refused by name" "$out" "$rc"
+
+# 9g: a kind line for another CVE only is refused
+nie_log "" "" "Evidence kind (CVE-2026-100351): function-table"
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+refused_by_name "a kind line for another CVE only is refused by name" "$out" "$rc"
+
+# 9h: a bare kind line in the next same-level section is outside the cited section: refused
+nie_log "" "" "Evidence kind: function-table"
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+refused_by_name "a bare kind line after the cited section ends is refused by name" "$out" "$rc"
+
+# 9i: other justifications are not asked
+nie_log "" "" ""
+nie component_not_present "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && grep -q "1 statement citation(s)" <<<"$out" && pass "a statement with another justification needs no evidence kind" || fail "other justification" "rc=$rc" "$out"
+
+# 9j: FR-7 (Req 6.15; task 5.1): the fourth kind, callers (a present function and every call into it,
+#     with the code that holds the call and why it never runs), passes in the cited section as 9a's kind does
+nie_log "Evidence kind: callers" "" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" && pass "an execute-path statement with 'Evidence kind: callers' in its cited section passes" || fail "callers in cited section" "rc=$rc" "$out"
+
+# 9k: FR-7 (Req 6.15; task 5.1): callers in the second form, a kind line naming this CVE in a later
+#     section, passes as 9c's structural does
+nie_log "" "" "Evidence kind (CVE-2026-100349): callers"
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" && pass "'Evidence kind (CVE-2026-100349): callers' in a later section counts" || fail "callers in CVE form" "rc=$rc" "$out"
+
+# 9l: F66 (the owner's option 2 of 2026-12-10; Req 6.15): the section a
+#     not-in-execute-path statement cites must name the statement's CVE id.
+#     Re-pointed to an unrelated entry, one with an evidence kind but about
+#     another CVE, the statement is refused naming the citation and its CVE,
+#     though CVE-2026-100349 is named elsewhere in the LOG (its own heading).
+nie_log "" "" ""
+S351='2026-10-23-not-affected-cve-2026-100351-the-plugin-links-no-parser-288'
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100351, the plugin links no parser (#288)
+
+Evidence kind: function-table
+EOF
+nie vulnerable_code_not_in_execute_path "the pclntab measurement; see triage/LOG.md#$S351."
+out=$(run statements); rc=$?
+errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
+   && grep -qF "::error file=triage/vex/CVE-2026-100349.openvex.json::" <<<"$errs" \
+   && grep -qF "CVE-2026-100349" <<<"${errs#*::error file=triage/vex/CVE-2026-100349.openvex.json::}" \
+   && grep -qF "$S351" <<<"$errs"; then
+  pass "a cited section that never names the statement's CVE is refused, naming the citation and the CVE"
+else
+  fail "a cited section that never names the statement's CVE is refused, naming the citation and the CVE" "rc=$rc errors=$n" "$out"
+fi
+
+# 9m: F66, the other half of the owner's option 2: an alias the statement's
+#     vulnerability carries counts as its id. The section names only the GHSA
+#     id, never CVE-2026-100349, and passes. GHSA-4f8q-9m2v-c7xw is made up
+#     (well formed, no real advisory); none of our six statements has aliases.
+nie_log "" "" ""
+SGHSA='2026-10-24-not-affected-ghsa-4f8q-9m2v-c7xw-the-grafana-server-links-no-response-validator-289'
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-24: not affected, GHSA-4f8q-9m2v-c7xw, the grafana server links no response validator (#289)
+
+Evidence kind: function-table
+EOF
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-24T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349","aliases":["GHSA-4f8q-9m2v-c7xw"]},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"the pclntab measurement; see triage/LOG.md#$SGHSA."}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" && pass "a cited section that names the statement's alias, not its CVE id, passes" || fail "alias in cited section" "rc=$rc" "$out"
+
+# 9n: a citation of the log's level-1 heading cites the whole file: its section
+#     runs to the next heading of the same or a higher level, and there is
+#     none, so any CVE and any evidence kind in the file would count (review 2
+#     of #536: all six real statements re-pointed there passed). Refused, by
+#     name. fresh's LOG opens with "# triage log" as triage/LOG.md opens with
+#     "# Triage log"; both slug to triage-log.
+nie_log "Evidence kind: function-table" "" ""
+nie vulnerable_code_not_in_execute_path "the pclntab measurement; see triage/LOG.md#triage-log."
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" | grep -qF "LOG.md#triage-log" \
+  && pass "a citation of the log's level-1 heading, the whole file, is refused by name" || fail "level-1 citation" "rc=$rc" "$out"
+
+# 9o: aliases written as a string, not a list, are not one alias per letter.
+#     Read letter by letter, a one-letter "alias" such as f is found in almost
+#     any section (here in "function-table"), so 9l's unrelated citation would
+#     pass. The statement is refused as in 9l, naming the citation and its CVE.
+#     (Trivy refuses such a document itself: "unable to decode VEX".)
+nie_log "" "" ""
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100351, the plugin links no parser (#288)
+
+Evidence kind: function-table
+EOF
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-24T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349","aliases":"GHSA-4f8q-9m2v-c7xw"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"the pclntab measurement; see triage/LOG.md#$S351."}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" \
+  | sed 's/^::error file=triage\/vex\/CVE-2026-100349.openvex.json:://' | grep -F "$S351" | grep -qF "CVE-2026-100349" \
+  && pass "aliases written as a string do not let an unrelated section pass; refused naming the citation and the CVE" || fail "aliases as a string" "rc=$rc" "$out"
+
+# 9p: an alias counts only when it has the shape of an advisory id (CVE-, GHSA-
+#     or GO-, the three our triage reads). A word such as grafana says nothing
+#     about the cited section: 9l's unrelated entry, here naming grafana but
+#     never CVE-2026-100349, is refused, naming the citation and the CVE.
+nie_log "" "" ""
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100351, the plugin links no parser (#288)
+
+The grafana image's zipkin plugin links no parser.
+
+Evidence kind: function-table
+EOF
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-24T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349","aliases":["grafana"]},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"the pclntab measurement; see triage/LOG.md#$S351."}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" \
+  | sed 's/^::error file=triage\/vex\/CVE-2026-100349.openvex.json:://' | grep -F "$S351" | grep -qF "CVE-2026-100349" \
+  && pass "an alias that is not an advisory id (grafana) does not let an unrelated section pass; refused naming the citation and the CVE" || fail "alias not an advisory id" "rc=$rc" "$out"
+
+# 9q: a statement whose vulnerability is a bare string, not an object, is named
+#     as malformed, not a Python traceback: a crash names no file and no
+#     statement, and validate's step would only say the lint failed. The
+#     citation resolves and its section names the CVE with an evidence kind,
+#     so the shape is the one thing wrong. (Exit 1 alone cannot tell the two
+#     apart: an uncaught exception exits 1 too.)
+nie_log "Evidence kind: function-table" "" ""
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
+ "statements":[{"vulnerability":"CVE-2026-100349","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"$cite349"}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
+  && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" | grep -qiF "malformed" \
+  && pass "a vulnerability written as a bare string is named as malformed, with no traceback" || fail "vulnerability as a bare string" "rc=$rc" "$out"
+
+# 9r: an id that is the start of another id is not named by it: a section
+#     naming only CVE-2026-100352 does not name CVE-2026-10035, so a statement
+#     on CVE-2026-10035 citing that entry is refused, naming the citation and
+#     its CVE. A plain substring test would let it pass.
+fresh
+S352='2026-10-23-not-affected-cve-2026-100352-the-grafana-server-never-selects-kin-openapis-json-schema-2020-12-validator-275'
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100352, the grafana server never selects kin-openapi's JSON schema 2020-12 validator (#275)
+
+Evidence kind: function-table
+EOF
+cat > "$SB/triage/vex/CVE-2026-10035.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-23T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-10035"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"the pclntab measurement; see triage/LOG.md#$S352."}]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && grep '^::error file=triage/vex/CVE-2026-10035.openvex.json::' <<<"$out" \
+  | sed 's/^::error file=triage\/vex\/CVE-2026-10035.openvex.json:://' | grep -F "$S352" | grep -qE 'CVE-2026-10035([^0-9]|$)' \
+  && pass "an id that is the start of another (CVE-2026-10035 in CVE-2026-100352) is not named by it" || fail "id prefix of another" "rc=$rc" "$out"
+
+# 9s: the closing line counts a cited section that does not name the CVE in
+#     those words, not as a citation that does not resolve: 9l's statement
+#     resolves, so "do not resolve" would send the reader looking for a broken
+#     link that is not there.
+nie_log "" "" ""
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-10-23: not affected, CVE-2026-100351, the plugin links no parser (#288)
+
+Evidence kind: function-table
+EOF
+nie vulnerable_code_not_in_execute_path "the pclntab measurement; see triage/LOG.md#$S351."
+out=$(run statements); rc=$?
+last=$(tail -n 1 <<<"$out")
+[ "$rc" -eq 1 ] && grep -qF "lint-log-anchors: 1 vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias" <<<"$last" \
+  && ! grep -qF "do not resolve" <<<"$last" \
+  && pass "the closing line counts it as a section not naming the CVE, not as a citation that does not resolve" || fail "closing line words for F66" "rc=$rc" "$out"
+
+# 9t: the closing line counts a malformed statement (9q's shape) as malformed,
+#     not as a citation that does not resolve: its citation resolves, so
+#     "1 citation(s) do not resolve" would send the reader to the wrong fault.
+nie_log "Evidence kind: function-table" "" ""
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
+ "statements":[{"vulnerability":"CVE-2026-100349","status":"not_affected","justification":"vulnerable_code_not_in_execute_path","products":[{"@id":"pkg:oci/grafana@13.1.7-alpine3.23"}],"status_notes":"$cite349"}]}
+EOF
+out=$(run statements); rc=$?
+last=$(tail -n 1 <<<"$out")
+[ "$rc" -eq 1 ] && grep -qE '(^|[ :;])1 [^;]*malformed' <<<"$last" && ! grep -qF "do not resolve" <<<"$last" \
+  && pass "the closing line counts a malformed statement as malformed, not as a citation that does not resolve" || fail "closing line words for a malformed statement" "rc=$rc" "$out"
+
+# 9u: a statement that is not an object at all (a bare string in the
+#     statements list) is named as malformed too, not a Python traceback, for
+#     9q's reason: a crash names no file and no statement.
+nie_log "Evidence kind: function-table" "" ""
+cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<'EOF'
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
+ "statements":["CVE-2026-100349"]}
+EOF
+out=$(run statements); rc=$?
+[ "$rc" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
+  && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" | grep -qiF "malformed" \
+  && pass "a statement written as a bare string is named as malformed, with no traceback" || fail "statement as a bare string" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

@@ -36,25 +36,37 @@ KYVERNO_PIN=357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a
 KIND_DEP=kubernetes-sigs/kind
 KYVERNO_DEP=kyverno/kyverno
 
+# kyverno-next is Kyverno 1.20.0 beside the pin until phase 6 of track
+# kyverno-policy-kinds_20261209 moves the pin and folds it back (task 2.1):
+# 1.20.0 refuses the old policy kind at load, so validate runs the moved
+# policies' self-test under it. The same tarball as kyverno's, its binary
+# installed under the name kyverno, so a step can put either directory first
+# on PATH. The pin was checked 2026-12-15 against the release's checksums.txt
+# and GitHub's own digest of the asset.
+KYVERNO_NEXT_VER=1.20.0
+KYVERNO_NEXT_ASSET="kyverno-cli_v${KYVERNO_NEXT_VER}_linux_x86_64.tar.gz"
+KYVERNO_NEXT_URLDIR="kyverno/kyverno/releases/download/v${KYVERNO_NEXT_VER}"
+KYVERNO_NEXT_PIN=06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
+
 # helm's binaries live on get.helm.sh (the GitHub release carries source
 # only), so its fixture sits at the served root; ct is a github tarball whose
 # archive also ships the lint configs ct needs at runtime.
-HELM_VER=4.3.1
+HELM_VER=4.3.2
 CT_VER=3.15.0
 HELM_ASSET="helm-v${HELM_VER}-linux-amd64.tar.gz"
 CT_ASSET="chart-testing_${CT_VER}_linux_amd64.tar.gz"
 CT_URLDIR="helm/chart-testing/releases/download/v${CT_VER}"
-HELM_PIN=0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+HELM_PIN=d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
 CT_PIN=467561730f25fe09d5e6cd09a3e1f6aa759871c657a57602947c716d9be2c583
 HELM_DEP=helm/helm
 CT_DEP=helm/chart-testing
 
 # syft generates the SBOMs the release arm attests per platform manifest
 # (Req 2.9); its archive is a github tarball with the binary at the root.
-SYFT_VER=1.55.0
+SYFT_VER=1.57.2
 SYFT_ASSET="syft_${SYFT_VER}_linux_amd64.tar.gz"
 SYFT_URLDIR="anchore/syft/releases/download/v${SYFT_VER}"
-SYFT_PIN=bb65249542db5fedeeb4d3f9b018b75e7264dbfbbb10486f044581a92f90490d
+SYFT_PIN=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
 SYFT_DEP=anchore/syft
 
 # crane lists registry tags for the rescan enumeration (Req 2.22, task 9.3);
@@ -84,17 +96,31 @@ COSIGN_URLDIR="sigstore/cosign/releases/download/v${COSIGN_VER}"
 COSIGN_PIN=c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644
 COSIGN_DEP=sigstore/cosign
 
+# lychee checks the links in the docs from validate (Req 9.20); a github
+# tarball whose binary sits in a subdirectory, like helm's, beside README.md,
+# docs/ and complete/ that must not reach destdir. Upstream tags it
+# lychee-v<ver>, not v<ver>, and the asset name carries no version (the
+# static musl build, which needs no particular glibc).
+LYCHEE_VER=0.24.2
+LYCHEE_ASSET="lychee-x86_64-unknown-linux-musl.tar.gz"
+LYCHEE_MEMBER_DIR="lychee-x86_64-unknown-linux-musl"
+LYCHEE_URLDIR="lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VER}"
+LYCHEE_PIN=73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5
+LYCHEE_DEP=lycheeverse/lychee
+
 DEFAULT_ARCH=x86_64
 ARCH="$DEFAULT_ARCH"
 
 KIND_MARKER="kind v${KIND_VER} (dhc-test-fixture)"
 KYVERNO_MARKER="kyverno v${KYVERNO_VER} (dhc-test-fixture)"
+KYVERNO_NEXT_MARKER="kyverno v${KYVERNO_NEXT_VER} (dhc-test-fixture)"
 HELM_MARKER="helm v${HELM_VER} (dhc-test-fixture)"
 CT_MARKER="ct v${CT_VER} (dhc-test-fixture)"
 SYFT_MARKER="syft v${SYFT_VER} (dhc-test-fixture)"
 CRANE_MARKER="crane v${CRANE_VER} (dhc-test-fixture)"
 VEXCTL_MARKER="vexctl v${VEXCTL_VER} (dhc-test-fixture)"
 COSIGN_MARKER="cosign v${COSIGN_VER} (dhc-test-fixture)"
+LYCHEE_MARKER="lychee v${LYCHEE_VER} (dhc-test-fixture)"
 
 list_real_bin() { find /usr/local/bin -maxdepth 1 -printf '%f\n' 2>/dev/null | sort; }
 BIN_BEFORE=$(list_real_bin)
@@ -215,14 +241,14 @@ make_kind_asset() { # marker
   mkdir -p "$UP/$KIND_URLDIR"
   printf '#!/bin/sh\necho "%s"\n' "$1" > "$UP/$KIND_URLDIR/$KIND_ASSET"
 }
-make_kyverno_asset() { # marker
-  local stage
+make_kyverno_asset() { # marker, [urldir, asset] (default: the pinned kyverno's)
+  local urldir="${2:-$KYVERNO_URLDIR}" asset="${3:-$KYVERNO_ASSET}" stage
   stage=$(mktemp -d "$SB/stage.XXXXXX")
   printf '#!/bin/sh\necho "%s"\n' "$1" > "$stage/kyverno"
   chmod +x "$stage/kyverno"
   printf 'Apache License 2.0\n' > "$stage/LICENSE"
-  mkdir -p "$UP/$KYVERNO_URLDIR"
-  tar -czf "$UP/$KYVERNO_URLDIR/$KYVERNO_ASSET" -C "$stage" kyverno LICENSE
+  mkdir -p "$UP/$urldir"
+  tar -czf "$UP/$urldir/$asset" -C "$stage" kyverno LICENSE
   rm -rf "$stage"
 }
 
@@ -277,6 +303,22 @@ make_crane_asset() { # marker
   rm -rf "$stage"
 }
 
+# lychee nests its binary under lychee-x86_64-unknown-linux-musl/, next to a
+# README.md and a docs/ tree: a decoy for an install that takes more than the
+# one member.
+make_lychee_asset() { # marker
+  local stage
+  stage=$(mktemp -d "$SB/stage.XXXXXX")
+  mkdir -p "$stage/$LYCHEE_MEMBER_DIR/docs"
+  printf '#!/bin/sh\necho "%s"\n' "$1" > "$stage/$LYCHEE_MEMBER_DIR/lychee"
+  chmod +x "$stage/$LYCHEE_MEMBER_DIR/lychee"
+  printf '# lychee (dhc-test-fixture readme)\n' > "$stage/$LYCHEE_MEMBER_DIR/README.md"
+  printf '# dhc-test-fixture docs\n' > "$stage/$LYCHEE_MEMBER_DIR/docs/TROUBLESHOOTING.md"
+  mkdir -p "$UP/$LYCHEE_URLDIR"
+  tar -czf "$UP/$LYCHEE_URLDIR/$LYCHEE_ASSET" -C "$stage" "$LYCHEE_MEMBER_DIR"
+  rm -rf "$stage"
+}
+
 setup() { # fresh sandbox: all assets served, empty destdir, shipped pins in force
   SB=$(mktemp -d)
   UP="$SB/upstream"
@@ -286,12 +328,14 @@ setup() { # fresh sandbox: all assets served, empty destdir, shipped pins in for
   mkdir -p "$DEST"
   make_kind_asset "$KIND_MARKER"
   make_kyverno_asset "$KYVERNO_MARKER"
+  make_kyverno_asset "$KYVERNO_NEXT_MARKER" "$KYVERNO_NEXT_URLDIR" "$KYVERNO_NEXT_ASSET"
   make_helm_asset "$HELM_MARKER"
   make_ct_asset "$CT_MARKER"
   make_syft_asset "$SYFT_MARKER"
   make_crane_asset "$CRANE_MARKER"
   make_vexctl_asset "$VEXCTL_MARKER"
   make_cosign_asset "$COSIGN_MARKER"
+  make_lychee_asset "$LYCHEE_MARKER"
 }
 
 write_pins() { # record the fixtures' real digests — the offline success path
@@ -299,12 +343,14 @@ write_pins() { # record the fixtures' real digests — the offline success path
   : > "$PINS"
   (cd "$UP/$KIND_URLDIR" && sha256sum "$KIND_ASSET") >> "$PINS"
   (cd "$UP/$KYVERNO_URLDIR" && sha256sum "$KYVERNO_ASSET") >> "$PINS"
+  (cd "$UP/$KYVERNO_NEXT_URLDIR" && sha256sum "$KYVERNO_NEXT_ASSET") >> "$PINS"
   (cd "$UP" && sha256sum "$HELM_ASSET") >> "$PINS"
   (cd "$UP/$CT_URLDIR" && sha256sum "$CT_ASSET") >> "$PINS"
   (cd "$UP/$SYFT_URLDIR" && sha256sum "$SYFT_ASSET") >> "$PINS"
   (cd "$UP/$CRANE_URLDIR" && sha256sum "$CRANE_ASSET") >> "$PINS"
   (cd "$UP/$VEXCTL_URLDIR" && sha256sum "$VEXCTL_ASSET") >> "$PINS"
   (cd "$UP/$COSIGN_URLDIR" && sha256sum "$COSIGN_ASSET") >> "$PINS"
+  (cd "$UP/$LYCHEE_URLDIR" && sha256sum "$LYCHEE_ASSET") >> "$PINS"
 }
 
 asset_sha() { sha256sum "$1" | cut -d' ' -f1; }
@@ -346,6 +392,21 @@ done
 if [ -z "$stray" ]; then pass "only the kyverno binary lands in destdir"
 else fail "only the kyverno binary lands in destdir" "destdir also holds:$stray"; fi
 
+# kyverno-next: the 1.20.0 archive, verified like the pinned one, its binary
+# installed under the name kyverno and nothing else, not even a kyverno-next.
+setup; write_pins; invoke kyverno-next
+assert_rc        "kyverno-next: matching checksum installs cleanly" 0
+assert_installed "kyverno-next installs its binary as kyverno" kyverno
+assert_payload   "installed kyverno-next is the 1.20.0 archive that was verified" kyverno "$KYVERNO_NEXT_MARKER"
+assert_out       "reports the kyverno-next version it installed" "$KYVERNO_NEXT_VER"
+stray=""
+for f in "$DEST"/* "$DEST"/.[!.]*; do
+  [ -e "$f" ] || continue
+  case "${f##*/}" in kyverno) ;; *) stray="$stray ${f##*/}" ;; esac
+done
+if [ -z "$stray" ]; then pass "only the kyverno binary lands in destdir for kyverno-next"
+else fail "only the kyverno binary lands in destdir for kyverno-next" "destdir also holds:$stray"; fi
+
 setup; write_pins; invoke helm
 assert_rc        "helm: matching checksum installs cleanly" 0
 assert_installed "helm is installed and executable" helm
@@ -381,6 +442,18 @@ for f in "$DEST"/* "$DEST"/.[!.]*; do
 done
 if [ -z "$stray" ]; then pass "only ct and ct-etc land in destdir"
 else fail "only ct and ct-etc land in destdir" "destdir also holds:$stray"; fi
+
+setup; write_pins; invoke lychee
+assert_rc        "lychee: matching checksum installs cleanly" 0
+assert_installed "lychee is installed and executable" lychee
+assert_payload   "installed lychee is the nested member that was verified" lychee "$LYCHEE_MARKER"
+assert_out       "reports the lychee version it installed" "$LYCHEE_VER"
+
+# The archive's README.md, docs/ and its member directory stay out of the
+# PATH dir, at any depth.
+stray=$(cd "$DEST" && find . -mindepth 1 ! -name lychee -printf ' %P')
+if [ -z "$stray" ]; then pass "only the lychee binary lands in destdir"
+else fail "only the lychee binary lands in destdir" "destdir also holds:$stray"; fi
 
 # --- 2: destdir handling ----------------------------------------------------
 
@@ -482,6 +555,11 @@ assert_rc        "cosign: matching checksum installs cleanly" 0
 assert_installed "cosign is installed and executable" cosign
 assert_payload   "installed cosign is the artifact that was verified" cosign "$COSIGN_MARKER"
 
+setup; invoke lychee
+assert_rc     "with no pin override the lychee fixture is rejected" 1
+assert_absent "nothing is installed when the shipped pin does not match (lychee)" lychee
+assert_out    "the shipped lychee pin is the documented digest" "$LYCHEE_PIN"
+
 # --- 6: an asset with no recorded pin ---------------------------------------
 
 setup; write_pins
@@ -527,6 +605,7 @@ assert_pin_block vexctl VEXCTL "$VEXCTL_DEP" "$VEXCTL_VER" "$VEXCTL_PIN"
 assert_pin_block cosign COSIGN "$COSIGN_DEP" "$COSIGN_VER" "$COSIGN_PIN"
 assert_pin_block ct CT "$CT_DEP" "$CT_VER" "$CT_PIN"
 assert_pin_block syft SYFT "$SYFT_DEP" "$SYFT_VER" "$SYFT_PIN"
+assert_pin_block lychee LYCHEE "$LYCHEE_DEP" "$LYCHEE_VER" "$LYCHEE_PIN"
 
 # --- 10: what the source must and must not contain --------------------------
 

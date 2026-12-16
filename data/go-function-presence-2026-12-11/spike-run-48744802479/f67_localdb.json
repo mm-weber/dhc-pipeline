@@ -1,0 +1,81 @@
+{
+  "label": "grafana-1317",
+  "zip_rc": 0,
+  "zip_ms": 116,
+  "merge_rc": 0,
+  "local_rc": 0,
+  "local_ms": 1719,
+  "merged_rc": 0,
+  "merged_ms": 1846,
+  "local_err": "",
+  "merged_err": "",
+  "local": {
+    "DHC-2026-100349": {
+      "level": "module",
+      "fns": []
+    },
+    "DHC-2026-100351": {
+      "level": "module",
+      "fns": []
+    },
+    "DHC-2026-100352": {
+      "level": "symbol",
+      "fns": [
+        {
+          "c": "github.com/getkin/kin-openapi/openapi3.jsonSchemaValidator.validate",
+          "v": [
+            "github.com/getkin/kin-openapi/openapi3.(*jsonSchemaValidator).validate",
+            "github.com/getkin/kin-openapi/openapi3.jsonSchemaValidator.validate"
+          ]
+        }
+      ]
+    },
+    "DHC-2026-100353": {
+      "level": "module",
+      "fns": []
+    }
+  },
+  "merged_dhc": {
+    "DHC-2026-100349": {
+      "level": "module",
+      "fns": []
+    },
+    "DHC-2026-100351": {
+      "level": "module",
+      "fns": []
+    },
+    "DHC-2026-100352": {
+      "level": "symbol",
+      "fns": [
+        {
+          "c": "github.com/getkin/kin-openapi/openapi3.jsonSchemaValidator.validate",
+          "v": [
+            "github.com/getkin/kin-openapi/openapi3.(*jsonSchemaValidator).validate",
+            "github.com/getkin/kin-openapi/openapi3.jsonSchemaValidator.validate"
+          ]
+        }
+      ]
+    },
+    "DHC-2026-100353": {
+      "level": "module",
+      "fns": []
+    }
+  },
+  "merged_count": 46
+}
+{
+  "label": "grafana",
+  "zip_rc": 0,
+  "zip_ms": 116,
+  "merge_rc": 0,
+  "local_rc": 0,
+  "local_ms": 1714,
+  "merged_rc": 0,
+  "merged_ms": 1835,
+  "local_err": "",
+  "merged_err": "",
+  "local": {},
+  "merged_dhc": {},
+  "merged_count": 10
+}
+

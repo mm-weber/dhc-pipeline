@@ -1,4 +1,4 @@
-# syntax=dhi.io/build:2-alpine3.23@sha256:989216eaa8b717f23106179de52d1624552cf0e2f464f011ea690654c58bb9a6
+# syntax=dhi.io/build:2-alpine3.23@sha256:3ae554ff14eb7b9d89a1855b3b4237a6f60a9fa35b5e038f160c5a852d79040b
 
 name: cert-manager webhook 1.21.x
 image: ghcr.io/mm-weber/dhc/cert-manager-webhook
@@ -14,7 +14,7 @@ dates:
   release: "2026-06-25"
 vars:
   COMMIT_SHA: 925c22283de556172d48d96a165dc2fa27f7a6ff
-  GOLANG_REFERENCE: dhi.io/golang:1.27.3-alpine3.23-dev@sha256:2bbed7b88da3551da9fc54400e18e73778392af823370ace400587157e39e7f0
+  GOLANG_REFERENCE: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:23893a628593d17aa9df4e3331670736bad0ca35a8ce1886d0d4f30846b35a8e
   SEMVER_MAJOR_MINOR_VERSION: "1.21"
   SEMVER_MAJOR_VERSION: "1"
   SEMVER_VERSION: 1.21.3
@@ -32,7 +32,7 @@ contents:
     - tzdata
   builds:
     - name: cert-manager-webhook
-      uses: dhi.io/golang:1.27.3-alpine3.23-dev@sha256:2bbed7b88da3551da9fc54400e18e73778392af823370ace400587157e39e7f0
+      uses: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:23893a628593d17aa9df4e3331670736bad0ca35a8ce1886d0d4f30846b35a8e
       work-dir: /go/src/github.com/cert-manager/cert-manager
       caches:
         - path: /go/pkg/mod
@@ -78,7 +78,27 @@ contents:
           with:
             deps:
               # renovate: datasource=go depName=golang.org/x/net
-              - golang.org/x/net@v0.62.0
+              - golang.org/x/net@v0.63.0
+            download: true
+            tidy: true
+        # Added 2026-12-14 for CVE-2026-85280, a denial of service when the
+        # module converts a YAML document with nested aliases to JSON:
+        # upstream's go.mod in this cmd submodule pins
+        # github.com/go-openapi/swag/yamlutils v0.26.0 (indirect, read
+        # 2026-12-14), fixed in v0.27.1. Upstream took v0.27.1 on release-1.21
+        # (2026-12-13) and on master, and no release carries it. The released
+        # programs contain none of the module's functions (measured
+        # 2026-12-14), so this clears the finding and closes no hole that was
+        # open. Exit condition: drop the step when an upstream release pins
+        # v0.27.1 or newer, the Renovate release pull request being the
+        # reminder (triage/LOG.md 2026-12-14).
+        - name: bump swag/yamlutils (CVE-2026-85280)
+          uses: go/bump@v2
+          work-dir: /go/src/github.com/cert-manager/cert-manager/cmd/webhook
+          with:
+            deps:
+              # renovate: datasource=go depName=github.com/go-openapi/swag/yamlutils
+              - github.com/go-openapi/swag/yamlutils@v0.27.1
             download: true
             tidy: true
         # No test step: cmd/* submodules share the monorepo's suite, which
@@ -88,6 +108,10 @@ contents:
           uses: go/build@v1
           work-dir: /go/src/github.com/cert-manager/cert-manager/cmd/webhook
           with:
+            # -s and -w drop the symbol table. The pull request's govulncheck
+            # step gives the one symbol it needs, go:func.*, back to a copy of
+            # the binary before it reads which functions the binary holds
+            # (ADR 0007, scripts/go-function-scan.sh); the image stays stripped.
             ldflags:
               - -w
               - -s

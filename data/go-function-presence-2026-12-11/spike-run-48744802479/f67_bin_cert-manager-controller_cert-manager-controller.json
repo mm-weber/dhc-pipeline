@@ -1,0 +1,70 @@
+{
+  "label": "cert-manager-controller/cert-manager-controller",
+  "go": "go1.27.4",
+  "symtab": false,
+  "addr_found": "0x448f028",
+  "addr_symtab": "",
+  "offset_symtab": "",
+  "probe_rc": 0,
+  "probe_ms": 232,
+  "gv_before_rc": 0,
+  "gv_before_ms": 546,
+  "gv_after_rc": 0,
+  "gv_after_ms": 843,
+  "restore_rc": "0",
+  "restore_ms": 72,
+  "inplace_rc": "0",
+  "inplace_ms": 482,
+  "size": 82362528,
+  "restored_size": "82360968",
+  "probe": [
+    "go version: go1.27.4",
+    "symbol table: false",
+    "route B: moduledata at 0x51c4460, go:func.* = 0x448f028",
+    "route B: go:func.* lies in .gopclntab",
+    "functions in function table: 107430; names seen inlined: 15510; inlined only (no standalone copy): 9343"
+  ],
+  "gv_before_err": "",
+  "gv_after_err": "",
+  "before": {
+    "GO-2026-6974": "symbol",
+    "GO-2026-6975": "symbol",
+    "GO-2026-7037": "symbol",
+    "GO-2026-7038": "symbol",
+    "GO-2026-7039": "symbol",
+    "GO-2026-7049": "symbol",
+    "GO-2026-7051": "symbol",
+    "GO-2026-7052": "symbol"
+  },
+  "after": {
+    "GO-2026-6974": "symbol",
+    "GO-2026-6975": "package",
+    "GO-2026-7037": "symbol",
+    "GO-2026-7038": "symbol",
+    "GO-2026-7039": "symbol",
+    "GO-2026-7049": "symbol",
+    "GO-2026-7051": "symbol",
+    "GO-2026-7052": "symbol"
+  },
+  "changed": [
+    {
+      "osv": "GO-2026-6975",
+      "before": "symbol",
+      "after": "package",
+      "n_functions": 2
+    }
+  ],
+  "changed_functions": {
+    "absent": 2
+  },
+  "changed_not_present": [
+    "go.opentelemetry.io/otel/baggage.Parse",
+    "go.opentelemetry.io/otel/propagation.Baggage.Extract"
+  ],
+  "symbol_functions": {
+    "inlined only": 2,
+    "standalone": 91
+  },
+  "symbol_not_present": []
+}
+

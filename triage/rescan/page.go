@@ -42,7 +42,14 @@ type Card struct {
 	Undecided   int
 	OverCeiling int
 	Fixed       int
-	Expiries    []Expiry
+	// Held counts the findings above, fixed ones left out, that are held at
+	// their last published clocks, and HeldSince is the earliest day one of
+	// them is held since, empty where none names a day (Req 6.61, 6.63,
+	// 6.64). Example: on 2026-12-11 grafana's card counts fifteen, held
+	// since 2026-12-10.
+	Held      int
+	HeldSince string
+	Expiries  []Expiry
 }
 
 // CardDigest is one supported digest on a card.
@@ -53,6 +60,10 @@ type CardDigest struct {
 	Scanned   bool
 	Document  bool
 	Admitted  *bool
+	// Attestation and AttestationFailed are the status's words for the
+	// digest (F69, Req 6.64); empty in data written before them.
+	Attestation       string
+	AttestationFailed string
 }
 
 // SeverityCount is a card's findings of one aperture severity.
@@ -97,7 +108,8 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 			}
 			mine[ds.Digest] = true
 			c.Digests = append(c.Digests, CardDigest{Digest: ds.Digest, Tags: tags, Platforms: ds.Platforms,
-				Scanned: ds.Scanned, Document: ds.Document, Admitted: ds.Admitted})
+				Scanned: ds.Scanned, Document: ds.Document, Admitted: ds.Admitted,
+				Attestation: ds.Attestation, AttestationFailed: ds.AttestationFailed})
 		}
 		for _, t := range d.Tags {
 			if !carried[t] {
@@ -113,6 +125,9 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 		for _, f := range s.Findings {
 			if f.Repository != d.Repository {
 				continue
+			}
+			if f.Status == "removed" {
+				continue // a removed repository's row counts on no card (Req 6.68)
 			}
 			if f.Status == "fixed" {
 				c.Fixed++
@@ -138,6 +153,10 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 				c.Severities = append(c.Severities, *sc)
 			}
 			sc.Count++
+			if f.HeldReason != "" {
+				c.Held++
+				c.HeldSince = earlier(c.HeldSince, f.HeldSince) // an empty day loses
+			}
 			if f.Status == "undecided" {
 				sc.Undecided++
 				c.Undecided++
@@ -158,9 +177,12 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 		p.Cards = append(p.Cards, c)
 	}
 	for _, f := range s.Findings {
-		if f.Status == "fixed" {
+		switch f.Status {
+		case "removed":
+			// a removed repository's row is in no list of the page (Req 6.68)
+		case "fixed":
 			p.Fixed = append(p.Fixed, f)
-		} else {
+		default:
 			p.Open = append(p.Open, f)
 		}
 	}
@@ -181,6 +203,7 @@ var pageFuncs = template.FuncMap{
 		return strings.Join(parts, ", ")
 	},
 	"num":       num,
+	"package":   packageLabel,
 	"shortName": shortName,
 	"day":       day,
 	"yesNo":     yesNo,

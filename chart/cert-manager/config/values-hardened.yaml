@@ -9,8 +9,8 @@
 # --- controller (top-level image + pod securityContext) ---
 image:
   repository: ghcr.io/mm-weber/dhc/cert-manager-controller
-  tag: 1.21.2-alpine3.23
-  digest: sha256:dafb08f8fd597f259981247181dc19c687db661d8fe169d6e82342140ed52140
+  tag: 1.21.3-alpine3.23
+  digest: sha256:ab837f5f17c2425d7f72d007320e6136d8d281b4df8bd8b75c67c64bd6829c8e
 securityContext:
   runAsUser: 65532
   runAsGroup: 65532
@@ -20,8 +20,8 @@ securityContext:
 webhook:
   image:
     repository: ghcr.io/mm-weber/dhc/cert-manager-webhook
-    tag: 1.21.2-alpine3.23
-    digest: sha256:2d64fa84faa0010ea657eef66253a106a06c698a88c07058ec4ce83e1a708844
+    tag: 1.21.3-alpine3.23
+    digest: sha256:9a625e9e2313607eef00f7d7f0e8922a12ef86f4ee6485e09f348ed98792f1b5
   securityContext:
     runAsUser: 65532
     runAsGroup: 65532
@@ -31,8 +31,8 @@ webhook:
 cainjector:
   image:
     repository: ghcr.io/mm-weber/dhc/cert-manager-cainjector
-    tag: 1.21.2-alpine3.23
-    digest: sha256:73c5f45539103a5d99033c171278dc1e5de74c977cb3b1f240b5eedd75b03705
+    tag: 1.21.3-alpine3.23
+    digest: sha256:7b40556a60db63e4af2c42370bf46f09726baf126c07f8ef247d92302d4d9c64
   securityContext:
     runAsUser: 65532
     runAsGroup: 65532

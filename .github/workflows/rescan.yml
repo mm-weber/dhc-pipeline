@@ -6,7 +6,7 @@ name: rescan
 # Trivy re-scans each catalogue image for HIGH/CRITICAL honouring our OpenVEX
 # statements in triage/vex/. Findings that are new — not already tracked by an
 # open `cve` issue — are enriched with EPSS (FIRST.org) and CISA KEV status and
-# filed as one GitHub issue per CVE, listing severity, EPSS, KEV, and affected
+# filed as one GitHub issue per finding id, listing severity, EPSS, KEV, and affected
 # images (Req 6.3). A CRITICAL also gets a Grype second opinion, mirroring
 # the PR gate (a convention; Req 6.6 retired for the declared consumers,
 # Req 9.11 to 9.13).
@@ -16,9 +16,15 @@ name: rescan
 # operating convention; Req 8 retired 2026-08-26): the Trivy/Grype DBs, the
 # EPSS API, and the CISA feed are reachable here but not from the
 # devcontainer. Failure modes, stated: a manifest whose scan fails is
-# skipped, warned and counted (the enumeration already hard-failed if the
-# world was unreadable); a KEV feed outage is a non-evaluation that fails
-# the run by name (Req 6.60); and every step after the scan runs regardless
+# skipped, warned and counted, and the final step fails the run by its
+# name (F9; the enumeration already hard-failed if the world was
+# unreadable); a KEV feed outage is a non-evaluation that fails
+# the run by name (Req 6.60); an EPSS lookup that still fails after its
+# retries does not stop the day's issues: they are filed with the EPSS cell
+# "unavailable (lookup failed on <date>)", the run warns, and a later run
+# whose lookup asks for the id fills the cell in on the open issue, where
+# it also refreshes the KEV cell (F18, F19); and every step after the scan
+# runs regardless
 # of what failed above it, under `if: always()` with the outcome of the step
 # that produces its input, refusing by name when that input is missing, so
 # one failure never suspends the day's other assertions or the status issue
@@ -50,8 +56,32 @@ on:
 # than trivy's default pair (mirror.gcr.io/aquasec/trivy-db:2 first, this one
 # second): the mirror bought availability alone, and every catalogue image
 # lives on ghcr.io already, so an outage there stops the run either way.
+#
+# Req 7.10, 7.13 (task 21.3): both addresses are declared values. Their home
+# is `feeds` in catalogue-policy.yaml (trivy-db, grype-db); this workflow's
+# declaration there, `workflows.rescan.yml.env`, repeats them by alias, and
+# scripts/lint-workflow-policy.sh fails validation when a line of this block
+# differs from it, when the block carries a variable that is not declared,
+# or when a job or a step sets one of them again. GitHub reads this block as
+# written, so a fork that mirrors a database edits the feed's line and the
+# line here in both workflows, and the lint names a forgotten one.
+# GRYPE_DB_UPDATE_URL is the address grype uses by default; set here, the
+# declared address is the one grype is told.
 env:
   TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2
+  GRYPE_DB_UPDATE_URL: https://grype.anchore.io/databases
+
+# One rescan at a time (review of PR B, finding 1). Two overlapping runs at a
+# month start, the 06:17 schedule and a dispatch at 06:20, both opened
+# 'Catalogue status 2026-12', and the next day's lookup refused the pair, so
+# the status stopped being published. With this group the dispatch waits for
+# the schedule instead. GitHub keeps one pending run per group and a third
+# arrival replaces it, which a daily cron can afford; cancel-in-progress stays
+# false so a running rescan is never cut off. scripts/lint-rescan-steps.sh
+# holds the rule.
+concurrency:
+  group: rescan
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -63,6 +93,9 @@ permissions:
   packages: write
   id-token: write
   issues: write # file new-CVE issues
+  # Review F14 (Req 3.14): the actions-alerts step reads the Dependabot alerts
+  # with this workflow token (see that step).
+  vulnerability-alerts: read
 
 jobs:
   rescan:
@@ -73,6 +106,12 @@ jobs:
       # it, so a fork without Pages turns the page off and stays green.
       page: ${{ steps.switches.outputs.page }}
       generated: ${{ steps.status.outputs.generated }}
+      # The name of the page's artifact (Req 6.61). The page job takes it from
+      # here and does not compute it: "Re-run failed jobs" can start the page
+      # job alone in a later attempt, where its own attempt number names an
+      # artifact nobody uploaded. GitHub keeps the outputs of a job that is
+      # not run again.
+      page_artifact: github-pages-${{ github.run_attempt }}
     defaults:
       run:
         # Plain bash, no injected flags (#73): the default shell is
@@ -86,13 +125,37 @@ jobs:
       OUT: ${{ github.workspace }}/rescan-out
       # The drill input, `none` on a scheduled run (task 16.8).
       DRILL: ${{ github.event.inputs.drill || 'none' }}
+      # The Go that runs here is the triage/rescan/go.mod toolchain line, exactly
+      # (review F30, Req 7.5; lint-pins.sh holds the two equal).
+      GOTOOLCHAIN: go1.25.14
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: triage/rescan/go.mod
+          go-version: '1.25.7'
           cache: false # stdlib-only tool, no go.sum to key a cache on
+
+      # actions/setup-go v7.0.0 (b7ad1dad, src/main.ts:181-195) always writes
+      # GOTOOLCHAIN=local to GITHUB_ENV, and a GITHUB_ENV write overrides the
+      # job env for every later step (actions/runner JobExtension.cs:245), so
+      # this step writes the go.mod toolchain line back (review blocker 1, 3.14).
+      - name: GOTOOLCHAIN after setup-go
+        run: echo "GOTOOLCHAIN=go1.25.14" >> "$GITHUB_ENV"
+
+      # setup-go only bootstraps (review F30 part 2b): go-version is the go.mod
+      # go line, so the go command fetches the GOTOOLCHAIN version through the
+      # module proxy and the checksum database. This shows the switch happened.
+      - name: go version is the GOTOOLCHAIN version
+        working-directory: triage/rescan
+        run: |
+          set -euo pipefail
+          v=$(go version)
+          echo "$v"
+          case "$v" in
+            *" $GOTOOLCHAIN "*) ;;
+            *) echo "::error::go version does not name $GOTOOLCHAIN: the toolchain switch did not happen"; exit 1 ;;
+          esac
 
       # The release switches this workflow keys on, read through their one
       # reader (Req 7.7): a malformed switch fails here by name (D3).
@@ -101,9 +164,10 @@ jobs:
         run: |
           set -euo pipefail
           echo "page=$(scripts/release-policy.sh . page)" >> "$GITHUB_OUTPUT"
+          echo "provenance=$(scripts/release-policy.sh . provenance)" >> "$GITHUB_OUTPUT"
 
       - name: log in to ghcr.io
-        uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -144,7 +208,11 @@ jobs:
           # No `set -e`: a transient scan failure must skip, not abort the
           # whole rescan (Req 6 soft-fail). The enumeration above already
           # hard-failed if the WORLD was unreadable; from here each miss is
-          # one manifest, counted and named.
+          # one manifest, skipped, counted and recorded in unscanned.tsv, and
+          # the run goes red by its name in the final step (F9; Req 2.22,
+          # 6.3, 6.42). A digest whose definition cannot be read, or whose
+          # VEX compile fails, misses with all of its manifests, in the same
+          # record.
           set -uo pipefail
           mkdir -p "$OUT/trivy" "$OUT/trivy-superseded" "$OUT/vex"
 
@@ -169,9 +237,16 @@ jobs:
             : "${status_of[$key]:=superseded}"
           done < "$OUT/enumeration.tsv"
 
+          # The record the final step reads, written on every run and empty
+          # on a good day: <repo>@<manifest> TAB <platform> TAB <index digest>.
+          : > "$OUT/unscanned.tsv"
           scanned=0; failed=0
           for key in "${!tags_of[@]}"; do
             repo="${key%@*}"; digest="${key#*@}"
+            # The repository's short name is the KEY of this digest's files
+            # only (VEX directory, compile report, scan reports): the
+            # re-attestation, the status and the lifecycle read them back
+            # under it. It is not the definition.
             name="${repo##*/}"
             read -r -a tags <<< "${tags_of[$key]}"
             read -r -a manifests <<< "${manifests_of[$key]}"
@@ -185,10 +260,49 @@ jobs:
             # product identity is the MANIFEST digest, and a document without
             # it suppresses nothing. The tags are the registry's own for this
             # digest, so a claim scoped to another release stays dropped
-            # (Req 6.30). Req 6.32/6.33: every path writes a report, so
+            # (Req 6.30). Req 6.32/6.33: a compile that succeeds writes a
+            # report, one that compiled nothing included; a compile that fails
+            # writes none, and its digest is counted unscanned (below), so
             # "compiled nothing" and "never compiled" stay distinguishable.
-            COMPILE_VEX_REPORT="$report" COMPILE_VEX_MANIFEST_DIGESTS="${manifests[*]}" \
-              scripts/compile-vex.sh triage/vex "$vexdir" "$name" "$digest" "${tags[@]}" || true
+            # A compile that fails is not scanned around (time rule review of
+            # 2026-12-01, finding 5): it leaves an empty VEX directory, which
+            # scripts/scan-image.sh takes for "nothing to say", so the scan
+            # would show every finding decided not_affected as open again.
+            # The failure is named, none of this digest's platform manifests
+            # is scanned, each one is recorded in unscanned.tsv and counted
+            # like a failed scan (the final step fails the run by their
+            # names, the lifecycle sees incomplete evidence), and the loop
+            # goes on with the next digest. scripts/lint-rescan-reads.sh
+            # holds the shape of the call (R8).
+            # The definition (the directory under image/) is read from the
+            # digest's build record, never taken from the repository's name
+            # (F25): two definitions can publish to one repository
+            # (image/valkey-compat publishes to .../valkey), and the compile
+            # and the scan pick the accepted-risk file by definition. A
+            # digest whose definition cannot be read is not compiled or
+            # scanned under a guessed name: the failure is named, each of its
+            # platform manifests is recorded in unscanned.tsv and counted
+            # like a failed scan, and the loop goes on with the next digest.
+            # scripts/reattest.sh asks the same helper, so both compile for
+            # the same definition. scripts/lint-rescan-reads.sh holds the
+            # shape of the call and the two arguments (R9).
+            if ! definition=$(scripts/definition-of.sh "$repo" "$digest"); then
+              echo "::error::rescan: the definition of ${repo}@${digest} could not be read; nothing is compiled or scanned under a guessed name, its ${#manifests[@]} platform manifest(s) are each recorded as unscanned"
+              for m in "${manifests[@]}"; do
+                printf '%s\t%s\t%s\n' "${repo}@${m}" "${platform_of[${repo}@${m}]}" "$digest" >> "$OUT/unscanned.tsv"
+                failed=$((failed + 1))
+              done
+              continue
+            fi
+            if ! COMPILE_VEX_REPORT="$report" COMPILE_VEX_MANIFEST_DIGESTS="${manifests[*]}" \
+              scripts/compile-vex.sh triage/vex "$vexdir" "$definition" "$digest" "${tags[@]}"; then
+              echo "::error::rescan: the VEX compile failed for ${repo}@${digest}; its ${#manifests[@]} platform manifest(s) are not scanned without their VEX, each is recorded as unscanned"
+              for m in "${manifests[@]}"; do
+                printf '%s\t%s\t%s\n' "${repo}@${m}" "${platform_of[${repo}@${m}]}" "$digest" >> "$OUT/unscanned.tsv"
+                failed=$((failed + 1))
+              done
+              continue
+            fi
             outdir="$OUT/trivy"
             [ "${status_of[$key]}" = "superseded" ] && outdir="$OUT/trivy-superseded"
             for m in "${manifests[@]}"; do
@@ -196,11 +310,12 @@ jobs:
               p="${platform_of[${repo}@${m}]}"
               out="${outdir}/${name}__${d7}__${p//\//-}.json"
               echo "::group::scan ${ref} (${p}, ${status_of[$key]}, tags:${tags_of[$key]})"
-              if scripts/scan-image.sh "$ref" "$name" "$vexdir" "$out" --remote; then
+              if scripts/scan-image.sh "$ref" "$definition" "$vexdir" "$out" --remote; then
                 scanned=$((scanned + 1))
               else
                 echo "::warning::scan failed for ${ref} (${p}) — skipped, counted"
                 failed=$((failed + 1))
+                printf '%s\t%s\t%s\n' "$ref" "$p" "$digest" >> "$OUT/unscanned.tsv"
                 rm -f "$out"
               fi
               echo "::endgroup::"
@@ -254,7 +369,7 @@ jobs:
           go -C triage/rescan run ./cmd/rescan-lifecycle \
             --enumeration "$OUT/enumeration.tsv" --reports "$OUT/trivy" --sboms "$OUT/lifecycle/sbom" \
             --issues "$OUT/lifecycle/issues.json" --scanner "$OUT/lifecycle/scanner.json" \
-            --vex-dir "${GITHUB_WORKSPACE}/triage/vex" --vex-reports "$OUT/vex" --labels "$OUT/lifecycle/labels.json" \
+            --vex-dir "${GITHUB_WORKSPACE}/triage/vex" --labels "$OUT/lifecycle/labels.json" \
             --aperture "$(scripts/triage-policy.sh . aperture)" --out "$OUT/lifecycle/actions.json"
           for k in close reopen relabel kept; do
             echo "${k}=$(jq ".${k} | length" "$OUT/lifecycle/actions.json")" >> "$GITHUB_OUTPUT"
@@ -268,6 +383,12 @@ jobs:
       # of a reopened one tomorrow; the link is a pointer, not a status. The
       # dedup step below reads the same issues again for its own purpose;
       # both read the marker `<!-- rescan-cve: <ID> -->`, never the title.
+      # The read is scripts/open-cve-issues.sh (F24; Req 6.37, 6.40): a read
+      # that still fails after its retries fails this step and leaves no
+      # issues.json behind, where it used to leave an empty map. The
+      # re-attestation below runs only when this step succeeded, so that day
+      # nothing is re-attested, rather than documents compiled from a map
+      # that names no issue.
       - name: open cve issues (finding -> issue)
         id: issues_map
         if: always() && steps.scan.outcome == 'success'
@@ -275,10 +396,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2016  # $m is a jq binding, not a shell variable
-          gh issue list --state open --label cve --limit 500 --json url,body \
-            --jq '[.[] | (.body | capture("rescan-cve: (?<id>[A-Za-z0-9][A-Za-z0-9._-]*)") // empty) as $m | {key: $m.id, value: .url}] | from_entries' \
-            > "$OUT/issues.json" || echo '{}' > "$OUT/issues.json"
+          scripts/open-cve-issues.sh map > "${RUNNER_TEMP}/open-cve-issues.map.json"
+          mv "${RUNNER_TEMP}/open-cve-issues.map.json" "$OUT/issues.json"
           echo "open cve issues mapped: $(jq 'length' "$OUT/issues.json")"
 
       # Req 6.42, 6.43 (task 10.3; ADR 0004): every tag-referenced digest gets
@@ -316,16 +435,22 @@ jobs:
           set -euo pipefail
           # Req 6.52 to 6.54 and 6.57 speak of ATTESTED scan reports (review
           # D2): this step runs after re-attestation and applies nothing on a
-          # day the reports of any digest failed to attest. A digest skipped
-          # whole (its scan failed) needs no rule here: the lifecycle tool
-          # already treats it as unscanned and keeps its issues open. The run
-          # is red by the digest's name either way; the lifecycle re-decides
-          # tomorrow on attested evidence.
+          # day the re-attestation of any digest failed (its reports were not
+          # attested, or they were and its previous document could not be
+          # read). A digest skipped whole (its scan failed) needs no rule
+          # here: the lifecycle tool already treats it as unscanned and keeps
+          # its issues open. The run is red by the digest's name either way;
+          # the lifecycle re-decides tomorrow on attested evidence.
           [ -s "$OUT/reattest.jsonl" ] || { echo "::error::issue lifecycle: no re-attestation record on disk; closes and reopens are withheld today (Req 6.54)"; exit 1; }
-          unattested=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u)
+          # A re-attestation killed while writing leaves the record's last
+          # line cut off, and jq fails on it. The summary step outlives such
+          # a record and says so; this step applies nothing on a record it
+          # could not read whole, and says why by name, not with jq's own
+          # words alone (Req 6.54).
+          unattested=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why; a re-attestation killed while writing leaves its last line cut off); closes and reopens are withheld today (Req 6.54)"; exit 1; }
           if [ -n "$unattested" ]; then
             n=$(jq '(.close | length) + (.reopen | length) + (.relabel | length)' "$OUT/lifecycle/actions.json")
-            echo "::error::issue lifecycle: ${n} close, reopen and relabel action(s) withheld today: the reports of $(grep -c . <<<"$unattested") digest(s) were not attested ($(paste -sd, <<<"$unattested")); the lifecycle re-decides tomorrow on attested evidence (Req 6.52 to 6.54, 6.57)"
+            echo "::error::issue lifecycle: ${n} close, reopen and relabel action(s) withheld today: the re-attestation of $(grep -c . <<<"$unattested") digest(s) failed ($(paste -sd, <<<"$unattested")); the lifecycle re-decides tomorrow on attested evidence (Req 6.52 to 6.54, 6.57)"
             { echo "closed=0"; echo "reopened=0"; echo "relabelled=0"; echo "withheld=${n}"; } >> "$GITHUB_OUTPUT"
             exit 1
           fi
@@ -419,7 +544,10 @@ jobs:
           echo "drill=${DRILL:-none}" >> "$GITHUB_OUTPUT"
           echo "feed=${feed}" >> "$GITHUB_OUTPUT"
           if curl -fsSL --max-time 60 "$feed" -o "$OUT/kev.json"; then
-            scripts/check-exceptions.sh rescan . "$OUT/trivy" "$OUT/kev.json" || rc=1
+            # F25: the reports of an exception file <def>.yaml are those of the
+            # digests whose compile report in $OUT/vex names <def> in 'image';
+            # the report file key is the repository's name and cannot say it.
+            scripts/check-exceptions.sh rescan . "$OUT/trivy" "$OUT/kev.json" "$OUT/vex" || rc=1
           else
             rm -f "$OUT/kev.json"
             echo "::error::${label} (${feed}) is unavailable: the exception tiers were not evaluated today, which is a failure of this run, not a pass (Req 6.60)"
@@ -436,6 +564,20 @@ jobs:
           # issues and status are published, not instead of them.
           scripts/check-revocations.sh triage/revocations.yaml "$OUT/enumeration.tsv" "$OUT/revocations.json" || true
           exit "$rc"
+
+      # F8 (Req 2.32): every check that starts from the definitions is blind to
+      # a repository that left the tree. Each one in the policy file's removed
+      # list is asked for its tags as an anonymous consumer would ask, and a
+      # tag still served fails the run by name. The ghcr login above is in
+      # docker's config, which curl does not read. A step of its own: it needs
+      # neither the enumeration nor a scan, so a failed scan step, which skips
+      # the invariants above, does not skip it.
+      - name: removed repositories serve no tag (F8; Req 2.32)
+        id: removed
+        if: always() # reads the policy file, the definitions and the registry, nothing from this run
+        run: |
+          set -euo pipefail
+          scripts/check-removed.sh .
 
       # Task 11.3 (Req 3.10, 4.9): every definition's declared authenticity
       # signal re-verified against its origin, daily. A mismatch (a tag that
@@ -455,13 +597,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          scripts/check-authenticity.sh . "$OUT/authenticity.jsonl"; rc=$?
+          scripts/check-authenticity.sh . "$OUT/authenticity.jsonl" | tee "$OUT/authenticity.txt"; rc=$?
           {
             echo "verified=$(jq -s '[.[] | select(.class != "compat" and .ok == true)] | length' "$OUT/authenticity.jsonl")"
             echo "mismatched=$(jq -s '[.[] | select(.class != "compat" and .ok == false)] | length' "$OUT/authenticity.jsonl")"
             echo "unmeasured=$(jq -s '[.[] | select(.ok == null)] | length' "$OUT/authenticity.jsonl")"
-            echo "lapsed=$(jq -s '[.[] | select(.class == "compat" and .ok == false)] | length' "$OUT/authenticity.jsonl")"
           } >> "$GITHUB_OUTPUT"
+          # F58 (Req 4.10): lapsed is written only when the script printed its
+          # closing line, so a script that exited before its compat loop (the
+          # active-set read refused) leaves it empty and the summary says
+          # "not evaluated", never "0 lapsed". compat_unevaluated counts the
+          # charts whose chart.yaml does not parse (ok == null). Held by
+          # scripts/lint-rescan-reads.sh, R10.
+          if grep -qE '^check-authenticity: .* lapsed compat review-by date\(s\)' "$OUT/authenticity.txt"; then echo "lapsed=$(jq -s '[.[] | select(.class == "compat" and .ok == false)] | length' "$OUT/authenticity.jsonl")" >> "$GITHUB_OUTPUT"; fi
+          echo "compat_unevaluated=$(jq -s '[.[] | select(.class == "compat" and .ok == null)] | length' "$OUT/authenticity.jsonl")" >> "$GITHUB_OUTPUT"
           # One open issue per definition with a mismatch (`ok == false`, never
           # a not-measured `ok == null`), found by its marker (the cve issues'
           # convention): a signal that persists is one issue that stays open,
@@ -482,63 +631,71 @@ jobs:
           done < <(jq -c 'select(.class != "compat" and .ok == false)' "$OUT/authenticity.jsonl")
           exit "$rc"
 
+      # Review F14 (Req 3.14): Renovate maps no Dependabot alert of the
+      # actions ecosystem to a package manager, so such an alert (say a GHSA
+      # against actions/checkout) opens no fix pull request. This step lists
+      # the open actions alerts and files or updates one issue per alert,
+      # labelled security and actions-alert, so a person bumps the pin by
+      # hand. The alerts are read with the workflow token as ALERTS_TOKEN,
+      # through 'vulnerability-alerts: read' in the permissions block above:
+      # GitHub documents that permission for the workflow token since
+      # 2026-04-23 (github/docs 9e93d7c). The first rescan run that carries
+      # this step measures it: if GitHub refuses, the step goes red naming the
+      # permission, and the fallback is one line, ALERTS_TOKEN from
+      # secrets.RENOVATE_TOKEN (a PAT holding 'Dependabot alerts: read'). The
+      # issues are read and written with GH_TOKEN, as the rescan's other issue
+      # steps do. A failed read fails the step by name and is never reported
+      # as "no alerts".
+      - name: open Dependabot alerts in the actions ecosystem (F14; Req 3.14)
+        id: actions_alerts
+        if: always() # reads the repository's alerts and issues, nothing from this run
+        env:
+          ALERTS_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          mkdir -p "$OUT"
+          scripts/actions-alerts.sh "${GITHUB_REPOSITORY}" "$OUT/actions-alerts.md"; rc=$?
+          {
+            echo "### Dependabot alerts, actions ecosystem (F14)"
+            echo
+            if [ "$rc" -eq 0 ] && [ -f "$OUT/actions-alerts.md" ]; then
+              cat "$OUT/actions-alerts.md"
+            else
+              echo "_not read: actions-alerts.sh exited ${rc}; the step log names the cause_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
       # Task 13.4 (Req 9.12): the VEX portability block over the supported
       # set. For each statement the authoritative scanner suppressed on a
       # supported digest's platform manifest (its report above, normalised,
       # no second trivy run), each other declared consumer scans the same
       # manifest with the same compiled documents and its result is named:
       # agree, DIVERGENCE (reported there), absent (unknown to its database).
-      # Informational, never fails the run (consumers.gating is the switch);
-      # the cost is one scan per other consumer per supported platform
-      # manifest, owned in design Decision 10. Superseded digests are out of
-      # scope, like issues and clocks (review 3.7).
+      # A difference between scanners never fails the run unless a fork sets
+      # consumers.gating; a missing block does, naming the digest (a failed
+      # authoritative normalisation, or vex-portability.sh writing no
+      # section), and a block is counted only when its section exists
+      # (findings F33, F34; scripts/portability-step.sh). The cost is one
+      # scan per other consumer per supported platform manifest, owned in
+      # design Decision 10. Superseded digests are out of scope, like issues
+      # and clocks (review 3.7).
       - name: VEX portability over the supported set (Req 9.12)
         id: portability
         if: always() && steps.scan.outcome == 'success'
-        continue-on-error: true
-        run: |
-          set -uo pipefail
-          mkdir -p "$OUT/portability"
-          auth=$(scripts/triage-policy.sh . authoritative-consumer)
-          mapfile -t others < <(scripts/triage-policy.sh . other-consumers)
-          blocks=0; divergences=0; unmeasured=0
-          for report in "$OUT"/trivy/*.json; do
-            [ -f "$report" ] || continue
-            base=$(basename "$report" .json)              # <name>__<d12>__<platform>
-            name="${base%%__*}"; rest="${base#*__}"; d7="${rest%%__*}"; platform="${rest#*__}"; platform="${platform//-//}"
-            manifest=$(jq -r '.ArtifactName' "$report" | sed 's/.*@//')
-            repo=$(jq -r '.ArtifactName' "$report" | sed 's/@.*//')
-            [ -n "$manifest" ] && [ -n "$repo" ] || { echo "::warning::portability: ${base}: no ArtifactName in the report, skipped"; continue; }
-            scripts/vex-consumer.sh "$auth" "$OUT/portability/${base}.${auth}.jsonl" --root . --report "$report" >/dev/null || { unmeasured=$((unmeasured + 1)); continue; }
-            records=("$OUT/portability/${base}.${auth}.jsonl")
-            for consumer in "${others[@]}"; do
-              if scripts/vex-consumer.sh "$consumer" "$OUT/portability/${base}.${consumer}.jsonl" --root . --scan "${repo}@${manifest}" --vex-dir "$OUT/vex/${name}__${d7}" --remote >/dev/null 2>"$OUT/portability/${base}.${consumer}.err"; then
-                records+=("$OUT/portability/${base}.${consumer}.jsonl")
-              else
-                echo "::warning::portability: ${consumer} produced no record for ${repo}@${manifest} (${platform}): $(tr -d '\n' < "$OUT/portability/${base}.${consumer}.err" | cut -c1-200)"
-                unmeasured=$((unmeasured + 1))
-                records+=("$OUT/portability/${base}.${consumer}.missing.jsonl")
-              fi
-            done
-            scripts/vex-portability.sh --root . --label "${name}@${manifest:0:19} (${platform})" --out "$OUT/portability/block.md" --append --json "$OUT/portability/${base}.json" "${records[@]}" | grep -c 'is reported by' >> "$OUT/portability/divergences" || true
-            blocks=$((blocks + 1))
-          done
-          divergences=$(awk '{s+=$1} END{print s+0}' "$OUT/portability/divergences" 2>/dev/null || echo 0)
-          {
-            echo "blocks=${blocks}"
-            echo "divergences=${divergences}"
-            echo "unmeasured=${unmeasured}"
-          } >> "$GITHUB_OUTPUT"
-          echo "portability: ${blocks} manifest(s) compared, ${divergences} divergence(s), ${unmeasured} consumer scan(s) not measured"
+        run: scripts/portability-step.sh "$OUT" "$GITHUB_OUTPUT"
 
-      # Task 13.4 (Req 9.13): the published consumer recipe, run verbatim
-      # against one supported digest every day, so README's verify section
-      # is a tested contract. A failed instruction step or a suppression
-      # missing in the authoritative consumer fails the run by name; every
-      # other consumer's result goes into the portability block. ADR 0004's
-      # regression check rides along (trivy --vex oci must suppress what the
-      # extracted document suppresses). The digest is the first supported
-      # full-release tag in the enumeration, so it rotates as releases do.
+      # Task 13.4 (Req 9.13): the published consumer recipe, its commands run
+      # unchanged, one step per shell, with REF set to one supported digest
+      # every day (each step ok or failed, with a failed step's exit code), so
+      # README's verify section is a tested contract. A failed instruction
+      # step or a suppression missing in the authoritative consumer fails the
+      # run by name; every other consumer's result goes into the portability
+      # block. ADR 0004's regression check rides along (trivy --vex oci must
+      # suppress what the extracted document suppresses). The digest is the
+      # first supported full-release tag in the enumeration, so it rotates as
+      # releases do.
       - name: consumer smoke test (Req 9.13)
         id: smoke
         if: always() && steps.enumerate.outcome == 'success'
@@ -558,11 +715,13 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           exit "$rc"
 
-      # Req 6.10 — an acceptance that lapses unnoticed is the failure mode this
+      # Req 6.10: an acceptance that lapses unnoticed is the failure mode this
       # whole lane exists to prevent, and Trivy is silent about it: a lapsed
-      # entry simply stops suppressing. The daily cron is the right place to say
-      # so, because expiry happens with time rather than with a commit — reddening
-      # some unrelated PR instead would blame the wrong change.
+      # entry simply stops suppressing. The daily cron announces it on each day
+      # of the warning window before, because expiry happens with time rather
+      # than with a commit. From expired_at on, validate's exception lint also
+      # fails every pull request, whatever it changes (finding F77), so this
+      # step reports a lapse and does not fail the run for it.
       #
       # Reuses the linter rather than recomputing dates: one implementation of
       # "expired" and "expiring", so the notice and the gate can never disagree.
@@ -576,12 +735,27 @@ jobs:
           # Exact pins + hashes (Req 7.5, #74) — one pin surface for every
           # python package CI installs, even though only pyyaml is used here.
           pip install --quiet --require-hashes -r .github/requirements-ci.txt
-          scripts/lint-accepted-risk.sh > "$OUT/accepted-risk.txt" 2>&1 || true
-          expiring=$(grep -E 'expires in|is in the past' "$OUT/accepted-risk.txt" || true)
+          # Three outcomes of the lint (finding F20): exit 0, the lane was read
+          # and holds no violation; exit 1, it was read and holds at least one
+          # (a lapsed entry is one, and validate already fails every pull
+          # request on it); both are a judged lane and are reported below. Any
+          # other exit (2: a policy value missing, PyYAML not importable, an
+          # exceptions file it cannot read) judged nothing: the summary says
+          # "not evaluated", the lint's own lines name the cause in the log,
+          # and the step fails by name. Before F20 an "|| true" here printed
+          # "none" for a lane nobody read.
+          rc=0
+          scripts/lint-accepted-risk.sh > "$OUT/accepted-risk.txt" 2>&1 || rc=$?
+          # The lint's two lines: "expires in" is an entry lapsing within the
+          # warning window, "has lapsed" one whose expired_at (the first day
+          # without coverage) has come.
+          expiring=$(grep -E 'expires in|has lapsed' "$OUT/accepted-risk.txt" || true)
           {
             echo "### Accepted risk — expiring"
             echo
-            if [ -n "$expiring" ]; then
+            if [ "$rc" -gt 1 ]; then
+              echo "_not evaluated: lint-accepted-risk.sh exited ${rc}; the step log names the cause_"
+            elif [ -n "$expiring" ]; then
               printf '%s\n' "$expiring" \
                 | sed -E 's/^::(warning|error) file=([^,:]+)[^:]*:://' \
                 | sed 's/^/- /'
@@ -591,30 +765,87 @@ jobs:
               echo "_none_ ✓"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -gt 1 ]; then
+            cat "$OUT/accepted-risk.txt"
+            echo "::error::accepted-risk expiries: lint-accepted-risk.sh exited ${rc} and could not evaluate the lane, so no expiry is reported today (Req 6.10, finding F20)"
+            exit 1
+          fi
           printf '%s\n' "$expiring"
+
+      # The owner's option 3 on finding F92 (2026-12-05; Req 9.14): the review
+      # dates of the manual controls register (docs/CONVENTIONS.md) are read
+      # every day, so a date that comes or passes between pull requests shows
+      # in the summary. validate fails a pull request on a passed date; this
+      # step only reports and never fails the run on its own: exit 0 and 1
+      # are a judged register (its warnings and failures are listed), any
+      # other exit judged nothing and the summary says "not evaluated".
+      # PyYAML (the policy window) from the expiries step's pip install.
+      - name: register review dates (F92; Req 9.14)
+        if: always() # reads docs/CONVENTIONS.md, nothing from this run
+        run: |
+          set -uo pipefail
+          rc=0
+          out=$(scripts/lint-register-dates.sh 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          due=$(grep -E '^::(warning|error)::lint-register-dates: ' <<<"$out" || true)
+          {
+            echo "### Register review dates"
+            echo
+            if [ "$rc" -gt 1 ]; then
+              echo "_not evaluated: lint-register-dates.sh exited ${rc}; the step log names the cause_"
+            elif [ -n "$due" ]; then
+              printf '%s\n' "$due" \
+                | sed -E 's/^::(warning|error)::lint-register-dates: /- \1: /'
+              echo
+              echo "_Each row needs its review (register row in docs/CONVENTIONS.md, Manual controls), then a new date by pull request._"
+            else
+              echo "_none due within the warning window_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
 
       - name: enrich — EPSS + CISA KEV
         id: enrich
         if: always() && steps.scan.outcome == 'success'
         run: |
           set -euo pipefail
-          mapfile -t cves < <(grep -E '^CVE-' "$OUT/cves.txt" 2>/dev/null || true)
           # The CISA KEV catalogue was fetched by the invariants step above,
-          # fail-closed (Req 6.60); a missing file here means the feed was
-          # not fetched today, so no issue set and no status are built on a
-          # KEV status nobody evaluated.
+          # fail-closed (Req 6.60). This check catches only a file that is
+          # missing or empty: the feed was not fetched today, so no issue
+          # set and no status are built on a KEV status nobody evaluated. A
+          # file the shape rule refused in the invariants step (no
+          # 'vulnerabilities' list, an empty one, a 'count' that differs
+          # from its length; F26) stays on disk and passes here; its refusal
+          # then comes, by name, from the reporter (the fill-in step and the
+          # issue set) and from the status step, which read it under the
+          # same rule.
           [ -s "$OUT/kev.json" ] || { echo "::error::enrich: no KEV catalogue on disk (the invariants step reports why); today's issue set and status are not built (Req 6.60)"; exit 1; }
-          # EPSS bulk lookup, comma-separated CVEs (best-effort). MVP catalogue CVE
-          # counts sit well under the API's per-request limit; batch if that changes.
-          if [ "${#cves[@]}" -gt 0 ]; then
-            csv=$(IFS=,; echo "${cves[*]}")
-            curl -fsSL "https://api.first.org/data/v1/epss?cve=${csv}" -o "$OUT/epss.json" \
-              || echo '{"data":[]}' > "$OUT/epss.json"
-          else
-            echo '{"data":[]}' > "$OUT/epss.json"
-          fi
+          # EPSS bulk lookup (F18), one request for every CVE id through
+          # scripts/epss-lookup.sh, which retries every kind of failure. MVP
+          # catalogue CVE counts sit well under the API's per-request limit;
+          # the script refuses an answer the API's page size cut (its total
+          # is larger than the rows it holds) as incomplete, so batch if that
+          # changes. Exit 0: the scores are on disk. Exit 3: the lookup
+          # failed and no epss.json is left; the day is recorded as this
+          # step's output, the reporter writes it into the EPSS cell and the
+          # run warns. Any other code (2: usage, a cves.txt the script cannot
+          # read, or a policy file that declares no address under
+          # feeds.first-epss, Req 7.13) fails this step.
+          rc=0
+          scripts/epss-lookup.sh "$OUT/cves.txt" "$OUT/epss.json" || rc=$?
+          case "$rc" in
+            0) ;;
+            3)
+              echo "epss_failed_on=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+              echo "::warning::enrich: the EPSS lookup failed; today's new issues carry 'EPSS: unavailable' and a later run fills the cell in (F18)"
+              ;;
+            *)
+              echo "::error::enrich: scripts/epss-lookup.sh ended with exit code ${rc}; today's issue set is not built (F18)"
+              exit 1
+              ;;
+          esac
 
-      - name: dedup — already-open CVE issues
+      - name: dedup, already-filed CVE issues (open or closed)
         id: dedup
         if: always() && steps.enrich.outcome == 'success'
         env:
@@ -623,27 +854,105 @@ jobs:
           set -euo pipefail
           # Our issues carry a stable marker: <!-- rescan-cve: <ID> -->, where <ID>
           # is the scanner's vulnerability id — a CVE (CVE-2026-1234), a GHSA
-          # advisory (GHSA-hrxh-6v49-42gf), or any other id. Extract the whole id
-          # from every open `cve` issue so the reporter skips duplicates. A
-          # CVE-only match silently re-filed GHSA findings on every daily run.
-          bodies=$(gh issue list --state open --label cve --limit 500 --json body --jq '.[].body' || true)
-          printf '%s' "$bodies" \
-            | grep -oE 'rescan-cve: [A-Za-z0-9][A-Za-z0-9._-]*' \
-            | sed 's/^rescan-cve: //' \
-            | sort -u | jq -R . | jq -s -c . > "$OUT/existing.json" || echo '[]' > "$OUT/existing.json"
-          echo "already open: $(jq 'length' "$OUT/existing.json")"
+          # advisory (GHSA-hrxh-6v49-42gf), or any other id. The whole id is
+          # read from every `cve` issue, open or closed, so the reporter skips
+          # duplicates. A CVE-only match silently re-filed GHSA findings on
+          # every daily run. Closed issues count too (mode filed; F76, Req
+          # 6.65): CVE-2026-100349 on kin-openapi in grafana, its issue closed
+          # and reported again on a day the lifecycle withholds reopens, is not
+          # filed a second time; the next attested day the lifecycle reopens
+          # the closed issue (Req 6.57).
+          # The read is scripts/open-cve-issues.sh (F24; Req 6.3, 6.57): a read
+          # that still fails after its retries fails this step and leaves no
+          # existing.json behind, where it used to leave an empty list. The
+          # reporter below runs only when this step succeeded, so that day no
+          # issue is filed, rather than every finding filed a second time.
+          scripts/open-cve-issues.sh filed > "${RUNNER_TEMP}/open-cve-issues.filed.json"
+          mv "${RUNNER_TEMP}/open-cve-issues.filed.json" "$OUT/existing.json"
+          echo "already filed (open or closed): $(jq 'length' "$OUT/existing.json")"
+
+      # F18, F19 (Req 6.3): the EPSS and CISA KEV cells of an issue are
+      # written when it is filed, and both can go stale: an EPSS cell filed
+      # as "unavailable" on a day the lookup failed, a KEV cell saying "no"
+      # for a CVE the catalogue listed afterwards. This step reads the body
+      # of every open cve issue through scripts/open-cve-issues.sh (the
+      # third read of those issues, held by scripts/lint-rescan-reads.sh
+      # like the other two: no fallback, a failed read fails the step), has
+      # the tested reporter name the issues whose cells changed, and edits
+      # exactly those in place. An "unavailable" EPSS cell is filled in only
+      # for an id the lookup asked today: the reporter gets cves.txt, the
+      # ids the enrich step sent, as --asked together with the scores. An
+      # open issue whose finding was not in today's supported reports was
+      # not asked, so its cell stays as it is until its id is asked again;
+      # without the list such a cell would turn into "n/a", a "no score"
+      # nobody looked up. With today's EPSS lookup failed the EPSS cells
+      # are left as they are and only the KEV cells are refreshed. The
+      # count goes to the summary step through this step's outputs. It
+      # runs before the reporter, so an issue filed today is first looked
+      # at tomorrow. A failed read, a failed command or a failed edit fails
+      # the step; the reporter below is keyed on the dedup step, not on
+      # this one, so today's new issues are still filed.
+      - name: fill in the EPSS and KEV cells of open cve issues (F18, F19; Req 6.3)
+        id: refresh
+        if: always() && steps.dedup.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EPSS_FAILED_ON: ${{ steps.enrich.outputs.epss_failed_on }}
+        run: |
+          set -euo pipefail
+          if [ -n "$EPSS_FAILED_ON" ]; then
+            epss=(--epss-failed-on "$EPSS_FAILED_ON")
+          else
+            epss=(--epss "$OUT/epss.json" --asked "$OUT/cves.txt")
+            [ -s "$OUT/epss.json" ] || { echo "::error::fill in the cells: ${OUT}/epss.json is missing; no open issue is edited today (F18)"; exit 1; }
+            # -f, not -s: a day without a CVE id leaves an empty list.
+            [ -f "$OUT/cves.txt" ] || { echo "::error::fill in the cells: ${OUT}/cves.txt is missing, the ids the EPSS lookup asked for; no open issue is edited today (F18)"; exit 1; }
+          fi
+          [ -s "$OUT/kev.json" ] || { echo "::error::fill in the cells: ${OUT}/kev.json is missing; no open issue is edited today (F19, Req 6.60)"; exit 1; }
+          scripts/open-cve-issues.sh bodies > "${RUNNER_TEMP}/open-cve-issues.bodies.json"
+          mv "${RUNNER_TEMP}/open-cve-issues.bodies.json" "$OUT/open-bodies.json"
+          go -C triage/rescan run ./cmd/rescan-report \
+            --refresh "$OUT/open-bodies.json" --kev "$OUT/kev.json" "${epss[@]}" \
+            > "$OUT/refresh.json"
+          total=$(jq 'length' "$OUT/refresh.json")
+          refreshed=0
+          # The body travels through a file, never through the shell as an
+          # argument.
+          for ((i = 0; i < total; i++)); do
+            number=$(jq -r ".[${i}].number" "$OUT/refresh.json")
+            jq -j ".[${i}].body" "$OUT/refresh.json" > "${RUNNER_TEMP}/refresh-body.md"
+            echo "editing #${number}: EPSS and KEV cells brought up to date"
+            gh issue edit "$number" --body-file "${RUNNER_TEMP}/refresh-body.md" > /dev/null
+            refreshed=$((refreshed + 1))
+          done
+          # Written after the last edit: the summary step prints the line
+          # from these two, under its heading.
+          echo "read=$(jq 'length' "$OUT/open-bodies.json")" >> "$GITHUB_OUTPUT"
+          echo "refreshed=${refreshed}" >> "$GITHUB_OUTPUT"
 
       - name: build issue set (tested reporter)
         id: report
         if: always() && steps.dedup.outcome == 'success'
+        env:
+          EPSS_FAILED_ON: ${{ steps.enrich.outputs.epss_failed_on }}
         run: |
           set -euo pipefail
-          for f in "$OUT/epss.json" "$OUT/kev.json" "$OUT/existing.json"; do
+          # The EPSS argument (F18): the scores when the lookup answered, the
+          # day it failed on otherwise; epss.json is an input only in the
+          # first case.
+          inputs=("$OUT/kev.json" "$OUT/existing.json")
+          if [ -n "$EPSS_FAILED_ON" ]; then
+            epss=(--epss-failed-on "$EPSS_FAILED_ON")
+          else
+            epss=(--epss "$OUT/epss.json")
+            inputs+=("$OUT/epss.json")
+          fi
+          for f in "${inputs[@]}"; do
             [ -s "$f" ] || { echo "::error::build issue set: ${f} is missing; no issue set today (Req 6.3)"; exit 1; }
           done
           go -C triage/rescan run ./cmd/rescan-report \
             --aperture "$(scripts/triage-policy.sh . aperture)" \
-            --trivy "$OUT/trivy" --epss "$OUT/epss.json" --kev "$OUT/kev.json" --existing "$OUT/existing.json" \
+            --trivy "$OUT/trivy" "${epss[@]}" --kev "$OUT/kev.json" --existing "$OUT/existing.json" \
             > "$OUT/issues.json"
           n=$(jq 'length' "$OUT/issues.json")
           echo "count=${n}" >> "$GITHUB_OUTPUT"
@@ -687,6 +996,49 @@ jobs:
             gh issue create --title "$title" --body "$body" --label "$labels"
           done
 
+      # Task 18.4 (Req 2.29, 2.30): which of the supported digests carry a SLSA
+      # provenance attestation the verification policy would admit. Asked of
+      # every supported digest and of each platform manifest under it, the
+      # references a release attests, by the release's own self-check
+      # (scripts/check-provenance.sh, its suite holds what each mode does).
+      # With the mode `report` a reference that is not covered is reported and
+      # never fails the run; with `required`, the successor's position, it
+      # does, after the last reference was asked; with `off` nothing is asked
+      # and the status says so. A check that cannot be made (the policy file,
+      # a tool) fails the step by name in every mode but `off`, and the status
+      # below is then published without a coverage line: a check that was
+      # never made is not a day without coverage.
+      - name: provenance coverage over the supported set (Req 2.29, 2.30)
+        id: provenance
+        if: always() && steps.enumerate.outcome == 'success'
+        env:
+          MODE: ${{ steps.switches.outputs.provenance }}
+        run: |
+          set -euo pipefail
+          rm -f "$OUT/provenance.tsv"
+          if [ "$MODE" = off ]; then
+            echo "provenance is off: releases attest none and nothing is verified (Req 2.30)"
+            exit 0
+          fi
+          check=report
+          [ "$MODE" = required ] && check=require
+          # each reference once, in the enumeration's order: the digest a tag
+          # references, then the platform manifests under it
+          mapfile -t refs < <(awk -F'\t' '$6 == "supported" { print $1 "@" $3; print $1 "@" $5 }' "$OUT/enumeration.tsv" | awk '!seen[$0]++')
+          [ "${#refs[@]}" -gt 0 ] || { echo "::error::provenance coverage: today's enumeration holds no supported digest to ask about (Req 2.29)"; exit 1; }
+          rc=0
+          scripts/check-provenance.sh "$check" . "${refs[@]}" > "$OUT/provenance.part" || rc=$?
+          # only a check that asked every reference leaves a coverage behind
+          if [ "$rc" -ne 2 ]; then
+            mv "$OUT/provenance.part" "$OUT/provenance.tsv"
+            covered=$(grep -c '^covered' "$OUT/provenance.tsv" || true)
+            echo "covered=${covered}" >> "$GITHUB_OUTPUT"
+            echo "total=${#refs[@]}" >> "$GITHUB_OUTPUT"
+            echo "provenance coverage (mode ${MODE}): ${covered} of ${#refs[@]} supported digests and platform manifests"
+            grep '^uncovered' "$OUT/provenance.tsv" | cut -f2,3 || true
+          fi
+          exit "$rc"
+
       # Task 10.4 (Req 6.46, 6.47): the clocks over the supported set, read
       # from the attested statements and today's reports, published to one
       # status issue maintained the way Renovate maintains its dashboard
@@ -695,26 +1047,53 @@ jobs:
       # block carries the fix dates forward, so a report replaced today does
       # not erase the day a finding first went absent. The computation is the
       # tested rescan Go package; these steps are its I/O.
+      # The read of the previous issue is scripts/status-issue.sh (F4): it
+      # retries, and a lookup that still fails fails this step by name, so a
+      # failed call never reads as "no status issue yet" and no second status
+      # issue is opened. More than one open issue carrying the marker is
+      # refused, naming them; the first is never picked silently. The steps
+      # below run only when this one succeeded. The shape is held by
+      # scripts/lint-rescan-reads.sh (R6).
+      # F71 (Req 6.63): this step, and with it the status, runs after a
+      # successful or a failed re-attestation. A digest whose re-attestation
+      # failed keeps its last known clocks (the record names it), and the
+      # reattest step stays red with an ::error:: line per digest, so the run
+      # is red. A re-attestation that was skipped or cancelled wrote no record
+      # to build from. This if: is held by scripts/lint-rescan-steps.sh.
       - name: catalogue status, the previously published data (Req 6.46)
         id: status_previous
-        if: always() && steps.reattest.outcome == 'success'
+        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           mkdir -p "$OUT/status"
+          # One issue per UTC month (F72, Req 6.66, 6.67). The month is read
+          # once per run, here, and handed to the status and publish steps,
+          # so a run across midnight at a month's end uses one month.
+          MONTH=$(date -u +%Y-%m)
           # The marker identifies the issue, never the title alone (the cve
-          # issues' convention, the same here).
-          number=$(gh issue list --state open --search '"Catalogue status" in:title' --limit 20 --json number,body \
-                     --jq '[.[] | select(.body | contains("<!-- catalogue-status -->"))] | first | .number // empty' || true)
-          if [ -n "$number" ]; then
-            gh issue view "$number" --json body --jq .body > "$OUT/status/previous.md"
-            echo "previous status issue: #${number}"
-          else
-            : > "$OUT/status/previous.md"
-            echo "no status issue yet: the clocks start from today's evidence"
-          fi
-          echo "number=${number}" >> "$GITHUB_OUTPUT"
+          # issues' convention, the same here). The script answers 'current
+          # N', 'rollover M' or 'none', then one 'close K' line per other
+          # marked issue still open and one 'legacy K' line per legacy issue
+          # among them, and writes the body of N or M (empty with 'none').
+          answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")
+          # The whole answer goes to the publish step in a file
+          # (scripts/status-publish.sh reads its close and legacy lines).
+          printf '%s\n' "$answer" > "$OUT/status/answer.txt"
+          read -r mode number <<<"$(head -n 1 <<<"$answer")"
+          case "$mode" in
+            current|rollover) [[ "$number" =~ ^[0-9]+$ ]] || { echo "::error::catalogue status: the lookup answered '${mode}' without an issue number; nothing is published on a guess (F72)"; exit 1; } ;;
+            none) number="" ;;
+            *) echo "::error::catalogue status: the lookup's answer '${mode}' is none of current, rollover, none (F72)"; exit 1 ;;
+          esac
+          close=$(sed -n 's/^close //p' <<<"$answer" | paste -sd ' ')
+          echo "status issue for ${MONTH}: ${mode}${number:+ #${number}}${close:+, to close: ${close}}"
+          {
+            echo "month=${MONTH}"
+            echo "mode=${mode}"
+            echo "number=${number}"
+          } >> "$GITHUB_OUTPUT"
 
       # The detective half of Req 1.15 (review D7): an inactive definition's
       # declared tags reference today what they referenced at the last
@@ -746,6 +1125,11 @@ jobs:
       - name: catalogue status, the clocks over the supported set (Req 6.46)
         id: status
         if: always() && steps.status_previous.outcome == 'success'
+        env:
+          PROVENANCE_MODE: ${{ steps.switches.outputs.provenance }}
+          MONTH: ${{ steps.status_previous.outputs.month }}
+          STATUS_MODE: ${{ steps.status_previous.outputs.mode }}
+          NUMBER: ${{ steps.status_previous.outputs.number }}
         run: |
           set -euo pipefail
           # The clocks read today's attested documents, today's reports, the
@@ -755,12 +1139,20 @@ jobs:
             [ -e "$f" ] || { echo "::error::catalogue status: ${f} is missing (the step that produces it reports why); no status published today (Req 6.46, 6.47)"; exit 1; }
           done
           [ -d "$OUT/reattest" ] || { echo "::error::catalogue status: ${OUT}/reattest is missing; the clocks need today's documents (Req 6.46)"; exit 1; }
-          [ -d "$OUT/vex" ] || { echo "::error::catalogue status: ${OUT}/vex is missing; without the compile reports a digest scanned without its VEX cannot be told from a scanned one (Req 6.46)"; exit 1; }
+          # The re-attestation record (F69, F71; Req 6.63, 6.64): each digest's
+          # attestation, and the last known clocks of a digest not re-attested
+          # today, are read from its line. scripts/reattest.sh's exit 2
+          # (unusable inputs) writes no line, so a missing or empty record is
+          # refused here by name rather than read as every digest missing.
+          [ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }
           # The catalogue page's two other inputs (Req 6.61): the day's
           # admission proof and the exception lint's report, each named
           # when missing rather than drawn as "not checked".
           [ -s "$OUT/verify-catalogue.json" ] || { echo "::error::catalogue page: ${OUT}/verify-catalogue.json is missing (the invariants step reports why); no page rendered today (Req 6.61)"; exit 1; }
           [ -e "$OUT/accepted-risk.txt" ] || { echo "::error::catalogue page: ${OUT}/accepted-risk.txt is missing (the expiries step reports why); no page rendered today (Req 6.61)"; exit 1; }
+          # The file alone is not a report: the lint closes with this line only
+          # when it judged the lane, on exit 0 or 1 (finding F20).
+          grep -qE '^lint-accepted-risk: [0-9]+ exception\(s\) checked$' "$OUT/accepted-risk.txt" || { echo "::error::catalogue page: ${OUT}/accepted-risk.txt has no closing line 'lint-accepted-risk: N exception(s) checked', so the lint did not judge the lane (the expiries step reports why); no page rendered today (Req 6.61, finding F20)"; exit 1; }
           # One card per definition: the list the page draws from, through
           # definition-lib's readers (the active set, the published
           # repository, the declared tags), active ones in the policy file's
@@ -776,28 +1168,51 @@ jobs:
             grep -qxF "$n" <<<"$active" && continue
             printf '%s\tinactive\t%s\t%s\n' "$n" "$(published_repository "$f")" "$(definition_tags "$f" | paste -sd,)" >> "$OUT/status/definitions.tsv"
           done
+          # The removed list (Req 6.68): each repository of the policy file's
+          # removed list that no current definition publishes to, one a line;
+          # the status reads those repositories' open rows as removed and
+          # leaves them out of the numbers. A list removed_pairs refuses fails
+          # the step here by name, never an empty list that keeps every
+          # removed row open. This line and --removed below are held by
+          # scripts/lint-rescan-reads.sh (R6).
+          removed_unpublished . > "$OUT/status/removed.txt"
           mkdir -p "$OUT/site"
           aperture=$(scripts/triage-policy.sh . aperture)
           ceilings=""
           for sev in ${aperture//,/ }; do
             ceilings="${ceilings:+${ceilings},}${sev}=$(scripts/triage-policy.sh . ceiling "$sev")"
           done
-          # --vex-reports is the fence the lifecycle tool already gets (D2):
-          # a digest scanned without its VEX over-reports, and its findings
-          # count as unscanned in the clocks the way they block every close.
           # The support statement is read from the policy file through its
           # one reader and published in the issue (Req 6.49; review D7): a
           # hole in the declaration fails here by name, not in the issue.
           support=$(scripts/triage-policy.sh . support)
+          # The provenance coverage joins the data and the issue (Req 2.29),
+          # or the statement that provenance is off (Req 2.30). Without a
+          # coverage from the step above, which then failed by name, the
+          # status carries no such line today.
+          provenance=()
+          if [ "$PROVENANCE_MODE" = off ] || [ -s "$OUT/provenance.tsv" ]; then
+            provenance=(--provenance-mode "$PROVENANCE_MODE" --provenance "$OUT/provenance.tsv")
+          else
+            echo "::warning::catalogue status: no provenance coverage was measured today (the provenance coverage step reports why); the status is published without that line (Req 2.29)"
+          fi
+          # The month's marker joins the body (F72, Req 6.66); on a rollover
+          # the month starts from its open findings and links the issue it
+          # continues.
+          month=(--month "$MONTH")
+          if [ "$STATUS_MODE" = rollover ]; then
+            month+=(--rollover --previous-issue "$NUMBER")
+          fi
           go -C triage/rescan run ./cmd/rescan-status \
-            --enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reports "$OUT/trivy" \
-            --vex-reports "$OUT/vex" \
+            --enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" \
             --kev "$OUT/kev.json" --aperture "$aperture" --ceilings "$ceilings" \
             --kev-ceiling "$(scripts/triage-policy.sh . kev-ceiling)" --support "$support" \
             --previous-body "$OUT/status/previous.md" --revocations "$OUT/revocations.json" \
             --run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             --definitions "$OUT/status/definitions.tsv" --admission "$OUT/verify-catalogue.json" --expiries "$OUT/accepted-risk.txt" \
+            --removed "$OUT/status/removed.txt" \
             --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}" --statements "${GITHUB_WORKSPACE}/triage/vex" \
+            ${provenance[@]+"${provenance[@]}"} "${month[@]}" \
             --out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"
           # The site is the page and the data it was drawn from, nothing else.
           cp "$OUT/status/metrics.json" "$OUT/site/metrics.json"
@@ -811,23 +1226,24 @@ jobs:
         if: always() && steps.status.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NUMBER: ${{ steps.status_previous.outputs.number }}
+          MONTH: ${{ steps.status_previous.outputs.month }}
         run: |
           set -euo pipefail
-          if [ -n "$NUMBER" ]; then
-            gh issue edit "$NUMBER" --body-file "$OUT/status/issue.md" > /dev/null
-            url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues/${NUMBER}"
-          else
-            gh label create status --color 0075CA --description "The catalogue's clocks, maintained by the rescan" 2>/dev/null || true
-            url=$(gh issue create --title "Catalogue status" --label status --body-file "$OUT/status/issue.md")
-          fi
-          echo "url=${url}" >> "$GITHUB_OUTPUT"
-          echo "status issue: ${url}"
+          # The monthly rollover (F72, Req 6.47, 6.66, 6.67) is
+          # scripts/status-publish.sh, tested with a stub gh
+          # (scripts/status-publish_test.sh): 'current' edits the month's
+          # issue; 'rollover' and 'none' create it first, so a failed create
+          # changes nothing; then the issue rolled over from and every issue
+          # the lookup listed to close get a note, the legacy issue its
+          # legacy title, and are closed, each failure named. Its one stdout
+          # line, url=, is the summary's link. This call is held by
+          # scripts/lint-rescan-reads.sh (R6).
+          scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"
 
       - name: upload the status data (Req 6.47)
         id: status_upload
         if: always() && steps.status.outcome == 'success'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: catalogue-status
           path: rescan-out/status/metrics.json
@@ -840,6 +1256,9 @@ jobs:
         if: always() && steps.status.outcome == 'success' && steps.switches.outputs.page == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
+          # One name per attempt: a re-run uploads into the same run, and
+          # deploy-pages refuses two artifacts of one name.
+          name: github-pages-${{ github.run_attempt }}
           path: rescan-out/site
 
       # Tasks 13.2 and 13.3 (Req 9.3, 9.7, 9.9): the posture invariants,
@@ -880,6 +1299,7 @@ jobs:
           exit "$rc"
 
       - name: summary
+        id: summary
         if: always()
         run: |
           set -euo pipefail
@@ -896,18 +1316,54 @@ jobs:
             fi
             echo "- platform manifests scanned: ${{ steps.scan.outputs.scanned || 0 }} (failed: ${{ steps.scan.outputs.failed || 0 }})"
             echo "- new CVE issues filed: ${{ steps.report.outputs.count || 0 }}"
-            echo "- authenticity signals: ${{ steps.authenticity.outputs.verified || 0 }} verified, ${{ steps.authenticity.outputs.mismatched || 0 }} mismatched, ${{ steps.authenticity.outputs.unmeasured || 0 }} not measured, ${{ steps.authenticity.outputs.lapsed || 0 }} lapsed compat review-by date(s)"
+            # F18, F19: the fill-in step's count, from its outputs. They are
+            # written after its last edit, so an empty one means the step
+            # did not run or did not finish.
+            if [ -n "${{ steps.refresh.outputs.refreshed }}" ]; then
+              echo "- open cve issues with an EPSS or KEV cell filled in: ${{ steps.refresh.outputs.refreshed }} of ${{ steps.refresh.outputs.read }} read (F18, F19)"
+            else
+              echo "- open cve issues with an EPSS or KEV cell filled in: the fill-in step did not run or did not finish (F18, F19)"
+            fi
+            echo "- removed repositories (F8, Req 2.32): ${{ steps.removed.outcome == 'success' && 'no unpublished one serves a tag to an anonymous consumer' || steps.removed.outcome == 'failure' && 'the check failed, the step names why' || 'not checked' }}"
+            echo "- authenticity signals: ${{ steps.authenticity.outputs.verified || 0 }} verified, ${{ steps.authenticity.outputs.mismatched || 0 }} mismatched, ${{ steps.authenticity.outputs.unmeasured || 0 }} not measured"
+            # F58 (Req 4.10): a compat check not made is said by name, never 0
+            # lapsed (scripts/lint-rescan-reads.sh, R10).
+            if [ "${{ steps.authenticity.outputs.compat_unevaluated || 0 }}" != 0 ]; then
+              echo "- compat review-by dates: not evaluated for ${{ steps.authenticity.outputs.compat_unevaluated }} chart(s) whose chart.yaml does not parse (Req 4.10)"
+            elif [ -z "${{ steps.authenticity.outputs.lapsed }}" ]; then
+              echo "- compat review-by dates: not evaluated, check-authenticity.sh did not finish (the authenticity step names why; Req 4.10)"
+            else
+              echo "- compat review-by dates: ${{ steps.authenticity.outputs.lapsed }} lapsed (Req 4.9)"
+            fi
             echo "- governance: private vulnerability reporting ${{ steps.governance.outputs.reporting || 'not checked' }}, ${{ steps.governance.outputs.compared || 0 }} committed ruleset(s) compared, ${{ steps.governance.outputs.differences || 0 }} difference(s), ${{ steps.governance.outputs.live_only || 0 }} live-only ruleset(s)"
             echo "- revocations: ${{ steps.governance.outputs.revoked || 0 }} recorded, ${{ steps.governance.outputs.revoked_referenced || 0 }} still referenced by a catalogue tag"
             echo "- consumer smoke test: ${{ steps.smoke.outputs.ref || 'not run' }}, ${{ steps.smoke.outputs.failed_steps || 0 }} failed step(s); statements: ${{ steps.smoke.outputs.suppressed || 0 }} suppressed a reported finding, ${{ steps.smoke.outputs.unneeded || 0 }} had nothing to suppress, ${{ steps.smoke.outputs.missing || 0 }} missing in the authoritative consumer"
             echo "- VEX portability: ${{ steps.portability.outputs.blocks || 0 }} supported platform manifest(s) compared, ${{ steps.portability.outputs.divergences || 0 }} divergence(s), ${{ steps.portability.outputs.unmeasured || 0 }} consumer scan(s) not measured"
-            echo "- issues closed on evidence: ${{ steps.lifecycle_apply.outputs.closed || 0 }} of ${{ steps.lifecycle.outputs.close || 0 }} decided, reopened: ${{ steps.lifecycle_apply.outputs.reopened || 0 }} of ${{ steps.lifecycle.outputs.reopen || 0 }}, kept open: ${{ steps.lifecycle.outputs.kept || 0 }}, withheld (reports not attested): ${{ steps.lifecycle_apply.outputs.withheld || 0 }}"
-            echo "- catalogue status: ${{ steps.status_publish.outputs.url || 'not published' }}, ${{ steps.status.outputs.undecided || 0 }} undecided (${{ steps.status.outputs.over_ceiling || 0 }} over ceiling), ${{ steps.status.outputs.decided || 0 }} decided, ${{ steps.status.outputs.fixed || 0 }} fixed"
+            echo "- issues closed on evidence: ${{ steps.lifecycle_apply.outputs.closed || 0 }} of ${{ steps.lifecycle.outputs.close || 0 }} decided, reopened: ${{ steps.lifecycle_apply.outputs.reopened || 0 }} of ${{ steps.lifecycle.outputs.reopen || 0 }}, kept open: ${{ steps.lifecycle.outputs.kept || 0 }}, withheld (re-attestation failed): ${{ steps.lifecycle_apply.outputs.withheld || 0 }}"
+            # F71 (Req 6.63): the digests whose re-attestation failed today,
+            # from the record's failed lines; the status keeps their last
+            # known clocks (scripts/lint-rescan-reads.sh, R6).
+            notre=""
+            record_cut=""
+            if [ -f "$OUT/reattest.jsonl" ]; then
+              # jq fails on a line it cannot parse or whose fields its filter
+              # cannot take (a re-attestation killed while writing leaves a
+              # last line cut off; on a whole line, jq names the line in the
+              # step's log and goes on with the next). The read does not stop
+              # the step there: the names jq printed are kept, the status line
+              # says the record could not be read whole, and every section
+              # after it is still printed (F71, Req 6.63).
+              notre=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole (jq failed on a line of it, as a re-attestation killed while writing leaves one cut off; the step's log names the line), so digests may be missing here"
+            fi
+            notre_line=""
+            [ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"
+            echo "- catalogue status: ${{ steps.status_publish.outputs.url || 'not published' }}, ${{ steps.status.outputs.undecided || 0 }} undecided (${{ steps.status.outputs.over_ceiling || 0 }} over ceiling), ${{ steps.status.outputs.decided || 0 }} decided, ${{ steps.status.outputs.fixed || 0 }} fixed${notre_line}${record_cut}"
+            echo "- provenance: mode ${{ steps.switches.outputs.provenance || 'not read' }}, ${{ steps.provenance.outputs.covered || 0 }} of ${{ steps.provenance.outputs.total || 0 }} supported digests and platform manifests covered"
             echo "- inactive definitions: ${{ steps.inactive.outputs.inactive || 'not checked' }}, ${{ steps.inactive.outputs.asserted || 0 }} tag(s) held to the last status, ${{ steps.inactive.outputs.gains || 0 }} gain(s)"
             echo
             # Req 6.33. Without this the run is green whether every statement
-            # applied or none of them did: an unresolved digest suppresses
-            # nothing, and the findings it should have excused are deduped away
+            # applied or none of them did: a digest whose statements were all
+            # dropped suppresses nothing, and the findings it should have excused are deduped away
             # by their own already-open issues. Green, empty issue set, both
             # ways. The counts are what tell those apart.
             echo "#### VEX compilation (Req 6.28-6.30)"
@@ -915,11 +1371,7 @@ jobs:
             if compgen -G "$OUT/vex/*.report.json" > /dev/null; then
               echo "| Image | Scanned digest | Applied | Dropped |"
               echo "|---|---|---|---|"
-              jq -r 'if .digest == "" then
-                       "| \(.image) | **unresolved — no VEX applied** | – | – |"
-                     else
-                       "| \(.image) | `\(.digest[0:19])…` | \(.compiled) | \(.dropped) |"
-                     end' "$OUT"/vex/*.report.json
+              jq -r '"| \(.image) | `\(.digest[0:19])…` | \(.compiled) | \(.dropped) |"' "$OUT"/vex/*.report.json
               echo
               # Only kind=tag is listed. A statement for another catalogue image
               # was never going to apply and would bury the signal — the last
@@ -953,10 +1405,17 @@ jobs:
               echo
               echo "| Digest | Reports attested | Previous docs | OpenVEX before (index) | Differs | Re-attested | Rekor retained |"
               echo "|---|---|---|---|---|---|---|"
+              # A line jq fails on (a re-attestation killed while writing
+              # leaves a last line cut off; on a whole line, jq names the
+              # line in the step's log and goes on with the next): the rows
+              # jq printed stay, a line of its own (after an empty one, so it
+              # is not read as a row) says the record could not be read
+              # whole, and the step does not fail on it (F71, Req 6.63;
+              # scripts/lint-rescan-reads.sh, R6).
               jq -r 'if .skipped then "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | – | – | – | – | skipped: \(.skipped) | – |"
                      elif .failed then "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | – | – | – | – | **failed: \(.failed)** | – |"
                      else "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | \(.reports_attested) | \(.previous_documents) | \(.openvex_before.index.openvex) | \(.differs) | \(.reattested)\(if .wrong_count then " (count repaired)" else "" end) | \([.rekor_retained[] | .retained] | if length == 0 then "–" elif all then "yes" else "NO" end) |"
-                     end' "$OUT/reattest.jsonl"
+                     end' "$OUT/reattest.jsonl" || { echo; echo "_the re-attestation record could not be read whole (jq failed on a line of it; the step's log names the line): rows may be missing_"; }
             else
               echo "_the re-attestation step did not run_"
             fi
@@ -964,11 +1423,25 @@ jobs:
 
       - name: upload rescan artifacts
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rescan-${{ github.run_id }}
           path: rescan-out/
           if-no-files-found: warn
+
+      # F9 (Req 2.22, 6.3, 6.42): the scan step skips and counts a platform
+      # manifest whose scan failed and records it in unscanned.tsv; this step
+      # reads the record back and fails the run, naming each manifest. It is
+      # the last step on purpose: by now every other image has had its run,
+      # and the summary and the artifacts (the record among them) are
+      # written. Keyed on the scan step's success: a scan step that did not
+      # complete is already red by its own name.
+      - name: every platform manifest was scanned (Req 2.22, 6.3, 6.42)
+        id: unscanned
+        if: always() && steps.scan.outcome == 'success'
+        run: |
+          set -euo pipefail
+          scripts/check-unscanned.sh "$OUT/unscanned.tsv"
 
   # Req 6.61, 6.62 (task 15.8; design Decision 12): the catalogue page goes
   # live. A job of its own so the rescan's token never holds pages: write;
@@ -976,7 +1449,7 @@ jobs:
   # the deployment API requires (the one environment: key in the repository,
   # no reviewers on it, register row M23). Keyed on the policy file's page
   # switch through the rescan job's output; runs whatever the rescan's own
-  # result once the status step produced the site (its generation date is
+  # result once the status step produced the site (its generation time is
   # the second key), so a failed status step is the one named failure and
   # a failed deployment or read-back is named here.
   page:
@@ -994,17 +1467,20 @@ jobs:
       - name: deploy the catalogue page (Req 6.61)
         id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.rescan.outputs.page_artifact }}
 
       # Req 6.62: the served data is the run's. Pages serves through a CDN
       # that can lag the deployment by a minute; the read-back retries, and
-      # a page that never shows today's date fails the run by name.
+      # a page that never shows this run's generation time (generated_at, a
+      # full UTC timestamp to the second) fails the run by name.
       - name: the served status data is this run's (Req 6.62)
         env:
           PAGE_URL: ${{ steps.deploy.outputs.page_url }}
           GENERATED: ${{ needs.rescan.outputs.generated }}
         run: |
           set -euo pipefail
-          [ -n "$GENERATED" ] || { echo "::error::catalogue page: the rescan reported no generation date; nothing to read back against (Req 6.62)"; exit 1; }
+          [ -n "$GENERATED" ] || { echo "::error::catalogue page: the rescan reported no generation time; nothing to read back against (Req 6.62)"; exit 1; }
           url="${PAGE_URL%/}/metrics.json"
           for i in $(seq 1 12); do
             served=$(curl -fsS -H 'Cache-Control: no-cache' "$url" | jq -r '.generated_at // empty' 2>/dev/null || true)
