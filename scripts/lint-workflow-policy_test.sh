@@ -1284,6 +1284,28 @@ else
   fail "XDG_CACHE_HOME in a job container's env block fails naming the job and the name" "exit=$rc" "$out"
 fi
 
+# 30 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): the
+# container's options are handed to docker create, so --env NAME=value there,
+# or its short form -e, sets the variable in every step the job runs in the
+# container, as the container's env block does (case 29). Refused, naming
+# the job and the name, in both spellings. The review of #545 found it passed
+# (probe P03).
+for spelling in "--env HOME=/tmp/h" "-e HOME=/tmp/h"; do
+  fresh
+  steps_line scan <<EOF
+    container:
+      image: alpine
+      options: $spelling
+    steps: [{run: "true"}]
+EOF
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if steer_error "job 'scan'" HOME; then
+    pass "HOME in a job container's options ($spelling) fails naming the job and the name"
+  else
+    fail "HOME in a job container's options ($spelling) fails naming the job and the name" "exit=$rc" "$out"
+  fi
+done
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
