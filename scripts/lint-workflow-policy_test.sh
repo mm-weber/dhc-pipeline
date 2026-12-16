@@ -1197,6 +1197,34 @@ else
   fail "export -f trivy in a run text fails naming the workflow, the job, the step and the function" "exit=$rc" "$out"
 fi
 
+# 26 (Req 7.10 as widened in #544): HOME assigned in a run text, before a
+# command, is refused like the other steering names. HOME is where Go's
+# default cache folder falls back to when XDG_CACHE_HOME is unset, the route
+# the second review of #536 named beside XDG_CACHE_HOME and did not measure.
+# The rule's pattern names HOME on its own, beside the prefixes, so this case
+# holds it there.
+steer_error() {  # steer_error <needle>...: exit 1, exactly one ::error line, cron.yml's, holding every needle and (Req 7.10)
+  local line needle
+  [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  line=$(grep '^::error' <<<"$out")
+  [[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || return 1
+  for needle in "$@" "(Req 7.10)"; do grep -qF -- "$needle" <<<"$line" || return 1; done
+}
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: scan with a cache of its own
+        run: |
+          set -eu
+          HOME=/tmp/h trivy image x
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'scan with a cache of its own'" HOME; then
+  pass "HOME assigned before a command in a run text fails naming the step and HOME"
+else
+  fail "HOME assigned before a command in a run text fails naming the step and HOME" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
