@@ -856,6 +856,8 @@ Decided 2026-12-15 (owner): B, on finding 2 of the review of pull request A (#53
 
 Decided 2026-12-16 (owner): option A, on the second review of pull request A. The conversion of a scan report into the image's attestation starts Trivy the same way (scripts/convert-vuln-report.sh, called by the release and the re-attestation), and the database's address must be the declared one; Req 6.70 widened. Measured: a `trivy.yaml` with `severity: [CRITICAL]` cut a signed record of 22 findings to 6.
 
+Decided 2026-12-16 (owner): yes to both points pull request A (#536) left open. The consumer smoke checks Trivy's environment before the published recipe; the workflow lint refuses a variable that steers a tool (`TRIVY_`, `XDG_`, `HOME`, `BASH_ENV`, an exported function) set by a job, a step or the environment file; Req 7.10 widened. Plan: spec.md, "Pull request B, the owner's answers of 2026-12-16".
+
 ## F66: The LOG citation is checked for existence, not for its evidence
 
 **Status 2026-12-15: fixed by #536 (batch 3's pull request A), option 2.** scripts/lint-log-anchors.sh refuses a `vulnerable_code_not_in_execute_path` statement when no section it cites names its CVE id or one of its aliases, naming the citation and the CVE; the six statements of today pass. LOG 2026-12-15.

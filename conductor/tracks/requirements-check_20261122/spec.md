@@ -429,6 +429,15 @@ The second review of pull request A (2026-12-15) found that Trivy also starts ou
 
 Environment routes not named `TRIVY_` (`XDG_CACHE_HOME` pointing Trivy at an empty database, `BASH_ENV` running code before a script) are named in the documents; the owner has not decided on them.
 
+### Pull request B, the owner's answers of 2026-12-16
+
+The owner's yes, on 2026-12-16, to the two points left open by pull request A (#536, merged as 0806c42):
+
+1. **The consumer check's recipe.** The rescan's consumer smoke (`scripts/consumer-smoke.sh`, Req 9.13) runs the published verification recipe, a `trivy image` scan of each image, unchanged. It already runs it in an empty temporary folder (`$WORK/run`), so no file of the repository reaches it; the environment of the step does. Before the first recipe step, the smoke runs `scripts/trivy-env-check.sh` on the root and fails the run naming the variable, as the scan does (Req 6.70); the published commands stay as they are.
+2. **Settings that steer a tool from outside the scripts** (Req 7.10 widened in this documents pull request). `scripts/lint-workflow-policy.sh` refuses, in a job's or a step's `env:` block, in a step's run text and in a write to `$GITHUB_ENV` (the `NAME=value` and the `NAME<<EOF` forms), a name starting with `TRIVY_` or `XDG_`, `HOME`, `BASH_ENV` or an exported shell function (a `BASH_FUNC_` name, `export -f`), naming the workflow, the job, the step and the name. Declared top-level values stay as 7.10 holds them today.
+
+Slices: the smoke's check (RED/GREEN-209), then one slice per place the lint reads (RED/GREEN-210 onwards), a drill per item on the pull request (a `TRIVY_SKIP_DIRS` for the smoke is reachable only on a rescan, so its drill is the suite's and a dispatched rescan only with the owner's yes; an `XDG_CACHE_HOME` on build.yml's scan step, validate red naming it), the documents and a read-only review.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.
