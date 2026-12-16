@@ -26,6 +26,7 @@ metadata:
   name: dhc-policy-gate-next
 policies:
   - ../../require-image-digest.yaml
+  - ../../restrict-registries.yaml
 resources:
   - ../resources.yaml
 results:
@@ -54,3 +55,24 @@ results:
   - policy: require-image-digest
     resources: [placeholder-deployment]
     result: fail
+  # restrict-registries: its verdict on every resource, as on main
+  # compliant pod passes
+  - policy: restrict-registries
+    resources: [good-pod]
+    result: pass
+  # pods built to break require-nonroot name images in the namespace and pass this one
+  - policy: restrict-registries
+    resources: [root-pod, container-root-pod, escalation-pod]
+    result: pass
+  # pods built to break require-image-digest name images in the namespace and pass this one
+  - policy: restrict-registries
+    resources: [tag-pod, placeholder-digest-pod, placeholder-init-pod, short-digest-pod]
+    result: pass
+  # an image outside the namespace
+  - policy: restrict-registries
+    resources: [foreign-registry-pod]
+    result: fail
+  # Deployments: the pod template is reached without an autogen- rule (task 1.2)
+  - policy: restrict-registries
+    resources: [good-deployment, placeholder-deployment]
+    result: pass
