@@ -10,8 +10,8 @@
 #     with `release.provenance: required` it also holds the provenance
 #     attestation with the declared expectations as conditions, Req 2.28)
 #   - policies/restrict-registries.yaml       (Kyverno registry gate, Req 4.2;
-#     its allowed-image glob is `registry:`, so a fork's chart gate admits
-#     the fork's namespace; task 14.1)
+#     its allowed-image prefix test is on `registry:` and a slash, so a
+#     fork's chart gate admits the fork's namespace; task 14.1)
 #   - the fenced consumer snippet between
 #       <!-- render-verification:begin --> / <!-- render-verification:end -->
 #     in README.md and docs/user-manual.md   (Req 2.25); with
@@ -301,12 +301,15 @@ emit(KYVERNO_REL, kyverno_text)
 # phase 3 of track kyverno-policy-kinds_20261209 (task 22.4): Kyverno 1.20
 # runs only the new kinds and refuses a kyverno.io/v1 ClusterPolicy at load.
 # The old glob `{registry}/*` is now a prefix test on `{registry}/`, over the
-# same two container lists, containers and initContainers;
-# `?initContainers.orValue([])` drops an absent list rather than erroring on
-# it, as the old pattern's `=(initContainers)` anchor did. Pods only, and no
-# autogen field: Kyverno generates the same check for a Deployment's pod
-# template (and the other pod controllers) by default, in 1.19.2 and 1.20.0
-# alike (task 1.2). policies/tests/ keeps proving it.
+# three container lists in one, as require-image-digest reads them. The
+# third, ephemeralContainers, is new (task 22.4, slice 3.4; FR-6, open
+# question 3): the old pattern read containers and initContainers only, so a
+# `kubectl debug` container from outside the namespace passed.
+# `?list.orValue([])` drops an absent list rather than erroring on it, as the
+# old pattern's `=(initContainers)` anchor did. Pods only, and no autogen
+# field: Kyverno generates the same check for a Deployment's pod template (and
+# the other pod controllers) by default, in 1.19.2 and 1.20.0 alike (task
+# 1.2). policies/tests/ keeps proving it.
 registry_text = f"""# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
 # verification section (Req 7.8); do not edit: edit the policy file and
 # re-render. validate.yml fails on any drift (Req 7.9).
@@ -336,7 +339,8 @@ spec:
     - name: containers
       expression: >-
         object.spec.containers +
-        object.spec.?initContainers.orValue([])
+        object.spec.?initContainers.orValue([]) +
+        object.spec.?ephemeralContainers.orValue([])
   validations:
     - expression: >-
         variables.containers.all(c, c.image.startsWith('{registry}/'))

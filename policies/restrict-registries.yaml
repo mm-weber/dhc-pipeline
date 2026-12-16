@@ -27,7 +27,8 @@ spec:
     - name: containers
       expression: >-
         object.spec.containers +
-        object.spec.?initContainers.orValue([])
+        object.spec.?initContainers.orValue([]) +
+        object.spec.?ephemeralContainers.orValue([])
   validations:
     - expression: >-
         variables.containers.all(c, c.image.startsWith('ghcr.io/mm-weber/dhc/'))
