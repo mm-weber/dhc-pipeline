@@ -19,7 +19,8 @@
 #     ::error file=<path relative to root>::lint-carried: ... (Req 7.14)
 #     naming the file at fault.
 # Case 1 holds a folder that matches: exit 0 and the summary line with its
-# counts.
+# counts. Case 2 holds the first fault, a carried file with one byte changed
+# after its line was written: exit 1 and that file's annotation alone.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -44,6 +45,19 @@ expect() { # name, expected rc, actual rc, output, needles...
     if ! grep -qF -- "$n" <<<"$out"; then fail "$name" "missing '$n'" "$out"; return; fi
   done
   pass "$name"
+}
+# one_line: true when ONE line of the output starts with the given start and
+# holds every needle. A file on one line and its criterion on another is no
+# annotation that names the file, so needles spread over the output do not
+# count.
+one_line() { # output, line start, needles...
+  local out="$1" start="$2" line n; shift 2
+  while IFS= read -r line; do
+    [[ "$line" == "$start"* ]] || continue
+    for n in "$@"; do [[ "$line" == *"$n"* ]] || continue 2; done
+    return 0
+  done <<<"$out"
+  return 1
 }
 
 # fresh: a sandbox whose root holds policies/ as described above. CARRIED is
@@ -80,12 +94,22 @@ Carried unedited from a made-up upstream of the sandbox.
 EOF
   (cd "$CARRIED" && sha256sum deny-alpha.yaml deny-beta.yaml > SHA256SUMS)
 }
-# matches: true when the carried folder's SHA256SUMS holds exactly the given
-# file names, in order, and sha256sum finds each of them as recorded. Each
-# sandbox is read back with it before the script is judged
+# listed: true when the carried folder's SHA256SUMS names exactly the given
+# files, in order
+listed() { # file names...
+  [ "$(awk '{print $2}' "$CARRIED/SHA256SUMS")" = "$(printf '%s\n' "$@")" ]
+}
+# as_recorded: true when sha256sum finds the given carried file as its line
+# in SHA256SUMS records it; false when the file differs or has no line
+as_recorded() { # file name
+  (cd "$CARRIED" && awk -v f="$1" '$2 == f' SHA256SUMS | sha256sum --check --quiet --strict >/dev/null 2>&1)
+}
+# matches: true when SHA256SUMS names exactly the given files, in order, and
+# sha256sum finds each of them as recorded. Each sandbox is read back with
+# these three before the script is judged
 matches() { # file names...
-  [ "$(awk '{print $2}' "$CARRIED/SHA256SUMS")" = "$(printf '%s\n' "$@")" ] \
-    && (cd "$CARRIED" && sha256sum --check --quiet --strict SHA256SUMS >/dev/null 2>&1)
+  listed "$@" || return 1
+  local f; for f in "$@"; do as_recorded "$f" || return 1; done
 }
 # run: the script on the sandbox's root. out is its standard output alone,
 # where the contract puts every verdict. all is that with standard error
@@ -118,6 +142,38 @@ elif [ "$out" != "$summary" ]; then
   fail "$name" "exit=$rc; standard output is not exactly the one line '$summary'" "$seen"
 elif [ "$errors" -ne 0 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted none: every carried file matches" "$seen"
 else expect "$name" 0 "$rc" "$seen"; fi
+
+# 2: a carried file with one byte changed fails by name (Req 7.14). A carried
+# file someone edits is this repository's own text under upstream's name, so
+# the smallest edit must fail: one byte of deny-beta.yaml, the last letter of
+# its name, changed after SHA256SUMS was written, its line left as it was.
+# The edit is read back first: SHA256SUMS still names the two files alone,
+# sha256sum still finds deny-alpha.yaml as recorded and no longer
+# deny-beta.yaml, and deny-beta.yaml has its old size and differs from its
+# copy taken before the edit in exactly one byte. Then exit 1, exactly one
+# ::error line over both streams, the annotation of
+# policies/upstream-vpol/deny-beta.yaml on standard output from its start
+# through the lint's name, holding Req 7.14. deny-alpha.yaml matches, and
+# README.md and own-rule.yaml are not judged, so none of them is named on
+# either stream; and no summary line, since a fault was found
+fresh
+cp "$CARRIED/deny-beta.yaml" "$SB/deny-beta.yaml.before"
+sed -i 's/^  name: deny-beta$/  name: deny-betz/' "$CARRIED/deny-beta.yaml"
+run
+name="a carried file with one byte changed fails by name: one annotation of policies/upstream-vpol/deny-beta.yaml citing Req 7.14, no other file named, no summary line, exit 1"
+start="::error file=policies/upstream-vpol/deny-beta.yaml::lint-carried:"
+errors=$(grep -c '^::error' <<<"$all")
+if ! listed deny-alpha.yaml deny-beta.yaml || ! as_recorded deny-alpha.yaml || as_recorded deny-beta.yaml \
+  || [ "$(wc -c <"$CARRIED/deny-beta.yaml")" -ne "$(wc -c <"$SB/deny-beta.yaml.before")" ] \
+  || [ "$(cmp -l "$SB/deny-beta.yaml.before" "$CARRIED/deny-beta.yaml" 2>/dev/null | wc -l)" -ne 1 ]; then
+  fail "$name" "the sandbox edit did not go in: SHA256SUMS does not name the two files alone, deny-alpha.yaml is not as recorded, deny-beta.yaml still is, or deny-beta.yaml does not differ from its copy before the edit in exactly one byte"
+elif ! one_line "$out" "$start" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '(Req 7.14)'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: deny-beta.yaml's changed byte is the one fault" "$seen"
+elif grep -qE 'deny-alpha\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
+  fail "$name" "exit=$rc; deny-alpha.yaml, README.md or own-rule.yaml is named over both streams: deny-alpha.yaml matches, and the two others are not judged" "$seen"
+elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
