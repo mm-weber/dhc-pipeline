@@ -6211,3 +6211,39 @@ first re-attestation after the merge.
 published verification recipe, `trivy image --vex openvex.json ...`, on each
 image as a consumer would, in the checkout and its environment, without the
 flags or the check: a start of Trivy that the widened 6.70 covers.
+
+## 2026-12-16: the consumer smoke checks Trivy's environment, the workflow lint refuses settings that steer a tool (batch 3 pull request B, #545)
+
+*No image changes. Conductor track requirements-check_20261122, plan 2.4,
+slices 67 to 69; the owner's answers of 2026-12-16 on the two points #536
+left open; Req 7.10 widened in #544.*
+
+**What is built.** `scripts/consumer-smoke.sh` runs `scripts/trivy-env-check.sh`
+on the root before the published recipe and refuses to run it while a
+`TRIVY_` setting other than the declared database address is in the step's
+environment (Req 6.70); the recipe already ran in an empty folder, so no file
+of the repository reached it, and its commands stay as published.
+`scripts/lint-workflow-policy.sh` refuses a `TRIVY_` or `XDG_` name, `HOME`,
+`BASH_ENV` or an exported shell function set in a job's or a step's `env:`
+block, assigned in a step's run text, written to `$GITHUB_ENV` as `NAME=value`
+or `NAME<<EOF`, or exported with `export -f` or `declare -fx`, unless the
+policy file declares it (Req 7.10). No workflow sets such a name today below
+the top level.
+
+**Live, on #545.** The drill commit 8467fbc0 set `XDG_CACHE_HOME:
+/tmp/empty-cache` on build.yml's step "Trivy scan (VEX + accepted risk)".
+Validate run 49774957841 was red at its step "workflow schedule + permissions
+vs policy file (Req 7.10)" with `lint-workflow-policy: build.yml: job
+'release' step 'Trivy scan (VEX + accepted risk)' sets 'XDG_CACHE_HOME' in its
+env block, a variable that steers a tool from outside the scripts, and
+workflows.build.yml.env does not declare it (Req 7.10)`. Commit 38b79d6e put
+build.yml back as on main. The smoke's check first runs live at the next
+daily rescan, with the declared address set.
+
+**Found on the way.** The same drill commit built the hardened-app canary
+(build run 49774957777), and its scan gate was red, not because of the drill:
+five HIGH findings in Go's standard library at v1.27.4, CVE-2026-97044,
+CVE-2026-97047, CVE-2026-97048, CVE-2026-97049 and CVE-2026-97053, each fixed
+in Go 1.26.12 and 1.27.5, were in Trivy's database by then. This morning's
+builds of #536 did not report them. Every image whose binaries were built with
+Go 1.27.4 carries them; Renovate's #502 moves the toolchain to 1.27.5.
