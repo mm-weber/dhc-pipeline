@@ -46,7 +46,11 @@
 # the root, as lint-governance-policy.sh refuses a root that is not a
 # directory; no summary line, no annotation. Case 14 holds a call with a
 # second argument: refused with exit 2 and the usage line alone, as
-# lint-governance-policy.sh refuses it; nothing judged.
+# lint-governance-policy.sh refuses it; nothing judged. Case 15 holds that
+# the check reads no name out of sha256sum's report: under a stand-in
+# sha256sum that quotes a name holding a space in its --check report, as
+# the runner's newer one does, case 12's sandbox still gives the name's
+# annotation alone, and case 2's still gives its one changed file.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -59,6 +63,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-carried.sh"
+REAL_SHA256SUM=$(command -v sha256sum)
 FAILURES=0
 SANDBOXES=()
 trap 'rm -rf "${SANDBOXES[@]}"' EXIT
@@ -165,6 +170,46 @@ one_fault() { # name, the file at fault under the carried folder, why it is the 
   elif [ -n "$named" ]; then fail "$name" "exit=$rc; $named is named over both streams, though it matches or is not judged" "$seen"
   elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
   else expect "$name" 1 "$rc" "$seen"; fi
+}
+# quoting_sha256sum: a stand-in for sha256sum written into the sandbox's
+# bin/, outside its root, so it is never judged. It runs the real sha256sum
+# with the same arguments, standard input and standard error, and exits with
+# its exit status. In --check mode it writes each line of the report whose
+# file name holds a space again with that name in single quotes,
+# "'deny gamma.yaml': FAILED" for "deny gamma.yaml: FAILED", as the newer
+# GNU coreutils of the GitHub runner does (validate run 49712533315 on
+# pull request #543); the devcontainer's coreutils 9.1 does not quote. Any
+# other line, and any other mode, is passed on as it is
+quoting_sha256sum() {
+  mkdir -p "$SB/bin"
+  {
+    printf '#!/usr/bin/env bash\nreal=%q\n' "$REAL_SHA256SUM"
+    cat <<'EOF'
+check=0
+for a in "$@"; do
+  case "$a" in --check) check=1 ;; --*) ;; -*c*) check=1 ;; esac
+done
+[ "$check" -eq 1 ] || exec "$real" "$@"
+"$real" "$@" | while IFS= read -r line || [ -n "$line" ]; do
+  if [[ "$line" =~ ^(.*\ .*):\ (OK|FAILED|FAILED\ open\ or\ read)$ ]]; then
+    printf "'%s': %s\n" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  else
+    printf '%s\n' "$line"
+  fi
+done
+exit "${PIPESTATUS[0]}"
+EOF
+  } >"$SB/bin/sha256sum"
+  chmod +x "$SB/bin/sha256sum"
+}
+# run_quoting: run with the sandbox's bin/ first on PATH, so the script
+# finds the stand-in as its sha256sum; PATH is restored behind it, so no
+# other case and no read-back sees the stand-in unless it asks for it
+run_quoting() { # arguments given after the root, if any
+  local saved="$PATH"
+  PATH="$SB/bin:$PATH"
+  run "$@"
+  PATH="$saved"
 }
 
 # 1: a carried folder that matches its SHA256SUMS passes, with the right
@@ -633,6 +678,100 @@ elif [ "$(<"$SB/stderr")" != "$usage" ] || [ "$(wc -l <"$SB/stderr")" -ne 1 ]; t
 elif [ -n "$out" ]; then fail "$name" "exit=$rc; standard output is not empty, where nothing may be judged: no summary line, no annotation" "$seen"
 elif [ "$errors" -ne 0 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted none: a refusal is no annotation" "$seen"
 else expect "$name" 2 "$rc" "$seen"; fi
+
+# 15: the check reads no name out of sha256sum's report (Req 7.14). The
+# report is text for people, and how it writes a name is up to the
+# coreutils at hand: the GitHub runner's newer one writes a name holding a
+# space in single quotes, so a check that reads names out of it finds
+# "'deny gamma.yaml'" where it looks for "deny gamma.yaml". In validate run
+# 49712533315 on pull request #543 that is what broke case 12: the skip of a
+# misnamed file missed the quoted name, and a second annotation read
+# "policies/upstream-vpol/'deny gamma.yaml': differs from its recorded
+# checksum". The devcontainer's coreutils 9.1 writes the name bare, so
+# without the stand-in the two sandboxes below pass: they are case 12's and
+# case 2's. Each is run here with quoting_sha256sum first on PATH. Its first
+# part: case 12's sandbox, a file named outside the set with one byte
+# changed, still gives the name's annotation alone. Its second part: case
+# 2's sandbox, one byte of deny-beta.yaml changed, still gives that file's
+# one annotation saying it differs, so a check that stops reading the
+# report must still find a changed file some other way, from sha256sum's
+# exit status.
+#
+# The first part. The sandbox is read back as in case 12, and the stand-in
+# with it: in the carried folder, the real sha256sum --check --quiet reports
+# 'deny gamma.yaml: FAILED', the stand-in found through PATH reports
+# "'deny gamma.yaml': FAILED" and exits 1 as the real one does. Then case
+# 12's verdict: exit 1 and exactly one ::error line over both streams, the
+# annotation of 'policies/upstream-vpol/deny gamma.yaml' holding the
+# reason, 'letters, digits, dot, dash and underscore', and Req 7.14; none of
+# deny-alpha.yaml, deny-beta.yaml, README.md and own-rule.yaml named;
+# standard error empty; no summary line
+fresh
+quoting_sha256sum
+cat > "$CARRIED/deny gamma.yaml" <<'EOF'
+# a carried policy of the sandbox, made up, a space in its name
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: deny-gamma
+EOF
+(cd "$CARRIED" && sha256sum 'deny gamma.yaml' >> SHA256SUMS)
+cp "$CARRIED/deny gamma.yaml" "$SB/deny gamma.yaml.before"
+sed -i 's/^  name: deny-gamma$/  name: deny-gammz/' "$CARRIED/deny gamma.yaml"
+run_quoting
+name="the check reads no name out of sha256sum's report, a misnamed file with one byte changed: under a sha256sum that quotes the name, one annotation of 'deny gamma.yaml' with the reason and Req 7.14, no other file named, nothing on standard error, no summary line, exit 1"
+start="::error file=policies/upstream-vpol/deny gamma.yaml::lint-carried:"
+reason="letters, digits, dot, dash and underscore"
+errors=$(grep -c '^::error' <<<"$all")
+real_report=$(cd "$CARRIED" && "$REAL_SHA256SUM" --check --quiet SHA256SUMS 2>/dev/null)
+quoted_report=$(cd "$CARRIED" && env PATH="$SB/bin:$PATH" sha256sum --check --quiet SHA256SUMS 2>/dev/null); quoted_rc=$?
+if [ ! -f "$CARRIED/deny gamma.yaml" ] || [ "$(wc -l <"$CARRIED/SHA256SUMS")" -ne 3 ] \
+  || ! [[ "$(sed -n 3p "$CARRIED/SHA256SUMS")" =~ ^[0-9a-f]{64}\ \ deny\ gamma\.yaml$ ]] \
+  || ! as_recorded deny-alpha.yaml || ! as_recorded deny-beta.yaml \
+  || [ "$(wc -c <"$CARRIED/deny gamma.yaml")" -ne "$(wc -c <"$SB/deny gamma.yaml.before")" ] \
+  || [ "$(cmp -l "$SB/deny gamma.yaml.before" "$CARRIED/deny gamma.yaml" 2>/dev/null | wc -l)" -ne 1 ]; then
+  fail "$name" "the sandbox edit did not go in: deny gamma.yaml is missing, SHA256SUMS does not hold three lines with '<sha256>  deny gamma.yaml' third and unescaped, deny-alpha.yaml or deny-beta.yaml is not as recorded, or deny gamma.yaml does not differ from its copy before the edit in exactly one byte"
+elif [ "$real_report" != 'deny gamma.yaml: FAILED' ] || [ "$quoted_report" != "'deny gamma.yaml': FAILED" ] || [ "$quoted_rc" -ne 1 ]; then
+  fail "$name" "the stand-in is not as written: the real sha256sum's report is not 'deny gamma.yaml: FAILED', or the stand-in's, found through PATH, is not \"'deny gamma.yaml': FAILED\" with exit 1" "real: $real_report" "stand-in (exit $quoted_rc): $quoted_report"
+elif ! one_line "$out" "$start" "$reason" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$reason' and '(Req 7.14)'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: the name of deny gamma.yaml is its one annotation, whatever sha256sum's report writes" "$seen"
+elif grep -qE 'deny-alpha\.yaml|deny-beta\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
+  fail "$name" "exit=$rc; deny-alpha.yaml, deny-beta.yaml, README.md or own-rule.yaml is named over both streams: the first two match, and the two others are not judged" "$seen"
+elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
+elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+# The second part. The sandbox is read back as in case 2: SHA256SUMS still
+# names the two files alone, sha256sum still finds deny-alpha.yaml as
+# recorded and no longer deny-beta.yaml, and deny-beta.yaml has its old size
+# and differs from its copy taken before the edit in exactly one byte. Then
+# exit 1 and exactly one ::error line over both streams, the annotation of
+# policies/upstream-vpol/deny-beta.yaml on standard output from its start
+# through the lint's name, holding 'differs' and Req 7.14; none of
+# deny-alpha.yaml, README.md and own-rule.yaml named; standard error empty;
+# no summary line
+fresh
+quoting_sha256sum
+cp "$CARRIED/deny-beta.yaml" "$SB/deny-beta.yaml.before"
+sed -i 's/^  name: deny-beta$/  name: deny-betz/' "$CARRIED/deny-beta.yaml"
+run_quoting
+name="the check reads no name out of sha256sum's report, a carried file with one byte changed: under a sha256sum that quotes names, one annotation of policies/upstream-vpol/deny-beta.yaml saying it differs, citing Req 7.14, no other file named, nothing on standard error, no summary line, exit 1"
+start="::error file=policies/upstream-vpol/deny-beta.yaml::lint-carried:"
+errors=$(grep -c '^::error' <<<"$all")
+if ! listed deny-alpha.yaml deny-beta.yaml || ! as_recorded deny-alpha.yaml || as_recorded deny-beta.yaml \
+  || [ ! -x "$SB/bin/sha256sum" ] \
+  || [ "$(wc -c <"$CARRIED/deny-beta.yaml")" -ne "$(wc -c <"$SB/deny-beta.yaml.before")" ] \
+  || [ "$(cmp -l "$SB/deny-beta.yaml.before" "$CARRIED/deny-beta.yaml" 2>/dev/null | wc -l)" -ne 1 ]; then
+  fail "$name" "the sandbox edit did not go in: SHA256SUMS does not name the two files alone, deny-alpha.yaml is not as recorded, deny-beta.yaml still is, the stand-in is missing, or deny-beta.yaml does not differ from its copy before the edit in exactly one byte"
+elif ! one_line "$out" "$start" "differs" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds 'differs' and '(Req 7.14)'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: deny-beta.yaml's changed byte is the one fault" "$seen"
+elif grep -qE 'deny-alpha\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
+  fail "$name" "exit=$rc; deny-alpha.yaml, README.md or own-rule.yaml is named over both streams: the first matches, and the two others are not judged" "$seen"
+elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
+elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
