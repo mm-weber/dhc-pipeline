@@ -566,10 +566,10 @@ fi
 #    the renderer's header, then the policy phase 1 applied in run
 #    49596694605 (task 1.7) with the sandbox's values. With required the
 #    policy holds exactly one demand more (case 9a, in the image kind since
-#    slice 5.2). The drift between two modes is held in the image kind by
-#    slice 5.3 (plan task 5.3). The declared values below differ from every
-#    part of the releaser's identity, so a render that derives them from the
-#    identity fails.
+#    slice 5.2), and a policy rendered under one mode is drift under another
+#    (case 9c, in the image kind since slice 5.3). The declared values below
+#    differ from every part of the releaser's identity, so a render that
+#    derives them from the identity fails.
 PROV_GOLD=$(mktemp)
 cat > "$PROV_GOLD" <<'GOLD'
 # Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
@@ -802,6 +802,31 @@ for m in report off required; do
   out=$("$RENDER" --check "$SB" 2>&1); rc=$?
   [ "$rc" -eq 0 ] && pass "provenance $m: --check passes the tree rendered under it" || fail "provenance $m: --check passes the tree rendered under it" "exit=$rc" "$out"
 done
+
+# 9c (in the image kind since task 22.6, slice 5.3; Req 7.9; spec FR-10): a
+#     committed policy rendered under another mode is drift. The tree is
+#     rendered under the first mode, the policy file then declares the second
+#     (that edit checked before the verdict is judged), and --check fails
+#     naming policies/verify-catalogue-images.yaml: report and required each
+#     against the other, and off against required.
+while read -r committed declared; do
+  prov_root "$committed"
+  "$RENDER" "$SB" >/dev/null 2>&1
+  sed -i "s/^  provenance: $committed\$/  provenance: $declared/" "$SB/catalogue-policy.yaml"
+  out=$("$RENDER" --check "$SB" 2>&1); rc=$?
+  name="provenance $declared: --check fails naming the policy rendered under $committed"
+  if ! grep -qx "  provenance: $declared" "$SB/catalogue-policy.yaml"; then
+    fail "$name" "the policy file does not declare provenance: $declared"
+  elif [ "$rc" -eq 1 ] && grep -qF "policies/verify-catalogue-images.yaml" <<<"$out"; then
+    pass "$name"
+  else
+    fail "$name" "exit=$rc" "$out"
+  fi
+done <<'EOF'
+report required
+required report
+off required
+EOF
 
 # 9d: a declaration that cannot serve ends the render: one error line naming
 #     the dotted key, nothing written. Under required since slice 4.2.1 (the
