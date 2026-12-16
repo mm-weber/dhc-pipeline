@@ -107,6 +107,11 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [ ] PR A, slice 60: F65, scan-image.sh refuses a Trivy environment variable other than the database's address, naming it (RED/GREEN-196, 196b)
     - [ ] PR A, slice 61: F65, vex-consumer.sh the same (RED/GREEN-197)
     - [ ] PR A, slice 62: a drill, `TRIVY_SKIP_DIRS` on build.yml's scan step, the build red naming it; the next commit removes it
+    - [ ] The owner's answer of 2026-12-16 on the second review of PR A: the conversion of a scan report too, Req 6.70 widened, documents first
+    - [ ] PR A, slice 63: F65, scripts/convert-vuln-report.sh converts a report with the four flags and the refusal (RED/GREEN-204 onwards)
+    - [ ] PR A, slice 64: F65, scripts/reattest.sh converts through it
+    - [ ] PR A, slice 65: F65, build.yml's release attestation converts through it
+    - [ ] PR A, slice 66: one reader of Trivy's environment for the scan, the consumer check and the conversion
 
 ## Phase 3: the fixes (task 20.3)
 
