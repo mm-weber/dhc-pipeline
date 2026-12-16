@@ -1264,6 +1264,26 @@ else
   fail "a BASH_FUNC_trivy%% key in a step's env block fails naming the step and the key" "exit=$rc" "$out"
 fi
 
+# 29 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a job
+# that runs in a container takes the container's env block into every step it
+# runs there, so a steering name set in it is refused as in the job's own env
+# block (case 22), naming the workflow, the job and the name. The review of
+# #545 found it passed (probe P02).
+fresh
+steps_line scan <<'EOF'
+    container:
+      image: alpine
+      env:
+        XDG_CACHE_HOME: /tmp/c
+    steps: [{run: "true"}]
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" XDG_CACHE_HOME; then
+  pass "XDG_CACHE_HOME in a job container's env block fails naming the job and the name"
+else
+  fail "XDG_CACHE_HOME in a job container's env block fails naming the job and the name" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
