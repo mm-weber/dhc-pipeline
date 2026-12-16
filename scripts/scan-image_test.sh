@@ -250,6 +250,17 @@ out=$(cd "$SB" && TRIVY_SKIP_DIRS=usr/share/grafana run --remote --platform linu
 grep -qF "TRIVY_SKIP_DIRS" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
 [ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$SB/argv")"
 
+# 16: when the shared check cannot read the declared address (exit 2), the
+#     scan stops there with exit 2 and Trivy never starts (Req 7.13): the
+#     database's address is set and the policy has no feeds.trivy-db to hold
+#     it to, which is never a pass.
+fresh
+sed -i '/^feeds:/,$d' "$SB/catalogue-policy.yaml"
+out=$(cd "$SB" && TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 run); rc=$?
+[ "$rc" -eq 2 ] && pass "no feeds.trivy-db with the address set: the scan exits 2" || fail "no feeds.trivy-db with the address set: the scan exits 2" "rc=$rc" "$out"
+grep -qF "feeds.trivy-db" <<<"$out" && pass "naming the key" || fail "naming the key" "$out"
+[ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$SB/argv")"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all scan-image tests passed"
