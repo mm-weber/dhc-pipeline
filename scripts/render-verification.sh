@@ -7,8 +7,8 @@
 #
 # Renders:
 #   - policies/verify-catalogue-images.yaml   (Kyverno image policy, Req 2.23;
-#     with `release.provenance: required` it also holds the provenance
-#     attestation with the declared expectations as conditions, Req 2.28)
+#     with `release.provenance: required` it also demands the provenance
+#     attestation with the declared expectations on its predicate, Req 2.28)
 #   - policies/restrict-registries.yaml       (Kyverno registry gate, Req 4.2;
 #     its allowed-image prefix test is on `registry:` and a slash, so a
 #     fork's chart gate admits the fork's namespace; task 14.1)
@@ -75,7 +75,7 @@ roles, required = pol["roles"], pol["required"]
 # Req 2.28, ADR 0005 decision 5 as amended 2026-11-13: only the required mode
 # puts provenance into the admission policy, and then from the declared
 # expectations alone, never derived from the releaser's identity. The order is
-# the order of the rendered conditions; each field is a path inside the
+# the order of the rendered comparisons; each field is a path inside the
 # predicate. The consumer snippet's provenance step compares the same five
 # under report and required (Req 2.25, ADR 0005 decision 2); a mode that is
 # neither, or no key at all, reads as off. A declaration that cannot serve
@@ -152,8 +152,11 @@ attestors_text = "".join(
     f"          url: {rekor}\n"
     for r in named
 )
-attestations_text = ("  attestations:\n" if demanded else "") + "".join(
-    f"    - name: {alias}\n      intoto:\n        type: {PREDICATE[alias]}\n" for alias in demanded
+attest = [(alias, PREDICATE[alias]) for alias in demanded]
+if prov_mode == "required":
+    attest.append(("provenance", SLSA_V1))
+attestations_text = ("  attestations:\n" if attest else "") + "".join(
+    f"    - name: {name}\n      intoto:\n        type: {ptype}\n" for name, ptype in attest
 )
 demands_text = "".join(
     f"    - expression: >-\n"
@@ -163,6 +166,25 @@ demands_text = "".join(
     f"        no {LABEL[alias]} attestation from {' or '.join('the ' + r for r in att[alias])} (Req 2.23)\n"
     for alias in demanded
 )
+if prov_mode == "required":
+    # The releaser alone attests provenance (ADR 0005); the five declared
+    # values are compared on its payload's predicate, in the shape phase 1
+    # ran in Actions on the pair of run 49596694605 (task 1.7). Values are
+    # written as JSON string literals, whose escapes CEL's string literals
+    # share, inside a block scalar, which YAML leaves as written.
+    payload = "extractPayload(image, attestations.provenance).predicate"
+    demands_text += (
+        "    - expression: >-\n"
+        "        variables.refs.all(image,\n"
+        f"          verifyAttestationSignatures(image, attestations.provenance, [attestors.{attestor(sig_role)}]) > 0 &&\n"
+        + " &&\n".join(
+            f"          {payload}.{field} == {json.dumps(provenance['expectations'][name], ensure_ascii=False)}"
+            for name, field in EXPECTATIONS
+        )
+        + ")\n"
+        "      message: >-\n"
+        "        no SLSA provenance attestation from the releaser with the five declared values (Req 2.28)\n"
+    )
 
 kyverno_text = f"""# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
 # verification section (Req 7.8); do not edit: edit the policy file and
