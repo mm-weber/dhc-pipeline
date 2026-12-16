@@ -399,6 +399,25 @@ Files: scripts/scan-image.sh, vex-consumer.sh, lint-accepted-risk.sh, lint-log-a
 - govulncheck's vulnerability database address is not declared under `feeds` in catalogue-policy.yaml (Req 7.13); build.yml runs govulncheck with its default.
 - docs/live-evidence.md's paragraph "Rows no drill reaches" still lists 7.15, whose row reads exercised since 2026-12-10.
 
+### Pull request A, the owner's decision B of 2026-12-15 (review finding 2)
+
+The review of pull request A (#536) measured that the three flags close Trivy's own files and policy, but not its environment: with `--config ''`, `--ignorefile` and `--ignore-policy ''` given, `TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`, `TRIVY_IGNORE_STATUS` and `TRIVY_SCANNERS` each took a report from 22 findings to 0, and `TRIVY_VEX` applied a VEX document of its own to an image with no compiled one (readings/batch3-pr-a-review-2026-12-15). A variable set in a job's or a step's `env:` block under an undeclared name passes every check. Example: one line `TRIVY_SKIP_DIRS: usr/share/grafana` in the env of build.yml's step "Trivy scan (VEX + accepted risk)" would empty grafana's scan.
+
+The owner chose B of four (A leave it, the documents naming the gap; B refuse where Trivy starts; C override the measured options one by one; D extend the workflow lint to job and step blocks): Req 6.70 reworded in this documents pull request, then in pull request A:
+
+8. **The scan refuses a Trivy variable** (scripts/scan-image.sh; RED/GREEN-196, and 196b for the address let through). Any environment variable whose name starts with `TRIVY_` other than `TRIVY_DB_REPOSITORY`, the database's address that build.yml and rescan.yml set from the policy file, fails the scan before Trivy starts, naming each one (Req 6.70, 2.26).
+9. **The consumer check the same** (scripts/vex-consumer.sh; RED/GREEN-197).
+10. **A drill**: a commit sets `TRIVY_SKIP_DIRS` in the env of build.yml's scan step on a pull request that builds an image; the build is red naming the variable; the next commit removes it.
+
+The second review of pull request A (2026-12-15) found that Trivy also starts outside the two scripts, to convert a scan report into the image's vulnerability attestation (build.yml's release step, `trivy convert --format cosign-vuln`, and `scripts/reattest.sh` in the daily re-attestation), and that the database's address passed with any value. Measured on Trivy 0.77.0 offline on 2026-12-16: a `trivy.yaml` with `severity: [CRITICAL]` or `TRIVY_SEVERITY` cut a signed record of 22 findings to 6; a `trivy.yaml` `ignorefile:`, a `.trivyignore`, `TRIVY_IGNOREFILE` or `TRIVY_IGNORE_POLICY` each removed a finding; with `--config ''`, `--ignorefile ''`, `--ignore-policy ''` and `--severity` given, none did. The owner's answer of 2026-12-16 (option A of three: include it in pull request A; a separate pull request after it; leave it named): Req 6.70 widened in this documents pull request, then in pull request A:
+
+11. **One script converts a report** (scripts/convert-vuln-report.sh; RED/GREEN-204 onwards): `trivy convert --format cosign-vuln` with the four flags, the severities read from the policy file, and the refusal of a Trivy variable as in the scan.
+12. **The re-attestation calls it** (scripts/reattest.sh).
+13. **The release calls it** (build.yml's step that attests each manifest's scan report).
+14. **One reader of Trivy's environment** for the scan, the consumer check and the conversion, so the refusal is written once.
+
+Environment routes not named `TRIVY_` (`XDG_CACHE_HOME` pointing Trivy at an empty database, `BASH_ENV` running code before a script) are named in the documents; the owner has not decided on them.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.
