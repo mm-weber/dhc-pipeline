@@ -140,6 +140,16 @@ jobs:
       - name: runtime account lint (Req 1.4)
         run: scripts/lint-accounts.sh
 
+      # Req 7.14 (FR-17, task 22.5): every file of a folder carried from a
+      # third party under policies/, today policies/pod-security-vpol/, has
+      # its line in that folder's SHA256SUMS and matches it, and every line
+      # names a file of the folder. A carried file is upstream's text,
+      # unedited; one changed here would be this repository's text under
+      # upstream's name. A fault fails naming the file. Before the self-tests
+      # below, which apply these files.
+      - name: carried policies match their recorded checksums (Req 7.14)
+        run: scripts/lint-carried.sh
+
       # Pin + sha256 live in the script (Req 7.5). Invoked by path because the
       # install and the tests share this step, and GITHUB_PATH only reaches
       # the steps after it.
@@ -381,6 +391,9 @@ jobs:
 
       - name: render-verification unit tests (Req 7.8, 7.9)
         run: scripts/render-verification_test.sh
+
+      - name: carried policy check unit tests (Req 7.14)
+        run: scripts/lint-carried_test.sh
 
       - name: lint-workflow-policy unit tests (Req 7.10)
         run: scripts/lint-workflow-policy_test.sh

@@ -59,7 +59,7 @@ example to `Deny`.
 
 ## Moving to a newer commit
 
-A hand step, never automatic: take the folder at the new commit, copy its
+A hand step, never automatic (register row M35 of `docs/CONVENTIONS.md`): take the folder at the new commit, copy its
 policy files over these (a policy upstream adds comes along, one it removes
 goes), write `SHA256SUMS` again with `sha256sum` inside this folder, update
 the commit and the table above, and run the self-test and the chart gate

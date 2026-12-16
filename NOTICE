@@ -35,6 +35,15 @@ own LICENSE and NOTICE.md). This repository, which owns the registry
 namespace ghcr.io/mm-weber/dhc, is the copy of the licence that Apache-2.0
 section 4(a) requires to accompany the redistributed work.
 
+Kyverno policies: policies/pod-security-vpol/
+The nineteen policy files in that folder are the Kyverno project's
+published policies for the restricted Pod Security Standard, from
+https://github.com/kyverno/policies, folder pod-security-vpol, commit
+16957b00faccdec146dc85a6c62a6b27799ba912, carried unedited (the folder's
+README.md lists each file's upstream path; SHA256SUMS holds each to its
+text). Licensed under the Apache License, Version 2.0, upstream's LICENSE at
+that commit; a copy of the licence is in LICENSES/Apache-2.0.txt.
+
 "Docker", "Docker Hardened Images" and "DHI" are Docker, Inc.'s names, used
 here only to describe the origin of the substrate. This catalogue is not
 affiliated with, sponsored by or endorsed by Docker, Inc.
