@@ -296,15 +296,22 @@ def emit(rel_path, text):
 emit(KYVERNO_REL, kyverno_text)
 
 # The registry gate (Req 4.2): workloads run only images under the declared
-# namespace. Rendered so the glob and the namespace can never disagree; the
-# rule's shape (pattern over containers and initContainers, Pod-matched, with
-# kyverno's autogen covering Deployment templates) is unchanged from the
-# hand-written policy it replaces, and policies/tests/ keeps proving it.
+# namespace. Rendered so the prefix and the namespace can never disagree.
+# In Kyverno's current kind, a policies.kyverno.io/v1 ValidatingPolicy, since
+# phase 3 of track kyverno-policy-kinds_20261209 (task 22.4): Kyverno 1.20
+# runs only the new kinds and refuses a kyverno.io/v1 ClusterPolicy at load.
+# The old glob `{registry}/*` is now a prefix test on `{registry}/`, over the
+# same two container lists, containers and initContainers;
+# `?initContainers.orValue([])` drops an absent list rather than erroring on
+# it, as the old pattern's `=(initContainers)` anchor did. Pods only, and no
+# autogen field: Kyverno generates the same check for a Deployment's pod
+# template (and the other pod controllers) by default, in 1.19.2 and 1.20.0
+# alike (task 1.2). policies/tests/ keeps proving it.
 registry_text = f"""# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
 # verification section (Req 7.8); do not edit: edit the policy file and
 # re-render. validate.yml fails on any drift (Req 7.9).
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: restrict-registries
   annotations:
@@ -315,24 +322,26 @@ metadata:
       namespace {registry} (Req 4.2). Anything else (upstream defaults,
       docker.io, unqualified references) is rejected at the gate.
 spec:
-  validationFailureAction: Enforce
-  background: false
-  rules:
-    - name: check-registry
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      validate:
-        message: >-
-          Only images from {registry} are allowed (Req 4.2).
-        pattern:
-          spec:
-            =(initContainers):
-              - image: "{registry}/*"
-            containers:
-              - image: "{registry}/*"
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers +
+        object.spec.?initContainers.orValue([])
+  validations:
+    - expression: >-
+        variables.containers.all(c, c.image.startsWith('{registry}/'))
+      message: >-
+        Only images from {registry} are allowed (Req 4.2).
 """
 emit(REGISTRY_REL, registry_text)
 
