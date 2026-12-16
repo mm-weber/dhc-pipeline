@@ -31,7 +31,7 @@ image:
 
 # UID/GID 65532 (Req 4.3); the chart defaults to 1000, which no catalogue image
 # has an account for. runAsNonRoot is NOT a chart default at pod level and the
-# policy gate reads it there (policies/require-nonroot.yaml), so it is stated
+# policy gate reads it there (policies/pod-security-vpol/), so it is stated
 # here rather than inherited. seccompProfile RuntimeDefault is a chart default
 # and merges in.
 podSecurityContext:
