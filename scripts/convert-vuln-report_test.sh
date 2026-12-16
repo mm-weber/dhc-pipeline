@@ -96,6 +96,16 @@ out=$(cd "$SB/elsewhere" && PATH="$SB/bin:$PATH" "$CONVERT" "$SB/report.json" "$
 [ "$rc" -eq 0 ] && pass "given a root: the conversion exits 0" || fail "given a root: the conversion exits 0" "rc=$rc" "$out"
 follows "--severity gets the root's aperture, in its order" --severity "CRITICAL,HIGH,MEDIUM"
 
+# 4: the database address is checked against the root's policy too, not the
+#    starting folder's (Req 7.13): there the folder declares a mirror, the root
+#    the address TRIVY_DB_REPOSITORY holds, and the conversion goes ahead.
+fresh
+mkdir "$SB/elsewhere"
+sed 's#trivy-db: .*#trivy-db: mirror.example/trivy-db:2#' "$SB/catalogue-policy.yaml" > "$SB/elsewhere/catalogue-policy.yaml"
+out=$(cd "$SB/elsewhere" && TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 PATH="$SB/bin:$PATH" "$CONVERT" "$SB/report.json" "$SB/vuln.json" "$SB" 2>&1); rc=$?
+[ "$rc" -eq 0 ] && pass "the root's database address, not the folder's: the conversion exits 0" || fail "the root's database address, not the folder's: the conversion exits 0" "rc=$rc" "$out"
+[ "$(head -n 1 "$SB/argv" 2>/dev/null)" = "convert" ] && pass "and trivy convert is called" || fail "and trivy convert is called" "$(argv)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all convert-vuln-report tests passed"
