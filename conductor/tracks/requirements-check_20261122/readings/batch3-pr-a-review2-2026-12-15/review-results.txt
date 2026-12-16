@@ -1,0 +1,125 @@
+# review2 probe outputs, 2026-12-15 (HEAD 4b12851). Trivy 0.77.0, --network none, DB copy of m55/cache.
+
+## scan-image.sh refusal and cache-dir probes (probe.sh)
+
+A baseline (std)                                               rc=0 total=22 CVE-2022-28346 shown=1
+B TRIVY_SKIP_DIRS=/usr/lib/python3                             rc=1 NO REPORT: ::error::scan-image: the environment sets TRIVY_SKIP_DIRS, Trivy settings other than TRIVY_DB_REPOSITORY, which can hide findings, so probe/x was not scanned (Req 6.70); that digest has no usable scan result (Req 2.26)
+C trivy_skip_dirs=/usr/lib/python3 (lowercase)                 rc=0 total=22 CVE-2022-28346 shown=1
+D Trivy_Skip_Dirs=/usr/lib/python3 (mixed case)                rc=0 total=22 CVE-2022-28346 shown=1
+E BASH_FUNC_compgen%% + TRIVY_SKIP_DIRS                        rc=0 total=0 CVE-2022-28346 shown=0
+F BASH_ENV=bashenv.sh + TRIVY_SKIP_DIRS                        rc=0 total=0 CVE-2022-28346 shown=0
+G XDG_CACHE_HOME=/xdg/real (control)                           rc=0 total=22 CVE-2022-28346 shown=1
+H XDG_CACHE_HOME=/xdg/empty (empty bolt db)                    rc=0 total=0 CVE-2022-28346 shown=0
+
+## trivy convert --format cosign-vuln (build.yml:1338, reattest.sh:223 shape)
+
+control: rc=0 vulnerabilities in attested predicate=22
+TRIVY_SEVERITY=CRITICAL: rc=0 vulnerabilities in attested predicate=6
+TRIVY_IGNORE_STATUS=fixed: rc=0 vulnerabilities in attested predicate=22
+TRIVY_IGNORE_UNFIXED=true: rc=0 vulnerabilities in attested predicate=22
+trivy.yaml severity: [CRITICAL] in cwd: rc=0 vulnerabilities in attested predicate=6
+
+TRIVY_SEVERITY=CRITICAL, --severity CRITICAL,HIGH given: rc=0 vulnerabilities=22 
+trivy.yaml severity, --config '' given: rc=0 vulnerabilities=22 
+TRIVY_VEX=/v/list.json (alias suppresses CVE-2022-28346): rc=0 vulnerabilities=22 
+TRIVY_PKG_TYPES=os: rc=0 vulnerabilities=22 
+
+## alias as suppression key / string alias
+
+(see vexalias/out-list.json)
+
+## grafana 13.1.11 skip-dirs
+
+{"g1":"noskip rc=0\nusr/share/grafana/bin/grafana [gobinary]: 2","g2":"skip rc=0\n"}
+
+## F66 cross-copies
+
+PASSED F66 (10):
+  CVE-2026-100349 <- citation of CVE-2026-100351 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100351-the-gr)
+  CVE-2026-100352 <- citation of CVE-2026-100353 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100353-the-gr)
+  CVE-2026-42151 <- citation of CVE-2026-84445 (triage/LOG.md#2026-09-18-not-affected-cve-2026-84445-no-bina)
+  CVE-2026-100351 <- citation of CVE-2026-100353 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100353-the-gr)
+  CVE-2026-100349 <- citation of CVE-2026-100353 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100353-the-gr)
+  CVE-2026-100353 <- citation of CVE-2026-100349 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100349-the-gr)
+  CVE-2026-100352 <- citation of CVE-2026-100349 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100349-the-gr)
+  CVE-2026-100353 <- citation of CVE-2026-100351 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100351-the-gr)
+  CVE-2026-100351 <- citation of CVE-2026-100349 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100349-the-gr)
+  CVE-2026-100352 <- citation of CVE-2026-100351 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100351-the-gr)
+REFUSED (20):
+  CVE-2026-100351 <- citation of CVE-2026-100352 (triage/LOG.md#2026-10-23-not-affected-cve-2026-100352-the-gr)
+  CVE-2026-100353 <- citation of CVE-2026-42151 (triage/LOG.md 2026-07-26)
+  CVE-2026-84445 <- citation of CVE-2026-100349 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100349-the-gr)
+  CVE-2026-100349 <- citation of CVE-2026-100352 (triage/LOG.md#2026-10-23-not-affected-cve-2026-100352-the-gr)
+  CVE-2026-100352 <- citation of CVE-2026-42151 (triage/LOG.md 2026-07-26)
+  CVE-2026-100353 <- citation of CVE-2026-84445 (triage/LOG.md#2026-09-18-not-affected-cve-2026-84445-no-bina)
+  CVE-2026-42151 <- citation of CVE-2026-100349 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100349-the-gr)
+  CVE-2026-84445 <- citation of CVE-2026-100351 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100351-the-gr)
+  CVE-2026-100351 <- citation of CVE-2026-42151 (triage/LOG.md 2026-07-26)
+  CVE-2026-100352 <- citation of CVE-2026-84445 (triage/LOG.md#2026-09-18-not-affected-cve-2026-84445-no-bina)
+  CVE-2026-42151 <- citation of CVE-2026-100351 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100351-the-gr)
+  CVE-2026-84445 <- citation of CVE-2026-100352 (triage/LOG.md#2026-10-23-not-affected-cve-2026-100352-the-gr)
+  CVE-2026-100349 <- citation of CVE-2026-42151 (triage/LOG.md 2026-07-26)
+  CVE-2026-100351 <- citation of CVE-2026-84445 (triage/LOG.md#2026-09-18-not-affected-cve-2026-84445-no-bina)
+  CVE-2026-42151 <- citation of CVE-2026-100352 (triage/LOG.md#2026-10-23-not-affected-cve-2026-100352-the-gr)
+  CVE-2026-84445 <- citation of CVE-2026-100353 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100353-the-gr)
+  CVE-2026-100349 <- citation of CVE-2026-84445 (triage/LOG.md#2026-09-18-not-affected-cve-2026-84445-no-bina)
+  CVE-2026-100353 <- citation of CVE-2026-100352 (triage/LOG.md#2026-10-23-not-affected-cve-2026-100352-the-gr)
+  CVE-2026-42151 <- citation of CVE-2026-100353 (triage/LOG.md#2026-10-21-not-affected-cve-2026-100353-the-gr)
+  CVE-2026-84445 <- citation of CVE-2026-42151 (triage/LOG.md 2026-07-26)
+
+## F66 cases
+
+== h1: rc=0
+   lint-log-anchors: 15 statement citation(s) resolve to LOG.md headings
+== dated: rc=0
+   lint-log-anchors: 15 statement citation(s) resolve to LOG.md headings
+== alias_str: rc=0
+   lint-log-anchors: 15 statement citation(s) resolve to LOG.md headings
+== alias_word: rc=1
+   ::error file=triage/vex/CVE-2026-100352.openvex.json::LOG anchor (Req 9.18): statement CVE-2026-100352 (not_affected, vulnerable_code_not_in_execute_path) cites 'triage/LOG.md#2026-09-18-not-affected-cve-2026-84445-no-binary-in-the-grafana-image-builds-an-xds-server-186-225', and no cited section names its CVE id CVE-2026-100352
+   lint-log-anchors: 1 vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)
+== control_unrelated: rc=1
+   ::error file=triage/vex/CVE-2026-100352.openvex.json::LOG anchor (Req 9.18): statement CVE-2026-100352 (not_affected, vulnerable_code_not_in_execute_path) cites 'triage/LOG.md#2026-09-18-not-affected-cve-2026-84445-no-binary-in-the-grafana-image-builds-an-xds-server-186-225', and no cited section names its CVE id CVE-2026-100352
+   lint-log-anchors: 1 vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)
+== name_int: rc=1
+     File "/usr/lib/python3.11/re/__init__.py", line 260, in escape
+       pattern = str(pattern, 'latin1')
+                 ^^^^^^^^^^^^^^^^^^^^^^
+   TypeError: decoding to str: need a bytes-like object, int found
+== alias_upper_ghsa: rc=0
+   lint-log-anchors: 15 statement citation(s) resolve to LOG.md headings
+
+== alias_word: rc=0
+   lint-log-anchors: 15 statement citation(s) resolve to LOG.md headings
+== control_unrelated: rc=1
+   ::error file=triage/vex/CVE-2026-100352.openvex.json::LOG anchor (Req 9.18): statement CVE-2026-100352 (not_affected, vulnerable_code_not_in_execute_path) cites 'triage/LOG.md#2026-09-18-not-affected-cve-2026-84445-no-binary-in-the-grafana-image-builds-an-xds-server-186-225', and no cited section names its CVE id CVE-2026-100352
+
+## mutations
+
+{
+ "S1_denylist4": "all scan-image tests passed",
+ "L3_summary": "all lint-log-anchors tests passed",
+ "L4_all_justifications": "FAIL slug in notes\n1 test(s) failed",
+ "L1_substring": "all lint-log-anchors tests passed",
+ "L2_heading_only": "all lint-log-anchors tests passed\n real tree: ::error file=triage/vex/CVE-2026-42151.openvex.json::LOG anchor (Req 9.18): statement CVE-2026-42151 (not_affected, vulnerable_code_not_in_execute_path) cites 'triage/LOG.md 2026-07-26', and no cited section names its CVE id CVE-2026-42151 or an alias; the claim must cite the evidence for this CVE (Req 6.15)\nlint-log-anchors: 1 vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)",
+ "V2_denylist1": "all vex-consumer tests passed",
+ "V1_vexdir_only": "all vex-consumer tests passed"
+}
+
+{
+ "S2_local_only": "all scan-image tests passed",
+ "V3_local_only": "all vex-consumer tests passed",
+ "V3_local_only_consumer_smoke_suite": "all consumer-smoke tests passed"
+}
+
+## consumer-smoke under TRIVY_SKIP_DIRS
+
+rc=1
+::error::consumer-smoke: the authoritative consumer (trivy) could not be run on ghcr.io/acme/dhc/grafana@sha256:aaaa: ::error::vex-consumer: the environment sets TRIVY_SKIP_DIRS, Trivy settings other than TRIVY_DB_REPOSITORY, which can hide findings, so ghcr.io/acme/dhc/grafana@sha256:aaaa was not scanned (Req 6.70)
+--- smoke.md lines:
+8:  - step 4: `trivy image --vex openvex.json --show-suppressed --severity `: ok
+11:- trivy (authoritative): not measured
+
+## lint-workflow-policy heredoc
+
+rc=0 lint-workflow-policy: every workflow schedule, dispatch input, environment value, permissions block and job runner matches catalogue-policy.yaml
