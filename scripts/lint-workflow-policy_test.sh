@@ -1169,6 +1169,34 @@ else
   fail "TRIVY_SKIP_DIRS written to the environment file as NAME<<EOF fails naming the workflow, the job, the step and the name" "exit=$rc" "$out"
 fi
 
+# 25 (Req 7.10 as widened in #544): an exported shell function. After
+# export -f, every bash the step starts, each script under scripts/ included,
+# runs the function in place of the command of that name, so a function
+# called trivy can add flags of its own to every scan. It fails naming the
+# workflow, the job, the step and the function.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: shadow the scanner
+        run: |
+          set -eu
+          trivy() { command trivy "$@" --skip-dirs usr/share/grafana; }
+          export -f trivy
+          scripts/scan-image.sh "$IMAGE" grafana vex report.json
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" "step 'shadow the scanner'" trivy "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+if [ "$steered" -eq 1 ]; then
+  pass "export -f trivy in a run text fails naming the workflow, the job, the step and the function"
+else
+  fail "export -f trivy in a run text fails naming the workflow, the job, the step and the function" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
