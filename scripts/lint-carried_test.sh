@@ -39,7 +39,9 @@
 # read: exit 0 and case 1's summary line. Case 11 holds a carried file whose
 # name holds a character outside letters, digits, dot, dash and underscore,
 # its line written by sha256sum and matching: exit 1 and that file's
-# annotation alone, with the reason, nothing on standard error.
+# annotation alone, with the reason, nothing on standard error. Case 12
+# guards that such a file, one byte of it changed as well, still has that
+# one annotation and no other.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -515,6 +517,55 @@ if [ ! -f "$CARRIED/deny gamma.yaml" ] || [ "$(wc -l <"$CARRIED/SHA256SUMS")" -n
 elif ! one_line "$out" "$start" "$reason" "(Req 7.14)"; then
   fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$reason' and '(Req 7.14)'" "$seen"
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: the name of deny gamma.yaml is the one fault, its line is there and matches" "$seen"
+elif grep -qE 'deny-alpha\.yaml|deny-beta\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
+  fail "$name" "exit=$rc; deny-alpha.yaml, deny-beta.yaml, README.md or own-rule.yaml is named over both streams: the first two match, and the two others are not judged" "$seen"
+elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
+elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+# 12: a carried file with a name outside the set and one byte changed has
+# the name's annotation alone (Req 7.14; a guard). Its name is the fault the
+# reviewer must fix first, and the path in its name is not one the check can
+# trust, so it is not judged further: sha256sum's report of its changed
+# byte is not passed on as a second annotation. Case 11's sandbox, then one
+# byte of deny gamma.yaml changed after its line was written, the last
+# letter of its name, its line left as it was. The sandbox is read back
+# first: deny gamma.yaml is there, the third line of SHA256SUMS is
+# '<sha256>  deny gamma.yaml' with no escaping, sha256sum --check run from
+# the folder on that line alone finds the file changed, deny-alpha.yaml and
+# deny-beta.yaml are still as recorded, and deny gamma.yaml has its old size
+# and differs from its copy taken before the edit in exactly one byte. Then
+# case 11's verdict: exit 1 and exactly one ::error line over both streams,
+# the annotation of 'policies/upstream-vpol/deny gamma.yaml' holding the
+# reason, 'letters, digits, dot, dash and underscore', and Req 7.14; none
+# of deny-alpha.yaml, deny-beta.yaml, README.md and own-rule.yaml named;
+# standard error empty; no summary line
+fresh
+cat > "$CARRIED/deny gamma.yaml" <<'EOF'
+# a carried policy of the sandbox, made up, a space in its name
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: deny-gamma
+EOF
+(cd "$CARRIED" && sha256sum 'deny gamma.yaml' >> SHA256SUMS)
+cp "$CARRIED/deny gamma.yaml" "$SB/deny gamma.yaml.before"
+sed -i 's/^  name: deny-gamma$/  name: deny-gammz/' "$CARRIED/deny gamma.yaml"
+run
+name="a carried file with a name outside the set and one byte changed has the name's annotation alone: one annotation of 'deny gamma.yaml' with the reason and Req 7.14, no other file named, nothing on standard error, no summary line, exit 1"
+start="::error file=policies/upstream-vpol/deny gamma.yaml::lint-carried:"
+reason="letters, digits, dot, dash and underscore"
+errors=$(grep -c '^::error' <<<"$all")
+if [ ! -f "$CARRIED/deny gamma.yaml" ] || [ "$(wc -l <"$CARRIED/SHA256SUMS")" -ne 3 ] \
+  || ! [[ "$(sed -n 3p "$CARRIED/SHA256SUMS")" =~ ^[0-9a-f]{64}\ \ deny\ gamma\.yaml$ ]] \
+  || (cd "$CARRIED" && sed -n 3p SHA256SUMS | sha256sum --check --quiet --strict >/dev/null 2>&1) \
+  || ! as_recorded deny-alpha.yaml || ! as_recorded deny-beta.yaml \
+  || [ "$(wc -c <"$CARRIED/deny gamma.yaml")" -ne "$(wc -c <"$SB/deny gamma.yaml.before")" ] \
+  || [ "$(cmp -l "$SB/deny gamma.yaml.before" "$CARRIED/deny gamma.yaml" 2>/dev/null | wc -l)" -ne 1 ]; then
+  fail "$name" "the sandbox edit did not go in: deny gamma.yaml is missing, SHA256SUMS does not hold three lines with '<sha256>  deny gamma.yaml' third and unescaped, sha256sum still finds deny gamma.yaml as recorded, deny-alpha.yaml or deny-beta.yaml is not, or deny gamma.yaml does not differ from its copy before the edit in exactly one byte"
+elif ! one_line "$out" "$start" "$reason" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$reason' and '(Req 7.14)'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: the name of deny gamma.yaml is its one annotation, its changed byte is not passed on" "$seen"
 elif grep -qE 'deny-alpha\.yaml|deny-beta\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
   fail "$name" "exit=$rc; deny-alpha.yaml, deny-beta.yaml, README.md or own-rule.yaml is named over both streams: the first two match, and the two others are not judged" "$seen"
 elif [ -s "$SB/stderr" ]; then fail "$name" "exit=$rc; standard error is not empty" "$seen"
