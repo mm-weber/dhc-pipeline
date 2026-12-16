@@ -65,8 +65,10 @@ snippet() { sed -n "/$1/,/$2/p" "$3"; } # begin-regex end-regex file
 #    container lists, a signature from one attestor alone: keyless, under the
 #    declared issuer and the releaser's identity. The demand is read in the
 #    form task 1.6 measured, `<images>.all(i, verifyImageSignatures(i,
-#    [attestors.<one>]) > 0)`. The structure is read from the parsed YAML, the
-#    hardcode as text, as case 1b does for the registry policy.
+#    [attestors.<one>]) > 0)`. Its attestations name the SPDX SBOM by its
+#    predicate type (since slice 5.1b; case 2 holds who must sign it). The
+#    structure is read from the parsed YAML, the hardcode as text, as case 1b
+#    does for the registry policy.
 ivp_parsed() { # question rendered-policy: exit 0 when the parsed structure answers yes
   python3 - "$@" <<'PY'
 import re, sys, yaml
@@ -74,6 +76,8 @@ question, rendered = sys.argv[1:3]
 ns = "ghcr.io/acme/imgs"
 issuer = "https://issuer.example/oidc"
 releaser = "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main"
+SPDX = "https://spdx.dev/Document"
+NAME = r"[A-Za-z_]\w*" # a CEL identifier: an attestor or attestation name with a hyphen is not one (task 1.7)
 def no(why):
     print(why); sys.exit(1)
 def flat(text): # an expression with its whitespace taken out
@@ -98,33 +102,74 @@ if question == "match":
         no(f"a {kind} with spec.matchImageReferences {got!r}: wanted the one glob {ns}/*")
     sys.exit(0)
 vals = spec.get("validations")
-calls = [v for v in (vals or []) if isinstance(v, dict) and "verifyImageSignatures" in str(v.get("expression"))]
-if len(calls) != 1:
-    no(f"a {kind} with {len(calls)} validation(s) calling verifyImageSignatures, spec.validations {vals!r}: wanted one")
-form = re.fullmatch(r"(?P<over>.+?)\.all\((?P<v>[A-Za-z_]\w*),verifyImageSignatures\((?P=v),\[attestors\.(?P<a>[A-Za-z_]\w*)\]\)>0\)",
-                    flat(calls[0].get("expression")))
-if not form:
-    no(f"the signature's validation is {calls[0].get('expression')!r}: wanted <images>.all(i, verifyImageSignatures(i, [attestors.<one>]) > 0)")
-if question == "signature":
-    named = [a for a in (spec.get("attestors") or []) if isinstance(a, dict) and a.get("name") == form["a"]]
+def not_releaser(name): # why attestor `name` is not the releaser's keyless identity alone; None when it is
+    named = [a for a in (spec.get("attestors") or []) if isinstance(a, dict) and a.get("name") == name]
     if len(named) != 1:
-        no(f"attestor {form['a']!r} is declared {len(named)} time(s), spec.attestors {spec.get('attestors')!r}")
+        return f"attestor {name!r} is declared {len(named)} time(s), spec.attestors {spec.get('attestors')!r}"
     cosign, want = named[0].get("cosign"), [{"subject": releaser, "issuer": issuer}]
     if (not isinstance(cosign, dict) or any(k in cosign for k in ("key", "certificate"))
             or not isinstance(cosign.get("keyless"), dict) or cosign["keyless"].get("identities") != want):
-        no(f"attestor {form['a']!r} is {named[0]!r}: wanted cosign.keyless.identities {want!r}, no key and no certificate")
-    sys.exit(0)
-if question == "reach":
-    over = form["over"]
-    ref = re.fullmatch(r"variables\.([A-Za-z_]\w*)", over)
+        return f"attestor {name!r} is {named[0]!r}: wanted cosign.keyless.identities {want!r}, no key and no certificate"
+    return None
+def unread(over): # the images a demand is made over, and which of the three container lists they do not read
+    ref = re.fullmatch(rf"variables\.({NAME})", over)
     if ref:
         defs = [flat(v.get("expression")) for v in (spec.get("variables") or []) if isinstance(v, dict) and v.get("name") == ref[1]]
         if len(defs) != 1:
             no(f"variable {ref[1]!r} is declared {len(defs)} time(s), spec.variables {spec.get('variables')!r}")
         over = defs[0]
-    missing = [w for w in ("images.containers", "initContainers", "ephemeralContainers") if w not in over]
+    return over, [w for w in ("images.containers", "initContainers", "ephemeralContainers") if w not in over]
+if question in ("signature", "reach"):
+    calls = [v for v in (vals or []) if isinstance(v, dict) and "verifyImageSignatures" in str(v.get("expression"))]
+    if len(calls) != 1:
+        no(f"a {kind} with {len(calls)} validation(s) calling verifyImageSignatures, spec.validations {vals!r}: wanted one")
+    form = re.fullmatch(rf"(?P<over>.+?)\.all\((?P<v>{NAME}),verifyImageSignatures\((?P=v),\[attestors\.(?P<a>{NAME})\]\)>0\)",
+                        flat(calls[0].get("expression")))
+    if not form:
+        no(f"the signature's validation is {calls[0].get('expression')!r}: wanted <images>.all(i, verifyImageSignatures(i, [attestors.<one>]) > 0)")
+    if question == "signature":
+        why = not_releaser(form["a"])
+        if why:
+            no(why)
+        sys.exit(0)
+    over, missing = unread(form["over"])
     if missing:
         no(f"the signature is demanded over {over!r}, which does not read {' and '.join(missing)}")
+    sys.exit(0)
+# the SPDX SBOM (slice 5.1b): declared in spec.attestations by its predicate
+# type, demanded by one validation in the form tasks 1.6 and 1.7 measured,
+# `<images>.all(i, verifyAttestationSignatures(i, attestations.<spdx>,
+# [attestors.<one>]) > 0)`
+atts = spec.get("attestations")
+spdx = [a for a in (atts or []) if isinstance(a, dict) and isinstance(a.get("intoto"), dict) and a["intoto"].get("type") == SPDX]
+if question == "sbom-type":
+    if len(spdx) != 1 or spdx[0] != {"name": spdx[0].get("name"), "intoto": {"type": SPDX}}:
+        no(f"a {kind} with spec.attestations {atts!r}: wanted one entry of intoto.type {SPDX}, holding its name and that type alone")
+    sys.exit(0)
+if question in ("sbom", "sbom-one", "sbom-releaser"):
+    names = [a["name"] for a in spdx if isinstance(a.get("name"), str)]
+    demands = [v for v in (vals or []) if isinstance(v, dict)
+               and any(re.search(rf"attestations\.{re.escape(n)}(?!\w)", flat(v.get("expression"))) for n in names)]
+    if len(demands) != 1:
+        no(f"a {kind} with {len(demands)} validation(s) verifying an attestation of type {SPDX}, spec.attestations {atts!r}: wanted one")
+    expr = flat(demands[0].get("expression"))
+    form = re.fullmatch(rf"(?P<over>.+?)\.all\((?P<v>{NAME}),verifyAttestationSignatures\((?P=v),attestations\.(?P<t>{NAME}),"
+                        rf"\[(?P<list>attestors\.{NAME}(?:,attestors\.{NAME})*)\]\)>0\)", expr)
+    if not form or form["t"] not in names:
+        no(f"the SBOM's validation is {demands[0].get('expression')!r}: wanted <images>.all(i, verifyAttestationSignatures(i, attestations.<spdx>, [attestors.<one>]) > 0)")
+    if question == "sbom":
+        over, missing = unread(form["over"])
+        if missing:
+            no(f"the SBOM is demanded over {over!r}, which does not read {' and '.join(missing)}")
+        sys.exit(0)
+    if question == "sbom-one":
+        listed = form["list"].split(",")
+        if len(listed) != 1:
+            no(f"the SBOM's call lists {len(listed)} attestors, {listed}: wanted one")
+        sys.exit(0)
+    whys = [w for w in (not_releaser(n) for n in dict.fromkeys(re.findall(rf"attestors\.({NAME})", expr))) if w]
+    if whys:
+        no("; ".join(whys))
     sys.exit(0)
 no(f"unknown question {question}")
 PY
@@ -143,6 +188,7 @@ name|is named verify-catalogue-images
 match|matches image references on ghcr.io/acme/imgs/* alone
 signature|demands the signature from one attestor alone, keyless, under the declared issuer and the releaser's identity
 reach|demands the signature of every image in containers, initContainers and ephemeralContainers
+sbom-type|declares the SPDX SBOM attestation by its predicate type https://spdx.dev/Document
 EOF
 grep -qF "mm-weber" "$POL" && fail "policy artifact has no out-of-band hardcode" || pass "policy artifact has no out-of-band hardcode"
 
@@ -214,6 +260,23 @@ EOF
   grep -qF "mm-weber" "$RR" && fail "registry policy has no out-of-band hardcode" || pass "registry policy has no out-of-band hardcode"
   grep -q "render-verification" "$RR" && pass "registry policy says it is rendered" || fail "registry policy says it is rendered"
 fi
+
+# 2 (in the image kind since task 22.6, slice 5.1b; Req 2.23; spec FR-8):
+#    role separation in the verification policy. The SPDX SBOM is demanded of
+#    every image by one validation, and every attestor that validation names
+#    is the releaser's keyless identity under the declared issuer: the
+#    re-attester's attestor is named nowhere in it.
+# 2b: a single role is one attestor in the call. In the old kind that was a
+#    set without `count` (RequiredCount is the number of entries, measured
+#    2026-09-03); in the image kind the call lists one attestor, and `> 0`
+#    asks for one verified attestation from it (ADR 0006).
+while IFS='|' read -r question name; do
+  if why=$(ivp_parsed "$question" "$POL" 2>&1); then pass "verification policy $name"; else fail "verification policy $name" "$why"; fi
+done <<'EOF'
+sbom|demands the SPDX SBOM attestation of every image in containers, initContainers and ephemeralContainers, in one validation
+sbom-releaser|demands the SPDX SBOM from the releaser's keyless identity under the declared issuer alone, the re-attester's attestor named nowhere in it
+sbom-one|demands the single-role SPDX SBOM from one attestor in the call
+EOF
 
 # 3: snippets rendered between markers in both docs, from policy values
 for doc in "$SB/README.md" "$SB/docs/user-manual.md"; do
