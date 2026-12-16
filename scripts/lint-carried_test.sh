@@ -44,7 +44,9 @@
 # one annotation and no other. Case 13 holds a root with no policies/
 # folder: refused with exit 2 and one usage line on standard error naming
 # the root, as lint-governance-policy.sh refuses a root that is not a
-# directory; no summary line, no annotation.
+# directory; no summary line, no annotation. Case 14 holds a call with a
+# second argument: refused with exit 2 and the usage line alone, as
+# lint-governance-policy.sh refuses it; nothing judged.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -140,8 +142,8 @@ matches() { # file names...
 # behind it, unmarked, where an ::error line on either stream is counted.
 # seen is the same with each line of standard error marked, and is what a
 # failure shows: a script that is not there says so on standard error alone
-run() {
-  out=$("$LINT" "$SB/root" 2>"$SB/stderr"); rc=$?
+run() { # arguments given after the root, if any
+  out=$("$LINT" "$SB/root" "$@" 2>"$SB/stderr"); rc=$?
   all=$(printf '%s' "${out:+$out$'\n'}"; cat "$SB/stderr")
   seen=$(printf '%s' "${out:+$out$'\n'}"; sed 's/^/stderr: /' "$SB/stderr")
 }
@@ -602,6 +604,33 @@ elif ! one_line "$(<"$SB/stderr")" "$start" "$SB/root" "no policies/ folder"; th
   fail "$name" "exit=$rc; no line of standard error starts with '$start' and holds the root '$SB/root' and 'no policies/ folder'" "$seen"
 elif [ "$errlines" -ne 1 ]; then fail "$name" "exit=$rc; standard error holds $errlines lines, wanted the one refusal" "$seen"
 elif [ -n "$out" ]; then fail "$name" "exit=$rc; standard output is not empty, where nothing was judged: no summary line, no annotation" "$seen"
+elif [ "$errors" -ne 0 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted none: a refusal is no annotation" "$seen"
+else expect "$name" 2 "$rc" "$seen"; fi
+
+# 14: a call with a second argument is refused, exit 2 (Req 7.14). The
+# script takes one root; a word after it is a call its usage line does not
+# describe, and taken in silence it would leave the caller believing it was
+# read. The refusal follows lint-governance-policy.sh, which refuses more
+# than one argument with the one line 'usage: lint-governance-policy.sh
+# [root]' on standard error and exit 2. The call is a fresh sandbox's root,
+# a root the script can judge and whose files all match, and the word
+# 'extra' behind it. The sandbox is read back first: SHA256SUMS names
+# deny-alpha.yaml and deny-beta.yaml alone and sha256sum finds both as
+# recorded, so a script that took the root and dropped the word would
+# print case 1's summary line. Then standard error is exactly the one line
+# 'usage: lint-carried.sh [root]'; standard output is empty, so nothing was
+# judged, no summary line and no annotation; no ::error line on either
+# stream; and exit 2
+fresh
+run extra
+name="a call with a second argument is refused: exit 2, standard error exactly 'usage: lint-carried.sh [root]', nothing on standard output, no ::error line"
+usage="usage: lint-carried.sh [root]"
+errors=$(grep -c '^::error' <<<"$all")
+if ! matches deny-alpha.yaml deny-beta.yaml; then
+  fail "$name" "the sandbox is not as written: SHA256SUMS does not name deny-alpha.yaml and deny-beta.yaml alone, or sha256sum does not find them as recorded"
+elif [ "$(<"$SB/stderr")" != "$usage" ] || [ "$(wc -l <"$SB/stderr")" -ne 1 ]; then
+  fail "$name" "exit=$rc; standard error is not exactly the one line '$usage'" "$seen"
+elif [ -n "$out" ]; then fail "$name" "exit=$rc; standard output is not empty, where nothing may be judged: no summary line, no annotation" "$seen"
 elif [ "$errors" -ne 0 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted none: a refusal is no annotation" "$seen"
 else expect "$name" 2 "$rc" "$seen"; fi
 
