@@ -30,7 +30,7 @@ podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
 containerSecurityContext:
-  allowPrivilegeEscalation: false
+  allowPrivilegeEscalation: true
   readOnlyRootFilesystem: true
   capabilities:
     drop:
