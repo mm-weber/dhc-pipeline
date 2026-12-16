@@ -78,11 +78,11 @@ Dependency: phase 2 merged, the owner's go. Task 22.4. FR-2 to FR-4, FR-6, FR-10
 
 ### Tasks
 
-- [ ] **3.1 RED and GREEN: the renderer writes the new kind**: RED in `scripts/render-verification_test.sh`: the case that reads the rendered registry policy expects a `ValidatingPolicy` naming the sandbox's namespace. GREEN: the renderer's text for this file; `--check` green on this repository after a re-render
-- [ ] **3.2 RED and GREEN: the self-test's rows**: this policy's rows in their new form, and the committed rendering that satisfies them
-- [ ] **3.3 RED and GREEN: a Deployment that fails** (FR-4): a new fixture with an image outside the namespace in a pod template
-- [ ] **3.4 RED and GREEN: ephemeral containers** (FR-6, open question 3): a fixture with a foreign image in that list. Dropped if the owner answers with today's two lists
-- [ ] **3.5 RED and GREEN: the drift case** (FR-10): the suite's hand-edit case, whose edit rests on the old glob text, follows the new text
+- [x] **3.1 RED and GREEN: the renderer writes the new kind** (2026-12-16: 44745ec, 735ce97): RED in `scripts/render-verification_test.sh`: the case that reads the rendered registry policy expects a `ValidatingPolicy` naming the sandbox's namespace. GREEN: the renderer's text for this file; `--check` green on this repository after a re-render
+- [x] **3.2 RED and GREEN: the self-test's rows** (2026-12-16: b1bf8c5, 51f79f4; the old manifest's rows moved out, ba8c146): this policy's rows in their new form, and the committed rendering that satisfies them
+- [x] **3.3 RED and GREEN: a Deployment that fails** (2026-12-16: b4b36a5, a guard proved by mutation) (FR-4): a new fixture with an image outside the namespace in a pod template
+- [x] **3.4 RED and GREEN: ephemeral containers** (2026-12-16: 29c1589, 96314d5) (FR-6, open question 3): a fixture with a foreign image in that list. Dropped if the owner answers with today's two lists
+- [x] **3.5 RED and GREEN: the drift case** (2026-12-16: 4c3e70a, first, a refactor green before and after) (FR-10): the suite's hand-edit case, whose edit rests on the old glob text, follows the new text
 - [ ] **3.6 The documents, the live exercise, the record**: as 2.2 to 2.4, for this policy and for the rendering; ledger rows 4.2, 7.8 and 7.9; one live refusal by the chart gate and one by the drift check
 - [ ] **3.7 The pull request**; the owner merges (checkpoint)
 
