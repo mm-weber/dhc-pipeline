@@ -140,28 +140,20 @@ jobs:
             policy: policies/verify-catalogue-images.yaml
             rows: enumeration
           - kyverno: '1.19.2'
-            label: image kind report, every digest
-            policy: spike/verify-catalogue-images.image-kind.report.yaml
+            label: phase 5's shipped rendering (task 22.6), every digest
+            policy: spike/phase5/verify-catalogue-images.shipped.yaml
             rows: enumeration
           - kyverno: '1.20.0'
-            label: image kind report, every digest
-            policy: spike/verify-catalogue-images.image-kind.report.yaml
+            label: phase 5's shipped rendering (task 22.6), every digest
+            policy: spike/phase5/verify-catalogue-images.shipped.yaml
             rows: enumeration
           - kyverno: '1.19.2'
-            label: image kind signature only, every digest
-            policy: spike/verify-catalogue-images.image-kind.signature.yaml
-            rows: enumeration
-          - kyverno: '1.20.0'
-            label: image kind signature only, every digest
-            policy: spike/verify-catalogue-images.image-kind.signature.yaml
-            rows: enumeration
-          - kyverno: '1.19.2'
-            label: image kind required, the pair
-            policy: spike/verify-catalogue-images.image-kind.required.yaml
+            label: phase 5's required rendering (task 22.6), the pair
+            policy: spike/phase5/verify-catalogue-images.required.yaml
             rows: pair
           - kyverno: '1.20.0'
-            label: image kind required, the pair
-            policy: spike/verify-catalogue-images.image-kind.required.yaml
+            label: phase 5's required rendering (task 22.6), the pair
+            policy: spike/phase5/verify-catalogue-images.required.yaml
             rows: pair
     env:
       KYVERNO: ${{ matrix.kyverno }}
