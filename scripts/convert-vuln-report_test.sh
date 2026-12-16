@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Tests for scripts/convert-vuln-report.sh <report.json> <out.json>: the one
+# conversion of a scan report into the image's signed vulnerability record
+# (trivy convert --format cosign-vuln), run by the release (build.yml) and by
+# the daily re-attestation (reattest.sh) alike, so the two cannot drift.
+#
+# Why the flags (Req 6.70; the owner's answer of 2026-12-16, option A): trivy
+# convert reads Trivy's own inputs as a scan does. Measured on Trivy 0.77.0
+# offline that day on a 22-finding report: a trivy.yaml with severity:
+# [CRITICAL], or TRIVY_SEVERITY, cut the signed record to 6; a trivy.yaml
+# ignorefile:, a .trivyignore, TRIVY_IGNOREFILE or TRIVY_IGNORE_POLICY each
+# removed the watched finding from it. With --config '', --ignorefile '',
+# --ignore-policy '' and --severity CRITICAL,HIGH given, all 22 stayed.
+#
+# Trivy itself is stubbed here: what this suite pins is the invocation, not
+# Trivy's conversion.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+CONVERT="$HERE/convert-vuln-report.sh"
+FAILURES=0
+
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+argv() { sed 's/^$/<empty>/' "$SB/argv" 2>/dev/null || echo "<trivy not called>"; }
+# The argument right after a flag, read by line because the stub writes one
+# argument per line: an empty argument is an empty line.
+follows() { # label, flag, the argument that must come next
+  awk -v f="$2" -v v="$3" 'p && $0 == v { found = 1 } { p = ($0 == f) } END { exit !found }' "$SB/argv" 2>/dev/null \
+    && pass "$1" || fail "$1" "$(argv)"
+}
+
+fresh() { # sandbox with a scan report, the policy file and a stub trivy
+  SB=$(mktemp -d)
+  mkdir -p "$SB/bin"
+  printf '{"SchemaVersion":2,"CreatedAt":"2026-08-28T06:00:00Z","Results":[]}\n' > "$SB/report.json"
+  # The aperture comes from the policy file in the working directory
+  # (Req 6.49), as scan-image.sh reads it: the signed record keeps exactly the
+  # severities the catalogue declared.
+  printf 'triage:\n  aperture: [CRITICAL, HIGH]\n  ceilings: {CRITICAL: 30d, HIGH: 90d}\n  kev_ceiling: 14d\n  expiry_warning: 14d\n  kev_feed: https://example.invalid/kev.json\nfeeds:\n  trivy-db: ghcr.io/aquasecurity/trivy-db:2\n' > "$SB/catalogue-policy.yaml"
+  cat > "$SB/bin/trivy" <<'STUB'
+#!/usr/bin/env bash
+# Record the invocation, then write the predicate trivy would have written.
+printf '%s\n' "$@" > "${STUB_ARGV}"
+out=""
+prev=""
+for a in "$@"; do
+  [ "$prev" = "--output" ] && out="$a"
+  prev="$a"
+done
+[ -n "$out" ] && printf '{"scanner":{"uri":"pkg:github/aquasecurity/trivy@v0.77.0"},"scanner_result":[]}\n' > "$out"
+exit 0
+STUB
+  chmod +x "$SB/bin/trivy"
+  export STUB_ARGV="$SB/argv"
+}
+
+run() { # the report and the predicate's path
+  PATH="$SB/bin:$PATH" "$CONVERT" "$SB/report.json" "$SB/vuln.json" 2>&1
+}
+
+# 1: trivy convert writes the cosign-vuln predicate with none of Trivy's own
+#    inputs and the declared aperture, the report last (Req 6.70, 6.49).
+fresh
+out=$(cd "$SB" && run); rc=$?
+[ "$rc" -eq 0 ] && pass "a conversion exits 0" || fail "a conversion exits 0" "rc=$rc" "$out"
+[ "$(head -n 1 "$SB/argv" 2>/dev/null)" = "convert" ] && pass "trivy convert is called" || fail "trivy convert is called" "$(argv)"
+follows "as cosign-vuln"                               --format cosign-vuln
+follows "to the named predicate"                       --output "$SB/vuln.json"
+follows "--config gets an empty argument"              --config ""
+follows "--ignorefile gets an empty argument"          --ignorefile ""
+follows "--ignore-policy gets an empty argument"       --ignore-policy ""
+follows "--severity gets the declared aperture, in its order" --severity "CRITICAL,HIGH"
+[ "$(tail -n 1 "$SB/argv" 2>/dev/null)" = "$SB/report.json" ] && pass "and the report is the final argument" || fail "and the report is the final argument" "$(argv)"
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
+echo "all convert-vuln-report tests passed"
