@@ -1306,6 +1306,39 @@ EOF
   fi
 done
 
+# 31 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a
+# shell line starts every run step it covers, so env NAME=value in front of
+# the shell sets the variable for all of them. Read wherever a shell is
+# named: here a step's own shell (probe P04), then the workflow's defaults
+# (probe P05). rescan.yml's job default, shell: bash {0}, sets nothing and
+# passes beside the first, so each run holds exactly one error.
+fresh
+steps_line scan <<'EOF'
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - name: scan through env
+        shell: env XDG_CACHE_HOME=/tmp/c bash -e {0}
+        run: "true"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'scan through env'" XDG_CACHE_HOME; then
+  pass "XDG_CACHE_HOME set by a step's shell line fails naming the step and the name; shell: bash {0} passes"
+else
+  fail "XDG_CACHE_HOME set by a step's shell line fails naming the step and the name; shell: bash {0} passes" "exit=$rc" "$out"
+fi
+fresh
+printf 'defaults:\n  run:\n    shell: "env BASH_ENV=/tmp/steer.sh bash -e {0}"\n' >> "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/cron.yml" 'y["defaults"] == {"run": {"shell": "env BASH_ENV=/tmp/steer.sh bash -e {0}"}}'; then
+  fail "BASH_ENV set by the workflow's default shell fails naming the name" "the sandbox edit did not go in: cron.yml has no top-level defaults with that shell"
+elif steer_error BASH_ENV; then
+  pass "BASH_ENV set by the workflow's default shell fails naming the name"
+else
+  fail "BASH_ENV set by the workflow's default shell fails naming the name" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
