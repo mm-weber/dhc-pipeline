@@ -83,6 +83,19 @@ grep -qF "TRIVY_SEVERITY" <<<"$out" && pass "naming the variable" || fail "namin
 grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
 [ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(argv)"
 
+# 3: the policy is read from the root the script is given, not from the folder
+#    it starts in: reattest.sh is handed a root (rescan.yml passes .), and a
+#    conversion that read its own folder's policy would sign with whatever
+#    aperture and database address that folder declares. Started in a folder
+#    with no catalogue-policy.yaml, given the sandbox as its root, whose
+#    aperture (with MEDIUM) differs from the repository's.
+fresh
+printf 'triage:\n  aperture: [CRITICAL, HIGH, MEDIUM]\n  ceilings: {CRITICAL: 30d, HIGH: 90d, MEDIUM: 180d}\n  kev_ceiling: 14d\n  expiry_warning: 14d\n  kev_feed: https://example.invalid/kev.json\nfeeds:\n  trivy-db: ghcr.io/aquasecurity/trivy-db:2\n' > "$SB/catalogue-policy.yaml"
+mkdir "$SB/elsewhere"
+out=$(cd "$SB/elsewhere" && PATH="$SB/bin:$PATH" "$CONVERT" "$SB/report.json" "$SB/vuln.json" "$SB" 2>&1); rc=$?
+[ "$rc" -eq 0 ] && pass "given a root: the conversion exits 0" || fail "given a root: the conversion exits 0" "rc=$rc" "$out"
+follows "--severity gets the root's aperture, in its order" --severity "CRITICAL,HIGH,MEDIUM"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all convert-vuln-report tests passed"
