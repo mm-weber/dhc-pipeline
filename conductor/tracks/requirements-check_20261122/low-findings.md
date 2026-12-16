@@ -852,6 +852,10 @@ Decided 2026-12-10 (owner): option 4. Req 6.5 reworded, and triage/README.md say
 
 Decided 2026-12-10 (owner): option 4. Req 6.70 (new). Pull request A passes `--config ''` and an explicit ignore file in both scripts, and measures `--ignore-policy` before deciding whether it needs the same; the by-name check of 6.12 stays as it is. Plan: spec.md, "Plan 2.4, batch 3".
 
+Decided 2026-12-15 (owner): B, on finding 2 of the review of pull request A (#536). Both scripts also refuse to start Trivy while a Trivy environment variable other than `TRIVY_DB_REPOSITORY` is set, naming it; Req 6.70 reworded (the environment amendment of that day). Measured: with the three flags given, `TRIVY_SKIP_DIRS` and three more variables still emptied a report. Plan: spec.md, "Pull request A, the owner's decision B of 2026-12-15".
+
+Decided 2026-12-16 (owner): option A, on the second review of pull request A. The conversion of a scan report into the image's attestation starts Trivy the same way (scripts/convert-vuln-report.sh, called by the release and the re-attestation), and the database's address must be the declared one; Req 6.70 widened. Measured: a `trivy.yaml` with `severity: [CRITICAL]` cut a signed record of 22 findings to 6.
+
 ## F66: The LOG citation is checked for existence, not for its evidence
 
 **Status 2026-12-15: fixed by #536 (batch 3's pull request A), option 2.** scripts/lint-log-anchors.sh refuses a `vulnerable_code_not_in_execute_path` statement when no section it cites names its CVE id or one of its aliases, naming the citation and the CVE; the six statements of today pass. LOG 2026-12-15.

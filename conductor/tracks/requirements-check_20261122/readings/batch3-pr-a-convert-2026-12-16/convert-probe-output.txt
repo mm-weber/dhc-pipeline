@@ -1,0 +1,16 @@
+# trivy convert --format cosign-vuln, Trivy 0.77.0 offline, 2026-12-16; the probe is convert-probe.sh beside this file.
+# report: trivy fs over requirements.txt django==3.2.0, CRITICAL,HIGH; "records" counts the attested predicate's Vulnerabilities; "cve" counts CVE-2022-28346 among them.
+report: 22 findings
+A control                                                      rc=0 records=22 cve=1 
+B flags accepted: --config '' --ignorefile '' --ignore-policy '' --severity rc=0 records=22 cve=1 
+C trivy.yaml severity CRITICAL                                 rc=0 records=6 cve=1 
+C2 same, --config ''                                           rc=0 records=22 cve=1 
+D trivy.yaml ignorefile:                                       rc=0 records=21 cve=0 
+E .trivyignore                                                 rc=0 records=21 cve=0 
+F TRIVY_IGNOREFILE                                             rc=0 records=21 cve=0 
+F2 TRIVY_IGNOREFILE, --ignorefile ''                           rc=0 records=22 cve=1 
+G TRIVY_IGNORE_POLICY                                          rc=0 records=21 cve=0 
+G2 TRIVY_IGNORE_POLICY, --ignore-policy ''                     rc=0 records=22 cve=1 
+H TRIVY_SEVERITY=CRITICAL                                      rc=0 records=6 cve=1 
+H2 TRIVY_SEVERITY=CRITICAL, --severity CRITICAL,HIGH           rc=0 records=22 cve=1 
+I TRIVY_IGNORE_STATUS=fixed                                    rc=0 records=22 cve=1
