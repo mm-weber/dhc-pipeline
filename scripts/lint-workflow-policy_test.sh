@@ -1373,6 +1373,46 @@ for spelling in typeset-fx declare-f-x export-dashdash export-quoted set-a env-c
   fi
 done
 
+# 33 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a line
+# that writes to the environment file sets what it prints there, so one that
+# names a steering variable anywhere is refused, however it is printed: printf
+# with the name as an argument, in the NAME=value form (probe P09) and in the
+# NAME<<DELIMITER form (probe P08). A name that is only read, as in e2e.yml's
+# E2E_KUBECONFIG=$HOME/.kube/config, writes another variable and passes beside
+# the first, so that run holds exactly one error.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: write the cache path
+        run: |
+          set -eu
+          printf '%s=%s\n' XDG_CACHE_HOME /tmp/c >> "$GITHUB_ENV"
+      - name: point at the cluster
+        run: |
+          set -eu
+          echo "E2E_KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'write the cache path'" XDG_CACHE_HOME && ! grep -qF "point at the cluster" <<<"$out"; then
+  pass "XDG_CACHE_HOME printed as an argument into the environment file fails naming the step and the name; \$HOME read beside it passes"
+else
+  fail "XDG_CACHE_HOME printed as an argument into the environment file fails naming the step and the name; \$HOME read beside it passes" "exit=$rc" "$out"
+fi
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: write a startup file
+        run: |
+          set -eu
+          printf '%s<<%s\n%s\n%s\n' BASH_ENV E /tmp/s E >> "$GITHUB_ENV"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'write a startup file'" BASH_ENV; then
+  pass "BASH_ENV printed as an argument in the NAME<<DELIMITER form fails naming the step and the name"
+else
+  fail "BASH_ENV printed as an argument in the NAME<<DELIMITER form fails naming the step and the name" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
