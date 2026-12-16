@@ -218,8 +218,12 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # 0.77.0 offline (second review of #536, finding 3): XDG_CACHE_HOME pointing
     # at an empty database dated to need no update until 2099 gave a scan of 0
     # findings against 22, and Trivy logged no warning. Read here: a job's and a
-    # step's env block. A declared name set there fails above as set again.
+    # step's env block, and a step's run text, searched as for a name set again:
+    # the name directly followed by `=`, not preceded by a letter, a digit, an
+    # underscore, `$` or `{`, so `export HOME=` fails and a read like `$HOME/x`
+    # passes. A declared name set there fails above as set again.
     steers = re.compile(r"TRIVY_|XDG_|BASH_FUNC_|(?:HOME|BASH_ENV)$")
+    steer_assigned = re.compile(r"(?<![A-Za-z0-9_${])((?:TRIVY_|XDG_|BASH_FUNC_)\w*|HOME|BASH_ENV)=")
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict):
             continue
@@ -228,12 +232,15 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                 err(wf, f"job '{job}' sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
         steps = spec.get("steps")
         for pos, step in enumerate(steps if isinstance(steps, list) else [], 1):
-            if not isinstance(step, dict) or not isinstance(step.get("env"), dict):
+            if not isinstance(step, dict):
                 continue
             place = f"job '{job}' step '{step['name']}'" if step.get("name") else f"job '{job}' step {pos}"
-            for name in step["env"]:
+            for name in step["env"] if isinstance(step.get("env"), dict) else []:
                 if steers.match(str(name)) and name not in decl_env:
                     err(wf, f"{place} sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+            for name in dict.fromkeys(steer_assigned.findall(step["run"]) if isinstance(step.get("run"), str) else []):
+                if name not in decl_env:
+                    err(wf, f"{place} sets '{name}' in its run text (it holds '{name}='), a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
 
     def diff_perms(where, actual, wanted):
         actual = actual or {}
