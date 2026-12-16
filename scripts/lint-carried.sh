@@ -22,9 +22,9 @@
 # What it holds today: it finds the carried folders and counts their files,
 # SHA256SUMS and README.md not among them, and names each file whose sha256
 # differs from its line in SHA256SUMS, one changed byte enough, each file
-# that has no line there, and each file a line names that is not in the
-# folder (slices 1 to 4 of plan 4.1,
-# conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
+# that has no line there, every file of a folder without SHA256SUMS among
+# them, and each file a line names that is not in the folder (slices 1 to 5
+# of plan 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
 #
 # Exit 0 with one line on standard output naming how many carried files in
 # how many carried folders were held. Exit 1 with one annotation per fault
@@ -48,8 +48,12 @@ for dir in "$ROOT"/policies/*/; do
   # The names SHA256SUMS lists, the rest of each line behind its sha256.
   # sha256sum --check reads only the lines there are and passes over a file
   # without one in silence, so each file of the folder is held to this list.
+  # A folder whose SHA256SUMS is lost lists nothing, so each of its files is
+  # named for want of its line.
   listed=()
-  while read -r _ name; do listed["$name"]=1; done <"$dir/SHA256SUMS"
+  if [ -f "$dir/SHA256SUMS" ]; then
+    while read -r _ name; do listed["$name"]=1; done <"$dir/SHA256SUMS"
+  fi
   for file in "$dir"/*; do
     [ -f "$file" ] || continue
     base="${file##*/}"
