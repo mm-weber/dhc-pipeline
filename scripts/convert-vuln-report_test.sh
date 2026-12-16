@@ -72,6 +72,17 @@ follows "--ignore-policy gets an empty argument"       --ignore-policy ""
 follows "--severity gets the declared aperture, in its order" --severity "CRITICAL,HIGH"
 [ "$(tail -n 1 "$SB/argv" 2>/dev/null)" = "$SB/report.json" ] && pass "and the report is the final argument" || fail "and the report is the final argument" "$(argv)"
 
+# 2: a Trivy setting in the environment stops the conversion before Trivy
+#    starts, naming it, as it stops the scan (Req 6.70 as widened in #539).
+#    TRIVY_SEVERITY=CRITICAL is the measured route: it cut the signed record
+#    from 22 findings to 6 on 2026-12-16.
+fresh
+out=$(cd "$SB" && TRIVY_SEVERITY=CRITICAL run); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_SEVERITY set: the conversion fails" || fail "TRIVY_SEVERITY set: the conversion fails" "rc=$rc" "$out"
+grep -qF "TRIVY_SEVERITY" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
+grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
+[ ! -e "$SB/argv" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(argv)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all convert-vuln-report tests passed"
