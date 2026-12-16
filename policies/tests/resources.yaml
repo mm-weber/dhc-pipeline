@@ -205,6 +205,40 @@ spec:
             capabilities:
               drop: [ALL]
 ---
+# FR-4 (task 4.4): good-deployment with its container's allowPrivilegeEscalation
+# true, digest-pinned in the namespace: the restricted standard's failing
+# Deployment, which only disallow-privilege-escalation fails
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: escalation-deployment
+spec:
+  selector:
+    matchLabels: {app: hardened-app}
+  template:
+    metadata:
+      labels: {app: hardened-app}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init
+          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: app
+          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: [ALL]
+---
 # F16 probe (review r4.3): the pod says runAsNonRoot, its container says
 # root. A pod-only check passes it; the restricted standard reads every
 # container.

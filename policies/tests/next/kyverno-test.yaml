@@ -468,3 +468,70 @@ results:
                 pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod,
                 pss-proc-mount-pod, pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod]
     result: pass
+  # FR-4 (task 4.4): escalation-deployment, the restricted standard's failing
+  # Deployment, over every policy, from the same kind of run under 1.19.2 and
+  # 1.20 alike. disallow-privilege-escalation reaches its pod template and fails
+  # it; the other twenty pass it.
+  - policy: disallow-privilege-escalation
+    resources: [escalation-deployment]
+    result: fail
+  - policy: require-image-digest
+    resources: [escalation-deployment]
+    result: pass
+  - policy: restrict-registries
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-capabilities-strict
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-proc-mount-strict
+    resources: [escalation-deployment]
+    result: pass
+  - policy: require-run-as-non-root-user
+    resources: [escalation-deployment]
+    result: pass
+  - policy: require-run-as-nonroot
+    resources: [escalation-deployment]
+    result: pass
+  - policy: restrict-seccomp-strict
+    resources: [escalation-deployment]
+    result: pass
+  - policy: restrict-volume-types
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-capabilities
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-host-namespaces
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-host-path
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-host-ports
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-host-probes
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-host-process
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-privileged-containers
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-proc-mount
+    resources: [escalation-deployment]
+    result: pass
+  - policy: disallow-selinux
+    resources: [escalation-deployment]
+    result: pass
+  - policy: restrict-apparmor-profiles
+    resources: [escalation-deployment]
+    result: pass
+  - policy: restrict-seccomp
+    resources: [escalation-deployment]
+    result: pass
+  - policy: restrict-sysctls
+    resources: [escalation-deployment]
+    result: pass
