@@ -3,7 +3,7 @@
 **Track ID:** held-rows_20261211
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-11
-**Status:** [~] phase 0 merged 2026-12-14 (#522, 2d61c98), phase 1 merged 2026-12-15 (#526, 80b322e); the first rescan on main after it still to be read
+**Status:** [x] complete: phase 0 merged 2026-12-14 (#522, 2d61c98), phase 1 merged 2026-12-15 (#526, 80b322e); the first rescan on main after it read on 2026-12-16
 
 ## Overview
 
@@ -53,13 +53,13 @@ Tests in `triage/rescan/status_test.go` and `page_test.go`. The fixture is the e
 - [x] (2026-12-14) `go vet ./...` and `go test ./...` in `triage/rescan` green; every script suite runs in validate
 - [x] (2026-12-14) `yamllint .`; `scripts/lint-conventions.sh`, `scripts/lint-live-evidence.sh .`, `scripts/lint-log-anchors.sh all .`; the link check; green
 - [x] (2026-12-15) The pull request's validate run green on its last commit, 3422cc1, every check green
-- [ ] The first rescan on main after the merge read: the status published, no row marked held on a day every digest is re-attested
+- [x] The first rescan on main after the merge read: the status published, no row marked held on a day every digest is re-attested (2026-12-16: scheduled run 49701578081 on main 8eaa1dd, its step "attest today's reports, re-attest OpenVEX on change (Req 6.42, 6.43)" green; issue #479's body, generated 2026-12-16T02:56:36Z, holds no `held_since`, no `held_reason` and no "not re-attested today")
 
 ## Final verification
 
-- [ ] FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG or this plan
+- [x] FR-1 to FR-7 each have their evidence in a suite, the ledger, the LOG or this plan (tasks 1.1 to 1.11 above; ledger row 6.64's mark still awaits a day a digest is held, as task 1.11 recorded)
 - [x] Two pull requests merged by squash (#522 as 2d61c98, #526 as 80b322e)
-- [ ] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made once the first rescan after #526 is read: not in track smoke-proof_20261215's phase 0 pull request (#529), which was opened before #526 merged and before that rescan could run, but in its next one
+- [x] The closing ticks (this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`) made once the first rescan after #526 is read: not in track smoke-proof_20261215's phase 0 pull request (#529), which was opened before #526 merged and before that rescan could run, but in its next one
 
 ## Deviations log
 

@@ -703,8 +703,9 @@ publish stays complete and verifiable. Reactivation is adding the line back
     capabilities: {drop: [ALL]}
   ```
 
-  Check: `policies/require-nonroot.yaml` (the restricted standard, on the
-  rendered manifests); Check: `test/checks/securitycontext.go` (UID and GID
+  Check: `policies/pod-security-vpol/require-run-as-nonroot.yaml` (with the
+  other eighteen policies of the carried restricted standard, on the rendered
+  manifests); Check: `test/checks/securitycontext.go` (UID and GID
   65532 and the read-only root filesystem, on live pods in the e2e).
 
 - Writable paths get named `emptyDir` mounts, one per path, commented with why
@@ -732,22 +733,35 @@ publish stays complete and verifiable. Reactivation is adding the line back
 - Rendered manifests of every chart are evaluated by the Kyverno policies in
   `policies/`: images referenced by digest, only from the declared registry
   namespace (`catalogue-policy.yaml` `verification.registry`), and every pod
-  meeting the restricted Pod Security Standard (`require-nonroot.yaml`, Kyverno's
-  `validate.podSecurity` at level restricted, version v1.32; finding F16): the
-  pod and every container, init container and ephemeral container. EXAMPLE: a
+  meeting the restricted Pod Security Standard (Kyverno's nineteen published
+  policies of it, carried unedited in `policies/pod-security-vpol/` and held to
+  their checksums, Req 7.14; finding F16): the pod and every container, init
+  container and ephemeral container. EXAMPLE: a
   pod with `runAsNonRoot: true` whose container sets `runAsUser: 0` fails, and
   so does a non-root pod with no seccomp profile. What restricted does not
   check, the exact UID and GID 65532 and a read-only root filesystem, the e2e
   asserts on live pods (Req 5.4), on pull requests only.
   Check: `policies/require-image-digest.yaml`;
   Check: `policies/restrict-registries.yaml`;
-  Check: `policies/require-nonroot.yaml`.
+  Check: `.github/workflows/chart.yml` (the gate's call over
+  `policies/pod-security-vpol/`).
 - The registry policy is rendered from that value by
   `scripts/render-verification.sh` and drift-checked like the verification
   policy (Req 7.8, 7.9; task 14.1), so a fork's gate admits the fork's
   namespace by editing one line; `policies/tests/resources.yaml` names the
   reference namespace literally and is the one fixture that edit touches.
   Check: `scripts/render-verification.sh` (`--check` in validate).
+- A policy carried from a third party sits in a folder of its own directly
+  under `policies/`, as upstream holds it, unedited, with a `README.md` naming
+  its source (repository, commit, licence, each file's upstream path) and a
+  `SHA256SUMS` written by `sha256sum` inside the folder (Req 7.14). A carried
+  file changed here would be this repository's text under another's name, so a
+  failure is mended by restoring upstream's file, never by a new checksum; a
+  move to a newer commit is register row M35. EXAMPLE: one byte changed in
+  `policies/pod-security-vpol/disallow-host-path.yaml` fails validate with
+  `lint-carried: policies/pod-security-vpol/disallow-host-path.yaml: differs
+  from its recorded checksum`.
+  Check: `scripts/lint-carried.sh`.
 - Policy fixtures live in `policies/tests/` and run via `kyverno test` in CI
   (no kyverno binary in the devcontainer: an operating convention, recorded in
   the repository's CLAUDE.md and the design document's Development Process
@@ -906,6 +920,7 @@ the step altogether.
 | M32 | Activate or deactivate a definition: add or remove its directory name in `active_set:` of `catalogue-policy.yaml`, write its product record under `products` or comment it out where it stands with the date and the pull request (Req 7.16), and commit the re-rendered tracking block (`scripts/render-tracking.sh`) in the same pull request; a group moves whole (`docs/user-manual.md`, "Add an image definition" step 5 and "Deactivate a definition", Req 1.13 to 1.16, 1.18) | deliberate | Which images the catalogue stands behind is a decision; what follows it is mechanical: the nightly, a dispatch, Renovate's tracking, the e2e matrix and the daily re-checks all read the list. Example: grafana was deactivated on 2026-10-19 and active again from 2026-11-10 | `active_set` in `catalogue-policy.yaml` | none |
 | M33 | Renew `RENOVATE_TOKEN` and `DHI_TOKEN` (with `DHI_USERNAME`) before they expire and update the repository secrets; the Renovate token with every permission the manual's operator setup row lists (`docs/user-manual.md`, "Operator setup", Req 2.1, 3.14) | deliberate | A token is a credential only its holder can issue: the fine-grained PAT is the owner's, the DHI token a Docker Hub account's. A missed renewal shows by name: the `renovate` step "RENOVATE_TOKEN can read the Dependabot alerts (F14; Req 3.14)" fails with HTTP 401 on an expired token and with HTTP 403 on one renewed without "Dependabot alerts: read"; the `build` step "log in to dhi.io (frontend + builder pulls)" fails when the DHI credentials no longer log in | none: a fork issues its own | none: each token's expiry is read where it is issued (GitHub token settings, dhi.io) |
 | M34 | Move the catalogue to another registry than GitHub's: edit the registry's host at its three workflow places together with their credentials, the step "log in to ghcr.io" of `build.yml` and of `rescan.yml` (its `registry:`, `username:` and `password:`) and the step "give kind nodes ghcr pull credentials" of `e2e.yml`, beside `verification.registry` in `catalogue-policy.yaml` (Req 7.15, task 21.4) | deliberate | Each login passes GitHub's own token (`github.actor`, `GITHUB_TOKEN`), which only GitHub's registry accepts, so a host read from the policy file would move the logins and not the credentials: the owner's decision of 2026-12-09 on task 21.4. A fork that stays on GitHub's registry under its own name keeps the host `ghcr.io` and edits nothing here. A forgotten place shows on main: the first build fails at its push, the first rescan at its login. Another registry is also not measured for `scripts/check-visibility.sh`'s anonymous token path and ADR 0005's provenance storage | `verification.registry`; the three places follow it by hand | none |
+| M35 | Move the carried restricted standard (`policies/pod-security-vpol/`) to a newer commit of `kyverno/policies`: copy the policy files of upstream's `pod-security-vpol` folder at that commit over these, write `SHA256SUMS` again with `sha256sum` inside the folder, update the commit and the table in its `README.md`, and run the self-test and the chart gate under the pin in the pull request (Req 7.14, 4.6; the folder's `README.md`) | deliberate | The standard is the carried text at its commit and must not change unseen: `scripts/lint-carried.sh` fails validate on any file that differs from its line, so a move is a reviewed act; Renovate tracks no such folder. A file upstream adds comes along and is applied at once by the gate's folder argument; one the pinned Kyverno cannot parse turns the self-test red naming it, while the gate's `kyverno apply` drops the whole folder in silence (ADR 0006, point (b)) | none | 2027-06-16 |
 | P2 | Append VEX claims for the new tag on a grafana bump: a published claim stays at its tag (Req 6.22), so a person appends, in a triage session, a statement for the new tag where the claim holds, with its own later timestamp (2026-09-03 for 13.1.5 they were still moved in place, which finding F23 ended on 2026-12-01) | pending automation | The mechanical half is scriptable: a claim whose module version is unchanged by the bump is appended for the new tag; only a changed module version needs a person | none: the intended mechanism is a postUpgradeTask beside `refresh-grafana.sh` | none |
 
 **Automated since the register was decided** (F13's three automations and

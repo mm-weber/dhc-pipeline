@@ -6212,6 +6212,56 @@ published verification recipe, `trivy image --vex openvex.json ...`, on each
 image as a consumer would, in the checkout and its environment, without the
 flags or the check: a start of Trivy that the widened 6.70 covers.
 
+## 2026-12-16: the restricted standard as Kyverno's nineteen published policies, carried unedited (task 22.5, #543)
+
+**What changed.** `policies/require-nonroot.yaml`, Kyverno's built-in
+`validate.podSecurity` at level restricted, version v1.32, is gone: Kyverno
+1.20 runs no built-in check of the standard. In its place the chart gate and
+the self-test apply `policies/pod-security-vpol/`, Kyverno's nineteen
+published `ValidatingPolicy` files of the standard, copied byte for byte from
+`kyverno/policies` at commit 16957b00faccdec146dc85a6c62a6b27799ba912 (fetched
+fresh on 2026-12-16 and equal to phase 1's measured copy), with a record of
+their source and a `SHA256SUMS`. `scripts/lint-carried.sh` holds each file to
+its line in validate (Req 7.14); moving to a newer commit is register row M35.
+
+**The same verdicts.** On the thirteen fixtures of `policies/tests/` the
+carried set gives under 1.19.2 and 1.20.0 the verdict `require-nonroot` gave
+on main under 1.19.2, every one; on the four charts the gate's call passes
+cert-manager 63, grafana 21, hardened-app 21 and valkey 21, fail 0, under
+both. The one difference phase 1 measured, a pod in its own user namespace
+(`hostUsers: false`) that leaves `runAsNonRoot` unset and runs as UID 0, now
+passes; no chart and no fixture sets `hostUsers` (ADR 0006, point (a), the
+owner's answer A of 2026-12-15). The self-test now holds one failing fixture
+per carried policy, fifteen failing their policy alone and four with their
+restricted twin, and `escalation-deployment`, the Deployment that fails the
+standard (FR-4): 693 checks under each version, each new fail row proved by a
+run with its policy's file left out.
+
+**A detour, found by CI and fixed on the branch.** The check's first version
+read file names out of `sha256sum --check`'s report. The runner's sha256sum,
+a newer GNU coreutils than the devcontainer's 9.1, quotes a name holding a
+space there, so validate run 49712533315 named one file twice; the check now
+reads sha256sum's exit status one line at a time, and the suite's case 15
+holds it under a stand-in that quotes the same way (run 49713625388 then
+showed a fault of that case's own read-back, fixed in 17e5367).
+
+**The live exercises.** Commit 72ab910 changed one byte of the carried
+`disallow-host-path.yaml` (its title, "hostPath" to "hostpath"): validate run
+49716736574 red at the step "carried policies match their recorded checksums
+(Req 7.14)", its annotation on `policies/pod-security-vpol/disallow-host-path.yaml`:
+"lint-carried: policies/pod-security-vpol/disallow-host-path.yaml: differs from
+its recorded checksum in policies/pod-security-vpol/SHA256SUMS; a carried file
+is upstream's text, unedited: restore it from upstream at the commit its folder
+records (Req 7.14)". The chart gate stayed green, a title changing no verdict.
+Commit 85c6d50 restored the file. Commit 199455a set the hardened-app chart's
+`allowPrivilegeEscalation` to true: chart gate run 49717105823 red at the step
+"render every chart and gate with kyverno (Req 4.6)", validate run 49717105796
+green with its checksum step, which shows the restore. The job log that names
+the policy is not readable from where this was written; the same call here, on
+that commit's rendering under 1.19.2, printed "policy
+disallow-privilege-escalation -> resource default/Deployment/hardened-app
+failed", pass 20, fail 1. Commit c3df29f restored the chart.
+
 ## 2026-12-16: the consumer smoke checks Trivy's environment, the workflow lint refuses settings that steer a tool (batch 3 pull request B, #545)
 
 *No image changes. Conductor track requirements-check_20261122, plan 2.4,
