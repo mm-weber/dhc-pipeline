@@ -217,15 +217,15 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # widened in #544, the owner's answer of 2026-12-16). Measured on Trivy
     # 0.77.0 offline (second review of #536, finding 3): XDG_CACHE_HOME pointing
     # at an empty database dated to need no update until 2099 gave a scan of 0
-    # findings against 22, and Trivy logged no warning. Read here: a job's and a
-    # step's env block, and a step's run text, searched as for a name set again:
-    # the name directly followed by `=`, or by `<<` (the environment file's
-    # NAME<<DELIMITER form, however the line is printed), not preceded by a
-    # letter, a digit, an underscore, `$` or `{`, so `export HOME=` fails and a
-    # read like `$HOME/x` passes. A declared name set there fails above as set
-    # again. In the run text too: `export -f NAME` or `declare -fx NAME`, an
-    # exported shell function, which every bash the step starts, each script
-    # included, runs in place of the command of that name.
+    # findings against 22, and Trivy logged no warning. Read here: a job's, its
+    # container's and a step's env block, and a step's run text, searched as for
+    # a name set again: the name directly followed by `=`, or by `<<` (the
+    # environment file's NAME<<DELIMITER form, however the line is printed), not
+    # preceded by a letter, a digit, an underscore, `$` or `{`, so `export
+    # HOME=` fails and a read like `$HOME/x` passes. A declared name set there
+    # fails above as set again. In the run text too: `export -f NAME` or
+    # `declare -fx NAME`, an exported shell function, which every bash the step
+    # starts, each script included, runs in place of the command of that name.
     steers = re.compile(r"TRIVY_|XDG_|BASH_FUNC_|(?:HOME|BASH_ENV)$")
     exports_fn = re.compile(r"(?<![\w-])(?:export[ \t]+-f|declare[ \t]+-(?:fx|xf))((?:[ \t]+[A-Za-z_][\w.:-]*)+)")
     steer_assigned = re.compile(r"(?<![A-Za-z0-9_${])((?:TRIVY_|XDG_|BASH_FUNC_)\w*|HOME|BASH_ENV)(=|<<)")
@@ -235,6 +235,10 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         for name in spec["env"] if isinstance(spec.get("env"), dict) else []:
             if steers.match(str(name)) and name not in decl_env:
                 err(wf, f"job '{job}' sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+        container = spec.get("container")
+        for name in container["env"] if isinstance(container, dict) and isinstance(container.get("env"), dict) else []:
+            if steers.match(str(name)) and name not in decl_env:
+                err(wf, f"job '{job}' sets '{name}' in its container's env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
         steps = spec.get("steps")
         for pos, step in enumerate(steps if isinstance(steps, list) else [], 1):
             if not isinstance(step, dict):
