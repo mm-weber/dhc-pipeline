@@ -1339,6 +1339,40 @@ else
   fail "BASH_ENV set by the workflow's default shell fails naming the name" "exit=$rc" "$out"
 fi
 
+# 32 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): an
+# exported shell function in every spelling bash honours, as the review of
+# #545 measured each (probes P20 to P26): typeset -fx, declare -f -x,
+# export -f -- NAME, export -f "NAME", set -a before the definition, the
+# function handed to one command as env 'BASH_FUNC_NAME%%=...', and the same
+# line written to the environment file. Each is refused naming the step and
+# the function. For set -a the error names the function defined after it,
+# not set -a: it is the function that ends up exported, so the line says what.
+shadow_step() {  # shadow_step <line>...: job scan's one step, shadow the scanner, runs set -eu and then these lines
+  { printf '    steps:\n      - name: shadow the scanner\n        run: |\n          set -eu\n'
+    printf '          %s\n' "$@"; } | steps_line scan
+}
+fn='trivy() { command trivy "$@" --skip-dirs usr/share/grafana; }'
+scan='scripts/scan-image.sh "$IMAGE" grafana vex report.json'
+fnvar='BASH_FUNC_trivy%%=() { command trivy "$@" --skip-dirs usr/share/grafana; }'
+for spelling in typeset-fx declare-f-x export-dashdash export-quoted set-a env-command env-file; do
+  fresh
+  case "$spelling" in
+    typeset-fx)      label='typeset -fx trivy';        shadow_step "$fn" 'typeset -fx trivy' "$scan" ;;
+    declare-f-x)     label='declare -f -x trivy';      shadow_step "$fn" 'declare -f -x trivy' "$scan" ;;
+    export-dashdash) label='export -f -- trivy';       shadow_step "$fn" 'export -f -- trivy' "$scan" ;;
+    export-quoted)   label='export -f "trivy"';        shadow_step "$fn" 'export -f "trivy"' "$scan" ;;
+    set-a)           label='set -a, then trivy()';     shadow_step 'set -a' "$fn" "$scan" ;;
+    env-command)     label="env 'BASH_FUNC_trivy%%=...' before a command"; shadow_step "env '$fnvar' $scan" ;;
+    env-file)        label="'BASH_FUNC_trivy%%=...' written to the environment file"; shadow_step "echo '$fnvar' >> \"\$GITHUB_ENV\"" "$scan" ;;
+  esac
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if steer_error "job 'scan'" "step 'shadow the scanner'" trivy; then
+    pass "an exported function ($label) fails naming the step and the function"
+  else
+    fail "an exported function ($label) fails naming the step and the function" "exit=$rc" "$out"
+  fi
+done
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
