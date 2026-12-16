@@ -34,10 +34,19 @@ spec:
           identities:
             - subject: https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main
               issuer: https://token.actions.githubusercontent.com
+    - name: reattester
+      cosign:
+        keyless:
+          identities:
+            - subject: https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main
+              issuer: https://token.actions.githubusercontent.com
   attestations:
     - name: spdxjson
       intoto:
         type: https://spdx.dev/Document
+    - name: openvex
+      intoto:
+        type: https://openvex.dev/ns
   variables:
     - name: refs
       expression: >-
@@ -51,3 +60,7 @@ spec:
         variables.refs.all(image, verifyAttestationSignatures(image, attestations.spdxjson, [attestors.releaser]) > 0)
       message: >-
         no SPDX SBOM attestation from the releaser (Req 2.23)
+    - expression: >-
+        variables.refs.all(image, verifyAttestationSignatures(image, attestations.openvex, [attestors.releaser, attestors.reattester]) > 0)
+      message: >-
+        no OpenVEX attestation from the releaser or the re-attester (Req 2.23)

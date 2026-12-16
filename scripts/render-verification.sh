@@ -136,7 +136,7 @@ def attestor(role):
 # cosign alias (task 1.7) and demanded by one validation over the attestors
 # of its declared roles: one call over that list with `> 0` is one verified
 # attestation from any of them (ADR 0006).
-LABEL = {"spdxjson": "SPDX SBOM"}
+LABEL = {"spdxjson": "SPDX SBOM", "openvex": "OpenVEX"}
 demanded = [alias for alias in LABEL if alias in att]
 named = list(dict.fromkeys([sig_role] + [r for alias in demanded for r in att[alias]]))
 attestors_text = "".join(
