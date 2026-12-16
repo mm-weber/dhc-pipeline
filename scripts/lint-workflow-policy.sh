@@ -232,9 +232,22 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # -e NAME= there sets the variable as the container's env block does.
     options_env = re.compile(r"""(?:^|\s)(?:--env(?:=|\s+)|-e\s+)["']?([A-Za-z_]\w*)=""")
     steer_assigned = re.compile(r"(?<![A-Za-z0-9_${])((?:TRIVY_|XDG_|BASH_FUNC_)\w*|HOME|BASH_ENV)(=|<<)")
+    # A shell line starts every run step it covers, so `env NAME=value bash {0}`
+    # sets the variable for all of them; searched as a run text is. `bash {0}`
+    # sets nothing.
+    def shell_steers(where, shell):
+        if isinstance(shell, str):
+            for name in dict.fromkeys(n for n, _ in steer_assigned.findall(shell)):
+                if name not in decl_env:
+                    err(wf, f"{where} sets '{name}' on its shell line, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+    def default_shell(node):
+        run = node["defaults"].get("run") if isinstance(node.get("defaults"), dict) else None
+        return run.get("shell") if isinstance(run, dict) else None
+    shell_steers("the workflow's default run", default_shell(doc))
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict):
             continue
+        shell_steers(f"job '{job}' default run", default_shell(spec))
         for name in spec["env"] if isinstance(spec.get("env"), dict) else []:
             if steers.match(str(name)) and name not in decl_env:
                 err(wf, f"job '{job}' sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
@@ -250,6 +263,7 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             if not isinstance(step, dict):
                 continue
             place = f"job '{job}' step '{step['name']}'" if step.get("name") else f"job '{job}' step {pos}"
+            shell_steers(place, step.get("shell"))
             for name in step["env"] if isinstance(step.get("env"), dict) else []:
                 if steers.match(str(name)) and name not in decl_env:
                     err(wf, f"{place} sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
