@@ -846,5 +846,20 @@ conv_follows "--ignorefile gets an empty argument" --ignorefile ""
 conv_follows "--ignore-policy gets an empty argument" --ignore-policy ""
 conv_follows "--severity gets the root's aperture, in its order" --severity "CRITICAL,HIGH,MEDIUM"
 
+# 24: a conversion refused before Trivy starts is not told as a failed trivy
+#     convert (Req 6.70). With TRIVY_SEVERITY set, convert-vuln-report.sh
+#     refuses by name and Trivy never runs; the re-attestation fails, carries
+#     that refusal, and its own error line names the conversion of the report,
+#     not "trivy convert failed", which would send the reader to Trivy.
+fresh; new_digest
+out=$(TRIVY_SEVERITY=CRITICAL run); rc=$?
+conv_report="$SB/out/trivy/grafana__${INDEX:7:12}__linux-amd64.json"
+own=$(grep '^::error::reattest: ' <<<"$out")
+[ "$rc" -ne 0 ] && pass "TRIVY_SEVERITY set: the re-attestation fails" || fail "TRIVY_SEVERITY set: the re-attestation fails" "rc=$rc" "$out"
+grep '^::error::convert-vuln-report: ' <<<"$out" | grep -qF "TRIVY_SEVERITY" && pass "carrying the conversion's own refusal, naming the variable" || fail "carrying the conversion's own refusal, naming the variable" "$out"
+[ "$(calls '^trivy convert')" -eq 0 ] && pass "trivy convert never ran" || fail "trivy convert never ran" "$(cat "$STUB_ARGV")"
+! grep -qF "trivy convert failed" <<<"$own" && grep -F "$conv_report" <<<"$own" | grep -qF "conversion" \
+  && pass "its own error line names the conversion of the report, not a failed trivy convert" || fail "its own error line names the conversion of the report, not a failed trivy convert" "own lines: $own"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
