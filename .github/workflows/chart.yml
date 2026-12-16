@@ -48,7 +48,7 @@ jobs:
               kyverno apply \
                 policies/require-image-digest.yaml \
                 policies/restrict-registries.yaml \
-                policies/require-nonroot.yaml \
+                policies/pod-security-vpol/ \
                 --resource /tmp/rendered.yaml || rc=1
             else
               echo "::error::failed to render $d"; rc=1

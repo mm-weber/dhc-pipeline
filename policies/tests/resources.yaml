@@ -205,6 +205,40 @@ spec:
             capabilities:
               drop: [ALL]
 ---
+# FR-4 (task 4.4): good-deployment with its container's allowPrivilegeEscalation
+# true, digest-pinned in the namespace: the restricted standard's failing
+# Deployment, which only disallow-privilege-escalation fails
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: escalation-deployment
+spec:
+  selector:
+    matchLabels: {app: hardened-app}
+  template:
+    metadata:
+      labels: {app: hardened-app}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init
+          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: app
+          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: [ALL]
+---
 # F16 probe (review r4.3): the pod says runAsNonRoot, its container says
 # root. A pod-only check passes it; the restricted standard reads every
 # container.
@@ -241,5 +275,407 @@ spec:
     - name: app
       image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
+        capabilities:
+          drop: [ALL]
+---
+# FR-7 (task 4.3): one Pod per carried policy of ../pod-security-vpol/, named
+# for it: the good pod with the one change that breaks that policy's control
+# (phase 1's probes, task 1.5), its image digest-pinned in the namespace so
+# require-image-digest and restrict-registries pass it. Each fails its policy
+# alone, except four whose baseline policy the standard ties to a restricted
+# twin; those name it.
+# disallow-capabilities-strict: adds CHOWN, which baseline allows and restricted does not
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-capabilities-strict-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          add: [CHOWN]
+          drop: [ALL]
+---
+# disallow-privilege-escalation: allowPrivilegeEscalation: true
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-privilege-escalation-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: true
+        capabilities:
+          drop: [ALL]
+---
+# disallow-proc-mount-strict: procMount Unmasked in a pod with its own user namespace, which
+# exempts it from the baseline's disallow-proc-mount and not from this one
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-proc-mount-strict-pod
+spec:
+  hostUsers: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+        procMount: Unmasked
+---
+# require-run-as-non-root-user: the pod's runAsUser is 0
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-run-as-non-root-user-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 0
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# require-run-as-nonroot: the pod's runAsNonRoot is false
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-run-as-nonroot-pod
+spec:
+  securityContext:
+    runAsNonRoot: false
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# restrict-seccomp-strict: no seccomp profile at pod or container
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-seccomp-strict-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# restrict-volume-types: an nfs volume
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-volume-types-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+  volumes:
+    - name: nfs-vol
+      nfs:
+        server: 10.0.0.1
+        path: /
+---
+# disallow-capabilities: adds SYS_ADMIN; also fails disallow-capabilities-strict, which refuses
+# every added capability the baseline refuses
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-capabilities-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          add: [SYS_ADMIN]
+          drop: [ALL]
+---
+# disallow-host-namespaces: hostNetwork: true
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-host-namespaces-pod
+spec:
+  hostNetwork: true
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# disallow-host-path: a hostPath volume; also fails restrict-volume-types, which admits no hostPath
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-host-path-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+  volumes:
+    - name: host-dir
+      hostPath:
+        path: /tmp
+---
+# disallow-host-ports: a container port with hostPort: 8080
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-host-ports-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      ports:
+        - containerPort: 8080
+          hostPort: 8080
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# disallow-host-probes: a liveness probe with httpGet.host
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-host-probes-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      livenessProbe:
+        httpGet:
+          host: 10.0.0.1
+          path: /
+          port: 8080
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# disallow-host-process: windowsOptions.hostProcess: true on the container
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-host-process-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+        windowsOptions:
+          hostProcess: true
+---
+# disallow-privileged-containers: privileged: true
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-privileged-containers-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+        privileged: true
+---
+# disallow-proc-mount: procMount Unmasked; also fails disallow-proc-mount-strict, which refuses
+# every proc mount the baseline refuses
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-proc-mount-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+        procMount: Unmasked
+---
+# disallow-selinux: the pod's SELinux type is spc_t
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-selinux-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+    seLinuxOptions:
+      type: spc_t
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# restrict-apparmor-profiles: the pod's AppArmor profile is Unconfined
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-apparmor-profiles-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+    appArmorProfile:
+      type: Unconfined
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# restrict-seccomp: the pod's seccomp profile is Unconfined; also fails restrict-seccomp-strict,
+# which refuses every profile the baseline refuses
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-seccomp-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: Unconfined
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+# restrict-sysctls: the unsafe sysctl kernel.msgmax
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pss-sysctls-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+    sysctls:
+      - name: kernel.msgmax
+        value: "65536"
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
         capabilities:
           drop: [ALL]
