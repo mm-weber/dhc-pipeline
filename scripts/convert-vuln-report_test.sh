@@ -28,6 +28,11 @@ follows() { # label, flag, the argument that must come next
   awk -v f="$2" -v v="$3" 'p && $0 == v { found = 1 } { p = ($0 == f) } END { exit !found }' "$SB/argv" 2>/dev/null \
     && pass "$1" || fail "$1" "$(argv)"
 }
+# follows() reads a flag's first appearance only, so a second --ignorefile
+# <file> after the empty one would pass it unseen.
+once() { # flag: given exactly once
+  [ "$(grep -cxF -- "$1" "$SB/argv" 2>/dev/null)" = 1 ] && pass "$1 is given exactly once" || fail "$1 is given exactly once" "$(argv)"
+}
 
 fresh() { # sandbox with a scan report, the policy file and a stub trivy
   SB=$(mktemp -d)
@@ -70,6 +75,7 @@ follows "--config gets an empty argument"              --config ""
 follows "--ignorefile gets an empty argument"          --ignorefile ""
 follows "--ignore-policy gets an empty argument"       --ignore-policy ""
 follows "--severity gets the declared aperture, in its order" --severity "CRITICAL,HIGH"
+for flag in --config --ignorefile --ignore-policy --severity; do once "$flag"; done
 [ "$(tail -n 1 "$SB/argv" 2>/dev/null)" = "$SB/report.json" ] && pass "and the report is the final argument" || fail "and the report is the final argument" "$(argv)"
 
 # 2: a Trivy setting in the environment stops the conversion before Trivy
