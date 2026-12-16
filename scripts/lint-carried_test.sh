@@ -22,7 +22,9 @@
 # counts. Case 2 holds the first fault, a carried file with one byte changed
 # after its line was written: exit 1 and that file's annotation alone. Case 3
 # holds the second, a file in the carried folder with no line in SHA256SUMS:
-# exit 1 and that file's annotation alone.
+# exit 1 and that file's annotation alone. Case 4 holds the third, a line of
+# SHA256SUMS whose file is not in the folder: exit 1 and that file's
+# annotation alone.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -210,6 +212,24 @@ name="a file in the carried folder with no line in SHA256SUMS fails by name: one
 if [ ! -f "$CARRIED/deny-gamma.yaml" ] || ! matches deny-alpha.yaml deny-beta.yaml; then
   fail "$name" "the sandbox is not as written: deny-gamma.yaml is missing, SHA256SUMS does not name deny-alpha.yaml and deny-beta.yaml alone, or sha256sum does not find them as recorded"
 else one_fault "$name" deny-gamma.yaml "deny-gamma.yaml's missing line is the one fault" deny-alpha.yaml deny-beta.yaml README.md own-rule.yaml; fi
+
+# 4: a line of SHA256SUMS whose file is not in the folder fails by name
+# (Req 7.14). A carried file taken away while its line stays makes the record
+# claim a file the gate no longer holds; sha256sum --check says
+# '<file>: FAILED open or read' for it, not '<file>: FAILED'. deny-beta.yaml
+# is deleted after SHA256SUMS was written, and its line is left as it was.
+# The sandbox is read back first: deny-beta.yaml is gone, SHA256SUMS still
+# names deny-alpha.yaml and deny-beta.yaml alone, and sha256sum still finds
+# deny-alpha.yaml as recorded. Then one_fault: the annotation of
+# policies/upstream-vpol/deny-beta.yaml alone. deny-alpha.yaml matches, and
+# README.md and own-rule.yaml are not judged, so none of them is named
+fresh
+rm "$CARRIED/deny-beta.yaml"
+run
+name="a line of SHA256SUMS whose file is not in the folder fails by name: one annotation of policies/upstream-vpol/deny-beta.yaml citing Req 7.14, no other file named, no summary line, exit 1"
+if [ -e "$CARRIED/deny-beta.yaml" ] || ! listed deny-alpha.yaml deny-beta.yaml || ! as_recorded deny-alpha.yaml; then
+  fail "$name" "the sandbox edit did not go in: deny-beta.yaml is still there, SHA256SUMS does not name deny-alpha.yaml and deny-beta.yaml alone, or deny-alpha.yaml is not as recorded"
+else one_fault "$name" deny-beta.yaml "deny-beta.yaml's line without its file is the one fault" deny-alpha.yaml README.md own-rule.yaml; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
