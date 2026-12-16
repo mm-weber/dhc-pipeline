@@ -17,17 +17,19 @@
 # policies/ is the repository's own and is not judged. In each carried
 # folder every file at any depth, whatever its name, but SHA256SUMS and
 # README.md at the folder's top must have a line in that folder's SHA256SUMS
-# under its path inside the folder, and every line of it must name a file of
-# the folder whose sha256 it holds.
+# under its path inside the folder, each part of that path letters, digits,
+# dot, dash and underscore, and every line of it must name a file of the
+# folder whose sha256 it holds.
 #
 # What it holds today: it finds the carried folders and counts their files,
 # SHA256SUMS and README.md at the top not among them, and names each file
 # whose sha256 differs from its line in SHA256SUMS, one changed byte enough,
 # each file that has no line there, one whose name starts with a dot or in a
 # subfolder as well, every file of a folder without SHA256SUMS among them,
-# each file a line names that is not in the folder, and each line of
-# SHA256SUMS not in the form sha256sum writes, by its number (slices 1 to 7
-# of plan 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
+# each file a line names that is not in the folder, each line of SHA256SUMS
+# not in the form sha256sum writes, by its number, and each file whose path
+# holds a character outside that set, for that alone (slices 1 to 8 of plan
+# 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
 #
 # Exit 0 with one line on standard output naming how many carried files in
 # how many carried folders were held. Exit 1 with one annotation per fault
@@ -41,12 +43,18 @@ ROOT="${ROOT%/}"
 # A line of SHA256SUMS as sha256sum writes it: the sha256, two spaces (its
 # text-mode separator), the file's path inside the folder.
 CHECKSUM_LINE='^[0-9a-f]{64}  (.+)$'
+# A carried file's path inside its folder: each part of it letters, digits,
+# dot, dash and underscore, the parts joined by '/'. sha256sum escapes a name
+# that holds a backslash or a line break, in SHA256SUMS and in its report,
+# so such a name would not read back as the file's path; a name in this set
+# never reaches that escaping.
+NAME_FORM='^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$'
 
 shopt -s nullglob
 held=0
 folders=0
 faults=0
-declare -A listed=()
+declare -A listed=() misnamed=()
 for dir in "$ROOT"/policies/*/; do
   dir="${dir%/}"
   if [ "${dir##*/}" = tests ]; then continue; fi
@@ -56,13 +64,14 @@ for dir in "$ROOT"/policies/*/; do
   # are and passes over a file without one in silence, so each file of the
   # folder is held to this list. A folder whose SHA256SUMS is lost lists
   # nothing, so each of its files is named for want of its line. Only a line
-  # in the form sha256sum writes, its sha256 in lowercase hex, two spaces,
-  # a name, puts that name on the list: sha256sum --check skips a line it
-  # cannot read with a warning alone, so a name on such a line would be held
-  # to nothing. Each other line is named by its number, on SHA256SUMS, and
-  # a file it meant to hold is then named for want of its line. The form is
-  # narrower than what sha256sum reads (it also reads uppercase hex, one
-  # space, a '*' before the name), never wider, so no name on the list goes
+  # in the form sha256sum writes for a plain name, its sha256 in lowercase
+  # hex, two spaces, the name, puts that name on the list: sha256sum --check
+  # skips a line it cannot read with a warning alone, so a name on such a
+  # line would be held to nothing. Each other line is named by its number,
+  # on SHA256SUMS, and a file it meant to hold is then named for want of its
+  # line. The form is narrower than what sha256sum reads (it also reads
+  # uppercase hex, one space, a '*' before the name, a leading backslash
+  # before an escaped name), never wider, so no name on the list goes
   # unchecked. A last line without its line break is read as well.
   listed=()
   if [ -f "$dir/SHA256SUMS" ]; then
@@ -72,7 +81,7 @@ for dir in "$ROOT"/policies/*/; do
       if [[ "$line" =~ $CHECKSUM_LINE ]]; then
         listed["${BASH_REMATCH[1]}"]=1
       else
-        echo "::error file=${rel}/SHA256SUMS::lint-carried: ${rel}/SHA256SUMS: line ${n} is not a line sha256sum writes, '<sha256 in lowercase hex>  <file name>', so it holds no file to its checksum (Req 7.14)"
+        echo "::error file=${rel}/SHA256SUMS::lint-carried: ${rel}/SHA256SUMS: line ${n} is not in the form '<sha256 in lowercase hex>  <file name>' that sha256sum writes for a plain name, the one form this check reads, so it holds no file to its checksum (Req 7.14)"
         faults=$((faults + 1))
       fi
     done <"$dir/SHA256SUMS"
@@ -83,13 +92,22 @@ for dir in "$ROOT"/policies/*/; do
   # looked up by its path inside the folder (sub/deep.yaml), as sha256sum
   # run from the folder writes it. SHA256SUMS and README.md are exempt at
   # the folder's top alone. find's own failure ends the script, so a part
-  # of the folder it cannot read is never passed over in silence.
+  # of the folder it cannot read is never passed over in silence. A file
+  # whose path is outside NAME_FORM is named for its name and for nothing
+  # else, here or in sha256sum's report below: one annotation per file.
+  misnamed=()
   files=$(find "$dir" ! -type d | sort)
   while IFS= read -r file; do
     [ -n "$file" ] || continue
     path="${file#"$dir"/}"
     case "$path" in SHA256SUMS | README.md) continue ;; esac
     held=$((held + 1))
+    if ! [[ "$path" =~ $NAME_FORM ]]; then
+      echo "::error file=${rel}/${path}::lint-carried: ${rel}/${path}: its path inside the folder holds a character outside letters, digits, dot, dash and underscore (the '/' between its parts aside); sha256sum escapes some such names in SHA256SUMS and in its report, so a carried file is held under a name in that set (Req 7.14)"
+      faults=$((faults + 1))
+      misnamed["$path"]=1
+      continue
+    fi
     if [ -z "${listed[$path]:-}" ]; then
       echo "::error file=${rel}/${path}::lint-carried: ${rel}/${path}: has no line in ${rel}/SHA256SUMS, so no checksum holds it to upstream's text; a carried file gets its line when it is copied from upstream (Req 7.14)"
       faults=$((faults + 1))
@@ -105,14 +123,19 @@ for dir in "$ROOT"/policies/*/; do
   while IFS= read -r line; do
     case "$line" in
       *': FAILED')
-        echo "::error file=${rel}/${line%: FAILED}::lint-carried: ${rel}/${line%: FAILED}: differs from its recorded checksum in ${rel}/SHA256SUMS; a carried file is upstream's text, unedited: restore it from upstream at the commit its folder records (Req 7.14)"
-        faults=$((faults + 1))
+        name="${line%: FAILED}"
+        fault="differs from its recorded checksum in ${rel}/SHA256SUMS; a carried file is upstream's text, unedited: restore it from upstream at the commit its folder records"
         ;;
       *': FAILED open or read')
-        echo "::error file=${rel}/${line%: FAILED open or read}::lint-carried: ${rel}/${line%: FAILED open or read}: is named by a line of ${rel}/SHA256SUMS but is not in the folder, or cannot be read; a carried file taken away takes its line along (Req 7.14)"
-        faults=$((faults + 1))
+        name="${line%: FAILED open or read}"
+        fault="is named by a line of ${rel}/SHA256SUMS but is not in the folder, or cannot be read; a carried file taken away takes its line along"
         ;;
+      *) continue ;;
     esac
+    # A file named for its name above has its one annotation already.
+    [ -z "${misnamed[$name]:-}" ] || continue
+    echo "::error file=${rel}/${name}::lint-carried: ${rel}/${name}: ${fault} (Req 7.14)"
+    faults=$((faults + 1))
   done <<<"$checked"
 done
 [ "$faults" -eq 0 ] || exit 1
