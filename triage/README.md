@@ -159,6 +159,11 @@ vulnerabilities:
   `TRIVY_IGNORE_STATUS` and `TRIVY_SCANNERS` each still emptied a report, and
   `TRIVY_VEX` applied a VEX document of its own to an image with no compiled
   one; one line in a step's `env:` block sets any of them unseen by the lints.
+  The conversion of a scan report into the image's signed vulnerability
+  attestation, at release and in the daily re-attestation, starts Trivy the
+  same way (`scripts/convert-vuln-report.sh`): measured on 2026-12-16, a stray
+  `trivy.yaml` with `severity: [CRITICAL]` cut the signed record from 22
+  findings to 6 while the scan stayed right.
 
 ## The scan gate (Req 6.1, 6.6)
 

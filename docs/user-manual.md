@@ -660,8 +660,12 @@ design (Req 2.7 to 2.13; "look first, sign what you looked at, label last"):
    `scripts/release-policy.sh`, which refuses a misspelt value (`yes`,
    `True`, `on_change`) instead of taking the fail-open branch on it; validate
    runs the same check (review D3).
-5. **Attest each manifest's scan report** (`trivy convert --format
-   cosign-vuln`, `cosign attest --type vuln`).
+5. **Attest each manifest's scan report** (`scripts/convert-vuln-report.sh`,
+   then `cosign attest --type vuln`). The conversion starts Trivy as the scan
+   does, with no settings file, no ignore file or policy, the declared
+   severities and no stray `TRIVY_` setting (Req 6.70): measured on
+   2026-12-16, a stray `trivy.yaml` with `severity: [CRITICAL]` cut a signed
+   record of 22 findings to 6, and the scan alone would not have shown it.
 6. **Compile the OpenVEX document a second time**, folding in what the scan
    still reports as `under_investigation` with that report's timestamp.
 7. **Sign and attest**: `cosign sign --recursive` (index and every platform
@@ -3464,6 +3468,8 @@ documentation — each states what it enforces and why it exists.
 | `install-scanners.sh` | `[destdir]` | trivy + grype, exact version + recorded sha256, both verified before either installs (Req 7.5) |
 | `install-tool.sh` | `<kind\|kyverno\|kyverno-next\|helm\|ct\|syft\|crane\|vexctl\|cosign\|lychee> [destdir]` | One pinned, verified tool per call (deliberate sibling, not a generalisation); `kyverno-next` is Kyverno 1.20, installed as `kyverno` into its own directory |
 | `scan-image.sh` | `<ref> <definition> <vex-dir> <out.json> [--remote] [--platform P]` | The one Trivy invocation both arms call: compiled VEX + accepted-risk file and no suppression file or policy of Trivy's own (`--config ''`, `--ignore-policy ''`, an empty `--ignorefile` for a definition without exceptions; Req 6.70), `--show-suppressed`, refuses on a failed scan or a missing report (Req 2.8, 2.26) |
+| `convert-vuln-report.sh` | `<report.json> <out.json> [root]` | The one conversion of a scan report into the image's `cosign-vuln` attestation, for the release and the daily re-attestation: `trivy convert` with `--config ''`, `--ignorefile ''`, `--ignore-policy ''` and the policy's severities read from `root`, after `trivy-env-check.sh` (Req 6.70) |
+| `trivy-env-check.sh` | `<root>` | The one check of Trivy's environment before every start (the scan, the consumer check, the conversion): exit 1 with the reason for a `TRIVY_` variable other than `TRIVY_DB_REPOSITORY`, or for an address other than the policy's `feeds.trivy-db`; exit 2 when the policy cannot be read (Req 6.70, 7.13) |
 | `package-set-diff.sh` | `<definition> <published-ref> <local-index-digest\|-> <verdict-out> <platform>=<cdx.json>…` | Publish-on-change comparator: canonical package set (purl + pull checksum) of the local build vs the attested CycloneDX; `equal` or `different` with a named reason, never raw bytes (Req 2.15–2.17) |
 | `enumerate-catalogue.sh` | `<root> <out.tsv>` | Every catalogue tag in every repository via crane, resolved to platform manifests, classified supported or superseded; refuses a partial world (Req 2.22) |
 | `check-visibility.sh` | `<root> <enumeration.tsv>` | Daily invariant: anonymous pull token per repository and anonymous manifest GET per tag, bare curl, every failure named (Req 2.21) |

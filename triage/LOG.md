@@ -6120,6 +6120,25 @@ cut the attested report from 22 findings to 6; and environment routes not
 named `TRIVY_` (`XDG_CACHE_HOME` pointing at an empty database gave 0
 findings; `BASH_ENV` runs code before the script).
 
+**The conversion (the owner's answer of 2026-12-16, option A).** Trivy
+also starts to convert a scan report into the image's signed `cosign-vuln`
+attestation, at release (build.yml) and in the daily re-attestation
+(`scripts/reattest.sh`), and that run read every setting the scan no longer
+reads. Measured on Trivy 0.77.0 offline (the probe and its output under the
+track's readings, batch3-pr-a-convert-2026-12-16): a `trivy.yaml` with
+`severity: [CRITICAL]`, or `TRIVY_SEVERITY`, cut a signed record of 22
+findings to 6; a `trivy.yaml` `ignorefile:`, a `.trivyignore`,
+`TRIVY_IGNOREFILE` or `TRIVY_IGNORE_POLICY` each removed a finding; with
+`--config ''`, `--ignorefile ''`, `--ignore-policy ''` and `--severity`
+given, all 22 stayed. The scan stays right meanwhile, so nothing turns red:
+CVE-2026-85280 (#520, HIGH, the three cert-manager images from 2026-12-12 to
+2026-12-15) would still have been filed while their re-signed records left
+it out. Both now convert through `scripts/convert-vuln-report.sh`, which
+reads the policy of the root it is given and checks Trivy's environment
+through `scripts/trivy-env-check.sh`, the one check the scan and the consumer
+check now share. Its first live run is the first release and the first
+re-attestation after the merge. Req 6.70 is widened to it in #539.
+
 **Found by the pull request's own checks.** Validate run 49589238806 failed
 at "consumer-smoke unit tests (Req 9.13)": that suite read the order of
 trivy's arguments, which the consumer's three new flags changed. The

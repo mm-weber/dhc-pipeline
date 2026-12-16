@@ -1899,7 +1899,10 @@ working directory and follows its `ignorefile:` and `ignore-policy:` keys, and r
 Nor any other `TRIVY_*` variable: `TRIVY_SKIP_DIRS` still emptied a report with all
 three flags given, so both scripts refuse to start Trivy while a `TRIVY_*` variable other
 than `TRIVY_DB_REPOSITORY` is set, or while that one holds anything but the policy
-file's `feeds.trivy-db`, naming it (the owner's decision B of 2026-12-15).
+file's `feeds.trivy-db`, naming it (the owner's decision B of 2026-12-15). The conversion of a scan report into the image's
+`cosign-vuln` attestation, at release and in the daily re-attestation, goes through
+`scripts/convert-vuln-report.sh` the same way (the owner's answer of 2026-12-16): a stray
+`trivy.yaml` with `severity: [CRITICAL]` cut a signed record of 22 findings to 6.
 
 **The time rule (2026-12-01).** One rule for every time the repository writes or
 reads. An instant is an RFC 3339 UTC timestamp to the second. A calendar day
