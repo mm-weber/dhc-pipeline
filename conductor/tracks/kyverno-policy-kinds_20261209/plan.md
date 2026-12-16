@@ -65,12 +65,12 @@ Dependency: phase 1 merged, the owner's go. Task 22.3. FR-2 to FR-5, FR-14, FR-1
 - [x] **2.3 The documents of this policy** (2026-12-15: fba8c68) (orchestrator; the lints are the test): the manual's passages on the digest rule, `docs/lanes.md`, the conventions' rule, the comments in `policies/tests/resources.yaml` that describe the old rule
 - [x] **2.4 The live exercise** (2026-12-15: 09484f6, chart gate run 49663025511 red; 7f133d0 restored): one commit with a tag-only image in one chart, the chart gate red naming the policy, the next commit restores it; read through the check run
 - [x] **2.5 The record**: ledger row 4.2's evidence, one LOG entry, `tasks.md` 22.3
-- [ ] **2.6 The pull request**; the owner merges (checkpoint)
+- [x] **2.6 The pull request**; the owner merges (checkpoint) (#540, merged 2026-12-15 as fb73aec)
 
 ### Verification (orchestrator)
 
-- [ ] `kyverno test policies/tests/` and the chart gate's call over the four charts green under 1.19.2, run in a container without network; the same under the newest 1.20 release for this policy alone
-- [ ] FR-3: no file renamed, no job or step name changed; the repository's lints as validate runs them, green
+- [x] `kyverno test policies/tests/` and the chart gate's call over the four charts green under 1.19.2, run in a container without network; the same under the newest 1.20 release for this policy alone (2026-12-15: 19 of 19 and 11 of 11; four charts, every verdict as before)
+- [x] FR-3: no file renamed, no job or step name changed; the repository's lints as validate runs them, green (#540's checks)
 
 ## Phase 3: `restrict-registries`, rendered (one pull request)
 
@@ -78,12 +78,12 @@ Dependency: phase 2 merged, the owner's go. Task 22.4. FR-2 to FR-4, FR-6, FR-10
 
 ### Tasks
 
-- [ ] **3.1 RED and GREEN: the renderer writes the new kind**: RED in `scripts/render-verification_test.sh`: the case that reads the rendered registry policy expects a `ValidatingPolicy` naming the sandbox's namespace. GREEN: the renderer's text for this file; `--check` green on this repository after a re-render
-- [ ] **3.2 RED and GREEN: the self-test's rows**: this policy's rows in their new form, and the committed rendering that satisfies them
-- [ ] **3.3 RED and GREEN: a Deployment that fails** (FR-4): a new fixture with an image outside the namespace in a pod template
-- [ ] **3.4 RED and GREEN: ephemeral containers** (FR-6, open question 3): a fixture with a foreign image in that list. Dropped if the owner answers with today's two lists
-- [ ] **3.5 RED and GREEN: the drift case** (FR-10): the suite's hand-edit case, whose edit rests on the old glob text, follows the new text
-- [ ] **3.6 The documents, the live exercise, the record**: as 2.2 to 2.4, for this policy and for the rendering; ledger rows 4.2, 7.8 and 7.9; one live refusal by the chart gate and one by the drift check
+- [x] **3.1 RED and GREEN: the renderer writes the new kind** (2026-12-16: 44745ec, 735ce97): RED in `scripts/render-verification_test.sh`: the case that reads the rendered registry policy expects a `ValidatingPolicy` naming the sandbox's namespace. GREEN: the renderer's text for this file; `--check` green on this repository after a re-render
+- [x] **3.2 RED and GREEN: the self-test's rows** (2026-12-16: b1bf8c5, 51f79f4; the old manifest's rows moved out, ba8c146): this policy's rows in their new form, and the committed rendering that satisfies them
+- [x] **3.3 RED and GREEN: a Deployment that fails** (2026-12-16: b4b36a5, a guard proved by mutation) (FR-4): a new fixture with an image outside the namespace in a pod template
+- [x] **3.4 RED and GREEN: ephemeral containers** (2026-12-16: 29c1589, 96314d5) (FR-6, open question 3): a fixture with a foreign image in that list. Dropped if the owner answers with today's two lists
+- [x] **3.5 RED and GREEN: the drift case** (2026-12-16: 4c3e70a, first, a refactor green before and after) (FR-10): the suite's hand-edit case, whose edit rests on the old glob text, follows the new text
+- [x] **3.6 The documents, the live exercise, the record** (2026-12-16: af6ae5e; drift check red on 2ab4aa9, chart gate red on f2b175a, each restored by the next commit): as 2.2 to 2.4, for this policy and for the rendering; ledger rows 4.2, 7.8 and 7.9; one live refusal by the chart gate and one by the drift check
 - [ ] **3.7 The pull request**; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
@@ -162,9 +162,13 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-15 | 1.7 | Read through the jobs' annotations only, where the verification below names "their uploaded results" too | The hosts of a run's logs and artifacts are not reachable from the devcontainer | The annotations saved per job with checksums beside the raw outputs, outside the repository; still readable on GitHub through the check-run API |
 | 2026-12-15 | 1.8 | The note quotes the batch scripts that issued the 686 offline runs, not each command line | The index of every command with its exit status is 703 lines; it stays with the raw outputs | The note says where the index lies and gives its sha256 |
 | 2026-12-15 | 1.5 | The spec's second known difference, the host-probe control of v1.34, is not one | Kyverno 1.19.2's built-in check applies a check from that check's first version even below the pinned v1.32 | Listed in the note and ADR 0006; phase 4's correction of the amendment note of 2026-12-02 says the gate never held exactly v1.32 |
-
----
 | 2026-12-15 | 2 | The failing case is a self-test under Kyverno 1.20.0, in a manifest of its own, with 1.20.0 pinned beside 1.19.2 until phase 6 | Task 1.3 measured that a row names no kind the old kind fails on: this policy's five rows marked `isValidatingPolicy: true` still pass against today's old-kind policy under 1.19.2 (15 of 15, re-run 2026-12-15). Kyverno 1.20.0 refuses the old kind at load (task 1.4), so it is the test that tells the kinds apart; the owner chose it, option A, over a lint of our own (B) and no failing case (C) |
 | 2026-12-15 | 2 | The new manifest sits at `policies/tests/next/`, not `policies/tests-next/` | FR-3's criterion admits no file under `policies/` outside `policies/tests/`; the pinned self-test searches subfolders and runs it too, harmlessly |
 | 2026-12-15 | 2 | `install-tool.sh` gained a second Kyverno pin, and Renovate's managers test counts ten deps with a check for each Kyverno pin | The re-plan's option A; the trust-boundary table names `kyverno-next` (Req 9.15) |
 | 2026-12-15 | 2 | The live exercise's policy name read by deduction, not from the log | The job log is not readable from the devcontainer; the commit changed only the image reference, which the other two policies do not read, and the same call on the same rendering names require-image-digest |
+| 2026-12-15 | 3 | The slices run in the order 3.5, 3.1, 3.2, 3.3, 3.4: the drift case first, then the renderer, then the rows with the committed rendering | The drift case's hand edit rests on the old glob text, so it changes first, still green, and the renderer's change does not break it; the renderer's slice writes the template and leaves the committed file, so the rows of 3.2 are seen failing under 1.20 before the rendering that satisfies them is committed (FR-4); between those two commits `--check` on this repository is red, a state no push carries | Done this way |
+| 2026-12-15 | 3 | The renderer's slice keeps today's two container lists; the third comes with its own fixture in 3.4 | So the one verdict that changes, a foreign image in ephemeral containers alone, is seen failing before the renderer reads that list (open question 3, as drafted) | Done this way |
+| 2026-12-16 | 3 | The chart gate's refusal names its policy by the same call run here, not from the log | The job log is not readable from the devcontainer; the commit changed only the image's registry, and `kyverno apply` on that commit's rendering printed `policy restrict-registries -> resource default/Deployment/hardened-app failed` | Recorded in the LOG entry |
+| 2026-12-16 | 3 | The renderer's suite reads the rendered file's structure, not its behaviour | Decided by the orchestrator on the test agent's question, of three options (structure only; the exact expression text; a CEL evaluator in the suite): the self-test rows run the committed rendering through Kyverno, and the drift check binds that file to the renderer | Recorded here |
+
+---

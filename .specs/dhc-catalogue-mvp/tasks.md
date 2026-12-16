@@ -615,7 +615,7 @@
     - _Requirements: Req 4.6, Req 2.23, Req 2.28, Req 7.11_
   - [x] 22.3 `policies/require-image-digest.yaml` as a `ValidatingPolicy`: the same anchored pattern over the three container lists, the self-test's rows in their new form; one live refusal by the chart gate on the pull request [done 2026-12-15, #540]
     - _Requirements: Req 4.2, Req 4.6, Req 7.11_
-  - [ ] 22.4 `policies/restrict-registries.yaml` rendered as a `ValidatingPolicy` from `verification.registry`; a Deployment that fails it in the self-test; the drift check holding the new text
+  - [x] 22.4 `policies/restrict-registries.yaml` rendered as a `ValidatingPolicy` from `verification.registry`; a Deployment that fails it in the self-test; the drift check holding the new text [done 2026-12-16, #541]
     - _Requirements: Req 4.2, Req 4.6, Req 7.8, Req 7.9, Req 7.11_
   - [ ] 22.5 The restricted Pod Security Standard as Kyverno's nineteen published policies, carried unedited at one named commit in place of `policies/require-nonroot.yaml`, whose built-in check the new kinds lack (finding F16 of 2026-11-24 came back as the track's first open question; the owner's answer of 2026-12-09); a check that holds each carried file to its recorded checksum, test first; one failing fixture per carried policy; the amendment note of 2026-12-02 corrected by a dated note; NOTICE and a register row for moving to a newer commit
     - _Requirements: Req 4.3, Req 4.6, Req 7.14, Req 7.4, Req 7.11_

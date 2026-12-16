@@ -4,25 +4,17 @@ metadata:
   name: dhc-policy-gate
 policies:
   # require-image-digest moved to next/ with its rows (phase 2): its new kind has no rule for a row here to name
-  - ../restrict-registries.yaml
+  # restrict-registries moved to next/ with its rows (phase 3): its new kind has no rule for a row here to name
   - ../require-nonroot.yaml
 resources:
   - resources.yaml
 results:
-  # compliant pod passes every policy
-  - policy: restrict-registries
-    rule: check-registry
-    resources: [good-pod]
-    result: pass
+  # compliant pod passes
   - policy: require-nonroot
     rule: check-run-as-nonroot
     resources: [good-pod]
     result: pass
-  # one violation per policy
-  - policy: restrict-registries
-    rule: check-registry
-    resources: [foreign-registry-pod]
-    result: fail
+  # a pod with no securityContext fails the restricted standard
   - policy: require-nonroot
     rule: check-run-as-nonroot
     resources: [root-pod]
@@ -33,10 +25,6 @@ results:
     resources: [container-root-pod, escalation-pod]
     result: fail
   # controller coverage via kyverno autogen (Deployment pod template)
-  - policy: restrict-registries
-    rule: autogen-check-registry
-    resources: [good-deployment]
-    result: pass
   - policy: require-nonroot
     rule: autogen-check-run-as-nonroot
     resources: [good-deployment]

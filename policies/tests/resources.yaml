@@ -41,6 +41,32 @@ spec:
     - name: app
       image: docker.io/library/nginx@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 ---
+# FR-6: good-pod plus a `kubectl debug` ephemeral container from outside the namespace; only the registry rule fails
+apiVersion: v1
+kind: Pod
+metadata:
+  name: foreign-ephemeral-pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+  ephemeralContainers:
+    - name: debug
+      image: docker.io/library/busybox@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
 apiVersion: v1
 kind: Pod
 metadata:
@@ -146,6 +172,38 @@ spec:
       containers:
         - name: valkey
           image: ghcr.io/mm-weber/dhc/valkey@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+---
+# FR-4: good-deployment with its container's image outside the namespace, digest-pinned: only the registry rule fails
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: foreign-registry-deployment
+spec:
+  selector:
+    matchLabels: {app: valkey}
+  template:
+    metadata:
+      labels: {app: valkey}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init
+          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: app
+          image: docker.io/library/valkey@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
 ---
 # F16 probe (review r4.3): the pod says runAsNonRoot, its container says
 # root. A pod-only check passes it; the restricted standard reads every

@@ -215,9 +215,10 @@ verification:
   # definition's image: line to it in validate, and build.yml's step meta
   # calls it for the definition its job builds (Req 7.15, task 21.4);
   # check-visibility.sh probes under it, and the two Kyverno policies
-  # (verify-catalogue-images, restrict-registries) render their image globs
-  # from it. Placed inside this section because the rendering needs it for
-  # the imageReferences glob (review 4.7; placed here by task 14.1).
+  # (verify-catalogue-images, restrict-registries) render their image checks
+  # from it, a glob in the first, a prefix test in the second. Placed
+  # inside this section because the rendering needs it for the
+  # imageReferences glob (review 4.7; placed here by task 14.1).
   # policies/tests/resources.yaml names the reference namespace literally,
   # the one fixture a fork edits together with this value. The host,
   # ghcr.io, is not read from here: the two logins (build.yml, rescan.yml)

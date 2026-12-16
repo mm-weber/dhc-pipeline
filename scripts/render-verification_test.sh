@@ -76,18 +76,71 @@ for want in \
 done
 grep -qF "mm-weber" "$POL" && fail "policy artifact has no out-of-band hardcode" || pass "policy artifact has no out-of-band hardcode"
 
-# 1b (task 14.1, Req 2.2, 7.8, 7.9): the registry gate policy is the second
-#    rendered Kyverno artifact. Its allowed-image glob comes from `registry:`,
-#    so a fork's chart gate admits the fork's namespace rather than this
-#    instance's; both container lists carry the glob, and no hardcode survives.
+# 1b (task 14.1, in the new kind since task 22.4; Req 2.2, 7.8, 7.9): the
+#    registry gate policy is the second rendered Kyverno artifact, a
+#    policies.kyverno.io/v1 ValidatingPolicy. Its one validation is a prefix
+#    test on `registry:` and a slash, so a fork's chart gate admits the fork's
+#    namespace rather than this instance's; it reads containers and
+#    initContainers, the description keeps its wording, and no hardcode
+#    survives. The structure is read from the parsed YAML, the header comment
+#    and the hardcode as text.
+rr_parsed() { # question rendered-policy: exit 0 when the parsed structure answers yes
+  python3 - "$@" <<'PY'
+import sys, yaml
+question, rendered = sys.argv[1:3]
+ns = "ghcr.io/acme/imgs"
+def no(why):
+    print(why); sys.exit(1)
+try:
+    doc = yaml.safe_load(open(rendered))
+    spec, meta = doc["spec"], doc.get("metadata") or {}
+except Exception as e:
+    no(f"not a policy with a spec: {e}")
+kind = f"{doc.get('apiVersion')} {doc.get('kind')}"
+vals = spec.get("validations")
+cel = [str(e.get("expression")) for e in (spec.get("variables") or []) + (vals or []) if isinstance(e, dict)]
+if question == "kind":
+    if kind != "policies.kyverno.io/v1 ValidatingPolicy":
+        no(f"a {kind}, not a policies.kyverno.io/v1 ValidatingPolicy")
+    sys.exit(0)
+if question == "name":
+    if meta.get("name") != "restrict-registries":
+        no(f"metadata.name {meta.get('name')!r}")
+    sys.exit(0)
+if question == "prefix":
+    if not isinstance(vals, list) or len(vals) != 1 or not isinstance(vals[0], dict):
+        no(f"a {kind} with spec.validations {vals!r}: wanted one validation")
+    if f"image.startsWith('{ns}/')" not in str(vals[0].get("expression")):
+        no(f"the validation's expression is {vals[0].get('expression')!r}")
+    sys.exit(0)
+if question == "lists":
+    missing = [w for w in ("object.spec.containers", "initContainers") if not any(w in e for e in cel)]
+    if missing:
+        no(f"a {kind} whose spec.variables and spec.validations do not read {' and '.join(missing)}")
+    sys.exit(0)
+if question == "description":
+    want = (f"Workloads run only images from this catalogue's declared registry namespace {ns} (Req 4.2). "
+            "Anything else (upstream defaults, docker.io, unqualified references) is rejected at the gate.")
+    got = (meta.get("annotations") or {}).get("policies.kyverno.io/description")
+    if got != want:
+        no(f"the description is {got!r}")
+    sys.exit(0)
+no(f"unknown question {question}")
+PY
+}
 RR="$SB/policies/restrict-registries.yaml"
 if [ ! -f "$RR" ]; then fail "renders policies/restrict-registries.yaml"
 else
   pass "renders policies/restrict-registries.yaml"
-  for want in "name: restrict-registries" "name: check-registry" "ghcr.io/acme/imgs/*" "=(initContainers):"; do
-    grep -qF -- "$want" "$RR" && pass "registry policy carries $want" || fail "registry policy carries $want"
-  done
-  [ "$(grep -cF 'image: "ghcr.io/acme/imgs/*"' "$RR")" = "2" ] && pass "registry policy globs containers and initContainers" || fail "registry policy globs containers and initContainers" "$(cat "$RR")"
+  while IFS='|' read -r question name; do
+    if why=$(rr_parsed "$question" "$RR" 2>&1); then pass "registry policy $name"; else fail "registry policy $name" "$why"; fi
+  done <<'EOF'
+kind|is a policies.kyverno.io/v1 ValidatingPolicy
+name|is named restrict-registries
+prefix|has one validation, a prefix test on ghcr.io/acme/imgs/
+lists|reads containers and initContainers
+description|description names ghcr.io/acme/imgs in its standing wording
+EOF
   grep -qF "mm-weber" "$RR" && fail "registry policy has no out-of-band hardcode" || pass "registry policy has no out-of-band hardcode"
   grep -q "render-verification" "$RR" && pass "registry policy says it is rendered" || fail "registry policy says it is rendered"
 fi
@@ -218,9 +271,15 @@ fi
 "$RENDER" "$SB" >/dev/null 2>&1 # restore
 
 # 6b: and a tampered registry policy, by its own name (Req 7.9)
-sed -i 's#ghcr.io/acme/imgs/\*#docker.io/*#' "$SB/policies/restrict-registries.yaml"
+#    edited on "<registry>/", which the old glob and the new prefix test share
+cp "$RR" "$RR.rendered"
+sed -i 's#ghcr.io/acme/imgs/#docker.io/#' "$RR"
+cmp -s "$RR" "$RR.rendered" && edited=no || edited=yes
+rm -f "$RR.rendered"
 out=$("$RENDER" --check "$SB" 2>&1); rc=$?
-if [ "$rc" -eq 1 ] && grep -qF "policies/restrict-registries.yaml" <<<"$out"; then
+if [ "$edited" = no ]; then
+  fail "--check fails naming the drifted registry policy" "the hand edit changed nothing in policies/restrict-registries.yaml"
+elif [ "$rc" -eq 1 ] && grep -qF "policies/restrict-registries.yaml" <<<"$out"; then
   pass "--check fails naming the drifted registry policy"
 else
   fail "--check fails naming the drifted registry policy" "exit=$rc" "$out"

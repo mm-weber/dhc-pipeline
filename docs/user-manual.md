@@ -560,8 +560,8 @@ by `helm pull` at the exact pinned version, the archive's sha256 checked
 against `upstream.sha256`, then `helm template` of that local file with the
 overlay, Req 4.1, finding F15) and the manifests are evaluated by all three
 Kyverno policies: `require-image-digest` (a real 64-hex digest; placeholders
-fail), `restrict-registries` (only the declared registry namespace,
-rendered from `catalogue-policy.yaml`), and
+fail), `restrict-registries` (only the declared registry namespace, in
+any of the three container lists, rendered from `catalogue-policy.yaml`), and
 `require-nonroot` (Req 4.6): Kyverno's built-in `validate.podSecurity` at
 level restricted, version v1.32, which reads the pod and every container,
 init container and ephemeral container (finding F16). For example, a pod
@@ -3096,7 +3096,11 @@ check each mark before merging.
 Three Kyverno policies gate every rendered chart: `require-image-digest`
 (a `ValidatingPolicy` since 2026-12-15, the kind Kyverno 1.20 runs: one CEL
 expression over containers, initContainers *and* ephemeralContainers, each
-image `^[^@]+@sha256:[a-f0-9]{64}$`, so `@sha256:PENDING` fails), `restrict-registries`,
+image `^[^@]+@sha256:[a-f0-9]{64}$`, so `@sha256:PENDING` fails), `restrict-registries`
+(a `ValidatingPolicy` too since task 22.4: each image of the same three
+lists must start with `verification.registry` and a slash; a debug container
+that `kubectl debug` adds from another registry is refused where the policy
+runs in a cluster, which the old pattern let through),
 `require-nonroot` (Kyverno's `validate.podSecurity`, level restricted,
 version v1.32: the pod and every container; finding F16). Fixtures live in `policies/tests/` and run via
 `kyverno test` in validate; a policy moved to the new kind also has its rows
@@ -3105,7 +3109,7 @@ in `policies/tests/next/`, which validate runs a second time under Kyverno
 against either kind, because a new-kind policy has no rule names; 1.20
 refuses the old kind, so that run is the one that holds a moved policy in its
 kind until phase 6 of the Kyverno track moves the pin. `restrict-registries` is rendered, not edited:
-its allowed-image glob is `verification.registry` from
+its allowed-image prefix is `verification.registry` from
 `catalogue-policy.yaml`, and validate fails on a hand edit (Req 7.9); change
 the namespace there and re-run `scripts/render-verification.sh`.
 
