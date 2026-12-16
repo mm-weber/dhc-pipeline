@@ -20,10 +20,11 @@
 # whose sha256 it holds.
 #
 # What it holds today: it finds the carried folders and counts their files,
-# SHA256SUMS and README.md not among them (slice 1 of plan 4.1,
-# conductor/tracks/kyverno-policy-kinds_20261209/plan.md). No file is yet
-# compared with its line: the faults come one slice each, a changed byte, a
-# file without its line, a line without its file.
+# SHA256SUMS and README.md not among them, and names each file whose sha256
+# differs from its line in SHA256SUMS, one changed byte enough (slices 1 and
+# 2 of plan 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md). A
+# file without its line and a line without its file are not named yet: they
+# come one slice each.
 #
 # Exit 0 with one line on standard output naming how many carried files in
 # how many carried folders were held. Exit 1 with one annotation per fault
@@ -41,12 +42,27 @@ faults=0
 for dir in "$ROOT"/policies/*/; do
   dir="${dir%/}"
   if [ "${dir##*/}" = tests ]; then continue; fi
+  rel="policies/${dir##*/}"
   folders=$((folders + 1))
   for file in "$dir"/*; do
     [ -f "$file" ] || continue
     case "${file##*/}" in SHA256SUMS | README.md) continue ;; esac
     held=$((held + 1))
   done
+  # sha256sum checks every line of SHA256SUMS from inside the folder, where
+  # its file names are; with --quiet it prints '<file>: FAILED' for each
+  # file whose sha256 differs and nothing for one that matches. Its exit and
+  # its standard error, a count of the failures, are not passed through:
+  # each failure becomes one annotation here.
+  checked=$(cd "$dir" && sha256sum --check --quiet SHA256SUMS 2>/dev/null) || true
+  while IFS= read -r line; do
+    case "$line" in
+      *': FAILED')
+        echo "::error file=${rel}/${line%: FAILED}::lint-carried: ${rel}/${line%: FAILED}: differs from its recorded checksum in ${rel}/SHA256SUMS; a carried file is upstream's text, unedited: restore it from upstream at the commit its folder records (Req 7.14)"
+        faults=$((faults + 1))
+        ;;
+    esac
+  done <<<"$checked"
 done
 [ "$faults" -eq 0 ] || exit 1
 
