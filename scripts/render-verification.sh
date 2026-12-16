@@ -136,7 +136,7 @@ def attestor(role):
 # cosign alias (task 1.7) and demanded by one validation over the attestors
 # of its declared roles: one call over that list with `> 0` is one verified
 # attestation from any of them (ADR 0006).
-LABEL = {"spdxjson": "SPDX SBOM", "openvex": "OpenVEX"}
+LABEL = {"spdxjson": "SPDX SBOM", "openvex": "OpenVEX", "cyclonedx": "CycloneDX SBOM", "vuln": "vulnerability report"}
 demanded = [alias for alias in LABEL if alias in att]
 named = list(dict.fromkeys([sig_role] + [r for alias in demanded for r in att[alias]]))
 attestors_text = "".join(
@@ -148,7 +148,7 @@ attestors_text = "".join(
     f"              issuer: {issuer}\n"
     for r in named
 )
-attestations_text = "".join(
+attestations_text = ("  attestations:\n" if demanded else "") + "".join(
     f"    - name: {alias}\n      intoto:\n        type: {PREDICATE[alias]}\n" for alias in demanded
 )
 demands_text = "".join(
@@ -190,8 +190,7 @@ spec:
   matchImageReferences:
     - glob: "{registry}/*"
   attestors:
-{attestors_text}  attestations:
-{attestations_text}  variables:
+{attestors_text}{attestations_text}  variables:
     - name: refs
       expression: >-
         images.containers + images.?initContainers.orValue([]) + images.?ephemeralContainers.orValue([])
