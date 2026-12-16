@@ -25,8 +25,9 @@
 # whose sha256 differs from its line in SHA256SUMS, one changed byte enough,
 # each file that has no line there, one whose name starts with a dot or in a
 # subfolder as well, every file of a folder without SHA256SUMS among them,
-# and each file a line names that is not in the folder (slices 1 to 6 of
-# plan 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
+# each file a line names that is not in the folder, and each line of
+# SHA256SUMS not in the form sha256sum writes, by its number (slices 1 to 7
+# of plan 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
 #
 # Exit 0 with one line on standard output naming how many carried files in
 # how many carried folders were held. Exit 1 with one annotation per fault
@@ -36,6 +37,10 @@ set -euo pipefail
 
 ROOT="${1:-.}"
 ROOT="${ROOT%/}"
+
+# A line of SHA256SUMS as sha256sum writes it: the sha256, two spaces (its
+# text-mode separator), the file's path inside the folder.
+CHECKSUM_LINE='^[0-9a-f]{64}  (.+)$'
 
 shopt -s nullglob
 held=0
@@ -47,14 +52,30 @@ for dir in "$ROOT"/policies/*/; do
   if [ "${dir##*/}" = tests ]; then continue; fi
   rel="policies/${dir##*/}"
   folders=$((folders + 1))
-  # The names SHA256SUMS lists, the rest of each line behind its sha256.
-  # sha256sum --check reads only the lines there are and passes over a file
-  # without one in silence, so each file of the folder is held to this list.
-  # A folder whose SHA256SUMS is lost lists nothing, so each of its files is
-  # named for want of its line.
+  # The names SHA256SUMS lists. sha256sum --check reads only the lines there
+  # are and passes over a file without one in silence, so each file of the
+  # folder is held to this list. A folder whose SHA256SUMS is lost lists
+  # nothing, so each of its files is named for want of its line. Only a line
+  # in the form sha256sum writes, its sha256 in lowercase hex, two spaces,
+  # a name, puts that name on the list: sha256sum --check skips a line it
+  # cannot read with a warning alone, so a name on such a line would be held
+  # to nothing. Each other line is named by its number, on SHA256SUMS, and
+  # a file it meant to hold is then named for want of its line. The form is
+  # narrower than what sha256sum reads (it also reads uppercase hex, one
+  # space, a '*' before the name), never wider, so no name on the list goes
+  # unchecked. A last line without its line break is read as well.
   listed=()
   if [ -f "$dir/SHA256SUMS" ]; then
-    while read -r _ name; do listed["$name"]=1; done <"$dir/SHA256SUMS"
+    n=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      n=$((n + 1))
+      if [[ "$line" =~ $CHECKSUM_LINE ]]; then
+        listed["${BASH_REMATCH[1]}"]=1
+      else
+        echo "::error file=${rel}/SHA256SUMS::lint-carried: ${rel}/SHA256SUMS: line ${n} is not a line sha256sum writes, '<sha256 in lowercase hex>  <file name>', so it holds no file to its checksum (Req 7.14)"
+        faults=$((faults + 1))
+      fi
+    done <"$dir/SHA256SUMS"
   fi
   # Every entry under the folder but a directory, at any depth and whatever
   # its name, by find, which a shell's * is not: * passes over a name that
