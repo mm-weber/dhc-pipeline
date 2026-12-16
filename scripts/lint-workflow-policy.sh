@@ -229,14 +229,17 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # included: bash runs it in place of the command of that name. Bash exports
     # one in more spellings than `export -f` (the review of #545, probes P20 to
     # P26): -f and -x in any order or in separate words for export, declare and
-    # typeset, with `--` or quotes before the name; a function defined after
-    # allexport is turned on (`set -a`, `set -o allexport`, or `bash -a` and
-    # `bash -o allexport`, in the run text or on the shell line); and a
-    # BASH_FUNC_<name>%% variable written anywhere in the run text.
+    # typeset, with `--` or quotes before the name; and a BASH_FUNC_<name>%%
+    # variable written anywhere in the run text.
     fn_name = r"[A-Za-z_][\w.:-]*"
     exporter = re.compile(r"(?<![\w-])(export|declare|typeset)((?:[ \t]+[^\s;&|#]+)+)")
     fn_def = re.compile(rf"\bfunction[ \t]+({fn_name})|(?<![\w.:-])({fn_name})[ \t]*\([ \t]*\)")
     fn_var = re.compile(rf"BASH_FUNC_({fn_name})%%(?:=|<<)")
+    # Allexport (`set -a`, `set -o allexport`, `bash -a`, `bash -o allexport`)
+    # exports every variable and function set after it, a plain `read`
+    # included (probes P12, P06), so it is refused itself wherever it is turned
+    # on, in a run text or on a shell line (the owner's option A of
+    # 2026-12-16). One error per place, naming the functions defined after it.
     set_or_bash = re.compile(r"(?<![\w-])(?:set|bash)((?:[ \t]+[^\s;&|#]+)*)")
     def turns_allexport(words):
         # Options only, up to the first word that is none (a script, a command).
@@ -248,7 +251,13 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                     return True
             i += 2 if w.endswith("o") and not w.startswith("--") else 1
         return False
-    def exported_functions(run, shell):
+    def allexport_error(where, text, kind, run):
+        on = next((m.start() for m in set_or_bash.finditer(text) if turns_allexport(m.group(1).split())), None) if isinstance(text, str) else None
+        if on is not None:
+            fns = list(dict.fromkeys(a or b for a, b in fn_def.findall(run[on:] if text is run else run)))
+            named = f", here the function(s) {', '.join(repr(f) for f in fns)}" if fns else ""
+            err(wf, f"{where} turns allexport on {kind}, which exports every variable and function set after it, a plain read included{named}")
+    def exported_functions(run):
         found = {}
         for m in exporter.finditer(run):
             flags, names, opts = "", [], True
@@ -264,12 +273,6 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                 for n in names:
                     if re.fullmatch(fn_name, n):
                         found.setdefault(n, f"with {m.group(1)} in its run text")
-        on = 0 if isinstance(shell, str) and any(turns_allexport(m.group(1).split()) for m in set_or_bash.finditer(shell)) else None
-        if on is None:
-            on = next((m.start() for m in set_or_bash.finditer(run) if turns_allexport(m.group(1).split())), None)
-        if on is not None:
-            for a, b in fn_def.findall(run[on:]):
-                found.setdefault(a or b, "defined in its run text while allexport is on")
         for n in fn_var.findall(run):
             found.setdefault(n, f"as BASH_FUNC_{n}%% in its run text")
         return found
@@ -306,10 +309,12 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         run = node["defaults"].get("run") if isinstance(node.get("defaults"), dict) else None
         return run.get("shell") if isinstance(run, dict) else None
     shell_steers("the workflow's default run", default_shell(doc))
+    allexport_error("the workflow's default run", default_shell(doc), "in its shell line", "")
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict):
             continue
         shell_steers(f"job '{job}' default run", default_shell(spec))
+        allexport_error(f"job '{job}' default run", default_shell(spec), "in its shell line", "")
         for name in spec["env"] if isinstance(spec.get("env"), dict) else []:
             if steers.match(str(name)) and name not in decl_env:
                 err(wf, f"job '{job}' sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
@@ -332,8 +337,10 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             for name, op in dict.fromkeys(steer_assigned.findall(step["run"]) if isinstance(step.get("run"), str) else []):
                 if name not in decl_env:
                     err(wf, f"{place} sets '{name}' in its run text (it holds '{name}{op}'), a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
-            shell = step.get("shell") if isinstance(step.get("shell"), str) else default_shell(spec) if isinstance(default_shell(spec), str) else default_shell(doc)
-            exported = exported_functions(step["run"], shell) if isinstance(step.get("run"), str) else {}
+            run = step["run"] if isinstance(step.get("run"), str) else ""
+            allexport_error(place, step.get("shell"), "in its shell line", run)
+            allexport_error(place, run, "in its run text", run)
+            exported = exported_functions(run) if run else {}
             for fn, how in exported.items():
                 err(wf, f"{place} exports shell function '{fn}' ({how}), which every bash the step starts runs in place of the command '{fn}'")
             # Named once per step: a name reported above is not repeated.
