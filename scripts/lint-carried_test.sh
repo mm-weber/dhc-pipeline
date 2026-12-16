@@ -20,7 +20,9 @@
 #     naming the file at fault.
 # Case 1 holds a folder that matches: exit 0 and the summary line with its
 # counts. Case 2 holds the first fault, a carried file with one byte changed
-# after its line was written: exit 1 and that file's annotation alone.
+# after its line was written: exit 1 and that file's annotation alone. Case 3
+# holds the second, a file in the carried folder with no line in SHA256SUMS:
+# exit 1 and that file's annotation alone.
 #
 # Every case builds its sandbox from nothing: a root whose policies/ holds
 # one policy file of the repository's own at its top, and one carried folder,
@@ -172,6 +174,42 @@ elif ! one_line "$out" "$start" "(Req 7.14)"; then
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: deny-beta.yaml's changed byte is the one fault" "$seen"
 elif grep -qE 'deny-alpha\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
   fail "$name" "exit=$rc; deny-alpha.yaml, README.md or own-rule.yaml is named over both streams: deny-alpha.yaml matches, and the two others are not judged" "$seen"
+elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
+else expect "$name" 1 "$rc" "$seen"; fi
+
+# 3: a file in the carried folder with no line in SHA256SUMS fails by name
+# (Req 7.14). A file added to the folder and never recorded has no checksum
+# to hold it, so it could be anything under upstream's name; sha256sum
+# --check reads only the lines there are and passes over it in silence. A
+# third policy, deny-gamma.yaml, is written into the folder after SHA256SUMS
+# was, and no line is added for it. The sandbox is read back first:
+# deny-gamma.yaml is there, SHA256SUMS still names deny-alpha.yaml and
+# deny-beta.yaml alone, and sha256sum finds both as recorded. Then exit 1,
+# exactly one ::error line over both streams, the annotation of
+# policies/upstream-vpol/deny-gamma.yaml on standard output from its start
+# through the lint's name, holding Req 7.14. deny-alpha.yaml and
+# deny-beta.yaml match, and README.md and own-rule.yaml are not judged, so
+# none of them is named on either stream; and no summary line, since a fault
+# was found
+fresh
+cat > "$CARRIED/deny-gamma.yaml" <<'EOF'
+# a carried policy of the sandbox, made up, with no line in SHA256SUMS
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: deny-gamma
+EOF
+run
+name="a file in the carried folder with no line in SHA256SUMS fails by name: one annotation of policies/upstream-vpol/deny-gamma.yaml citing Req 7.14, no other file named, no summary line, exit 1"
+start="::error file=policies/upstream-vpol/deny-gamma.yaml::lint-carried:"
+errors=$(grep -c '^::error' <<<"$all")
+if [ ! -f "$CARRIED/deny-gamma.yaml" ] || ! matches deny-alpha.yaml deny-beta.yaml; then
+  fail "$name" "the sandbox is not as written: deny-gamma.yaml is missing, SHA256SUMS does not name deny-alpha.yaml and deny-beta.yaml alone, or sha256sum does not find them as recorded"
+elif ! one_line "$out" "$start" "(Req 7.14)"; then
+  fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '(Req 7.14)'" "$seen"
+elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: deny-gamma.yaml's missing line is the one fault" "$seen"
+elif grep -qE 'deny-alpha\.yaml|deny-beta\.yaml|README\.md|own-rule\.yaml' <<<"$all"; then
+  fail "$name" "exit=$rc; deny-alpha.yaml, deny-beta.yaml, README.md or own-rule.yaml is named over both streams: the first two match, and the two others are not judged" "$seen"
 elif grep -q '^lint-carried: ' <<<"$all"; then fail "$name" "exit=$rc; a summary line, though a fault was found" "$seen"
 else expect "$name" 1 "$rc" "$seen"; fi
 
