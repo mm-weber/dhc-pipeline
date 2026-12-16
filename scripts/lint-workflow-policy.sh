@@ -67,6 +67,20 @@
 # workflow does not carry fails, whatever it declares, and so does an entry
 # that declares neither `runs-on` nor `permissions`.
 #
+# Since the steering amendment of 2026-12-16 (Req 7.10, #544, the owner's
+# option A): a variable that steers a tool from outside the scripts, a
+# `TRIVY_` or `XDG_` name, `HOME`, `BASH_ENV` or an exported shell function,
+# fails wherever a workflow sets it unless the policy file declares it: in a
+# job's, its container's or a step's `env:` block, in a container's
+# `options` (`--env`, `-e`), on any `shell:` line, as a `NAME=` or
+# `NAME<<` at a command start in a run text or a `bash -c` / `sh -c` string,
+# on a line written to `$GITHUB_ENV` that names it, as a function exported in
+# any spelling (`export -f`, `declare -fx`, `typeset -fx`, a
+# `BASH_FUNC_<name>%%` value), and wherever `allexport` is turned on
+# (`set -a`, `-o allexport`). Comment lines are not read. The lint reads
+# text, not the shell's execution: what that cannot see is listed in the
+# manual's scan gate, step 5 (docs/user-manual.md).
+#
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
 set -euo pipefail
