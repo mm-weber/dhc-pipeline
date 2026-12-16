@@ -6024,55 +6024,6 @@ On a build that brought an affected gRPC back, the finding would no longer be
 suppressed by this statement: it would stand in the scan gate and ask for a
 decision. Ledger row 6.14 is `exercised` again.
 
-## 2026-12-16: restrict-registries in the kind Kyverno 1.20 runs, over three container lists (task 22.4, #541)
-
-**What changed.** `scripts/render-verification.sh` writes
-`policies/restrict-registries.yaml` as a `ValidatingPolicy` of
-`policies.kyverno.io/v1`: each image of the containers, the init containers
-and the ephemeral containers must start with `verification.registry` and a
-slash, a prefix test where the old pattern held a glob. The second of the four
-published policies; the pin stays 1.19.2, which runs both kinds.
-
-**One verdict changes, on purpose.** The old pattern read containers and init
-containers only, so a pod whose ephemeral container (the kind `kubectl debug`
-adds) came from another registry passed. The spec's open question 3 drafted
-the third list, and with no answer the draft stands. The new fixture
-`foreign-ephemeral-pod` was seen failing its row ("Want fail, got pass") under
-1.20.0 and 1.19.2 before the renderer read that list. The four charts pass
-either way: cert-manager 9, grafana 3, hardened-app 3, valkey 3, fail 0, under
-1.19.2, as on main.
-
-**How it is held.** The policy's verdict on all thirteen resources is in
-`policies/tests/next/`, run under Kyverno 1.20 in validate (26 rows with the
-digest rule's), and those rows were seen refused at load against the old-kind
-rendering before the new rendering was committed. A second new fixture,
-`foreign-registry-deployment`, is the Deployment that fails this rule (FR-4):
-it passed at once, and a scratch policy that passes every controller turned
-its row to "Want fail, got pass" while the two passing Deployments stayed
-green. The renderer's suite reads the rendered file's kind, name, prefix and
-lists from the parsed YAML (165 checks), and its hand-edit case now edits the
-namespace prefix, which the old and the new text share. First CI run: validate
-run 49683654964, the drift check, the renderer's suite and both self-tests
-green.
-
-**The live exercises.** Commit 2ab4aa9 widened the committed rendering by
-hand to `startsWith('ghcr.io/')`: validate run 49686343070 red at the step
-"verification renderings drift check (Req 7.8, 7.9)", its annotation on
-`policies/restrict-registries.yaml`: "render-verification:
-policies/restrict-registries.yaml differs from its rendered form (Req 7.9);
-edit catalogue-policy.yaml and re-run scripts/render-verification.sh". The
-chart gate stayed green, since the wider prefix admits every chart. Commit
-ad88e48 restored the file. Commit f2b175a named the hardened-app chart's
-image `docker.io/mm-weber/hardened-app`, its digest unchanged: chart gate run
-49694829895 red at the step "render every chart and gate with kyverno (Req
-4.6)", and validate run 49694829914 red at "renovate config + manager
-fixtures", as drill #323 saw on 2026-10-26; the drift check green at the same
-head. The job log that names the policy is not readable from where this was
-written; the same `kyverno apply` call here, on that commit's rendering of the
-chart under 1.19.2, printed "policy restrict-registries -> resource
-default/Deployment/hardened-app failed", pass 2, fail 1. The next commit
-restored the chart.
-
 ## 2026-12-15: Trivy starts with none of its own suppression inputs and no setting of its own, one id with one statement refused, the cited section names its CVE, the fix box names its issue (batch 3 pull request A, #536)
 
 *Images: grafana and hardened-app (the drills' builds). Conductor track requirements-check_20261122,
@@ -6174,6 +6125,55 @@ at "consumer-smoke unit tests (Req 9.13)": that suite read the order of
 trivy's arguments, which the consumer's three new flags changed. The
 orchestrator had run only the suites of the changed files; the check now
 asks that the `--vex oci` reading was taken, wherever it stands.
+
+## 2026-12-16: restrict-registries in the kind Kyverno 1.20 runs, over three container lists (task 22.4, #541)
+
+**What changed.** `scripts/render-verification.sh` writes
+`policies/restrict-registries.yaml` as a `ValidatingPolicy` of
+`policies.kyverno.io/v1`: each image of the containers, the init containers
+and the ephemeral containers must start with `verification.registry` and a
+slash, a prefix test where the old pattern held a glob. The second of the four
+published policies; the pin stays 1.19.2, which runs both kinds.
+
+**One verdict changes, on purpose.** The old pattern read containers and init
+containers only, so a pod whose ephemeral container (the kind `kubectl debug`
+adds) came from another registry passed. The spec's open question 3 drafted
+the third list, and with no answer the draft stands. The new fixture
+`foreign-ephemeral-pod` was seen failing its row ("Want fail, got pass") under
+1.20.0 and 1.19.2 before the renderer read that list. The four charts pass
+either way: cert-manager 9, grafana 3, hardened-app 3, valkey 3, fail 0, under
+1.19.2, as on main.
+
+**How it is held.** The policy's verdict on all thirteen resources is in
+`policies/tests/next/`, run under Kyverno 1.20 in validate (26 rows with the
+digest rule's), and those rows were seen refused at load against the old-kind
+rendering before the new rendering was committed. A second new fixture,
+`foreign-registry-deployment`, is the Deployment that fails this rule (FR-4):
+it passed at once, and a scratch policy that passes every controller turned
+its row to "Want fail, got pass" while the two passing Deployments stayed
+green. The renderer's suite reads the rendered file's kind, name, prefix and
+lists from the parsed YAML (165 checks), and its hand-edit case now edits the
+namespace prefix, which the old and the new text share. First CI run: validate
+run 49683654964, the drift check, the renderer's suite and both self-tests
+green.
+
+**The live exercises.** Commit 2ab4aa9 widened the committed rendering by
+hand to `startsWith('ghcr.io/')`: validate run 49686343070 red at the step
+"verification renderings drift check (Req 7.8, 7.9)", its annotation on
+`policies/restrict-registries.yaml`: "render-verification:
+policies/restrict-registries.yaml differs from its rendered form (Req 7.9);
+edit catalogue-policy.yaml and re-run scripts/render-verification.sh". The
+chart gate stayed green, since the wider prefix admits every chart. Commit
+ad88e48 restored the file. Commit f2b175a named the hardened-app chart's
+image `docker.io/mm-weber/hardened-app`, its digest unchanged: chart gate run
+49694829895 red at the step "render every chart and gate with kyverno (Req
+4.6)", and validate run 49694829914 red at "renovate config + manager
+fixtures", as drill #323 saw on 2026-10-26; the drift check green at the same
+head. The job log that names the policy is not readable from where this was
+written; the same `kyverno apply` call here, on that commit's rendering of the
+chart under 1.19.2, printed "policy restrict-registries -> resource
+default/Deployment/hardened-app failed", pass 2, fail 1. The next commit
+restored the chart.
 
 ## 2026-12-16: the conversion of a scan report starts Trivy as the scan does (batch 3 pull request A, #536)
 
