@@ -218,9 +218,15 @@ fi
 "$RENDER" "$SB" >/dev/null 2>&1 # restore
 
 # 6b: and a tampered registry policy, by its own name (Req 7.9)
-sed -i 's#ghcr.io/acme/imgs/\*#docker.io/*#' "$SB/policies/restrict-registries.yaml"
+#    edited on "<registry>/", which the old glob and the new prefix test share
+cp "$RR" "$RR.rendered"
+sed -i 's#ghcr.io/acme/imgs/#docker.io/#' "$RR"
+cmp -s "$RR" "$RR.rendered" && edited=no || edited=yes
+rm -f "$RR.rendered"
 out=$("$RENDER" --check "$SB" 2>&1); rc=$?
-if [ "$rc" -eq 1 ] && grep -qF "policies/restrict-registries.yaml" <<<"$out"; then
+if [ "$edited" = no ]; then
+  fail "--check fails naming the drifted registry policy" "the hand edit changed nothing in policies/restrict-registries.yaml"
+elif [ "$rc" -eq 1 ] && grep -qF "policies/restrict-registries.yaml" <<<"$out"; then
   pass "--check fails naming the drifted registry policy"
 else
   fail "--check fails naming the drifted registry policy" "exit=$rc" "$out"
