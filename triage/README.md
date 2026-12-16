@@ -160,9 +160,13 @@ vulnerabilities:
   `TRIVY_VEX` applied a VEX document of its own to an image with no compiled
   one; one line in a step's `env:` block set any of them unseen by the lints
   until the workflow lint refused it (Req 7.10, the steering amendment of
-  2026-12-16): a `TRIVY_` or `XDG_` name, `HOME`, `BASH_ENV` or an exported
-  shell function set by a job, a step or a write to `$GITHUB_ENV` fails
-  validation unless the policy file declares it. The consumer smoke's
+  2026-12-16, the owner's option A): a `TRIVY_` or `XDG_` name, `HOME`,
+  `BASH_ENV`, an exported shell function or `allexport` set anywhere a
+  workflow sets the environment (an `env:` block, a container, a shell line,
+  a run text, a write to `$GITHUB_ENV`) fails validation unless the policy
+  file declares it. The lint reads text, so a few spellings stay beyond it
+  (a name built by `eval`, a `read`, a JavaScript step); the manual lists
+  them. The consumer smoke's
   published recipe runs in an empty folder, and checks the step's
   environment the same way before it runs.
   The conversion of a scan report into the image's signed vulnerability

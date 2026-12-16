@@ -6230,6 +6230,21 @@ or `NAME<<EOF`, or exported with `export -f` or `declare -fx`, unless the
 policy file declares it (Req 7.10). No workflow sets such a name today below
 the top level.
 
+**The review and the owner's option A.** A read-only review of #545
+(its report and results kept raw under the track's readings,
+batch3-pr-b-review-2026-12-16) found the lint caught the plain forms and missed other spellings
+bash and GitHub honour: a job container's `env:` or `options`, a `shell:`
+line, `typeset -fx` and other function exports, `set -a`, a `printf` into
+`$GITHUB_ENV`; and it raised false alarms on comment lines and printed text.
+The owner chose option A of three (close the cheap gaps and write the rest
+into the manual as known limits; a guard where Trivy runs; keep it as built):
+each gap closed test-first (RED/GREEN-215 to 224), the false alarms removed,
+the set-again rule for a declared name reading the same places, and the
+limits listed in the manual's scan gate, step 5 (a name built by `eval`, a
+`read`, `printf -v`, a JavaScript step, `$GITHUB_PATH`). The smoke now
+writes its reports when it refuses, and the rescan's summary says it was not
+run and why instead of counting zeros (rule R10).
+
 **Live, on #545.** The drill commit 8467fbc0 set `XDG_CACHE_HOME:
 /tmp/empty-cache` on build.yml's step "Trivy scan (VEX + accepted risk)".
 Validate run 49774957841 was red at its step "workflow schedule + permissions
