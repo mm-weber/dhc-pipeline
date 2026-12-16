@@ -65,12 +65,12 @@ Dependency: phase 1 merged, the owner's go. Task 22.3. FR-2 to FR-5, FR-14, FR-1
 - [x] **2.3 The documents of this policy** (2026-12-15: fba8c68) (orchestrator; the lints are the test): the manual's passages on the digest rule, `docs/lanes.md`, the conventions' rule, the comments in `policies/tests/resources.yaml` that describe the old rule
 - [x] **2.4 The live exercise** (2026-12-15: 09484f6, chart gate run 49663025511 red; 7f133d0 restored): one commit with a tag-only image in one chart, the chart gate red naming the policy, the next commit restores it; read through the check run
 - [x] **2.5 The record**: ledger row 4.2's evidence, one LOG entry, `tasks.md` 22.3
-- [ ] **2.6 The pull request**; the owner merges (checkpoint)
+- [x] **2.6 The pull request**; the owner merges (checkpoint) (#540, merged 2026-12-15 as fb73aec)
 
 ### Verification (orchestrator)
 
-- [ ] `kyverno test policies/tests/` and the chart gate's call over the four charts green under 1.19.2, run in a container without network; the same under the newest 1.20 release for this policy alone
-- [ ] FR-3: no file renamed, no job or step name changed; the repository's lints as validate runs them, green
+- [x] `kyverno test policies/tests/` and the chart gate's call over the four charts green under 1.19.2, run in a container without network; the same under the newest 1.20 release for this policy alone (2026-12-15: 19 of 19 and 11 of 11; four charts, every verdict as before)
+- [x] FR-3: no file renamed, no job or step name changed; the repository's lints as validate runs them, green (#540's checks)
 
 ## Phase 3: `restrict-registries`, rendered (one pull request)
 
@@ -162,9 +162,11 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-15 | 1.7 | Read through the jobs' annotations only, where the verification below names "their uploaded results" too | The hosts of a run's logs and artifacts are not reachable from the devcontainer | The annotations saved per job with checksums beside the raw outputs, outside the repository; still readable on GitHub through the check-run API |
 | 2026-12-15 | 1.8 | The note quotes the batch scripts that issued the 686 offline runs, not each command line | The index of every command with its exit status is 703 lines; it stays with the raw outputs | The note says where the index lies and gives its sha256 |
 | 2026-12-15 | 1.5 | The spec's second known difference, the host-probe control of v1.34, is not one | Kyverno 1.19.2's built-in check applies a check from that check's first version even below the pinned v1.32 | Listed in the note and ADR 0006; phase 4's correction of the amendment note of 2026-12-02 says the gate never held exactly v1.32 |
-
----
 | 2026-12-15 | 2 | The failing case is a self-test under Kyverno 1.20.0, in a manifest of its own, with 1.20.0 pinned beside 1.19.2 until phase 6 | Task 1.3 measured that a row names no kind the old kind fails on: this policy's five rows marked `isValidatingPolicy: true` still pass against today's old-kind policy under 1.19.2 (15 of 15, re-run 2026-12-15). Kyverno 1.20.0 refuses the old kind at load (task 1.4), so it is the test that tells the kinds apart; the owner chose it, option A, over a lint of our own (B) and no failing case (C) |
 | 2026-12-15 | 2 | The new manifest sits at `policies/tests/next/`, not `policies/tests-next/` | FR-3's criterion admits no file under `policies/` outside `policies/tests/`; the pinned self-test searches subfolders and runs it too, harmlessly |
 | 2026-12-15 | 2 | `install-tool.sh` gained a second Kyverno pin, and Renovate's managers test counts ten deps with a check for each Kyverno pin | The re-plan's option A; the trust-boundary table names `kyverno-next` (Req 9.15) |
 | 2026-12-15 | 2 | The live exercise's policy name read by deduction, not from the log | The job log is not readable from the devcontainer; the commit changed only the image reference, which the other two policies do not read, and the same call on the same rendering names require-image-digest |
+| 2026-12-15 | 3 | The slices run in the order 3.5, 3.1, 3.2, 3.3, 3.4: the drift case first, then the renderer, then the rows with the committed rendering | The drift case's hand edit rests on the old glob text, so it changes first, still green, and the renderer's change does not break it; the renderer's slice writes the template and leaves the committed file, so the rows of 3.2 are seen failing under 1.20 before the rendering that satisfies them is committed (FR-4); between those two commits `--check` on this repository is red, a state no push carries | Done this way |
+| 2026-12-15 | 3 | The renderer's slice keeps today's two container lists; the third comes with its own fixture in 3.4 | So the one verdict that changes, a foreign image in ephemeral containers alone, is seen failing before the renderer reads that list (open question 3, as drafted) | Done this way |
+
+---
