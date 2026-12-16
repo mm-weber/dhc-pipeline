@@ -557,14 +557,92 @@ fi
 
 # 9 (task 18.5, slice 4.2.1; Req 2.28, 2.30, 7.9; ADR 0005 as amended
 #    2026-11-13; in the image kind since task 22.6, slice 5.1a): the
-#    provenance mode decides what the verification policy holds. What is held
-#    here holds in either kind: each mode renders, --check passes a tree
-#    rendered under its own mode, a declaration that cannot serve is refused,
-#    and under off a declaration changes nothing in the policy. The demand
-#    under required and the drift between two modes are held in the image
-#    kind by slices 5.2 and 5.3 (plan tasks 5.2 and 5.3). The declared values
-#    below differ from every part of the releaser's identity, so a render that
+#    provenance mode decides what the verification policy holds. Each mode
+#    renders, --check passes a tree rendered under its own mode, a
+#    declaration that cannot serve is refused, and under off a declaration
+#    changes nothing in the policy. With report and off the policy is byte
+#    for byte one expected text, PROV_GOLD below (in the image kind since
+#    slice 5.1e; until slice 5.1a the old kind's text of before the track):
+#    the renderer's header, then the policy phase 1 applied in run
+#    49596694605 (task 1.7) with the sandbox's values. The demand under
+#    required and the drift between two modes are held in the image kind by
+#    slices 5.2 and 5.3 (plan tasks 5.2 and 5.3). The declared values below
+#    differ from every part of the releaser's identity, so a render that
 #    derives them from the identity fails.
+PROV_GOLD=$(mktemp)
+cat > "$PROV_GOLD" <<'GOLD'
+# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
+# verification section (Req 7.8); do not edit: edit the policy file and
+# re-render. validate.yml fails on any drift (Req 7.9).
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-catalogue-images
+  annotations:
+    policies.kyverno.io/title: Verify Catalogue Images
+    policies.kyverno.io/category: dhc-supply-chain
+    policies.kyverno.io/description: >-
+      Admits an image from ghcr.io/acme/imgs solely on a cosign keyless
+      signature from the declared releaser identity, with the required
+      attestations present from their declared roles (Req 2.23).
+spec:
+  validationActions: [Deny]
+  webhookConfiguration:
+    timeoutSeconds: 30
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchImageReferences:
+    - glob: "ghcr.io/acme/imgs/*"
+  attestors:
+    - name: releaser
+      cosign:
+        keyless:
+          identities:
+            - subject: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
+              issuer: https://issuer.example/oidc
+        ctlog:
+          url: https://rekor.sigstore.dev
+    - name: reattester
+      cosign:
+        keyless:
+          identities:
+            - subject: https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main
+              issuer: https://issuer.example/oidc
+        ctlog:
+          url: https://rekor.sigstore.dev
+  attestations:
+    - name: spdxjson
+      intoto:
+        type: https://spdx.dev/Document
+    - name: openvex
+      intoto:
+        type: https://openvex.dev/ns
+  variables:
+    - name: refs
+      expression: >-
+        images.containers + images.?initContainers.orValue([]) + images.?ephemeralContainers.orValue([])
+  validations:
+    - expression: >-
+        variables.refs.all(image, verifyImageSignatures(image, [attestors.releaser]) > 0)
+      message: >-
+        the image carries no signature from the releaser (Req 2.23)
+    - expression: >-
+        variables.refs.all(image, verifyAttestationSignatures(image, attestations.spdxjson, [attestors.releaser]) > 0)
+      message: >-
+        no SPDX SBOM attestation from the releaser (Req 2.23)
+    - expression: >-
+        variables.refs.all(image, verifyAttestationSignatures(image, attestations.openvex, [attestors.releaser, attestors.reattester]) > 0)
+      message: >-
+        no OpenVEX attestation from the releaser or the re-attester (Req 2.23)
+GOLD
+
 prov_root() { # mode [fault]: a fresh sandbox in that mode, the declaration whole or faulty
   fresh
   POL="$SB/policies/verify-catalogue-images.yaml"
@@ -595,10 +673,18 @@ prov_root required
 out=$("$RENDER" "$SB" 2>&1); rc=$?
 [ "$rc" -eq 0 ] && [ -f "$POL" ] && pass "provenance required: render exits 0 and writes the policy" || fail "provenance required: render exits 0 and writes the policy" "exit=$rc" "$out"
 
-# 9b: --check passes a tree rendered under its own mode, in all three
+# 9b: report and off render the expected text, byte for byte (since slice
+#     5.1e), and --check passes a tree rendered under its own mode, in all three
 for m in report off required; do
   prov_root "$m"
-  "$RENDER" "$SB" >/dev/null 2>&1
+  out=$("$RENDER" "$SB" 2>&1); rc=$?
+  if [ "$m" != required ]; then
+    if [ "$rc" -eq 0 ] && cmp -s "$POL" "$PROV_GOLD"; then
+      pass "provenance $m: the policy is byte for byte the expected text"
+    else
+      fail "provenance $m: the policy is byte for byte the expected text" "exit=$rc" "$out" "$(diff "$PROV_GOLD" "$POL" 2>&1)"
+    fi
+  fi
   out=$("$RENDER" --check "$SB" 2>&1); rc=$?
   [ "$rc" -eq 0 ] && pass "provenance $m: --check passes the tree rendered under it" || fail "provenance $m: --check passes the tree rendered under it" "exit=$rc" "$out"
 done
