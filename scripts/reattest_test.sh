@@ -74,6 +74,14 @@ verification:
     re-attester:
       identity: $RESCAN_ID
       attests: [openvex, vuln]
+triage:
+  aperture: [CRITICAL, HIGH]
+  ceilings: {CRITICAL: 30d, HIGH: 90d}
+  kev_ceiling: 14d
+  expiry_warning: 14d
+  kev_feed: https://example.invalid/kev.json
+feeds:
+  trivy-db: $DB_REPO
 EOF2
   printf 'name: Grafana 13.1.x\nimage: ghcr.io/acme/dhc/grafana\ntags:\n  - 13-alpine3.23\n  - 13.1.5-alpine3.23\n' > "$SB/root/image/grafana/image.yaml"
   printf 'ghcr.io/acme/dhc/grafana\t13.1.5-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$INDEX" "$M1" > "$SB/enum.tsv"
@@ -820,21 +828,13 @@ EOF
 #     Measured on Trivy 0.77.0 offline on 2026-12-16: a trivy.yaml or a TRIVY_
 #     variable cut the signed record from 22 findings to 6 or removed a
 #     finding from it; with these four flags all 22 stayed. The sandbox's
-#     policy declares an aperture of its own, with MEDIUM, and the database
-#     address the fixture exports, and the run starts in the root as rescan.yml
-#     runs it (scripts/reattest.sh . from the checkout): the aperture read is
-#     the root's, not the policy of the directory the suite was started from.
+#     aperture is changed to one with MEDIUM, and the run starts in the root
+#     as rescan.yml runs it (scripts/reattest.sh . from the checkout): the
+#     aperture read is the root's, not the policy of the directory the suite
+#     was started from.
 fresh; new_digest
-cat >> "$SB/root/catalogue-policy.yaml" <<EOF2
-triage:
-  aperture: [CRITICAL, HIGH, MEDIUM]
-  ceilings: {CRITICAL: 30d, HIGH: 90d, MEDIUM: 180d}
-  kev_ceiling: 14d
-  expiry_warning: 14d
-  kev_feed: https://example.invalid/kev.json
-feeds:
-  trivy-db: $DB_REPO
-EOF2
+sed -i -e 's/^  aperture: \[CRITICAL, HIGH\]$/  aperture: [CRITICAL, HIGH, MEDIUM]/' \
+       -e 's/^  ceilings: {CRITICAL: 30d, HIGH: 90d}$/  ceilings: {CRITICAL: 30d, HIGH: 90d, MEDIUM: 180d}/' "$SB/root/catalogue-policy.yaml"
 out=$(cd "$SB/root" && run); rc=$?
 [ "$rc" -eq 0 ] && pass "the re-attestation exits 0" || fail "the re-attestation exits 0" "rc=$rc" "$out"
 conv_follows() { # label, flag, the argument that must come next in the last trivy convert call
