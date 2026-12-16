@@ -18,7 +18,7 @@
 # the pinned step runs it under 1.19.2, the kyverno-next step under 1.20.
 #
 # What it holds: each policy in its new kind with its verdict on every
-# resource in ../resources.yaml (FR-4), one row per policy and result.
+# resource in ../resources.yaml (FR-4), in rows grouped per policy and result.
 # require-image-digest moved here in phase 2, restrict-registries in phase 3;
 # in phase 4 the restricted standard took require-nonroot's place as
 # Kyverno's nineteen published policies, carried unedited in
@@ -35,7 +35,8 @@ policies:
 resources:
   - ../resources.yaml
 results:
-  # require-image-digest: its verdict on every resource, as on main
+  # require-image-digest: its verdict on every resource but the pss-* fixtures
+  # (last block), as on main
   # compliant pod passes
   - policy: require-image-digest
     resources: [good-pod]
@@ -45,7 +46,7 @@ results:
   - policy: require-image-digest
     resources: [foreign-registry-pod, root-pod, container-root-pod, escalation-pod]
     result: pass
-  # FR-6's Pod, not on main: its ephemeral container's image is digest-pinned, so it passes this one
+  # FR-6's Pod: its ephemeral container's image is digest-pinned, so it passes this one
   - policy: require-image-digest
     resources: [foreign-ephemeral-pod]
     result: pass
@@ -64,11 +65,12 @@ results:
   - policy: require-image-digest
     resources: [placeholder-deployment]
     result: fail
-  # FR-4's Deployment, not on main: its image is digest-pinned, so it passes this one
+  # FR-4's Deployment: its image is digest-pinned, so it passes this one
   - policy: require-image-digest
     resources: [foreign-registry-deployment]
     result: pass
-  # restrict-registries: its verdict on every resource, as on main
+  # restrict-registries: its verdict on every resource but the pss-* fixtures
+  # (last block), as on main
   # compliant pod passes
   - policy: restrict-registries
     resources: [good-pod]
@@ -85,7 +87,7 @@ results:
   - policy: restrict-registries
     resources: [foreign-registry-pod]
     result: fail
-  # FR-6's Pod, not on main: its ephemeral container's image is outside the namespace
+  # FR-6's Pod: its ephemeral container's image is outside the namespace
   - policy: restrict-registries
     resources: [foreign-ephemeral-pod]
     result: fail
@@ -93,16 +95,16 @@ results:
   - policy: restrict-registries
     resources: [good-deployment, placeholder-deployment]
     result: pass
-  # FR-4's Deployment, not on main: its pod template's image is outside the namespace
+  # FR-4's Deployment: its pod template's image is outside the namespace
   - policy: restrict-registries
     resources: [foreign-registry-deployment]
     result: fail
   # The restricted standard: Kyverno's nineteen published policies, carried
   # unedited in ../../pod-security-vpol/ (FR-7). Each one's verdict on every
-  # resource, as the set gives it under 1.19.2 and 1.20 alike. A resource fails
-  # when any of them fails, and that verdict is require-nonroot's on main for
-  # each of the thirteen (task 4.2). The seven policies of the restricted level
-  # first.
+  # resource but the pss-* fixtures (last block), as the set gives it under
+  # 1.19.2 and 1.20 alike. A resource fails when any of them fails, and that
+  # verdict is require-nonroot's on main for each of these thirteen (task 4.2).
+  # The seven policies of the restricted level first.
   # disallow-capabilities-strict: every container drops ALL
   - policy: disallow-capabilities-strict
     resources: [good-pod, foreign-ephemeral-pod, good-deployment, foreign-registry-deployment,
@@ -124,8 +126,8 @@ results:
     resources: [tag-pod, foreign-registry-pod, root-pod, placeholder-digest-pod, placeholder-init-pod,
                 short-digest-pod, placeholder-deployment, escalation-pod]
     result: fail
-  # disallow-proc-mount-strict: no resource sets procMount; all thirteen pass
-  # (its failing fixture: task 4.3)
+  # disallow-proc-mount-strict: none of these thirteen sets procMount; all pass
+  # (its failing fixtures: last block)
   - policy: disallow-proc-mount-strict
     resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
                 placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
@@ -163,15 +165,15 @@ results:
     resources: [tag-pod, foreign-registry-pod, root-pod, placeholder-digest-pod, placeholder-init-pod,
                 short-digest-pod, placeholder-deployment, escalation-pod]
     result: fail
-  # restrict-volume-types: no resource has a volume; all thirteen pass (its
-  # failing fixture: task 4.3)
+  # restrict-volume-types: none of these thirteen has a volume; all pass (its
+  # failing fixtures: last block)
   - policy: restrict-volume-types
     resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
                 placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
                 foreign-registry-deployment, container-root-pod, escalation-pod]
     result: pass
-  # The twelve policies of the baseline level: no resource breaks one, so all
-  # thirteen pass each (one failing fixture per policy: task 4.3).
+  # The twelve policies of the baseline level: none of these thirteen breaks
+  # one, so all pass each (each one's failing fixture: last block).
   - policy: disallow-capabilities
     resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
                 placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
@@ -231,4 +233,238 @@ results:
     resources: [good-pod, tag-pod, foreign-registry-pod, foreign-ephemeral-pod, root-pod, good-deployment,
                 placeholder-digest-pod, placeholder-init-pod, short-digest-pod, placeholder-deployment,
                 foreign-registry-deployment, container-root-pod, escalation-pod]
+    result: pass
+  # FR-7 (task 4.3): the nineteen fixtures pss-*-pod of ../resources.yaml, one
+  # per carried policy, over every policy, from the same kind of run under
+  # 1.19.2 and 1.20 alike. Their images are digest-pinned in the namespace, so
+  # the two gate policies pass each.
+  - policy: require-image-digest
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod,
+                pss-proc-mount-pod, pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod,
+                pss-sysctls-pod]
+    result: pass
+  - policy: restrict-registries
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod,
+                pss-proc-mount-pod, pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod,
+                pss-sysctls-pod]
+    result: pass
+  # disallow-capabilities-strict: its own fixture fails it, and
+  # pss-capabilities-pod, whose baseline breach it refuses too; the other 17
+  # pass
+  - policy: disallow-capabilities-strict
+    resources: [pss-capabilities-strict-pod, pss-capabilities-pod]
+    result: fail
+  - policy: disallow-capabilities-strict
+    resources: [pss-privilege-escalation-pod, pss-proc-mount-strict-pod, pss-run-as-non-root-user-pod,
+                pss-run-as-nonroot-pod, pss-seccomp-strict-pod, pss-volume-types-pod, pss-host-namespaces-pod,
+                pss-host-path-pod, pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod,
+                pss-privileged-containers-pod, pss-proc-mount-pod, pss-selinux-pod, pss-apparmor-profiles-pod,
+                pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-privilege-escalation: its own fixture fails it; the other 18 pass
+  - policy: disallow-privilege-escalation
+    resources: [pss-privilege-escalation-pod]
+    result: fail
+  - policy: disallow-privilege-escalation
+    resources: [pss-capabilities-strict-pod, pss-proc-mount-strict-pod, pss-run-as-non-root-user-pod,
+                pss-run-as-nonroot-pod, pss-seccomp-strict-pod, pss-volume-types-pod, pss-capabilities-pod,
+                pss-host-namespaces-pod, pss-host-path-pod, pss-host-ports-pod, pss-host-probes-pod,
+                pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod, pss-selinux-pod,
+                pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-proc-mount-strict: its own fixture fails it, and
+  # pss-proc-mount-pod, whose baseline breach it refuses too; the other 17 pass
+  - policy: disallow-proc-mount-strict
+    resources: [pss-proc-mount-strict-pod, pss-proc-mount-pod]
+    result: fail
+  - policy: disallow-proc-mount-strict
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-run-as-non-root-user-pod,
+                pss-run-as-nonroot-pod, pss-seccomp-strict-pod, pss-volume-types-pod, pss-capabilities-pod,
+                pss-host-namespaces-pod, pss-host-path-pod, pss-host-ports-pod, pss-host-probes-pod,
+                pss-host-process-pod, pss-privileged-containers-pod, pss-selinux-pod,
+                pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # require-run-as-non-root-user: its own fixture fails it; the other 18 pass
+  - policy: require-run-as-non-root-user
+    resources: [pss-run-as-non-root-user-pod]
+    result: fail
+  - policy: require-run-as-non-root-user
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-nonroot-pod, pss-seccomp-strict-pod, pss-volume-types-pod, pss-capabilities-pod,
+                pss-host-namespaces-pod, pss-host-path-pod, pss-host-ports-pod, pss-host-probes-pod,
+                pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod, pss-selinux-pod,
+                pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # require-run-as-nonroot: its own fixture fails it; the other 18 pass
+  - policy: require-run-as-nonroot
+    resources: [pss-run-as-nonroot-pod]
+    result: fail
+  - policy: require-run-as-nonroot
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-seccomp-strict-pod, pss-volume-types-pod,
+                pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod, pss-host-ports-pod,
+                pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # restrict-seccomp-strict: its own fixture fails it, and pss-seccomp-pod,
+  # whose baseline breach it refuses too; the other 17 pass
+  - policy: restrict-seccomp-strict
+    resources: [pss-seccomp-strict-pod, pss-seccomp-pod]
+    result: fail
+  - policy: restrict-seccomp-strict
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-volume-types-pod,
+                pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod, pss-host-ports-pod,
+                pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-sysctls-pod]
+    result: pass
+  # restrict-volume-types: its own fixture fails it, and pss-host-path-pod,
+  # whose baseline breach it refuses too; the other 17 pass
+  - policy: restrict-volume-types
+    resources: [pss-volume-types-pod, pss-host-path-pod]
+    result: fail
+  - policy: restrict-volume-types
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-capabilities-pod, pss-host-namespaces-pod, pss-host-ports-pod, pss-host-probes-pod,
+                pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod, pss-selinux-pod,
+                pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-capabilities: its own fixture fails it; the other 18 pass
+  - policy: disallow-capabilities
+    resources: [pss-capabilities-pod]
+    result: fail
+  - policy: disallow-capabilities
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-host-namespaces-pod, pss-host-path-pod, pss-host-ports-pod,
+                pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-host-namespaces: its own fixture fails it; the other 18 pass
+  - policy: disallow-host-namespaces
+    resources: [pss-host-namespaces-pod]
+    result: fail
+  - policy: disallow-host-namespaces
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-path-pod, pss-host-ports-pod,
+                pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-host-path: its own fixture fails it; the other 18 pass
+  - policy: disallow-host-path
+    resources: [pss-host-path-pod]
+    result: fail
+  - policy: disallow-host-path
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-ports-pod,
+                pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-host-ports: its own fixture fails it; the other 18 pass
+  - policy: disallow-host-ports
+    resources: [pss-host-ports-pod]
+    result: fail
+  - policy: disallow-host-ports
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-host-probes: its own fixture fails it; the other 18 pass
+  - policy: disallow-host-probes
+    resources: [pss-host-probes-pod]
+    result: fail
+  - policy: disallow-host-probes
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-process-pod, pss-privileged-containers-pod, pss-proc-mount-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-host-process: its own fixture fails it; the other 18 pass
+  - policy: disallow-host-process
+    resources: [pss-host-process-pod]
+    result: fail
+  - policy: disallow-host-process
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-probes-pod, pss-privileged-containers-pod, pss-proc-mount-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-privileged-containers: its own fixture fails it; the other 18 pass
+  - policy: disallow-privileged-containers
+    resources: [pss-privileged-containers-pod]
+    result: fail
+  - policy: disallow-privileged-containers
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod, pss-proc-mount-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-proc-mount: its own fixture fails it; the other 18 pass
+  - policy: disallow-proc-mount
+    resources: [pss-proc-mount-pod]
+    result: fail
+  - policy: disallow-proc-mount
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod,
+                pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # disallow-selinux: its own fixture fails it; the other 18 pass
+  - policy: disallow-selinux
+    resources: [pss-selinux-pod]
+    result: fail
+  - policy: disallow-selinux
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod,
+                pss-proc-mount-pod, pss-apparmor-profiles-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # restrict-apparmor-profiles: its own fixture fails it; the other 18 pass
+  - policy: restrict-apparmor-profiles
+    resources: [pss-apparmor-profiles-pod]
+    result: fail
+  - policy: restrict-apparmor-profiles
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod,
+                pss-proc-mount-pod, pss-selinux-pod, pss-seccomp-pod, pss-sysctls-pod]
+    result: pass
+  # restrict-seccomp: its own fixture fails it; the other 18 pass
+  - policy: restrict-seccomp
+    resources: [pss-seccomp-pod]
+    result: fail
+  - policy: restrict-seccomp
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod,
+                pss-proc-mount-pod, pss-selinux-pod, pss-apparmor-profiles-pod, pss-sysctls-pod]
+    result: pass
+  # restrict-sysctls: its own fixture fails it; the other 18 pass
+  - policy: restrict-sysctls
+    resources: [pss-sysctls-pod]
+    result: fail
+  - policy: restrict-sysctls
+    resources: [pss-capabilities-strict-pod, pss-privilege-escalation-pod, pss-proc-mount-strict-pod,
+                pss-run-as-non-root-user-pod, pss-run-as-nonroot-pod, pss-seccomp-strict-pod,
+                pss-volume-types-pod, pss-capabilities-pod, pss-host-namespaces-pod, pss-host-path-pod,
+                pss-host-ports-pod, pss-host-probes-pod, pss-host-process-pod, pss-privileged-containers-pod,
+                pss-proc-mount-pod, pss-selinux-pod, pss-apparmor-profiles-pod, pss-seccomp-pod]
     result: pass
