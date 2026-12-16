@@ -65,10 +65,12 @@ snippet() { sed -n "/$1/,/$2/p" "$3"; } # begin-regex end-regex file
 #    container lists, a signature from one attestor alone: keyless, under the
 #    declared issuer and the releaser's identity. The demand is read in the
 #    form task 1.6 measured, `<images>.all(i, verifyImageSignatures(i,
-#    [attestors.<one>]) > 0)`. Its attestations name the SPDX SBOM by its
-#    predicate type (since slice 5.1b; case 2 holds who must sign it). The
-#    structure is read from the parsed YAML, the hardcode as text, as case 1b
-#    does for the registry policy.
+#    [attestors.<one>]) > 0)`. Its attestations name the SPDX SBOM (since
+#    slice 5.1b) and the OpenVEX document (since slice 5.1c) by their
+#    predicate types, and its attestors declare the re-attester's identity
+#    once, keyless under the declared issuer (slice 5.1c); case 2 holds who
+#    must sign which. The structure is read from the parsed YAML, the
+#    hardcode as text, as case 1b does for the registry policy.
 ivp_parsed() { # question rendered-policy: exit 0 when the parsed structure answers yes
   python3 - "$@" <<'PY'
 import re, sys, yaml
@@ -76,7 +78,9 @@ question, rendered = sys.argv[1:3]
 ns = "ghcr.io/acme/imgs"
 issuer = "https://issuer.example/oidc"
 releaser = "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main"
+reattester = "https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main"
 SPDX = "https://spdx.dev/Document"
+OPENVEX = "https://openvex.dev/ns"
 NAME = r"[A-Za-z_]\w*" # a CEL identifier: an attestor or attestation name with a hyphen is not one (task 1.7)
 def no(why):
     print(why); sys.exit(1)
@@ -102,15 +106,17 @@ if question == "match":
         no(f"a {kind} with spec.matchImageReferences {got!r}: wanted the one glob {ns}/*")
     sys.exit(0)
 vals = spec.get("validations")
-def not_releaser(name): # why attestor `name` is not the releaser's keyless identity alone; None when it is
+def not_role(name, identity): # why attestor `name` is not that identity alone, keyless under the declared issuer; None when it is
     named = [a for a in (spec.get("attestors") or []) if isinstance(a, dict) and a.get("name") == name]
     if len(named) != 1:
         return f"attestor {name!r} is declared {len(named)} time(s), spec.attestors {spec.get('attestors')!r}"
-    cosign, want = named[0].get("cosign"), [{"subject": releaser, "issuer": issuer}]
+    cosign, want = named[0].get("cosign"), [{"subject": identity, "issuer": issuer}]
     if (not isinstance(cosign, dict) or any(k in cosign for k in ("key", "certificate"))
             or not isinstance(cosign.get("keyless"), dict) or cosign["keyless"].get("identities") != want):
         return f"attestor {name!r} is {named[0]!r}: wanted cosign.keyless.identities {want!r}, no key and no certificate"
     return None
+def not_releaser(name):
+    return not_role(name, releaser)
 def unread(over): # the images a demand is made over, and which of the three container lists they do not read
     ref = re.fullmatch(rf"variables\.({NAME})", over)
     if ref:
@@ -136,40 +142,80 @@ if question in ("signature", "reach"):
     if missing:
         no(f"the signature is demanded over {over!r}, which does not read {' and '.join(missing)}")
     sys.exit(0)
-# the SPDX SBOM (slice 5.1b): declared in spec.attestations by its predicate
-# type, demanded by one validation in the form tasks 1.6 and 1.7 measured,
-# `<images>.all(i, verifyAttestationSignatures(i, attestations.<spdx>,
-# [attestors.<one>]) > 0)`
+# the attestations (slices 5.1b, 5.1c): each declared in spec.attestations by
+# its predicate type, each demanded by one validation in the form tasks 1.6
+# and 1.7 measured, `<images>.all(i, verifyAttestationSignatures(i,
+# attestations.<type>, [attestors.<role>, ...]) > 0)`: one attestation
+# verified from any one attestor of the call suffices
 atts = spec.get("attestations")
-spdx = [a for a in (atts or []) if isinstance(a, dict) and isinstance(a.get("intoto"), dict) and a["intoto"].get("type") == SPDX]
-if question == "sbom-type":
-    if len(spdx) != 1 or spdx[0] != {"name": spdx[0].get("name"), "intoto": {"type": SPDX}}:
-        no(f"a {kind} with spec.attestations {atts!r}: wanted one entry of intoto.type {SPDX}, holding its name and that type alone")
-    sys.exit(0)
-if question in ("sbom", "sbom-one", "sbom-releaser"):
-    names = [a["name"] for a in spdx if isinstance(a.get("name"), str)]
+DEMANDS = { # question: predicate type, its label, the form wanted
+    "sbom": (SPDX, "SBOM", "attestations.<spdx>, [attestors.<one>]"),
+    "vex": (OPENVEX, "OpenVEX", "attestations.<openvex>, [attestors.<releaser>, attestors.<re-attester>]"),
+}
+def declared(t): # the entries of spec.attestations of predicate type t
+    return [a for a in (atts or []) if isinstance(a, dict) and isinstance(a.get("intoto"), dict) and a["intoto"].get("type") == t]
+def demand(which): # the one validation demanding that attestation: its flat expression and its form
+    t, label, want = DEMANDS[which]
+    names = [a["name"] for a in declared(t) if isinstance(a.get("name"), str)]
     demands = [v for v in (vals or []) if isinstance(v, dict)
                and any(re.search(rf"attestations\.{re.escape(n)}(?!\w)", flat(v.get("expression"))) for n in names)]
     if len(demands) != 1:
-        no(f"a {kind} with {len(demands)} validation(s) verifying an attestation of type {SPDX}, spec.attestations {atts!r}: wanted one")
+        no(f"a {kind} with {len(demands)} validation(s) verifying an attestation of type {t}, spec.attestations {atts!r}: wanted one")
     expr = flat(demands[0].get("expression"))
     form = re.fullmatch(rf"(?P<over>.+?)\.all\((?P<v>{NAME}),verifyAttestationSignatures\((?P=v),attestations\.(?P<t>{NAME}),"
                         rf"\[(?P<list>attestors\.{NAME}(?:,attestors\.{NAME})*)\]\)>0\)", expr)
     if not form or form["t"] not in names:
-        no(f"the SBOM's validation is {demands[0].get('expression')!r}: wanted <images>.all(i, verifyAttestationSignatures(i, attestations.<spdx>, [attestors.<one>]) > 0)")
-    if question == "sbom":
-        over, missing = unread(form["over"])
-        if missing:
-            no(f"the SBOM is demanded over {over!r}, which does not read {' and '.join(missing)}")
-        sys.exit(0)
-    if question == "sbom-one":
-        listed = form["list"].split(",")
-        if len(listed) != 1:
-            no(f"the SBOM's call lists {len(listed)} attestors, {listed}: wanted one")
-        sys.exit(0)
+        no(f"the {label}'s validation is {demands[0].get('expression')!r}: wanted <images>.all(i, verifyAttestationSignatures(i, {want}) > 0)")
+    return expr, form
+def the_reattester(): # the name of the one attestor that carries the re-attester's identity
+    carrying = [a for a in (spec.get("attestors") or []) if isinstance(a, dict) and reattester in repr(a)]
+    if len(carrying) != 1:
+        no(f"a {kind} with {len(carrying)} attestor(s) carrying the re-attester's identity {reattester}, spec.attestors {spec.get('attestors')!r}: wanted one")
+    return carrying[0].get("name")
+if question in ("sbom-type", "vex-type"):
+    t = DEMANDS[question[:-len("-type")]][0]
+    got = declared(t)
+    if len(got) != 1 or got[0] != {"name": got[0].get("name"), "intoto": {"type": t}}:
+        no(f"a {kind} with spec.attestations {atts!r}: wanted one entry of intoto.type {t}, holding its name and that type alone")
+    sys.exit(0)
+if question in ("sbom", "vex"):
+    expr, form = demand(question)
+    over, missing = unread(form["over"])
+    if missing:
+        no(f"the {DEMANDS[question][1]} is demanded over {over!r}, which does not read {' and '.join(missing)}")
+    sys.exit(0)
+if question == "sbom-one":
+    expr, form = demand("sbom")
+    listed = form["list"].split(",")
+    if len(listed) != 1:
+        no(f"the SBOM's call lists {len(listed)} attestors, {listed}: wanted one")
+    sys.exit(0)
+if question == "sbom-releaser":
+    expr, form = demand("sbom")
     whys = [w for w in (not_releaser(n) for n in dict.fromkeys(re.findall(rf"attestors\.({NAME})", expr))) if w]
     if whys:
         no("; ".join(whys))
+    sys.exit(0)
+if question == "reattester":
+    why = not_role(the_reattester(), reattester)
+    if why:
+        no(why)
+    sys.exit(0)
+if question == "vex-both":
+    expr, form = demand("vex")
+    listed = [x.split(".", 1)[1] for x in form["list"].split(",")]
+    either = [[n for n in listed if not_role(n, who) is None] for who in (releaser, reattester)]
+    if len(listed) != 2 or [len(e) for e in either] != [1, 1]:
+        no(f"the OpenVEX's call lists {listed}: wanted two attestors, the releaser's and the re-attester's, each keyless under the declared issuer")
+    sys.exit(0)
+if question == "reattester-alone":
+    name = the_reattester()
+    vex_expr, _ = demand("vex")
+    named = rf"attestors\.{re.escape(str(name))}(?!\w)"
+    naming = [flat(e.get("expression")) for e in (spec.get("variables") or []) + (vals or [])
+              if isinstance(e, dict) and re.search(named, flat(e.get("expression")))]
+    if naming != [vex_expr] or len(re.findall(named, vex_expr)) != 1:
+        no(f"the re-attester's attestor {name!r} is named in {naming}: wanted in the OpenVEX validation alone, once")
     sys.exit(0)
 no(f"unknown question {question}")
 PY
@@ -189,6 +235,8 @@ match|matches image references on ghcr.io/acme/imgs/* alone
 signature|demands the signature from one attestor alone, keyless, under the declared issuer and the releaser's identity
 reach|demands the signature of every image in containers, initContainers and ephemeralContainers
 sbom-type|declares the SPDX SBOM attestation by its predicate type https://spdx.dev/Document
+vex-type|declares the OpenVEX attestation by its predicate type https://openvex.dev/ns
+reattester|declares the re-attester's identity in one attestor, keyless under the declared issuer
 EOF
 grep -qF "mm-weber" "$POL" && fail "policy artifact has no out-of-band hardcode" || pass "policy artifact has no out-of-band hardcode"
 
@@ -261,21 +309,31 @@ EOF
   grep -q "render-verification" "$RR" && pass "registry policy says it is rendered" || fail "registry policy says it is rendered"
 fi
 
-# 2 (in the image kind since task 22.6, slice 5.1b; Req 2.23; spec FR-8):
-#    role separation in the verification policy. The SPDX SBOM is demanded of
-#    every image by one validation, and every attestor that validation names
-#    is the releaser's keyless identity under the declared issuer: the
-#    re-attester's attestor is named nowhere in it.
-# 2b: a single role is one attestor in the call. In the old kind that was a
-#    set without `count` (RequiredCount is the number of entries, measured
-#    2026-09-03); in the image kind the call lists one attestor, and `> 0`
-#    asks for one verified attestation from it (ADR 0006).
+# 2 (in the image kind since task 22.6, slices 5.1b and 5.1c; Req 2.23; spec
+#    FR-8): role separation in the verification policy. The SPDX SBOM is
+#    demanded of every image by one validation, and every attestor that
+#    validation names is the releaser's keyless identity under the declared
+#    issuer: the re-attester's attestor is named nowhere in it. The OpenVEX
+#    document is demanded of every image by one validation; with this
+#    declaration the re-attester's attestor is named in that validation
+#    alone, once, and in no other validation or variable.
+# 2b: "either role" is any one of them. In the old kind a single role was a
+#    set without `count` and several roles a set with `count: 1`
+#    (RequiredCount is the number of entries, measured 2026-09-03: a
+#    single-role-signed OpenVEX document failed "requiredCount: 2"). In the
+#    image kind each is one call listing its roles' attestors, and `> 0` asks
+#    for one verified attestation from any one of them (ADR 0006): the SBOM's
+#    call lists one attestor, the OpenVEX's call two, the releaser's and the
+#    re-attester's.
 while IFS='|' read -r question name; do
   if why=$(ivp_parsed "$question" "$POL" 2>&1); then pass "verification policy $name"; else fail "verification policy $name" "$why"; fi
 done <<'EOF'
 sbom|demands the SPDX SBOM attestation of every image in containers, initContainers and ephemeralContainers, in one validation
 sbom-releaser|demands the SPDX SBOM from the releaser's keyless identity under the declared issuer alone, the re-attester's attestor named nowhere in it
+vex|demands the OpenVEX attestation of every image in containers, initContainers and ephemeralContainers, in one validation
+reattester-alone|names the re-attester's attestor in the OpenVEX validation alone, once
 sbom-one|demands the single-role SPDX SBOM from one attestor in the call
+vex-both|demands the two-role OpenVEX from the releaser's or the re-attester's attestor, both in one call, any one sufficing
 EOF
 
 # 3: snippets rendered between markers in both docs, from policy values
