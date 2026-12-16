@@ -1245,6 +1245,25 @@ else
   fail "declare -fx trivy in a run text fails naming the step and the function" "exit=$rc" "$out"
 fi
 
+# 28 (Req 7.10 as widened in #544): an exported function arrives in the
+# environment as a BASH_FUNC_<name>%% variable, and bash defines it in every
+# shell the step starts, so the same function set as that key in a step's env
+# block is refused, naming the key.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: scan the image
+        run: "true"
+        env:
+          BASH_FUNC_trivy%%: "() {  command trivy \"$@\" --skip-dirs usr/share/grafana; }"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'scan the image'" "BASH_FUNC_trivy%%"; then
+  pass "a BASH_FUNC_trivy%% key in a step's env block fails naming the step and the key"
+else
+  fail "a BASH_FUNC_trivy%% key in a step's env block fails naming the step and the key" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
