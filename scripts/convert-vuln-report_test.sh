@@ -59,8 +59,17 @@ STUB
   export STUB_ARGV="$SB/argv"
 }
 
-run() { # the report and the predicate's path
-  PATH="$SB/bin:$PATH" "$CONVERT" "$SB/report.json" "$SB/vuln.json" 2>&1
+# Every conversion runs under env -i, as trivy-env-check_test.sh runs its
+# check: what the caller's environment holds (a TRIVY_DB_REPOSITORY on a
+# runner, say) cannot decide a case. A case's own variables come as
+# NAME=value words.
+in_env() { env -i PATH="$SB/bin:$PATH" HOME="${HOME:-/tmp}" STUB_ARGV="$SB/argv" "$@" 2>&1; }
+run() { # [NAME=value...]: the sandbox's report converted, no root given
+  in_env "$@" "$CONVERT" "$SB/report.json" "$SB/vuln.json"
+}
+run_root() { # root [NAME=value...]: the same, given that root
+  local root="$1"; shift
+  in_env "$@" "$CONVERT" "$SB/report.json" "$SB/vuln.json" "$root"
 }
 
 # 1: trivy convert writes the cosign-vuln predicate with none of Trivy's own
@@ -83,7 +92,7 @@ for flag in --config --ignorefile --ignore-policy --severity; do once "$flag"; d
 #    TRIVY_SEVERITY=CRITICAL is the measured route: it cut the signed record
 #    from 22 findings to 6 on 2026-12-16.
 fresh
-out=$(cd "$SB" && TRIVY_SEVERITY=CRITICAL run); rc=$?
+out=$(cd "$SB" && run TRIVY_SEVERITY=CRITICAL); rc=$?
 [ "$rc" -ne 0 ] && pass "TRIVY_SEVERITY set: the conversion fails" || fail "TRIVY_SEVERITY set: the conversion fails" "rc=$rc" "$out"
 grep -qF "TRIVY_SEVERITY" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
 grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70" "$out"
@@ -98,7 +107,7 @@ grep -qF "Req 6.70" <<<"$out" && pass "citing Req 6.70" || fail "citing Req 6.70
 fresh
 printf 'triage:\n  aperture: [CRITICAL, HIGH, MEDIUM]\n  ceilings: {CRITICAL: 30d, HIGH: 90d, MEDIUM: 180d}\n  kev_ceiling: 14d\n  expiry_warning: 14d\n  kev_feed: https://example.invalid/kev.json\nfeeds:\n  trivy-db: ghcr.io/aquasecurity/trivy-db:2\n' > "$SB/catalogue-policy.yaml"
 mkdir "$SB/elsewhere"
-out=$(cd "$SB/elsewhere" && PATH="$SB/bin:$PATH" "$CONVERT" "$SB/report.json" "$SB/vuln.json" "$SB" 2>&1); rc=$?
+out=$(cd "$SB/elsewhere" && run_root "$SB"); rc=$?
 [ "$rc" -eq 0 ] && pass "given a root: the conversion exits 0" || fail "given a root: the conversion exits 0" "rc=$rc" "$out"
 follows "--severity gets the root's aperture, in its order" --severity "CRITICAL,HIGH,MEDIUM"
 
@@ -108,7 +117,7 @@ follows "--severity gets the root's aperture, in its order" --severity "CRITICAL
 fresh
 mkdir "$SB/elsewhere"
 sed 's#trivy-db: .*#trivy-db: mirror.example/trivy-db:2#' "$SB/catalogue-policy.yaml" > "$SB/elsewhere/catalogue-policy.yaml"
-out=$(cd "$SB/elsewhere" && TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 PATH="$SB/bin:$PATH" "$CONVERT" "$SB/report.json" "$SB/vuln.json" "$SB" 2>&1); rc=$?
+out=$(cd "$SB/elsewhere" && run_root "$SB" TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2); rc=$?
 [ "$rc" -eq 0 ] && pass "the root's database address, not the folder's: the conversion exits 0" || fail "the root's database address, not the folder's: the conversion exits 0" "rc=$rc" "$out"
 [ "$(head -n 1 "$SB/argv" 2>/dev/null)" = "convert" ] && pass "and trivy convert is called" || fail "and trivy convert is called" "$(argv)"
 
