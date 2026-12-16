@@ -126,9 +126,11 @@ att = required["attestations"]
 # hyphen taken out, since CEL reads `attestors.re-attester` as a subtraction
 # (task 1.7). The old fields map as `webhookTimeoutSeconds` to
 # `webhookConfiguration.timeoutSeconds`, `background` to
-# `evaluation.background.enabled` and the `imageReferences` glob to
-# `matchImageReferences[].glob`. The demand reads the three container lists in
-# one, as restrict-registries reads them.
+# `evaluation.background.enabled`, the `imageReferences` glob to
+# `matchImageReferences[].glob` and each entry's `rekor.url` to its
+# attestor's `cosign.ctlog.url` (Req 7.13), with no `insecureIgnoreTlog` or
+# `insecureIgnoreSCT`, as task 1.7 ran it. The demand reads the three
+# container lists in one, as restrict-registries reads them.
 def attestor(role):
     return role.replace("-", "")
 
@@ -146,6 +148,8 @@ attestors_text = "".join(
     f"          identities:\n"
     f"            - subject: {roles[r]['identity']}\n"
     f"              issuer: {issuer}\n"
+    f"        ctlog:\n"
+    f"          url: {rekor}\n"
     for r in named
 )
 attestations_text = ("  attestations:\n" if demanded else "") + "".join(

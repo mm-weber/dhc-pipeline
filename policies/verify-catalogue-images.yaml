@@ -34,12 +34,16 @@ spec:
           identities:
             - subject: https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main
               issuer: https://token.actions.githubusercontent.com
+        ctlog:
+          url: https://rekor.sigstore.dev
     - name: reattester
       cosign:
         keyless:
           identities:
             - subject: https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main
               issuer: https://token.actions.githubusercontent.com
+        ctlog:
+          url: https://rekor.sigstore.dev
   attestations:
     - name: spdxjson
       intoto:
