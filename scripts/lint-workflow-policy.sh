@@ -228,6 +228,9 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # starts, each script included, runs in place of the command of that name.
     steers = re.compile(r"TRIVY_|XDG_|BASH_FUNC_|(?:HOME|BASH_ENV)$")
     exports_fn = re.compile(r"(?<![\w-])(?:export[ \t]+-f|declare[ \t]+-(?:fx|xf))((?:[ \t]+[A-Za-z_][\w.:-]*)+)")
+    # A container's options go to docker create: --env NAME=, --env=NAME= or
+    # -e NAME= there sets the variable as the container's env block does.
+    options_env = re.compile(r"""(?:^|\s)(?:--env(?:=|\s+)|-e\s+)["']?([A-Za-z_]\w*)=""")
     steer_assigned = re.compile(r"(?<![A-Za-z0-9_${])((?:TRIVY_|XDG_|BASH_FUNC_)\w*|HOME|BASH_ENV)(=|<<)")
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict):
@@ -239,6 +242,9 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         for name in container["env"] if isinstance(container, dict) and isinstance(container.get("env"), dict) else []:
             if steers.match(str(name)) and name not in decl_env:
                 err(wf, f"job '{job}' sets '{name}' in its container's env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+        for name in dict.fromkeys(options_env.findall(container["options"]) if isinstance(container, dict) and isinstance(container.get("options"), str) else []):
+            if steers.match(name) and name not in decl_env:
+                err(wf, f"job '{job}' sets '{name}' in its container's options, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
         steps = spec.get("steps")
         for pos, step in enumerate(steps if isinstance(steps, list) else [], 1):
             if not isinstance(step, dict):
