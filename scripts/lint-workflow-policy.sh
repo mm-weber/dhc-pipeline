@@ -218,12 +218,16 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # 0.77.0 offline (second review of #536, finding 3): XDG_CACHE_HOME pointing
     # at an empty database dated to need no update until 2099 gave a scan of 0
     # findings against 22, and Trivy logged no warning. Read here: a job's, its
-    # container's and a step's env block, and a step's run text, searched as for
-    # a name set again: the name directly followed by `=`, or by `<<` (the
-    # environment file's NAME<<DELIMITER form, however the line is printed), not
-    # preceded by a letter, a digit, an underscore, `$` or `{`, so `export
-    # HOME=` fails and a read like `$HOME/x` passes. A declared name set there
-    # fails above as set again.
+    # container's and a step's env block, and a step's run text and shell line.
+    # In a text, a NAME= or NAME<< counts where it sets the step's environment:
+    # as a command's leading assignment word (at a line's start or after `;`,
+    # `&`, `|`, `(`, `{`, a backquote, `then`, `do` or `else`, maybe after
+    # other assignment words) or after export, declare, typeset, readonly, local
+    # or env. So `export HOME=` and `HOME=/x trivy` fail, while `echo
+    # "HOME=$HOME"`, `docker run -e HOME=/x` and a line written to another file
+    # pass (the review of #545, F02, F03, F05); a line written to the
+    # environment file is read below. A declared name set there fails above as
+    # set again.
     steers = re.compile(r"TRIVY_|XDG_|BASH_FUNC_|(?:HOME|BASH_ENV)$")
     # An exported shell function steers every bash the step starts, each script
     # included: bash runs it in place of the command of that name. Bash exports
@@ -296,13 +300,24 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # A container's options go to docker create: --env NAME=, --env=NAME= or
     # -e NAME= there sets the variable as the container's env block does.
     options_env = re.compile(r"""(?:^|\s)(?:--env(?:=|\s+)|-e\s+)["']?([A-Za-z_]\w*)=""")
-    steer_assigned = re.compile(r"(?<![A-Za-z0-9_${])((?:TRIVY_|XDG_|BASH_FUNC_)\w*|HOME|BASH_ENV)(=|<<)")
+    cmd_start = re.compile(r"(?m)(?:^|[;&|({`]|\b(?:then|do|else)\b)[ \t]*")
+    lead_word = re.compile(r"""(?:(?:export|readonly|declare|typeset|local|env)\b|[-+]\w+|([A-Za-z_]\w*)(=|<<)(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]*))[ \t]*""")
+    def steer_settings(text):
+        # (name, op) of each steering name a command's leading words set.
+        found = []
+        for m in cmd_start.finditer(text):
+            pos = m.end()
+            while (w := lead_word.match(text, pos)) and w.end() > pos:
+                if w.group(1) and steers.match(w.group(1)):
+                    found.append((w.group(1), w.group(2)))
+                pos = w.end()
+        return found
     # A shell line starts every run step it covers, so `env NAME=value bash {0}`
     # sets the variable for all of them; searched as a run text is. `bash {0}`
     # sets nothing.
     def shell_steers(where, shell):
         if isinstance(shell, str):
-            for name in dict.fromkeys(n for n, _ in steer_assigned.findall(shell)):
+            for name in dict.fromkeys(n for n, _ in steer_settings(shell)):
                 if name not in decl_env:
                     err(wf, f"{where} sets '{name}' on its shell line, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
     def default_shell(node):
@@ -338,7 +353,7 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             # code and sets nothing, so the rules below read the run text
             # without them (the review of #545, F01 and F04).
             run = "\n".join(l for l in step["run"].splitlines() if not l.lstrip().startswith("#")) if isinstance(step.get("run"), str) else ""
-            for name, op in dict.fromkeys(steer_assigned.findall(run)):
+            for name, op in dict.fromkeys(steer_settings(run)):
                 if name not in decl_env:
                     err(wf, f"{place} sets '{name}' in its run text (it holds '{name}{op}'), a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
             allexport_error(place, step.get("shell"), "in its shell line", run)
@@ -347,7 +362,7 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             for fn, how in exported.items():
                 err(wf, f"{place} exports shell function '{fn}' ({how}), which every bash the step starts runs in place of the command '{fn}'")
             # Named once per step: a name reported above is not repeated.
-            said = {n for n, _ in steer_assigned.findall(run)} | {f"BASH_FUNC_{fn}" for fn in exported}
+            said = {n for n, _ in steer_settings(run)} | {f"BASH_FUNC_{fn}" for fn in exported}
             for name in dict.fromkeys(steer_word.findall(env_file_text(run))):
                 if name not in decl_env and name not in said:
                     err(wf, f"{place} writes '{name}' to the environment file in its run text, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
