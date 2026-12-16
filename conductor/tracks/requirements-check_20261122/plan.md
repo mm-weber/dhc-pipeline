@@ -112,6 +112,10 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR A, slice 64: F65, scripts/reattest.sh converts through it
     - [x] PR A, slice 65: F65, build.yml's release attestation converts through it
     - [x] PR A, slice 66: one reader of Trivy's environment for the scan, the consumer check and the conversion
+    - [ ] The owner's answers of 2026-12-16 on the points PR A left open ([spec](./spec.md#pull-request-b-the-owners-answers-of-2026-12-16)): Req 7.10 widened, documents first
+    - [ ] PR B, slice 67: F65, the consumer smoke runs the check of Trivy's environment before the published recipe (RED/GREEN-209)
+    - [ ] PR B, slice 68: F65, the workflow lint refuses a steering variable in a job's or a step's env block, in run text and in a write to $GITHUB_ENV (RED/GREEN-210 onwards)
+    - [ ] PR B, slice 69: the drills, the documents, the ledger rows 6.70 and 7.10, a review round
 
 ## Phase 3: the fixes (task 20.3)
 
