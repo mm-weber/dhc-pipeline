@@ -273,6 +273,23 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         for n in fn_var.findall(run):
             found.setdefault(n, f"as BASH_FUNC_{n}%% in its run text")
         return found
+    # A line whose output goes to the environment file sets what it prints
+    # there, however it prints it (printf's arguments, the NAME<<DELIMITER
+    # form; the review of #545, probes P08, P09), so a steering name anywhere
+    # on it, not after `$` or `{`, is refused; a `{ ...; } >> "$GITHUB_ENV"`
+    # block counts whole. E2E_KUBECONFIG=$HOME/... only reads HOME and passes.
+    to_env_file = re.compile(r"""\d?>>?[ \t]*["']?\$\{?GITHUB_ENV\b""")
+    steer_word = re.compile(r"(?<![A-Za-z0-9_${])((?:TRIVY_|XDG_|BASH_FUNC_)\w*|HOME|BASH_ENV)(?![A-Za-z0-9_])")
+    def env_file_text(run):
+        lines, out = run.splitlines(), []
+        for i, line in enumerate(lines):
+            if to_env_file.search(line):
+                start = i
+                if line.lstrip().startswith("}"):
+                    while start > 0 and not lines[start].lstrip().startswith("{"):
+                        start -= 1
+                out.extend(lines[start:i + 1])
+        return "\n".join(out)
     # A container's options go to docker create: --env NAME=, --env=NAME= or
     # -e NAME= there sets the variable as the container's env block does.
     options_env = re.compile(r"""(?:^|\s)(?:--env(?:=|\s+)|-e\s+)["']?([A-Za-z_]\w*)=""")
@@ -316,8 +333,14 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                 if name not in decl_env:
                     err(wf, f"{place} sets '{name}' in its run text (it holds '{name}{op}'), a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
             shell = step.get("shell") if isinstance(step.get("shell"), str) else default_shell(spec) if isinstance(default_shell(spec), str) else default_shell(doc)
-            for fn, how in (exported_functions(step["run"], shell) if isinstance(step.get("run"), str) else {}).items():
+            exported = exported_functions(step["run"], shell) if isinstance(step.get("run"), str) else {}
+            for fn, how in exported.items():
                 err(wf, f"{place} exports shell function '{fn}' ({how}), which every bash the step starts runs in place of the command '{fn}'")
+            # Named once per step: a name reported above is not repeated.
+            said = {n for n, _ in steer_assigned.findall(step["run"])} | {f"BASH_FUNC_{fn}" for fn in exported} if isinstance(step.get("run"), str) else set()
+            for name in dict.fromkeys(steer_word.findall(env_file_text(step["run"])) if isinstance(step.get("run"), str) else []):
+                if name not in decl_env and name not in said:
+                    err(wf, f"{place} writes '{name}' to the environment file in its run text, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
 
     def diff_perms(where, actual, wanted):
         actual = actual or {}
