@@ -84,7 +84,7 @@ Dependency: phase 2 merged, the owner's go. Task 22.4. FR-2 to FR-4, FR-6, FR-10
 - [x] **3.4 RED and GREEN: ephemeral containers** (2026-12-16: 29c1589, 96314d5) (FR-6, open question 3): a fixture with a foreign image in that list. Dropped if the owner answers with today's two lists
 - [x] **3.5 RED and GREEN: the drift case** (2026-12-16: 4c3e70a, first, a refactor green before and after) (FR-10): the suite's hand-edit case, whose edit rests on the old glob text, follows the new text
 - [x] **3.6 The documents, the live exercise, the record** (2026-12-16: af6ae5e; drift check red on 2ab4aa9, chart gate red on f2b175a, each restored by the next commit): as 2.2 to 2.4, for this policy and for the rendering; ledger rows 4.2, 7.8 and 7.9; one live refusal by the chart gate and one by the drift check
-- [ ] **3.7 The pull request**; the owner merges (checkpoint)
+- [x] **3.7 The pull request**; the owner merges (checkpoint) (#541, merged 2026-12-16 as 72c6e43)
 
 ### Verification (orchestrator)
 
@@ -170,5 +170,9 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-15 | 3 | The renderer's slice keeps today's two container lists; the third comes with its own fixture in 3.4 | So the one verdict that changes, a foreign image in ephemeral containers alone, is seen failing before the renderer reads that list (open question 3, as drafted) | Done this way |
 | 2026-12-16 | 3 | The chart gate's refusal names its policy by the same call run here, not from the log | The job log is not readable from the devcontainer; the commit changed only the image's registry, and `kyverno apply` on that commit's rendering printed `policy restrict-registries -> resource default/Deployment/hardened-app failed` | Recorded in the LOG entry |
 | 2026-12-16 | 3 | The renderer's suite reads the rendered file's structure, not its behaviour | Decided by the orchestrator on the test agent's question, of three options (structure only; the exact expression text; a CEL evaluator in the suite): the self-test rows run the committed rendering through Kyverno, and the drift check binds that file to the renderer | Recorded here |
+| 2026-12-16 | 4 | The carried folder is `policies/pod-security-vpol/`, flat: the nineteen policy files at its top under upstream's file names, from upstream's `baseline/<name>/` and `restricted/<name>/` folders; its record is a `README.md` naming repository, commit, licence and each file's upstream path, beside `SHA256SUMS` | Phase 1 measured the flat folder as the reference shape (task 1.5); upstream's test files beside each policy are not carried; the folder keeps upstream's folder name so a reviewer finds the source by it | Done this way |
+| 2026-12-16 | 4 | yamllint skips the carried folder | Upstream's text has 57 yamllint errors under this repository's configuration (indentation, spaces), and the files are carried unedited (FR-17) | In 4.2's GREEN, with the folder |
+| 2026-12-16 | 4 | The check is `scripts/lint-carried.sh`: every folder directly under `policies/` other than `tests/` is a carried folder, each of its files but `SHA256SUMS` and `README.md` must have a line in `SHA256SUMS`, and every line must name a file whose sha256 it holds | So a folder whose `SHA256SUMS` is lost fails on every file instead of passing as not carried | Done this way |
+| 2026-12-16 | 4 | The old manifest `policies/tests/kyverno-test.yaml` goes in 4.2 | Its last rows are `require-nonroot`'s, which move to `next/` naming the carried policies | Phase 6 renames `next/` back |
 
 ---
