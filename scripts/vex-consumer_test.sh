@@ -220,5 +220,18 @@ out=$(TRIVY_SKIP_DIRS=usr/share/grafana run trivy "$SB/out-trivy9.jsonl" --root 
 grep -qF "TRIVY_SKIP_DIRS" <<<"$out" && pass "naming the variable" || fail "naming the variable" "$out"
 [ ! -s "$STUB_TRIVY_ARGS" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$STUB_TRIVY_ARGS")"
 
+# 14: when the shared check cannot read the declared address (exit 2), the
+#     consumer's scan stops there with exit 2 and Trivy never starts (Req
+#     7.13). For this case only, the policy copy loses its feeds section (read
+#     and written back with its aliases resolved, so the rest stays as the real
+#     file has it), and is put back after.
+cp "$SB/root/catalogue-policy.yaml" "$SB/policy.orig"
+python3 -c 'import sys, yaml; p = sys.argv[1]; d = yaml.safe_load(open(p)); d.pop("feeds"); yaml.safe_dump(d, open(p, "w"))' "$SB/root/catalogue-policy.yaml"
+out=$(TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 run trivy "$SB/out-trivy10.jsonl" --root "$SB/root" --scan "registry.example/acme/grafana@sha256:aaaa" --vex-dir "$SB/vex"); rc=$?
+[ "$rc" -eq 2 ] && pass "no feeds.trivy-db with the address set: the consumer's scan exits 2" || fail "no feeds.trivy-db with the address set: the consumer's scan exits 2" "rc=$rc" "$out"
+grep -qF "feeds.trivy-db" <<<"$out" && pass "naming the key" || fail "naming the key" "$out"
+[ ! -s "$STUB_TRIVY_ARGS" ] && pass "and trivy never starts" || fail "and trivy never starts" "$(sed 's/^$/<empty>/' "$STUB_TRIVY_ARGS")"
+mv "$SB/policy.orig" "$SB/root/catalogue-policy.yaml"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all vex-consumer tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
