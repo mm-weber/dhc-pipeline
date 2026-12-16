@@ -1107,6 +1107,38 @@ else
   fail "BASH_ENV in a job's env block fails naming the workflow, the job and the name" "exit=$rc" "$out"
 fi
 
+# 23 (Req 7.10 as widened in #544): the same refusal for a steering name set
+# in a step's run text, here exported on the text's second line, as a real
+# step would. A name that is only read is not set: the second step writes
+# E2E_KUBECONFIG=$HOME/.kube/config to the environment file, as e2e.yml's
+# kind step does, and must pass, so exactly one error names the first step
+# and none the second.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: steer the cache
+        run: |
+          set -eu
+          export XDG_CACHE_HOME=/tmp/empty-cache
+      - name: point at the cluster
+        run: |
+          set -eu
+          echo "E2E_KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" "step 'steer the cache'" XDG_CACHE_HOME "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+grep -qF "point at the cluster" <<<"$line" && steered=0
+if [ "$steered" -eq 1 ]; then
+  pass "XDG_CACHE_HOME exported in a run text fails naming the workflow, the job, the step and the name; \$HOME read beside it passes"
+else
+  fail "XDG_CACHE_HOME exported in a run text fails naming the workflow, the job, the step and the name; \$HOME read beside it passes" "exit=$rc" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
