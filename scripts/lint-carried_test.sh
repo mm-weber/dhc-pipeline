@@ -178,8 +178,11 @@ one_fault() { # name, the file at fault under the carried folder, why it is the 
 # file name holds a space again with that name in single quotes,
 # "'deny gamma.yaml': FAILED" for "deny gamma.yaml: FAILED", as the newer
 # GNU coreutils of the GitHub runner does (validate run 49712533315 on
-# pull request #543); the devcontainer's coreutils 9.1 does not quote. Any
-# other line, and any other mode, is passed on as it is
+# pull request #543); the devcontainer's coreutils 9.1 does not quote. A
+# name the real sha256sum has put in single quotes already, as the runner's
+# does, is left as it is, so the stand-in's report is the same on both
+# (validate run 49713625388 on #543 found it quoted twice there). Any other
+# line, and any other mode, is passed on as it is
 quoting_sha256sum() {
   mkdir -p "$SB/bin"
   {
@@ -191,7 +194,7 @@ for a in "$@"; do
 done
 [ "$check" -eq 1 ] || exec "$real" "$@"
 "$real" "$@" | while IFS= read -r line || [ -n "$line" ]; do
-  if [[ "$line" =~ ^(.*\ .*):\ (OK|FAILED|FAILED\ open\ or\ read)$ ]]; then
+  if [[ "$line" =~ ^(.*\ .*):\ (OK|FAILED|FAILED\ open\ or\ read)$ ]] && [[ "${BASH_REMATCH[1]}" != \'*\' ]]; then
     printf "'%s': %s\n" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
   else
     printf '%s\n' "$line"
@@ -687,9 +690,10 @@ else expect "$name" 2 "$rc" "$seen"; fi
 # 49712533315 on pull request #543 that is what broke case 12: the skip of a
 # misnamed file missed the quoted name, and a second annotation read
 # "policies/upstream-vpol/'deny gamma.yaml': differs from its recorded
-# checksum". The devcontainer's coreutils 9.1 writes the name bare, so
-# without the stand-in the two sandboxes below pass: they are case 12's and
-# case 2's. Each is run here with quoting_sha256sum first on PATH. Its first
+# checksum". The two sandboxes below are case 12's and case 2's; each is run
+# here with quoting_sha256sum first on PATH, so the report quotes the name
+# whichever coreutils is at hand, and the case holds nothing about what the
+# real sha256sum writes. Its first
 # part: case 12's sandbox, a file named outside the set with one byte
 # changed, still gives the name's annotation alone. Its second part: case
 # 2's sandbox, one byte of deny-beta.yaml changed, still gives that file's
@@ -698,9 +702,9 @@ else expect "$name" 2 "$rc" "$seen"; fi
 # exit status.
 #
 # The first part. The sandbox is read back as in case 12, and the stand-in
-# with it: in the carried folder, the real sha256sum --check --quiet reports
-# 'deny gamma.yaml: FAILED', the stand-in found through PATH reports
-# "'deny gamma.yaml': FAILED" and exits 1 as the real one does. Then case
+# with it: in the carried folder, the stand-in found through PATH, run as
+# sha256sum --check --quiet, reports "'deny gamma.yaml': FAILED", the name
+# in single quotes once, and exits 1. Then case
 # 12's verdict: exit 1 and exactly one ::error line over both streams, the
 # annotation of 'policies/upstream-vpol/deny gamma.yaml' holding the
 # reason, 'letters, digits, dot, dash and underscore', and Req 7.14; none of
@@ -723,7 +727,6 @@ name="the check reads no name out of sha256sum's report, a misnamed file with on
 start="::error file=policies/upstream-vpol/deny gamma.yaml::lint-carried:"
 reason="letters, digits, dot, dash and underscore"
 errors=$(grep -c '^::error' <<<"$all")
-real_report=$(cd "$CARRIED" && "$REAL_SHA256SUM" --check --quiet SHA256SUMS 2>/dev/null)
 quoted_report=$(cd "$CARRIED" && env PATH="$SB/bin:$PATH" sha256sum --check --quiet SHA256SUMS 2>/dev/null); quoted_rc=$?
 if [ ! -f "$CARRIED/deny gamma.yaml" ] || [ "$(wc -l <"$CARRIED/SHA256SUMS")" -ne 3 ] \
   || ! [[ "$(sed -n 3p "$CARRIED/SHA256SUMS")" =~ ^[0-9a-f]{64}\ \ deny\ gamma\.yaml$ ]] \
@@ -731,8 +734,8 @@ if [ ! -f "$CARRIED/deny gamma.yaml" ] || [ "$(wc -l <"$CARRIED/SHA256SUMS")" -n
   || [ "$(wc -c <"$CARRIED/deny gamma.yaml")" -ne "$(wc -c <"$SB/deny gamma.yaml.before")" ] \
   || [ "$(cmp -l "$SB/deny gamma.yaml.before" "$CARRIED/deny gamma.yaml" 2>/dev/null | wc -l)" -ne 1 ]; then
   fail "$name" "the sandbox edit did not go in: deny gamma.yaml is missing, SHA256SUMS does not hold three lines with '<sha256>  deny gamma.yaml' third and unescaped, deny-alpha.yaml or deny-beta.yaml is not as recorded, or deny gamma.yaml does not differ from its copy before the edit in exactly one byte"
-elif [ "$real_report" != 'deny gamma.yaml: FAILED' ] || [ "$quoted_report" != "'deny gamma.yaml': FAILED" ] || [ "$quoted_rc" -ne 1 ]; then
-  fail "$name" "the stand-in is not as written: the real sha256sum's report is not 'deny gamma.yaml: FAILED', or the stand-in's, found through PATH, is not \"'deny gamma.yaml': FAILED\" with exit 1" "real: $real_report" "stand-in (exit $quoted_rc): $quoted_report"
+elif [ "$quoted_report" != "'deny gamma.yaml': FAILED" ] || [ "$quoted_rc" -ne 1 ]; then
+  fail "$name" "the stand-in is not as written: its report, found through PATH, is not \"'deny gamma.yaml': FAILED\" with exit 1" "stand-in (exit $quoted_rc): $quoted_report"
 elif ! one_line "$out" "$start" "$reason" "(Req 7.14)"; then
   fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$reason' and '(Req 7.14)'" "$seen"
 elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines over both streams start with '::error', wanted 1: the name of deny gamma.yaml is its one annotation, whatever sha256sum's report writes" "$seen"
