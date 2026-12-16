@@ -102,12 +102,12 @@ Dependency: phase 3 merged, the owner's go, and no difference from phase 1's tab
 - [x] **4.4 RED and GREEN: a Deployment that fails** (2026-12-16: 3802778) (FR-4), proven the same way
 - [x] **4.5 The wiring** (2026-12-16: 5f4924f): the check as a step of validate with its suite, the conventions' new rule naming it, the workflow policy and step lints green; `NOTICE`; the register row for moving to a newer commit, with a review date
 - [x] **4.6 The amendment note** (2026-12-16: 0647666): `requirements.md` gains a dated note beside the one of 2026-12-02: the standard is the carried set at its commit, no Kubernetes version is pinned; Req 4.6's wording stays. `scripts/lint-live-evidence.sh .` after the change
-- [ ] **4.7 The documents, the dated notes, the live exercises, the record**: the manual's passages, its commands and its troubleshooting row, `docs/lanes.md`, the conventions' rule on the policy gate and its three check lines, the design's security passage; a dated note at finding F16 in the review; the open item of `tasks/todo.md` on v1.37 closed; ledger rows 4.3, 4.6 and 7.14; one live refusal by the chart gate and one by the checksum check
+- [x] **4.7 The documents, the dated notes, the live exercises, the record** (2026-12-16: 0a589f0; checksum check red on 72ab910, chart gate red on 199455a, each restored by the next commit): the manual's passages, its commands and its troubleshooting row, `docs/lanes.md`, the conventions' rule on the policy gate and its three check lines, the design's security passage; a dated note at finding F16 in the review; the open item of `tasks/todo.md` on v1.37 closed; ledger rows 4.3, 4.6 and 7.14; one live refusal by the chart gate and one by the checksum check
 - [ ] **4.8 The pull request**; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] As phase 2; every chart that passes the gate on main passes it here; each carried file equals upstream's at the named commit, compared once more from a fresh download; the table of differences from phase 1 is empty or each row carries the owner's answer
+- [x] As phase 2; every chart that passes the gate on main passes it here; each carried file equals upstream's at the named commit, compared once more from a fresh download; the table of differences from phase 1 is empty or each row carries the owner's answer (2026-12-16: 693 of 693 under 1.19.2 and 1.20.0; the four charts pass, 63, 21, 21, 21; a fresh fetch of 16957b00 equal file for file, `cmp` 19 of 19; the one difference, point (a), carries the owner's answer A)
 
 ## Phase 5: `verify-catalogue-images` and the daily proof (one pull request)
 
@@ -176,5 +176,6 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-16 | 4 | The old manifest `policies/tests/kyverno-test.yaml` goes in 4.2 | Its last rows are `require-nonroot`'s, which move to `next/` naming the carried policies | Phase 6 renames `next/` back |
 | 2026-12-16 | 4.1 | The check reads sha256sum's exit status one line at a time and no text of its report | Validate run 49712533315 on #543: the runner's sha256sum, a newer GNU coreutils than the devcontainer's 9.1, quotes a name holding a space in its `--check` report, so the first version, which read names out of that report, named one file twice; case 15 reproduces it with a stand-in that quotes the same way (no newer coreutils image could be pulled: its layers are on a host the firewall rejects) | Fixed on the branch, 17a928e and the next commit |
 | 2026-12-16 | 4.3 | Four carried policies fail their fixture only together with their restricted twin | For a Linux pod the standard ties `disallow-capabilities`, `disallow-host-path`, `disallow-proc-mount` and `restrict-seccomp` to `disallow-capabilities-strict`, `restrict-volume-types`, `disallow-proc-mount-strict` and `restrict-seccomp-strict`; the fixtures are phase 1's Linux probes, each tested as the gate's command line evaluates a rendered manifest, and each is proved by a run with its policy's file left out | Recorded here |
+| 2026-12-16 | 4 | The chart gate's refusal names its policy by the same call run here, not from the log | As in phases 2 and 3: the job log is not readable from the devcontainer | Recorded in the LOG entry |
 
 ---
