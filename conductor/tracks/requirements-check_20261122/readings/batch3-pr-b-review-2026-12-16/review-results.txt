@@ -1,0 +1,123 @@
+# lint probes (f9eea3aa lint, sandbox roots under probes/)
+P01_toplevel_undeclared_XDG: rc=1 top-level env variable 'XDG_CACHE_HOME' is not declared under workflows.w.yml.env (declared env variables: 'TRIVY_DB_REPOSITORY') (Req 7.10)
+P02_container_env: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P03_container_options: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P04_step_shell_env: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P05_wf_defaults_shell_bashenv: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P06_job_defaults_shell_allexport_read: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P07_genv_heredoc_other_delim: rc=1 job 'scan' step 's' sets 'BASH_ENV' in its run text (it holds 'BASH_ENV<<'), a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+P08_genv_printf_heredoc: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P09_genv_printf_eq: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P10_env_S: rc=1 job 'scan' step 's' sets 'XDG_CACHE_HOME' in its run text (it holds 'XDG_CACHE_HOME='), a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+P11_ENV: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P12_set_a_read: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P13_read_then_export: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P14_for_then_export: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P15_plus_eq: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P16_default_expansion: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P17_declare_x: rc=1 job 'scan' step 's' sets 'XDG_CACHE_HOME' in its run text (it holds 'XDG_CACHE_HOME='), a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+P18_typeset_x: rc=1 job 'scan' step 's' sets 'HOME' in its run text (it holds 'HOME='), a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+P19_printf_v: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P20_declare_f_x: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P21_export_f_dashdash: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P22_export_f_quoted: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P23_typeset_fx: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P24_set_a_function: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P25_env_BASH_FUNC: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P26_genv_BASH_FUNC: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P27_declared_heredoc: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P28_github_script: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P29_github_path: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P30_step_env_BASH_FUNC: rc=1 job 'scan' step 's' sets 'BASH_FUNC_trivy%%' in its env block, a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+P31_step_env_HOME: rc=1 job 'scan' step 's' sets 'HOME' in its env block, a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+P32_job_env_declared_steer: rc=1 job 'scan' sets env variable 'TRIVY_DB_REPOSITORY' again in its env block, below the top-level env block, where it overrides the value declared under workflows.w.yml.env (Req 7.10)
+P33_reusable_remote: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+P34_export_f_ok_multi: rc=1 job 'scan' step 's' exports shell function 'a' in its run text, which every bash the step starts runs in place of the command 'a' (Req 7.10) | job 'scan' step 's' exports shell function 'b' in its run text, which every bash the step starts runs in place of the command 'b' (Req 7.10)
+P35_declare_fx_ok: rc=1 job 'scan' step 's' exports shell function 'trivy' in its run text, which every bash the step starts runs in place of the command 'trivy' (Req 7.10)
+P36_eval: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+F01_comment_HOME: rc=1 job 'scan' step 's' sets 'HOME' in its run text (it holds 'HOME='), a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+F02_echo_HOME: rc=1 job 'scan' step 's' sets 'HOME' in its run text (it holds 'HOME='), a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+F03_docker_run_e: rc=1 job 'scan' step 's' sets 'HOME' in its run text (it holds 'HOME='), a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+F04_comment_export_f: rc=1 job 'scan' step 's' exports shell function 'trivy' in its run text, which every bash the step starts runs in place of the command 'trivy' (Req 7.10) | job 'scan' step 's' exports shell function 'here:' in its run text, which every bash the step starts runs in place of the command 'here:' (Req 7.10) | job 'scan' step 's' exports shell function 'every' in its run text, which every bash the step starts runs in place of the command 'every' (Req 7.10) | job 'scan' step 's' exports shell function 'bash' in its run text, which every bash the step starts runs in place of the command 'bash' (Req 7.10) | job 'scan' step 's' exports shell function 'below' in its run text, which every bash the step starts runs in place of the command 'below' (Req 7.10) | job 'scan' step 's' exports shell function 'would' in its run text, which every bash the step starts runs in place of the command 'would' (Req 7.10) | job 'scan' step 's' exports shell function 'run' in its run text, which every bash the step starts runs in place of the command 'run' (Req 7.10) | job 'scan' step 's' exports shell function 'it' in its run text, which every bash the step starts runs in place of the command 'it' (Req 7.10)
+F05_env_file_for_container: rc=1 job 'scan' step 's' sets 'XDG_CACHE_HOME' in its run text (it holds 'XDG_CACHE_HOME='), a variable that steers a tool from outside the scripts, and workflows.w.yml.env does not declare it (Req 7.10)
+F06_notice_line: rc=1 job 'scan' step 's' sets env variable 'TRIVY_DB_REPOSITORY' again in its run text (it holds 'TRIVY_DB_REPOSITORY='), below the top-level env block, where it overrides the value declared under workflow
+F07_read_HOME_curly: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+F08_case_glob: rc=0 (passes: lint-workflow-policy: every workflow schedule, dispatch inpu)
+
+# bash shapes
+
+set +e
+echo "bash: $BASH_VERSION"
+echo -n "1 set -a + fn def: "; bash -c 'set -a; trivy() { echo SHADOW; }; bash -c trivy' 2>&1
+echo -n "2 declare -f -x:   "; bash -c 'trivy() { echo SHADOW; }; declare -f -x trivy; bash -c trivy' 2>&1
+echo -n "3 export -f -- :   "; bash -c 'trivy() { echo SHADOW; }; export -f -- trivy; bash -c trivy' 2>&1
+echo -n "4 export -f quoted:"; bash -c 'trivy() { echo SHADOW; }; export -f "trivy"; bash -c trivy' 2>&1
+echo -n "5 typeset -fx:     "; bash -c 'trivy() { echo SHADOW; }; typeset -fx trivy; bash -c trivy' 2>&1
+echo -n "6 env BASH_FUNC_:  "; env 'BASH_FUNC_trivy%%=() { echo SHADOW; }' bash -c trivy 2>&1
+echo -n "7 export X+= unset:"; env -u XDG_CACHE_HOME bash -c 'export XDG_CACHE_HOME+=/tmp/c; bash -c "echo [\$XDG_CACHE_HOME]"'
+echo -n "8 for+export:      "; env -u XDG_CACHE_HOME bash -c 'for XDG_CACHE_HOME in /tmp/c; do export XDG_CACHE_HOME; done; bash -c "echo [\$XDG_CACHE_HOME]"'
+echo -n "9 printf -v+export:"; env -u XDG_CACHE_HOME bash -c 'printf -v XDG_CACHE_HOME %s /tmp/c; export XDG_CACHE_HOME; bash -c "echo [\$XDG_CACHE_HOME]"'
+echo -n "10 := +export:     "; env -u XDG_CACHE_HOME bash -c ': "${XDG_CACHE_HOME:=/tmp/c}"; export XDG_CACHE_HOME; bash -c "echo [\$XDG_CACHE_HOME]"'
+echo -n "11 set -a + read:  "; env -u XDG_CACHE_HOME bash -c 'set -a; read -r XDG_CACHE_HOME <<< /tmp/c; bash -c "echo [\$XDG_CACHE_HOME]"'
+echo -n "12 bash -o allexport + read: "; env -u XDG_CACHE_HOME bash -o allexport -c 'read -r XDG_CACHE_HOME <<< /tmp/c; bash -c "echo [\$XDG_CACHE_HOME]"'
+printf 'echo ENV-FILE-RAN\n' > /tmp/claude-envprobe.sh
+echo -n "13 ENV + sh -c:    "; ENV=/tmp/claude-envprobe.sh sh -c 'echo body' 2>&1 | tr '\n' ' '; echo
+echo -n "14 ENV + bash --posix -c: "; ENV=/tmp/claude-envprobe.sh bash --posix -c 'echo body' 2>&1 | tr '\n' ' '; echo
+echo -n "15 BASH_ENV + bash -c:    "; BASH_ENV=/tmp/claude-envprobe.sh bash -c 'echo body' 2>&1 | tr '\n' ' '; echo
+echo -n "16 env -S:         "; env -u XDG_CACHE_HOME env -S 'XDG_CACHE_HOME=/tmp/c bash -c "echo [\$XDG_CACHE_HOME]"'
+echo -n "17 eval:           "; env -u XDG_CACHE_HOME bash -c 'eval "XDG_CACHE""_HOME=/tmp/c"; export XDG_CACHE_HOME; bash -c "echo [\$XDG_CACHE_HOME]"'
+rm -f /tmp/claude-envprobe.sh
+ls -l /bin/sh
+
+
+# lint mutants
+{
+ "M1_only_tested_names": "suite rc=0 all lint-workflow-policy tests passed | FAIL lines: 0 | real tree rc=0",
+ "M3_no_HOME": "suite rc=0 all lint-workflow-policy tests passed | FAIL lines: 0 | real tree rc=0",
+ "M4_no_declare_fx": "suite rc=0 all lint-workflow-policy tests passed | FAIL lines: 0 | real tree rc=0",
+ "M5_no_BASH_FUNC": "suite rc=0 all lint-workflow-policy tests passed | FAIL lines: 0 | real tree rc=0",
+ "M8_search_not_match": "suite rc=0 all lint-workflow-policy tests passed | FAIL lines: 0 | real tree rc=0",
+ "M9_ignore_decl": "suite rc=0 all lint-workflow-policy tests passed | FAIL lines: 0 | real tree rc=0"
+}
+
+# smoke mutants (full tree copies)
+{
+ "CONTROL": "rc=0 | all consumer-smoke tests passed",
+ "S1_only_SKIP_DIRS": "rc=0 | all consumer-smoke tests passed",
+ "S2_refuse_every_TRIVY": "rc=0 | all consumer-smoke tests passed",
+ "S3_exit2_ignored": "rc=0 | all consumer-smoke tests passed"
+}
+
+# smoke step reproduction
+::error::consumer-smoke: the environment sets TRIVY_SKIP_DIRS, Trivy settings other than TRIVY_DB_REPOSITORY, which can hide findings, so the published recipe was not run against ghcr.io/mm-weber/dhc/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000 (Req 6.70)
+step exit: 1
+--- GITHUB_OUTPUT:
+ref=ghcr.io/mm-weber/dhc/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000
+failed_steps=0
+missing=0
+suppressed=0
+unneeded=0
+::error::consumer-smoke: TRIVY_DB_REPOSITORY is 'example.invalid/trivy-db:2', not the address the policy file declares, feeds.trivy-db 'ghcr.io/aquasecurity/trivy-db:2' (Req 7.13), so the published recipe was not run against ghcr.io/mm-weber/dhc/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000 (Req 6.70)
+step exit: 1
+--- GITHUB_OUTPUT:
+ref=ghcr.io/mm-weber/dhc/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000
+failed_steps=0
+missing=0
+suppressed=0
+unneeded=0
+::error::triage-policy: feeds.trivy-db is missing or empty (catalogue-policy.yaml feeds section, Req 7.13)
+step exit: 2
+--- GITHUB_OUTPUT:
+ref=ghcr.io/mm-weber/dhc/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000
+failed_steps=0
+missing=0
+suppressed=0
+unneeded=0
+::error::consumer-smoke: the environment sets TRIVY_DB_REPOSITORY , so the published recipe was not run against ghcr.io/mm-weber/dhc/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000 (Req 6.70)
+step exit: 1
+--- GITHUB_OUTPUT:
+ref=ghcr.io/mm-weber/dhc/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000
+failed_steps=0
+missing=0
+suppressed=0
+unneeded=0
