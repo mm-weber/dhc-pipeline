@@ -29,18 +29,23 @@
 # each file a line names that is not in the folder, each line of SHA256SUMS
 # not in the form sha256sum writes, by its number, and each file whose path
 # holds a character outside that set, for that alone; a root with no
-# policies/ folder is refused (slices 1 to 9 of plan 4.1,
-# conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
+# policies/ folder and a second argument are refused (slices 1 to 10 of
+# plan 4.1, conductor/tracks/kyverno-policy-kinds_20261209/plan.md).
 #
 # Exit 0 with one line on standard output naming how many carried files in
 # how many carried folders were held. Exit 1 with one annotation per fault
 # on standard output, ::error file=<path relative to root>::lint-carried:
 # ... (Req 7.14), naming the file at fault. Exit 2, nothing judged, with one
 # usage line on standard error and nothing on standard output, for a root
-# with no policies/ folder: read as a root that holds no carried folder, a
-# mistyped root would pass over nothing.
+# with no policies/ folder (read as a root that holds no carried folder, a
+# mistyped root would pass over nothing) and for more than one argument (a
+# word taken in silence would leave the caller believing it was read).
 set -euo pipefail
 
+if [ $# -gt 1 ]; then
+  echo "usage: lint-carried.sh [root]" >&2
+  exit 2
+fi
 ROOT="${1:-.}"
 if [ ! -d "$ROOT/policies" ]; then
   echo "usage: lint-carried.sh [root]: '$ROOT' has no policies/ folder" >&2
