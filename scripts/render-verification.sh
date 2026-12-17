@@ -245,9 +245,12 @@ if len(vex_roles) > 1:
 snip += [
     "",
     'cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main',
-    'cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \\',
-    "  | jq -r '.payload | @base64d | fromjson | .predicate'      # SBOM",
 ]
+if "spdxjson" in att:
+    snip += [
+        'cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \\',
+        "  | jq -r '.payload | @base64d | fromjson | .predicate'      # SBOM",
+    ]
 if len(vex_roles) > 1:
     # Braces, deliberately: `a || b | jq` groups as `a || (b | jq)`, so the
     # first role's success would print the raw envelope and write nothing.
