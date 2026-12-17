@@ -1567,6 +1567,72 @@ else
   done
 fi
 
+# 18 (task 25.1, slice 1.3b; Req 2.25, 7.8; track recipe-declared-types,
+#    FR-1): a step's form follows its type's declared roles. A sandbox that
+#    declares `vuln: [releaser]`, one role, beside today's two renders in
+#    both documents the one-role form of the vulnerability-report step, two
+#    lines: cosign over the type vuln under $ISSUER and $BUILD, then the
+#    predicate printed as the SBOM step prints it, its comment
+#    `# vulnerability report`; no braces, no `||` and no $RESCAN in it.
+#    Its place is case 17's: directly after the SBOM step and directly
+#    before the OpenVEX step. With its two lines taken out, the block is the
+#    one today's declaration renders (prov_block off, held by case 10a) byte
+#    for byte. The schema admits the declaration:
+#    scripts/lint-policy-schema.sh is green on a copy of this repository's
+#    catalogue-policy.yaml with the same one-line edit, and on this
+#    sandbox's file it names the same 22 missing keys of other sections
+#    with the edit and without it, none under verification.required
+#    (measured on slice 1.3b's head). The edit is checked before the render
+#    is judged.
+vuln_cmd='cosign verify-attestation $ISSUER $BUILD --type vuln "$REF" \'
+vuln_print="  | jq -r '.payload | @base64d | fromjson | .predicate'"
+sbom_print="  | jq -r '.payload | @base64d | fromjson | .predicate'      # SBOM"
+vex_open='{ cosign verify-attestation $ISSUER $BUILD --type openvex "$REF"'
+fresh
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      vuln: [releaser]/' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(sorted(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "[('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser']), ('vuln', ['releaser'])]" ]; then
+  fail "a declared one-role vuln: the sandbox declares it beside today's two" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "a declared one-role vuln: render exits 0" "exit=$rc" "$out"
+else
+  pass "a declared one-role vuln: render exits 0"
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    hits=$(grep -nF -- '--type vuln' <<<"$block")
+    n=$(cut -d: -f1 <<<"$hits")
+    wrong=()
+    if [ -z "$hits" ] || [ "$(grep -c . <<<"$hits")" != 1 ]; then
+      wrong+=("wanted one line with --type vuln, the one-role form, got:" "${hits:-none}")
+    else
+      line1=$(sed -n "${n}p" <<<"$block"); line2=$(sed -n "$((n + 1))p" <<<"$block")
+      [ "$line1" = "$vuln_cmd" ] || wrong+=("the step's first line is not $vuln_cmd: $line1")
+      rest=${line2#"$vuln_print"}
+      if [ "$rest" = "$line2" ] || ! grep -qE '^[[:space:]]+# vulnerability report$' <<<"$rest"; then
+        wrong+=("the step's second line is not the predicate print followed by # vulnerability report: $line2")
+      fi
+    fi
+    name="a declared one-role vuln: $doc holds the one-role vulnerability-report step from the releaser, no braces, no || and no \$RESCAN, the predicate printed, its comment # vulnerability report"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    if [ -z "$hits" ] || [ "$(grep -c . <<<"$hits")" != 1 ]; then
+      wrong+=("no one one-role vulnerability-report step to place")
+    else
+      before=$(sed -n "$((n - 1))p" <<<"$block"); after=$(sed -n "$((n + 2))p" <<<"$block")
+      [ "$before" = "$sbom_print" ] || wrong+=("the line before the step is not the SBOM step's last line: $before")
+      case "$after" in
+        "$vex_open"*) ;;
+        *) wrong+=("the line after the step is not the OpenVEX step's first line: $after") ;;
+      esac
+      left=$(sed "${n},$((n + 1))d" <<<"$block")
+      [ "$left" = "$(prov_block off)" ] || wrong+=("with the step's two lines taken out, the block is not today's:" "$(diff <(prov_block off) <(echo "$left") 2>&1)")
+    fi
+    name="a declared one-role vuln: $doc places the step after the SBOM step and before the OpenVEX step, today's block around it byte for byte"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+  done
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all render-verification tests passed"
