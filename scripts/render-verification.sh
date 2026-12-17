@@ -256,7 +256,12 @@ if "cyclonedx" in att:
         'cosign verify-attestation $ISSUER $BUILD --type cyclonedx "$REF" \\',
         "  | jq -r '.payload | @base64d | fromjson | .predicate'      # CycloneDX SBOM",
     ]
-if "vuln" in att:
+if "vuln" in att and len(att["vuln"]) == 1:
+    snip += [
+        'cosign verify-attestation $ISSUER $BUILD --type vuln "$REF" \\',
+        "  | jq -r '.payload | @base64d | fromjson | .predicate'      # vulnerability report",
+    ]
+elif "vuln" in att:
     snip += [
         '{ cosign verify-attestation $ISSUER $BUILD --type vuln "$REF" 2>/dev/null \\',
         '  || cosign verify-attestation $ISSUER $RESCAN --type vuln "$REF"; } \\',
