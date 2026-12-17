@@ -228,7 +228,7 @@ spec:
 {demands_text}"""
 
 rel = roles[sig_role]["identity"]
-vex_roles = att.get("openvex", [sig_role])
+vex_roles = att.get("openvex", [])
 snip = [
     "```sh",
     "# rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit",
@@ -260,7 +260,7 @@ if len(vex_roles) > 1:
         '  || cosign verify-attestation $ISSUER $RESCAN --type openvex "$REF"; } \\',
         "  | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX: releaser or re-attester",
     ]
-else:
+elif vex_roles:
     snip += [
         'cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" \\',
         "  | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX, compiled per digest",
@@ -269,8 +269,8 @@ else:
 # The scanners suppress a not_affected or fixed statement and show it as such;
 # an affected statement (an accepted risk) suppresses nothing, by design.
 scan_step = {
-    "trivy": 'trivy image --vex openvex.json --show-suppressed --severity {ap} "$REF"',
-    "grype": 'grype "$REF" --vex openvex.json',
+    "trivy": 'trivy image{vex} --show-suppressed --severity {ap} "$REF"',
+    "grype": 'grype "$REF"{vex}',
 }
 ordered = [c for c in consumers if c.get("authoritative")] + [c for c in consumers if not c.get("authoritative")]
 for c in ordered:
@@ -278,7 +278,7 @@ for c in ordered:
     if name not in scan_step:
         print(f"::error::render-verification: no recipe step for consumer {name}; add one beside its adapter (Req 9.11)", file=sys.stderr)
         sys.exit(2)
-    cmd = scan_step[name].format(ap=aperture)
+    cmd = scan_step[name].format(ap=aperture, vex=" --vex openvex.json" if vex_roles else "")
     tag = "# authoritative consumer" if c.get("authoritative") else "# declared consumer, informational"
     snip.append(f"{cmd:<83}{tag}")
 snip += [
