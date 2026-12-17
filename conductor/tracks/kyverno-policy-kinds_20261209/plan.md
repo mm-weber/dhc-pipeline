@@ -115,17 +115,17 @@ Dependency: phase 4 merged, the owner's go, and phase 1's Actions runs without a
 
 ### Tasks
 
-- [ ] **5.1 RED and GREEN: the renderer writes the image kind** (FR-8): one slice per property the suite holds today: the registry, the issuer and the signature's identity; the SBOM from the releaser alone; the OpenVEX from either role; the log for every attestor; the whole expected text
-- [ ] **5.2 RED and GREEN: the provenance demand** (FR-9): under `required` exactly one more demand with the five expectations; under `report` and `off` none; the refusal of a faulty declaration unchanged
-- [ ] **5.3 RED and GREEN: the drift cases** (FR-10), in every mode
-- [ ] **5.4 The admission proof** (FR-11): `scripts/verify-catalogue.sh` and its suite; a change only where phase 1 showed the new kind's report or flags differ, that difference as one failing case first; the script's comments that state measurements of the old kind
-- [ ] **5.5 The run before the merge** (FR-12): the shipped rendering applied in Actions to the day's enumeration and the control, and the `required` rendering to its pair; the run ids in the pull request
-- [ ] **5.6 The documents, the dated notes, the record**: the manual, `docs/lanes.md`, the design's Decision 6 and Decision 15 passages, the comments in the policy file and its schema; dated notes at ADR 0003 and ADR 0005 and, with open question 4 as drafted, the new wording of register row M5's condition; ledger rows 2.23, 2.24, 2.28, 7.8, 7.9 and 7.13; the LOG entry
+- [x] **5.1 RED and GREEN: the renderer writes the image kind** (2026-12-16: 72354767 to ab3911e3) (FR-8): one slice per property the suite holds today: the registry, the issuer and the signature's identity; the SBOM from the releaser alone; the OpenVEX from either role; the log for every attestor; the whole expected text
+- [x] **5.2 RED and GREEN: the provenance demand** (2026-12-16: eb1bdd57, 8547eceb) (FR-9): under `required` exactly one more demand with the five expectations; under `report` and `off` none; the refusal of a faulty declaration unchanged
+- [x] **5.3 RED and GREEN: the drift cases** (2026-12-16: 19ccef16, guards proved by mutation) (FR-10), in every mode
+- [x] **5.4 The admission proof** (2026-12-16: 62f2669f, 57e120e4; no change to the script's code) (FR-11): `scripts/verify-catalogue.sh` and its suite; a change only where phase 1 showed the new kind's report or flags differ, that difference as one failing case first; the script's comments that state measurements of the old kind
+- [x] **5.5 The run before the merge** (2026-12-17: spike run 49936356402 on #401) (FR-12): the shipped rendering applied in Actions to the day's enumeration and the control, and the `required` rendering to its pair; the run ids in the pull request
+- [x] **5.6 The documents, the dated notes, the record** (2026-12-16 and 17: 34dd737d and the record): the manual, `docs/lanes.md`, the design's Decision 6 and Decision 15 passages, the comments in the policy file and its schema; dated notes at ADR 0003 and ADR 0005 and, with open question 4 as drafted, the new wording of register row M5's condition; ledger rows 2.23, 2.24, 2.28, 7.8, 7.9 and 7.13; the LOG entry
 - [ ] **5.7 The pull request**; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The renderer's and the proof's suites green, and every other suite; the recipe blocks, every cosign call line and every value of `catalogue-policy.yaml` unchanged (FR-16)
+- [x] The renderer's and the proof's suites green, and every other suite; the recipe blocks, every cosign call line and every value of `catalogue-policy.yaml` unchanged (FR-16) (2026-12-17: 191 and 31 checks; README.md, the manual's recipe and catalogue-policy.yaml unchanged by the renderer, the schema's comment alone edited)
 
 ### After the merge
 
@@ -178,5 +178,7 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-16 | 4.3 | Four carried policies fail their fixture only together with their restricted twin | For a Linux pod the standard ties `disallow-capabilities`, `disallow-host-path`, `disallow-proc-mount` and `restrict-seccomp` to `disallow-capabilities-strict`, `restrict-volume-types`, `disallow-proc-mount-strict` and `restrict-seccomp-strict`; the fixtures are phase 1's Linux probes, each tested as the gate's command line evaluates a rendered manifest, and each is proved by a run with its policy's file left out | Recorded here |
 | 2026-12-16 | 4 | The chart gate's refusal names its policy by the same call run here, not from the log | As in phases 2 and 3: the job log is not readable from the devcontainer | Recorded in the LOG entry |
 | 2026-12-16 | 5.1 | The first slice's failing test rewrites case 1 to the image kind and takes the old kind's checks of the other properties out of the suite; each later slice brings one property back in the image kind, seen failing before the renderer writes it | The renderer writes one kind at a time, so a renderer of the new kind cannot pass a check written on the old kind's text; no commit between the first slice and the last property's is pushed, so main and every pushed state hold every property | Done this way |
+| 2026-12-17 | 5.5 | The spike's first push did not start a run | #401 had a merge conflict with main, and GitHub runs no pull-request workflow on a pull request it cannot merge; main was merged into the spike branch | Run 49936356402 |
+| 2026-12-16 | 5.1 | Four properties the plan did not list were held on the way: the reach to every container list, every declared attestation type and an empty map, the log field holding the url alone, the provenance attestation's name | Each was a check the old kind did not need, or a hole the agents found in the new kind | Held in the suite |
 
 ---
