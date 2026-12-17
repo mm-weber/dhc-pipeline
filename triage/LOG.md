@@ -6399,3 +6399,26 @@ applies the image policy under the 1.20.0 pin to every tag-referenced digest
 and the declared control. #411, Renovate's bump, is closed with a comment
 pointing to #553. Track kyverno-policy-kinds_20261209 is complete: seven pull
 requests, #506, #537, #540, #541, #543, #551 and #553.
+
+## 2026-12-17: the consumer recipe follows the declared attestations (task 25.1)
+
+**Before.** The recipe that `scripts/render-verification.sh` writes into
+README.md and the manual always held the SPDX SBOM step from the releaser and
+the OpenVEX step (from the releaser when no OpenVEX was declared), and never a
+step for `cyclonedx` or `vuln`, whatever `verification.required.attestations`
+declared, while the verification policy has followed the declaration since
+task 22.6 (measured 2026-12-16 in its slice 5.1c2).
+
+**Now.** One step per declared type, in the order SBOM, CycloneDX,
+vulnerability report, OpenVEX, so the OpenVEX step stays above the scan steps
+that read its file; none for a type not declared, and the scan steps read
+`openvex.json` only when the OpenVEX is declared. A type of one role gets the
+one-role step; of several, a chain in braces, any one sufficing. Each role a
+step names gets its own variable (the signing role `BUILD`, `re-attester`
+`RESCAN`, any other its name upper-cased with `-` as `_`), written once in the
+order of `verification.roles`; the render is refused by name when two named
+roles share a variable, when a role would take `REF` or `ISSUER`, or when its
+variable is no shell name. This repository's two blocks are byte for byte
+what they were, held by the suite's case 10a and by `--check`; the suite's
+cases 14 to 21 hold the rest, two of them running a rendered step under
+`set -euo pipefail` with a stand-in cosign.
