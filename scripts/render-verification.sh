@@ -256,6 +256,12 @@ if "cyclonedx" in att:
         'cosign verify-attestation $ISSUER $BUILD --type cyclonedx "$REF" \\',
         "  | jq -r '.payload | @base64d | fromjson | .predicate'      # CycloneDX SBOM",
     ]
+if "vuln" in att:
+    snip += [
+        '{ cosign verify-attestation $ISSUER $BUILD --type vuln "$REF" 2>/dev/null \\',
+        '  || cosign verify-attestation $ISSUER $RESCAN --type vuln "$REF"; } \\',
+        "  | jq -r '.payload | @base64d | fromjson | .predicate'      # vulnerability report: releaser or re-attester",
+    ]
 if len(vex_roles) > 1:
     # Braces, deliberately: `a || b | jq` groups as `a || (b | jq)`, so the
     # first role's success would print the raw envelope and write nothing.
