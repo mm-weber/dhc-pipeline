@@ -650,18 +650,24 @@
     - 2026-12-14 done (#526): seven slices test-first, two commits each, and one of guards proved by mutations; the two keys, the words in the issue and on the page, the card's count. The event replayed through main's tool and the new one: the same status but for the marks (LOG 2026-12-14)
     - _Requirements: Req 6.63, Req 6.64, Req 6.47, Req 6.61, Req 7.11_
 
+- [ ] 25. Two gaps of the verification rendering left by task 22.6 (the owner's answers 1 A and 2 A on #551 of 2026-12-17, to leave both in the Kyverno track, and the owner's request of the same day to set each up as a track of its own)
+  - [ ] 25.1 The consumer recipe verifies every declared attestation type, and no other: one step per type under `verification.required.attestations` from its roles, none for an undeclared type, today's blocks byte for byte [conductor track recipe-declared-types_20261217]
+    - _Requirements: Req 2.25, Req 7.8, Req 9.13, Req 7.11_
+  - [ ] 25.2 The five provenance values reach the policy and the recipe as declared: U+0085, U+2028 and U+2029 measured through PyYAML, Kyverno, CEL and jq, then refused by name (drafted) or escaped, today's renderings byte for byte [conductor track provenance-value-escapes_20261217]
+    - _Requirements: Req 2.28, Req 7.8, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
 |-------------|------------------|
 | Req 1: Image Definition Catalogue | 2.1, 2.2, 3.1, 3.2, 5.1, 5.2, 1.2, 8.1, 8.4, 9.7, 11.2, 14.1, 14.2, 14.4 |
-| Req 2: Image Build and Release | 3.3, 8.2, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.1, 14.1, 14.2, 18.1 to 18.5, 18.7, 20.3, 22.1, 22.2, 22.6 |
+| Req 2: Image Build and Release | 3.3, 8.2, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.1, 14.1, 14.2, 18.1 to 18.5, 18.7, 20.3, 22.1, 22.2, 22.6, 25.1, 25.2 |
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2 |
-| Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2 |
+| Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
 lives in CLAUDE.md, design.md and CONVENTIONS.md, and its coverage row went with it.
