@@ -1633,6 +1633,155 @@ else
   done
 fi
 
+# 19 (task 25.1, slice 1.3c; Req 2.25, 7.8; track recipe-declared-types,
+#    FR-1 and the deviations log's naming rule): a step names the variable
+#    of its declared role, BUILD for the signing role and RESCAN for
+#    re-attester, and the block writes a role's variable once whenever any
+#    step names it, whichever type that step is. Two sandboxes of their own:
+#    - one declares `cyclonedx: [re-attester]` beside today's two and
+#      renders in both documents the one-role CycloneDX step under $RESCAN,
+#      not $BUILD: cosign over the type cyclonedx under $ISSUER and
+#      $RESCAN, then the predicate printed as the SBOM step prints it, its
+#      comment `# CycloneDX SBOM`. RESCAN= stands once, the re-attester's
+#      identity, today's OpenVEX step naming it too. Its place is case 16's,
+#      and with its two lines taken out the block is the one today's
+#      declaration renders (prov_block off, held by case 10a) byte for byte;
+#    - one declares `vuln: [releaser, re-attester]` in place of the OpenVEX,
+#      so that no OpenVEX step names $RESCAN and the vulnerability-report
+#      step alone does: that step is case 17's three lines, and RESCAN=
+#      stands once, the re-attester's identity. Under the block's own
+#      `set -euo pipefail` a step naming a variable no line sets stops the
+#      recipe at `RESCAN: unbound variable` once the releaser's attestation
+#      is not found; `bash -n` parses and never expands, so it cannot show
+#      that. The step is run instead, as case 10c runs the provenance step:
+#      taken out of the block, put behind the block's own set and variable
+#      lines and run by bash, with the real jq and a stand-in cosign that
+#      logs its arguments, refuses the releaser's identity and prints one
+#      envelope for any other. It exits 0, having asked cosign under the
+#      releaser's identity and then under the re-attester's, and prints the
+#      predicate laid down.
+#    The schema admits both declarations: scripts/lint-policy-schema.sh is
+#    green on copies of this repository's catalogue-policy.yaml with the
+#    same edits, and on each sandbox's file it names the same 22 missing
+#    keys of other sections with the edit and without it, none under
+#    verification.required (measured on slice 1.3c's head). Each edit is
+#    checked before its render is judged.
+cdx_rescan='cosign verify-attestation $ISSUER $RESCAN --type cyclonedx "$REF" \'
+cdx_print="  | jq -r '.payload | @base64d | fromjson | .predicate'"
+sbom_print="  | jq -r '.payload | @base64d | fromjson | .predicate'      # SBOM"
+vex_open='{ cosign verify-attestation $ISSUER $BUILD --type openvex "$REF"'
+rescan_line="RESCAN='--certificate-identity https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main'"
+fresh
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      cyclonedx: [re-attester]/' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(sorted(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "[('cyclonedx', ['re-attester']), ('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser'])]" ]; then
+  fail "a re-attester cyclonedx: the sandbox declares it beside today's two" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "a re-attester cyclonedx: render exits 0" "exit=$rc" "$out"
+else
+  pass "a re-attester cyclonedx: render exits 0"
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    hits=$(grep -nF -- '--type cyclonedx' <<<"$block")
+    n=$(cut -d: -f1 <<<"$hits")
+    wrong=()
+    if [ -z "$hits" ] || [ "$(grep -c . <<<"$hits")" != 1 ]; then
+      wrong+=("wanted one line with --type cyclonedx, got:" "${hits:-none}")
+    else
+      line1=$(sed -n "${n}p" <<<"$block"); line2=$(sed -n "$((n + 1))p" <<<"$block")
+      [ "$line1" = "$cdx_rescan" ] || wrong+=("the step's first line is not $cdx_rescan: $line1")
+      rest=${line2#"$cdx_print"}
+      if [ "$rest" = "$line2" ] || ! grep -qE '^[[:space:]]+# CycloneDX SBOM$' <<<"$rest"; then
+        wrong+=("the step's second line is not the predicate print followed by # CycloneDX SBOM: $line2")
+      fi
+    fi
+    name="a re-attester cyclonedx: $doc holds the one-role CycloneDX step under \$RESCAN, not \$BUILD, the predicate printed, its comment # CycloneDX SBOM"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    rescan=$(grep -n '^RESCAN=' <<<"$block")
+    if [ "$(grep -c . <<<"$rescan")" != 1 ] || [ "${rescan#*:}" != "$rescan_line" ]; then
+      wrong+=("wanted one RESCAN= line, $rescan_line, got:" "${rescan:-none}")
+    fi
+    if [ -z "$hits" ] || [ "$(grep -c . <<<"$hits")" != 1 ]; then
+      wrong+=("no one CycloneDX step to place")
+    else
+      before=$(sed -n "$((n - 1))p" <<<"$block"); after=$(sed -n "$((n + 2))p" <<<"$block")
+      [ "$before" = "$sbom_print" ] || wrong+=("the line before the step is not the SBOM step's last line: $before")
+      case "$after" in
+        "$vex_open"*) ;;
+        *) wrong+=("the line after the step is not the OpenVEX step's first line: $after") ;;
+      esac
+      left=$(sed "${n},$((n + 1))d" <<<"$block")
+      [ "$left" = "$(prov_block off)" ] || wrong+=("with the step's two lines taken out, the block is not today's:" "$(diff <(prov_block off) <(echo "$left") 2>&1)")
+    fi
+    name="a re-attester cyclonedx: $doc writes RESCAN= once, the re-attester's identity, and places the step after the SBOM step and before the OpenVEX step, today's block around it byte for byte"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+  done
+fi
+vuln_open='{ cosign verify-attestation $ISSUER $BUILD --type vuln "$REF" 2>/dev/null \'
+vuln_or='  || cosign verify-attestation $ISSUER $RESCAN --type vuln "$REF"; } \'
+vuln_print="  | jq -r '.payload | @base64d | fromjson | .predicate'"
+vuln_pred='{"scanner":{"uri":"pkg:github/aquasecurity/trivy"}}'
+vuln_asked=$(printf '%s\n' \
+  'verify-attestation --certificate-oidc-issuer https://issuer.example/oidc --certificate-identity https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main --type vuln ghcr.io/acme/imgs/IMAGE:TAG' \
+  'verify-attestation --certificate-oidc-issuer https://issuer.example/oidc --certificate-identity https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main --type vuln ghcr.io/acme/imgs/IMAGE:TAG')
+fresh
+sed -i 's/^      openvex: \[releaser, re-attester\]$/      vuln: [releaser, re-attester]/' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(sorted(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "[('spdxjson', ['releaser']), ('vuln', ['releaser', 're-attester'])]" ]; then
+  fail "a two-role vuln and no OpenVEX: the sandbox declares them" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "a two-role vuln and no OpenVEX: render exits 0" "exit=$rc" "$out"
+else
+  pass "a two-role vuln and no OpenVEX: render exits 0"
+  RUN="$SB/run"; mkdir -p "$RUN/bin"
+  cat > "$RUN/bin/cosign" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$COSIGN_LOG"
+case "$*" in *"$COSIGN_REFUSE"*) exit 1 ;; esac
+cat "$COSIGN_OUT"
+EOF
+  chmod +x "$RUN/bin/cosign"
+  jq -cn --argjson p "$vuln_pred" '{_type: "https://in-toto.io/Statement/v1", predicateType: "https://cosign.sigstore.dev/attestation/vuln/v1", predicate: $p}' | prov_wrap > "$RUN/envelopes"
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    hits=$(grep -nF -- '--type vuln' <<<"$block")
+    n=$(head -n 1 <<<"$hits" | cut -d: -f1)
+    wrong=()
+    if [ "$(grep -c . <<<"$hits")" != 2 ]; then
+      wrong+=("wanted two lines with --type vuln, one step of either role, got:" "${hits:-none}")
+    else
+      l1=$(sed -n "${n}p" <<<"$block"); l2=$(sed -n "$((n + 1))p" <<<"$block"); l3=$(sed -n "$((n + 2))p" <<<"$block")
+      [ "$l1" = "$vuln_open" ] || wrong+=("the step's first line is not $vuln_open: $l1")
+      [ "$l2" = "$vuln_or" ] || wrong+=("the step's second line is not $vuln_or: $l2")
+      rest=${l3#"$vuln_print"}
+      if [ "$rest" = "$l3" ] || ! grep -qE '^[[:space:]]+# vulnerability report: releaser or re-attester$' <<<"$rest"; then
+        wrong+=("the step's third line is not the predicate print followed by # vulnerability report: releaser or re-attester: $l3")
+      fi
+    fi
+    name="a two-role vuln and no OpenVEX: $doc holds one vulnerability-report step, in braces, under \$BUILD and then \$RESCAN, the predicate printed, its comment naming both roles"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    rescan=$(grep -n '^RESCAN=' <<<"$block")
+    if [ "$(grep -c . <<<"$rescan")" != 1 ] || [ "${rescan#*:}" != "$rescan_line" ]; then
+      wrong+=("wanted one RESCAN= line, $rescan_line, got:" "${rescan:-none}")
+    fi
+    name="a two-role vuln and no OpenVEX: $doc writes RESCAN= once, the re-attester's identity, for the vulnerability-report step that names it"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    { grep -E '^(set -euo pipefail$|[A-Z_]+=)' <<<"$block"; awk '/--type vuln/{f=1} f{print} f&&!/\\$/{exit}' <<<"$block"; } > "$RUN/step.sh"
+    : > "$RUN/log"
+    ( cd "$RUN" && COSIGN_OUT="$RUN/envelopes" COSIGN_LOG="$RUN/log" COSIGN_REFUSE='https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main' PATH="$RUN/bin:$PATH" bash ./step.sh > "$RUN/stdout" 2>&1 ); rc=$?
+    [ "$rc" -eq 0 ] || wrong+=("exit=$rc, wanted 0")
+    [ "$(cat "$RUN/log")" = "$vuln_asked" ] || wrong+=("cosign was not asked under the releaser's identity and then under the re-attester's; it was asked:" "$(cat "$RUN/log")")
+    [ "$(jq -c . "$RUN/stdout" 2>/dev/null)" = "$vuln_pred" ] || wrong+=("the step did not print the predicate laid down")
+    name="a two-role vuln and no OpenVEX: $doc's step, run by bash behind the block's own set and variable lines, cosign refusing the releaser, asks the releaser and then the re-attester, exits 0 and prints the predicate"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}" "output:" "$(cat "$RUN/stdout")" "ran:" "$(cat "$RUN/step.sh")"; fi
+  done
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all render-verification tests passed"
