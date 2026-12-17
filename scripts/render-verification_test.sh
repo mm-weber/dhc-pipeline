@@ -1266,6 +1266,54 @@ reach|still demands the signature of every image in containers, initContainers a
 EOF
 fi
 
+# 14 (task 25.1, slice 1.1a; Req 2.25, 7.8; track recipe-declared-types,
+#    FR-1): the consumer recipe verifies the declared attestation types and
+#    no other, as the verification policy does since task 22.6 (case 13). A
+#    sandbox whose verification.required.attestations declares the OpenVEX
+#    document alone, from either role, and no SPDX SBOM renders in both
+#    documents a recipe with no SBOM step: no line holds `--type spdxjson`
+#    and no line the `# SBOM` comment. The signature step and the two-role
+#    OpenVEX step stay as they are rendered today, line for line. The schema
+#    admits the declaration: scripts/lint-policy-schema.sh is green on a
+#    copy of this repository's catalogue-policy.yaml with the same one-line
+#    edit, and on this sandbox's file it names the same 22 missing keys of
+#    other sections with the edit and without it, none under
+#    verification.required (measured on slice 1.1a's head). The edit is
+#    checked before the render is judged.
+fresh
+sed -i '/^      spdxjson: \[releaser\]$/d' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(sorted(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "[('openvex', ['releaser', 're-attester'])]" ]; then
+  fail "the OpenVEX alone declared: the sandbox declares it" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "the OpenVEX alone declared: render exits 0" "exit=$rc" "$out"
+else
+  pass "the OpenVEX alone declared: render exits 0"
+  sig='cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main'
+  vex=$(cat <<'EOF'
+{ cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" 2>/dev/null \
+  || cosign verify-attestation $ISSUER $RESCAN --type openvex "$REF"; } \
+  | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX: releaser or re-attester
+EOF
+)
+  for doc in README.md docs/user-manual.md; do
+    body=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc")
+    wrong=()
+    hits=$(grep -nF -- '--type spdxjson' <<<"$body")
+    [ -z "$hits" ] || wrong+=("a line holds --type spdxjson:" "$hits")
+    hits=$(grep -nF -- '# SBOM' <<<"$body")
+    [ -z "$hits" ] || wrong+=("a line holds the # SBOM comment:" "$hits")
+    name="the OpenVEX alone declared: $doc holds no SBOM step, no line with --type spdxjson and no # SBOM comment"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    grep -qxF -- "$sig" <<<"$body" || wrong+=("no line is the signature step: $sig")
+    [[ "$body" == *"$vex"* ]] || wrong+=("the three lines of the OpenVEX step from either role do not stand in it, one after the other")
+    name="the OpenVEX alone declared: $doc keeps the signature step and the OpenVEX step from either role"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}" "$body"; fi
+  done
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all render-verification tests passed"
