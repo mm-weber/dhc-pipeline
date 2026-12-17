@@ -229,23 +229,6 @@ spec:
 
 rel = roles[sig_role]["identity"]
 vex_roles = att.get("openvex", [])
-snip = [
-    "```sh",
-    "# rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit",
-    "set -euo pipefail",
-    "# Save this block as a file and run it with bash: the line above stops the run at the first failed check.",
-    "# Pasted into a terminal instead, a failed check would end that shell session.",
-    f"REF={registry}/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23",
-    f"ISSUER='--certificate-oidc-issuer {issuer}'",
-    f"BUILD='--certificate-identity {rel}'",
-]
-if len(vex_roles) > 1:
-    other = [r for r in vex_roles if r != sig_role][0]
-    snip.append(f"RESCAN='--certificate-identity {roles[other]['identity']}'")
-snip += [
-    "",
-    'cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main',
-]
 # One step per declared type (Req 2.25, 7.8), in this order whatever the
 # file's, so that the OpenVEX step stands directly above the scan steps that
 # read the file it writes. Per type: its comment for one role, its comment for
@@ -257,21 +240,45 @@ STEP = {
     "vuln": ("vulnerability report", "vulnerability report: releaser or re-attester", "      "),
     "openvex": ("VEX, compiled per digest", "VEX: releaser or re-attester", " > openvex.json   "),
 }
+# A step names its role's variable: BUILD for the signing role, RESCAN for
+# another; RESCAN= is written whenever a step names it.
+steps, others = [], []
 for kind, (one, either, out) in STEP.items():
     if kind not in att:
         continue
     show = f"  | jq -r '.payload | @base64d | fromjson | .predicate'{out}# "
     if either and len(att[kind]) > 1:
+        others += [r for r in att[kind] if r != sig_role][:1]
         # Braces, deliberately: `a || b | jq` groups as `a || (b | jq)`, so the
         # first role's success would print the raw envelope and write nothing.
         # Measured 2026-09-08 by the consumer smoke test on its first run.
-        snip += [
+        steps += [
             f'{{ cosign verify-attestation $ISSUER $BUILD --type {kind} "$REF" 2>/dev/null \\',
             f'  || cosign verify-attestation $ISSUER $RESCAN --type {kind} "$REF"; }} \\',
             show + either,
         ]
     else:
-        snip += [f'cosign verify-attestation $ISSUER $BUILD --type {kind} "$REF" \\', show + one]
+        role = att[kind][0]
+        others += [role] if role != sig_role else []
+        variable = "BUILD" if role == sig_role else "RESCAN"
+        steps += [f'cosign verify-attestation $ISSUER ${variable} --type {kind} "$REF" \\', show + one]
+snip = [
+    "```sh",
+    "# rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit",
+    "set -euo pipefail",
+    "# Save this block as a file and run it with bash: the line above stops the run at the first failed check.",
+    "# Pasted into a terminal instead, a failed check would end that shell session.",
+    f"REF={registry}/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23",
+    f"ISSUER='--certificate-oidc-issuer {issuer}'",
+    f"BUILD='--certificate-identity {rel}'",
+]
+if others:
+    snip.append(f"RESCAN='--certificate-identity {roles[others[0]]['identity']}'")
+snip += [
+    "",
+    'cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main',
+]
+snip += steps
 # One scan step per declared consumer, the authoritative one first (Req 9.11).
 # The scanners suppress a not_affected or fixed statement and show it as such;
 # an affected statement (an accepted risk) suppresses nothing, by design.
