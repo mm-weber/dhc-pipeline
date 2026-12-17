@@ -2047,6 +2047,131 @@ else
   done
 fi
 
+# 21 (task 25.1, slice 1.3e; Req 2.25, 7.8; track recipe-declared-types,
+#    FR-1 and the deviations log's naming rule): a role whose variable cannot
+#    serve is refused by name. The schema takes any text as a role's name
+#    (catalogue-policy.schema.yaml, `roles: map(include('role'), key=str())`),
+#    and case 20's rule maps it to a variable, so two cases need a refusal
+#    when a step names the role (the signature step names the signing role):
+#    - its variable is one that another named role maps to as well, or one
+#      of the block's own, REF and ISSUER, taken like any role's (the block
+#      assigns no other variable). Today the block writes both lines and the
+#      second overrides the first, so a step of the first role admits the
+#      second role's identity, or every call gets an identity for its image
+#      reference or none of the issuer;
+#    - its variable is no name bash takes for a variable (letters, digits
+#      and `_`, not starting with a digit). Today the block writes the line,
+#      bash runs it as a command and stops there under `set -e`.
+#    The refusal is the form cases 9d and 12 hold: exit 2, one error line of
+#    the script's own naming the role or roles and the variable, no Python
+#    traceback, and nothing written: in a tree never rendered, policies/
+#    stays empty and both documents keep their stale snippet. A role that no
+#    step names writes no line, so it is not refused. Each sandbox adds made-
+#    up roles under roles, after the re-attester:
+#    - made up: a role `rescan` and `vuln: [rescan]` beside today's two, so
+#      that rescan and the re-attester both map to RESCAN: refused, naming
+#      re-attester, rescan and RESCAN;
+#    - made up: a role `build` and `vuln: [build]` in place of today's two,
+#      so that the signing role is named by the signature step alone and
+#      build maps to its BUILD (today the signature step would verify under
+#      the build role's identity): refused, naming releaser, build and BUILD;
+#    - made up: a role `audit.v2` and `vuln: [audit.v2]` beside today's two
+#      (AUDIT.V2), and a role `2nd-auditor` and `vuln: [2nd-auditor]` beside
+#      them (2ND_AUDITOR): each refused, naming the role and the variable;
+#    - made up: a role `ref` and `vuln: [ref]` beside today's two (REF), and
+#      a role `issuer` and `vuln: [issuer]` beside them (ISSUER): each
+#      refused, naming the role and the variable;
+#    - made up: the six roles above declared under roles and named by no
+#      step, beside today's two: render exits 0 and both documents hold the
+#      block today's declaration renders (prov_block off, held by case 10a)
+#      byte for byte.
+#    The schema admits all seven declarations: scripts/lint-policy-schema.sh
+#    is green on copies of this repository's catalogue-policy.yaml with the
+#    same edits, and on each sandbox's file it names the same 22 missing
+#    keys of other sections with the edits and without them, none under
+#    verification.roles or verification.required (measured on slice 1.3e's
+#    head). Each sandbox's edits are read back before its render is judged.
+role_refused() { # label output exit name...: refused by name (exit 2, one error line naming each name as a word, no traceback), nothing written
+  # A name stands as a word when no letter, digit, `_` or `-` touches it, so
+  # `verification.roles.audit.v2` names audit.v2 and a workflow file such as
+  # rescan.yml or build-nightly.yml names neither rescan nor build.
+  local label=$1 out=$2 rc=$3 errs n wrong=()
+  shift 3
+  errs=$(grep '^::error::render-verification: ' <<<"$out")
+  [ "$rc" -eq 2 ] || wrong+=("exit=$rc, wanted 2")
+  [ "$(grep -c . <<<"$errs")" = 1 ] || wrong+=("$(grep -c . <<<"$errs") error line(s) of the script's own, wanted 1")
+  for n in "$@"; do
+    grep -qE "(^|[^A-Za-z0-9_-])$(sed 's/[.]/\\./g' <<<"$n")\.?([^A-Za-z0-9_.-]|\$)" <<<"$errs" || wrong+=("the error line does not name $n")
+  done
+  grep -qF "Traceback" <<<"$out" && wrong+=("the output holds a Python traceback")
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$label: the render is refused with exit 2 and one error line naming $*"; else fail "$label: the render is refused with exit 2 and one error line naming $*" "${wrong[@]}" "$out"; fi
+  wrong=()
+  [ -z "$(ls -A "$SB/policies")" ] || wrong+=("policies/ holds: $(ls -A "$SB/policies" | tr '\n' ' ')")
+  for n in README.md docs/user-manual.md; do grep -qF "stale snippet" "$SB/$n" || wrong+=("$n lost its stale snippet"); done
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$label: nothing written, policies/ empty and both documents keep their stale snippet"; else fail "$label: nothing written, policies/ empty and both documents keep their stale snippet" "${wrong[@]}"; fi
+}
+wf='https://github.com/acme/repo/.github/workflows'
+roles2="[('releaser', 'build.yml@refs/heads/main'), ('re-attester', 'rescan.yml@refs/heads/main')"
+
+fresh
+role_add rescan "$wf/rescan-nightly.yml@refs/heads/main" vuln
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      vuln: [rescan]/' "$SB/catalogue-policy.yaml"
+declared=$(roles_read)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "$roles2, ('rescan', 'rescan-nightly.yml@refs/heads/main')] [('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser']), ('vuln', ['rescan'])]" ]; then
+  fail "a made-up role rescan beside the re-attester, both named: the sandbox declares it and vuln: [rescan] beside today's two" "$declared"
+else
+  role_refused "a made-up role rescan beside the re-attester, both named" "$out" "$rc" re-attester rescan RESCAN
+fi
+
+fresh
+role_add build "$wf/build-nightly.yml@refs/heads/main" vuln
+sed -i -e '/^      spdxjson: \[releaser\]$/d' -e 's/^      openvex: \[releaser, re-attester\]$/      vuln: [build]/' "$SB/catalogue-policy.yaml"
+declared=$(roles_read)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "$roles2, ('build', 'build-nightly.yml@refs/heads/main')] [('vuln', ['build'])]" ]; then
+  fail "a made-up role build beside the signing role, both named: the sandbox declares it and vuln: [build] alone" "$declared"
+else
+  role_refused "a made-up role build beside the signing role, both named" "$out" "$rc" releaser build BUILD
+fi
+
+while IFS='|' read -r role file var why; do
+  fresh
+  role_add "$role" "$wf/$file.yml@refs/heads/main" vuln
+  sed -i "s/^      openvex: \[releaser, re-attester\]\$/&\n      vuln: [$role]/" "$SB/catalogue-policy.yaml"
+  declared=$(roles_read)
+  out=$("$RENDER" "$SB" 2>&1); rc=$?
+  if [ "$declared" != "$roles2, ('$role', '$file.yml@refs/heads/main')] [('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser']), ('vuln', ['$role'])]" ]; then
+    fail "a made-up role $role, named: the sandbox declares it and vuln: [$role] beside today's two" "$declared"
+  else
+    role_refused "a made-up role $role, named, its variable $var $why" "$out" "$rc" "$role" "$var"
+  fi
+done <<'EOF'
+audit.v2|audit-v2|AUDIT.V2|no name bash takes
+2nd-auditor|second-audit|2ND_AUDITOR|no name bash takes
+ref|ref-audit|REF|the block's own image reference
+issuer|issuer-audit|ISSUER|the block's own issuer
+EOF
+
+fresh
+for r in issuer:issuer-audit ref:ref-audit 2nd-auditor:second-audit audit.v2:audit-v2 build:build-nightly rescan:rescan-nightly; do
+  role_add "${r%%:*}" "$wf/${r#*:}.yml@refs/heads/main" vuln
+done
+declared=$(roles_read)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "$roles2, ('rescan', 'rescan-nightly.yml@refs/heads/main'), ('build', 'build-nightly.yml@refs/heads/main'), ('audit.v2', 'audit-v2.yml@refs/heads/main'), ('2nd-auditor', 'second-audit.yml@refs/heads/main'), ('ref', 'ref-audit.yml@refs/heads/main'), ('issuer', 'issuer-audit.yml@refs/heads/main')] [('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser'])]" ]; then
+  fail "six made-up roles no step names: the sandbox declares them beside today's two" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "six made-up roles no step names: render exits 0" "exit=$rc" "$out"
+else
+  pass "six made-up roles no step names: render exits 0"
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    name="six made-up roles no step names: $doc holds today's block byte for byte, no line for a role no step names"
+    if [ "$block" = "$(prov_block off)" ]; then pass "$name"; else fail "$name" "$(diff <(prov_block off) <(echo "$block") 2>&1)"; fi
+  done
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all render-verification tests passed"
