@@ -231,37 +231,41 @@ rel = roles[sig_role]["identity"]
 vex_roles = att.get("openvex", [])
 # One step per declared type (Req 2.25, 7.8), in this order whatever the
 # file's, so that the OpenVEX step stands directly above the scan steps that
-# read the file it writes. Per type: its comment for one role, its comment for
-# either of two (None: the one-role step whatever the roles), and where its
-# predicate goes: printed, or written to the file the scan steps read.
+# read the file it writes. Per type: its comment for one role, its label
+# before the roles of a step of several, and where its predicate goes:
+# printed, or written to the file the scan steps read.
 STEP = {
-    "spdxjson": ("SBOM", None, "      "),
-    "cyclonedx": ("CycloneDX SBOM", None, "      "),
-    "vuln": ("vulnerability report", "vulnerability report: releaser or re-attester", "      "),
-    "openvex": ("VEX, compiled per digest", "VEX: releaser or re-attester", " > openvex.json   "),
+    "spdxjson": ("SBOM", "SBOM", "      "),
+    "cyclonedx": ("CycloneDX SBOM", "CycloneDX SBOM", "      "),
+    "vuln": ("vulnerability report", "vulnerability report", "      "),
+    "openvex": ("VEX, compiled per digest", "VEX", " > openvex.json   "),
 }
-# A step names its role's variable: BUILD for the signing role, RESCAN for
-# another; RESCAN= is written whenever a step names it.
-steps, others = [], []
-for kind, (one, either, out) in STEP.items():
+# A step names the variable of each of its roles: BUILD for the signing role,
+# RESCAN for re-attester, any other role its name upper-cased with `-` as `_`
+# (bash takes no `-` in a variable's name). Each role a step names gets its
+# line once, after BUILD=, in the order of verification.roles.
+def variable(role):
+    if role == sig_role:
+        return "BUILD"
+    return "RESCAN" if role == "re-attester" else role.upper().replace("-", "_")
+steps, in_steps = [], set()
+for kind, (one, label, out) in STEP.items():
     if kind not in att:
         continue
+    who = att[kind]
+    in_steps.update(who)
     show = f"  | jq -r '.payload | @base64d | fromjson | .predicate'{out}# "
-    if either and len(att[kind]) > 1:
-        others += [r for r in att[kind] if r != sig_role][:1]
+    if len(who) > 1:
         # Braces, deliberately: `a || b | jq` groups as `a || (b | jq)`, so the
         # first role's success would print the raw envelope and write nothing.
-        # Measured 2026-09-08 by the consumer smoke test on its first run.
-        steps += [
-            f'{{ cosign verify-attestation $ISSUER $BUILD --type {kind} "$REF" 2>/dev/null \\',
-            f'  || cosign verify-attestation $ISSUER $RESCAN --type {kind} "$REF"; }} \\',
-            show + either,
-        ]
+        # Measured 2026-09-08 by the consumer smoke test on its first run. Every
+        # call but the last is silenced; the last one's error is the step's.
+        calls = [f'cosign verify-attestation $ISSUER ${variable(r)} --type {kind} "$REF"' for r in who]
+        steps += [f"{{ {calls[0]} 2>/dev/null \\"]
+        steps += [f"  || {c} 2>/dev/null \\" for c in calls[1:-1]]
+        steps += [f"  || {calls[-1]}; }} \\", show + label + ": " + " or ".join(who)]
     else:
-        role = att[kind][0]
-        others += [role] if role != sig_role else []
-        variable = "BUILD" if role == sig_role else "RESCAN"
-        steps += [f'cosign verify-attestation $ISSUER ${variable} --type {kind} "$REF" \\', show + one]
+        steps += [f'cosign verify-attestation $ISSUER ${variable(who[0])} --type {kind} "$REF" \\', show + one]
 snip = [
     "```sh",
     "# rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit",
@@ -272,8 +276,7 @@ snip = [
     f"ISSUER='--certificate-oidc-issuer {issuer}'",
     f"BUILD='--certificate-identity {rel}'",
 ]
-if others:
-    snip.append(f"RESCAN='--certificate-identity {roles[others[0]]['identity']}'")
+snip += [f"{variable(r)}='--certificate-identity {roles[r]['identity']}'" for r in roles if r in in_steps and r != sig_role]
 snip += [
     "",
     'cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main',
