@@ -6262,6 +6262,57 @@ that commit's rendering under 1.19.2, printed "policy
 disallow-privilege-escalation -> resource default/Deployment/hardened-app
 failed", pass 20, fail 1. Commit c3df29f restored the chart.
 
+## 2026-12-16: the consumer smoke checks Trivy's environment, the workflow lint refuses settings that steer a tool (batch 3 pull request B, #545)
+
+*No image changes. Conductor track requirements-check_20261122, plan 2.4,
+slices 67 to 69; the owner's answers of 2026-12-16 on the two points #536
+left open; Req 7.10 widened in #544.*
+
+**What is built.** `scripts/consumer-smoke.sh` runs `scripts/trivy-env-check.sh`
+on the root before the published recipe and refuses to run it while a
+`TRIVY_` setting other than the declared database address is in the step's
+environment (Req 6.70); the recipe already ran in an empty folder, so no file
+of the repository reached it, and its commands stay as published.
+`scripts/lint-workflow-policy.sh` refuses a `TRIVY_` or `XDG_` name, `HOME`,
+`BASH_ENV` or an exported shell function set in a job's or a step's `env:`
+block, assigned in a step's run text, written to `$GITHUB_ENV` as `NAME=value`
+or `NAME<<EOF`, or exported with `export -f` or `declare -fx`, unless the
+policy file declares it (Req 7.10). No workflow sets such a name today below
+the top level.
+
+**The review and the owner's option A.** A read-only review of #545
+(its report and results kept raw under the track's readings,
+batch3-pr-b-review-2026-12-16) found the lint caught the plain forms and missed other spellings
+bash and GitHub honour: a job container's `env:` or `options`, a `shell:`
+line, `typeset -fx` and other function exports, `set -a`, a `printf` into
+`$GITHUB_ENV`; and it raised false alarms on comment lines and printed text.
+The owner chose option A of three (close the cheap gaps and write the rest
+into the manual as known limits; a guard where Trivy runs; keep it as built):
+each gap closed test-first (RED/GREEN-215 to 224), the false alarms removed,
+the set-again rule for a declared name reading the same places, and the
+limits listed in the manual's scan gate, step 5 (a name built by `eval`, a
+`read`, `printf -v`, a JavaScript step, `$GITHUB_PATH`). The smoke now
+writes its reports when it refuses, and the rescan's summary says it was not
+run and why instead of counting zeros (rule R10).
+
+**Live, on #545.** The drill commit 8467fbc0 set `XDG_CACHE_HOME:
+/tmp/empty-cache` on build.yml's step "Trivy scan (VEX + accepted risk)".
+Validate run 49774957841 was red at its step "workflow schedule + permissions
+vs policy file (Req 7.10)" with `lint-workflow-policy: build.yml: job
+'release' step 'Trivy scan (VEX + accepted risk)' sets 'XDG_CACHE_HOME' in its
+env block, a variable that steers a tool from outside the scripts, and
+workflows.build.yml.env does not declare it (Req 7.10)`. Commit 38b79d6e put
+build.yml back as on main. The smoke's check first runs live at the next
+daily rescan, with the declared address set.
+
+**Found on the way.** The same drill commit built the hardened-app canary
+(build run 49774957777), and its scan gate was red, not because of the drill:
+five HIGH findings in Go's standard library at v1.27.4, CVE-2026-97044,
+CVE-2026-97047, CVE-2026-97048, CVE-2026-97049 and CVE-2026-97053, each fixed
+in Go 1.26.12 and 1.27.5, were in Trivy's database by then. This morning's
+builds of #536 did not report them. Every image whose binaries were built with
+Go 1.27.4 carries them; Renovate's #502 moves the toolchain to 1.27.5.
+
 ## 2026-12-17: verify-catalogue-images in the image kind Kyverno 1.20 runs, applied before the merge to every published digest (task 22.6, #551)
 
 **What changed.** `scripts/render-verification.sh` writes

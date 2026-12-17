@@ -1902,7 +1902,14 @@ than `TRIVY_DB_REPOSITORY` is set, or while that one holds anything but the poli
 file's `feeds.trivy-db`, naming it (the owner's decision B of 2026-12-15). The conversion of a scan report into the image's
 `cosign-vuln` attestation, at release and in the daily re-attestation, goes through
 `scripts/convert-vuln-report.sh` the same way (the owner's answer of 2026-12-16): a stray
-`trivy.yaml` with `severity: [CRITICAL]` cut a signed record of 22 findings to 6.
+`trivy.yaml` with `severity: [CRITICAL]` cut a signed record of 22 findings to 6. Two settings
+reach a scan from outside the scripts, so the workflow file is where they are stopped (Req 7.10,
+the owner's answers of 2026-12-16): `scripts/lint-workflow-policy.sh` refuses an undeclared
+`TRIVY_` or `XDG_` name, `HOME`, `BASH_ENV`, an exported shell function or `allexport`
+wherever a workflow sets the environment (an `env:` block, a container, a shell line, a run
+text, a write to `$GITHUB_ENV`), and the consumer smoke checks the step's environment before
+the published recipe, which already runs in an empty folder. The lint reads text, not the
+shell's execution: the spellings it cannot see are listed in the manual (the owner's option A).
 
 **The time rule (2026-12-01).** One rule for every time the repository writes or
 reads. An instant is an RFC 3339 UTC timestamp to the second. A calendar day

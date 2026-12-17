@@ -712,6 +712,9 @@ jobs:
             echo "missing=$(jq '.authoritative.missing' "$OUT/smoke/smoke.json" 2>/dev/null || echo 0)"
             echo "suppressed=$(jq '.authoritative.suppressed' "$OUT/smoke/smoke.json" 2>/dev/null || echo 0)"
             echo "unneeded=$(jq '.authoritative.unneeded' "$OUT/smoke/smoke.json" 2>/dev/null || echo 0)"
+            # A smoke that refused to run the recipe says so and why (Req 6.70):
+            # its counts are then not zeros but absent (rule R10).
+            echo "not_run=$(jq -r 'if .ran == false then .reason else "" end' "$OUT/smoke/smoke.json" 2>/dev/null || true)"
           } >> "$GITHUB_OUTPUT"
           exit "$rc"
 
@@ -1301,6 +1304,9 @@ jobs:
       - name: summary
         id: summary
         if: always()
+        env:
+          # Free text, so it reaches the script as a value, never as code.
+          SMOKE_NOT_RUN: ${{ steps.smoke.outputs.not_run }}
         run: |
           set -euo pipefail
           {
@@ -1337,7 +1343,11 @@ jobs:
             fi
             echo "- governance: private vulnerability reporting ${{ steps.governance.outputs.reporting || 'not checked' }}, ${{ steps.governance.outputs.compared || 0 }} committed ruleset(s) compared, ${{ steps.governance.outputs.differences || 0 }} difference(s), ${{ steps.governance.outputs.live_only || 0 }} live-only ruleset(s)"
             echo "- revocations: ${{ steps.governance.outputs.revoked || 0 }} recorded, ${{ steps.governance.outputs.revoked_referenced || 0 }} still referenced by a catalogue tag"
-            echo "- consumer smoke test: ${{ steps.smoke.outputs.ref || 'not run' }}, ${{ steps.smoke.outputs.failed_steps || 0 }} failed step(s); statements: ${{ steps.smoke.outputs.suppressed || 0 }} suppressed a reported finding, ${{ steps.smoke.outputs.unneeded || 0 }} had nothing to suppress, ${{ steps.smoke.outputs.missing || 0 }} missing in the authoritative consumer"
+            if [ -n "${SMOKE_NOT_RUN:-}" ]; then
+              echo "- consumer smoke test: ${{ steps.smoke.outputs.ref || 'no digest' }}, not run: ${SMOKE_NOT_RUN}"
+            else
+              echo "- consumer smoke test: ${{ steps.smoke.outputs.ref || 'not run' }}, ${{ steps.smoke.outputs.failed_steps || 0 }} failed step(s); statements: ${{ steps.smoke.outputs.suppressed || 0 }} suppressed a reported finding, ${{ steps.smoke.outputs.unneeded || 0 }} had nothing to suppress, ${{ steps.smoke.outputs.missing || 0 }} missing in the authoritative consumer"
+            fi
             echo "- VEX portability: ${{ steps.portability.outputs.blocks || 0 }} supported platform manifest(s) compared, ${{ steps.portability.outputs.divergences || 0 }} divergence(s), ${{ steps.portability.outputs.unmeasured || 0 }} consumer scan(s) not measured"
             echo "- issues closed on evidence: ${{ steps.lifecycle_apply.outputs.closed || 0 }} of ${{ steps.lifecycle.outputs.close || 0 }} decided, reopened: ${{ steps.lifecycle_apply.outputs.reopened || 0 }} of ${{ steps.lifecycle.outputs.reopen || 0 }}, kept open: ${{ steps.lifecycle.outputs.kept || 0 }}, withheld (re-attestation failed): ${{ steps.lifecycle_apply.outputs.withheld || 0 }}"
             # F71 (Req 6.63): the digests whose re-attestation failed today,

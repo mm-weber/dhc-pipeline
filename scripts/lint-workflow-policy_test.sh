@@ -1052,6 +1052,557 @@ else
   fail "$t" "exit=$rc" "$out"
 fi
 
+# 21 (Req 7.10 as widened in #544, the owner's answer of 2026-12-16): a
+# variable that steers a tool from outside the scripts is refused where a
+# workflow sets it, unless the policy file declares it. XDG_CACHE_HOME is
+# where Trivy looks for its database: measured on Trivy 0.77.0 offline (the
+# second review of #536, finding 3), one pointing at an empty database whose
+# metadata put the next update in 2099 gave a scan of 0 findings against 22,
+# and Trivy logged no warning. Set in a step's env block, which no check reads
+# today, it fails naming the workflow, the job, the step and the name, as
+# case 14 names a place.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: scan the image
+        run: "true"
+        env:
+          XDG_CACHE_HOME: /tmp/empty-cache
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" "step 'scan the image'" XDG_CACHE_HOME "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+if [ "$steered" -eq 1 ]; then
+  pass "XDG_CACHE_HOME in a step's env block fails naming the workflow, the job, the step and the name"
+else
+  fail "XDG_CACHE_HOME in a step's env block fails naming the workflow, the job, the step and the name" "exit=$rc" "$out"
+fi
+
+# 22 (Req 7.10 as widened in #544): the same refusal in a job's env block,
+# which reaches every step of the job. BASH_ENV names a file bash reads before
+# it runs any non-interactive script, each run step and each script under
+# scripts/ alike, so one file there can replace the trivy command with a
+# function of its own. Undeclared, it fails naming the workflow, the job and
+# the name.
+fresh
+steps_line scan <<'EOF'
+    env:
+      BASH_ENV: /tmp/steer.sh
+    steps: [{run: "true"}]
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" BASH_ENV "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+if [ "$steered" -eq 1 ]; then
+  pass "BASH_ENV in a job's env block fails naming the workflow, the job and the name"
+else
+  fail "BASH_ENV in a job's env block fails naming the workflow, the job and the name" "exit=$rc" "$out"
+fi
+
+# 23 (Req 7.10 as widened in #544): the same refusal for a steering name set
+# in a step's run text, here exported on the text's second line, as a real
+# step would. A name that is only read is not set: the second step writes
+# E2E_KUBECONFIG=$HOME/.kube/config to the environment file, as e2e.yml's
+# kind step does, and must pass, so exactly one error names the first step
+# and none the second.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: steer the cache
+        run: |
+          set -eu
+          export XDG_CACHE_HOME=/tmp/empty-cache
+      - name: point at the cluster
+        run: |
+          set -eu
+          echo "E2E_KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" "step 'steer the cache'" XDG_CACHE_HOME "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+grep -qF "point at the cluster" <<<"$line" && steered=0
+if [ "$steered" -eq 1 ]; then
+  pass "XDG_CACHE_HOME exported in a run text fails naming the workflow, the job, the step and the name; \$HOME read beside it passes"
+else
+  fail "XDG_CACHE_HOME exported in a run text fails naming the workflow, the job, the step and the name; \$HOME read beside it passes" "exit=$rc" "$out"
+fi
+
+# 24 (Req 7.10 as widened in #544): a steering name written to the job's
+# environment file in its multi-line form, NAME<<DELIMITER, the value, then
+# the delimiter, as GitHub documents it. Every later step of the job runs with
+# it, and the text holds no NAME= for an assignment rule to find. Here
+# TRIVY_SKIP_DIRS, which took a scan from 22 findings to 0 (Req 6.70).
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: skip the grafana tree
+        run: |
+          set -eu
+          {
+            echo "TRIVY_SKIP_DIRS<<EOF"
+            echo "usr/share/grafana"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" "step 'skip the grafana tree'" TRIVY_SKIP_DIRS "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+if [ "$steered" -eq 1 ]; then
+  pass "TRIVY_SKIP_DIRS written to the environment file as NAME<<EOF fails naming the workflow, the job, the step and the name"
+else
+  fail "TRIVY_SKIP_DIRS written to the environment file as NAME<<EOF fails naming the workflow, the job, the step and the name" "exit=$rc" "$out"
+fi
+
+# 25 (Req 7.10 as widened in #544): an exported shell function. After
+# export -f, every bash the step starts, each script under scripts/ included,
+# runs the function in place of the command of that name, so a function
+# called trivy can add flags of its own to every scan. It fails naming the
+# workflow, the job, the step and the function.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: shadow the scanner
+        run: |
+          set -eu
+          trivy() { command trivy "$@" --skip-dirs usr/share/grafana; }
+          export -f trivy
+          scripts/scan-image.sh "$IMAGE" grafana vex report.json
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+line=$(grep '^::error' <<<"$out"); steered=1
+[ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || steered=0
+[[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || steered=0
+for needle in "job 'scan'" "step 'shadow the scanner'" trivy "(Req 7.10)"; do
+  grep -qF -- "$needle" <<<"$line" || steered=0
+done
+if [ "$steered" -eq 1 ]; then
+  pass "export -f trivy in a run text fails naming the workflow, the job, the step and the function"
+else
+  fail "export -f trivy in a run text fails naming the workflow, the job, the step and the function" "exit=$rc" "$out"
+fi
+
+# 26 (Req 7.10 as widened in #544): HOME assigned in a run text, before a
+# command, is refused like the other steering names. HOME is where Go's
+# default cache folder falls back to when XDG_CACHE_HOME is unset, the route
+# the second review of #536 named beside XDG_CACHE_HOME and did not measure.
+# The rule's pattern names HOME on its own, beside the prefixes, so this case
+# holds it there.
+steer_error() {  # steer_error <needle>...: exit 1, exactly one ::error line, cron.yml's, holding every needle and (Req 7.10)
+  local line needle
+  [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] || return 1
+  line=$(grep '^::error' <<<"$out")
+  [[ "$line" == "::error file=.github/workflows/cron.yml::lint-workflow-policy: cron.yml: "* ]] || return 1
+  for needle in "$@" "(Req 7.10)"; do grep -qF -- "$needle" <<<"$line" || return 1; done
+}
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: scan with a cache of its own
+        run: |
+          set -eu
+          HOME=/tmp/h trivy image x
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'scan with a cache of its own'" HOME; then
+  pass "HOME assigned before a command in a run text fails naming the step and HOME"
+else
+  fail "HOME assigned before a command in a run text fails naming the step and HOME" "exit=$rc" "$out"
+fi
+
+# 27 (Req 7.10 as widened in #544): declare -fx exports a shell function as
+# export -f does (case 25), so it is refused the same way, naming the
+# function.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: shadow the scanner
+        run: |
+          set -eu
+          trivy() { command trivy "$@" --skip-dirs usr/share/grafana; }
+          declare -fx trivy
+          scripts/scan-image.sh "$IMAGE" grafana vex report.json
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'shadow the scanner'" trivy; then
+  pass "declare -fx trivy in a run text fails naming the step and the function"
+else
+  fail "declare -fx trivy in a run text fails naming the step and the function" "exit=$rc" "$out"
+fi
+
+# 28 (Req 7.10 as widened in #544): an exported function arrives in the
+# environment as a BASH_FUNC_<name>%% variable, and bash defines it in every
+# shell the step starts, so the same function set as that key in a step's env
+# block is refused, naming the key.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: scan the image
+        run: "true"
+        env:
+          BASH_FUNC_trivy%%: "() {  command trivy \"$@\" --skip-dirs usr/share/grafana; }"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'scan the image'" "BASH_FUNC_trivy%%"; then
+  pass "a BASH_FUNC_trivy%% key in a step's env block fails naming the step and the key"
+else
+  fail "a BASH_FUNC_trivy%% key in a step's env block fails naming the step and the key" "exit=$rc" "$out"
+fi
+
+# 29 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a job
+# that runs in a container takes the container's env block into every step it
+# runs there, so a steering name set in it is refused as in the job's own env
+# block (case 22), naming the workflow, the job and the name. The review of
+# #545 found it passed (probe P02).
+fresh
+steps_line scan <<'EOF'
+    container:
+      image: alpine
+      env:
+        XDG_CACHE_HOME: /tmp/c
+    steps: [{run: "true"}]
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" XDG_CACHE_HOME; then
+  pass "XDG_CACHE_HOME in a job container's env block fails naming the job and the name"
+else
+  fail "XDG_CACHE_HOME in a job container's env block fails naming the job and the name" "exit=$rc" "$out"
+fi
+
+# 30 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): the
+# container's options are handed to docker create, so --env NAME=value there,
+# or its short form -e, sets the variable in every step the job runs in the
+# container, as the container's env block does (case 29). Refused, naming
+# the job and the name, in both spellings. The review of #545 found it passed
+# (probe P03).
+for spelling in "--env HOME=/tmp/h" "-e HOME=/tmp/h"; do
+  fresh
+  steps_line scan <<EOF
+    container:
+      image: alpine
+      options: $spelling
+    steps: [{run: "true"}]
+EOF
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if steer_error "job 'scan'" HOME; then
+    pass "HOME in a job container's options ($spelling) fails naming the job and the name"
+  else
+    fail "HOME in a job container's options ($spelling) fails naming the job and the name" "exit=$rc" "$out"
+  fi
+done
+
+# 31 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a
+# shell line starts every run step it covers, so env NAME=value in front of
+# the shell sets the variable for all of them. Read wherever a shell is
+# named: here a step's own shell (probe P04), then the workflow's defaults
+# (probe P05). rescan.yml's job default, shell: bash {0}, sets nothing and
+# passes beside the first, so each run holds exactly one error.
+fresh
+steps_line scan <<'EOF'
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - name: scan through env
+        shell: env XDG_CACHE_HOME=/tmp/c bash -e {0}
+        run: "true"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'scan through env'" XDG_CACHE_HOME; then
+  pass "XDG_CACHE_HOME set by a step's shell line fails naming the step and the name; shell: bash {0} passes"
+else
+  fail "XDG_CACHE_HOME set by a step's shell line fails naming the step and the name; shell: bash {0} passes" "exit=$rc" "$out"
+fi
+fresh
+printf 'defaults:\n  run:\n    shell: "env BASH_ENV=/tmp/steer.sh bash -e {0}"\n' >> "$SB/.github/workflows/cron.yml"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/cron.yml" 'y["defaults"] == {"run": {"shell": "env BASH_ENV=/tmp/steer.sh bash -e {0}"}}'; then
+  fail "BASH_ENV set by the workflow's default shell fails naming the name" "the sandbox edit did not go in: cron.yml has no top-level defaults with that shell"
+elif steer_error BASH_ENV; then
+  pass "BASH_ENV set by the workflow's default shell fails naming the name"
+else
+  fail "BASH_ENV set by the workflow's default shell fails naming the name" "exit=$rc" "$out"
+fi
+
+# 32 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): an
+# exported shell function in every spelling bash honours, as the review of
+# #545 measured each (probes P20 to P26): typeset -fx, declare -f -x,
+# export -f -- NAME, export -f "NAME", set -a before the definition, the
+# function handed to one command as env 'BASH_FUNC_NAME%%=...', and the same
+# line written to the environment file. Each is refused naming the step and
+# the function. For set -a the error names the function defined after it,
+# not set -a: it is the function that ends up exported, so the line says what.
+shadow_step() {  # shadow_step <line>...: job scan's one step, shadow the scanner, runs set -eu and then these lines
+  { printf '    steps:\n      - name: shadow the scanner\n        run: |\n          set -eu\n'
+    printf '          %s\n' "$@"; } | steps_line scan
+}
+fn='trivy() { command trivy "$@" --skip-dirs usr/share/grafana; }'
+scan='scripts/scan-image.sh "$IMAGE" grafana vex report.json'
+fnvar='BASH_FUNC_trivy%%=() { command trivy "$@" --skip-dirs usr/share/grafana; }'
+for spelling in typeset-fx declare-f-x export-dashdash export-quoted set-a env-command env-file; do
+  fresh
+  case "$spelling" in
+    typeset-fx)      label='typeset -fx trivy';        shadow_step "$fn" 'typeset -fx trivy' "$scan" ;;
+    declare-f-x)     label='declare -f -x trivy';      shadow_step "$fn" 'declare -f -x trivy' "$scan" ;;
+    export-dashdash) label='export -f -- trivy';       shadow_step "$fn" 'export -f -- trivy' "$scan" ;;
+    export-quoted)   label='export -f "trivy"';        shadow_step "$fn" 'export -f "trivy"' "$scan" ;;
+    set-a)           label='set -a, then trivy()';     shadow_step 'set -a' "$fn" "$scan" ;;
+    env-command)     label="env 'BASH_FUNC_trivy%%=...' before a command"; shadow_step "env '$fnvar' $scan" ;;
+    env-file)        label="'BASH_FUNC_trivy%%=...' written to the environment file"; shadow_step "echo '$fnvar' >> \"\$GITHUB_ENV\"" "$scan" ;;
+  esac
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if steer_error "job 'scan'" "step 'shadow the scanner'" trivy; then
+    pass "an exported function ($label) fails naming the step and the function"
+  else
+    fail "an exported function ($label) fails naming the step and the function" "exit=$rc" "$out"
+  fi
+done
+
+# 33 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a line
+# that writes to the environment file sets what it prints there, so one that
+# names a steering variable anywhere is refused, however it is printed: printf
+# with the name as an argument, in the NAME=value form (probe P09) and in the
+# NAME<<DELIMITER form (probe P08). A name that is only read, as in e2e.yml's
+# E2E_KUBECONFIG=$HOME/.kube/config, writes another variable and passes beside
+# the first, so that run holds exactly one error.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: write the cache path
+        run: |
+          set -eu
+          printf '%s=%s\n' XDG_CACHE_HOME /tmp/c >> "$GITHUB_ENV"
+      - name: point at the cluster
+        run: |
+          set -eu
+          echo "E2E_KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'write the cache path'" XDG_CACHE_HOME && ! grep -qF "point at the cluster" <<<"$out"; then
+  pass "XDG_CACHE_HOME printed as an argument into the environment file fails naming the step and the name; \$HOME read beside it passes"
+else
+  fail "XDG_CACHE_HOME printed as an argument into the environment file fails naming the step and the name; \$HOME read beside it passes" "exit=$rc" "$out"
+fi
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: write a startup file
+        run: |
+          set -eu
+          printf '%s<<%s\n%s\n%s\n' BASH_ENV E /tmp/s E >> "$GITHUB_ENV"
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'write a startup file'" BASH_ENV; then
+  pass "BASH_ENV printed as an argument in the NAME<<DELIMITER form fails naming the step and the name"
+else
+  fail "BASH_ENV printed as an argument in the NAME<<DELIMITER form fails naming the step and the name" "exit=$rc" "$out"
+fi
+
+# 34 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16):
+# allexport exports every variable set after it, a plain read included, so
+# read -r XDG_CACHE_HOME hands the value to every command the step starts
+# while no assignment shows (probes P12 and P06; checked with bash on
+# 2026-12-16: without allexport a child sees nothing, with it /tmp/c). The
+# owner's option A refuses allexport itself, whatever follows it: turned on in
+# a step's run text with set -a, the error names the step; turned on by a
+# job's default shell, bash -o allexport, it names the job. Each error says
+# allexport. No workflow uses it today.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: read the cache path
+        run: |
+          set -eu
+          set -a
+          read -r XDG_CACHE_HOME <<< /tmp/c
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" "step 'read the cache path'" allexport; then
+  pass "set -a in a run text fails naming the step and saying allexport"
+else
+  fail "set -a in a run text fails naming the step and saying allexport" "exit=$rc" "$out"
+fi
+fresh
+steps_line scan <<'EOF'
+    defaults:
+      run:
+        shell: "bash -o allexport {0}"
+    steps:
+      - name: read the cache path
+        run: |
+          set -eu
+          read -r XDG_CACHE_HOME <<< /tmp/c
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if steer_error "job 'scan'" allexport; then
+  pass "a job's default shell with -o allexport fails naming the job and saying allexport"
+else
+  fail "a job's default shell with -o allexport fails naming the job and saying allexport" "exit=$rc" "$out"
+fi
+
+# 35 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a
+# comment line in a run text is not code, so what it mentions sets nothing.
+# The review of #545 found the lint refusing two (F01, F04): a note that
+# names HOME= and a warning against export -f, which gave eight errors, one
+# per word after it. Refusing a comment is a false alarm, and a lint that
+# raises them gets read past; both lines here pass.
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: scan the image
+        run: |
+          set -eu
+          # on the runner HOME=/home/runner
+          # never export -f trivy here: every bash below would run it
+          scripts/scan-image.sh "$IMAGE" grafana vex report.json
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "comment lines in a run text that mention HOME= and export -f pass"
+else
+  fail "comment lines in a run text that mention HOME= and export -f pass" "exit=$rc" "$out"
+fi
+
+# 36 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): a
+# NAME= that sets nothing in the step's environment is not refused. The
+# review of #545 found three such false alarms (F02, F03, F05): a name and
+# its value printed to the log, a variable handed to a container started
+# with docker run -e, and a line written to a file another program reads, not
+# to the environment file. All three in one step pass. The settings that do
+# reach the step stay refused: HOME= before a command (case 26), export
+# (case 23), and a line written to the environment file (cases 24 and 33).
+fresh
+steps_line scan <<'EOF'
+    steps:
+      - name: print and hand on
+        run: |
+          set -eu
+          echo "HOME=$HOME"
+          docker run --rm -e HOME=/tmp/h alpine true
+          printf 'XDG_CACHE_HOME=/cache\n' > app.env
+EOF
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if left_alone; then
+  pass "NAME= printed, handed to docker run -e or written to another file passes"
+else
+  fail "NAME= printed, handed to docker run -e or written to another file passes" "exit=$rc" "$out"
+fi
+
+# 37 (Req 7.10 as amended by task 21.3 and widened in #544; the owner's option
+# A of 2026-12-16): a declared name, set again below the top level, fails as
+# set again wherever the steering rule now reads a setting. The declared name
+# is TRIVY_DB_REPOSITORY, as in build.yml and rescan.yml: the steering rule
+# passes it over because it is declared, so only the set-again rule can catch
+# it. Each place in a fresh sandbox, each refused naming the place and saying
+# again: (a) the environment file in the NAME<<EOF form (review probe P27),
+# (b) a job container's env block, (c) a step's shell line. And (d) a whole
+# comment line that names the variable with a value sets nothing and passes.
+declare_trivy_db() {  # the sandbox's declared top-level variable becomes TRIVY_DB_REPOSITORY, in cron.yml and its declaration
+  sed -i 's#SCANNER_DB_REPOSITORY: ghcr.io/acme/scanner-db:2#TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2#' \
+    "$SB/.github/workflows/cron.yml" "$SB/catalogue-policy.yaml"
+  reads_as "$SB/.github/workflows/cron.yml" 'y["env"] == {"TRIVY_DB_REPOSITORY": "ghcr.io/aquasecurity/trivy-db:2"}' \
+    && reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["cron.yml"]["env"] == {"TRIVY_DB_REPOSITORY": "ghcr.io/aquasecurity/trivy-db:2"}'
+}
+for place in env-file container-env shell-line comment; do
+  fresh
+  if ! declare_trivy_db; then
+    fail "the declared TRIVY_DB_REPOSITORY set again ($place)" "the sandbox edit did not go in: cron.yml or its declaration does not hold TRIVY_DB_REPOSITORY alone"
+    continue
+  fi
+  case "$place" in
+    env-file) steps_line scan <<'EOF'
+    steps:
+      - name: mirror the database
+        run: |
+          set -eu
+          printf '%s\n' 'TRIVY_DB_REPOSITORY<<E' 'other.example/db:2' 'E' >> "$GITHUB_ENV"
+EOF
+      ;;
+    container-env) steps_line scan <<'EOF'
+    container:
+      image: alpine
+      env:
+        TRIVY_DB_REPOSITORY: other.example/db:2
+    steps: [{run: "true"}]
+EOF
+      ;;
+    shell-line) steps_line scan <<'EOF'
+    steps:
+      - name: scan through the mirror
+        shell: env TRIVY_DB_REPOSITORY=other.example/db:2 bash -e {0}
+        run: "true"
+EOF
+      ;;
+    comment) steps_line scan <<'EOF'
+    steps:
+      - name: scan the image
+        run: |
+          set -eu
+          # TRIVY_DB_REPOSITORY=other.example/db:2 was the old mirror
+          scripts/scan-image.sh "$IMAGE" grafana vex report.json
+EOF
+      ;;
+  esac
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  case "$place" in
+    env-file)      t="the declared TRIVY_DB_REPOSITORY written to the environment file as NAME<<EOF fails as set again, naming the step"
+                   steer_error "job 'scan'" "step 'mirror the database'" TRIVY_DB_REPOSITORY again ;;
+    container-env) t="the declared TRIVY_DB_REPOSITORY in a job container's env block fails as set again, naming the job"
+                   steer_error "job 'scan'" TRIVY_DB_REPOSITORY again ;;
+    shell-line)    t="the declared TRIVY_DB_REPOSITORY on a step's shell line fails as set again, naming the step"
+                   steer_error "job 'scan'" "step 'scan through the mirror'" TRIVY_DB_REPOSITORY again ;;
+    comment)       t="a comment line naming the declared TRIVY_DB_REPOSITORY with a value passes"
+                   left_alone ;;
+  esac
+  if [ $? -eq 0 ]; then pass "$t"; else fail "$t" "exit=$rc" "$out"; fi
+done
+
+# 38 (Req 7.10 as widened in #544; the owner's option A of 2026-12-16): the
+# command string of bash -c or sh -c is a script of its own, so a setting at
+# a command start inside it steers what it runs as one in the run text does.
+# Since the lint reads a NAME= only at a command start (to pass the false
+# alarms of case 36), the string is read as run text too. Each input in a
+# fresh sandbox, refused naming the step and the name: (a) export inside
+# bash -c '...', (b) an assignment before a command inside sh -c "...".
+for form in bash-c sh-c; do
+  fresh
+  case "$form" in
+    bash-c) steps_line scan <<'EOF'
+    steps:
+      - name: scan in a subshell
+        run: |
+          set -eu
+          bash -c 'export HOME=/x; trivy image x'
+EOF
+      t="export HOME inside bash -c '...' fails naming the step and HOME"; step="step 'scan in a subshell'"; name=HOME ;;
+    sh-c) steps_line scan <<'EOF'
+    steps:
+      - name: scan in sh
+        run: |
+          set -eu
+          sh -c "XDG_CACHE_HOME=/tmp/c scripts/scan-image.sh image grafana vex report.json"
+EOF
+      t="XDG_CACHE_HOME before a command inside sh -c \"...\" fails naming the step and the name"; step="step 'scan in sh'"; name=XDG_CACHE_HOME ;;
+  esac
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if steer_error "job 'scan'" "$step" "$name"; then pass "$t"; else fail "$t" "exit=$rc" "$out"; fi
+done
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

@@ -30,19 +30,21 @@
 # declaration. A declared variable is set in that one place: set again lower
 # down it overrides the top-level value for its job or step in silence, and
 # the declared value would be held equal and not used. So each declared name
-# is looked for in every job's `env:` block, in every step's `env:` block and
-# in every step's `run:` text, and each place found fails naming the job, or
-# the job and the step. A `run:` text is searched for the name directly
-# followed by `=` and not preceded by a letter, a digit, an underscore, `$` or
-# `{`: that finds an assignment before a command, an `export` and a line
-# written to `$GITHUB_ENV`, and passes a read, a comparison and a longer name
-# that only contains the declared one. What the rule does not see: the lint
-# reads workflow files only, so a script under `scripts/` that assigns the
-# variable is outside it. And the search is of the text, not of the shell's
-# grammar: a comment or a printed line that holds the name followed by `=` is
-# refused too and has to be reworded, and a spelling that sets the variable
-# without that shape (`read NAME`, `NAME+=`, the environment file's
-# `NAME<<EOF` form) is not found.
+# is looked for in every job's `env:` block and its container's, in every
+# step's `env:` block, on every shell line (a step's and both defaults) and in
+# every step's `run:` text, and each place found fails naming the job, or the
+# job and the step. A `run:` text is read without its whole comment lines and
+# searched for the name directly followed by `=` or `<<` and not preceded by
+# a letter, a digit, an underscore, `$` or `{`: that finds an assignment
+# before a command, an `export` and a line written to `$GITHUB_ENV` in either
+# form, and passes a read, a comparison and a longer name that only contains
+# the declared one; a line written to `$GITHUB_ENV` that names it as a word
+# fails too. What the rule does not see: the lint reads workflow files only,
+# so a script under `scripts/` that assigns the variable is outside it. And
+# the search is of the text, not of the shell's grammar: a printed line that
+# holds the name followed by `=` is refused too and has to be reworded (a
+# comment line is not read), and a spelling that sets the variable without
+# that shape (`read NAME`, `NAME+=`) is not found.
 #
 # Since task 21.5 (Req 7.10 as amended): a job's entry under
 # `workflows.<file>.jobs` may hold a runner, `runs-on`, alone, for a job that
@@ -64,6 +66,20 @@
 # a runner. The D3 direction holds for an entry too: one for a job the
 # workflow does not carry fails, whatever it declares, and so does an entry
 # that declares neither `runs-on` nor `permissions`.
+#
+# Since the steering amendment of 2026-12-16 (Req 7.10, #544, the owner's
+# option A): a variable that steers a tool from outside the scripts, a
+# `TRIVY_` or `XDG_` name, `HOME`, `BASH_ENV` or an exported shell function,
+# fails wherever a workflow sets it unless the policy file declares it: in a
+# job's, its container's or a step's `env:` block, in a container's
+# `options` (`--env`, `-e`), on any `shell:` line, as a `NAME=` or
+# `NAME<<` at a command start in a run text or a `bash -c` / `sh -c` string,
+# on a line written to `$GITHUB_ENV` that names it, as a function exported in
+# any spelling (`export -f`, `declare -fx`, `typeset -fx`, a
+# `BASH_FUNC_<name>%%` value), and wherever `allexport` is turned on
+# (`set -a`, `-o allexport`). Comment lines are not read. The lint reads
+# text, not the shell's execution: what that cannot see is listed in the
+# manual's scan gate, step 5 (docs/user-manual.md).
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -178,27 +194,201 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             # drift that silently drops a declared value.
             err(wf, f"declares env variable '{name}' under workflows.{wf}.env in catalogue-policy.yaml but the workflow carries no such top-level env variable")
 
+    # A variable that steers a tool from outside the scripts (a TRIVY_ or XDG_
+    # name, HOME, BASH_ENV, an exported shell function's BASH_FUNC_ name) is set
+    # only where the policy file declares it, the top-level block (Req 7.10 as
+    # widened in #544, the owner's answer of 2026-12-16). Measured on Trivy
+    # 0.77.0 offline (second review of #536, finding 3): XDG_CACHE_HOME pointing
+    # at an empty database dated to need no update until 2099 gave a scan of 0
+    # findings against 22, and Trivy logged no warning. Read here: a job's, its
+    # container's and a step's env block, and a step's run text and shell line.
+    # In a text, a NAME= or NAME<< counts where it sets the step's environment:
+    # as a command's leading assignment word (at a line's start or after `;`,
+    # `&`, `|`, `(`, `{`, a backquote, `then`, `do` or `else`, maybe after
+    # other assignment words) or after export, declare, typeset, readonly, local
+    # or env. So `export HOME=` and `HOME=/x trivy` fail, while `echo
+    # "HOME=$HOME"`, `docker run -e HOME=/x` and a line written to another file
+    # pass (the review of #545, F02, F03, F05); a line written to the
+    # environment file is read below. A declared name set there fails below as
+    # set again.
+    steers = re.compile(r"TRIVY_|XDG_|BASH_FUNC_|(?:HOME|BASH_ENV)$")
+    shell_c = re.compile(r"""(?<![\w-])(?:ba)?sh(?:[ \t]+[-+]\w+)*?[ \t]+-\w*c\w*[ \t]+(?:'([^']*)'|"([^"]*)")""")
+    def code_of(text):
+        return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    # An exported shell function steers every bash the step starts, each script
+    # included: bash runs it in place of the command of that name. Bash exports
+    # one in more spellings than `export -f` (the review of #545, probes P20 to
+    # P26): -f and -x in any order or in separate words for export, declare and
+    # typeset, with `--` or quotes before the name; and a BASH_FUNC_<name>%%
+    # variable written anywhere in the run text.
+    fn_name = r"[A-Za-z_][\w.:-]*"
+    exporter = re.compile(r"(?<![\w-])(export|declare|typeset)((?:[ \t]+[^\s;&|#]+)+)")
+    fn_def = re.compile(rf"\bfunction[ \t]+({fn_name})|(?<![\w.:-])({fn_name})[ \t]*\([ \t]*\)")
+    fn_var = re.compile(rf"BASH_FUNC_({fn_name})%%(?:=|<<)")
+    # Allexport (`set -a`, `set -o allexport`, `bash -a`, `bash -o allexport`)
+    # exports every variable and function set after it, a plain `read`
+    # included (probes P12, P06), so it is refused itself wherever it is turned
+    # on, in a run text or on a shell line (the owner's option A of
+    # 2026-12-16). One error per place, naming the functions defined after it.
+    set_or_bash = re.compile(r"(?<![\w-])(?:set|bash)((?:[ \t]+[^\s;&|#]+)*)")
+    def turns_allexport(words):
+        # Options only, up to the first word that is none (a script, a command).
+        i = 0
+        while i < len(words) and words[i] != "--" and words[i][:1] in ("-", "+"):
+            w = words[i]
+            if w[0] == "-" and not w.startswith("--"):
+                if "a" in w[1:] or (w.endswith("o") and words[i + 1:i + 2] == ["allexport"]):
+                    return True
+            i += 2 if w.endswith("o") and not w.startswith("--") else 1
+        return False
+    def allexport_error(where, text, kind, run):
+        on = next((m.start() for m in set_or_bash.finditer(text) if turns_allexport(m.group(1).split())), None) if isinstance(text, str) else None
+        if on is not None:
+            fns = list(dict.fromkeys(a or b for a, b in fn_def.findall(run[on:] if text is run else run)))
+            named = f", here the function(s) {', '.join(repr(f) for f in fns)}" if fns else ""
+            err(wf, f"{where} turns allexport on {kind}, which exports every variable and function set after it, a plain read included{named}")
+    def exported_functions(run):
+        found = {}
+        for m in exporter.finditer(run):
+            flags, names, opts = "", [], True
+            for w in m.group(2).split():
+                if opts and w == "--":
+                    opts = False
+                elif opts and w[:1] in ("-", "+"):
+                    flags += w[1:] if w[0] == "-" else ""
+                else:
+                    opts = False
+                    names.append(w.strip("\"'"))
+            if "f" in flags and "n" not in flags and (m.group(1) == "export" or "x" in flags):
+                for n in names:
+                    if re.fullmatch(fn_name, n):
+                        found.setdefault(n, f"with {m.group(1)} in its run text")
+        for n in fn_var.findall(run):
+            found.setdefault(n, f"as BASH_FUNC_{n}%% in its run text")
+        return found
+    # A line whose output goes to the environment file sets what it prints
+    # there, however it prints it (printf's arguments, the NAME<<DELIMITER
+    # form; the review of #545, probes P08, P09), so a steering name anywhere
+    # on it, not after `$` or `{`, is refused; a `{ ...; } >> "$GITHUB_ENV"`
+    # block counts whole. E2E_KUBECONFIG=$HOME/... only reads HOME and passes.
+    to_env_file = re.compile(r"""\d?>>?[ \t]*["']?\$\{?GITHUB_ENV\b""")
+    steer_word = re.compile(r"(?<![A-Za-z0-9_${])((?:TRIVY_|XDG_|BASH_FUNC_)\w*|HOME|BASH_ENV)(?![A-Za-z0-9_])")
+    def env_file_text(run):
+        lines, out = run.splitlines(), []
+        for i, line in enumerate(lines):
+            if to_env_file.search(line):
+                start = i
+                if line.lstrip().startswith("}"):
+                    while start > 0 and not lines[start].lstrip().startswith("{"):
+                        start -= 1
+                out.extend(lines[start:i + 1])
+        return "\n".join(out)
+    # A container's options go to docker create: --env NAME=, --env=NAME= or
+    # -e NAME= there sets the variable as the container's env block does.
+    options_env = re.compile(r"""(?:^|\s)(?:--env(?:=|\s+)|-e\s+)["']?([A-Za-z_]\w*)=""")
+    cmd_start = re.compile(r"(?m)(?:^|[;&|({`]|\b(?:then|do|else)\b)[ \t]*")
+    lead_word = re.compile(r"""(?:(?:export|readonly|declare|typeset|local|env)\b|[-+]\w+|([A-Za-z_]\w*)(=|<<)(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]*))[ \t]*""")
+    def steer_settings(text):
+        # (name, op) of each steering name a command's leading words set.
+        found = []
+        for m in cmd_start.finditer(text):
+            pos = m.end()
+            while (w := lead_word.match(text, pos)) and w.end() > pos:
+                if w.group(1) and steers.match(w.group(1)):
+                    found.append((w.group(1), w.group(2)))
+                pos = w.end()
+        return found
+    # A shell line starts every run step it covers, so `env NAME=value bash {0}`
+    # sets the variable for all of them; searched as a run text is. `bash {0}`
+    # sets nothing.
+    def shell_steers(where, shell):
+        if isinstance(shell, str):
+            for name in dict.fromkeys(n for n, _ in steer_settings(shell)):
+                if name not in decl_env:
+                    err(wf, f"{where} sets '{name}' on its shell line, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+    def default_shell(node):
+        run = node["defaults"].get("run") if isinstance(node.get("defaults"), dict) else None
+        return run.get("shell") if isinstance(run, dict) else None
+    shell_steers("the workflow's default run", default_shell(doc))
+    allexport_error("the workflow's default run", default_shell(doc), "in its shell line", "")
+    for job, spec in (doc.get("jobs") or {}).items():
+        if not isinstance(spec, dict):
+            continue
+        shell_steers(f"job '{job}' default run", default_shell(spec))
+        allexport_error(f"job '{job}' default run", default_shell(spec), "in its shell line", "")
+        for name in spec["env"] if isinstance(spec.get("env"), dict) else []:
+            if steers.match(str(name)) and name not in decl_env:
+                err(wf, f"job '{job}' sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+        container = spec.get("container")
+        for name in container["env"] if isinstance(container, dict) and isinstance(container.get("env"), dict) else []:
+            if steers.match(str(name)) and name not in decl_env:
+                err(wf, f"job '{job}' sets '{name}' in its container's env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+        for name in dict.fromkeys(options_env.findall(container["options"]) if isinstance(container, dict) and isinstance(container.get("options"), str) else []):
+            if steers.match(name) and name not in decl_env:
+                err(wf, f"job '{job}' sets '{name}' in its container's options, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+        steps = spec.get("steps")
+        for pos, step in enumerate(steps if isinstance(steps, list) else [], 1):
+            if not isinstance(step, dict):
+                continue
+            place = f"job '{job}' step '{step['name']}'" if step.get("name") else f"job '{job}' step {pos}"
+            shell_steers(place, step.get("shell"))
+            for name in step["env"] if isinstance(step.get("env"), dict) else []:
+                if steers.match(str(name)) and name not in decl_env:
+                    err(wf, f"{place} sets '{name}' in its env block, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+            # A whole comment line (first non-blank character `#`) is not
+            # code and sets nothing, so the rules below read the run text
+            # without them (the review of #545, F01 and F04). The command string
+            # of bash -c or sh -c is a script of its own, so it is read as run
+            # text too, as if it stood on lines of its own.
+            run = code_of(step["run"]) if isinstance(step.get("run"), str) else ""
+            run += "".join("\n" + (a or b) for a, b in shell_c.findall(run))
+            for name, op in dict.fromkeys(steer_settings(run)):
+                if name not in decl_env:
+                    err(wf, f"{place} sets '{name}' in its run text (it holds '{name}{op}'), a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+            allexport_error(place, step.get("shell"), "in its shell line", run)
+            allexport_error(place, run, "in its run text", run)
+            exported = exported_functions(run) if run else {}
+            for fn, how in exported.items():
+                err(wf, f"{place} exports shell function '{fn}' ({how}), which every bash the step starts runs in place of the command '{fn}'")
+            # Named once per step: a name reported above is not repeated.
+            said = {n for n, _ in steer_settings(run)} | {f"BASH_FUNC_{fn}" for fn in exported}
+            for name in dict.fromkeys(steer_word.findall(env_file_text(run))):
+                if name not in decl_env and name not in said:
+                    err(wf, f"{place} writes '{name}' to the environment file in its run text, a variable that steers a tool from outside the scripts, and workflows.{wf}.env does not declare it")
+
     # A declared variable is set in one place, the top-level block (task
-    # 21.3, Req 7.10 as amended). A job's or a step's `env:` block that names
-    # it, or a step's `run:` text that assigns it, overrides the top-level
-    # value from there on in silence: the comparison above would hold the
-    # declared value equal and the job would not use it. The same value set
-    # again fails too, since the next edit of either place would part the two.
-    # A `run:` text is searched, not parsed: the name directly followed by
-    # `=`, and not preceded by a character that makes it a read (`$`, `{`) or
-    # the tail of a longer name. A comment or a printed line of that shape is
-    # refused too; `read NAME`, `NAME+=` and the environment file's
-    # `NAME<<EOF` form are not found. A script that a step calls is not read.
-    # A job or a step that is no map, and an `env:` or a `run:` of another
-    # type, set nothing the lint could name and are passed over.
+    # 21.3, Req 7.10 as amended). Set again below it, in a job's, its
+    # container's or a step's `env:` block, on a shell line (a step's or a
+    # default) or in a step's run text, it overrides the top-level value from
+    # there on in silence: the comparison above would hold the declared value
+    # equal and the job would not use it. The same value set again fails too,
+    # since the next edit of either place would part the two. A text is read
+    # as the steering rule reads it (#544, the owner's option A of
+    # 2026-12-16): a run text without its whole comment lines; the name
+    # directly followed by `=` or `<<`, not preceded by a character that makes
+    # it a read (`$`, `{`) or the tail of a longer name; and a line written to
+    # the environment file that names it as a word. A printed line of that
+    # shape is refused too; `read NAME` and `NAME+=` are not found. A script
+    # that a step calls is not read. A job or a step that is no map, and an
+    # `env:`, a `run:` or a shell of another type, set nothing the lint could
+    # name and are passed over.
     for name in decl_env:
-        assigned = re.compile(r"(?<![A-Za-z0-9_${])" + re.escape(str(name)) + "=")
+        assigned = re.compile(r"(?<![A-Za-z0-9_${])" + re.escape(str(name)) + "(?:=|<<)")
+        named = re.compile(r"(?<![A-Za-z0-9_${])" + re.escape(str(name)) + r"(?![A-Za-z0-9_])")
         why = f"below the top-level env block, where it overrides the value declared under workflows.{wf}.env"
+        def shell_again(where, shell):
+            if isinstance(shell, str) and assigned.search(shell):
+                err(wf, f"{where} sets env variable '{name}' again on its shell line, {why}")
+        shell_again("the workflow's default run", default_shell(doc))
         for job, spec in (doc.get("jobs") or {}).items():
             if not isinstance(spec, dict):
                 continue
             if isinstance(spec.get("env"), dict) and name in spec["env"]:
                 err(wf, f"job '{job}' sets env variable '{name}' again in its env block, {why}")
+            container = spec.get("container")
+            if isinstance(container, dict) and isinstance(container.get("env"), dict) and name in container["env"]:
+                err(wf, f"job '{job}' sets env variable '{name}' again in its container's env block, {why}")
+            shell_again(f"job '{job}' default run", default_shell(spec))
             steps = spec.get("steps")
             for pos, step in enumerate(steps if isinstance(steps, list) else [], 1):
                 if not isinstance(step, dict):
@@ -208,8 +398,13 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                 place = f"job '{job}' step '{step['name']}'" if step.get("name") else f"job '{job}' step {pos}"
                 if isinstance(step.get("env"), dict) and name in step["env"]:
                     err(wf, f"{place} sets env variable '{name}' again in its env block, {why}")
-                if isinstance(step.get("run"), str) and assigned.search(step["run"]):
-                    err(wf, f"{place} sets env variable '{name}' again in its run text (it holds '{name}='), {why}")
+                shell_again(place, step.get("shell"))
+                run = code_of(step["run"]) if isinstance(step.get("run"), str) else ""
+                hit = assigned.search(run)
+                if hit:
+                    err(wf, f"{place} sets env variable '{name}' again in its run text (it holds '{hit.group(0)}'), {why}")
+                elif named.search(env_file_text(run)):
+                    err(wf, f"{place} writes env variable '{name}' again to the environment file in its run text, {why}")
 
     def diff_perms(where, actual, wanted):
         actual = actual or {}

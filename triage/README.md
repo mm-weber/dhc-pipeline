@@ -158,7 +158,17 @@ vulnerabilities:
   three flags given, `TRIVY_SKIP_DIRS`, `TRIVY_SKIP_FILES`,
   `TRIVY_IGNORE_STATUS` and `TRIVY_SCANNERS` each still emptied a report, and
   `TRIVY_VEX` applied a VEX document of its own to an image with no compiled
-  one; one line in a step's `env:` block sets any of them unseen by the lints.
+  one; one line in a step's `env:` block set any of them unseen by the lints
+  until the workflow lint refused it (Req 7.10, the steering amendment of
+  2026-12-16, the owner's option A): a `TRIVY_` or `XDG_` name, `HOME`,
+  `BASH_ENV`, an exported shell function or `allexport` set anywhere a
+  workflow sets the environment (an `env:` block, a container, a shell line,
+  a run text, a write to `$GITHUB_ENV`) fails validation unless the policy
+  file declares it. The lint reads text, so a few spellings stay beyond it
+  (a name built by `eval`, a `read`, a JavaScript step); the manual lists
+  them. The consumer smoke's
+  published recipe runs in an empty folder, and checks the step's
+  environment the same way before it runs.
   The conversion of a scan report into the image's signed vulnerability
   attestation, at release and in the daily re-attestation, starts Trivy the
   same way (`scripts/convert-vuln-report.sh`): measured on 2026-12-16, a stray
