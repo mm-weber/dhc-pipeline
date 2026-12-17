@@ -1782,6 +1782,271 @@ EOF
   done
 fi
 
+# 20 (task 25.1, slice 1.3d; Req 2.25, 7.8; track recipe-declared-types,
+#    FR-1 and the deviations log's naming rule): every role a step names has
+#    a variable of its own. The signing role's is BUILD and re-attester's
+#    RESCAN, today's names, so this repository's recipe stays as it is; any
+#    other role's is its name upper-cased with `-` as `_`. The block writes
+#    one `NAME='--certificate-identity <identity>'` line per role a step
+#    names, once each, directly after BUILD= in the order the roles are
+#    declared under verification.roles. A type of two or more roles chains
+#    all of them in the braces form, each cosign call but the last with its
+#    errors silenced, its comment `<label>: <role> or <role> [or <role>]`;
+#    today's two-role comments are that rule's output and stay byte for
+#    byte. Each sandbox adds a made-up role under roles after the
+#    re-attester, so that the order of roles is not the order of the steps:
+#    - made up: a role `auditor` and `vuln: [auditor]` beside today's two.
+#      Today the vulnerability-report step names $RESCAN and RESCAN= takes
+#      the auditor's identity, so the OpenVEX step's second call would admit
+#      the auditor. Wanted: the step names $AUDITOR; the lines between
+#      ISSUER= and the first empty line are BUILD=, RESCAN= with the
+#      re-attester's identity and AUDITOR= with the auditor's; with the
+#      AUDITOR= line and the step's two lines taken out, the block is the one
+#      today's declaration renders (prov_block off, held by case 10a) byte
+#      for byte, its OpenVEX step under $BUILD or $RESCAN;
+#    - made up: `vuln: [releaser, re-attester, auditor]` beside today's two:
+#      one step of four lines, the three calls in their declared order in
+#      the braces, its comment `# vulnerability report: releaser or
+#      re-attester or auditor`, the variables as above, case 17's place, and
+#      with AUDITOR= and the step taken out the block is today's. Run as
+#      case 19 runs one (the block's own set and variable lines, then the
+#      step, by bash with the real jq) behind a stand-in cosign that logs
+#      its arguments and admits the auditor's identity alone, it asks the
+#      three roles in their order, exits 0 and prints the predicate laid
+#      down. Today the auditor is dropped and the run exits 1;
+#    - made up: `spdxjson: [releaser, auditor]`: the SBOM step takes the
+#      braces form too, its comment `# SBOM: releaser or auditor` (its label
+#      the step's one-role comment, as `vulnerability report` is the
+#      vulnerability-report step's), between the signature step and the
+#      OpenVEX step; today it is the one-role step whatever its roles;
+#    - made up: a role `security-auditor` and `cyclonedx:
+#      [security-auditor]` beside today's two: the step names
+#      $SECURITY_AUDITOR and SECURITY_AUDITOR= stands after RESCAN=, the `-`
+#      as `_` (bash takes no `SECURITY-AUDITOR=` as an assignment).
+#    The schema admits all four declarations: scripts/lint-policy-schema.sh
+#    is green on copies of this repository's catalogue-policy.yaml with the
+#    same edits, and on each sandbox's file it names the same 22 missing
+#    keys of other sections with the edits and without them, none under
+#    verification.roles or verification.required (measured on slice 1.3d's
+#    head). Each sandbox's edits are read back before its render is judged.
+role_add() { # name identity type: a role of that name under $SB's verification.roles, after the re-attester, attesting that type
+  sed -i "s#^      attests: \[openvex, vuln\]\$#&\n    $1:\n      identity: $2\n      attests: [$3]#" "$SB/catalogue-policy.yaml"
+}
+roles_read() { # $SB's roles in their order, each with its workflow file, then its declared attestations, sorted
+  python3 -c 'import sys, yaml; v = yaml.safe_load(open(sys.argv[1]))["verification"]; print([(r, v["roles"][r]["identity"].split("/workflows/")[-1]) for r in v["roles"]], sorted(v["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1
+}
+vars_of() { # block: its lines between ISSUER= and the first empty line
+  sed -n '/^ISSUER=/,/^$/p' <<<"$1" | sed '1d;$d'
+}
+aud='https://github.com/acme/repo/.github/workflows/audit.yml@refs/heads/main'
+roles3="[('releaser', 'build.yml@refs/heads/main'), ('re-attester', 'rescan.yml@refs/heads/main'), ('auditor', 'audit.yml@refs/heads/main')]"
+vars3=$(printf '%s\n' \
+  "BUILD='--certificate-identity https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main'" \
+  "RESCAN='--certificate-identity https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main'" \
+  "AUDITOR='--certificate-identity $aud'")
+print_pre="  | jq -r '.payload | @base64d | fromjson | .predicate'"
+sbom_print="$print_pre      # SBOM"
+sig='cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main'
+vex_open='{ cosign verify-attestation $ISSUER $BUILD --type openvex "$REF"'
+
+fresh
+role_add auditor "$aud" vuln
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      vuln: [auditor]/' "$SB/catalogue-policy.yaml"
+declared=$(roles_read)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "$roles3 [('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser']), ('vuln', ['auditor'])]" ]; then
+  fail "a made-up auditor's vuln: the sandbox declares the role after the re-attester and vuln: [auditor] beside today's two" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "a made-up auditor's vuln: render exits 0" "exit=$rc" "$out"
+else
+  pass "a made-up auditor's vuln: render exits 0"
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    hits=$(grep -nF -- '--type vuln' <<<"$block")
+    n=$(cut -d: -f1 <<<"$hits")
+    wrong=()
+    if [ -z "$hits" ] || [ "$(grep -c . <<<"$hits")" != 1 ]; then
+      wrong+=("wanted one line with --type vuln, the one-role form, got:" "${hits:-none}")
+    else
+      line1=$(sed -n "${n}p" <<<"$block"); line2=$(sed -n "$((n + 1))p" <<<"$block")
+      [ "$line1" = 'cosign verify-attestation $ISSUER $AUDITOR --type vuln "$REF" \' ] || wrong+=("the step's first line does not name \$AUDITOR: $line1")
+      rest=${line2#"$print_pre"}
+      if [ "$rest" = "$line2" ] || ! grep -qE '^[[:space:]]+# vulnerability report$' <<<"$rest"; then
+        wrong+=("the step's second line is not the predicate print followed by # vulnerability report: $line2")
+      fi
+    fi
+    name="a made-up auditor's vuln: $doc holds the one-role vulnerability-report step under \$AUDITOR, the predicate printed, its comment # vulnerability report"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    vars=$(vars_of "$block")
+    [ "$vars" = "$vars3" ] || wrong+=("the lines between ISSUER= and the first empty line are not BUILD=, RESCAN= with the re-attester's identity and AUDITOR= with the auditor's, in that order:" "$(diff <(echo "$vars3") <(echo "$vars") 2>&1)")
+    name="a made-up auditor's vuln: $doc writes BUILD=, RESCAN= with the re-attester's identity and AUDITOR= with the auditor's, once each, in the order of roles"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    if [ -z "$hits" ] || [ "$(grep -c . <<<"$hits")" != 1 ]; then
+      wrong+=("no one vulnerability-report step to take out")
+    else
+      left=$(sed -e "${n},$((n + 1))d" -e '/^AUDITOR=/d' <<<"$block")
+      [ "$left" = "$(prov_block off)" ] || wrong+=("with the AUDITOR= line and the step's two lines taken out, the block is not today's:" "$(diff <(prov_block off) <(echo "$left") 2>&1)")
+    fi
+    name="a made-up auditor's vuln: $doc keeps the OpenVEX step under \$BUILD or \$RESCAN and every other line: with the AUDITOR= line and the step taken out, the block is today's byte for byte"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+  done
+fi
+
+vuln3=$(cat <<'EOF'
+{ cosign verify-attestation $ISSUER $BUILD --type vuln "$REF" 2>/dev/null \
+  || cosign verify-attestation $ISSUER $RESCAN --type vuln "$REF" 2>/dev/null \
+  || cosign verify-attestation $ISSUER $AUDITOR --type vuln "$REF"; } \
+EOF
+)
+pred3='{"scanner":{"uri":"pkg:github/anchore/grype"}}'
+asked3=$(printf 'verify-attestation --certificate-oidc-issuer https://issuer.example/oidc --certificate-identity %s --type vuln ghcr.io/acme/imgs/IMAGE:TAG\n' \
+  'https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main' \
+  'https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main' \
+  "$aud")
+fresh
+role_add auditor "$aud" vuln
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      vuln: [releaser, re-attester, auditor]/' "$SB/catalogue-policy.yaml"
+declared=$(roles_read)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "$roles3 [('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser']), ('vuln', ['releaser', 're-attester', 'auditor'])]" ]; then
+  fail "a made-up three-role vuln: the sandbox declares the auditor after the re-attester and vuln: [releaser, re-attester, auditor] beside today's two" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "a made-up three-role vuln: render exits 0" "exit=$rc" "$out"
+else
+  pass "a made-up three-role vuln: render exits 0"
+  RUN="$SB/run"; mkdir -p "$RUN/bin"
+  cat > "$RUN/bin/cosign" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$COSIGN_LOG"
+case "$*" in *"--certificate-identity $COSIGN_ADMIT "*) cat "$COSIGN_OUT" ;; *) exit 1 ;; esac
+EOF
+  chmod +x "$RUN/bin/cosign"
+  jq -cn --argjson p "$pred3" '{_type: "https://in-toto.io/Statement/v1", predicateType: "https://cosign.sigstore.dev/attestation/vuln/v1", predicate: $p}' | prov_wrap > "$RUN/envelopes"
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    hits=$(grep -nF -- '--type vuln' <<<"$block")
+    n=$(head -n 1 <<<"$hits" | cut -d: -f1)
+    wrong=()
+    if [ "$(grep -c . <<<"$hits")" != 3 ]; then
+      wrong+=("wanted three lines with --type vuln, one step of the three roles, got:" "${hits:-none}")
+    else
+      calls=$(sed -n "${n},$((n + 2))p" <<<"$block"); l4=$(sed -n "$((n + 3))p" <<<"$block")
+      [ "$calls" = "$vuln3" ] || wrong+=("the step's three calls are not the braces chain of \$BUILD, \$RESCAN and \$AUDITOR, each but the last silenced:" "$(diff <(echo "$vuln3") <(echo "$calls") 2>&1)")
+      rest=${l4#"$print_pre"}
+      if [ "$rest" = "$l4" ] || ! grep -qE '^[[:space:]]+# vulnerability report: releaser or re-attester or auditor$' <<<"$rest"; then
+        wrong+=("the step's fourth line is not the predicate print followed by # vulnerability report: releaser or re-attester or auditor: $l4")
+      fi
+    fi
+    name="a made-up three-role vuln: $doc holds one vulnerability-report step chaining \$BUILD, \$RESCAN and \$AUDITOR in braces, the predicate printed, its comment naming the three roles"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    vars=$(vars_of "$block")
+    [ "$vars" = "$vars3" ] || wrong+=("the lines between ISSUER= and the first empty line are not BUILD=, RESCAN= with the re-attester's identity and AUDITOR= with the auditor's, in that order:" "$(diff <(echo "$vars3") <(echo "$vars") 2>&1)")
+    if [ "$(grep -c . <<<"$hits")" != 3 ]; then
+      wrong+=("no one three-role step to place")
+    else
+      [ "$(sed -n "$((n - 1))p" <<<"$block")" = "$sbom_print" ] || wrong+=("the line before the step is not the SBOM step's last line: $(sed -n "$((n - 1))p" <<<"$block")")
+      case "$(sed -n "$((n + 4))p" <<<"$block")" in
+        "$vex_open"*) ;;
+        *) wrong+=("the line after the step is not the OpenVEX step's first line: $(sed -n "$((n + 4))p" <<<"$block")") ;;
+      esac
+      left=$(sed -e "${n},$((n + 3))d" -e '/^AUDITOR=/d' <<<"$block")
+      [ "$left" = "$(prov_block off)" ] || wrong+=("with the AUDITOR= line and the step's four lines taken out, the block is not today's:" "$(diff <(prov_block off) <(echo "$left") 2>&1)")
+    fi
+    name="a made-up three-role vuln: $doc writes BUILD=, RESCAN= and AUDITOR= once each in the order of roles, the step after the SBOM step and before the OpenVEX step, today's block around them byte for byte"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    { grep -E '^(set -euo pipefail$|[A-Z_]+=)' <<<"$block"; awk '/--type vuln/{f=1} f{print} f&&!/\\$/{exit}' <<<"$block"; } > "$RUN/step.sh"
+    : > "$RUN/log"
+    ( cd "$RUN" && COSIGN_OUT="$RUN/envelopes" COSIGN_LOG="$RUN/log" COSIGN_ADMIT="$aud" PATH="$RUN/bin:$PATH" bash ./step.sh > "$RUN/stdout" 2>&1 ); rc=$?
+    [ "$rc" -eq 0 ] || wrong+=("exit=$rc, wanted 0")
+    [ "$(cat "$RUN/log")" = "$asked3" ] || wrong+=("cosign was not asked under the releaser's, the re-attester's and the auditor's identities, in that order; it was asked:" "$(cat "$RUN/log")")
+    [ "$(jq -c . "$RUN/stdout" 2>/dev/null)" = "$pred3" ] || wrong+=("the step did not print the predicate laid down")
+    name="a made-up three-role vuln: $doc's step, run by bash behind the block's own set and variable lines, cosign admitting the auditor alone, asks the three roles in order, exits 0 and prints the predicate"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}" "output:" "$(cat "$RUN/stdout")" "ran:" "$(cat "$RUN/step.sh")"; fi
+  done
+fi
+
+sbom2=$(cat <<'EOF'
+{ cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" 2>/dev/null \
+  || cosign verify-attestation $ISSUER $AUDITOR --type spdxjson "$REF"; } \
+EOF
+)
+fresh
+role_add auditor "$aud" spdxjson
+sed -i 's/^      spdxjson: \[releaser\]$/      spdxjson: [releaser, auditor]/' "$SB/catalogue-policy.yaml"
+declared=$(roles_read)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "$roles3 [('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser', 'auditor'])]" ]; then
+  fail "a made-up two-role spdxjson: the sandbox declares the auditor after the re-attester and spdxjson: [releaser, auditor] beside today's OpenVEX" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "a made-up two-role spdxjson: render exits 0" "exit=$rc" "$out"
+else
+  pass "a made-up two-role spdxjson: render exits 0"
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    hits=$(grep -nF -- '--type spdxjson' <<<"$block")
+    n=$(head -n 1 <<<"$hits" | cut -d: -f1)
+    wrong=()
+    if [ "$(grep -c . <<<"$hits")" != 2 ]; then
+      wrong+=("wanted two lines with --type spdxjson, one step of either role, got:" "${hits:-none}")
+    else
+      calls=$(sed -n "${n},$((n + 1))p" <<<"$block"); l3=$(sed -n "$((n + 2))p" <<<"$block")
+      [ "$calls" = "$sbom2" ] || wrong+=("the step's two calls are not the braces of \$BUILD, silenced, or else \$AUDITOR:" "$(diff <(echo "$sbom2") <(echo "$calls") 2>&1)")
+      rest=${l3#"$print_pre"}
+      if [ "$rest" = "$l3" ] || ! grep -qE '^[[:space:]]+# SBOM: releaser or auditor$' <<<"$rest"; then
+        wrong+=("the step's third line is not the predicate print followed by # SBOM: releaser or auditor: $l3")
+      fi
+    fi
+    name="a made-up two-role spdxjson: $doc holds one SBOM step admitting the releaser or the auditor, in braces, the predicate printed, its comment # SBOM: releaser or auditor"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    vars=$(vars_of "$block")
+    [ "$vars" = "$vars3" ] || wrong+=("the lines between ISSUER= and the first empty line are not BUILD=, RESCAN= with the re-attester's identity and AUDITOR= with the auditor's, in that order:" "$(diff <(echo "$vars3") <(echo "$vars") 2>&1)")
+    if [ "$(grep -c . <<<"$hits")" != 2 ]; then
+      wrong+=("no one two-role SBOM step to place")
+    else
+      [ "$(sed -n "$((n - 1))p" <<<"$block")" = "$sig" ] || wrong+=("the line before the step is not the signature step: $(sed -n "$((n - 1))p" <<<"$block")")
+      case "$(sed -n "$((n + 3))p" <<<"$block")" in
+        "$vex_open"*) ;;
+        *) wrong+=("the line after the step is not the OpenVEX step's first line: $(sed -n "$((n + 3))p" <<<"$block")") ;;
+      esac
+      left=$(sed -e "${n},$((n + 2))d" -e '/^AUDITOR=/d' <<<"$block")
+      want=$(prov_block off | sed '/--type spdxjson/,+1d')
+      [ "$left" = "$want" ] || wrong+=("with the AUDITOR= line and the step's three lines taken out, the block is not today's without its SBOM step:" "$(diff <(echo "$want") <(echo "$left") 2>&1)")
+    fi
+    name="a made-up two-role spdxjson: $doc writes BUILD=, RESCAN= and AUDITOR= once each in the order of roles, the step between the signature step and the OpenVEX step, today's block around them byte for byte"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+  done
+fi
+
+sec='https://github.com/acme/repo/.github/workflows/security-audit.yml@refs/heads/main'
+fresh
+role_add security-auditor "$sec" cyclonedx
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      cyclonedx: [security-auditor]/' "$SB/catalogue-policy.yaml"
+declared=$(roles_read)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "[('releaser', 'build.yml@refs/heads/main'), ('re-attester', 'rescan.yml@refs/heads/main'), ('security-auditor', 'security-audit.yml@refs/heads/main')] [('cyclonedx', ['security-auditor']), ('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser'])]" ]; then
+  fail "a made-up security-auditor's cyclonedx: the sandbox declares the role after the re-attester and cyclonedx: [security-auditor] beside today's two" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "a made-up security-auditor's cyclonedx: render exits 0" "exit=$rc" "$out"
+else
+  pass "a made-up security-auditor's cyclonedx: render exits 0"
+  want_vars=$(printf '%s\n' "$(head -n 2 <<<"$vars3")" "SECURITY_AUDITOR='--certificate-identity $sec'")
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    wrong=()
+    hits=$(grep -nF -- '--type cyclonedx' <<<"$block")
+    [ "${hits#*:}" = 'cosign verify-attestation $ISSUER $SECURITY_AUDITOR --type cyclonedx "$REF" \' ] || wrong+=("wanted one line with --type cyclonedx naming \$SECURITY_AUDITOR, got:" "${hits:-none}")
+    vars=$(vars_of "$block")
+    [ "$vars" = "$want_vars" ] || wrong+=("the lines between ISSUER= and the first empty line are not BUILD=, RESCAN= and SECURITY_AUDITOR= with the security-auditor's identity, in that order:" "$(diff <(echo "$want_vars") <(echo "$vars") 2>&1)")
+    name="a made-up security-auditor's cyclonedx: $doc's step names \$SECURITY_AUDITOR and SECURITY_AUDITOR= stands once after RESCAN=, the role's name upper-cased with - as _"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+  done
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all render-verification tests passed"
