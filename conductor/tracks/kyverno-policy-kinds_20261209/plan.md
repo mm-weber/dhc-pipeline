@@ -121,7 +121,7 @@ Dependency: phase 4 merged, the owner's go, and phase 1's Actions runs without a
 - [x] **5.4 The admission proof** (2026-12-16: 62f2669f, 57e120e4; no change to the script's code) (FR-11): `scripts/verify-catalogue.sh` and its suite; a change only where phase 1 showed the new kind's report or flags differ, that difference as one failing case first; the script's comments that state measurements of the old kind
 - [x] **5.5 The run before the merge** (2026-12-17: spike run 49936356402 on #401) (FR-12): the shipped rendering applied in Actions to the day's enumeration and the control, and the `required` rendering to its pair; the run ids in the pull request
 - [x] **5.6 The documents, the dated notes, the record** (2026-12-16 and 17: 34dd737d and the record): the manual, `docs/lanes.md`, the design's Decision 6 and Decision 15 passages, the comments in the policy file and its schema; dated notes at ADR 0003 and ADR 0005 and, with open question 4 as drafted, the new wording of register row M5's condition; ledger rows 2.23, 2.24, 2.28, 7.8, 7.9 and 7.13; the LOG entry
-- [ ] **5.7 The pull request**; the owner merges (checkpoint)
+- [x] **5.7 The pull request**; the owner merges (checkpoint) (#551, merged 2026-12-17 as eb39df1)
 
 ### Verification (orchestrator)
 
@@ -129,7 +129,7 @@ Dependency: phase 4 merged, the owner's go, and phase 1's Actions runs without a
 
 ### After the merge
 
-- [ ] The first rescan on main is read: every tag-referenced digest admitted, the control rejected (FR-11). If the owner dispatches one right after the merge, that run is read
+- [x] The first rescan on main is read: every tag-referenced digest admitted, the control rejected (FR-11). If the owner dispatches one right after the merge, that run is read (2026-12-17: the owner's dispatch, run 50033099609 on main b7f3609, #551 and one update round after it, under the 1.19.2 pin: its step "invariants (Req 2.21, 2.24, 6.44, 6.51)", which runs `scripts/verify-catalogue.sh` and fails on any digest not admitted or a control admitted, green)
 
 ## Phase 6: the pin (Renovate's pull request #411, completed by hand)
 
@@ -137,9 +137,9 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 
 ### Tasks
 
-- [ ] **6.1 The pin**: the version Renovate offers on that day, its sha256 in `scripts/install-tool.sh` and the two constants of `scripts/install-tool_test.sh`, compared with the release's checksums file and a second source (register row M1)
-- [ ] **6.2 What is left of the old kind** (FR-14): the search of the spec's criterion, its result in the pull request; the manual's statement on which Kyverno releases serve the kind
-- [ ] **6.3 The record and the closing ticks**: ledger row 7.6; the LOG entry; `tasks.md` group 22; this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`; the open item of `tasks/todo.md` closed
+- [x] **6.1 The pin** (2026-12-17: ce953779 to 46342637): the version Renovate offers on that day, its sha256 in `scripts/install-tool.sh` and the two constants of `scripts/install-tool_test.sh`, compared with the release's checksums file and a second source (register row M1)
+- [x] **6.2 What is left of the old kind** (2026-12-17: 4b82ff73; the search's result in the LOG entry of that day and the pull request) (FR-14): the search of the spec's criterion, its result in the pull request; the manual's statement on which Kyverno releases serve the kind
+- [x] **6.3 The record and the closing ticks** (2026-12-17; the closing ticks of `conductor/tracks.md`, `metadata.json` and `conductor/index.md` wait for the readings after the merge, deviations log): ledger row 7.6; the LOG entry; `tasks.md` group 22; this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`; the open item of `tasks/todo.md` closed
 - [ ] **6.4 The pull request**; the owner merges (checkpoint)
 
 ### After the merge
@@ -180,5 +180,10 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-16 | 5.1 | The first slice's failing test rewrites case 1 to the image kind and takes the old kind's checks of the other properties out of the suite; each later slice brings one property back in the image kind, seen failing before the renderer writes it | The renderer writes one kind at a time, so a renderer of the new kind cannot pass a check written on the old kind's text; no commit between the first slice and the last property's is pushed, so main and every pushed state hold every property | Done this way |
 | 2026-12-17 | 5.5 | The spike's first push did not start a run | #401 had a merge conflict with main, and GitHub runs no pull-request workflow on a pull request it cannot merge; main was merged into the spike branch | Run 49936356402 |
 | 2026-12-16 | 5.1 | Four properties the plan did not list were held on the way: the reach to every container list, every declared attestation type and an empty map, the log field holding the url alone, the provenance attestation's name | Each was a check the old kind did not need, or a hole the agents found in the new kind | Held in the suite |
+| 2026-12-17 | 5 | Two gaps older than the track, put to the owner with #551: the consumer recipe checks the SBOM and the OpenVEX even where `required.attestations` is an empty map; the renderer copies the five provenance values without escaping U+0085, U+2028 and U+2029 | Neither opened by this track; FR-16 keeps the recipe unchanged; no value here holds such a character | The owner's answers of 2026-12-17: 1 A and 2 A, both left as they are |
+| 2026-12-17 | 6 | The pin moves on a branch of this track, not on Renovate's #411; #411 is closed with a pointer to it | #411 changes the version line alone, and register row M1 leaves the checksum to a human; the move also takes `kyverno-next` out and folds the second self-test back, which are this track's | The final verification's item on #411 |
+| 2026-12-17 | 6.1 | The slices: the pin in `install-tool.sh`'s suite first; then `kyverno-next` refused as an unknown tool, with Renovate's managers test counting one Kyverno pin; then the manifest under `policies/tests/next/` moved back to `policies/tests/kyverno-test.yaml` and validate's second Kyverno step gone | One behaviour per slice; the managers test and the tool's suite both hold that only one Kyverno pin is left, so they change in one slice | Done this way |
+| 2026-12-17 | 6.1 | 1.20.0's sha256 `06b8f3ca...` read from two sources: the line of the release's `checksums.txt` and GitHub's digest of the release asset (`gh api repos/kyverno/kyverno/releases/tags/v1.20.0`); equal to the value phase 2 recorded for `kyverno-next` | Register row M1's second source | Recorded here |
+| 2026-12-17 | 6.3 | The track's closing ticks (`conductor/tracks.md`, `metadata.json`, `conductor/index.md`, this plan's status) wait for the first validate, chart and rescan runs on main under 1.20, and for phase 5's first rescan; they go in the next pull request after those readings, as the held-rows track's did | A track marked complete before its runs on main are read would say more than is known | Open |
 
 ---

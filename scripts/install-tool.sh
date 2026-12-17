@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install-tool.sh <kind|kyverno|kyverno-next|helm|ct|syft|crane|vexctl|cosign|lychee> [<destdir>]
+# install-tool.sh <kind|kyverno|helm|ct|syft|crane|vexctl|cosign|lychee> [<destdir>]
 #
 # Install one workflow tool pinned to an exact version and verified against a
 # sha256 recorded in this file (Req 7.5, docs/CONVENTIONS.md "Pinning").
@@ -59,15 +59,8 @@ KIND_VERSION="0.33.0"
 KIND_SHA256="aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d"
 
 # renovate: datasource=github-releases depName=kyverno/kyverno
-KYVERNO_VERSION="1.19.2"
-KYVERNO_SHA256="357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a"
-
-# kyverno-next: Kyverno 1.20 beside the pin, for the moved policies'
-# self-test (1.20 refuses the old policy kind at load), until phase 6 of
-# track kyverno-policy-kinds_20261209 moves the pin and folds it back.
-# renovate: datasource=github-releases depName=kyverno/kyverno
-KYVERNO_NEXT_VERSION="1.20.0"
-KYVERNO_NEXT_SHA256="06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2"
+KYVERNO_VERSION="1.20.0"
+KYVERNO_SHA256="06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2"
 
 # renovate: datasource=github-releases depName=helm/helm
 HELM_VERSION="4.3.2"
@@ -123,9 +116,6 @@ esac
 # name at the archive root) is extracted, plus any `extras` — non-binary
 # files the tool needs at runtime, installed 0644 under <destdir>/<tool>-etc/
 # — and everything else in the archive stays out of the PATH directory.
-# The binary is installed as `name`, the tool's own unless its case says
-# otherwise.
-name="$TOOL"
 case "$TOOL" in
   kind)
     version="$KIND_VERSION"
@@ -144,17 +134,6 @@ case "$TOOL" in
     tarball=yes
     member=""
     extras=""
-    ;;
-  kyverno-next)
-    # Installed as kyverno, so a step picks the version by its destdir.
-    version="$KYVERNO_NEXT_VERSION"
-    shipped="$KYVERNO_NEXT_SHA256"
-    asset="kyverno-cli_v${KYVERNO_NEXT_VERSION}_linux_x86_64.tar.gz"
-    url="${BASE_URL}/kyverno/kyverno/releases/download/v${KYVERNO_NEXT_VERSION}/${asset}"
-    tarball=yes
-    member="kyverno"
-    extras=""
-    name="kyverno"
     ;;
   helm)
     version="$HELM_VERSION"
@@ -238,7 +217,7 @@ case "$TOOL" in
     extras=""
     ;;
   *)
-    err "usage: install-tool.sh <kind|kyverno|kyverno-next|helm|ct|syft|crane|vexctl|cosign|lychee> [<destdir>], got '${TOOL}'"
+    err "usage: install-tool.sh <kind|kyverno|helm|ct|syft|crane|vexctl|cosign|lychee> [<destdir>], got '${TOOL}'"
     exit 1
     ;;
 esac
@@ -291,7 +270,7 @@ fi
 # The verified bytes overwrite whatever is already there — an earlier step's
 # leftover binary is not a tool this script vouched for.
 mkdir -p "$DEST_DIR"
-install -m 0755 "$WORK/$member" "$DEST_DIR/$name"
+install -m 0755 "$WORK/$member" "$DEST_DIR/$TOOL"
 if [ -n "$extras" ]; then
   mkdir -p "$DEST_DIR/${TOOL}-etc"
   for x in $extras; do
@@ -299,4 +278,4 @@ if [ -n "$extras" ]; then
   done
 fi
 
-echo "install-tool: ${TOOL} ${version} -> ${DEST_DIR}/${name} (sha256 verified)"
+echo "install-tool: ${TOOL} ${version} -> ${DEST_DIR}/${TOOL} (sha256 verified)"

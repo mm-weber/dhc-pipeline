@@ -634,24 +634,22 @@ check(
   // enumeration (9.3), vexctl with the rescan's re-attestation merge (10.3),
   // tag enumeration (task 9.3), cosign with review D4 (it arrived through an
   // installer action with a version and no checksum, and no manager matched
-  // its line; register row P1), lychee with validate's link check (Req 9.20),
-  // kyverno-next with track kyverno-policy-kinds_20261209 (task 2.1): Kyverno
-  // 1.20 beside the pin until phase 6 moves the pin and folds it back.
-  check("tool pins: install-tool.sh yields exactly ten deps", pins.length === 10, `${pins.length}`);
+  // its line; register row P1), lychee with validate's link check (Req 9.20).
+  check("tool pins: install-tool.sh yields exactly nine deps", pins.length === 9, `${pins.length}`);
 
-  // kyverno/kyverno is pinned twice, KYVERNO_VERSION (1.19.2 today) and
-  // KYVERNO_NEXT_VERSION (1.20.0 today), and the find() below sees only the
-  // first. So the manager's kyverno deps, in file order, must be the values of
-  // those two assignment lines, each read from its own line: a second pin the
-  // manager stops seeing is a pin nobody bumps. Read from the file, not
-  // written here, so a bump of either pin does not break this check.
+  // kyverno/kyverno is pinned once, KYVERNO_VERSION (1.20.0 today). From
+  // track kyverno-policy-kinds_20261209's phase 2 to its phase 6 a second pin,
+  // KYVERNO_NEXT_VERSION, held 1.20.0 beside a 1.19 pin; phase 6 moved the pin
+  // and took the second one out (task 22.7). The find() below sees only the
+  // first kyverno dep, so a second pin back in the file would pass it unseen:
+  // the manager's kyverno deps must be exactly the one assignment line's value.
+  // Read from the file, not written here, so a bump does not break this check.
   {
     const src = read("scripts/install-tool.sh");
-    const lineValue = (name) => new RegExp(`^${name}="([^"]+)"`, "m").exec(src)?.[1];
-    const want = [lineValue("KYVERNO_VERSION"), lineValue("KYVERNO_NEXT_VERSION")];
+    const want = [new RegExp(`^KYVERNO_VERSION="([^"]+)"`, "m").exec(src)?.[1]];
     const got = pins.filter((d) => d.depName === "kyverno/kyverno").map((d) => d.currentValue);
     check(
-      `tool pins: both kyverno pins are captured, each from its own line (KYVERNO_VERSION ${want[0]}, KYVERNO_NEXT_VERSION ${want[1]})`,
+      `tool pins: kyverno is pinned once, from its own line (KYVERNO_VERSION ${want[0]})`,
       want.every(Boolean) && JSON.stringify(got) === JSON.stringify(want),
       JSON.stringify({ want, got }),
     );
@@ -722,7 +720,7 @@ check(
     .flatMap((f) => extract(scannerMgr, read(f)))
     .map((d) => d.depName)
     .filter((n) => n !== lychee);
-  check("lychee tags: the other pin-script tools are all seen (two scanners, eight tools, kyverno pinned twice)", others.length === 11, JSON.stringify(others));
+  check("lychee tags: the other pin-script tools are all seen (two scanners, eight tools)", others.length === 10, JSON.stringify(others));
   for (const depName of others) {
     const own = await extractVersionFor(depName);
     check(

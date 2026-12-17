@@ -26,27 +26,15 @@ FAILURES=0
 # The pins the script must ship with, verified against the digests upstream
 # publishes beside each release (kind-linux-amd64.sha256sum, checksums.txt).
 KIND_VER=0.33.0
-KYVERNO_VER=1.19.2
+KYVERNO_VER=1.20.0
 KIND_ASSET="kind-linux-amd64"
 KYVERNO_ASSET="kyverno-cli_v${KYVERNO_VER}_linux_x86_64.tar.gz"
 KIND_URLDIR="kubernetes-sigs/kind/releases/download/v${KIND_VER}"
 KYVERNO_URLDIR="kyverno/kyverno/releases/download/v${KYVERNO_VER}"
 KIND_PIN=aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
-KYVERNO_PIN=357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a
+KYVERNO_PIN=06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
 KIND_DEP=kubernetes-sigs/kind
 KYVERNO_DEP=kyverno/kyverno
-
-# kyverno-next is Kyverno 1.20.0 beside the pin until phase 6 of track
-# kyverno-policy-kinds_20261209 moves the pin and folds it back (task 2.1):
-# 1.20.0 refuses the old policy kind at load, so validate runs the moved
-# policies' self-test under it. The same tarball as kyverno's, its binary
-# installed under the name kyverno, so a step can put either directory first
-# on PATH. The pin was checked 2026-12-15 against the release's checksums.txt
-# and GitHub's own digest of the asset.
-KYVERNO_NEXT_VER=1.20.0
-KYVERNO_NEXT_ASSET="kyverno-cli_v${KYVERNO_NEXT_VER}_linux_x86_64.tar.gz"
-KYVERNO_NEXT_URLDIR="kyverno/kyverno/releases/download/v${KYVERNO_NEXT_VER}"
-KYVERNO_NEXT_PIN=06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
 
 # helm's binaries live on get.helm.sh (the GitHub release carries source
 # only), so its fixture sits at the served root; ct is a github tarball whose
@@ -113,7 +101,6 @@ ARCH="$DEFAULT_ARCH"
 
 KIND_MARKER="kind v${KIND_VER} (dhc-test-fixture)"
 KYVERNO_MARKER="kyverno v${KYVERNO_VER} (dhc-test-fixture)"
-KYVERNO_NEXT_MARKER="kyverno v${KYVERNO_NEXT_VER} (dhc-test-fixture)"
 HELM_MARKER="helm v${HELM_VER} (dhc-test-fixture)"
 CT_MARKER="ct v${CT_VER} (dhc-test-fixture)"
 SYFT_MARKER="syft v${SYFT_VER} (dhc-test-fixture)"
@@ -241,14 +228,14 @@ make_kind_asset() { # marker
   mkdir -p "$UP/$KIND_URLDIR"
   printf '#!/bin/sh\necho "%s"\n' "$1" > "$UP/$KIND_URLDIR/$KIND_ASSET"
 }
-make_kyverno_asset() { # marker, [urldir, asset] (default: the pinned kyverno's)
-  local urldir="${2:-$KYVERNO_URLDIR}" asset="${3:-$KYVERNO_ASSET}" stage
+make_kyverno_asset() { # marker
+  local stage
   stage=$(mktemp -d "$SB/stage.XXXXXX")
   printf '#!/bin/sh\necho "%s"\n' "$1" > "$stage/kyverno"
   chmod +x "$stage/kyverno"
   printf 'Apache License 2.0\n' > "$stage/LICENSE"
-  mkdir -p "$UP/$urldir"
-  tar -czf "$UP/$urldir/$asset" -C "$stage" kyverno LICENSE
+  mkdir -p "$UP/$KYVERNO_URLDIR"
+  tar -czf "$UP/$KYVERNO_URLDIR/$KYVERNO_ASSET" -C "$stage" kyverno LICENSE
   rm -rf "$stage"
 }
 
@@ -328,7 +315,6 @@ setup() { # fresh sandbox: all assets served, empty destdir, shipped pins in for
   mkdir -p "$DEST"
   make_kind_asset "$KIND_MARKER"
   make_kyverno_asset "$KYVERNO_MARKER"
-  make_kyverno_asset "$KYVERNO_NEXT_MARKER" "$KYVERNO_NEXT_URLDIR" "$KYVERNO_NEXT_ASSET"
   make_helm_asset "$HELM_MARKER"
   make_ct_asset "$CT_MARKER"
   make_syft_asset "$SYFT_MARKER"
@@ -343,7 +329,6 @@ write_pins() { # record the fixtures' real digests — the offline success path
   : > "$PINS"
   (cd "$UP/$KIND_URLDIR" && sha256sum "$KIND_ASSET") >> "$PINS"
   (cd "$UP/$KYVERNO_URLDIR" && sha256sum "$KYVERNO_ASSET") >> "$PINS"
-  (cd "$UP/$KYVERNO_NEXT_URLDIR" && sha256sum "$KYVERNO_NEXT_ASSET") >> "$PINS"
   (cd "$UP" && sha256sum "$HELM_ASSET") >> "$PINS"
   (cd "$UP/$CT_URLDIR" && sha256sum "$CT_ASSET") >> "$PINS"
   (cd "$UP/$SYFT_URLDIR" && sha256sum "$SYFT_ASSET") >> "$PINS"
@@ -391,21 +376,6 @@ for f in "$DEST"/* "$DEST"/.[!.]*; do
 done
 if [ -z "$stray" ]; then pass "only the kyverno binary lands in destdir"
 else fail "only the kyverno binary lands in destdir" "destdir also holds:$stray"; fi
-
-# kyverno-next: the 1.20.0 archive, verified like the pinned one, its binary
-# installed under the name kyverno and nothing else, not even a kyverno-next.
-setup; write_pins; invoke kyverno-next
-assert_rc        "kyverno-next: matching checksum installs cleanly" 0
-assert_installed "kyverno-next installs its binary as kyverno" kyverno
-assert_payload   "installed kyverno-next is the 1.20.0 archive that was verified" kyverno "$KYVERNO_NEXT_MARKER"
-assert_out       "reports the kyverno-next version it installed" "$KYVERNO_NEXT_VER"
-stray=""
-for f in "$DEST"/* "$DEST"/.[!.]*; do
-  [ -e "$f" ] || continue
-  case "${f##*/}" in kyverno) ;; *) stray="$stray ${f##*/}" ;; esac
-done
-if [ -z "$stray" ]; then pass "only the kyverno binary lands in destdir for kyverno-next"
-else fail "only the kyverno binary lands in destdir for kyverno-next" "destdir also holds:$stray"; fi
 
 setup; write_pins; invoke helm
 assert_rc        "helm: matching checksum installs cleanly" 0
@@ -591,6 +561,23 @@ setup; write_pins; invoke trivy
 assert_rc     "an unknown tool is refused" 1
 assert_out    "the refusal states the usage" usage
 assert_absent "nothing is installed for an unknown tool" trivy
+# The usage a refusal states lists the tools this script installs; a name it
+# refuses has no place in that list.
+if grep -qE '[<|]kyverno-next[|>]' <<<"$OUT"; then
+  fail "the usage no longer offers kyverno-next" "the refusal's tool list still names it" "$OUT"
+else pass "the usage no longer offers kyverno-next"; fi
+
+# kyverno-next held Kyverno 1.20.0 beside the 1.19 pin while the policies
+# moved to the kinds 1.20 runs; phase 6 of track kyverno-policy-kinds_20261209
+# moved the pin to 1.20.0 (task 22.7) and one Kyverno pin is left. The old
+# name is refused like any tool this script does not pin, and installs
+# nothing, not even a binary under the name kyverno.
+setup; write_pins; invoke kyverno-next
+assert_rc     "kyverno-next is refused as an unknown tool" 1
+assert_out    "the kyverno-next refusal states the usage" usage
+stray=$(cd "$DEST" && find . -mindepth 1 -printf ' %P')
+if [ -z "$stray" ]; then pass "nothing is installed for kyverno-next"
+else fail "nothing is installed for kyverno-next" "destdir holds:$stray" "$OUT"; fi
 
 setup; write_pins
 OUT=$(env "INSTALL_TOOL_BASE_URL=file://$UP" "INSTALL_TOOL_ARCH=$ARCH" "$INSTALL" 2>&1); RC=$?
