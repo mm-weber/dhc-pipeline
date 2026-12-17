@@ -1,0 +1,10 @@
+{
+  "id": "provenance-value-escapes_20261217",
+  "type": "bug",
+  "status": "pending",
+  "created_at": "2026-12-17T17:00:00Z",
+  "updated_at": "2026-12-17T17:00:00Z",
+  "description": "The renderer writes the five provenance expectations as JSON string literals with ensure_ascii=False into the policy's CEL validation and the recipe's jq program, so U+0085, U+2028 and U+2029 pass unescaped and PyYAML reads them as line breaks; measured first through PyYAML, Kyverno, CEL and jq, then refused by name (drafted) or escaped, today's renderings unchanged (the owner's answer 2 A of 2026-12-17 and request of that day to set it up as a track; Req 2.28, 7.8; task 25.2)",
+  "spec_path": "conductor/tracks/provenance-value-escapes_20261217/spec.md",
+  "plan_path": "conductor/tracks/provenance-value-escapes_20261217/plan.md"
+}

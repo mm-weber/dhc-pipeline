@@ -8,6 +8,22 @@
 
 ## Active tracks
 
+### [ ] recipe-declared-types_20261217: The consumer recipe verifies every declared attestation type, and no other
+
+**Description:** The recipe rendered into README.md and the manual writes the SPDX SBOM and the OpenVEX steps whatever `verification.required.attestations` declares, and no step for `cyclonedx` or `vuln`, while the policy follows the declaration since task 22.6 (measured 2026-12-16). One step per declared type from its roles, none for an undeclared one, today's blocks unchanged (Req 2.25, 7.8, 9.13; task 25.1)
+**Priority:** low (no clock; this repository's declaration renders a right recipe)
+**Folder:** [./tracks/recipe-declared-types_20261217/](./tracks/recipe-declared-types_20261217/)
+
+---
+
+### [ ] provenance-value-escapes_20261217: The five provenance values reach the policy and the recipe as declared, whatever characters they hold
+
+**Description:** The renderer writes the five provenance expectations as JSON string literals with `ensure_ascii=False`, so U+0085, U+2028 and U+2029 pass unescaped into the policy's YAML block scalar and the recipe's jq program, and PyYAML reads them as line breaks. Measured first through PyYAML, Kyverno, CEL and jq, then refused by name (drafted) or escaped, today's renderings unchanged (Req 2.28, 7.8; task 25.2)
+**Priority:** low (no clock; today's values are URLs, a path and a ref)
+**Folder:** [./tracks/provenance-value-escapes_20261217/](./tracks/provenance-value-escapes_20261217/)
+
+---
+
 ### [x] held-rows_20261211: The status says which findings it held from an earlier day
 
 **Description:** On a day a supported digest is not re-attested or not scanned completely, the status keeps its repository's findings at their last published clocks, and only the digest line says so. On 2026-12-11 the transparency log failed uploads and grafana's card showed under the 13.1.11 digest fifteen rows computed on 13.1.7 the day before. Each held row is marked held since the day its clocks were last computed, with the reason, in the status data, the status issue and the page; which rows are held, and their clocks, stay as they are (Req 6.63, 6.64 amended; task group 24)

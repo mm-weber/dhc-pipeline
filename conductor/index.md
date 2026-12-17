@@ -24,6 +24,8 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
+| recipe-declared-types_20261217 | pending | low | [spec](./tracks/recipe-declared-types_20261217/spec.md) | [plan](./tracks/recipe-declared-types_20261217/plan.md) |
+| provenance-value-escapes_20261217 | pending | low | [spec](./tracks/provenance-value-escapes_20261217/spec.md) | [plan](./tracks/provenance-value-escapes_20261217/plan.md) |
 | smoke-proof_20261215 | completed | medium | [spec](./tracks/smoke-proof_20261215/spec.md) | [plan](./tracks/smoke-proof_20261215/plan.md) |
 | go-function-presence_20261210 | completed | medium | [spec](./tracks/go-function-presence_20261210/spec.md) | [plan](./tracks/go-function-presence_20261210/plan.md) |
 | held-rows_20261211 | completed | medium | [spec](./tracks/held-rows_20261211/spec.md) | [plan](./tracks/held-rows_20261211/plan.md) |
@@ -116,3 +118,5 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-15 | go-function-presence_20261210 | Track completed: every Go binary read for the functions an advisory names, stripped or not, through a restore step of this repository's own and govulncheck unedited; hand-written advisories where Go's database names no function; the report's four answers; the evidence kind `callers`; the texts corrected and the earlier readings named; CVE-2026-84445's claim corrected (#511, #517, #523, #530, #533, #535 and this pull request) |
 | 2026-12-16 | held-rows_20261211 | Track completed: a held row says since when and why, in the status data, the issue and the page; the first rescan after #526 (run 49701578081) held no row and re-attested every digest |
 | 2026-12-17 | kyverno-policy-kinds_20261209 | Track completed: every published policy of the kinds Kyverno 1.20 runs (the restricted standard as Kyverno's nineteen published policies, carried unedited and held to their checksums), the pin at 1.20.0; seven pull requests, #506 to #553; the first validate, chart and rescan runs on main under 1.20 green |
+| 2026-12-17 | recipe-declared-types_20261217 | Track created at the owner's request of 2026-12-17, from point 1 of #551 (answered A there): the consumer recipe made to follow `verification.required.attestations` as the policy does (task 25.1) |
+| 2026-12-17 | provenance-value-escapes_20261217 | Track created at the owner's request of 2026-12-17, from point 2 of #551 (answered A there): the five provenance values held to reach the policy and the recipe as declared (task 25.2) |
