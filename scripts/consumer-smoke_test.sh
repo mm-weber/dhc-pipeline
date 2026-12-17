@@ -639,5 +639,59 @@ crash_line=$(grep '^::error::consumer-smoke:' <<<"$out" | grep 'vex-portability'
 cp "$SB/policy-plain.yaml" "$SB/root/catalogue-policy.yaml"
 export STUB_GRYPE_JSON="$SB/grype.json"
 
+# 27: a Trivy setting in the step's environment stops the smoke before the
+#     first published recipe step (Req 6.70; the owner's answer of 2026-12-16).
+#     The recipe runs in an empty folder, so no file of the repository reaches
+#     it, but the environment does: on Trivy 0.77.0 TRIVY_SKIP_DIRS took a
+#     report from 22 findings to 0, and the recipe's trivy step would run with
+#     it and be reported ok. The published commands stay as they are.
+out=$(TRIVY_SKIP_DIRS=usr/share/grafana run "$REF"); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_SKIP_DIRS set: the smoke fails" || fail "TRIVY_SKIP_DIRS set: the smoke fails" "rc=$rc" "$out"
+grep '^::error::consumer-smoke: ' <<<"$out" | grep -F "TRIVY_SKIP_DIRS" | grep -qF "Req 6.70" \
+  && pass "its own error line names TRIVY_SKIP_DIRS and Req 6.70" || fail "its own error line names TRIVY_SKIP_DIRS and Req 6.70" "$out"
+[ ! -s "$STUB_ARGV" ] && pass "and no recipe command ran (no cosign, trivy, grype or docker call)" || fail "and no recipe command ran (no cosign, trivy, grype or docker call)" "$(cat "$STUB_ARGV")"
+
+# 28: the declared database address passes: the rescan step carries the
+#     top-level TRIVY_DB_REPOSITORY every day, set from the policy's
+#     feeds.trivy-db (Req 6.70, 7.10, 7.13), so a check that refused it would
+#     make the smoke red every day. The recipe runs as before.
+rm -f "$SB/smoke.md"   # so the report read below is this run's
+out=$(TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 run "$REF"); rc=$?
+[ "$rc" -eq 0 ] && pass "the declared TRIVY_DB_REPOSITORY set: the smoke exits 0" || fail "the declared TRIVY_DB_REPOSITORY set: the smoke exits 0" "rc=$rc" "$out"
+grep -q "trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH $REF" "$STUB_ARGV" && grep -q "recipe: 6 step(s) ran, 0 failed" "$SB/smoke.md" \
+  && pass "and the recipe ran, its trivy step among its six" || fail "and the recipe ran, its trivy step among its six" "$(cat "$STUB_ARGV")" "$(cat "$SB/smoke.md" 2>/dev/null)"
+
+# 29: any other TRIVY_ name is refused too, not only the one case 27 sets:
+#     TRIVY_VEX would hand the recipe's trivy step a VEX document of its own.
+out=$(TRIVY_VEX=/tmp/elsewhere.openvex.json run "$REF"); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_VEX set: the smoke fails" || fail "TRIVY_VEX set: the smoke fails" "rc=$rc" "$out"
+grep '^::error::consumer-smoke: ' <<<"$out" | grep -qF "TRIVY_VEX" && pass "its own error line names TRIVY_VEX" || fail "its own error line names TRIVY_VEX" "$out"
+[ ! -s "$STUB_ARGV" ] && pass "and no recipe command ran" || fail "and no recipe command ran" "$(cat "$STUB_ARGV")"
+
+# 30: when the check cannot read the declared address (its exit 2), the smoke
+#     exits 2 and runs no recipe step (Req 7.13: no address of its own). For
+#     this case only, the policy loses its feeds section (read and written back
+#     with its aliases resolved, so the rest stays as the real file has it),
+#     and is put back after.
+python3 -c 'import sys, yaml; p = sys.argv[1]; d = yaml.safe_load(open(p)); d.pop("feeds"); yaml.safe_dump(d, open(p, "w"))' "$SB/root/catalogue-policy.yaml"
+out=$(TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2 run "$REF"); rc=$?
+cp "$SB/policy-plain.yaml" "$SB/root/catalogue-policy.yaml"
+[ "$rc" -eq 2 ] && pass "no feeds.trivy-db with the address set: the smoke exits 2" || fail "no feeds.trivy-db with the address set: the smoke exits 2" "rc=$rc" "$out"
+[ ! -s "$STUB_ARGV" ] && pass "and no recipe command ran" || fail "and no recipe command ran" "$(cat "$STUB_ARGV")"
+
+# 31: a smoke that refuses to run the recipe still writes both reports, saying
+#     it was not run and why (Req 6.70, 9.13). With no smoke.json the rescan's
+#     summary reads "0 failed step(s)" and zeros, which looks like a clean run;
+#     the rescan's own rule R10 says a check not made is named, never counted
+#     as 0 (review of #545, finding 4). Both files are removed first, so what
+#     is read below is this run's.
+rm -f "$SB/smoke.md" "$SB/smoke.json"
+out=$(TRIVY_SKIP_DIRS=usr/share/grafana run "$REF"); rc=$?
+[ "$rc" -ne 0 ] && pass "TRIVY_SKIP_DIRS set: the smoke still fails" || fail "TRIVY_SKIP_DIRS set: the smoke still fails" "rc=$rc" "$out"
+jq -e '.ran == false and (.reason | type == "string" and contains("TRIVY_SKIP_DIRS"))' "$SB/smoke.json" >/dev/null 2>&1 \
+  && pass "its JSON report says ran: false, with a reason naming TRIVY_SKIP_DIRS" || fail "its JSON report says ran: false, with a reason naming TRIVY_SKIP_DIRS" "$(cat "$SB/smoke.json" 2>/dev/null || echo '<no smoke.json>')"
+grep -i "not run" "$SB/smoke.md" 2>/dev/null | grep -qF "TRIVY_SKIP_DIRS" \
+  && pass "its markdown report holds a line saying the recipe was not run and why" || fail "its markdown report holds a line saying the recipe was not run and why" "$(cat "$SB/smoke.md" 2>/dev/null || echo '<no smoke.md>')"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all consumer-smoke tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
