@@ -6353,3 +6353,28 @@ beside them, admitted the same 35 and refused the control. A detour: the
 spike's first push did not start the run, because #401 had a merge conflict
 with main and GitHub runs no pull-request workflow then; main was merged into
 the spike branch (two usage lines of `install-tool.sh`), and the run started.
+
+## 2026-12-17: the Kyverno pin at 1.20.0, the last of the old kind gone (task 22.7)
+
+**What changed.** `scripts/install-tool.sh` pins Kyverno 1.20.0; its sha256
+`06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2` was read
+from two sources, the release's `checksums.txt` and GitHub's digest of the
+release asset, and equals what phase 2 recorded for `kyverno-next`. That second
+pin is gone, with validate's second Kyverno step: the pinned self-test,
+`kyverno test policies/tests/`, runs the one manifest, back at
+`policies/tests/kyverno-test.yaml` as `dhc-policy-gate`, under 1.20.0 (693 of
+693 here, and under 1.19.2 too). Renovate's #411 offered the version line
+alone; the move was made on this track's branch instead (register row M1:
+the checksum is a human's).
+
+**What is left of the old kind (FR-14).** A search of the tracked files for
+`ClusterPolicy`, `verifyImages`, `podSecurity`, `autogen-` and `v1.32` finds
+dated records (the requirements' amendment notes, the design's history, the
+ADRs' dated notes, register row M5's 2026-12-05 measurement, closed items),
+raw readings (`data/`, the track's readings), the statement FR-14 asks for (the
+manual's "Which Kyverno serves these policies" and the lane's row), comments
+that give the reason for the kind (`policies/require-image-digest.yaml`,
+`scripts/render-verification.sh`, the self-test's "without an autogen- rule"),
+and Helm's own `podSecurityContext` key in two charts' values; nothing that
+runs the old kind. The open item of `tasks/todo.md` on the deprecated kind is
+closed.

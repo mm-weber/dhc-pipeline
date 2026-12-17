@@ -137,9 +137,9 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 
 ### Tasks
 
-- [ ] **6.1 The pin**: the version Renovate offers on that day, its sha256 in `scripts/install-tool.sh` and the two constants of `scripts/install-tool_test.sh`, compared with the release's checksums file and a second source (register row M1)
-- [ ] **6.2 What is left of the old kind** (FR-14): the search of the spec's criterion, its result in the pull request; the manual's statement on which Kyverno releases serve the kind
-- [ ] **6.3 The record and the closing ticks**: ledger row 7.6; the LOG entry; `tasks.md` group 22; this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`; the open item of `tasks/todo.md` closed
+- [x] **6.1 The pin** (2026-12-17: ce953779 to 46342637): the version Renovate offers on that day, its sha256 in `scripts/install-tool.sh` and the two constants of `scripts/install-tool_test.sh`, compared with the release's checksums file and a second source (register row M1)
+- [x] **6.2 What is left of the old kind** (2026-12-17: 4b82ff73; the search's result in the LOG entry of that day and the pull request) (FR-14): the search of the spec's criterion, its result in the pull request; the manual's statement on which Kyverno releases serve the kind
+- [x] **6.3 The record and the closing ticks** (2026-12-17; the closing ticks of `conductor/tracks.md`, `metadata.json` and `conductor/index.md` wait for the readings after the merge, deviations log): ledger row 7.6; the LOG entry; `tasks.md` group 22; this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`; the open item of `tasks/todo.md` closed
 - [ ] **6.4 The pull request**; the owner merges (checkpoint)
 
 ### After the merge
@@ -184,5 +184,6 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-17 | 6 | The pin moves on a branch of this track, not on Renovate's #411; #411 is closed with a pointer to it | #411 changes the version line alone, and register row M1 leaves the checksum to a human; the move also takes `kyverno-next` out and folds the second self-test back, which are this track's | The final verification's item on #411 |
 | 2026-12-17 | 6.1 | The slices: the pin in `install-tool.sh`'s suite first; then `kyverno-next` refused as an unknown tool, with Renovate's managers test counting one Kyverno pin; then the manifest under `policies/tests/next/` moved back to `policies/tests/kyverno-test.yaml` and validate's second Kyverno step gone | One behaviour per slice; the managers test and the tool's suite both hold that only one Kyverno pin is left, so they change in one slice | Done this way |
 | 2026-12-17 | 6.1 | 1.20.0's sha256 `06b8f3ca...` read from two sources: the line of the release's `checksums.txt` and GitHub's digest of the release asset (`gh api repos/kyverno/kyverno/releases/tags/v1.20.0`); equal to the value phase 2 recorded for `kyverno-next` | Register row M1's second source | Recorded here |
+| 2026-12-17 | 6.3 | The track's closing ticks (`conductor/tracks.md`, `metadata.json`, `conductor/index.md`, this plan's status) wait for the first validate, chart and rescan runs on main under 1.20, and for phase 5's first rescan; they go in the next pull request after those readings, as the held-rows track's did | A track marked complete before its runs on main are read would say more than is known | Open |
 
 ---

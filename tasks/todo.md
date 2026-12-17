@@ -90,7 +90,8 @@ track (`conductor/tracks.md`).
         accepted-risk/ start empty;
         SECURITY.md says no digest has been revoked (the drill entry,
         2026-11-05) and dates its advisory line 2026-09-07.
-- [ ] Kyverno's `kyverno.io/v1` ClusterPolicy is deprecated (seen by 18.2,
+- [x] (2026-12-17, closed by task 22.7: every policy is of the new kinds and
+      the pin is 1.20.0) Kyverno's `kyverno.io/v1` ClusterPolicy is deprecated (seen by 18.2,
       2026-11-11): Kyverno 1.19.2 prints on every `kyverno apply` that the
       kind "will be removed in a future release" in favour of its newer
       policy kinds (ImageValidatingPolicy for image verification). The four
