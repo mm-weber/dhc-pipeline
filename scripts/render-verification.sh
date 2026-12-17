@@ -40,7 +40,7 @@ POLICY_FILE="$ROOT/catalogue-policy.yaml"
 [ -f "$POLICY_FILE" ] || { echo "render-verification: no catalogue-policy.yaml under $ROOT" >&2; exit 1; }
 
 python3 - "$MODE" "$ROOT" "$POLICY_FILE" <<'PY'
-import json, os, sys, yaml
+import json, os, re, sys, yaml
 
 mode, root, policy_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
@@ -266,6 +266,27 @@ for kind, (one, label, out) in STEP.items():
         steps += [f"  || {calls[-1]}; }} \\", show + label + ": " + " or ".join(who)]
     else:
         steps += [f'cosign verify-attestation $ISSUER ${variable(who[0])} --type {kind} "$REF" \\', show + one]
+# A named role's variable must serve (slice 1.3e): a name bash takes, not the
+# block's own REF or ISSUER, and no other named role's. The signature step
+# names the signing role; a role no step names writes no line and is not
+# judged. Refused here, before anything is written.
+own = {"REF": "the block's image reference", "ISSUER": "the block's issuer"}
+holder = {}
+for r in roles:
+    if r != sig_role and r not in in_steps:
+        continue
+    v = variable(r)
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", v):
+        why = f"role {r} maps to the recipe variable {v}, which is no name bash takes for a variable"
+    elif v in own:
+        why = f"role {r} maps to the recipe variable {v}, which holds {own[v]}"
+    elif v in holder:
+        why = f"roles {holder[v]} and {r} both map to the recipe variable {v}"
+    else:
+        holder[v] = r
+        continue
+    print(f"::error::render-verification: catalogue-policy.yaml verification.roles: {why}; rename the role (Req 2.25, 7.8)", file=sys.stderr)
+    sys.exit(2)
 snip = [
     "```sh",
     "# rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit",
