@@ -251,6 +251,11 @@ if "spdxjson" in att:
         'cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \\',
         "  | jq -r '.payload | @base64d | fromjson | .predicate'      # SBOM",
     ]
+if "cyclonedx" in att:
+    snip += [
+        'cosign verify-attestation $ISSUER $BUILD --type cyclonedx "$REF" \\',
+        "  | jq -r '.payload | @base64d | fromjson | .predicate'      # CycloneDX SBOM",
+    ]
 if len(vex_roles) > 1:
     # Braces, deliberately: `a || b | jq` groups as `a || (b | jq)`, so the
     # first role's success would print the raw envelope and write nothing.
