@@ -1314,6 +1314,78 @@ EOF
   done
 fi
 
+# 15 (task 25.1, slice 1.1b; Req 2.25, 7.8, 9.11; track recipe-declared-types,
+#    FR-1): with no OpenVEX declared there is no OpenVEX step and nothing
+#    reads the file it would write. A sandbox whose
+#    verification.required.attestations declares the SPDX SBOM alone, from
+#    the releaser, renders in both documents a recipe with no OpenVEX step:
+#    no line holds `--type openvex`, no line writes openvex.json and no line
+#    sets RESCAN. One scan step per declared consumer stays, trivy's first
+#    and marked authoritative, over the declared aperture, grype's marked
+#    informational, and no line holds `--vex`: under `set -euo pipefail` a
+#    scan reading a file no step wrote would end the recipe there. The
+#    signature step and the SBOM step stay as they are rendered today, line
+#    for line. The schema admits the declaration:
+#    scripts/lint-policy-schema.sh is green on a copy of this repository's
+#    catalogue-policy.yaml with the same one-line edit, and on this
+#    sandbox's file it names the same 22 missing keys of other sections
+#    with the edit and without it, none under verification.required
+#    (measured on slice 1.1b's head). The edit is checked before the render
+#    is judged.
+fresh
+sed -i '/^      openvex: \[releaser, re-attester\]$/d' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(sorted(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "[('spdxjson', ['releaser'])]" ]; then
+  fail "the SBOM alone declared: the sandbox declares it" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "the SBOM alone declared: render exits 0" "exit=$rc" "$out"
+else
+  pass "the SBOM alone declared: render exits 0"
+  sig='cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main'
+  sbom=$(cat <<'EOF'
+cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \
+  | jq -r '.payload | @base64d | fromjson | .predicate'      # SBOM
+EOF
+)
+  for doc in README.md docs/user-manual.md; do
+    body=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc")
+    wrong=()
+    hits=$(grep -nF -- '--type openvex' <<<"$body")
+    [ -z "$hits" ] || wrong+=("a line holds --type openvex:" "$hits")
+    hits=$(grep -nE '>[[:space:]]*openvex\.json' <<<"$body")
+    [ -z "$hits" ] || wrong+=("a line writes openvex.json:" "$hits")
+    hits=$(grep -n '^RESCAN=' <<<"$body")
+    [ -z "$hits" ] || wrong+=("a line sets RESCAN:" "$hits")
+    name="the SBOM alone declared: $doc holds no OpenVEX step, no line with --type openvex, none writing openvex.json, no RESCAN= line"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    trivy=$(grep -n '^trivy image ' <<<"$body"); grype=$(grep -n '^grype ' <<<"$body")
+    if [ "$(grep -c . <<<"$trivy")" != 1 ] || [ "$(grep -c . <<<"$grype")" != 1 ]; then
+      wrong+=("wanted one trivy image step and one grype step, got:" "${trivy:-no trivy image step}" "${grype:-no grype step}")
+    else
+      case "$trivy" in
+        *' --severity CRITICAL,HIGH '*'"$REF"'*' # authoritative consumer') ;;
+        *) wrong+=("the trivy step does not scan \"\$REF\" over --severity CRITICAL,HIGH, marked authoritative: $trivy") ;;
+      esac
+      case "$grype" in
+        *':grype "$REF"'*' # declared consumer, informational') ;;
+        *) wrong+=("the grype step does not scan \"\$REF\", marked informational: $grype") ;;
+      esac
+      [ "${trivy%%:*}" -lt "${grype%%:*}" ] || wrong+=("the trivy step does not come before the grype step")
+    fi
+    hits=$(grep -nF -- '--vex' <<<"$body")
+    [ -z "$hits" ] || wrong+=("a line holds --vex:" "$hits")
+    name="the SBOM alone declared: $doc runs one scan step per declared consumer, trivy's first, and no line holds --vex"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    grep -qxF -- "$sig" <<<"$body" || wrong+=("no line is the signature step: $sig")
+    [[ "$body" == *"$sbom"* ]] || wrong+=("the two lines of the SBOM step do not stand in it, one after the other")
+    name="the SBOM alone declared: $doc keeps the signature step and the SBOM step"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}" "$body"; fi
+  done
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all render-verification tests passed"
