@@ -1452,6 +1452,121 @@ else
   done
 fi
 
+# 17 (task 25.1, slice 1.3; Req 2.25, 7.8; track recipe-declared-types,
+#    FR-1): a declared two-role vulnerability report has its step, admitting
+#    either role, grouped as the OpenVEX step is (braces, measured
+#    2026-09-08 by the consumer smoke test: `a || b | jq` groups as
+#    `a || (b | jq)`). Two sandboxes of their own:
+#    - one declares `vuln: [releaser, re-attester]` beside today's two and
+#      renders in both documents one step of three lines: cosign over the
+#      type vuln under $BUILD with its errors silenced, or else under
+#      $RESCAN, in braces, then the predicate printed as the SBOM step
+#      prints it, its comment `# vulnerability report: releaser or
+#      re-attester`. RESCAN= stands once. Its place: directly after the
+#      SBOM step and directly before the OpenVEX step. With its three lines
+#      taken out, the block is the one today's declaration renders
+#      (prov_block off, held by case 10a) byte for byte;
+#    - one declares all four types, vuln and then cyclonedx written after
+#      openvex, so the file's order is none of the recipe's: the steps
+#      stand one after the other as SBOM, CycloneDX, vulnerability report,
+#      OpenVEX, the OpenVEX step directly above the scan steps that read
+#      its file (case 16's rule), RESCAN= once, and with the CycloneDX and
+#      vulnerability-report steps taken out the block is today's byte for
+#      byte. The step's text is judged in the first sandbox, its order here.
+#    The schema admits both declarations: scripts/lint-policy-schema.sh is
+#    green on copies of this repository's catalogue-policy.yaml with the
+#    same edits, and on each sandbox's file it names the same 22 missing
+#    keys of other sections with the edit and without it, none under
+#    verification.required (measured on slice 1.3's head). Each edit is
+#    checked before its render is judged.
+vuln_open='{ cosign verify-attestation $ISSUER $BUILD --type vuln "$REF" 2>/dev/null \'
+vuln_or='  || cosign verify-attestation $ISSUER $RESCAN --type vuln "$REF"; } \'
+vuln_print="  | jq -r '.payload | @base64d | fromjson | .predicate'"
+sbom_print="  | jq -r '.payload | @base64d | fromjson | .predicate'      # SBOM"
+vex_open='{ cosign verify-attestation $ISSUER $BUILD --type openvex "$REF"'
+fresh
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      vuln: [releaser, re-attester]/' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(sorted(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "[('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser']), ('vuln', ['releaser', 're-attester'])]" ]; then
+  fail "a declared two-role vuln: the sandbox declares it beside today's two" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "a declared two-role vuln: render exits 0" "exit=$rc" "$out"
+else
+  pass "a declared two-role vuln: render exits 0"
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    hits=$(grep -nF -- '--type vuln' <<<"$block")
+    n=$(head -n 1 <<<"$hits" | cut -d: -f1)
+    wrong=()
+    if [ "$(grep -c . <<<"$hits")" != 2 ]; then
+      wrong+=("wanted two lines with --type vuln, one step of either role, got:" "${hits:-none}")
+    else
+      l1=$(sed -n "${n}p" <<<"$block"); l2=$(sed -n "$((n + 1))p" <<<"$block"); l3=$(sed -n "$((n + 2))p" <<<"$block")
+      [ "$l1" = "$vuln_open" ] || wrong+=("the step's first line is not $vuln_open: $l1")
+      [ "$l2" = "$vuln_or" ] || wrong+=("the step's second line is not $vuln_or: $l2")
+      rest=${l3#"$vuln_print"}
+      if [ "$rest" = "$l3" ] || ! grep -qE '^[[:space:]]+# vulnerability report: releaser or re-attester$' <<<"$rest"; then
+        wrong+=("the step's third line is not the predicate print followed by # vulnerability report: releaser or re-attester: $l3")
+      fi
+    fi
+    name="a declared two-role vuln: $doc holds one vulnerability-report step admitting the releaser or the re-attester, in braces, the predicate printed, its comment naming it"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+    wrong=()
+    rescan=$(grep -n '^RESCAN=' <<<"$block")
+    [ "$(grep -c . <<<"$rescan")" = 1 ] || wrong+=("wanted one RESCAN= line, got:" "${rescan:-none}")
+    if [ "$(grep -c . <<<"$hits")" != 2 ]; then
+      wrong+=("no one vulnerability-report step to place")
+    else
+      before=$(sed -n "$((n - 1))p" <<<"$block"); after=$(sed -n "$((n + 3))p" <<<"$block")
+      [ "$before" = "$sbom_print" ] || wrong+=("the line before the step is not the SBOM step's last line: $before")
+      case "$after" in
+        "$vex_open"*) ;;
+        *) wrong+=("the line after the step is not the OpenVEX step's first line: $after") ;;
+      esac
+      left=$(sed "${n},$((n + 2))d" <<<"$block")
+      [ "$left" = "$(prov_block off)" ] || wrong+=("with the step's three lines taken out, the block is not today's:" "$(diff <(prov_block off) <(echo "$left") 2>&1)")
+    fi
+    name="a declared two-role vuln: $doc writes RESCAN= once and places the step after the SBOM step and before the OpenVEX step, today's block around it byte for byte"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+  done
+fi
+fresh
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      vuln: [releaser, re-attester]\n      cyclonedx: [releaser]/' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(list(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+if [ "$declared" != "[('spdxjson', ['releaser']), ('openvex', ['releaser', 're-attester']), ('vuln', ['releaser', 're-attester']), ('cyclonedx', ['releaser'])]" ]; then
+  fail "all four types declared, in the file's order spdxjson, openvex, vuln, cyclonedx: the sandbox declares them" "$declared"
+elif [ "$rc" -ne 0 ]; then
+  fail "all four types declared: render exits 0" "exit=$rc" "$out"
+else
+  pass "all four types declared: render exits 0"
+  for doc in README.md docs/user-manual.md; do
+    block=$(snippet "render-verification:begin" "render-verification:end" "$SB/$doc" | sed '1d;$d')
+    first() { grep -nF -- "$1" <<<"$block" | head -n 1 | cut -d: -f1; }
+    s=$(first '--type spdxjson'); c=$(first '--type cyclonedx'); v=$(first '--type vuln'); x=$(first '--type openvex'); t=$(first 'trivy image ')
+    wrong=()
+    rescan=$(grep -n '^RESCAN=' <<<"$block")
+    [ "$(grep -c . <<<"$rescan")" = 1 ] || wrong+=("wanted one RESCAN= line, got:" "${rescan:-none}")
+    if [ -z "$s" ] || [ -z "$c" ] || [ -z "$v" ] || [ -z "$x" ] || [ -z "$t" ]; then
+      wrong+=("wanted a line each with --type spdxjson, --type cyclonedx, --type vuln, --type openvex and trivy image, got lines ${s:-none}, ${c:-none}, ${v:-none}, ${x:-none}, ${t:-none}")
+    else
+      [ "$(sed -n "$((c - 1))p" <<<"$block")" = "$sbom_print" ] || wrong+=("the line before the CycloneDX step is not the SBOM step's last line: $(sed -n "$((c - 1))p" <<<"$block")")
+      [ "$v" -eq "$((c + 2))" ] || wrong+=("the vulnerability-report step does not begin directly after the CycloneDX step's two lines: CycloneDX at line $c, vulnerability report at line $v")
+      case "$(sed -n "$((v + 3))p" <<<"$block")" in
+        "$vex_open"*) ;;
+        *) wrong+=("the line after the vulnerability-report step's three lines is not the OpenVEX step's first line: $(sed -n "$((v + 3))p" <<<"$block")") ;;
+      esac
+      if [ "$v" -eq "$((c + 2))" ]; then
+        left=$(sed "${c},$((c + 4))d" <<<"$block")
+        [ "$left" = "$(prov_block off)" ] || wrong+=("with the CycloneDX and vulnerability-report steps taken out, the block is not today's:" "$(diff <(prov_block off) <(echo "$left") 2>&1)")
+      fi
+    fi
+    name="all four types declared: $doc renders the steps SBOM, CycloneDX, vulnerability report, OpenVEX, one after the other, RESCAN= once, today's block around them byte for byte"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+  done
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all render-verification tests passed"
