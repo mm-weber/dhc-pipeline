@@ -129,7 +129,7 @@ Dependency: phase 4 merged, the owner's go, and phase 1's Actions runs without a
 
 ### After the merge
 
-- [ ] The first rescan on main is read: every tag-referenced digest admitted, the control rejected (FR-11). If the owner dispatches one right after the merge, that run is read
+- [x] The first rescan on main is read: every tag-referenced digest admitted, the control rejected (FR-11). If the owner dispatches one right after the merge, that run is read (2026-12-17: the owner's dispatch, run 50033099609 on main b7f3609, #551 and one update round after it, under the 1.19.2 pin: its step "invariants (Req 2.21, 2.24, 6.44, 6.51)", which runs `scripts/verify-catalogue.sh` and fails on any digest not admitted or a control admitted, green)
 
 ## Phase 6: the pin (Renovate's pull request #411, completed by hand)
 

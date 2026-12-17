@@ -6378,3 +6378,12 @@ that give the reason for the kind (`policies/require-image-digest.yaml`,
 and Helm's own `podSecurityContext` key in two charts' values; nothing that
 runs the old kind. The open item of `tasks/todo.md` on the deprecated kind is
 closed.
+
+**Phase 5's first rescan on main.** The owner dispatched rescan run
+50033099609 on main b7f3609 (#551's policy and one update round after it):
+its step "invariants (Req 2.21, 2.24, 6.44, 6.51)", which runs
+`scripts/verify-catalogue.sh` against every tag-referenced digest and the
+declared control and fails on a digest not admitted or a control admitted,
+was green under the 1.19.2 pin. Scheduled rescans start many hours after
+their 06:17 cron (the last six between 17:22 and 02:26 UTC), so none had run
+between #551's merge at 01:25 UTC and the dispatch at 10:36 UTC.
