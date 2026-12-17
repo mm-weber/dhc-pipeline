@@ -57,23 +57,233 @@ EOF
 
 snippet() { sed -n "/$1/,/$2/p" "$3"; } # begin-regex end-regex file
 
-# 1: render produces the Kyverno artifact from policy values, no hardcodes
+# 1 (in the image kind since task 22.6, slice 5.1a; Req 2.23, 7.8; spec FR-8;
+#    ADR 0006): render writes the verification policy from the policy file's
+#    values, a policies.kyverno.io/v1 ImageValidatingPolicy named
+#    verify-catalogue-images. It matches image references on the declared
+#    registry alone, and it demands of every image the pod names, in its three
+#    container lists, a signature from one attestor alone: keyless, under the
+#    declared issuer and the releaser's identity. The demand is read in the
+#    form task 1.6 measured, `<images>.all(i, verifyImageSignatures(i,
+#    [attestors.<one>]) > 0)`. Its attestations name the SPDX SBOM (since
+#    slice 5.1b) and the OpenVEX document (since slice 5.1c) by their
+#    predicate types, and its attestors declare the re-attester's identity
+#    once, keyless under the declared issuer (slice 5.1c); case 2 holds who
+#    must sign which. The structure is read from the parsed YAML, the
+#    hardcode as text, as case 1b does for the registry policy.
+ivp_parsed() { # question rendered-policy: exit 0 when the parsed structure answers yes
+  python3 - "$@" <<'PY'
+import re, sys, yaml
+question, rendered = sys.argv[1:3]
+ns = "ghcr.io/acme/imgs"
+issuer = "https://issuer.example/oidc"
+releaser = "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main"
+reattester = "https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main"
+SPDX = "https://spdx.dev/Document"
+OPENVEX = "https://openvex.dev/ns"
+CYCLONEDX = "https://cyclonedx.org/bom"
+VULN = "https://cosign.sigstore.dev/attestation/vuln/v1"
+log = "https://rekor.example.org" # the log case 11's sandbox declares in place of the public one
+NAME = r"[A-Za-z_]\w*" # a CEL identifier: an attestor or attestation name with a hyphen is not one (task 1.7)
+def no(why):
+    print(why); sys.exit(1)
+def flat(text): # an expression with its whitespace taken out
+    return "".join(str(text).split())
+try:
+    doc = yaml.safe_load(open(rendered))
+    spec, meta = doc["spec"], doc.get("metadata") or {}
+except Exception as e:
+    no(f"not a policy with a spec: {e}")
+kind = f"{doc.get('apiVersion')} {doc.get('kind')}"
+if question == "kind":
+    if kind != "policies.kyverno.io/v1 ImageValidatingPolicy":
+        no(f"a {kind}, not a policies.kyverno.io/v1 ImageValidatingPolicy")
+    sys.exit(0)
+if question == "name":
+    if meta.get("name") != "verify-catalogue-images":
+        no(f"metadata.name {meta.get('name')!r}")
+    sys.exit(0)
+if question == "match":
+    got = spec.get("matchImageReferences")
+    if got != [{"glob": f"{ns}/*"}]:
+        no(f"a {kind} with spec.matchImageReferences {got!r}: wanted the one glob {ns}/*")
+    sys.exit(0)
+if question == "log": # case 11 (slice 5.1d): every attestor's cosign.ctlog is the declared log's url alone, the shape task 1.7 ran in Actions
+    attestors = spec.get("attestors")
+    if not isinstance(attestors, list) or not attestors:
+        no(f"a {kind} with spec.attestors {attestors!r}: wanted at least one attestor")
+    whys = []
+    for a in attestors:
+        cosign = a.get("cosign") if isinstance(a, dict) else None
+        ctlog = cosign.get("ctlog") if isinstance(cosign, dict) else None
+        if ctlog != {"url": log}:
+            whys.append(f"attestor {a.get('name') if isinstance(a, dict) else a!r} has cosign.ctlog {ctlog!r}: "
+                        f"wanted {{'url': '{log}'}} alone, no insecureIgnoreTlog, no insecureIgnoreSCT")
+    if whys:
+        no("; ".join(whys))
+    sys.exit(0)
+vals = spec.get("validations")
+def not_role(name, identity): # why attestor `name` is not that identity alone, keyless under the declared issuer; None when it is
+    named = [a for a in (spec.get("attestors") or []) if isinstance(a, dict) and a.get("name") == name]
+    if len(named) != 1:
+        return f"attestor {name!r} is declared {len(named)} time(s), spec.attestors {spec.get('attestors')!r}"
+    cosign, want = named[0].get("cosign"), [{"subject": identity, "issuer": issuer}]
+    if (not isinstance(cosign, dict) or any(k in cosign for k in ("key", "certificate"))
+            or not isinstance(cosign.get("keyless"), dict) or cosign["keyless"].get("identities") != want):
+        return f"attestor {name!r} is {named[0]!r}: wanted cosign.keyless.identities {want!r}, no key and no certificate"
+    return None
+def not_releaser(name):
+    return not_role(name, releaser)
+def unread(over): # the images a demand is made over, and which of the three container lists they do not read
+    ref = re.fullmatch(rf"variables\.({NAME})", over)
+    if ref:
+        defs = [flat(v.get("expression")) for v in (spec.get("variables") or []) if isinstance(v, dict) and v.get("name") == ref[1]]
+        if len(defs) != 1:
+            no(f"variable {ref[1]!r} is declared {len(defs)} time(s), spec.variables {spec.get('variables')!r}")
+        over = defs[0]
+    return over, [w for w in ("images.containers", "initContainers", "ephemeralContainers") if w not in over]
+if question in ("signature", "reach"):
+    calls = [v for v in (vals or []) if isinstance(v, dict) and "verifyImageSignatures" in str(v.get("expression"))]
+    if len(calls) != 1:
+        no(f"a {kind} with {len(calls)} validation(s) calling verifyImageSignatures, spec.validations {vals!r}: wanted one")
+    form = re.fullmatch(rf"(?P<over>.+?)\.all\((?P<v>{NAME}),verifyImageSignatures\((?P=v),\[attestors\.(?P<a>{NAME})\]\)>0\)",
+                        flat(calls[0].get("expression")))
+    if not form:
+        no(f"the signature's validation is {calls[0].get('expression')!r}: wanted <images>.all(i, verifyImageSignatures(i, [attestors.<one>]) > 0)")
+    if question == "signature":
+        why = not_releaser(form["a"])
+        if why:
+            no(why)
+        sys.exit(0)
+    over, missing = unread(form["over"])
+    if missing:
+        no(f"the signature is demanded over {over!r}, which does not read {' and '.join(missing)}")
+    sys.exit(0)
+# the attestations (slices 5.1b, 5.1c): each declared in spec.attestations by
+# its predicate type, each demanded by one validation in the form tasks 1.6
+# and 1.7 measured, `<images>.all(i, verifyAttestationSignatures(i,
+# attestations.<type>, [attestors.<role>, ...]) > 0)`: one attestation
+# verified from any one attestor of the call suffices
+atts = spec.get("attestations")
+DEMANDS = { # question: predicate type, its label, the form wanted, the identities of the roles its call lists
+    "sbom": (SPDX, "SBOM", "attestations.<spdx>, [attestors.<one>]", [releaser]),
+    "vex": (OPENVEX, "OpenVEX", "attestations.<openvex>, [attestors.<releaser>, attestors.<re-attester>]", [releaser, reattester]),
+    # declared by case 13's sandbox alone (slice 5.1c2)
+    "cdx": (CYCLONEDX, "CycloneDX SBOM", "attestations.<cyclonedx>, [attestors.<releaser>]", [releaser]),
+    "vuln": (VULN, "vulnerability report", "attestations.<vuln>, [attestors.<releaser>, attestors.<re-attester>]", [releaser, reattester]),
+}
+def declared(t): # the entries of spec.attestations of predicate type t
+    return [a for a in (atts or []) if isinstance(a, dict) and isinstance(a.get("intoto"), dict) and a["intoto"].get("type") == t]
+def demand(which): # the one validation demanding that attestation: its flat expression and its form
+    t, label, want, _ = DEMANDS[which]
+    names = [a["name"] for a in declared(t) if isinstance(a.get("name"), str)]
+    demands = [v for v in (vals or []) if isinstance(v, dict)
+               and any(re.search(rf"attestations\.{re.escape(n)}(?!\w)", flat(v.get("expression"))) for n in names)]
+    if len(demands) != 1:
+        no(f"a {kind} with {len(demands)} validation(s) verifying an attestation of type {t}, spec.attestations {atts!r}: wanted one")
+    expr = flat(demands[0].get("expression"))
+    form = re.fullmatch(rf"(?P<over>.+?)\.all\((?P<v>{NAME}),verifyAttestationSignatures\((?P=v),attestations\.(?P<t>{NAME}),"
+                        rf"\[(?P<list>attestors\.{NAME}(?:,attestors\.{NAME})*)\]\)>0\)", expr)
+    if not form or form["t"] not in names:
+        no(f"the {label}'s validation is {demands[0].get('expression')!r}: wanted <images>.all(i, verifyAttestationSignatures(i, {want}) > 0)")
+    return expr, form
+def the_reattester(): # the name of the one attestor that carries the re-attester's identity
+    carrying = [a for a in (spec.get("attestors") or []) if isinstance(a, dict) and reattester in repr(a)]
+    if len(carrying) != 1:
+        no(f"a {kind} with {len(carrying)} attestor(s) carrying the re-attester's identity {reattester}, spec.attestors {spec.get('attestors')!r}: wanted one")
+    return carrying[0].get("name")
+if question.endswith("-type") and question[:-len("-type")] in DEMANDS:
+    t = DEMANDS[question[:-len("-type")]][0]
+    got = declared(t)
+    if len(got) != 1 or got[0] != {"name": got[0].get("name"), "intoto": {"type": t}}:
+        no(f"a {kind} with spec.attestations {atts!r}: wanted one entry of intoto.type {t}, holding its name and that type alone")
+    sys.exit(0)
+if question in DEMANDS:
+    expr, form = demand(question)
+    over, missing = unread(form["over"])
+    if missing:
+        no(f"the {DEMANDS[question][1]} is demanded over {over!r}, which does not read {' and '.join(missing)}")
+    sys.exit(0)
+if question.endswith("-roles") and question[:-len("-roles")] in DEMANDS:
+    which = question[:-len("-roles")]
+    label, wanted = DEMANDS[which][1], DEMANDS[which][3]
+    expr, form = demand(which)
+    listed = [x.split(".", 1)[1] for x in form["list"].split(",")]
+    matched = [[n for n in listed if not_role(n, who) is None] for who in wanted]
+    if len(listed) != len(wanted) or [len(m) for m in matched] != [1] * len(wanted):
+        no(f"the {label}'s call lists {listed}: wanted {len(wanted)} attestor(s), one per declared role ({', '.join(wanted)}), each keyless under the declared issuer")
+    sys.exit(0)
+if question == "each-once": # every type of DEMANDS declared: one entry and one validation per type, beside the signature's
+    want_types = sorted(d[0] for d in DEMANDS.values())
+    got_types = sorted(str(a["intoto"].get("type")) if isinstance(a, dict) and isinstance(a.get("intoto"), dict) else repr(a) for a in (atts or []))
+    if got_types != want_types or len(vals or []) != len(want_types) + 1:
+        no(f"a {kind} with attestations of types {got_types} and {len(vals or [])} validation(s): "
+           f"wanted one entry of each of {want_types} and {len(want_types) + 1} validations, the signature's and one per type")
+    sys.exit(0)
+if question == "no-attestations": # an empty attestations map declared
+    if "attestations" in spec and atts != []:
+        no(f"a {kind} with spec.attestations {atts!r}: wanted no attestations key or an empty list")
+    sys.exit(0)
+if question == "no-attestation-demand": # an empty attestations map declared
+    naming = [v.get("expression") for v in (vals or []) if isinstance(v, dict)
+              and ("verifyAttestationSignatures" in str(v.get("expression")) or "attestations." in flat(v.get("expression")))]
+    if naming:
+        no(f"validations that demand an attestation: {naming}")
+    sys.exit(0)
+if question == "sbom-one":
+    expr, form = demand("sbom")
+    listed = form["list"].split(",")
+    if len(listed) != 1:
+        no(f"the SBOM's call lists {len(listed)} attestors, {listed}: wanted one")
+    sys.exit(0)
+if question == "sbom-releaser":
+    expr, form = demand("sbom")
+    whys = [w for w in (not_releaser(n) for n in dict.fromkeys(re.findall(rf"attestors\.({NAME})", expr))) if w]
+    if whys:
+        no("; ".join(whys))
+    sys.exit(0)
+if question == "reattester":
+    why = not_role(the_reattester(), reattester)
+    if why:
+        no(why)
+    sys.exit(0)
+if question == "vex-both":
+    expr, form = demand("vex")
+    listed = [x.split(".", 1)[1] for x in form["list"].split(",")]
+    either = [[n for n in listed if not_role(n, who) is None] for who in (releaser, reattester)]
+    if len(listed) != 2 or [len(e) for e in either] != [1, 1]:
+        no(f"the OpenVEX's call lists {listed}: wanted two attestors, the releaser's and the re-attester's, each keyless under the declared issuer")
+    sys.exit(0)
+if question == "reattester-alone":
+    name = the_reattester()
+    vex_expr, _ = demand("vex")
+    named = rf"attestors\.{re.escape(str(name))}(?!\w)"
+    naming = [flat(e.get("expression")) for e in (spec.get("variables") or []) + (vals or [])
+              if isinstance(e, dict) and re.search(named, flat(e.get("expression")))]
+    if naming != [vex_expr] or len(re.findall(named, vex_expr)) != 1:
+        no(f"the re-attester's attestor {name!r} is named in {naming}: wanted in the OpenVEX validation alone, once")
+    sys.exit(0)
+no(f"unknown question {question}")
+PY
+}
 fresh
 out=$("$RENDER" "$SB" 2>&1); rc=$?
 POL="$SB/policies/verify-catalogue-images.yaml"
 if [ "$rc" -ne 0 ]; then fail "render exits 0" "$out"
 elif [ ! -f "$POL" ]; then fail "renders policies/verify-catalogue-images.yaml"
 else pass "render exits 0 and writes the policy artifact"; fi
-for want in \
-  "verifyImages" \
-  "ghcr.io/acme/imgs/*" \
-  "https://issuer.example/oidc" \
-  "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main" \
-  "https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main" \
-  "https://spdx.dev/Document" \
-  "https://openvex.dev/ns"; do
-  grep -qF -- "$want" "$POL" && pass "policy artifact carries $want" || fail "policy artifact carries $want"
-done
+while IFS='|' read -r question name; do
+  if why=$(ivp_parsed "$question" "$POL" 2>&1); then pass "verification policy $name"; else fail "verification policy $name" "$why"; fi
+done <<'EOF'
+kind|is a policies.kyverno.io/v1 ImageValidatingPolicy
+name|is named verify-catalogue-images
+match|matches image references on ghcr.io/acme/imgs/* alone
+signature|demands the signature from one attestor alone, keyless, under the declared issuer and the releaser's identity
+reach|demands the signature of every image in containers, initContainers and ephemeralContainers
+sbom-type|declares the SPDX SBOM attestation by its predicate type https://spdx.dev/Document
+vex-type|declares the OpenVEX attestation by its predicate type https://openvex.dev/ns
+reattester|declares the re-attester's identity in one attestor, keyless under the declared issuer
+EOF
 grep -qF "mm-weber" "$POL" && fail "policy artifact has no out-of-band hardcode" || pass "policy artifact has no out-of-band hardcode"
 
 # 1b (task 14.1, in the new kind since task 22.4; Req 2.2, 7.8, 7.9): the
@@ -145,21 +355,32 @@ EOF
   grep -q "render-verification" "$RR" && pass "registry policy says it is rendered" || fail "registry policy says it is rendered"
 fi
 
-# 2: role separation in the artifact: the SPDX attestation block admits only
-#    the releaser; the rescan identity appears only for openvex
-spdx_block=$(awk '/spdx.dev\/Document/{f=1} f{print} f&&/openvex.dev\/ns/{exit}' "$POL")
-if grep -qF "rescan.yml" <<<"$spdx_block"; then
-  fail "spdx attestor block excludes the re-attester" "$spdx_block"
-else
-  pass "spdx attestor block excludes the re-attester"
-fi
-
-# 2b: "either role" is count: 1. Kyverno's RequiredCount is the number of
-#     entries unless count is set (measured 2026-09-03: a single-role-signed
-#     OpenVEX document failed "requiredCount: 2"); a single-role set needs none.
-vex_block=$(awk '/openvex.dev\/ns/{f=1} f{print}' "$POL")
-grep -qE "^\s+- count: 1$" <<<"$vex_block" && pass "the two-role openvex attestor set says count: 1" || fail "the two-role openvex attestor set says count: 1" "$vex_block"
-grep -qE "^\s+- count:" <<<"$spdx_block" && fail "the single-role spdx attestor set carries no count" "$spdx_block" || pass "the single-role spdx attestor set carries no count"
+# 2 (in the image kind since task 22.6, slices 5.1b and 5.1c; Req 2.23; spec
+#    FR-8): role separation in the verification policy. The SPDX SBOM is
+#    demanded of every image by one validation, and every attestor that
+#    validation names is the releaser's keyless identity under the declared
+#    issuer: the re-attester's attestor is named nowhere in it. The OpenVEX
+#    document is demanded of every image by one validation; with this
+#    declaration the re-attester's attestor is named in that validation
+#    alone, once, and in no other validation or variable.
+# 2b: "either role" is any one of them. In the old kind a single role was a
+#    set without `count` and several roles a set with `count: 1`
+#    (RequiredCount is the number of entries, measured 2026-09-03: a
+#    single-role-signed OpenVEX document failed "requiredCount: 2"). In the
+#    image kind each is one call listing its roles' attestors, and `> 0` asks
+#    for one verified attestation from any one of them (ADR 0006): the SBOM's
+#    call lists one attestor, the OpenVEX's call two, the releaser's and the
+#    re-attester's.
+while IFS='|' read -r question name; do
+  if why=$(ivp_parsed "$question" "$POL" 2>&1); then pass "verification policy $name"; else fail "verification policy $name" "$why"; fi
+done <<'EOF'
+sbom|demands the SPDX SBOM attestation of every image in containers, initContainers and ephemeralContainers, in one validation
+sbom-releaser|demands the SPDX SBOM from the releaser's keyless identity under the declared issuer alone, the re-attester's attestor named nowhere in it
+vex|demands the OpenVEX attestation of every image in containers, initContainers and ephemeralContainers, in one validation
+reattester-alone|names the re-attester's attestor in the OpenVEX validation alone, once
+sbom-one|demands the single-role SPDX SBOM from one attestor in the call
+vex-both|demands the two-role OpenVEX from the releaser's or the re-attester's attestor, both in one call, any one sufficing
+EOF
 
 # 3: snippets rendered between markers in both docs, from policy values
 for doc in "$SB/README.md" "$SB/docs/user-manual.md"; do
@@ -335,21 +556,27 @@ else
 fi
 
 # 9 (task 18.5, slice 4.2.1; Req 2.28, 2.30, 7.9; ADR 0005 as amended
-#    2026-11-13): the provenance mode decides what the verification policy
-#    holds. With release.provenance required the one verifyImages entry gains
-#    one more attestation: the declared predicate type, the releaser's keyless
-#    entry, and the five declared expectations as conditions of equality on
-#    the statement's fields. With report and off the policy is byte for byte
-#    the one rendered before the track. The declared values below differ from
-#    every part of the releaser's identity, so a render that derives them
-#    from the identity fails here.
+#    2026-11-13; in the image kind since task 22.6, slice 5.1a): the
+#    provenance mode decides what the verification policy holds. Each mode
+#    renders, --check passes a tree rendered under its own mode, a
+#    declaration that cannot serve is refused, and under off a declaration
+#    changes nothing in the policy. With report and off the policy is byte
+#    for byte one expected text, PROV_GOLD below (in the image kind since
+#    slice 5.1e; until slice 5.1a the old kind's text of before the track):
+#    the renderer's header, then the policy phase 1 applied in run
+#    49596694605 (task 1.7) with the sandbox's values. With required the
+#    policy holds exactly one demand more (case 9a, in the image kind since
+#    slice 5.2), and a policy rendered under one mode is drift under another
+#    (case 9c, in the image kind since slice 5.3). The declared values below
+#    differ from every part of the releaser's identity, so a render that
+#    derives them from the identity fails.
 PROV_GOLD=$(mktemp)
 cat > "$PROV_GOLD" <<'GOLD'
 # Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
 # verification section (Req 7.8); do not edit: edit the policy file and
 # re-render. validate.yml fails on any drift (Req 7.9).
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
   name: verify-catalogue-images
   annotations:
@@ -360,49 +587,61 @@ metadata:
       signature from the declared releaser identity, with the required
       attestations present from their declared roles (Req 2.23).
 spec:
-  validationFailureAction: Enforce
-  background: false
-  webhookTimeoutSeconds: 30
-  rules:
-    - name: require-signature-and-attestations
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      verifyImages:
-        - imageReferences:
-            - "ghcr.io/acme/imgs/*"
-          attestors:
-            - entries:
-                - keyless:
-                    subject: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
-                    issuer: https://issuer.example/oidc
-                    rekor:
-                      url: https://rekor.sigstore.dev
-          attestations:
-            - type: https://spdx.dev/Document
-              attestors:
-                - entries:
-                    - keyless:
-                        subject: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
-                        issuer: https://issuer.example/oidc
-                        rekor:
-                          url: https://rekor.sigstore.dev
-            - type: https://openvex.dev/ns
-              attestors:
-                - count: 1
-                  entries:
-                    - keyless:
-                        subject: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
-                        issuer: https://issuer.example/oidc
-                        rekor:
-                          url: https://rekor.sigstore.dev
-                    - keyless:
-                        subject: https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main
-                        issuer: https://issuer.example/oidc
-                        rekor:
-                          url: https://rekor.sigstore.dev
+  validationActions: [Deny]
+  webhookConfiguration:
+    timeoutSeconds: 30
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchImageReferences:
+    - glob: "ghcr.io/acme/imgs/*"
+  attestors:
+    - name: releaser
+      cosign:
+        keyless:
+          identities:
+            - subject: https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main
+              issuer: https://issuer.example/oidc
+        ctlog:
+          url: https://rekor.sigstore.dev
+    - name: reattester
+      cosign:
+        keyless:
+          identities:
+            - subject: https://github.com/acme/repo/.github/workflows/rescan.yml@refs/heads/main
+              issuer: https://issuer.example/oidc
+        ctlog:
+          url: https://rekor.sigstore.dev
+  attestations:
+    - name: spdxjson
+      intoto:
+        type: https://spdx.dev/Document
+    - name: openvex
+      intoto:
+        type: https://openvex.dev/ns
+  variables:
+    - name: refs
+      expression: >-
+        images.containers + images.?initContainers.orValue([]) + images.?ephemeralContainers.orValue([])
+  validations:
+    - expression: >-
+        variables.refs.all(image, verifyImageSignatures(image, [attestors.releaser]) > 0)
+      message: >-
+        the image carries no signature from the releaser (Req 2.23)
+    - expression: >-
+        variables.refs.all(image, verifyAttestationSignatures(image, attestations.spdxjson, [attestors.releaser]) > 0)
+      message: >-
+        no SPDX SBOM attestation from the releaser (Req 2.23)
+    - expression: >-
+        variables.refs.all(image, verifyAttestationSignatures(image, attestations.openvex, [attestors.releaser, attestors.reattester]) > 0)
+      message: >-
+        no OpenVEX attestation from the releaser or the re-attester (Req 2.23)
 GOLD
 
 prov_root() { # mode [fault]: a fresh sandbox in that mode, the declaration whole or faulty
@@ -430,114 +669,163 @@ EOF
   rm -f "$SB/.declaration"
 }
 
-prov_parsed() { # question rendered-policy earlier-policy: exit 0 when the parsed structure answers yes
+# 9a (in the image kind since task 22.6, slice 5.2; Req 2.28; spec FR-9;
+#     ADR 0005 decision 5): required renders the expected text with exactly
+#     one demand more, in the shape phase 1 applied in run 49596694605 (task
+#     1.7, its required rendering over the pair): one attestation more, after
+#     the others, of the predicate type https://slsa.dev/provenance/v1 alone;
+#     one validation more, after the others, which verifies that attestation
+#     of every image in the three container lists from the releaser's
+#     attestor alone and compares the five declared values on the payload's
+#     predicate, `extractPayload(i, attestations.<t>).predicate.<field> ==
+#     "<value>"`, in the declared order and nothing more; outside these two
+#     the policy is the expected text. Read from the parsed YAML against
+#     PROV_GOLD.
+prov_parsed() { # question rendered-policy expected-text: exit 0 when the parsed structure answers yes
   python3 - "$@" <<'PY'
-import copy, sys, yaml
-question, rendered, earlier = sys.argv[1:4]
+import copy, difflib, json, re, sys, yaml
+question, rendered, expected = sys.argv[1:4]
+SLSA_V1 = "https://slsa.dev/provenance/v1"
+releaser = "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main"
+FIVE = [ # prov_root's declared values, by the predicate field each is compared on (ADR 0005, decision 5)
+    ("runDetails.builder.id", "https://github.com/acme/builders/.github/workflows/release.yml@refs/tags/v7"),
+    ("buildDefinition.buildType", "https://buildtypes.example/workflow/v9"),
+    ("buildDefinition.externalParameters.workflow.repository", "https://github.com/acme/source"),
+    ("buildDefinition.externalParameters.workflow.path", ".github/workflows/release.yml"),
+    ("buildDefinition.externalParameters.workflow.ref", "refs/heads/stable"),
+]
+MESSAGE = "no SLSA provenance attestation from the releaser with the five declared values (Req 2.28)"
+NAME = r"[A-Za-z_]\w*" # a CEL identifier
 def no(why):
     print(why); sys.exit(1)
+def flat(text): # an expression with its whitespace taken out
+    return "".join(str(text).split())
 try:
     doc = yaml.safe_load(open(rendered))
-    rules = doc["spec"]["rules"]
-    entries = rules[0]["verifyImages"]
+    spec = doc["spec"]
 except Exception as e:
-    no(f"not a policy with a verifyImages rule: {e}")
-gold = yaml.safe_load(open(earlier))
-gold_atts = gold["spec"]["rules"][0]["verifyImages"][0]["attestations"]
-atts = entries[0].get("attestations") or []
-releaser = "https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main"
-want_attestors = [{"entries": [{"keyless": {
-    "subject": releaser,
-    "issuer": "https://issuer.example/oidc",
-    "rekor": {"url": "https://rekor.sigstore.dev"}}}]}]
-want_conditions = [{"all": [
-    {"key": "{{ runDetails.builder.id }}", "operator": "Equals",
-     "value": "https://github.com/acme/builders/.github/workflows/release.yml@refs/tags/v7"},
-    {"key": "{{ buildDefinition.buildType }}", "operator": "Equals",
-     "value": "https://buildtypes.example/workflow/v9"},
-    {"key": "{{ buildDefinition.externalParameters.workflow.repository }}", "operator": "Equals",
-     "value": "https://github.com/acme/source"},
-    {"key": "{{ buildDefinition.externalParameters.workflow.path }}", "operator": "Equals",
-     "value": ".github/workflows/release.yml"},
-    {"key": "{{ buildDefinition.externalParameters.workflow.ref }}", "operator": "Equals",
-     "value": "refs/heads/stable"},
-]}]
-if question == "one-entry":
-    if len(rules) != 1 or len(entries) != 1:
-        no(f"{len(rules)} rule(s), {len(entries)} verifyImages entr(ies) in the first")
-    sys.exit(0)
+    no(f"not a policy with a spec: {e}")
+gold = yaml.safe_load(open(expected))
+gold_atts, gold_vals = gold["spec"]["attestations"], gold["spec"]["validations"]
+atts, vals = spec.get("attestations") or [], spec.get("validations") or []
 if question == "rest-unchanged":
     cut = copy.deepcopy(doc)
-    cut["spec"]["rules"][0]["verifyImages"][0]["attestations"] = atts[:len(gold_atts)]
+    cut["spec"]["attestations"], cut["spec"]["validations"] = atts[:len(gold_atts)], vals[:len(gold_vals)]
     if cut != gold:
-        no("the policy differs from the earlier one outside the added attestation")
+        no("outside the added attestation and validation the policy differs from the expected text:\n" + "".join(
+            difflib.unified_diff(yaml.safe_dump(gold, width=400).splitlines(True), yaml.safe_dump(cut, width=400).splitlines(True), "expected", "rendered")))
     sys.exit(0)
-if len(atts) != len(gold_atts) + 1 or atts[:len(gold_atts)] != gold_atts:
-    no(f"{len(atts)} attestation(s), types {[a.get('type') for a in atts]}: wanted the earlier {len(gold_atts)} and one more after them")
-added = atts[-1]
-if question == "one-more":
-    sys.exit(0)
+def types(entries):
+    return [a["intoto"].get("type") if isinstance(a, dict) and isinstance(a.get("intoto"), dict) else a for a in entries]
+def one_more_attestation():
+    if len(atts) != len(gold_atts) + 1 or atts[:len(gold_atts)] != gold_atts:
+        no(f"attestations of types {types(atts)}: wanted the expected text's {types(gold_atts)} and one more after them")
+    return atts[-1]
+def one_more_validation():
+    if len(vals) != len(gold_vals) + 1 or vals[:len(gold_vals)] != gold_vals:
+        no(f"{len(vals)} validation(s), {[flat(v.get('expression') if isinstance(v, dict) else v)[:60] for v in vals]}: "
+           f"wanted the expected text's {len(gold_vals)} and one more after them")
+    return vals[-1]
+if question == "one-more-attestation":
+    one_more_attestation(); sys.exit(0)
 if question == "type":
-    if added.get("type") != "https://slsa.dev/provenance/v1" or sorted(added) != ["attestors", "conditions", "type"]:
-        no(f"type {added.get('type')!r}, keys {sorted(added)}")
+    added = one_more_attestation()
+    if added != {"name": "provenance", "intoto": {"type": SLSA_V1}}: # the name phase 1 ran against the pair (run 49596694605)
+        no(f"the added attestation is {added!r}: wanted the name provenance and intoto.type {SLSA_V1}, nothing else")
     sys.exit(0)
-if question == "attestor":
-    if added.get("attestors") != want_attestors:
-        no(yaml.safe_dump(added.get("attestors")))
+if question == "one-more-validation":
+    one_more_validation(); sys.exit(0)
+added, demand = one_more_attestation(), one_more_validation()
+expr = flat(demand.get("expression") if isinstance(demand, dict) else demand)
+form = re.fullmatch(rf"(?P<over>.+?)\.all\((?P<v>{NAME}),verifyAttestationSignatures\((?P=v),attestations\.(?P<t>{NAME}),"
+                    rf"\[(?P<list>[^\]]*)\]\)>0(?P<rest>.*)\)", expr)
+if not form or form["t"] != added.get("name"):
+    no(f"the added validation is {demand!r}: wanted <images>.all(i, verifyAttestationSignatures(i, attestations.{added.get('name')}, "
+       "[attestors.<releaser>]) > 0 && <the five comparisons>)")
+if question == "releaser":
+    named = [a.get("name") for a in gold["spec"]["attestors"] if releaser in repr(a)]
+    if len(named) != 1 or form["list"] != f"attestors.{named[0]}":
+        no(f"the provenance's call lists [{form['list']}]: wanted the releaser's attestor alone, [attestors.{named[0] if named else '?'}]")
     sys.exit(0)
-if question == "conditions":
-    if added.get("conditions") != want_conditions:
-        no(yaml.safe_dump(added.get("conditions"), width=200))
+if question == "reach":
+    over = form["over"]
+    ref = re.fullmatch(rf"variables\.({NAME})", over)
+    if ref:
+        defs = [flat(v.get("expression")) for v in (spec.get("variables") or []) if isinstance(v, dict) and v.get("name") == ref[1]]
+        over = defs[0] if len(defs) == 1 else over
+    missing = [w for w in ("images.containers", "initContainers", "ephemeralContainers") if w not in over]
+    if missing:
+        no(f"the provenance is demanded over {over!r}, which does not read {' and '.join(missing)}")
+    sys.exit(0)
+if question == "five":
+    v, t = form["v"], form["t"]
+    want = [f"extractPayload({v},attestations.{t}).predicate.{field}=={json.dumps(value)}" for field, value in FIVE]
+    got = form["rest"].split("&&")
+    if got[0] != "" or got[1:] != want:
+        no("the comparisons after the call are\n  " + "\n  ".join(got[1:] or [repr(form["rest"])]) + "\nwanted, in this order and nothing more\n  " + "\n  ".join(want))
+    sys.exit(0)
+if question == "message":
+    if not isinstance(demand, dict) or sorted(demand) != ["expression", "message"] or demand["message"] != MESSAGE:
+        no(f"the added validation is {demand!r}: wanted an expression and the message {MESSAGE!r}")
     sys.exit(0)
 no(f"unknown question {question}")
 PY
 }
-
-# 9a: required renders the attestation, asserted on the parsed structure
 prov_root required
 out=$("$RENDER" "$SB" 2>&1); rc=$?
 [ "$rc" -eq 0 ] && [ -f "$POL" ] && pass "provenance required: render exits 0 and writes the policy" || fail "provenance required: render exits 0 and writes the policy" "exit=$rc" "$out"
 while IFS='|' read -r question name; do
   if why=$(prov_parsed "$question" "$POL" "$PROV_GOLD" 2>&1); then pass "provenance required: $name"; else fail "provenance required: $name" "$why"; fi
 done <<'EOF'
-one-entry|the policy parses and holds one rule with one verifyImages entry
-one-more|the entry holds the earlier attestations and one more after them
-type|the added attestation is of the declared predicate type, with attestors and conditions beside it
-attestor|the added attestation's one attestor is the releaser's keyless entry under the declared issuer
-conditions|the added attestation's conditions are the five declared values, each Equals, keyed inside the predicate
-rest-unchanged|outside the added attestation the policy is the earlier one
+one-more-attestation|the policy holds the expected text's attestations and one more after them
+type|the added attestation is named provenance, of the predicate type https://slsa.dev/provenance/v1, holding that name and type alone
+one-more-validation|the policy holds the expected text's validations and one more after them
+reach|the added validation demands the provenance of every image in containers, initContainers and ephemeralContainers
+releaser|the added validation verifies the added attestation from the releaser's attestor alone
+five|the added validation compares the five declared values on the payload's predicate, in the declared order and nothing more
+message|the added validation's message names the provenance from the releaser with the five declared values (Req 2.28)
+rest-unchanged|outside the added attestation and validation the policy is the expected text
 EOF
 
-# 9b: report and off render the policy of before the track, byte for byte,
-#     and --check passes a tree rendered under its own mode, in all three
+# 9b: report and off render the expected text, byte for byte (since slice
+#     5.1e), and --check passes a tree rendered under its own mode, in all three
 for m in report off required; do
   prov_root "$m"
   out=$("$RENDER" "$SB" 2>&1); rc=$?
   if [ "$m" != required ]; then
     if [ "$rc" -eq 0 ] && cmp -s "$POL" "$PROV_GOLD"; then
-      pass "provenance $m: the policy is byte for byte the earlier one"
+      pass "provenance $m: the policy is byte for byte the expected text"
     else
-      fail "provenance $m: the policy is byte for byte the earlier one" "exit=$rc" "$out" "$(diff "$PROV_GOLD" "$POL" 2>&1)"
+      fail "provenance $m: the policy is byte for byte the expected text" "exit=$rc" "$out" "$(diff "$PROV_GOLD" "$POL" 2>&1)"
     fi
   fi
   out=$("$RENDER" --check "$SB" 2>&1); rc=$?
   [ "$rc" -eq 0 ] && pass "provenance $m: --check passes the tree rendered under it" || fail "provenance $m: --check passes the tree rendered under it" "exit=$rc" "$out"
 done
 
-# 9c: a committed policy rendered under another mode is drift (Req 7.9)
+# 9c (in the image kind since task 22.6, slice 5.3; Req 7.9; spec FR-10): a
+#     committed policy rendered under another mode is drift. The tree is
+#     rendered under the first mode, the policy file then declares the second
+#     (that edit checked before the verdict is judged), and --check fails
+#     naming policies/verify-catalogue-images.yaml: report and required each
+#     against the other, and off against required.
 while read -r committed declared; do
   prov_root "$committed"
   "$RENDER" "$SB" >/dev/null 2>&1
   sed -i "s/^  provenance: $committed\$/  provenance: $declared/" "$SB/catalogue-policy.yaml"
   out=$("$RENDER" --check "$SB" 2>&1); rc=$?
-  if [ "$rc" -eq 1 ] && grep -qF "policies/verify-catalogue-images.yaml" <<<"$out"; then
-    pass "provenance $declared: --check fails naming the policy rendered under $committed"
+  name="provenance $declared: --check fails naming the policy rendered under $committed"
+  if ! grep -qx "  provenance: $declared" "$SB/catalogue-policy.yaml"; then
+    fail "$name" "the policy file does not declare provenance: $declared"
+  elif [ "$rc" -eq 1 ] && grep -qF "policies/verify-catalogue-images.yaml" <<<"$out"; then
+    pass "$name"
   else
-    fail "provenance $declared: --check fails naming the policy rendered under $committed" "exit=$rc" "$out"
+    fail "$name" "exit=$rc" "$out"
   fi
 done <<'EOF'
 report required
 required report
+off required
 EOF
 
 # 9d: a declaration that cannot serve ends the render: one error line naming
@@ -545,7 +833,13 @@ EOF
 #     policy rule needs the five values); under report since slice 4.3.1 (the
 #     instruction block's provenance step needs them too), which turned the
 #     nine report lines that wanted exit 0 here into nine refusals. Under off
-#     the same declaration is no error for this file: nothing of it is rendered.
+#     the same declaration is no error for this file: nothing of it is
+#     rendered, so the policy is the one rendered under off with no
+#     declaration at all (until slice 5.1a: the old kind's text of before the
+#     track).
+prov_root off absent
+"$RENDER" "$SB" >/dev/null 2>&1
+OFF_REF=$(mktemp); cp "$POL" "$OFF_REF" 2>/dev/null
 while read -r fault key; do
   for m in required report; do
     prov_root "$m" "$fault"
@@ -560,10 +854,10 @@ while read -r fault key; do
   done
   prov_root off "$fault"
   out=$("$RENDER" "$SB" 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && cmp -s "$POL" "$PROV_GOLD"; then
-    pass "provenance off: a declaration with $fault is no error, the policy the earlier one"
+  if [ "$rc" -eq 0 ] && [ -s "$OFF_REF" ] && cmp -s "$POL" "$OFF_REF"; then
+    pass "provenance off: a declaration with $fault is no error, the policy the one rendered under off without a declaration"
   else
-    fail "provenance off: a declaration with $fault is no error, the policy the earlier one" "exit=$rc" "$out"
+    fail "provenance off: a declaration with $fault is no error, the policy the one rendered under off without a declaration" "exit=$rc" "$out" "$(diff "$OFF_REF" "$POL" 2>&1)"
   fi
 done <<'EOF'
 absent verification.provenance
@@ -576,7 +870,7 @@ number verification.provenance.expectations.build_type
 empty verification.provenance.expectations.workflow_path
 predicate verification.provenance.predicate_type
 EOF
-rm -f "$PROV_GOLD"
+rm -f "$OFF_REF"
 
 # 10 (task 18.5, slice 4.3.1; Req 2.25, 2.30, 7.9; spec FR-4; ADR 0005
 #    decision 2): the provenance mode decides what the instruction block holds.
@@ -829,21 +1123,22 @@ rm -rf "$STEPDIR"
 # 11 (task 21.3, slice 1.2; Req 7.13, 7.8; spec FR-2): the log's address in
 #    the verification policy is the declared one, verification.rekor. The
 #    sandbox declares another log than the public one, so a render that holds
-#    the address as text of its own fails here. Every attestor carries it: as
-#    many url lines of the declared log as keyless entries, both counted from
-#    the rendered policy, and the public log's host nowhere. Under required
-#    too, where the provenance attestation brings one more attestor.
+#    the address as text of its own fails here, under off and under required.
+#    Every attestor names it (in the image kind since slice 5.1d; until slice
+#    5.1a counted on the old kind's keyless entries): read from the parsed
+#    YAML, each attestor's cosign.ctlog is the declared log's url exactly and
+#    nothing else, the shape task 1.7 ran keyless in Actions (task 1.6's
+#    offline insecureIgnoreTlog and insecureIgnoreSCT would turn the log
+#    check off), and no attestor lacks it. The public log's host stands
+#    nowhere in the policy.
 for m in off required; do
   prov_root "$m"
   sed -i 's#^  rekor: https://rekor.sigstore.dev$#  rekor: https://rekor.example.org#' "$SB/catalogue-policy.yaml"
   out=$("$RENDER" "$SB" 2>&1); rc=$?
-  entries=$(grep -cE '^ +- keyless:$' "$POL" 2>/dev/null)
-  declared=$(grep -cE '^ +url: https://rekor\.example\.org$' "$POL" 2>/dev/null)
-  if [ "${entries:-0}" -gt 0 ] && [ "$declared" = "$entries" ]; then
-    pass "another log declared (provenance $m): every attestor's log address is verification.rekor"
+  if why=$(ivp_parsed log "$POL" 2>&1); then
+    pass "another log declared (provenance $m): every attestor's log address is verification.rekor, cosign.ctlog holding that url alone"
   else
-    fail "another log declared (provenance $m): every attestor's log address is verification.rekor" "exit=$rc" "$out" \
-      "keyless entries: ${entries:-none}, url lines of the declared log: ${declared:-none}" "$(grep -nE '^ +url: ' "$POL" 2>&1)"
+    fail "another log declared (provenance $m): every attestor's log address is verification.rekor, cosign.ctlog holding that url alone" "exit=$rc" "$out" "$why"
   fi
   if [ -f "$POL" ] && ! grep -qF "rekor.sigstore.dev" "$POL"; then
     pass "another log declared (provenance $m): the public log's host stands nowhere in the policy"
@@ -904,6 +1199,72 @@ no verification.rekor key|/^  rekor: /d
 verification.rekor without a value|s/^  rekor: .*$/  rekor:/
 verification.rekor an empty string|s/^  rekor: .*$/  rekor: ""/
 EOF
+
+# 13 (task 22.6, slice 5.1c2; Req 2.23, 7.8; spec FR-8): the attestations
+#    the verification policy demands are the declared ones, of every type
+#    the schema admits as a key of verification.required.attestations
+#    (spdxjson, cyclonedx, vuln, openvex; catalogue-policy.schema.yaml), as
+#    the old kind's template rendered each type declared. Two sandboxes of
+#    their own:
+#    - one declares all four types, cyclonedx from the releaser and vuln from
+#      either role beside today's two: one attestation entry and one
+#      validation per type, by the predicate types of the renderer's
+#      PREDICATE table, each call listing the attestors of that type's
+#      declared roles and no other, and nothing more;
+#    - one declares an empty map, which the schema and the renderer's reader
+#      both accept (measured on slice 5.1c's head): no attestation entry and
+#      no attestation demand, spec.attestations absent or an empty list
+#      rather than a key without a value, and the signature demand stands.
+#    Each sandbox's edit is checked before its render is judged.
+fresh
+sed -i 's/^      openvex: \[releaser, re-attester\]$/&\n      cyclonedx: [releaser]\n      vuln: [releaser, re-attester]/' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(sorted(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"].items()))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+POL="$SB/policies/verify-catalogue-images.yaml"
+if [ "$declared" != "[('cyclonedx', ['releaser']), ('openvex', ['releaser', 're-attester']), ('spdxjson', ['releaser']), ('vuln', ['releaser', 're-attester'])]" ]; then
+  fail "four types declared: the sandbox declares them" "$declared"
+elif [ "$rc" -ne 0 ] || [ ! -f "$POL" ]; then
+  fail "four types declared: render exits 0 and writes the policy" "exit=$rc" "$out"
+else
+  pass "four types declared: render exits 0 and writes the policy"
+  while IFS='|' read -r question name; do
+    if why=$(ivp_parsed "$question" "$POL" 2>&1); then pass "four types declared: verification policy $name"; else fail "four types declared: verification policy $name" "$why"; fi
+  done <<'EOF'
+each-once|holds one attestation entry and one validation per declared type beside the signature's, and nothing more
+sbom-type|declares the SPDX SBOM by its predicate type https://spdx.dev/Document
+sbom|demands the SPDX SBOM of every image in the three container lists, in one validation
+sbom-roles|demands the SPDX SBOM from its declared role alone, the releaser's attestor
+vex-type|declares the OpenVEX document by its predicate type https://openvex.dev/ns
+vex|demands the OpenVEX document of every image in the three container lists, in one validation
+vex-roles|demands the OpenVEX document from either declared role, the releaser's and the re-attester's attestors in one call
+cdx-type|declares the CycloneDX SBOM by its predicate type https://cyclonedx.org/bom
+cdx|demands the CycloneDX SBOM of every image in the three container lists, in one validation
+cdx-roles|demands the CycloneDX SBOM from its declared role alone, the releaser's attestor
+vuln-type|declares the vulnerability report by its predicate type https://cosign.sigstore.dev/attestation/vuln/v1
+vuln|demands the vulnerability report of every image in the three container lists, in one validation
+vuln-roles|demands the vulnerability report from either declared role, the releaser's and the re-attester's attestors in one call
+EOF
+fi
+fresh
+sed -i -e 's/^    attestations:$/    attestations: {}/' -e '/^      spdxjson: \[releaser\]$/d' -e '/^      openvex: \[releaser, re-attester\]$/d' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; print(repr(yaml.safe_load(open(sys.argv[1]))["verification"]["required"]["attestations"]))' "$SB/catalogue-policy.yaml" 2>&1)
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+POL="$SB/policies/verify-catalogue-images.yaml"
+if [ "$declared" != "{}" ]; then
+  fail "an empty attestations map declared: the sandbox declares it" "$declared"
+elif [ "$rc" -ne 0 ] || [ ! -f "$POL" ]; then
+  fail "an empty attestations map declared: render exits 0 and writes the policy" "exit=$rc" "$out"
+else
+  pass "an empty attestations map declared: render exits 0 and writes the policy"
+  while IFS='|' read -r question name; do
+    if why=$(ivp_parsed "$question" "$POL" 2>&1); then pass "an empty attestations map declared: verification policy $name"; else fail "an empty attestations map declared: verification policy $name" "$why"; fi
+  done <<'EOF'
+no-attestations|holds no attestations key or an empty list, not a key without a value
+no-attestation-demand|holds no validation that demands an attestation
+signature|still demands the signature from one attestor alone, keyless, under the declared issuer and the releaser's identity
+reach|still demands the signature of every image in containers, initContainers and ephemeralContainers
+EOF
+fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

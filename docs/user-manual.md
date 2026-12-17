@@ -2192,8 +2192,9 @@ recipe in the README and here, whose published commands the daily smoke
 test runs unchanged, one step per shell,
 and the Kyverno rule. That rule is rendered into
 `policies/verify-catalogue-images.yaml` only where `release.provenance` is
-`required`: one more attestation of the image entry, admitted from the
-releaser alone, with the five as conditions. Under `report`, this
+`required`: one more attestation of the image policy, named `provenance`,
+verified from the releaser alone, its five values compared on the
+attestation's predicate (an `ImageValidatingPolicy` since task 22.6). Under `report`, this
 repository's mode, the cluster policy asks for no provenance, since digests
 released before the provenance steps existed carry none. A declaration that
 lacks a value, or holds one that is no string, is refused by name by each

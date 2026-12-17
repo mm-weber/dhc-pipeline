@@ -6,9 +6,9 @@
 # written as every attestor's log address (Req 7.13).
 #
 # Renders:
-#   - policies/verify-catalogue-images.yaml   (Kyverno verifyImages, Req 2.23;
-#     with `release.provenance: required` it also holds the provenance
-#     attestation with the declared expectations as conditions, Req 2.28)
+#   - policies/verify-catalogue-images.yaml   (Kyverno image policy, Req 2.23;
+#     with `release.provenance: required` it also demands the provenance
+#     attestation with the declared expectations on its predicate, Req 2.28)
 #   - policies/restrict-registries.yaml       (Kyverno registry gate, Req 4.2;
 #     its allowed-image prefix test is on `registry:` and a slash, so a
 #     fork's chart gate admits the fork's namespace; task 14.1)
@@ -75,7 +75,7 @@ roles, required = pol["roles"], pol["required"]
 # Req 2.28, ADR 0005 decision 5 as amended 2026-11-13: only the required mode
 # puts provenance into the admission policy, and then from the declared
 # expectations alone, never derived from the releaser's identity. The order is
-# the order of the rendered conditions; each field is a path inside the
+# the order of the rendered comparisons; each field is a path inside the
 # predicate. The consumer snippet's provenance step compares the same five
 # under report and required (Req 2.25, ADR 0005 decision 2); a mode that is
 # neither, or no key at all, reads as off. A declaration that cannot serve
@@ -114,24 +114,83 @@ PREDICATE = {
     "vuln": "https://cosign.sigstore.dev/attestation/vuln/v1",
 }
 
-def keyless(role, indent):
-    pad = " " * indent
-    return (
-        f"{pad}- keyless:\n"
-        f"{pad}    subject: {roles[role]['identity']}\n"
-        f"{pad}    issuer: {issuer}\n"
-        f"{pad}    rekor:\n"
-        f"{pad}      url: {rekor}\n"
-    )
-
 sig_role = required["signature"]
 att = required["attestations"]
 
-parts = [f"""# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
+# In Kyverno's current kind, a policies.kyverno.io/v1 ImageValidatingPolicy,
+# since phase 5 of track kyverno-policy-kinds_20261209 (task 22.6, FR-8;
+# ADR 0006): Kyverno 1.20 refuses a kyverno.io/v1 ClusterPolicy at load. The
+# shape is the one phase 1 measured, offline with keys (task 1.6) and keyless
+# on the catalogue's own digests in spike run 49596694605 (task 1.7). A role
+# the policy names is one named attestor; its name is the role's with the
+# hyphen taken out, since CEL reads `attestors.re-attester` as a subtraction
+# (task 1.7). The old fields map as `webhookTimeoutSeconds` to
+# `webhookConfiguration.timeoutSeconds`, `background` to
+# `evaluation.background.enabled`, the `imageReferences` glob to
+# `matchImageReferences[].glob` and each entry's `rekor.url` to its
+# attestor's `cosign.ctlog.url` (Req 7.13), with no `insecureIgnoreTlog` or
+# `insecureIgnoreSCT`, as task 1.7 ran it. The demand reads the three
+# container lists in one, as restrict-registries reads them.
+def attestor(role):
+    return role.replace("-", "")
+
+# The attestations demanded of every image (Req 2.23), each named by its
+# cosign alias (task 1.7) and demanded by one validation over the attestors
+# of its declared roles: one call over that list with `> 0` is one verified
+# attestation from any of them (ADR 0006).
+LABEL = {"spdxjson": "SPDX SBOM", "openvex": "OpenVEX", "cyclonedx": "CycloneDX SBOM", "vuln": "vulnerability report"}
+demanded = [alias for alias in LABEL if alias in att]
+named = list(dict.fromkeys([sig_role] + [r for alias in demanded for r in att[alias]]))
+attestors_text = "".join(
+    f"    - name: {attestor(r)}\n"
+    f"      cosign:\n"
+    f"        keyless:\n"
+    f"          identities:\n"
+    f"            - subject: {roles[r]['identity']}\n"
+    f"              issuer: {issuer}\n"
+    f"        ctlog:\n"
+    f"          url: {rekor}\n"
+    for r in named
+)
+attest = [(alias, PREDICATE[alias]) for alias in demanded]
+if prov_mode == "required":
+    attest.append(("provenance", SLSA_V1))
+attestations_text = ("  attestations:\n" if attest else "") + "".join(
+    f"    - name: {name}\n      intoto:\n        type: {ptype}\n" for name, ptype in attest
+)
+demands_text = "".join(
+    f"    - expression: >-\n"
+    f"        variables.refs.all(image, verifyAttestationSignatures(image, attestations.{alias}, "
+    f"[{', '.join('attestors.' + attestor(r) for r in att[alias])}]) > 0)\n"
+    f"      message: >-\n"
+    f"        no {LABEL[alias]} attestation from {' or '.join('the ' + r for r in att[alias])} (Req 2.23)\n"
+    for alias in demanded
+)
+if prov_mode == "required":
+    # The releaser alone attests provenance (ADR 0005); the five declared
+    # values are compared on its payload's predicate, in the shape phase 1
+    # ran in Actions on the pair of run 49596694605 (task 1.7). Values are
+    # written as JSON string literals, whose escapes CEL's string literals
+    # share, inside a block scalar, which YAML leaves as written.
+    payload = "extractPayload(image, attestations.provenance).predicate"
+    demands_text += (
+        "    - expression: >-\n"
+        "        variables.refs.all(image,\n"
+        f"          verifyAttestationSignatures(image, attestations.provenance, [attestors.{attestor(sig_role)}]) > 0 &&\n"
+        + " &&\n".join(
+            f"          {payload}.{field} == {json.dumps(provenance['expectations'][name], ensure_ascii=False)}"
+            for name, field in EXPECTATIONS
+        )
+        + ")\n"
+        "      message: >-\n"
+        "        no SLSA provenance attestation from the releaser with the five declared values (Req 2.28)\n"
+    )
+
+kyverno_text = f"""# Rendered by scripts/render-verification.sh from catalogue-policy.yaml's
 # verification section (Req 7.8); do not edit: edit the policy file and
 # re-render. validate.yml fails on any drift (Req 7.9).
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
   name: verify-catalogue-images
   annotations:
@@ -142,49 +201,31 @@ metadata:
       signature from the declared releaser identity, with the required
       attestations present from their declared roles (Req 2.23).
 spec:
-  validationFailureAction: Enforce
-  background: false
-  webhookTimeoutSeconds: 30
-  rules:
-    - name: require-signature-and-attestations
-      match:
-        any:
-          - resources:
-              kinds:
-                - Pod
-      verifyImages:
-        - imageReferences:
-            - "{registry}/*"
-          attestors:
-            - entries:
-{keyless(sig_role, 16)}          attestations:
-"""]
-for alias in ["spdxjson", "openvex", "cyclonedx", "vuln"]:
-    if alias not in att:
-        continue
-    # One attestor set per type. Kyverno requires as many entries of a set
-    # to verify as the set has, unless `count` says otherwise (RequiredCount
-    # in api/kyverno/v1/image_verification_types.go, measured on 1.18.2 on
-    # 2026-09-03 against the live catalogue, where an OpenVEX document signed
-    # by one role was rejected with "requiredCount: 2"). Several roles mean
-    # "any one of them", which is count: 1; a single role needs no count.
-    head = "                - count: 1\n                  entries:\n" if len(att[alias]) > 1 else "                - entries:\n"
-    parts.append(f"            - type: {PREDICATE[alias]}\n              attestors:\n{head}")
-    for role in att[alias]:
-        parts.append(keyless(role, 20))
-if prov_mode == "required":
-    # The releaser alone attests provenance (ADR 0005). Values are quoted as
-    # JSON strings, which YAML reads as the same string whatever they hold.
-    parts.append(f"            - type: {SLSA_V1}\n              attestors:\n                - entries:\n")
-    parts.append(keyless(sig_role, 20))
-    parts.append("              conditions:\n                - all:\n")
-    for name, field in EXPECTATIONS:
-        parts.append(
-            f'                    - key: "{{{{ {field} }}}}"\n'
-            f"                      operator: Equals\n"
-            f"                      value: {json.dumps(provenance['expectations'][name], ensure_ascii=False)}\n"
-        )
-kyverno_text = "".join(parts)
+  validationActions: [Deny]
+  webhookConfiguration:
+    timeoutSeconds: 30
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchImageReferences:
+    - glob: "{registry}/*"
+  attestors:
+{attestors_text}{attestations_text}  variables:
+    - name: refs
+      expression: >-
+        images.containers + images.?initContainers.orValue([]) + images.?ephemeralContainers.orValue([])
+  validations:
+    - expression: >-
+        variables.refs.all(image, verifyImageSignatures(image, [attestors.{attestor(sig_role)}]) > 0)
+      message: >-
+        the image carries no signature from the releaser (Req 2.23)
+{demands_text}"""
 
 rel = roles[sig_role]["identity"]
 vex_roles = att.get("openvex", [sig_role])

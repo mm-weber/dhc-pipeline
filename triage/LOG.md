@@ -6312,3 +6312,44 @@ CVE-2026-97047, CVE-2026-97048, CVE-2026-97049 and CVE-2026-97053, each fixed
 in Go 1.26.12 and 1.27.5, were in Trivy's database by then. This morning's
 builds of #536 did not report them. Every image whose binaries were built with
 Go 1.27.4 carries them; Renovate's #502 moves the toolchain to 1.27.5.
+
+## 2026-12-17: verify-catalogue-images in the image kind Kyverno 1.20 runs, applied before the merge to every published digest (task 22.6, #551)
+
+**What changed.** `scripts/render-verification.sh` writes
+`policies/verify-catalogue-images.yaml` as an `ImageValidatingPolicy` of
+`policies.kyverno.io/v1`: one keyless attestor per declared role, named for
+the role without its hyphen, each naming `verification.rekor` as its log
+address (`cosign.ctlog.url` alone, Req 7.13); the releaser's signature
+demanded of every image in containers, init containers and ephemeral
+containers; one attestation demand per declared type from its roles (the SPDX
+SBOM from the releaser, the OpenVEX from the releaser or the re-attester, both
+attestors in one call); under `release.provenance: required` one more
+demand, the SLSA provenance from the releaser with the five declared values
+compared on its predicate. Parsed, the shipped rendering equals the policy
+phase 1 applied in run 49596694605, and the `required` rendering equals its
+counterpart there. The daily proof's script needed no change: phase 1 ran it
+over the image kind's recorded reports, and its suite now replays them.
+
+**How it was built.** Test first, one property at a time: the first slice
+switched the kind and wrote the signature demand alone, the old kind's checks
+of the other properties leaving the suite; each later slice brought one back
+in the image kind, seen failing before the renderer wrote it (the SBOM, the
+OpenVEX, every declared type and an empty map, the log address, the whole
+text, the provenance, the drift between modes). The renderer's suite holds
+191 checks.
+
+**The run before the merge (FR-12).** Spike run 49936356402 on pull request
+#401, which never merges, applied the bytes of this branch's renderings:
+under Kyverno 1.19.2 (check run 153913242224) and 1.20.0 (check run
+153913241923) the shipped rendering admitted all 35 tag-referenced digests of
+the day's enumeration and refused the declared control,
+`ghcr.io/mm-weber/dhc/grafana@sha256:46607ae2...`, with "the image carries no
+signature from the releaser (Req 2.23)"; the `required` rendering admitted
+the pair's digest with provenance (`hardened-app@sha256:de937d87...`) and
+refused the one without (`c559928e...`) with "no SLSA provenance attestation
+from the releaser with the five declared values (Req 2.28)", under both
+(check runs 153913242036 and 153913241942). Today's old-kind policy, applied
+beside them, admitted the same 35 and refused the control. A detour: the
+spike's first push did not start the run, because #401 had a merge conflict
+with main and GitHub runs no pull-request workflow then; main was merged into
+the spike branch (two usage lines of `install-tool.sh`), and the run started.

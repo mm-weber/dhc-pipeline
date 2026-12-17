@@ -66,7 +66,8 @@ done
 echo '{"verified":"stub"}'
 STUB
   chmod +x "$SB/bin/cosign"
-  printf 'apiVersion: kyverno.io/v1\nkind: ClusterPolicy\nmetadata: {name: verify-catalogue-images}\n' > "$SB/root/policies/verify-catalogue-images.yaml"
+  # the rendered policy's kind and name since task 22.6; the stubs read neither
+  printf 'apiVersion: policies.kyverno.io/v1\nkind: ImageValidatingPolicy\nmetadata: {name: verify-catalogue-images}\n' > "$SB/root/policies/verify-catalogue-images.yaml"
   # Two tags sharing one digest, a two-platform index, a superseded bare
   # manifest: three unique tag-referenced digests -> three admit Pods.
   cat > "$SB/enum.tsv" <<'EOF'
@@ -167,6 +168,55 @@ printf 'verification:\n  registry: ghcr.io/acme/dhc\n' > "$SB/root/catalogue-pol
 out=$(run); rc=$?
 [ "$rc" -eq 2 ] && pass "no declared control refuses with exit 2" || fail "no declared control refuses with exit 2" "rc=$rc" "$out"
 grep -q "control" <<<"$out" && pass "saying what is missing" || fail "saying what is missing" "$out"
+
+# 7 (task 22.6, slice 5.4; Req 2.24; spec FR-11): the image kind's report.
+#    Cases 1 to 6 replay the old kind's shape (a text line before the JSON,
+#    the rule require-signature-and-attestations). The image kind's, as task
+#    1.6 recorded it on kyverno 1.20.0 (data/kyverno-policy-kinds-2026-12-15.md,
+#    "The report's shape and the flags"; d-new-report-<case>-1.20.0.out for
+#    v3-full, v3-vex-k3 and unsigned): one JSON line and nothing before it,
+#    each result of source KyvernoImageValidatingPolicy and rule the policy's
+#    own name, a failing message carrying 1.20.0's "; verification details:
+#    ..." after the validation's own. This stub replays those three lines,
+#    the Pod's name and image put in, and exits as the recorded runs did.
+#    Three digests admitted and the control rejected: exit 0 and the count.
+#    One digest refused: exit 1 naming it, its tags and its whole message,
+#    the control still rejected.
+ivp_kyverno() { # fresh's kyverno replaced by the image kind's recorded reports
+  cat > "$SB/bin/kyverno" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "kyverno $*" >> "${STUB_ARGV}"
+res=""; prev=""
+for a in "$@"; do [ "$prev" = "--resource" ] && res="$a"; prev="$a"; done
+python3 - "$res" <<'PY'
+import os, sys, yaml
+RECORDED = { # the Pod's name and image recorded as @POD@ and @IMAGE@
+    "pass": r'''{"kind":"ClusterReport","apiVersion":"openreports.io/v1alpha1","metadata":{"name":"merged"},"source":"","summary":{"pass":1,"fail":0,"warn":0,"error":0,"skip":0},"results":[{"source":"KyvernoImageValidatingPolicy","policy":"verify-catalogue-images","rule":"verify-catalogue-images","timestamp":{"seconds":1797351835,"nanos":409299731},"result":"pass","scored":true,"resources":[{"kind":"Pod","namespace":"default","name":"@POD@","apiVersion":"v1"}],"message":"success","properties":{"process":"admission review"}}]}''',
+    "fail": r'''{"kind":"ClusterReport","apiVersion":"openreports.io/v1alpha1","metadata":{"name":"merged"},"source":"","summary":{"pass":0,"fail":1,"warn":0,"error":0,"skip":0},"results":[{"source":"KyvernoImageValidatingPolicy","policy":"verify-catalogue-images","rule":"verify-catalogue-images","timestamp":{"seconds":1797351840,"nanos":740797125},"result":"fail","scored":true,"resources":[{"kind":"Pod","namespace":"default","name":"@POD@","apiVersion":"v1"}],"message":"no OpenVEX attestation from the releaser or the re-attester (Req 2.23); verification details: image \"@IMAGE@\", attestor \"releaser\", attestation \"openvex\": required predicate type https://openvex.dev/ns not found, found [https://spdx.dev/Document https://sigstore.dev/cosign/sign/v1]; image \"@IMAGE@\", attestor \"reattester\", attestation \"openvex\": failed to verify cosign signatures: no matching attestations: failed to verify signature: could not verify envelope: accepted signatures do not match threshold, Found: 0, Expected 1\nfailed to verify signature: could not verify envelope: accepted signatures do not match threshold, Found: 0, Expected 1\nfailed to verify signature: could not verify envelope: accepted signatures do not match threshold, Found: 0, Expected 1","properties":{"process":"admission review"}}]}''',
+    "control": r'''{"kind":"ClusterReport","apiVersion":"openreports.io/v1alpha1","metadata":{"name":"merged"},"source":"","summary":{"pass":0,"fail":1,"warn":0,"error":0,"skip":0},"results":[{"source":"KyvernoImageValidatingPolicy","policy":"verify-catalogue-images","rule":"verify-catalogue-images","timestamp":{"seconds":1797351827,"nanos":662003759},"result":"fail","scored":true,"resources":[{"kind":"Pod","namespace":"default","name":"@POD@","apiVersion":"v1"}],"message":"the image carries no signature from the releaser (Req 2.23); verification details: image \"@IMAGE@\", attestor \"releaser\": failed to verify cosign signatures: no signatures found","properties":{"process":"admission review"}}]}''',
+}
+pod = yaml.safe_load(open(sys.argv[1]))
+name, image = pod["metadata"]["name"], pod["spec"]["containers"][0]["image"]
+which = "control" if name.startswith("control") else "fail" if name in os.environ.get("STUB_FAIL", "").split() else "pass"
+print(RECORDED[which].replace("@POD@", name).replace("@IMAGE@", image))
+sys.exit(0 if which == "pass" else 1)
+PY
+STUB
+  chmod +x "$SB/bin/kyverno"
+}
+fresh; ivp_kyverno
+out=$(run); rc=$?
+name="image kind's report: three digests admitted and the control rejected exits 0 with the count"
+if [ "$rc" -eq 0 ] && grep -q "3 admitted, control rejected" <<<"$out" && [ "$(grep -c '^kyverno apply' "$SB/argv")" -eq 4 ]; then pass "$name"; else fail "$name" "rc=$rc" "$out" "$(cat "$SB/argv")"; fi
+fresh; ivp_kyverno; export STUB_FAIL="admit-002"
+out=$(run); rc=$?
+name="image kind's report: one digest refused exits 1 naming it, its tags and its message, verification details included"
+if [ "$rc" -eq 1 ] && grep -qF 'NOT ADMITTED: tag-referenced digest ghcr.io/acme/dhc/valkey@sha256:bbbb (tags: 9-alpine3.23): no OpenVEX attestation from the releaser or the re-attester (Req 2.23); verification details: image "ghcr.io/acme/dhc/valkey@sha256:bbbb", attestor "releaser", attestation "openvex"' <<<"$out"; then
+  pass "$name"
+else
+  fail "$name" "rc=$rc" "$out"
+fi
+grep -qF "control rejected as required: ${CONTROL}" <<<"$out" && pass "image kind's report: and the control still rejected" || fail "image kind's report: and the control still rejected" "$out"
 
 echo
 # --- the cosign second opinion on a rejected digest --------------------------

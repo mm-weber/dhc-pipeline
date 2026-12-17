@@ -21,16 +21,22 @@
 # admit changes daily. The CLI reaches the registry with --registry and
 # uses the job's docker login, which is the point: admission is what a
 # pulling consumer experiences. Its report comes back as JSON
-# (`-p --output-format json`: a ClusterReport with one result per resource;
-# measured on kyverno 1.18.2, which prints a text preamble first).
+# (`-p --output-format json`: a ClusterReport with one result per resource,
+# `source: KyvernoImageValidatingPolicy` since the policy is of the image
+# kind, task 22.6; measured 2026-12-15 on kyverno 1.19.2 and 1.20.0, which
+# print nothing before it for that kind, where the old kind on 1.18.2 and
+# 1.19.2 printed a text line first; the parser reads past either).
 #
 # One `kyverno apply` per digest, never a batch. Measured 2026-09-03 on
 # kyverno 1.18.2 across four runs: a nineteen-pod batch rejected exactly its
 # first ten and admitted the nine after them, and among the admitted was a
 # digest whose attestations had precisely the shape Kyverno's own code
 # rejects (RequiredCount in image_verification_types.go); the ten were
-# rejected alone as well. A batch verdict is therefore not evidence either
-# way, and a per-digest verdict is what Req 2.24 claims.
+# rejected alone as well. That was the old kind; the image kind gave two
+# Pods in one call each its own verdict on 2026-12-15 (task 1.6 of track
+# kyverno-policy-kinds_20261209), but a larger batch was not measured. A
+# batch verdict is therefore not evidence either way, and a per-digest
+# verdict is what Req 2.24 claims.
 #
 # Verdicts per resource: pass, fail, or error (the tool could not verify:
 # registry, Rekor or Fulcio unreachable). A rejected digest gets a cosign
