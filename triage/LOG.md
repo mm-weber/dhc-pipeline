@@ -6387,3 +6387,15 @@ declared control and fails on a digest not admitted or a control admitted,
 was green under the 1.19.2 pin. Scheduled rescans start many hours after
 their 06:17 cron (the last six between 17:22 and 02:26 UTC), so none had run
 between #551's merge at 01:25 UTC and the dispatch at 10:36 UTC.
+
+## 2026-12-17: the first runs on main under Kyverno 1.20, the Kyverno track complete
+
+On aa78c24, #553's merge: validate run 50057713385 green (the pinned
+self-test under 1.20.0, 693 checks, and the carried policies' checksum
+check); chart run 50057713168 green (the four charts at the gate under
+1.20.0); the owner's dispatched rescan 50087212880 green at its step
+"invariants (Req 2.21, 2.24, 6.44, 6.51)", where `scripts/verify-catalogue.sh`
+applies the image policy under the 1.20.0 pin to every tag-referenced digest
+and the declared control. #411, Renovate's bump, is closed with a comment
+pointing to #553. Track kyverno-policy-kinds_20261209 is complete: seven pull
+requests, #506, #537, #540, #541, #543, #551 and #553.

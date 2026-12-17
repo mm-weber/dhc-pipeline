@@ -3,7 +3,7 @@
 **Track ID:** kyverno-policy-kinds_20261209
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-09
-**Status:** [~] phase 0 merged (#506, 2026-12-09, 531b4df); phase 1 merged (#537, 2026-12-15, ac3d0c6), ADR 0006 accepted with the owner's answers A, A, A; phase 2 in progress
+**Status:** [x] complete: phase 0 #506 (531b4df), phase 1 #537 (ac3d0c6, ADR 0006 accepted with the owner's answers A, A, A), phase 2 #540 (fb73aec), phase 3 #541 (72c6e43), phase 4 #543 (3e60d26), phase 5 #551 (eb39df1), phase 6 #553 (aa78c24); the runs on main under 1.20 read on 2026-12-17
 
 ## Overview
 
@@ -88,7 +88,7 @@ Dependency: phase 2 merged, the owner's go. Task 22.4. FR-2 to FR-4, FR-6, FR-10
 
 ### Verification (orchestrator)
 
-- [ ] As phase 2; `scripts/render-verification.sh --check .` green; `policies/verify-catalogue-images.yaml` and the recipe blocks unchanged byte for byte
+- [x] As phase 2; `scripts/render-verification.sh --check .` green; `policies/verify-catalogue-images.yaml` and the recipe blocks unchanged byte for byte (#541's checks green; `git diff 3dfe4d2 72c6e43` leaves the verification policy and README.md as they were and changes no recipe line of the manual)
 
 ## Phase 4: the restricted standard as Kyverno's published policies, carried unedited (one pull request)
 
@@ -140,17 +140,17 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 - [x] **6.1 The pin** (2026-12-17: ce953779 to 46342637): the version Renovate offers on that day, its sha256 in `scripts/install-tool.sh` and the two constants of `scripts/install-tool_test.sh`, compared with the release's checksums file and a second source (register row M1)
 - [x] **6.2 What is left of the old kind** (2026-12-17: 4b82ff73; the search's result in the LOG entry of that day and the pull request) (FR-14): the search of the spec's criterion, its result in the pull request; the manual's statement on which Kyverno releases serve the kind
 - [x] **6.3 The record and the closing ticks** (2026-12-17; the closing ticks of `conductor/tracks.md`, `metadata.json` and `conductor/index.md` wait for the readings after the merge, deviations log): ledger row 7.6; the LOG entry; `tasks.md` group 22; this plan, `conductor/tracks.md`, `metadata.json`, `conductor/index.md`; the open item of `tasks/todo.md` closed
-- [ ] **6.4 The pull request**; the owner merges (checkpoint)
+- [x] **6.4 The pull request**; the owner merges (checkpoint) (#553, merged 2026-12-17 as aa78c24)
 
 ### After the merge
 
-- [ ] The first validate, chart and rescan runs on main under 1.20 are read
+- [x] The first validate, chart and rescan runs on main under 1.20 are read (2026-12-17, on aa78c24: validate run 50057713385, its pinned self-test and the carried policies' checksum check green; chart run 50057713168 green; the owner's dispatched rescan 50087212880, its step "invariants (Req 2.21, 2.24, 6.44, 6.51)", the admission proof under the 1.20.0 pin, green)
 
 ## Final verification
 
-- [ ] FR-1 to FR-17 each have their evidence in a suite, the note, the ledger, a LOG entry or this plan
-- [ ] Seven pull requests merged by squash; the spike branch holds no change that was not recorded
-- [ ] #411 merged or closed with a pointer to the pull request that moved the pin
+- [x] FR-1 to FR-17 each have their evidence in a suite, the note, the ledger, a LOG entry or this plan (FR-1 the note and ADR 0006, #537; FR-2, FR-4, FR-5 #540; FR-6, FR-10 #541; FR-7, FR-17 #543; FR-8, FR-9, FR-12, FR-16 #551 and spike run 49936356402; FR-11 rescans 50033099609 and 50087212880; FR-13, FR-14 #553; FR-3 and FR-15 on every pull request: no step renamed, the live exercises of #540, #541 and #543; the LOG entries of 2026-12-15 to 2026-12-17)
+- [x] Seven pull requests merged by squash; the spike branch holds no change that was not recorded (#506, #537, #540, #541, #543, #551, #553; the spike branch of #401 holds 709c7b9, task 1.7, and 1e51185 with its merge of main e060bff, task 5.5, each recorded in the note or this plan and the LOG)
+- [x] #411 merged or closed with a pointer to the pull request that moved the pin (closed 2026-12-17; its comment 7810749548 points to #553, with the owner's yes)
 
 ## Deviations log
 
@@ -184,6 +184,6 @@ Dependency: phase 5 merged and its first rescan read, the owner's go. Task 22.7.
 | 2026-12-17 | 6 | The pin moves on a branch of this track, not on Renovate's #411; #411 is closed with a pointer to it | #411 changes the version line alone, and register row M1 leaves the checksum to a human; the move also takes `kyverno-next` out and folds the second self-test back, which are this track's | The final verification's item on #411 |
 | 2026-12-17 | 6.1 | The slices: the pin in `install-tool.sh`'s suite first; then `kyverno-next` refused as an unknown tool, with Renovate's managers test counting one Kyverno pin; then the manifest under `policies/tests/next/` moved back to `policies/tests/kyverno-test.yaml` and validate's second Kyverno step gone | One behaviour per slice; the managers test and the tool's suite both hold that only one Kyverno pin is left, so they change in one slice | Done this way |
 | 2026-12-17 | 6.1 | 1.20.0's sha256 `06b8f3ca...` read from two sources: the line of the release's `checksums.txt` and GitHub's digest of the release asset (`gh api repos/kyverno/kyverno/releases/tags/v1.20.0`); equal to the value phase 2 recorded for `kyverno-next` | Register row M1's second source | Recorded here |
-| 2026-12-17 | 6.3 | The track's closing ticks (`conductor/tracks.md`, `metadata.json`, `conductor/index.md`, this plan's status) wait for the first validate, chart and rescan runs on main under 1.20, and for phase 5's first rescan; they go in the next pull request after those readings, as the held-rows track's did | A track marked complete before its runs on main are read would say more than is known | Open |
+| 2026-12-17 | 6.3 | The track's closing ticks (`conductor/tracks.md`, `metadata.json`, `conductor/index.md`, this plan's status) wait for the first validate, chart and rescan runs on main under 1.20, and for phase 5's first rescan; they go in the next pull request after those readings, as the held-rows track's did | A track marked complete before its runs on main are read would say more than is known | Done in this closing pull request, after the readings of 2026-12-17 |
 
 ---
