@@ -59,8 +59,8 @@ KIND_VERSION="0.33.0"
 KIND_SHA256="aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d"
 
 # renovate: datasource=github-releases depName=kyverno/kyverno
-KYVERNO_VERSION="1.19.2"
-KYVERNO_SHA256="357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a"
+KYVERNO_VERSION="1.20.0"
+KYVERNO_SHA256="06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2"
 
 # kyverno-next: Kyverno 1.20 beside the pin, for the moved policies'
 # self-test (1.20 refuses the old policy kind at load), until phase 6 of
