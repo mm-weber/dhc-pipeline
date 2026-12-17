@@ -246,41 +246,32 @@ snip += [
     "",
     'cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main',
 ]
-if "spdxjson" in att:
-    snip += [
-        'cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \\',
-        "  | jq -r '.payload | @base64d | fromjson | .predicate'      # SBOM",
-    ]
-if "cyclonedx" in att:
-    snip += [
-        'cosign verify-attestation $ISSUER $BUILD --type cyclonedx "$REF" \\',
-        "  | jq -r '.payload | @base64d | fromjson | .predicate'      # CycloneDX SBOM",
-    ]
-if "vuln" in att and len(att["vuln"]) == 1:
-    snip += [
-        'cosign verify-attestation $ISSUER $BUILD --type vuln "$REF" \\',
-        "  | jq -r '.payload | @base64d | fromjson | .predicate'      # vulnerability report",
-    ]
-elif "vuln" in att:
-    snip += [
-        '{ cosign verify-attestation $ISSUER $BUILD --type vuln "$REF" 2>/dev/null \\',
-        '  || cosign verify-attestation $ISSUER $RESCAN --type vuln "$REF"; } \\',
-        "  | jq -r '.payload | @base64d | fromjson | .predicate'      # vulnerability report: releaser or re-attester",
-    ]
-if len(vex_roles) > 1:
-    # Braces, deliberately: `a || b | jq` groups as `a || (b | jq)`, so the
-    # first role's success would print the raw envelope and write nothing.
-    # Measured 2026-09-08 by the consumer smoke test on its first run.
-    snip += [
-        '{ cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" 2>/dev/null \\',
-        '  || cosign verify-attestation $ISSUER $RESCAN --type openvex "$REF"; } \\',
-        "  | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX: releaser or re-attester",
-    ]
-elif vex_roles:
-    snip += [
-        'cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" \\',
-        "  | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX, compiled per digest",
-    ]
+# One step per declared type (Req 2.25, 7.8), in this order whatever the
+# file's, so that the OpenVEX step stands directly above the scan steps that
+# read the file it writes. Per type: its comment for one role, its comment for
+# either of two (None: the one-role step whatever the roles), and where its
+# predicate goes: printed, or written to the file the scan steps read.
+STEP = {
+    "spdxjson": ("SBOM", None, "      "),
+    "cyclonedx": ("CycloneDX SBOM", None, "      "),
+    "vuln": ("vulnerability report", "vulnerability report: releaser or re-attester", "      "),
+    "openvex": ("VEX, compiled per digest", "VEX: releaser or re-attester", " > openvex.json   "),
+}
+for kind, (one, either, out) in STEP.items():
+    if kind not in att:
+        continue
+    show = f"  | jq -r '.payload | @base64d | fromjson | .predicate'{out}# "
+    if either and len(att[kind]) > 1:
+        # Braces, deliberately: `a || b | jq` groups as `a || (b | jq)`, so the
+        # first role's success would print the raw envelope and write nothing.
+        # Measured 2026-09-08 by the consumer smoke test on its first run.
+        snip += [
+            f'{{ cosign verify-attestation $ISSUER $BUILD --type {kind} "$REF" 2>/dev/null \\',
+            f'  || cosign verify-attestation $ISSUER $RESCAN --type {kind} "$REF"; }} \\',
+            show + either,
+        ]
+    else:
+        snip += [f'cosign verify-attestation $ISSUER $BUILD --type {kind} "$REF" \\', show + one]
 # One scan step per declared consumer, the authoritative one first (Req 9.11).
 # The scanners suppress a not_affected or fixed statement and show it as such;
 # an affected statement (an accepted risk) suppresses nothing, by design.
