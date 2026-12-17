@@ -12,7 +12,7 @@ Two phases, two pull requests. Phase 0 is this pull request: the track and task 
 ## Phase 0: the track (this pull request)
 
 - [x] **0.1** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`; task 25.1
-- [ ] **0.2** The pull request; the owner merges (checkpoint)
+- [x] **0.2** The pull request; the owner merges (checkpoint) (#556, merged 2026-12-17 as 7452e8a)
 
 ## Phase 1: the recipe follows the declaration (one pull request)
 
@@ -20,7 +20,8 @@ Dependency: phase 0 merged, the owner's go. Task 25.1. FR-1 to FR-3.
 
 ### Tasks
 
-- [ ] **1.1 RED and GREEN: an empty map** renders no attestation step
+- [ ] **1.1a RED and GREEN: no SBOM declared** renders no SBOM step
+- [ ] **1.1b RED and GREEN: no OpenVEX declared** renders no OpenVEX step, and the scan steps run without `--vex openvex.json`, the file that step writes
 - [ ] **1.2 RED and GREEN: a declared `cyclonedx`** renders its step from its role
 - [ ] **1.3 RED and GREEN: a two-role `vuln`** renders its step admitting either role, grouped as the OpenVEX step is
 - [ ] **1.4 The guard:** today's declaration renders today's blocks byte for byte (FR-2); proved by mutation if it passes at once
@@ -36,5 +37,6 @@ Dependency: phase 0 merged, the owner's go. Task 25.1. FR-1 to FR-3.
 
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
+| 2026-12-17 | 1.1 | Split in two, the SBOM and the OpenVEX; the OpenVEX half also takes `--vex openvex.json` out of the scan steps when no OpenVEX is declared | The scan steps read the file the OpenVEX step writes (one step per declared consumer, Req 9.11), so a recipe without that step and with the flag would fail at the first scan; an empty map is the two halves together | Done this way |
 
 ---
