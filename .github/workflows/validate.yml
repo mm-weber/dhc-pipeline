@@ -168,15 +168,20 @@ jobs:
 
       # catalogue-policy.yaml is the one committed home of declared values
       # (Req 7.7). The rendered verification artifacts must equal what its
-      # verification section declares (Req 7.8, 7.9), and every workflow's
-      # literal schedule cron and permissions blocks must match its workflows
-      # section (Req 7.10). GitHub reads those only as literal workflow YAML,
-      # so this lint is what binds them. Both read YAML via PyYAML, installed
-      # by the yamllint step above.
+      # verification section declares (Req 7.8, 7.9). Every workflow's
+      # settings must match the policy file, both directions (Req 7.10): its
+      # schedule cron, workflow_dispatch inputs, top-level env values and
+      # permissions blocks match its workflows section, each job's runs-on
+      # matches the runner declared for it, and a variable that steers a tool
+      # (a TRIVY_ or XDG_ name, HOME, BASH_ENV) is set nowhere in a workflow
+      # unless the section declares it; an exported shell function and
+      # allexport are refused wherever they appear. GitHub reads those only as literal workflow YAML, so this lint is
+      # what binds them. Both read YAML via PyYAML, installed by the yamllint
+      # step above.
       - name: verification renderings drift check (Req 7.8, 7.9)
         run: scripts/render-verification.sh --check
 
-      - name: workflow schedule + permissions vs policy file (Req 7.10)
+      - name: workflow settings vs policy file (Req 7.10)
         run: scripts/lint-workflow-policy.sh
 
       # Req 9.8 (finding F32, the owner's option 1 of 2026-11-28): the

@@ -37,3 +37,16 @@ The re-checkers saw only each finding's title and verified it from the code them
 | [batch3-recheck-20261210.txt](./lows-2026-12-08/batch3-recheck-20261210.txt) | Batch 3 measured again by hand by the session, against `183a90f`, not an agent reading |
 | [f67-recheck-20261210.txt](./lows-2026-12-08/f67-recheck-20261210.txt) | F67 read in govulncheck v1.6.0's source and test, by hand; F67 then went to its own track, `go-function-presence_20261210` |
 | [batch3-open-picks-recheck-20261210.txt](./lows-2026-12-08/batch3-open-picks-recheck-20261210.txt) | F64, F68, F73 and F74 measured by hand against `c8c1290`, the facts behind the owner's last four picks of batch 3 |
+
+## The low findings of batches 4 to 7 read again, 2026-12-18
+
+[lows-2026-12-18/](./lows-2026-12-18/SHA256SUMS) holds the re-reading of the 28 low findings of batches 4 to 7 in [../low-findings.md](../low-findings.md), before the owner decided batch 4. `SHA256SUMS` in that folder holds each file's checksum as written; the files are byte for byte as the agents wrote them.
+
+| File | What it is |
+|---|---|
+| [batch4.md](./lows-2026-12-18/batch4.md) to [batch7.md](./lows-2026-12-18/batch7.md) | One read-only reader agent per batch, against main `b68ecea3` on 2026-12-18, each given its batch's entries in the sheet and its reading of 2026-12-08; saved as the agent wrote it, unedited |
+| [commits-since-f127ebf.txt](./lows-2026-12-18/commits-since-f127ebf.txt) | The commits from the previous reading (`f127ebf`) to `b68ecea3`, the range those readers were given |
+
+## The review of batch 4's documents pull request, 2026-12-18
+
+[batch4-docs-review-2026-12-18/](./batch4-docs-review-2026-12-18/SHA256SUMS) holds the read-only review of commit `56f32b25` (batch 4's documents), saved as the agent wrote it, unedited. Its findings and what was done with each are in the pull request's description.
