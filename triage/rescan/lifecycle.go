@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -300,7 +301,8 @@ func without(labels []string, keep string) []string {
 // evidence, read from an attested report.
 func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sightings := map[string][]sighting{}
-	held := map[string][]string{} // finding id -> manifests whose earlier attested report disagrees with the day's scan on it
+	held := map[string][]string{}  // finding id -> manifests whose earlier attested report disagrees with the day's scan on it
+	earlierOf := map[string]bool{} // repo@digest -> counted on the scan reports attested before today (FR-3)
 	examined := []digestRef{}
 	unscanned := []string{}
 	for _, d := range in.Digests {
@@ -393,6 +395,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				ref.earlier = false
 			}
 		}
+		earlierOf[d.Repository+"@"+d.Digest] = ref.earlier
 		// Absence is no more read from unattested reports than from a scan
 		// that did not happen.
 		if complete && unattested && !ref.earlier {
@@ -519,7 +522,9 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			if !s.reported || !s.inAperture {
 				continue
 			}
-			if s.unattested { // Req 6.57: only an attested scan report reopens
+			// Req 6.57: only an attested scan report reopens; FR-3: the one
+			// attested before today counts where it agrees with the day's scan.
+			if s.unattested && (!earlierOf[s.repo+"@"+s.index] || slices.Contains(held[id], s.manifest)) {
 				waits = append(waits, short(s.manifest))
 				continue
 			}
