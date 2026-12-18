@@ -146,8 +146,17 @@ type LifecycleInputs struct {
 	Digests    []SupportedDigest          // the supported set with today's reports
 	SBOMs      map[string][]SBOMComponent // platform manifest digest -> its attested CycloneDX components
 	Scanner    Scanner
-	VEXSources map[string][]string // finding id -> the source files under triage/vex naming it
-	Labels     map[string]string   // evidence grade -> label name (catalogue-policy.yaml); default resolved:<grade>
+	VEXSources map[string][]string      // finding id -> the source files under triage/vex naming it
+	Labels     map[string]string        // evidence grade -> label name (catalogue-policy.yaml); default resolved:<grade>
+	Earlier    map[string]EarlierReport // platform manifest digest -> the scan report attested to it before today, read through verification (FR-3); absent: none was read
+}
+
+// EarlierReport is a scan report attested before today: a failed
+// `cosign attest --replace` writes nothing over it (FR-3).
+type EarlierReport struct {
+	Report     TrivyReport
+	AttestedAt string  // when it was attested, RFC 3339
+	Scanner    Scanner // the scanner and database versions it was made with
 }
 type CloseAction struct {
 	Number       int      `json:"number"`
@@ -224,6 +233,7 @@ type digestRef struct {
 	repo, index string
 	tags        []string
 	manifests   []string
+	earlier     bool // counted on the scan reports attested before today (FR-3)
 }
 
 func short(ref string) string {
@@ -315,9 +325,18 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				sightings[id] = append(sightings[id], *seen[id])
 			}
 		}
+		// FR-3: the failed `--replace` wrote nothing over the scan reports
+		// attested earlier; read for every manifest, they are attested
+		// evidence and the digest counts as examined.
+		ref.earlier = unattested
+		for _, m := range ref.manifests {
+			if _, ok := in.Earlier[m]; !ok {
+				ref.earlier = false
+			}
+		}
 		// Absence is no more read from unattested reports than from a scan
 		// that did not happen.
-		if complete && unattested {
+		if complete && unattested && !ref.earlier {
 			ms := make([]string, 0, len(ref.manifests))
 			for _, m := range ref.manifests {
 				ms = append(ms, short(m))
@@ -449,6 +468,25 @@ func examinedLines(examined []digestRef) string {
 	}
 	return b.String()
 }
+
+// earlierLines names the earlier attested scan reports a close counted
+// (FR-3, Req 6.54); empty when it counted none.
+func earlierLines(examined []digestRef, in LifecycleInputs) string {
+	var b strings.Builder
+	for _, d := range examined {
+		if !d.earlier {
+			continue
+		}
+		for _, m := range d.manifests {
+			e := in.Earlier[m]
+			fmt.Fprintf(&b, "- %s: attested %s, %s\n", refOf(d.repo, m), e.AttestedAt, e.Scanner)
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "\nScan reports attested before today, counted where today's were not attested (FR-3):\n" + b.String()
+}
 func filedAgainst(is CVEIssue) string {
 	if len(is.Images) == 0 {
 		return ""
@@ -502,6 +540,7 @@ func closeCovered(is CVEIssue, covered []sighting, examined []digestRef, scanner
 	if len(absent) > 0 {
 		b.WriteString("\nAbsent, reported or suppressed, from the other supported digests examined: " + strings.Join(absent, "; ") + ".\n")
 	}
+	b.WriteString(earlierLines(examined, in))
 	fmt.Fprintf(&b, "\n%s.\nLabel: %s\n", scanner, in.labelFor(grade))
 	return in.labelFor(grade), b.String()
 }
@@ -526,6 +565,7 @@ func closeAbsent(is CVEIssue, examined []digestRef, outside []string, scanner Sc
 	fmt.Fprintf(&b, "Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): %s appears, reported or suppressed, in no supported digest's attested scan report today.\n\n", is.ID)
 	b.WriteString(filedAgainst(is))
 	fmt.Fprintf(&b, "Examined, %s:\n%s", scanner, examinedLines(examined))
+	b.WriteString(earlierLines(examined, in))
 	if len(outside) > 0 {
 		b.WriteString("\nListed below the decision aperture, which holds no issues: " + strings.Join(outside, "; ") + ".\n")
 	}
