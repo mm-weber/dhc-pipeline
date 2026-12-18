@@ -508,3 +508,38 @@ func TestLifecycle_LabelsFromThePolicy(t *testing.T) {
 		t.Errorf("a declared label is recognised on reopen; got %+v", a.Reopen)
 	}
 }
+
+// Req 6.52, 6.54, FR-2 (slice 1.3a): a digest whose scan reports failed to be
+// attested today holds no evidence, so a close that claims absence on every
+// supported digest is kept, naming that digest's platform manifest.
+func TestLifecycle_ScanReportFailureKeepsTheClose(t *testing.T) {
+	issue := CVEIssue{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}
+
+	in := baseLifecycle()
+	for i := range in.Digests {
+		in.Digests[i].Attestation = DigestAttested
+	}
+	in.Issues = []CVEIssue{issue}
+	closeFor(t, Lifecycle(in), 22) // control: every digest attested today, the absent finding closes
+
+	in = baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Issues = []CVEIssue{issue}
+	a := Lifecycle(in)
+	for _, c := range a.Close {
+		if c.Number == 22 {
+			t.Errorf("cert-manager's scan reports were not attested today, so they are no evidence and #22 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 22 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#22 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
