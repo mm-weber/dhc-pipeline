@@ -191,6 +191,7 @@ type LifecycleActions struct {
 	Reopen  []ReopenAction  `json:"reopen"`
 	Relabel []RelabelAction `json:"relabel"`
 	Kept    []KeptIssue     `json:"kept"`
+	Held    []KeptIssue     `json:"held"` // the actions kept because evidence on a manifest was missing today (FR-4)
 }
 
 const grades = "fixed removed not_affected accepted absent"
@@ -305,6 +306,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	earlierOf := map[string]bool{} // repo@digest -> counted on the scan reports attested before today (FR-3)
 	examined := []digestRef{}
 	unscanned := []string{}
+	notAttested := []string{} // the entries of unscanned whose scan reports were not attested today, with no earlier report standing in (FR-4)
 	for _, d := range in.Digests {
 		complete, missing := d.scanState()
 		if !complete {
@@ -403,7 +405,9 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			for _, m := range ref.manifests {
 				ms = append(ms, short(m))
 			}
-			unscanned = append(unscanned, fmt.Sprintf("%s (scan reports of manifest(s) %s not attested today)", refOf(d.Repository, d.Digest), strings.Join(ms, ", ")))
+			entry := fmt.Sprintf("%s (scan reports of manifest(s) %s not attested today)", refOf(d.Repository, d.Digest), strings.Join(ms, ", "))
+			unscanned = append(unscanned, entry)
+			notAttested = append(notAttested, entry)
 			complete = false
 		}
 		if complete {
@@ -425,7 +429,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	}
 
 	// Empty lists are lists, never null: the workflow iterates them with jq.
-	out := LifecycleActions{Close: []CloseAction{}, Reopen: []ReopenAction{}, Relabel: []RelabelAction{}, Kept: []KeptIssue{}}
+	out := LifecycleActions{Close: []CloseAction{}, Reopen: []ReopenAction{}, Relabel: []RelabelAction{}, Kept: []KeptIssue{}, Held: []KeptIssue{}}
 	openIDs := map[string]bool{}
 	for _, is := range in.Issues {
 		if is.State == "open" {
@@ -452,6 +456,11 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				out.Relabel = append(out.Relabel, RelabelAction{is.Number, is.ID, stale, "open, so no resolved label applies: " + reason})
 			}
 		}
+		// FR-4: kept because evidence on a manifest was missing today
+		hold := func(reason string) {
+			keep(reason)
+			out.Held = append(out.Held, KeptIssue{is.Number, is.ID, reason})
+		}
 		// FR-3: an earlier attested report counts only when its database was
 		// updated on or after the UTC day the issue was filed; one that did
 		// not yet know the vulnerability proves nothing. The bound fails closed:
@@ -470,7 +479,12 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			keep("reported on " + strings.Join(reportedAt, ", "))
 			continue
 		case len(unscanned) > 0:
-			keep("incomplete evidence today: " + strings.Join(unscanned, "; ") + "; absence cannot be read")
+			reason := "incomplete evidence today: " + strings.Join(unscanned, "; ") + "; absence cannot be read"
+			if len(notAttested) > 0 {
+				hold(reason)
+			} else {
+				keep(reason)
+			}
 			continue
 		case len(examined) == 0:
 			keep("no supported digest examined today")
@@ -480,14 +494,14 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			for _, m := range held[is.ID] {
 				ms = append(ms, short(m))
 			}
-			keep("no evidence on manifest(s) " + strings.Join(ms, ", ") + ": the scan report attested before today and the day's scan, not attested, disagree on " + is.ID + " (FR-3)")
+			hold("no evidence on manifest(s) " + strings.Join(ms, ", ") + ": the scan report attested before today and the day's scan, not attested, disagree on " + is.ID + " (FR-3)")
 			continue
 		case len(olderDB) > 0:
 			why := "was made with a vulnerability database older than the day the issue was filed, " + day(is.Filed)
 			if !filedOK {
 				why = "cannot be shown to use a vulnerability database as new as the day the issue was filed, which is unknown (" + orNA(is.Filed) + ")"
 			}
-			keep("no evidence on manifest(s) " + strings.Join(olderDB, ", ") + ": the scan report attested before today " + why + ", so it proves nothing on " + is.ID + " (FR-3)")
+			hold("no evidence on manifest(s) " + strings.Join(olderDB, ", ") + ": the scan report attested before today " + why + ", so it proves nothing on " + is.ID + " (FR-3)")
 			continue
 		}
 		var covered []sighting
@@ -533,7 +547,9 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		if len(where) == 0 {
 			// The issue stays closed, so its resolved label is right: no relabel.
 			if len(waits) > 0 {
-				out.Kept = append(out.Kept, KeptIssue{is.Number, id, "reported again only in scan reports not attested today, manifest(s) " + strings.Join(waits, ", ") + "; the reopen waits on an attested report"})
+				k := KeptIssue{is.Number, id, "reported again only in scan reports not attested today, manifest(s) " + strings.Join(waits, ", ") + "; the reopen waits on an attested report"}
+				out.Kept = append(out.Kept, k)
+				out.Held = append(out.Held, k) // FR-4
 			}
 			continue
 		}
@@ -545,6 +561,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sort.Slice(out.Reopen, func(i, j int) bool { return out.Reopen[i].Number < out.Reopen[j].Number })
 	sort.Slice(out.Relabel, func(i, j int) bool { return out.Relabel[i].Number < out.Relabel[j].Number })
 	sort.Slice(out.Kept, func(i, j int) bool { return out.Kept[i].Number < out.Kept[j].Number })
+	sort.Slice(out.Held, func(i, j int) bool { return out.Held[i].Number < out.Held[j].Number })
 	return out
 }
 
