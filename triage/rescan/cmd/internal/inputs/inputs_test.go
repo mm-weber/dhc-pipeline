@@ -554,3 +554,33 @@ func TestLoadEarlier(t *testing.T) {
 		t.Errorf("the time the signed record was made is metadata.scanFinishedOn: want %q, got %q", attestedAt, got.AttestedAt)
 	}
 }
+
+// TestLoadEarlier_RefusesAFileThatDoesNotParse guards that a predicate cut
+// off is an error naming the file, never skipped: a read made through
+// verification that does not parse is a fault to see, and a skipped file
+// would let the lifecycle keep closes for no reason shown (Req 6.58, FR-3;
+// slice 1.5b2). A directory that does not exist is no error and gives an
+// empty map.
+func TestLoadEarlier_RefusesAFileThatDoesNotParse(t *testing.T) {
+	const hex = "b2ce3f12aabe499707298e184b631a12571b2bc29abe34c94865be976713e3e3"
+	name := "sha256-" + hex + ".vuln.json"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(`{"scanner":`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := LoadEarlier(dir)
+	if err == nil {
+		t.Fatalf("a predicate cut off is an error, not skipped; got no error and %+v", earlier)
+	}
+	if !strings.Contains(err.Error(), name) {
+		t.Errorf("the error names the file %s; got %q", name, err.Error())
+	}
+
+	none, err := LoadEarlier(filepath.Join(t.TempDir(), "none"))
+	if err != nil {
+		t.Fatalf("a directory that does not exist is no error; got %v", err)
+	}
+	if len(none) != 0 {
+		t.Errorf("a directory that does not exist gives an empty map; got %+v", none)
+	}
+}
