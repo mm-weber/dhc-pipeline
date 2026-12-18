@@ -52,7 +52,7 @@ IF a finding has no counted evidence on a supported platform manifest THEN THE S
 
 **Acceptance criteria:**
 
-- [ ] The tool's suite: one failed digest keeps the close of a finding it lists and applies the close of a finding it does not; the kept issue's reason names the manifest; seen failing first
+- [ ] The tool's suite: on a failed digest whose earlier report disagrees with the day's scan on one finding and agrees on another, the first close is kept and the second applies; the kept issue's reason names the manifest; seen failing first
 - [ ] The run's error line names the held actions and the manifests
 
 ### FR-5: A close names the earlier report it counts (Req 6.52, 6.53)
