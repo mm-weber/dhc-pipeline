@@ -3,7 +3,7 @@
 **Track ID:** provenance-value-escapes_20261217
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-17
-**Status:** [~] phase 0 merged (#556, 7452e8a); phase 1 in progress
+**Status:** [x] complete: phase 0 #556 (7452e8a), phase 1 #559 (08af26a); the first runs on main after the merge read on 2026-12-18
 
 ## Overview
 
@@ -25,7 +25,7 @@ Dependency: phase 0 merged, the owner's go. Task 25.2. FR-1 to FR-4.
 - [x] **1.3 RED and GREEN, one slice per character:** (802bde64 to 4ed82889; a second key held as a guard proved by mutation) refused by name (or escaped, per 1.2)
 - [x] **1.4 The guard:** (held already by case 10a, today's declaration's whole recipe as a fixed text, and by `--check` on this repository) ordinary values render as today, this repository's renderings byte for byte (FR-3)
 - [x] **1.5 The documents and the record:** the manual's note on the five values; the ledger row; the LOG entry; task 25.2
-- [ ] **1.6 The pull request**; the owner merges (checkpoint)
+- [x] **1.6 The pull request**; the owner merges (checkpoint) (#559, merged 2026-12-18 as 08af26a; on it validate 50204565146, build 50204565250 and chart 50204565203 green, and the owner's dispatched rescan 50204875281 green, its consumer smoke test included)
 
 ### Verification (orchestrator)
 

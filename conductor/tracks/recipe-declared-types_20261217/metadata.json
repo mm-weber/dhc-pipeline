@@ -1,9 +1,9 @@
 {
   "id": "recipe-declared-types_20261217",
   "type": "bug",
-  "status": "pending",
+  "status": "completed",
   "created_at": "2026-12-17T17:00:00Z",
-  "updated_at": "2026-12-17T17:00:00Z",
+  "updated_at": "2026-12-18T04:30:00Z",
   "description": "The consumer recipe rendered into README.md and the manual writes the SPDX SBOM and the OpenVEX steps whatever verification.required.attestations declares, and no step for cyclonedx or vuln, while the verification policy has followed the declaration since task 22.6; the recipe made to write one step per declared type from its roles and none for an undeclared one, today's blocks unchanged (the owner's answer 1 A of 2026-12-17 and request of that day to set it up as a track; Req 2.25, 7.8, 9.13; task 25.1)",
   "spec_path": "conductor/tracks/recipe-declared-types_20261217/spec.md",
   "plan_path": "conductor/tracks/recipe-declared-types_20261217/plan.md"
