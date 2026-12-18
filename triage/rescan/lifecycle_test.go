@@ -922,3 +922,51 @@ func TestLifecycle_ReopenOnAnEarlierReportThatAgrees(t *testing.T) {
 		}
 	}
 }
+
+// FR-4 (slice 1.5c): an action held because a supported digest's scan reports
+// were not attested today, with no earlier attested report standing in, is
+// listed in Held as well as in Kept, so the apply step can apply every other
+// action and fail the run naming each held one and its manifests. An issue
+// kept for an ordinary reason (here a digest not scanned completely today,
+// which the scan step already reports) is no failure of the lifecycle and is
+// not in Held. The workflow reads Held with jq, so it is written as a list.
+func TestLifecycle_HeldListedApart(t *testing.T) {
+	issue := CVEIssue{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}
+
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Issues = []CVEIssue{issue}
+	a := Lifecycle(in)
+	if len(a.Held) != 1 || a.Held[0].Number != 22 || !strings.Contains(a.Held[0].Reason, cmAmd[:19]) {
+		t.Errorf("cert-manager's scan reports were not attested today and no earlier report stands in, so #22 is held once, its reason naming the platform manifest %s; got %+v (kept: %+v)", cmAmd[:19], a.Held, a.Kept)
+	}
+	data, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"held":[`) {
+		t.Errorf("the workflow iterates the held actions with jq, so \"held\" must be a list; got %s", data)
+	}
+
+	in = baseLifecycle()
+	for i := range in.Digests {
+		in.Digests[i].Attestation = DigestAttested
+	}
+	in.Digests[1].Reports = nil // a supported digest not scanned today
+	in.Issues = []CVEIssue{issue}
+	a = Lifecycle(in)
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 22 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 {
+		t.Errorf("cert-manager was not scanned today, so #22 is kept once; got %+v", a.Kept)
+	}
+	if len(a.Held) != 0 {
+		t.Errorf("a digest not scanned today is an ordinary keep the scan step already reports, not a held action; got %+v", a.Held)
+	}
+}
