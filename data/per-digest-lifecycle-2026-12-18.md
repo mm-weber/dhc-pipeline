@@ -129,3 +129,36 @@ a stale resolved label off an issue that stays open, and cites no report.
 ("incomplete evidence today: …; absence cannot be read"), for the same reason: absence over the
 catalogue cannot be read without every report. In these 125 runs no red attempt named an
 unscanned digest.
+
+## Reading an earlier attested report (measured 2026-12-18 for slice 1.5)
+
+From the devcontainer, whose firewall blocks `rekor.sigstore.dev` and `tuf-repo-cdn.sigstore.dev`
+but lets ghcr.io and GitHub's API through; cosign v3.1.2 (the rescan installs its pinned cosign
+through `scripts/install-tool.sh`).
+
+| Read of `ghcr.io/mm-weber/dhc/grafana@sha256:b2ce3f12aabe…` (the amd64 manifest of Grafana's supported digest on 2026-12-11) | Result |
+| --- | --- |
+| `cosign verify-attestation --type vuln --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity <the re-attester's identity> --offline --trusted-root trusted_root.json`, the root read through `gh api repos/sigstore/root-signing/contents/targets/trusted_root.json` | exit 0, one attestation, signed by `rescan.yml` on `refs/heads/main` |
+| the same with `--offline` and cosign's own root | exit 1: `error updating to TUF remote mirror: tuf: failed to download 13.root.json` from `tuf-repo-cdn.sigstore.dev` |
+| the same without `--offline` | exit 1, the same TUF error |
+
+So with the attestation's own bundle, verification needs no call to the transparency log, and
+`--offline` keeps cosign from asking it: the outage of 2026-12-11 (uploads to the log failing)
+would not stop the read. Cosign still loads its trust root from Sigstore's TUF mirror unless a
+root is handed to it; the rescan's existing verified reads (`fetch-sboms.sh`, the re-attestation's
+read of the previous document) load it the same way.
+
+`grafana-b2ce-vuln-predicate-fields.json`: the fields of that attestation's predicate
+(`https://cosign.sigstore.dev/attestation/vuln/v1`, written by `trivy convert --format cosign-vuln`
+and `scripts/fill-scanner-db.sh`): `scanner.version` 0.77.0; `scanner.db.version`
+2026-12-15T01:13:46.649904606Z, the database's update time; `scanner.result`, the whole Trivy
+report (made 2026-12-15T02:05:34Z); `metadata.scanStartedOn` and `metadata.scanFinishedOn`, both
+2026-12-15T02:13:36.914014438Z, the time `trivy convert` made the record, seconds before it was
+signed. The time Rekor logged the attestation is in the bundle annotation of the `.att` layer,
+which `cosign verify-attestation` does not print; the record's own time is inside the signed
+payload, so the lifecycle names that one (FR-5 as worded on 2026-12-18).
+
+(The attestation read is of 2026-12-15: read from the registry on 2026-12-18, no tag of
+Grafana points at `b6974949418c…` any more; `13.1.11-alpine3.23`, `13.1-alpine3.23` and
+`13-alpine3.23` point at `1c2e44bfa941…`, a later build, so the daily re-attestation no longer
+replaces this one.)
