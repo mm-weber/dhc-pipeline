@@ -311,10 +311,10 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			}
 		}
 		// Req 6.52, 6.54: reports whose attestation failed today (the
-		// "scan report attestation" step of scripts/reattest.sh) are no
-		// evidence, so absence is no more read from them than from a scan
-		// that did not happen.
-		if complete && d.Attestation == DigestNotReattestedToday && d.AttestationFailed == "scan report attestation" {
+		// "definition unreadable" or "scan report attestation" step of
+		// scripts/reattest.sh) are no evidence, so absence is no more read
+		// from them than from a scan that did not happen.
+		if complete && d.Attestation == DigestNotReattestedToday && (d.AttestationFailed == "definition unreadable" || d.AttestationFailed == "scan report attestation") {
 			ms := make([]string, 0, len(ref.manifests))
 			for _, m := range ref.manifests {
 				ms = append(ms, short(m))
