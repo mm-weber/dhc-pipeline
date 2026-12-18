@@ -703,3 +703,46 @@ func TestLifecycle_EarlierReportHeldPerFinding(t *testing.T) {
 		t.Errorf("#39 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
 	}
 }
+
+// Req 6.53, 6.54, FR-3 (slice 1.4b2): the earlier attested scan report agrees
+// with the day's scan on a finding only where the finding's whole state on the
+// manifest is the same: absent, reported, or suppressed with the same kind and
+// source. A close resting on coverage cites the covering artifact, so where the
+// earlier report has CVE-2026-21728 covered by an accepted-risk exception and
+// the day's scan has it covered by a VEX statement, the earlier report does not
+// support the coverage the close would cite: the two disagree, and #41 is kept,
+// naming the manifest. The control first: both covered by the same VEX
+// statement, they agree and #41 closes.
+func TestLifecycle_EarlierReportOtherSuppressionDisagrees(t *testing.T) {
+	setup := func(earlier [4]string) LifecycleInputs {
+		in := baseLifecycle()
+		in.Digests[0].Attestation = DigestAttested
+		in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected"))}
+		in.Digests[1].Attestation = DigestNotReattestedToday
+		in.Digests[1].AttestationFailed = "scan report attestation"
+		in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil, earlier), AttestedAt: "2026-09-04T06:41:12Z",
+			Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+		in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open"}}
+		return in
+	}
+
+	// control: the same VEX statement in both reports, so they agree
+	closeFor(t, Lifecycle(setup(vexed("CVE-2026-21728", "not_affected"))), 41)
+
+	// case: an exception earlier, a VEX statement today
+	a := Lifecycle(setup(exception("CVE-2026-21728")))
+	for _, c := range a.Close {
+		if c.Number == 41 {
+			t.Errorf("cert-manager's earlier attested scan report covers CVE-2026-21728 by an accepted-risk exception where the day's unattested scan covers it by a VEX statement, so that manifest has no evidence for the coverage the close would cite and #41 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 41 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#41 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
