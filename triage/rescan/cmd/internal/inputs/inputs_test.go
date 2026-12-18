@@ -584,3 +584,32 @@ func TestLoadEarlier_RefusesAFileThatDoesNotParse(t *testing.T) {
 		t.Errorf("a directory that does not exist gives an empty map; got %+v", none)
 	}
 }
+
+// TestLoadReattestRecord_RefusesALineCutOff guards that a record whose last
+// line is cut off, as a re-attestation cancelled mid-write leaves it, is an
+// error naming the file and the line number, never read as far as it goes
+// (Req 6.54; track per-digest-lifecycle_20261218, slice 1.5e1). The lifecycle
+// command prints that error by name and stops before it writes any action.
+func TestLoadReattestRecord_RefusesALineCutOff(t *testing.T) {
+	const (
+		grafana = "ghcr.io/acme/dhc/grafana"
+		whole   = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		cutOff  = "sha256:4c1d2acf6fbf654a3289b370f2891c1869d9b0f82bb4c9a2e18e859e578a86cd"
+	)
+	lines := []string{
+		`{"repository":"` + grafana + `","digest":"` + whole + `","reattested":true,"retries":0}`,
+		`{"repository":"` + grafana + `","digest":"sha256:4c1d`,
+	}
+	record := filepath.Join(t.TempDir(), "reattest.jsonl")
+	if err := os.WriteFile(record, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ds := []rescan.SupportedDigest{{Repository: grafana, Digest: whole}, {Repository: grafana, Digest: cutOff}}
+	err := LoadReattestRecord(record, ds)
+	if err == nil {
+		t.Fatalf("a record whose last line is cut off is an error; got none, with %+v", ds)
+	}
+	if !strings.Contains(err.Error(), record) || !strings.Contains(err.Error(), ":2:") {
+		t.Errorf("the error names the record and its line 2 as %q; got %q", record+":2:", err.Error())
+	}
+}
