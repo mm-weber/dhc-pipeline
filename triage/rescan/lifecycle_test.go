@@ -666,3 +666,40 @@ func TestLifecycle_EarlierAttestedReportCountsWhereItAgrees(t *testing.T) {
 		}
 	}
 }
+
+// Req 6.52, 6.54, FR-3, FR-4 (slice 1.4b): the earlier attested scan report
+// counts as a manifest's evidence on a finding only where it agrees with the
+// day's scan on that finding, held per finding and not per digest. The day's
+// unattested scan can only keep a close, never make one; where the two
+// disagree, the manifest has no evidence on that finding. Here the earlier
+// report reports CVE-2026-56852 where the day's scan has it absent, so the
+// close of #39 is kept, naming the manifest, while #22, absent from both,
+// still closes.
+func TestLifecycle_EarlierReportHeldPerFinding(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")}), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{
+		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
+		{Number: 39, ID: "CVE-2026-56852", State: "open"},
+	}
+	a := Lifecycle(in)
+	closeFor(t, a, 22)
+	for _, c := range a.Close {
+		if c.Number == 39 {
+			t.Errorf("cert-manager's earlier attested scan report reports CVE-2026-56852 where the day's unattested scan has it absent, so that manifest has no evidence on it and #39 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 39 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#39 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
