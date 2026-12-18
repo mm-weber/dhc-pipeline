@@ -88,5 +88,42 @@ calls=$(grep -c . "$STUB_ARGV")
   && pass "every verify-attestation call asks for --type vuln and --offline" || fail "cosign calls ($calls)" "$(cat "$STUB_ARGV")"
 rm -rf "$SB"
 
+# 2: no earlier report is read for a digest the lifecycle tool counts none
+#    for, though each manifest carries a vuln attestation a read would find:
+#    a supported digest whose OpenVEX attestation failed (its scan reports
+#    were attested today), a supported digest re-attested today, and a
+#    superseded digest whose scan report attestation failed (it holds no
+#    issues). Each read would be a registry and Sigstore call for nothing.
+fresh
+D3="sha256:3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a"
+D4="sha256:4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a"
+D5="sha256:5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+M3="sha256:3333333333333333333333333333333333333333333333333333333333333333"
+M4="sha256:4444444444444444444444444444444444444444444444444444444444444444"
+M5="sha256:5555555555555555555555555555555555555555555555555555555555555555"
+printf 'ghcr.io/acme/dhc/grafana\t13.1.5-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$D3" "$M3" > "$SB/enum.tsv"
+printf 'ghcr.io/acme/dhc/grafana\t12.4.0-alpine3.23\t%s\tlinux/amd64\t%s\tsupported\n' "$D4" "$M4" >> "$SB/enum.tsv"
+printf 'ghcr.io/acme/dhc/grafana\t13.1.2-alpine3.23\t%s\tlinux/amd64\t%s\tsuperseded\n' "$D5" "$M5" >> "$SB/enum.tsv"
+printf '{"repository":"ghcr.io/acme/dhc/grafana","digest":"%s","failed":"openvex attestation","retries":3}\n' "$D3" > "$SB/record.jsonl"
+printf '{"repository":"ghcr.io/acme/dhc/grafana","digest":"%s","reattested":true,"retries":0}\n' "$D4" >> "$SB/record.jsonl"
+printf '{"repository":"ghcr.io/acme/dhc/grafana","digest":"%s","failed":"scan report attestation","retries":3}\n' "$D5" >> "$SB/record.jsonl"
+envelope "$M3"; envelope "$M4"; envelope "$M5"
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && pass "nothing to read: the run succeeds" || fail "rc=$rc" "$out"
+not_read() {
+  local m="$1" what="$2"
+  [ ! -e "$SB/out/sha256-${m#sha256:}.vuln.json" ] && ! grep -q -e "@$m" "$STUB_ARGV" \
+    && pass "$what is not read" \
+    || fail "$what (${m:0:13}...) is read" "$(grep -e "@$m" "$STUB_ARGV")" "$(ls -A "$SB/out")"
+}
+not_read "$M3" "a supported digest whose OpenVEX attestation failed"
+not_read "$M4" "a supported digest re-attested today"
+not_read "$M5" "a superseded digest whose scan report attestation failed"
+files=$(find "$SB/out" -name '*.vuln.json')
+[ -z "$files" ] && ! grep -q -e 'verify-attestation' "$STUB_ARGV" \
+  && pass "no verify-attestation call is made and no .vuln.json is written" \
+  || fail "reads made" "$(cat "$STUB_ARGV")" "$files"
+rm -rf "$SB"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all read-earlier-reports tests passed"
