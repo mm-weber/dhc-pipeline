@@ -449,12 +449,13 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		}
 		// FR-3: an earlier attested report counts only when its database was
 		// updated on or after the UTC day the issue was filed; one that did
-		// not yet know the vulnerability proves nothing.
-		filed, _ := parseTime(is.Filed)
+		// not yet know the vulnerability proves nothing. The bound fails closed:
+		// with the filing time unknown or unreadable it cannot be shown to hold.
+		filed, filedOK := parseTime(is.Filed)
 		var olderDB []string
 		for _, d := range examined {
 			for _, m := range d.manifests {
-				if db, _ := parseTime(in.Earlier[m].Scanner.DBUpdatedAt); d.earlier && dateOf(db).Before(dateOf(filed)) {
+				if db, _ := parseTime(in.Earlier[m].Scanner.DBUpdatedAt); d.earlier && (!filedOK || dateOf(db).Before(dateOf(filed))) {
 					olderDB = append(olderDB, short(m))
 				}
 			}
@@ -477,7 +478,11 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			keep("no evidence on manifest(s) " + strings.Join(ms, ", ") + ": the scan report attested before today and the day's scan, not attested, disagree on " + is.ID + " (FR-3)")
 			continue
 		case len(olderDB) > 0:
-			keep("no evidence on manifest(s) " + strings.Join(olderDB, ", ") + ": the scan report attested before today was made with a vulnerability database older than the day the issue was filed, " + day(is.Filed) + ", so it proves nothing on " + is.ID + " (FR-3)")
+			why := "was made with a vulnerability database older than the day the issue was filed, " + day(is.Filed)
+			if !filedOK {
+				why = "cannot be shown to use a vulnerability database as new as the day the issue was filed, which is unknown (" + orNA(is.Filed) + ")"
+			}
+			keep("no evidence on manifest(s) " + strings.Join(olderDB, ", ") + ": the scan report attested before today " + why + ", so it proves nothing on " + is.ID + " (FR-3)")
 			continue
 		}
 		var covered []sighting
