@@ -51,7 +51,7 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
   - [x] **1.5e-L2** (7966eb48, 14e65943) the decision step runs after step `reattest`, in its job (case 65c)
   - [x] **1.5e-L4** (73545f5b, 5c602c07) the issue list asks for `createdAt` (case 65d)
   - [x] **1.5e** the workflow (the parts above): `gh issue list` asks for `createdAt`; the read step after the re-attestation; the decision step after it; the apply step's catalogue-wide hold removed, the run still failed naming the held actions; the workflow lints' cases first
-- [ ] **1.6 The documents and the record:** the design's D2 passage with a dated note; the manual's lifecycle section; ledger rows 6.52, 6.53, 6.57; the LOG entry; tasks 26.3 and 26.4; the drill on the pull request (FR-6)
+- [x] **1.6 The documents and the record:** the design's D2 passage with a dated note; the manual's lifecycle section; ledger rows 6.52, 6.53, 6.57; the LOG entry; tasks 26.3 and 26.4; the drill on the pull request (FR-6)
 - [ ] **1.7** The pull request; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
@@ -62,6 +62,7 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
 
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
+| 2026-12-18 | 1.6 | FR-3's database bound worded for a close only | Found by the documents agent: the code (1.4c) bounds a close by the issue's filing day, and a reopen needs agreement only; an earlier report that reports the finding knew it, so the bound adds nothing there, while an absence the bound guards against is only a close's claim | The spec's FR-3 says "for a close" |
 | 2026-12-18 | 1.5e1 | The first mutation run of the guard failed to build, not at the guard (`i` left unused when the error return became `continue`), and was read as a proof before the commit c5b9cd6e | The orchestrator's filter kept the line `FAIL ... [build failed]` and missed that no test had run | Redone in a scratch copy with `_ = i; continue`: it builds and the guard fails at its assertion ("... reattest.jsonl: no line for ...", no `:2:`), so the commit's claim holds; the five other mutation proofs of this track were checked to name a failing test, not a build failure |
 | 2026-12-18 | 1.5.0 | FR-5 reworded: "the time it was attested" became "the time its signed record was made" | Measured: `cosign verify-attestation` prints the verified envelope, not the time the transparency log recorded it (that sits in the `.att` layer's bundle annotation); the predicate's `metadata.scanFinishedOn`, set by `trivy convert` seconds before signing, is inside the signed payload | The spec's FR-5 says so; the close names that time |
 | 2026-12-18 | 1.3d | Found, not changed: a digest not scanned completely is skipped whole by the re-attestation, so its scanned manifests' reports are not attested either, yet `TestLifecycle_PartialScanBlocksClosesNotReopens` reopens on them ("positive evidence from the manifest that was scanned still reopens"); after 1.3d a failed digest's sighting does not reopen and a skipped digest's does | A rule older than this track, chosen as a reopen needing only positive evidence; Req 6.57 reads "attested scan report" | Put to the owner with the pull request; not changed here |

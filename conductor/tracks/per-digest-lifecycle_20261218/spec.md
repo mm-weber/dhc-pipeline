@@ -38,7 +38,7 @@ IF the re-attestation of a supported digest fails at its definition or at its sc
 
 ### FR-3: The latest attested report counts where it agrees (Req 6.52, 6.53, 6.54, 6.57)
 
-WHEN a supported platform manifest has no scan report attested that day THE Scan Pipeline SHALL read the scan report attested to it at that moment, through verification against that catalogue policy file's identities, and SHALL count it as that manifest's evidence on a finding only where it agrees with that day's scan on that finding (absent, reported, or suppressed with the same kind and source) and its vulnerability database was updated on or after the day that finding's issue was filed.
+WHEN a supported platform manifest has no scan report attested that day THE Scan Pipeline SHALL read the scan report attested to it at that moment, through verification against that catalogue policy file's identities, and SHALL count it as that manifest's evidence on a finding only where it agrees with that day's scan on that finding (absent, reported, or suppressed with the same kind and source) and, for a close, its vulnerability database was updated on or after the day that finding's issue was filed.
 
 **Acceptance criteria:**
 
