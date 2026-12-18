@@ -48,7 +48,7 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
   - [x] **1.5e2** (0f37c85f, a515214a) `rescan-lifecycle` prints one `::error::issue lifecycle: #<n> (<id>) held: <reason>` line per held action, exit 0: on such a day the re-attestation step has already failed the run, naming the digests; the apply step then needs no hold of its own
   - [x] **1.5e-L1** (abb7fa11, 8f930b4f) the decision after the re-attestation, handed `--reattest-record` and `--earlier`; the read step `lifecycle_earlier`; the apply step's catalogue-wide hold removed; the summary counts the held actions; rule R6 of `lint-rescan-reads.sh` holds that the decision is handed the record, its part that ran the apply step's jq read of the record (cases 65 to 79 of its suite) retired, held now by the Go tests of slices 1.5d and 1.5e1
   - [x] **1.5e-L1b** (463a951a; a guard, proved by mutation in a copy of the tree: the check taken out fails exactly case 65b) a decision step that calls `cmd/rescan-lifecycle` nowhere is refused
-  - [ ] **1.5e-L2** the decision step runs after step `reattest`
+  - [x] **1.5e-L2** (7966eb48, 14e65943) the decision step runs after step `reattest`, in its job (case 65c)
   - [ ] **1.5e-L4** the issue list asks for `createdAt`
   - [ ] **1.5e** the workflow (the parts above): `gh issue list` asks for `createdAt`; the read step after the re-attestation; the decision step after it; the apply step's catalogue-wide hold removed, the run still failed naming the held actions; the workflow lints' cases first
 - [ ] **1.6 The documents and the record:** the design's D2 passage with a dated note; the manual's lifecycle section; ledger rows 6.52, 6.53, 6.57; the LOG entry; tasks 26.3 and 26.4; the drill on the pull request (FR-6)
