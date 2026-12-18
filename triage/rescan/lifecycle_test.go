@@ -636,3 +636,33 @@ func TestLifecycle_NoReopenOnAReportNotAttested(t *testing.T) {
 		}
 	}
 }
+
+// Req 6.52, 6.54, FR-3, FR-5 (slice 1.4a): when the day's signing failed at
+// "scan report attestation", the registry still holds the scan report attested
+// to that platform manifest earlier, because a failed `cosign attest --replace`
+// writes nothing over it. Read through verification, that earlier report is an
+// attested scan report, so it counts as the manifest's evidence on a finding
+// where it agrees with the day's scan: here the finding is absent from both,
+// the close applies, and its comment names the earlier report it counted (the
+// manifest, when it was attested, its scanner and database versions).
+func TestLifecycle_EarlierAttestedReportCountsWhereItAgrees(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
+	a := Lifecycle(in)
+	c := closeFor(t, a, 22)
+	for _, k := range a.Kept {
+		if k.Number == 22 {
+			t.Errorf("cert-manager's earlier attested scan report agrees with the day's scan that the finding is absent, so #22 is not kept; got %+v", k)
+		}
+	}
+	for _, want := range []string{cmAmd[:19], "2026-09-04T06:41:12Z", "0.71.0", "2026-09-03T12:00:00Z"} {
+		if !strings.Contains(c.Comment, want) {
+			t.Errorf("the close of #22 names the earlier report it counted, %q missing from %q", want, c.Comment)
+		}
+	}
+}
