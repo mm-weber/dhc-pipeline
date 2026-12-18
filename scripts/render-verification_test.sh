@@ -933,8 +933,33 @@ while read -r point; do
 done <<'EOF'
 2028
 0085
+2029
 EOF
 rm -f "$CHAR_OFF_REF"
+# 9e, another key: the refusal covers all five expectations, not the ref
+#     alone. U+2028 declared at the end of builder_identity, through the same
+#     escape and read back first, is refused under required in the same form,
+#     naming that key.
+prov_root required
+sed -i 's#^      builder_identity: \(.*\)$#      builder_identity: "\1\\u2028"#' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; v = yaml.safe_load(open(sys.argv[1]))["verification"]["provenance"]["expectations"]["builder_identity"]; print("U+%04X" % ord(v[-1]), v[:-1])' "$SB/catalogue-policy.yaml" 2>&1)
+other_key=verification.provenance.expectations.builder_identity
+name="provenance required: a builder identity holding U+2028 is refused with exit 2, one error line naming $other_key and U+2028, the character not raw, no traceback, nothing written"
+if [ "$declared" != "U+2028 https://github.com/acme/builders/.github/workflows/release.yml@refs/tags/v7" ]; then
+  fail "$name" "the policy file does not declare builder_identity followed by U+2028; read back: $declared"
+else
+  out=$("$RENDER" "$SB" 2>&1); rc=$?
+  errs=$(grep '^::error::render-verification: ' <<<"$out")
+  wrong=()
+  [ "$rc" -eq 2 ] || wrong+=("exit=$rc, wanted 2")
+  [ "$(grep -c . <<<"$errs")" = "1" ] || wrong+=("$(grep -c . <<<"$errs") error line(s) of the script's own, wanted 1")
+  grep -E "(^|[^A-Za-z0-9_.])$(sed 's/\./\\./g' <<<"$other_key")([^A-Za-z0-9_.]|\.?\$)" <<<"$errs" | grep -qF "U+2028" || wrong+=("no error line names both $other_key and U+2028")
+  LC_ALL=C grep -qF $'\xe2\x80\xa8' <<<"$out" && wrong+=("the output holds the character raw")
+  grep -qF "Traceback" <<<"$out" && wrong+=("the output holds a Python traceback")
+  [ -z "$(ls -A "$SB/policies")" ] || wrong+=("policies/ holds: $(ls -A "$SB/policies" | tr '\n' ' ')")
+  for f in README.md docs/user-manual.md; do grep -qF "stale snippet" "$SB/$f" || wrong+=("$f lost its stale snippet"); done
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}" "$out"; fi
+fi
 
 # 10 (task 18.5, slice 4.3.1; Req 2.25, 2.30, 7.9; spec FR-4; ADR 0005
 #    decision 2): the provenance mode decides what the instruction block holds.
