@@ -247,8 +247,10 @@ func without(labels []string, keep string) []string {
 // covered on every one that lists it (Req 6.53), graded by the evidence
 // (Req 6.56); a closed issue reopens when its finding is reported again on
 // a supported digest (Req 6.57). A supported digest without a complete set
-// of reports today blocks every close, because absence cannot be read from
-// a scan that did not happen; a reopen needs only the positive evidence.
+// of reports today, or whose reports were not attested today, blocks every
+// close, because absence cannot be read from a scan that did not happen or
+// from reports that are no evidence; a reopen needs only the positive
+// evidence.
 func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sightings := map[string][]sighting{}
 	examined := []digestRef{}
@@ -307,6 +309,18 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			for _, id := range ids {
 				sightings[id] = append(sightings[id], *seen[id])
 			}
+		}
+		// Req 6.52, 6.54: reports whose attestation failed today (the
+		// "scan report attestation" step of scripts/reattest.sh) are no
+		// evidence, so absence is no more read from them than from a scan
+		// that did not happen.
+		if complete && d.Attestation == DigestNotReattestedToday && d.AttestationFailed == "scan report attestation" {
+			ms := make([]string, 0, len(ref.manifests))
+			for _, m := range ref.manifests {
+				ms = append(ms, short(m))
+			}
+			unscanned = append(unscanned, fmt.Sprintf("%s (scan reports of manifest(s) %s not attested today)", refOf(d.Repository, d.Digest), strings.Join(ms, ", ")))
+			complete = false
 		}
 		if complete {
 			examined = append(examined, ref)
