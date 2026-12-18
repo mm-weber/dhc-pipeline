@@ -173,9 +173,9 @@ jobs:
       # schedule cron, workflow_dispatch inputs, top-level env values and
       # permissions blocks match its workflows section, each job's runs-on
       # matches the runner declared for it, and a variable that steers a tool
-      # (a TRIVY_ or XDG_ name, HOME, BASH_ENV, an exported shell function,
-      # allexport) is set nowhere in a workflow unless the section declares
-      # it. GitHub reads those only as literal workflow YAML, so this lint is
+      # (a TRIVY_ or XDG_ name, HOME, BASH_ENV) is set nowhere in a workflow
+      # unless the section declares it; an exported shell function and
+      # allexport are refused wherever they appear. GitHub reads those only as literal workflow YAML, so this lint is
       # what binds them. Both read YAML via PyYAML, installed by the yamllint
       # step above.
       - name: verification renderings drift check (Req 7.8, 7.9)

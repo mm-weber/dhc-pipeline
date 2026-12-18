@@ -339,7 +339,7 @@ tells you how portable the statements have proven to be so far, and
 | Workflow       | Trigger                    | Job |
 |----------------|----------------------------|-----|
 | `validate.yml` | every PR + main            | yamllint, pin/definition lints, the link check over every Markdown file, policy self-tests, every script's unit tests, Renovate config + manager fixtures, Go module vet/build/unit tests |
-| `build.yml`    | every PR + main + dispatch + daily 04:47 UTC | Build affected definitions; PR path runs the CVE **scan gate**; main path releases (push by digest, scan every platform manifest, sign, SBOMs, VEX, tag last); the nightly rebuilds everything and publishes each definition unless its package set is proven equal to the published one, and every definition under `publish_policy: always` ([the nightly](#the-release-path-merge-to-main-the-nightly-or-a-dispatch)) |
+| `build.yml`    | every PR + main + dispatch + daily 04:47 UTC | Build affected definitions; PR path runs the CVE **scan gate**; main path releases (push by digest, scan every platform manifest, sign, SBOMs, VEX, tag last); the nightly rebuilds everything and publishes each definition unless its package set is proven equal to the published one, or every definition when the catalogue's switch `release.publish_policy` is `always`; a comparator that cannot run fails the run and publishes nothing ([the nightly](#the-release-path-merge-to-main-the-nightly-or-a-dispatch)) |
 | `chart.yml`    | every PR + main            | Render *every* chart, evaluate with the Kyverno policies; `ct lint` on owned charts |
 | `e2e.yml`      | PR + dispatch              | Per affected component: kind cluster, install the hardened chart, run the Ginkgo suite |
 | `renovate.yml` | cron every 4h (Req 3.1: at most 6h) + dispatch | Self-hosted Renovate over the custom regex managers and three built-in managers, each for its one surface (`github-actions`, `gomod`, `npm`); postUpgradeTasks recompute derived fields |
@@ -374,8 +374,8 @@ has a row for each.
 ### validate — the lint battery
 
 Fast, deterministic, no Docker. The `conventions` job of
-[`validate.yml`](../.github/workflows/validate.yml) runs some 120 steps,
-most of them a script's unit test suite. The list below describes the main
+[`validate.yml`](../.github/workflows/validate.yml) runs well over a hundred
+steps, most of them a script's unit test suite. The list below describes the main
 lints by kind; it does not name every check, and it is not in the order the
 job runs them. The job file is the complete list, in run order, and
 [Scripts](#scripts) has a row for every script.
@@ -1215,7 +1215,7 @@ it needs criterion 9.9 amended, and the script's header says what else.
 | Cron                      | Schedule                 | Produces                                          | Watch it at |
 |---------------------------|--------------------------|---------------------------------------------------|-------------|
 | Renovate (`renovate.yml`) | every 4h (`catalogue-policy.yaml`; Req 3.1: at most 6h) | Bump PRs; the Dependency Dashboard issue          | Actions tab · issue #5 |
-| Rebuild (`build.yml`)     | daily 04:47 UTC (Req 2.14)| Fresh digests for every definition not proven equal to its published package set (a changed set, nothing published yet, an attestation that cannot be read, another platform set), and for every definition under `publish_policy: always`; under `on-change`, a discard line for each equal one ([the nightly](#the-release-path-merge-to-main-the-nightly-or-a-dispatch)) | Actions tab · the run summary per image |
+| Rebuild (`build.yml`)     | daily 04:47 UTC (Req 2.14)| Fresh digests for every definition not proven equal to its published package set (a changed set, nothing published yet, an attestation that cannot be read, another platform set), or for every definition when the catalogue's switch `release.publish_policy` is `always`; under the default `on-change`, a discard line for each equal one; a comparator that cannot run fails the run by name and publishes nothing ([the nightly](#the-release-path-merge-to-main-the-nightly-or-a-dispatch)) | Actions tab · the run summary per image |
 | Rescan (`rescan.yml`)     | daily 06:17 UTC (Req 2.22, which absorbed the retired Req 6.2)| Enumeration of every catalogue tag; the visibility invariant, the tags left in removed repositories and the admission proof (Req 2.21, 2.32, 2.24); every platform manifest scanned by digest, a failed scan or a failed VEX compile of its digest failing the run by the manifest's name in the job's last step; today's reports attested and the OpenVEX document re-attested on change, replacing (Req 6.42, 6.43); the cve issue lifecycle over the supported set, closing on evidence with graded labels and reopening on recurrence (Req 6.52 to 6.57); the clocks to the month's catalogue status issue, a new one on a month's first status (Req 6.46, 6.47, 6.66, 6.67), and the catalogue page to GitHub Pages (Req 6.61, 6.62); expiry warnings; VEX compile report | Actions tab · `cve`-labeled issues · the month's "Catalogue status YYYY-MM" issue · the catalogue page |
 
 Both are dispatchable on demand (Renovate with dry-run and debug knobs). The
@@ -1352,7 +1352,7 @@ cited by id where it applies; a step you find yourself taking that has no
 row is either automation missing or a row missing, and both are findings.
 
 Tracking is custom regex managers for the pins they read, plus three built-in
-managers, each for its one surface: `github-actions` (the SHA-pinned Actions)
+managers, each for its one surface: `github-actions` (the SHA-pinned Actions and the versioned runners in `runs-on`)
 and `gomod` (the two Go modules, `test/` and `triage/rescan/`, their
 `toolchain` lines included), review D4, and `npm`
 (`test/renovate/package.json` alone), review F29. Every other built-in

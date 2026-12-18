@@ -111,7 +111,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
    - **Context**: "No wheel-reinvention"; source pins carry checksums Renovate cannot natively recompute.
    - **Decision**: `renovatebot/github-action` on cron, custom regex managers for the pins they
      read, one manager per pin surface, plus three built-in managers, each for its one surface:
-     `github-actions` (the SHA-pinned Actions) and `gomod` (the two Go modules), review D4, and
+     `github-actions` (the SHA-pinned Actions and the versioned runners in `runs-on`) and `gomod` (the two Go modules), review D4, and
      `npm` (`test/renovate/package.json` alone), review F29. Every other built-in manager is
      off, so nothing opens a surprise PR for an unrelated ecosystem.
      The two definition archetypes split by how a bump is made coherent:

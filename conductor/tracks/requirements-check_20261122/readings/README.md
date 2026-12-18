@@ -46,3 +46,7 @@ The re-checkers saw only each finding's title and verified it from the code them
 |---|---|
 | [batch4.md](./lows-2026-12-18/batch4.md) to [batch7.md](./lows-2026-12-18/batch7.md) | One read-only reader agent per batch, against main `b68ecea3` on 2026-12-18, each given its batch's entries in the sheet and its reading of 2026-12-08; saved as the agent wrote it, unedited |
 | [commits-since-f127ebf.txt](./lows-2026-12-18/commits-since-f127ebf.txt) | The commits from the previous reading (`f127ebf`) to `b68ecea3`, the range those readers were given |
+
+## The review of batch 4's documents pull request, 2026-12-18
+
+[batch4-docs-review-2026-12-18/](./batch4-docs-review-2026-12-18/SHA256SUMS) holds the read-only review of commit `56f32b25` (batch 4's documents), saved as the agent wrote it, unedited. Its findings and what was done with each are in the pull request's description.

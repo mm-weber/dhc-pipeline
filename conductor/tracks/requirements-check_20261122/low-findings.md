@@ -1452,7 +1452,7 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 
 ## F88: The manual's line for the workflow-policy lint leaves out dispatch inputs
 
-**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): partly fixed by #500 (00ca296, merged 2026-12-08).** The manual's row (docs/user-manual.md:3554) names the dispatch inputs, the top-level `env:` block, the runners and the variables that steer a tool. The validate step keeps its name "workflow schedule + permissions vs policy file (Req 7.10)" (validate.yml:179), quoted 14 times in five files, and conductor/tracks/policy-runs-on_20261210/spec.md:88 records the choice to keep it.
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): partly fixed by #500 (00ca296, merged 2026-12-09).** The manual's row (docs/user-manual.md:3554) names the dispatch inputs, the top-level `env:` block, the runners and the variables that steer a tool. The validate step keeps its name "workflow schedule + permissions vs policy file (Req 7.10)" (validate.yml:179), quoted 14 times in five files (15 with triage/LOG.md:6300-6301, which breaks the name across two lines), and conductor/tracks/policy-runs-on_20261210/spec.md:88 records the choice to keep it.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch4.md)): still open.** The row and the step name are unchanged. Since 2026-12-03 the criterion itself was widened (#498). On c8c1290 (2026-12-10): #500 (00ca296, task 21.3) rewrote the manual's row for the workflow-policy lint, which names dispatch inputs now (docs/user-manual.md:3341), so it is partly fixed on c8c1290; the validate step's name is unchanged (validate.yml:134).
 
