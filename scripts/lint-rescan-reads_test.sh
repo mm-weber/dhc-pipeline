@@ -192,6 +192,14 @@ LIFECYCLE_CALL="$LIFECYCLE_CALL_GOOD"  # the lifecycle step's command, the argum
 # reads_wf writes it there by default; case 65c moves it before step
 # reattest for one variant and restores it.
 LIFECYCLE_PLACE=after-reattest   # after-reattest | before-reattest: where the lifecycle step's block sits
+# The list of every cve issue the decision reads (Req 6.54; R6; track
+# per-digest-lifecycle, FR-3, slice 1.5e-L4): as in the real rescan.yml,
+# step lifecycle_evidence, after step scan and before step issues_map, lists
+# them with gh issue list into "$OUT/lifecycle/issues.json", and its --json
+# fields ask for createdAt, each issue's filing time. reads_wf writes it by
+# default; case 65d drops createdAt for one variant and restores it.
+LIFECYCLE_ISSUES_GOOD='gh issue list --state all --label cve --limit 2000 --json number,state,body,labels,createdAt > "$OUT/lifecycle/issues.json"'
+LIFECYCLE_ISSUES="$LIFECYCLE_ISSUES_GOOD"  # the lifecycle_evidence step's line listing every cve issue, open and closed
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -211,6 +219,8 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
   esac
   wf '      - name: scan' '        id: scan' '        run: |' '          set -uo pipefail' \
      "          $UNSCANNED_TRUNCATE" "          $DEFINITION_READ" "          $VEX_COMPILE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" "          $IMAGE_SCAN" \
+     '      - name: issue lifecycle, the evidence' '        id: lifecycle_evidence' "        if: always() && steps.scan.outcome == 'success'" \
+     '        run: |' '          set -euo pipefail' '          mkdir -p "$OUT/lifecycle"' "          $LIFECYCLE_ISSUES" \
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
      "${decide_before[@]}" \
@@ -2005,6 +2015,30 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 LIFECYCLE_PLACE=after-reattest
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (Req 6.54): a step lifecycle placed before step reattest fails naming lifecycle and reattest" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle'" "step 'reattest'" "(Req 6.54"
+
+# 65d: the issue list the decision reads asks for each issue's filing time
+#     (Req 6.54; R6; track per-digest-lifecycle, FR-3, slice 1.5e-L4; a
+#     follow-up of cases 65 to 65c). cmd/rescan-lifecycle counts a scan
+#     report attested before the day only when its vulnerability database
+#     was updated on or after the day the issue was filed, and an issue
+#     whose filing time is unknown gets no earlier report at all (fail
+#     closed; Go tests TestLifecycle_EarlierReportWithAnOlderDatabaseKeeps,
+#     TestLifecycle_EarlierReportNeedsTheIssuesFilingTime). The filing time
+#     is gh's createdAt, which rescan.ParseIssuesJSON reads only when the
+#     list of step lifecycle_evidence asks for it. The shape this refuses is
+#     that list's --json fields without createdAt (LIFECYCLE_ISSUES), as the
+#     real step stood before this slice. Example: #22 (CVE-2026-27145 on
+#     stdlib in cert-manager), on a day cert-manager's re-attestation fails
+#     and its earlier attested report agrees with a database new enough;
+#     read without createdAt, #22 has no filing time, so that report never
+#     counts and #22 is kept every such day. Nothing fails, the stand-in
+#     just never stands in. It fails naming step 'lifecycle_evidence',
+#     createdAt and the requirement, "(Req 6.54"
+LIFECYCLE_ISSUES='gh issue list --state all --label cve --limit 2000 --json number,state,body,labels > "$OUT/lifecycle/issues.json"'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_ISSUES="$LIFECYCLE_ISSUES_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a step lifecycle_evidence whose issue list does not ask for createdAt fails naming lifecycle_evidence and createdAt" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle_evidence'" "createdAt" "(Req 6.54"
 
 # 80: the status build is handed the removed list (Req 6.68; R6; PR G, item
 #     42). Step status writes the repositories of catalogue-policy.yaml's
