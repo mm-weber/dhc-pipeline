@@ -601,3 +601,38 @@ func TestLifecycle_OpenVEXFailureKeepsNothing(t *testing.T) {
 		})
 	}
 }
+
+// Req 6.57, FR-2, FR-4 (slice 1.3d): a closed issue reopens when its finding is
+// reported again in a supported digest's attested scan report. A digest whose
+// re-attestation failed at "scan report attestation" has no attested scan
+// report today, so a sighting in its report is no evidence: the issue stays
+// closed, its resolved label stays, and the held reopen is kept, naming that
+// digest's platform manifest.
+func TestLifecycle_NoReopenOnAReportNotAttested(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}}}
+	a := Lifecycle(in)
+	for _, r := range a.Reopen {
+		if r.Number == 39 {
+			t.Errorf("the only sighting is in cert-manager's scan report, not attested today, so it is no evidence and #39 must not reopen; got %+v", r)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 39 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("the held reopen of #39 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+	for _, r := range a.Relabel {
+		if r.Number == 39 {
+			t.Errorf("#39 stays closed, so its resolved label stays; got %+v", r)
+		}
+	}
+}
