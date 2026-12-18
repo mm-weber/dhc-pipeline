@@ -500,3 +500,57 @@ func TestLoadReattestRecord_FailedLineOfAnOlderDigestSetsNothing(t *testing.T) {
 			grafana, supported, older, rescan.DigestAttested, "", ds[0].Attestation, ds[0].AttestationFailed)
 	}
 }
+
+// The scan report attested to a platform manifest before today, read from the
+// bare vuln predicate scripts/read-earlier-reports.sh writes per manifest
+// (Req 6.58, FR-3; slice 1.5b). The predicate's shape is the one measured on a
+// real attestation on 2026-12-18
+// (data/per-digest-lifecycle-2026-12-18/grafana-b2ce-vuln-predicate-fields.json):
+// scanner.version, scanner.db.version (the database's update time),
+// scanner.result (the whole Trivy report) and metadata.scanFinishedOn (the
+// time the signed record was made).
+func TestLoadEarlier(t *testing.T) {
+	const (
+		hex        = "b2ce3f12aabe499707298e184b631a12571b2bc29abe34c94865be976713e3e3"
+		artifact   = "ghcr.io/acme/dhc/grafana@sha256:" + hex
+		dbUpdated  = "2026-12-15T01:13:46.649904606Z"
+		attestedAt = "2026-12-15T02:13:36.914014438Z"
+	)
+	predicate := `{"scanner":{"uri":"pkg:github/aquasecurity/trivy@0.77.0","version":"0.77.0",` +
+		`"db":{"uri":"ghcr.io/aquasecurity/trivy-db:2","version":"` + dbUpdated + `"},` +
+		`"result":{"SchemaVersion":2,"CreatedAt":"2026-12-15T02:05:34.148721006Z","ArtifactName":"` + artifact + `",` +
+		`"Trivy":{"Version":"0.77.0"},"Results":[{"Target":"usr/share/grafana/bin/grafana","Vulnerabilities":[` +
+		`{"VulnerabilityID":"CVE-2026-56852","PkgName":"stdlib","InstalledVersion":"v1.26.4","Severity":"HIGH"}]}]}},` +
+		`"metadata":{"scanStartedOn":"` + attestedAt + `","scanFinishedOn":"` + attestedAt + `"}}`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sha256-"+hex+".vuln.json"), []byte(predicate), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := LoadEarlier(dir)
+	if err != nil {
+		t.Fatalf("a predicate as attested is read: %v", err)
+	}
+	if len(earlier) != 1 {
+		t.Fatalf("one file, one entry; got %+v", earlier)
+	}
+	got, ok := earlier["sha256:"+hex]
+	if !ok {
+		t.Fatalf("the entry is keyed by the manifest digest sha256:%s, from the file name; got %+v", hex, earlier)
+	}
+	if got.Report.ArtifactName != artifact {
+		t.Errorf("the report is scanner.result: want ArtifactName %q, got %q", artifact, got.Report.ArtifactName)
+	}
+	if len(got.Report.Results) != 1 || len(got.Report.Results[0].Vulnerabilities) != 1 ||
+		got.Report.Results[0].Vulnerabilities[0].VulnerabilityID != "CVE-2026-56852" {
+		t.Errorf("the report's one finding is CVE-2026-56852; got %+v", got.Report.Results)
+	}
+	if got.Scanner.Version != "0.77.0" {
+		t.Errorf("the scanner version is scanner.version: want %q, got %q", "0.77.0", got.Scanner.Version)
+	}
+	if got.Scanner.DBUpdatedAt != dbUpdated {
+		t.Errorf("the database's update time is scanner.db.version: want %q, got %q", dbUpdated, got.Scanner.DBUpdatedAt)
+	}
+	if got.AttestedAt != attestedAt {
+		t.Errorf("the time the signed record was made is metadata.scanFinishedOn: want %q, got %q", attestedAt, got.AttestedAt)
+	}
+}
