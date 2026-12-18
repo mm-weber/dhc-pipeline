@@ -837,3 +837,41 @@ func TestLifecycle_EarlierReportWithAnOlderDatabaseKeeps(t *testing.T) {
 		t.Errorf("#22 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
 	}
 }
+
+// Req 6.52, 6.54, FR-3 (slice 1.4c3): the bound on an earlier attested scan
+// report's database fails closed. When the issue's filing time is unknown
+// (empty) or unreadable, the bound cannot be shown to hold, so the earlier
+// report does not count for that issue: #22 is kept, its reason naming the
+// manifest. In the pipeline every issue comes with gh's createdAt, so an issue
+// without one is a read gone wrong, not a reason to close.
+func TestLifecycle_EarlierReportNeedsTheIssuesFilingTime(t *testing.T) {
+	for _, tc := range []struct{ name, filed string }{
+		{"filing time empty", ""},
+		{"filing time unreadable", "not a time"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := baseLifecycle()
+			in.Digests[0].Attestation = DigestAttested
+			in.Digests[1].Attestation = DigestNotReattestedToday
+			in.Digests[1].AttestationFailed = "scan report attestation"
+			in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
+				Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+			in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: tc.filed, Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
+			a := Lifecycle(in)
+			for _, c := range a.Close {
+				if c.Number == 22 {
+					t.Errorf("#22's filing time %q cannot show that cert-manager's earlier attested scan report's database is new enough, so the bound fails closed and #22 must not close; got %+v", tc.filed, c)
+				}
+			}
+			var kept []KeptIssue
+			for _, k := range a.Kept {
+				if k.Number == 22 {
+					kept = append(kept, k)
+				}
+			}
+			if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+				t.Errorf("#22 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+			}
+		})
+	}
+}
