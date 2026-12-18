@@ -218,6 +218,7 @@ type sighting struct { // one platform manifest's report on one finding
 	inAperture            bool
 	severity              string
 	coverage              []coverage
+	unattested            bool // the digest's scan reports were not attested today
 }
 type digestRef struct {
 	repo, index string
@@ -250,7 +251,7 @@ func without(labels []string, keep string) []string {
 // of reports today, or whose reports were not attested today, blocks every
 // close, because absence cannot be read from a scan that did not happen or
 // from reports that are no evidence; a reopen needs only the positive
-// evidence.
+// evidence, read from an attested report.
 func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sightings := map[string][]sighting{}
 	examined := []digestRef{}
@@ -268,6 +269,10 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			}
 			unscanned = append(unscanned, fmt.Sprintf("%s (%s)", refOf(d.Repository, d.Digest), what))
 		}
+		// Req 6.52, 6.54, 6.57: reports whose attestation failed today (the
+		// "definition unreadable" or "scan report attestation" step of
+		// scripts/reattest.sh) are no evidence, for a close or a reopen.
+		unattested := d.Attestation == DigestNotReattestedToday && (d.AttestationFailed == "definition unreadable" || d.AttestationFailed == "scan report attestation")
 		ref := digestRef{repo: d.Repository, index: d.Digest, tags: d.Tags}
 		for _, r := range d.Reports {
 			m := manifestOf(r)
@@ -276,7 +281,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			eachFinding(r, func(f reportFinding) {
 				s := seen[f.ID]
 				if s == nil {
-					s = &sighting{repo: d.Repository, index: d.Digest, manifest: m, tags: d.Tags}
+					s = &sighting{repo: d.Repository, index: d.Digest, manifest: m, tags: d.Tags, unattested: unattested}
 					seen[f.ID] = s
 				}
 				rank := sevRank(f.Severity, in.Aperture)
@@ -310,11 +315,9 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				sightings[id] = append(sightings[id], *seen[id])
 			}
 		}
-		// Req 6.52, 6.54: reports whose attestation failed today (the
-		// "definition unreadable" or "scan report attestation" step of
-		// scripts/reattest.sh) are no evidence, so absence is no more read
-		// from them than from a scan that did not happen.
-		if complete && d.Attestation == DigestNotReattestedToday && (d.AttestationFailed == "definition unreadable" || d.AttestationFailed == "scan report attestation") {
+		// Absence is no more read from unattested reports than from a scan
+		// that did not happen.
+		if complete && unattested {
 			ms := make([]string, 0, len(ref.manifests))
 			for _, m := range ref.manifests {
 				ms = append(ms, short(m))
@@ -406,13 +409,22 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		}
 	}
 	for id, is := range original {
-		var where []string
+		var where, waits []string
 		for _, s := range sightings[id] {
-			if s.reported && s.inAperture {
-				where = append(where, fmt.Sprintf("- %s (%s), manifest %s: %s", refOf(s.repo, s.index), strings.Join(s.tags, ", "), short(s.manifest), s.severity))
+			if !s.reported || !s.inAperture {
+				continue
 			}
+			if s.unattested { // Req 6.57: only an attested scan report reopens
+				waits = append(waits, short(s.manifest))
+				continue
+			}
+			where = append(where, fmt.Sprintf("- %s (%s), manifest %s: %s", refOf(s.repo, s.index), strings.Join(s.tags, ", "), short(s.manifest), s.severity))
 		}
 		if len(where) == 0 {
+			// The issue stays closed, so its resolved label is right: no relabel.
+			if len(waits) > 0 {
+				out.Kept = append(out.Kept, KeptIssue{is.Number, id, "reported again only in scan reports not attested today, manifest(s) " + strings.Join(waits, ", ") + "; the reopen waits on an attested report"})
+			}
 			continue
 		}
 		comment := fmt.Sprintf("Reopened by the rescan (Req 6.57): %s is reported again on a supported digest.\n\n%s\n\n%s.", id, strings.Join(where, "\n"), scanner)
