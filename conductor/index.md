@@ -123,6 +123,6 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-17 | kyverno-policy-kinds_20261209 | Track completed: every published policy of the kinds Kyverno 1.20 runs (the restricted standard as Kyverno's nineteen published policies, carried unedited and held to their checksums), the pin at 1.20.0; seven pull requests, #506 to #553; the first validate, chart and rescan runs on main under 1.20 green |
 | 2026-12-17 | recipe-declared-types_20261217 | Track created at the owner's request of 2026-12-17, from point 1 of #551 (answered A there): the consumer recipe made to follow `verification.required.attestations` as the policy does (task 25.1) |
 | 2026-12-17 | provenance-value-escapes_20261217 | Track created at the owner's request of 2026-12-17, from point 2 of #551 (answered A there): the five provenance values held to reach the policy and the recipe as declared (task 25.2) |
-| 2026-12-18 | status-record-size_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.1 |
+| 2026-12-18 | status-record-size_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council, and redrawn at the owner's correction of that day for 100 to 1,000 images: task 26.1 |
 | 2026-12-18 | attest-on-change_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.2 |
 | 2026-12-18 | per-digest-lifecycle_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.3 |

@@ -657,8 +657,8 @@
     - _Requirements: Req 2.28, Req 7.8, Req 7.11_
 
 - [ ] 26. Three walls a larger catalogue meets first (the owner's request of 2026-12-18 after the scalability council: the status in one issue body, the daily attestation of every scan report, a lifecycle held whole by one failed digest)
-  - [ ] 26.1 The status keeps its state outside one issue body: measured first (the body size GitHub accepts; the issues' growth), the status data kept in one declared place and read back from it, the issue holding the table and a link, a declared ceiling on its size [conductor track status-record-size_20261218]
-    - _Requirements: Req 6.46, Req 6.47, Req 6.61, Req 7.11_
+  - [ ] 26.1 The status split by definition, out of the issue, for a catalogue of a thousand images: one status file per definition and an index, kept in one declared place with its history (drafted: a data branch written by a job of its own) and read back from it, the issue a bounded summary, the page an index and a page per definition, the first run moving the issue's data without loss [conductor track status-record-size_20261218]
+    - _Requirements: Req 6.46, Req 6.47, Req 6.61, Req 6.66, Req 6.67, Req 7.11_
   - [ ] 26.2 A scan report is attested when its findings change, not on every run: measured first over seven rescans, an unchanged report kept and recorded as re-checked [conductor track attest-on-change_20261218]
     - _Requirements: Req 6.42, Req 6.54, Req 6.55, Req 7.11_
   - [ ] 26.3 A failed re-attestation holds back only the issues its digest bears on: measured first on every run with a failed re-attestation, then held per repository and the rest applied [conductor track per-digest-lifecycle_20261218]

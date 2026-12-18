@@ -8,9 +8,9 @@
 
 ## Active tracks
 
-### [ ] status-record-size_20261218: The status keeps its state outside one issue body
+### [ ] status-record-size_20261218: The status split by definition, out of the issue, for a catalogue of a thousand images
 
-**Description:** The status issue is both the publication and the rescan's memory, and its body is 86,839 characters for seven definitions (69,983 of them the JSON block), past the 65,536 GitHub documents, the real cap unmeasured (the owner's request of 2026-12-18 after the scalability council; Req 6.47 amended; task 26.1)
+**Description:** The status issue is the rescan's publication and memory; its body grows by about 12,400 characters a definition (86,839 for seven, past the 65,536 GitHub documents), so no one issue holds 100 definitions. The status as one file per definition and an index, in one declared place with its history (drafted: a data branch), the issue a bounded summary, the page split per definition (Req 6.47, 6.61, 6.66, 6.67 amended; task 26.1)
 **Priority:** medium (no clock)
 **Folder:** [./tracks/status-record-size_20261218/](./tracks/status-record-size_20261218/)
 
