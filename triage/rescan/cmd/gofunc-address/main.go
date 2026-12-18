@@ -115,6 +115,13 @@ func gofuncAddress(path string) (_ uint64, err error) {
 	if err != nil {
 		return 0, err
 	}
+	// A symbol table whose section header gives it no bytes is refused here, before
+	// debug/elf reads it. Up to go1.25 debug/elf crashes on such a table, and from go1.26
+	// it takes it for none at all, as in a stripped binary, so the address would go out
+	// without the control the file says it has.
+	if s := f.SectionByType(elf.SHT_SYMTAB); s != nil && s.Size == 0 {
+		return 0, fmt.Errorf("the symbol table %s holds no bytes", s.Name)
+	}
 	symbols, err := f.Symbols()
 	if err != nil && !errors.Is(err, elf.ErrNoSymbols) {
 		return 0, err

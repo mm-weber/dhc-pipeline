@@ -116,7 +116,7 @@ jobs:
       CLUSTER: dhc-e2e
       # The Go that runs here is the test/go.mod toolchain line, exactly
       # (review F30, Req 7.5; lint-pins.sh holds the two equal).
-      GOTOOLCHAIN: go1.26.11
+      GOTOOLCHAIN: go1.27.5
       # The HTTP probe's image (task 6.5): curl's own container from the curl
       # project's registry, pinned by digest (review D4: it was a mutable
       # Docker Hub tag, the CVE-2026-33634 re-publication shape). Pulled by
@@ -141,7 +141,7 @@ jobs:
       # job env for every later step (actions/runner JobExtension.cs:245), so
       # this step writes the go.mod toolchain line back (review blocker 1, 3.14).
       - name: GOTOOLCHAIN after setup-go
-        run: echo "GOTOOLCHAIN=go1.26.11" >> "$GITHUB_ENV"
+        run: echo "GOTOOLCHAIN=go1.27.5" >> "$GITHUB_ENV"
 
       # setup-go only bootstraps (review F30 part 2b): go-version is the go.mod
       # go line, so the go command fetches the GOTOOLCHAIN version through the

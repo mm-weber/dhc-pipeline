@@ -439,10 +439,12 @@ func TestGofuncAddress_RefusesWhatItCannotRead(t *testing.T) {
 	}
 }
 
-// Req 6.16: Go's ELF reader believes what a file says about itself, and a symbol table
-// that claims to have no bytes makes it crash. The crash exits with 2, the code for a
-// wrong number of arguments, so whoever runs the command would look for the fault in the
-// call and not in the file.
+// Req 6.16: a section header that gives the symbol table no bytes makes the file claim a
+// symbol table that it does not hold. Go releases disagree on such a file. Up to go1.25,
+// Go's ELF reader crashes on it; from go1.26 on, the reader takes it for a stripped
+// binary, and the command would print an address without the check against the symbol
+// table that the file claims to offer. The command must give the same answer whichever
+// Go built it, so it refuses the file with a reason and not with a crash.
 func TestGofuncAddress_RefusesAMalformedELFFileWithoutACrash(t *testing.T) {
 	bin := buildProgram(t, "local", "")
 	claimEmptySymbolTable(t, bin)
