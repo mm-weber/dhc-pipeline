@@ -125,5 +125,23 @@ files=$(find "$SB/out" -name '*.vuln.json')
   || fail "reads made" "$(cat "$STUB_ARGV")" "$files"
 rm -rf "$SB"
 
+# 3: a manifest no identity verifies an earlier scan report for, after the
+#    retries, is named in a warning with cosign's last error line and gets no
+#    file; the other manifest is still read and the run succeeds (a missing
+#    earlier report is not a failure of the read: the lifecycle tool keeps the
+#    closes it would have counted for that manifest)
+fresh
+rm -f "$SB/envelope-${M2#sha256:}.jsonl"
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && pass "a manifest without an earlier report: the run succeeds" || fail "rc=$rc" "$out"
+jq -e --arg name "ghcr.io/acme/dhc/grafana@$M1" '.scanner.result.ArtifactName == $name' \
+     "$SB/out/sha256-${M1#sha256:}.vuln.json" >/dev/null 2>&1 \
+  && pass "the other manifest's earlier report is still read" || fail "output file for $M1" "$(ls -A "$SB/out")" "$out"
+[ ! -e "$SB/out/sha256-${M2#sha256:}.vuln.json" ] \
+  && pass "no file for a manifest without a verifiable earlier report" || fail "invented report for $M2" "$(ls -A "$SB/out")"
+grep -E '^::warning::read-earlier-reports:' <<<"$out" | grep -F -e "$M2" | grep -qF -e 'no matching attestations' \
+  && pass "the miss is named with cosign's last line" || fail "warning" "$out"
+rm -rf "$SB"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all read-earlier-reports tests passed"
