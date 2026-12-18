@@ -22,6 +22,10 @@
 # bare vuln predicate (https://cosign.sigstore.dev/attestation/vuln/v1). A
 # verify that fails is tried again, up to three attempts,
 # READ_EARLIER_REPORTS_RETRY_DELAY seconds apart (default 10; the tests set 0).
+# A manifest no identity verifies a report for after the retries gets no file
+# and a ::warning:: naming it with cosign's last error line; the run goes on
+# and exits 0, since a missing earlier report is no failure of the read: the
+# lifecycle tool keeps the closes it would have counted for that manifest.
 set -uo pipefail
 ROOT="${1:?usage: read-earlier-reports.sh <root> <enumeration.tsv> <reattest.jsonl> <out-dir>}"
 TSV="${2:?usage: read-earlier-reports.sh <root> <enumeration.tsv> <reattest.jsonl> <out-dir>}"
@@ -58,7 +62,7 @@ while IFS=$'\t' read -r repo tag digest platform manifest status; do
   [ -n "${seen[$ref]:-}" ] && continue
   seen[$ref]=1
   out="$OUT/sha256-${manifest#sha256:}.vuln.json"
-  ok=false
+  ok=false; why=""
   for attempt in 1 2 3; do
     for id in "${IDS[@]}"; do
       # stdin is the enumeration here; a tool that read it would eat the rows
@@ -69,10 +73,15 @@ while IFS=$'\t' read -r repo tag digest platform manifest status; do
          && [ -s "$out.tmp" ]; then
         mv "$out.tmp" "$out"; ok=true; break 2
       fi
+      why=$(tail -n 1 "$OUT/.err" 2>/dev/null || true)
     done
     [ "$attempt" -lt 3 ] && sleep "${READ_EARLIER_REPORTS_RETRY_DELAY:-10}"
   done
   rm -f "$out.tmp" "$OUT/.err"
-  [ "$ok" = true ] && echo "read-earlier-reports: ${ref} (${platform}): earlier scan report read through verification"
+  if [ "$ok" = true ]; then
+    echo "read-earlier-reports: ${ref} (${platform}): earlier scan report read through verification"
+  else
+    echo "::warning::read-earlier-reports: no verifiable earlier scan report on ${ref} (${platform})${why:+: ${why}}; the lifecycle tool keeps the closes it would have counted for it"
+  fi
 done < "$TSV"
 exit 0
