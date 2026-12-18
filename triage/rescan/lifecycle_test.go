@@ -573,3 +573,31 @@ func TestLifecycle_DefinitionUnreadableKeepsTheClose(t *testing.T) {
 		t.Errorf("#22 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
 	}
 }
+
+// Req 6.54, FR-2 (slice 1.3b): the four OpenVEX steps of scripts/reattest.sh
+// run after the digest's scan reports were attested, and a close rests on the
+// attested scan reports, SBOMs and merged triage files, never on the OpenVEX
+// attestation; so a failure at one of them keeps nothing and the close applies
+// as if the digest were attested. Real event, 2026-12-11: Grafana's supported
+// digest failed only at its OpenVEX attestation and the close of #460 waited
+// 11 h 40 min for nothing.
+func TestLifecycle_OpenVEXFailureKeepsNothing(t *testing.T) {
+	issue := CVEIssue{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}
+
+	for _, step := range []string{"previous document unreadable", "previous documents merge", "compile", "openvex attestation"} {
+		t.Run(step, func(t *testing.T) {
+			in := baseLifecycle()
+			in.Digests[0].Attestation = DigestAttested
+			in.Digests[1].Attestation = DigestNotReattestedToday
+			in.Digests[1].AttestationFailed = step
+			in.Issues = []CVEIssue{issue}
+			a := Lifecycle(in)
+			closeFor(t, a, 22)
+			for _, k := range a.Kept {
+				if k.Number == 22 {
+					t.Errorf("cert-manager failed only at %q, after its scan reports were attested, so #22 is not kept; got %+v", step, k)
+				}
+			}
+		})
+	}
+}
