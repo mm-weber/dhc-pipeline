@@ -651,7 +651,7 @@
     - _Requirements: Req 6.63, Req 6.64, Req 6.47, Req 6.61, Req 7.11_
 
 - [ ] 25. Two gaps of the verification rendering left by task 22.6 (the owner's answers 1 A and 2 A on #551 of 2026-12-17, to leave both in the Kyverno track, and the owner's request of the same day to set each up as a track of its own)
-  - [ ] 25.1 The consumer recipe verifies every declared attestation type, and no other: one step per type under `verification.required.attestations` from its roles, none for an undeclared type, today's blocks byte for byte [conductor track recipe-declared-types_20261217]
+  - [x] 25.1 The consumer recipe verifies every declared attestation type, and no other: one step per type under `verification.required.attestations` from its roles, none for an undeclared type, today's blocks byte for byte [conductor track recipe-declared-types_20261217] [done 2026-12-17]
     - _Requirements: Req 2.25, Req 7.8, Req 9.13, Req 7.11_
   - [x] 25.2 The five provenance values reach the policy and the recipe as declared: U+0085, U+2028 and U+2029 measured through PyYAML, Kyverno, CEL and jq, then refused by name (drafted) or escaped, today's renderings byte for byte [conductor track provenance-value-escapes_20261217] [done 2026-12-18]
     - _Requirements: Req 2.28, Req 7.8, Req 7.11_
