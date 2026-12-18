@@ -332,7 +332,9 @@ func TestLifecycle_EmptyListsAreLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"close":[]`, `"reopen":[]`, `"relabel":[]`, `"kept":[]`} {
+	for _, want := range []string{`"close":[]`, `"reopen":[]`, `"relabel":[]`, `"kept":[]`,
+		`"held":[]`, // FR-4, slice 1.5c2: the apply step iterates .held[] with jq
+	} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the workflow iterates these with jq, so an empty list must be [] not null; got %s", data)
 		}
