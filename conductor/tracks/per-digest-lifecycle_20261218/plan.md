@@ -22,13 +22,13 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
 
 - [x] **1.1** Measured first: every run with a failed re-attestation, the actions it held, each action's evidence (2026-12-18: `data/per-digest-lifecycle-2026-12-18.md` and its folder; 125 rescans since #189, the hold fired twice, both on 2026-12-11, each on the close of #460; the first touched none of its evidence)
 - [x] **1.2** The owner's answer to how wide a hold is, with the measurement (2026-12-18, after the second council: 1 C, the latest attested report as each manifest's evidence, B's narrowing as its first slices; 2 no earlier report for a digest not scanned; 3 the close comment's size as task 26.4); the spec rewritten to it before any test
-- [ ] **1.3 RED and GREEN, B's narrowing in the tool (FR-2), one case each:**
+- [x] **1.3 RED and GREEN, B's narrowing in the tool (FR-2), one case each:**
   - [x] **1.3a** (5638d467, 7a761aa1) the tool reads the re-attestation record; a scan report failure on a supported digest, no earlier report given, keeps the close of a finding absent there, its reason naming the manifest (a close cites every supported digest, so without an earlier report every close waits, as today)
   - [x] **1.3a2** (a6e4d2a4, 3aad4074) a complete scan whose re-attestation failed at `definition unreadable` (the re-attestation reads the build record apart from the scan, so a passing failure of that read leaves nothing attested) keeps the close as 1.3a does
   - [x] **1.3b** (8d53d543; a guard, proved by mutation: the block widened to any failed step fails all four OpenVEX steps) an OpenVEX failure on a supported digest keeps nothing
   - [x] **1.3c** (5b980a5d; a guard in the loader's suite, proved by mutation: the record matched by repository alone fails it) a failure of a digest not supported keeps nothing
   - [x] **1.3d** (5cd40ed6, 061b77a8) a closed issue whose only sighting is on a manifest without evidence is not reopened, the held reopen kept by name, its resolved label left; that a kept issue's stale label is still taken off on a failure day is held in the workflow's cases (1.5), where the apply step held relabels
-- [ ] **1.4 RED and GREEN, the latest attested report (FR-3, FR-4, FR-5), one case each:**
+- [x] **1.4 RED and GREEN, the latest attested report (FR-3, FR-4, FR-5), one case each:**
   - [x] **1.4a** (7d414bfe, 6fdbff10) an earlier attested report that agrees with the day's scan on the finding counts: the close applies, its comment naming the report's manifest, time and versions
   - [x] **1.4b** (6a2c1ad0, b5620c3c) held per finding (FR-4): on the failed digest, an earlier report that disagrees with the day's scan on one finding (reported where the day's scan has it absent) and agrees on another: the first close kept, its reason naming the manifest, the second applied
   - [x] **1.4b2** (b06d425c, b65f7d0a) a suppression of another kind or source counts as disagreement
@@ -37,7 +37,7 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
   - [x] **1.4c** (1e9aca72, ef30e29c) an earlier report whose database predates the issue's filing day keeps (compared by UTC day, as FR-3 says)
   - [x] **1.4c2** (7badd14a, 70c0d4b8; the workflow's `gh issue list` asks for `createdAt` in 1.5) the issues are read with their filing time (`createdAt` of `gh issue list`, read into `CVEIssue.Filed` by `ParseIssuesJSON`)
   - [x] **1.4c3** (800d42f9, 897f12df) an issue whose filing time is unknown or unreadable: an earlier report does not count for it (fail closed)
-  - [ ] **1.4d** a closed issue whose finding an earlier report and the day's scan both report reopens
+  - [x] **1.4d** (b9fa5f72, 77c22550) a closed issue whose finding an earlier report and the day's scan both report reopens
 - [ ] **1.5 The read and the wiring, test first:** the verified read of the attested scan reports of the failed supported digests' manifests (a script and its suite, refusing an unverifiable attestation by name; whether cosign verifies from the attestation's own bundle without the log measured here); the decision step after the re-attestation, given the record, the earlier reports and the issues' filing times; the apply step's catalogue-wide hold removed, the run still failed naming the held actions; the workflow lints' cases first
 - [ ] **1.6 The documents and the record:** the design's D2 passage with a dated note; the manual's lifecycle section; ledger rows 6.52, 6.53, 6.57; the LOG entry; tasks 26.3 and 26.4; the drill on the pull request (FR-6)
 - [ ] **1.7** The pull request; the owner merges (checkpoint)
