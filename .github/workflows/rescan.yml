@@ -337,9 +337,11 @@ jobs:
       # manifests (read through verification, Req 6.58) and the merged
       # triage artifacts; the tested Go package decides what closes, with
       # which evidence-graded label, and what reopens; gh applies it. The
-      # evidence and the decision are gathered right after the scan; the
-      # application waits until after re-attestation (review D2), because
-      # 6.52 to 6.54 and 6.57 close and reopen on ATTESTED reports. The dedup
+      # evidence is gathered right after the scan; the decision and the
+      # application wait until after re-attestation (review D2), because
+      # 6.52 to 6.54 and 6.57 close and reopen on ATTESTED reports: the
+      # decision reads the re-attestation record and the reports attested
+      # earlier (track per-digest-lifecycle_20261218, FR-2, FR-3). The dedup
       # the filer relies on still runs after the application, so nothing is
       # filed twice (Req 6.57).
       - name: issue lifecycle, the evidence (Req 6.52 to 6.57)
@@ -360,20 +362,6 @@ jobs:
           trivy version --format json > "$OUT/lifecycle/scanner.json"
           scripts/triage-policy.sh . resolved-labels > "$OUT/lifecycle/labels.json"
           scripts/fetch-sboms.sh . "$OUT/enumeration.tsv" "$OUT/lifecycle/sbom"
-
-      - name: issue lifecycle, decided on evidence (tested)
-        id: lifecycle
-        if: always() && steps.lifecycle_evidence.outcome == 'success'
-        run: |
-          set -euo pipefail
-          go -C triage/rescan run ./cmd/rescan-lifecycle \
-            --enumeration "$OUT/enumeration.tsv" --reports "$OUT/trivy" --sboms "$OUT/lifecycle/sbom" \
-            --issues "$OUT/lifecycle/issues.json" --scanner "$OUT/lifecycle/scanner.json" \
-            --vex-dir "${GITHUB_WORKSPACE}/triage/vex" --labels "$OUT/lifecycle/labels.json" \
-            --aperture "$(scripts/triage-policy.sh . aperture)" --out "$OUT/lifecycle/actions.json"
-          for k in close reopen relabel kept; do
-            echo "${k}=$(jq ".${k} | length" "$OUT/lifecycle/actions.json")" >> "$GITHUB_OUTPUT"
-          done
 
       # Task 10.3: the open `cve` issues, finding -> URL, read before the
       # compile so a statement the compiler writes can name where the finding
@@ -426,6 +414,47 @@ jobs:
           echo "skipped=$(jq -s '[.[] | select(.skipped != null)] | length' "$OUT/reattest.jsonl")" >> "$GITHUB_OUTPUT"
           exit "$rc"
 
+      # Req 6.58 (track per-digest-lifecycle_20261218, FR-3): for each
+      # supported digest whose scan reports were not attested today (the
+      # record names it with the step that failed), the scan report attested
+      # earlier to each of its platform manifests, read only through
+      # cosign verify-attestation --offline against the policy's role
+      # identities, never downloaded unverified; offline, so the
+      # transparency log outage that fails such a digest does not fail this
+      # read too. The decision counts that report where it agrees with the
+      # day's scan, so a digest not attested today does not hold every close
+      # and reopen of the day. It runs after a successful or failed
+      # re-attestation, as the status build does.
+      - name: issue lifecycle, the earlier attested reports (Req 6.58; FR-3)
+        id: lifecycle_earlier
+        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')
+        run: |
+          set -euo pipefail
+          scripts/read-earlier-reports.sh . "$OUT/enumeration.tsv" "$OUT/reattest.jsonl" "$OUT/lifecycle/earlier"
+
+      # The decision (Req 6.52 to 6.57; FR-2 to FR-4), after the
+      # re-attestation: cmd/rescan-lifecycle reads the record itself
+      # (--reattest-record; a line cut off is refused by file and line, and
+      # without the record it refuses to run and writes no action) and the
+      # earlier attested reports (--earlier). A finding whose evidence is
+      # missing on a manifest today is held: each held action is named in an
+      # '::error::' line of its own, and the summary counts them (held).
+      - name: issue lifecycle, decided on evidence (tested)
+        id: lifecycle
+        if: always() && steps.lifecycle_evidence.outcome == 'success'
+        run: |
+          set -euo pipefail
+          go -C triage/rescan run ./cmd/rescan-lifecycle \
+            --enumeration "$OUT/enumeration.tsv" --reports "$OUT/trivy" --sboms "$OUT/lifecycle/sbom" \
+            --issues "$OUT/lifecycle/issues.json" --scanner "$OUT/lifecycle/scanner.json" \
+            --vex-dir "${GITHUB_WORKSPACE}/triage/vex" --labels "$OUT/lifecycle/labels.json" \
+            --aperture "$(scripts/triage-policy.sh . aperture)" \
+            --reattest-record "$OUT/reattest.jsonl" --earlier "$OUT/lifecycle/earlier" \
+            --out "$OUT/lifecycle/actions.json"
+          for k in close reopen relabel kept held; do
+            echo "${k}=$(jq ".${k} | length" "$OUT/lifecycle/actions.json")" >> "$GITHUB_OUTPUT"
+          done
+
       - name: issue lifecycle, applied (Req 6.52, 6.53, 6.56, 6.57)
         id: lifecycle_apply
         if: always() && steps.lifecycle.outcome == 'success'
@@ -434,27 +463,13 @@ jobs:
         run: |
           set -euo pipefail
           # Req 6.52 to 6.54 and 6.57 speak of ATTESTED scan reports (review
-          # D2): this step runs after re-attestation and applies nothing on a
-          # day the re-attestation of any digest failed (its reports were not
-          # attested, or they were and its previous document could not be
-          # read). A digest skipped whole (its scan failed) needs no rule
-          # here: the lifecycle tool already treats it as unscanned and keeps
-          # its issues open. The run is red by the digest's name either way;
-          # the lifecycle re-decides tomorrow on attested evidence.
-          [ -s "$OUT/reattest.jsonl" ] || { echo "::error::issue lifecycle: no re-attestation record on disk; closes and reopens are withheld today (Req 6.54)"; exit 1; }
-          # A re-attestation killed while writing leaves the record's last
-          # line cut off, and jq fails on it. The summary step outlives such
-          # a record and says so; this step applies nothing on a record it
-          # could not read whole, and says why by name, not with jq's own
-          # words alone (Req 6.54).
-          unattested=$(jq -r 'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"' "$OUT/reattest.jsonl" | sort -u) || { echo "::error::issue lifecycle: the re-attestation record could not be read whole (the line above says why; a re-attestation killed while writing leaves its last line cut off); closes and reopens are withheld today (Req 6.54)"; exit 1; }
-          if [ -n "$unattested" ]; then
-            n=$(jq '(.close | length) + (.reopen | length) + (.relabel | length)' "$OUT/lifecycle/actions.json")
-            echo "::error::issue lifecycle: ${n} close, reopen and relabel action(s) withheld today: the re-attestation of $(grep -c . <<<"$unattested") digest(s) failed ($(paste -sd, <<<"$unattested")); the lifecycle re-decides tomorrow on attested evidence (Req 6.52 to 6.54, 6.57)"
-            { echo "closed=0"; echo "reopened=0"; echo "relabelled=0"; echo "withheld=${n}"; } >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
-          echo "withheld=0" >> "$GITHUB_OUTPUT"
+          # D2). The decision above runs after the re-attestation and holds
+          # only the findings whose evidence is missing on a manifest today,
+          # naming each held action itself (FR-4); every other close and
+          # reopen it decided on attested evidence. A digest skipped whole
+          # (its scan failed) needs no rule here: the lifecycle tool treats it
+          # as unscanned and keeps its issues open. This step applies what
+          # was decided.
           # The graded labels exist before use, idempotently, as the policy
           # file declares them (Req 6.56).
           jq -r 'to_entries[] | "\(.value.name)\t\(.value.color)\t\(.value.description)"' "$OUT/lifecycle/labels.json" \
@@ -1349,7 +1364,7 @@ jobs:
               echo "- consumer smoke test: ${{ steps.smoke.outputs.ref || 'not run' }}, ${{ steps.smoke.outputs.failed_steps || 0 }} failed step(s); statements: ${{ steps.smoke.outputs.suppressed || 0 }} suppressed a reported finding, ${{ steps.smoke.outputs.unneeded || 0 }} had nothing to suppress, ${{ steps.smoke.outputs.missing || 0 }} missing in the authoritative consumer"
             fi
             echo "- VEX portability: ${{ steps.portability.outputs.blocks || 0 }} supported platform manifest(s) compared, ${{ steps.portability.outputs.divergences || 0 }} divergence(s), ${{ steps.portability.outputs.unmeasured || 0 }} consumer scan(s) not measured"
-            echo "- issues closed on evidence: ${{ steps.lifecycle_apply.outputs.closed || 0 }} of ${{ steps.lifecycle.outputs.close || 0 }} decided, reopened: ${{ steps.lifecycle_apply.outputs.reopened || 0 }} of ${{ steps.lifecycle.outputs.reopen || 0 }}, kept open: ${{ steps.lifecycle.outputs.kept || 0 }}, withheld (re-attestation failed): ${{ steps.lifecycle_apply.outputs.withheld || 0 }}"
+            echo "- issues closed on evidence: ${{ steps.lifecycle_apply.outputs.closed || 0 }} of ${{ steps.lifecycle.outputs.close || 0 }} decided, reopened: ${{ steps.lifecycle_apply.outputs.reopened || 0 }} of ${{ steps.lifecycle.outputs.reopen || 0 }}, kept open: ${{ steps.lifecycle.outputs.kept || 0 }}, held (evidence missing on a manifest): ${{ steps.lifecycle.outputs.held || 0 }}"
             # F71 (Req 6.63): the digests whose re-attestation failed today,
             # from the record's failed lines; the status keeps their last
             # known clocks (scripts/lint-rescan-reads.sh, R6).
