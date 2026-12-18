@@ -106,12 +106,13 @@ if prov_mode in ("report", "required"):
         if not isinstance(value, str) or not value:
             refuse(f"verification.provenance.expectations.{name}", "must be a non-empty string")
         # Task 25.2 (open question 1 answered A, refuse by name): YAML readers
-        # take U+2028 for a line break, so written raw it breaks the rendered
-        # policy and Kyverno drops the whole policy (measured 2026-12-17,
-        # data/provenance-value-escapes-2026-12-17.md). Named by code point:
-        # the character itself would cut the error line in two.
-        if "\u2028" in value:
-            refuse(f"verification.provenance.expectations.{name}", "holds U+2028, which YAML readers take for a line break, and Kyverno then drops the whole policy")
+        # take U+0085 and U+2028 for a line break, so written raw either breaks
+        # the rendered policy and Kyverno drops the whole policy (measured
+        # 2026-12-17, data/provenance-value-escapes-2026-12-17.md). Named by
+        # code point: the character itself would cut the error line in two.
+        for char in "\u0085\u2028":
+            if char in value:
+                refuse(f"verification.provenance.expectations.{name}", f"holds U+{ord(char):04X}, which YAML readers take for a line break, and Kyverno then drops the whole policy")
 
 # cosign --type aliases to the predicateType URLs Kyverno matches on.
 PREDICATE = {
