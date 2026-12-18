@@ -1,0 +1,7 @@
+{"repository":"ghcr.io/mm-weber/dhc/cert-manager-cainjector","digest":"sha256:b2d378852c67d29118f5bbfb8f552398852f5c304ffd6ffeb683f60cea32bdce","reattested":false,"retries":0}
+{"repository":"ghcr.io/mm-weber/dhc/cert-manager-controller","digest":"sha256:0daa9eda356a97e014c2d5a4ec9da1fce268dce0b0982a437a8fdcb4bae9c011","reattested":false,"retries":0}
+{"repository":"ghcr.io/mm-weber/dhc/cert-manager-webhook","digest":"sha256:6b0bd3eccf81aceefcb89c05d6143d5749084a923a182ed0d98062a6a109c03c","reattested":false,"retries":0}
+{"repository":"ghcr.io/mm-weber/dhc/grafana","digest":"sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693","reattested":false,"retries":0}
+{"repository":"ghcr.io/mm-weber/dhc/hardened-app","digest":"sha256:88551b206f4deee865058eef2cb093f2931a5d6c6705f38de5f5a03175db0c77","reattested":false,"retries":0}
+{"repository":"ghcr.io/mm-weber/dhc/valkey","digest":"sha256:51d7ecb855ab34d1ff823364d4c2a62f7c9fff7853c705aca5b69840e4a98464","reattested":false,"retries":0}
+{"repository":"ghcr.io/mm-weber/dhc/valkey","digest":"sha256:578047ad1c0270c09a1587a098149332b8912d0527c285b9b66b18379d88c06f","reattested":false,"retries":0}

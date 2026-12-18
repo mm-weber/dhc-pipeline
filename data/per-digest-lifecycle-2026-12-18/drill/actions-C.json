@@ -1,0 +1,58 @@
+{
+  "close": [],
+  "reopen": [],
+  "relabel": [
+    {
+      "number": 460,
+      "id": "CVE-2026-137181",
+      "remove_labels": [
+        "resolved:accepted"
+      ],
+      "reason": "open, so no resolved label applies: incomplete evidence today: ghcr.io/mm-weber/dhc/grafana@sha256:1c2e44bfa941… (scan reports of manifest(s) sha256:86773a174c5f…, sha256:04dc43e5381d… not attested today); absence cannot be read"
+    }
+  ],
+  "kept": [
+    {
+      "number": 460,
+      "id": "CVE-2026-137181",
+      "reason": "incomplete evidence today: ghcr.io/mm-weber/dhc/grafana@sha256:1c2e44bfa941… (scan reports of manifest(s) sha256:86773a174c5f…, sha256:04dc43e5381d… not attested today); absence cannot be read"
+    },
+    {
+      "number": 546,
+      "id": "CVE-2026-97044",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 547,
+      "id": "CVE-2026-97047",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 548,
+      "id": "CVE-2026-97048",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 549,
+      "id": "CVE-2026-97049",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 550,
+      "id": "CVE-2026-97053",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 554,
+      "id": "CVE-2026-97050",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    }
+  ],
+  "held": [
+    {
+      "number": 460,
+      "id": "CVE-2026-137181",
+      "reason": "incomplete evidence today: ghcr.io/mm-weber/dhc/grafana@sha256:1c2e44bfa941… (scan reports of manifest(s) sha256:86773a174c5f…, sha256:04dc43e5381d… not attested today); absence cannot be read"
+    }
+  ]
+}

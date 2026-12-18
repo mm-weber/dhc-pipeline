@@ -162,3 +162,44 @@ payload, so the lifecycle names that one (FR-5 as worded on 2026-12-18).
 Grafana points at `b6974949418c…` any more; `13.1.11-alpine3.23`, `13.1-alpine3.23` and
 `13-alpine3.23` point at `1c2e44bfa941…`, a later build, so the daily re-attestation no longer
 replaces this one.)
+
+## The drill (FR-6), 2026-12-18, on the catalogue's live attested data
+
+`drill/drill.sh`, run from the devcontainer against the branch's code (the read script, the
+loader and `rescan-lifecycle` built from the worktree), read only: nothing attested, no issue
+touched. Its inputs are the catalogue's own:
+
+- **The supported set:** the seven supported digests and their platforms from the status data of
+  rescan run 50299952213 (issue #479, generated 2026-12-18T13:24:55Z), each platform's manifest
+  read from its image index: 14 manifests (`drill/enumeration.tsv`).
+- **The day's scan reports:** each manifest's scan report as attested at the time of the drill,
+  read through `cosign verify-attestation --type vuln --offline` (the drill's stand-in for a day's
+  scan); the SBOMs through the real `scripts/fetch-sboms.sh` (14 read).
+- **The issues:** `gh issue list --state all --label cve --limit 2000 --json number,state,body,labels,createdAt`,
+  48 issues. One drill modification: #460 (CVE-2026-137181, closed on 2026-12-11, filed
+  2026-12-02T03:16:57Z, `drill/issue-460-as-listed.json`) is set open in the drill's copy, so one
+  close stands to be decided. Every other issue is as listed.
+- **The records:** A, every supported digest attested; B, Grafana's supported digest
+  (`sha256:1c2e44bfa941…`) failed at `scan report attestation`.
+- **The earlier reports:** the real `scripts/read-earlier-reports.sh` on record B read Grafana's
+  two manifests' attested reports (`drill/read-earlier-reports.log`).
+
+Two helpers outside the repository's code: a cosign wrapper handing `verify-attestation` the
+trusted root read through GitHub (the devcontainer cannot reach Sigstore's TUF mirror), and
+`drill/connect_pin.py`, a CONNECT tunnel pinning ghcr.io to 140.82.121.33 for cosign (DNS gave
+ghcr.io an address the firewall rejects that afternoon; TLS passes through, cosign checks the
+certificate).
+
+| Run | Record | Earlier reports | Close | Kept | Held |
+| --- | --- | --- | --- | --- | --- |
+| A | every digest attested | none needed | #460, `resolved:accepted` | #546 to #550, #554 (reported on cert-manager) | none |
+| B | Grafana failed at its scan reports | Grafana's two, read | #460, `resolved:accepted`, its comment naming both earlier reports with their times (2026-12-18T13:06:58Z, 13:07:03Z) and database (2026-12-18T07:06:25Z) | the same six | none |
+| C | as B | none | none | #460 and the same six | #460, `::error::issue lifecycle: #460 (CVE-2026-137181) held: …` naming Grafana's two manifests |
+
+A and B decide the same closes (`drill/summary.jsonl`, `drill/actions-*.json`). Under the rule
+before this track, B and C would both have applied nothing at all, #460's close and every other
+action of the day held. The six cert-manager issues are kept in every run because their findings
+are reported, not because evidence is missing: they are not in `held`.
+
+The reports and SBOMs read (8 MB) are not kept: they are the attestations as they stood that
+afternoon, and the daily re-attestation replaces them.
