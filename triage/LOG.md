@@ -6452,3 +6452,36 @@ against a supported full-release digest, and at "invariants (Req 2.21,
 2.24, 6.44, 6.51)". Tracks recipe-declared-types_20261217 (#556, #558) and
 provenance-value-escapes_20261217 (#556, #559) are complete, and with them
 task group 25.
+
+## 2026-12-18: the valkey compat variant re-decided for 92 days
+
+*Images: valkey-compat (no rebuild: only `chart/valkey/` changes). Register row
+M13, Req 4.8.*
+
+**The decision.** The chart keeps deploying `valkey-compat`, the runtime image
+plus busybox, because the upstream chart's init container still needs a shell.
+Measured on chart 1.1.1 (2026-12-09), the newest release, with `helm pull` and
+`helm template` on its default values: `templates/_pod.tpl` renders the init
+container `init` unconditionally, from the main container's image
+(`docker.io/valkey/valkey:9.2.2` for both in that render), running
+`/scripts/init.sh`, which starts `#!/bin/sh`. The pinned chart, 0.12.1, reads the
+same through `triage/upstream/checks/valkey-helm-init-container.sh 0.12.1`.
+`decided_at` moves to 2026-12-18, `review_by` from 2026-12-24 to 2027-03-20.
+
+**Why 92 days.** The exit is still upstream: valkey-io/valkey-helm#263, the init
+container from an image of its own, which the maintainer agreed to on #247
+(2026-09-22). It was rebased onto chart 1.0 and marked ready for review on
+2026-11-23; the maintainer has not answered since, and 1.1.0 (2026-12-01) and
+1.1.1 shipped without it. With no release in sight that carries it, the owner
+renewed for the longest period `compat_ceiling` allows (option 1 of the
+session's put of 2026-12-18; the others were one month, letting the date lapse,
+which turns validate red on every pull request from 2026-12-25, and a fork of
+the chart, declined on 2026-08-25 under Req 4.1).
+
+**Found on the way.** `checks/valkey-helm-init-container.sh` reads the init
+container in `templates/deploy_valkey.yaml`, the 0.x layout; on 1.1.1 it finds
+it nowhere and exits 1, so 1.1.1 was read by hand with the commands above. The
+script needs the 1.x layout before the chart bump to 1.x.
+
+**Not changed.** The variant's cost stays as recorded in the chart README: the
+deployed valkey has a shell, and busybox's CVEs are scanned and triaged with it.

@@ -2601,9 +2601,9 @@ A compat decision's `review_by` reads differently: it is a deadline, it still
 passes on its own day and fails the day after. It is bounded like an
 exception's expiry (finding F17, Req 4.8): at most `compat_ceiling` days after
 its `decided_at` (`catalogue-policy.yaml`, 92 today), and `decided_at` is not
-after today. Example: the valkey record, decided 2026-11-23 with `review_by`
-2026-12-24 (31 days), passes; `review_by` moved to 2027-03-01 with the same
-`decided_at` fails, 98 days after the decision; a `decided_at` of 2026-12-10
+after today. Example: the valkey record, decided 2026-12-18 with `review_by`
+2027-03-20 (92 days, the ceiling), passes; `review_by` moved to 2027-03-25 with
+the same `decided_at` fails, 97 days after the decision; a `decided_at` of 2026-12-10
 written on 2026-12-02 fails as a future date. Moving `review_by` alone clears
 nothing either, inside the 92 days or after them: on a pull request and on a
 push to `main` validate compares each decision with the base (the owner's
