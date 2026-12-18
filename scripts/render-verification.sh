@@ -40,7 +40,7 @@ POLICY_FILE="$ROOT/catalogue-policy.yaml"
 [ -f "$POLICY_FILE" ] || { echo "render-verification: no catalogue-policy.yaml under $ROOT" >&2; exit 1; }
 
 python3 - "$MODE" "$ROOT" "$POLICY_FILE" <<'PY'
-import json, os, sys, yaml
+import json, os, re, sys, yaml
 
 mode, root, policy_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
@@ -228,7 +228,65 @@ spec:
 {demands_text}"""
 
 rel = roles[sig_role]["identity"]
-vex_roles = att.get("openvex", [sig_role])
+vex_roles = att.get("openvex", [])
+# One step per declared type (Req 2.25, 7.8), in this order whatever the
+# file's, so that the OpenVEX step stands directly above the scan steps that
+# read the file it writes. Per type: its comment for one role, its label
+# before the roles of a step of several, and where its predicate goes:
+# printed, or written to the file the scan steps read.
+STEP = {
+    "spdxjson": ("SBOM", "SBOM", "      "),
+    "cyclonedx": ("CycloneDX SBOM", "CycloneDX SBOM", "      "),
+    "vuln": ("vulnerability report", "vulnerability report", "      "),
+    "openvex": ("VEX, compiled per digest", "VEX", " > openvex.json   "),
+}
+# A step names the variable of each of its roles: BUILD for the signing role,
+# RESCAN for re-attester, any other role its name upper-cased with `-` as `_`
+# (bash takes no `-` in a variable's name). Each role a step names gets its
+# line once, after BUILD=, in the order of verification.roles.
+def variable(role):
+    if role == sig_role:
+        return "BUILD"
+    return "RESCAN" if role == "re-attester" else role.upper().replace("-", "_")
+steps, in_steps = [], set()
+for kind, (one, label, out) in STEP.items():
+    if kind not in att:
+        continue
+    who = att[kind]
+    in_steps.update(who)
+    show = f"  | jq -r '.payload | @base64d | fromjson | .predicate'{out}# "
+    if len(who) > 1:
+        # Braces, deliberately: `a || b | jq` groups as `a || (b | jq)`, so the
+        # first role's success would print the raw envelope and write nothing.
+        # Measured 2026-09-08 by the consumer smoke test on its first run. Every
+        # call but the last is silenced; the last one's error is the step's.
+        calls = [f'cosign verify-attestation $ISSUER ${variable(r)} --type {kind} "$REF"' for r in who]
+        steps += [f"{{ {calls[0]} 2>/dev/null \\"]
+        steps += [f"  || {c} 2>/dev/null \\" for c in calls[1:-1]]
+        steps += [f"  || {calls[-1]}; }} \\", show + label + ": " + " or ".join(who)]
+    else:
+        steps += [f'cosign verify-attestation $ISSUER ${variable(who[0])} --type {kind} "$REF" \\', show + one]
+# A named role's variable must serve (slice 1.3e): a name bash takes, not the
+# block's own REF or ISSUER, and no other named role's. The signature step
+# names the signing role; a role no step names writes no line and is not
+# judged. Refused here, before anything is written.
+own = {"REF": "the block's image reference", "ISSUER": "the block's issuer"}
+holder = {}
+for r in roles:
+    if r != sig_role and r not in in_steps:
+        continue
+    v = variable(r)
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", v):
+        why = f"role {r} maps to the recipe variable {v}, which is no name bash takes for a variable"
+    elif v in own:
+        why = f"role {r} maps to the recipe variable {v}, which holds {own[v]}"
+    elif v in holder:
+        why = f"roles {holder[v]} and {r} both map to the recipe variable {v}"
+    else:
+        holder[v] = r
+        continue
+    print(f"::error::render-verification: catalogue-policy.yaml verification.roles: {why}; rename the role (Req 2.25, 7.8)", file=sys.stderr)
+    sys.exit(2)
 snip = [
     "```sh",
     "# rendered by scripts/render-verification.sh from catalogue-policy.yaml; do not edit",
@@ -239,35 +297,18 @@ snip = [
     f"ISSUER='--certificate-oidc-issuer {issuer}'",
     f"BUILD='--certificate-identity {rel}'",
 ]
-if len(vex_roles) > 1:
-    other = [r for r in vex_roles if r != sig_role][0]
-    snip.append(f"RESCAN='--certificate-identity {roles[other]['identity']}'")
+snip += [f"{variable(r)}='--certificate-identity {roles[r]['identity']}'" for r in roles if r in in_steps and r != sig_role]
 snip += [
     "",
     'cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main',
-    'cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \\',
-    "  | jq -r '.payload | @base64d | fromjson | .predicate'      # SBOM",
 ]
-if len(vex_roles) > 1:
-    # Braces, deliberately: `a || b | jq` groups as `a || (b | jq)`, so the
-    # first role's success would print the raw envelope and write nothing.
-    # Measured 2026-09-08 by the consumer smoke test on its first run.
-    snip += [
-        '{ cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" 2>/dev/null \\',
-        '  || cosign verify-attestation $ISSUER $RESCAN --type openvex "$REF"; } \\',
-        "  | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX: releaser or re-attester",
-    ]
-else:
-    snip += [
-        'cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" \\',
-        "  | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX, compiled per digest",
-    ]
+snip += steps
 # One scan step per declared consumer, the authoritative one first (Req 9.11).
 # The scanners suppress a not_affected or fixed statement and show it as such;
 # an affected statement (an accepted risk) suppresses nothing, by design.
 scan_step = {
-    "trivy": 'trivy image --vex openvex.json --show-suppressed --severity {ap} "$REF"',
-    "grype": 'grype "$REF" --vex openvex.json',
+    "trivy": 'trivy image{vex} --show-suppressed --severity {ap} "$REF"',
+    "grype": 'grype "$REF"{vex}',
 }
 ordered = [c for c in consumers if c.get("authoritative")] + [c for c in consumers if not c.get("authoritative")]
 for c in ordered:
@@ -275,7 +316,7 @@ for c in ordered:
     if name not in scan_step:
         print(f"::error::render-verification: no recipe step for consumer {name}; add one beside its adapter (Req 9.11)", file=sys.stderr)
         sys.exit(2)
-    cmd = scan_step[name].format(ap=aperture)
+    cmd = scan_step[name].format(ap=aperture, vex=" --vex openvex.json" if vex_roles else "")
     tag = "# authoritative consumer" if c.get("authoritative") else "# declared consumer, informational"
     snip.append(f"{cmd:<83}{tag}")
 snip += [
