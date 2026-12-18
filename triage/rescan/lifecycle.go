@@ -229,6 +229,39 @@ type sighting struct { // one platform manifest's report on one finding
 	coverage              []coverage
 	unattested            bool // the digest's scan reports were not attested today
 }
+
+// coverageOf is the coverage a suppressed finding carries: an accepted-risk
+// exception is `accepted`, an OpenVEX statement its status; any other
+// suppression covers nothing.
+func coverageOf(f reportFinding) (coverage, bool) {
+	var kind string
+	switch f.Suppressed.Status {
+	case "ignored":
+		kind = "accepted"
+	case "not_affected", "fixed":
+		kind = f.Suppressed.Status
+	default:
+		return coverage{}, false
+	}
+	return coverage{kind: kind, source: f.Suppressed.Source, statement: f.Suppressed.Statement}, true
+}
+
+// state is a finding's whole state on a manifest, as FR-3 compares an
+// earlier attested report with the day's scan: whether it is reported, and
+// the kind and source of every suppression that covers it.
+func (s *sighting) state() string {
+	set := map[string]bool{}
+	for _, c := range s.coverage {
+		set[c.kind+" "+c.source] = true
+	}
+	keys := make([]string, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return fmt.Sprintf("%t %q", s.reported, keys)
+}
+
 type digestRef struct {
 	repo, index string
 	tags        []string
@@ -306,16 +339,9 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 					}
 					return
 				}
-				var kind string
-				switch f.Suppressed.Status {
-				case "ignored":
-					kind = "accepted"
-				case "not_affected", "fixed":
-					kind = f.Suppressed.Status
-				default:
-					return
+				if c, ok := coverageOf(f); ok {
+					s.coverage = append(s.coverage, c)
 				}
-				s.coverage = append(s.coverage, coverage{kind: kind, source: f.Suppressed.Source, statement: f.Suppressed.Statement})
 			})
 			ids := make([]string, 0, len(seen))
 			for id := range seen {
@@ -330,10 +356,19 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			// day's unattested scan on that finding; where they disagree, the
 			// manifest has no evidence on it.
 			if e, ok := in.Earlier[m]; ok && unattested {
-				named := map[string]bool{} // finding id -> reported
-				eachFinding(e.Report, func(f reportFinding) { named[f.ID] = named[f.ID] || f.Reported })
-				for id, reported := range named {
-					if s := seen[id]; s == nil || s.reported != reported {
+				named := map[string]*sighting{} // finding id -> its state on the earlier report
+				eachFinding(e.Report, func(f reportFinding) {
+					if named[f.ID] == nil {
+						named[f.ID] = &sighting{}
+					}
+					if f.Reported {
+						named[f.ID].reported = true
+					} else if c, ok := coverageOf(f); ok {
+						named[f.ID].coverage = append(named[f.ID].coverage, c)
+					}
+				})
+				for id, earlier := range named {
+					if s := seen[id]; s == nil || s.state() != earlier.state() {
 						held[id] = append(held[id], m)
 					}
 				}
