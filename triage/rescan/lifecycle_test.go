@@ -746,3 +746,35 @@ func TestLifecycle_EarlierReportOtherSuppressionDisagrees(t *testing.T) {
 		t.Errorf("#41 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
 	}
 }
+
+// Req 6.53, 6.54, FR-3 (slice 1.4b3): the day's unattested scan can only keep a
+// close, never make one. Where the day's scan has CVE-2026-21728 covered by a
+// VEX statement on a manifest and the earlier attested scan report does not
+// name it at all, the two disagree just as when the earlier report names it
+// differently: otherwise the close would rest on, and cite as its covering
+// artifact, the day's unattested coverage. So #41 is kept, naming the manifest.
+func TestLifecycle_EarlierReportSilentWhereTheDaysScanCovers(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected"))}
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open"}}
+	a := Lifecycle(in)
+	for _, c := range a.Close {
+		if c.Number == 41 {
+			t.Errorf("cert-manager's earlier attested scan report does not name CVE-2026-21728 where the day's unattested scan covers it by a VEX statement, so that manifest has no evidence for the coverage the close would cite and #41 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 41 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#41 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
