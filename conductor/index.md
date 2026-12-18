@@ -24,6 +24,9 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
+| status-record-size_20261218 | pending | medium | [spec](./tracks/status-record-size_20261218/spec.md) | [plan](./tracks/status-record-size_20261218/plan.md) |
+| attest-on-change_20261218 | pending | medium | [spec](./tracks/attest-on-change_20261218/spec.md) | [plan](./tracks/attest-on-change_20261218/plan.md) |
+| per-digest-lifecycle_20261218 | pending | medium | [spec](./tracks/per-digest-lifecycle_20261218/spec.md) | [plan](./tracks/per-digest-lifecycle_20261218/plan.md) |
 | recipe-declared-types_20261217 | completed | low | [spec](./tracks/recipe-declared-types_20261217/spec.md) | [plan](./tracks/recipe-declared-types_20261217/plan.md) |
 | provenance-value-escapes_20261217 | completed | low | [spec](./tracks/provenance-value-escapes_20261217/spec.md) | [plan](./tracks/provenance-value-escapes_20261217/plan.md) |
 | smoke-proof_20261215 | completed | medium | [spec](./tracks/smoke-proof_20261215/spec.md) | [plan](./tracks/smoke-proof_20261215/plan.md) |
@@ -122,3 +125,6 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-17 | provenance-value-escapes_20261217 | Track created at the owner's request of 2026-12-17, from point 2 of #551 (answered A there): the five provenance values held to reach the policy and the recipe as declared (task 25.2) |
 | 2026-12-18 | recipe-declared-types_20261217 | Track completed: the consumer recipe writes one step per declared attestation type from its roles, each role's identity in its own variable, a clash refused by name (#558); the owner's rescan 50204875281 on main ran the recipe green |
 | 2026-12-18 | provenance-value-escapes_20261217 | Track completed: a provenance expectation holding U+0085, U+2028 or U+2029 refused by name, measured first through PyYAML, Kyverno, CEL and jq (#559); the first runs on main green |
+| 2026-12-18 | status-record-size_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council, and redrawn at the owner's correction of that day for 100 to 1,000 images: task 26.1 |
+| 2026-12-18 | attest-on-change_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.2 |
+| 2026-12-18 | per-digest-lifecycle_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.3 |
