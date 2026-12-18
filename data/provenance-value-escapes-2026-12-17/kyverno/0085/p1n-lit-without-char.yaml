@@ -1,0 +1,22 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: p1n-lit-without-char
+spec:
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        ("refs/heads/main" + string(b"\xc2\x85") == "refs/heads/main")
+      message: >-
+        the rendered literal is not the declared value
+      messageExpression: >-
+        "size=" + string(size("refs/heads/main\u0085")) + " bytes=" + string(size(bytes("refs/heads/main\u0085")))

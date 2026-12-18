@@ -1,0 +1,15 @@
+== 0085 p1n
+Applying 1 policy rule(s) to 1 resource(s)...
+│ 1  │ p1n-lit-without-char │      │ default/Pod/payload-pod │ Fail   │        │ size=16 bytes=17 │
+== 0085 p1 raw -v 6
+Non-fatal parsing error for single document error="failed to parse document (failed to parse yaml: error converting YAML to JSON: yaml: line 23: could not find expected ':')" logger=kubectl-kyverno
+== 2028 p1n
+Applying 1 policy rule(s) to 1 resource(s)...
+│ 1  │ p1n-lit-without-char │      │ default/Pod/payload-pod │ Fail   │        │ size=16 bytes=18 │
+== 2028 p1 raw -v 6
+Non-fatal parsing error for single document error="failed to parse document (failed to parse yaml: error converting YAML to JSON: yaml: line 23: could not find expected ':')" logger=kubectl-kyverno
+== 2029 p1n
+Applying 1 policy rule(s) to 1 resource(s)...
+│ 1  │ p1n-lit-without-char │      │ default/Pod/payload-pod │ Fail   │        │ size=16 bytes=18 │
+== 2029 p1 raw -v 6
+Non-fatal parsing error for single document error="failed to parse document (failed to parse yaml: error converting YAML to JSON: yaml: line 23: could not find expected ':')" logger=kubectl-kyverno

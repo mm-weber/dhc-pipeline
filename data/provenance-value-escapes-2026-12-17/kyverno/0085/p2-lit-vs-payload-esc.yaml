@@ -1,0 +1,22 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: p2-lit-vs-payload-esc
+spec:
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        (object.metadata.annotations["dhc-ref"] == "refs/heads/main\u0085")
+      message: >-
+        the rendered literal is not the payload's value
+      messageExpression: >-
+        "size=" + string(size("refs/heads/main\u0085")) + " bytes=" + string(size(bytes("refs/heads/main\u0085")))

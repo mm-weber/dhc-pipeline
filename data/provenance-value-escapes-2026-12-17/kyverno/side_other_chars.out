@@ -1,0 +1,20 @@
+== 00e9 raw kyverno
+Applying 1 policy rule(s) to 1 resource(s)...
+│ 1  │ side-00e9-raw │      │ default/Pod/payload-pod │ Pass   │        │ success │
+== 00e9 raw jq: jq -n '<lit> == ("refs/heads/main" + ([0x00e9] | implode))'
+true
+== 00e9 esc kyverno
+Applying 1 policy rule(s) to 1 resource(s)...
+│ 1  │ side-00e9-esc │      │ default/Pod/payload-pod │ Pass   │        │ success │
+== 00e9 esc jq: jq -n '<lit> == ("refs/heads/main" + ([0x00e9] | implode))'
+true
+== 1f600 raw kyverno
+Applying 1 policy rule(s) to 1 resource(s)...
+│ 1  │ side-1f600-raw │      │ default/Pod/payload-pod │ Pass   │        │ success │
+== 1f600 raw jq: jq -n '<lit> == ("refs/heads/main" + ([0x1f600] | implode))'
+true
+== 1f600 esc kyverno
+Applying 1 policy rule(s) to 1 resource(s)...
+Error: failed to compile policy side-1f600-esc ([<nil>: Internal error: validating policy compiler 1.0 error: failed to compile policy, spec.validations[0].expression: Invalid value: "(\"refs/heads/main\" + string(b\"\\x
+== 1f600 esc jq: jq -n '<lit> == ("refs/heads/main" + ([0x1f600] | implode))'
+true

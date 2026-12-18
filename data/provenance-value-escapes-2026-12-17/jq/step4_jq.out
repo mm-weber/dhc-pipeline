@@ -1,0 +1,99 @@
+== 0085 payload as jq reads it: jq -c '.predicate.buildDefinition.externalParameters.workflow.ref | [length, (explode | .[-1])]' payload.json
+[16,133]
+rc=0
+== 0085 raw literal as jq reads it: jq -nc '<literal> | [length, (explode | .[-1])]'
+[16,133]
+rc=0
+== 0085 raw on payload.json :: jq -es "$(cat prog-raw.jq)" payload.json
+true
+rc=0
+== 0085 raw on payload-envelope.json :: bash tail-raw.sh payload-envelope.json (the README's two jq lines verbatim)
+true
+rc=0
+== 0085 raw on payload-without-char.json :: jq -es "$(cat prog-raw.jq)" payload-without-char.json
+false
+rc=1
+== 0085 raw on payload-without-char-envelope.json :: bash tail-raw.sh payload-without-char-envelope.json (the README's two jq lines verbatim)
+false
+rc=1
+== 0085 esc literal as jq reads it: jq -nc '<literal> | [length, (explode | .[-1])]'
+[16,133]
+rc=0
+== 0085 esc on payload.json :: jq -es "$(cat prog-esc.jq)" payload.json
+true
+rc=0
+== 0085 esc on payload-envelope.json :: bash tail-esc.sh payload-envelope.json (the README's two jq lines verbatim)
+true
+rc=0
+== 0085 esc on payload-without-char.json :: jq -es "$(cat prog-esc.jq)" payload-without-char.json
+false
+rc=1
+== 0085 esc on payload-without-char-envelope.json :: bash tail-esc.sh payload-without-char-envelope.json (the README's two jq lines verbatim)
+false
+rc=1
+== 2028 payload as jq reads it: jq -c '.predicate.buildDefinition.externalParameters.workflow.ref | [length, (explode | .[-1])]' payload.json
+[16,8232]
+rc=0
+== 2028 raw literal as jq reads it: jq -nc '<literal> | [length, (explode | .[-1])]'
+[16,8232]
+rc=0
+== 2028 raw on payload.json :: jq -es "$(cat prog-raw.jq)" payload.json
+true
+rc=0
+== 2028 raw on payload-envelope.json :: bash tail-raw.sh payload-envelope.json (the README's two jq lines verbatim)
+true
+rc=0
+== 2028 raw on payload-without-char.json :: jq -es "$(cat prog-raw.jq)" payload-without-char.json
+false
+rc=1
+== 2028 raw on payload-without-char-envelope.json :: bash tail-raw.sh payload-without-char-envelope.json (the README's two jq lines verbatim)
+false
+rc=1
+== 2028 esc literal as jq reads it: jq -nc '<literal> | [length, (explode | .[-1])]'
+[16,8232]
+rc=0
+== 2028 esc on payload.json :: jq -es "$(cat prog-esc.jq)" payload.json
+true
+rc=0
+== 2028 esc on payload-envelope.json :: bash tail-esc.sh payload-envelope.json (the README's two jq lines verbatim)
+true
+rc=0
+== 2028 esc on payload-without-char.json :: jq -es "$(cat prog-esc.jq)" payload-without-char.json
+false
+rc=1
+== 2028 esc on payload-without-char-envelope.json :: bash tail-esc.sh payload-without-char-envelope.json (the README's two jq lines verbatim)
+false
+rc=1
+== 2029 payload as jq reads it: jq -c '.predicate.buildDefinition.externalParameters.workflow.ref | [length, (explode | .[-1])]' payload.json
+[16,8233]
+rc=0
+== 2029 raw literal as jq reads it: jq -nc '<literal> | [length, (explode | .[-1])]'
+[16,8233]
+rc=0
+== 2029 raw on payload.json :: jq -es "$(cat prog-raw.jq)" payload.json
+true
+rc=0
+== 2029 raw on payload-envelope.json :: bash tail-raw.sh payload-envelope.json (the README's two jq lines verbatim)
+true
+rc=0
+== 2029 raw on payload-without-char.json :: jq -es "$(cat prog-raw.jq)" payload-without-char.json
+false
+rc=1
+== 2029 raw on payload-without-char-envelope.json :: bash tail-raw.sh payload-without-char-envelope.json (the README's two jq lines verbatim)
+false
+rc=1
+== 2029 esc literal as jq reads it: jq -nc '<literal> | [length, (explode | .[-1])]'
+[16,8233]
+rc=0
+== 2029 esc on payload.json :: jq -es "$(cat prog-esc.jq)" payload.json
+true
+rc=0
+== 2029 esc on payload-envelope.json :: bash tail-esc.sh payload-envelope.json (the README's two jq lines verbatim)
+true
+rc=0
+== 2029 esc on payload-without-char.json :: jq -es "$(cat prog-esc.jq)" payload-without-char.json
+false
+rc=1
+== 2029 esc on payload-without-char-envelope.json :: bash tail-esc.sh payload-without-char-envelope.json (the README's two jq lines verbatim)
+false
+rc=1

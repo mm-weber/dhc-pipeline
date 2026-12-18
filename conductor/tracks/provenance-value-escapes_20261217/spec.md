@@ -75,7 +75,7 @@ THE Repository SHALL record the measurement and the change in its ledger and LOG
 
 ## Open questions (the owner's calls)
 
-1. **Refuse or escape.** Drafted: refuse by name, because a line separator in a URL, a path or a ref is a mistake, and a refusal holds in both renderings with one check. The other choice is to escape each value (`ensure_ascii=True`) in both renderings, if FR-1 shows that CEL and jq read ` ` as the character.
+1. **Refuse or escape.** Answered by the owner on 2026-12-18: A, refuse by name, after the measurement (`data/provenance-value-escapes-2026-12-17.md`: written raw, the character makes PyYAML and yamllint stop at a syntax error, Kyverno 1.20.0 drop the whole policy with 0 rules and exit 0, and the smoke test's parser split the provenance step in two; written escaped, every reader gets the value). Drafted: refuse by name, because a line separator in a URL, a path or a ref is a mistake, and a refusal holds in both renderings with one check. The other choice is to escape each value (`ensure_ascii=True`) in both renderings, if FR-1 shows that CEL and jq read ` ` as the character.
 
 ## References
 
