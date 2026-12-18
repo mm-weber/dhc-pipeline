@@ -182,6 +182,11 @@ SUMMARY_CLOSE="$SUMMARY_CLOSE_GOOD"  # the summary step's line closing the group
 # argument by default; case 65 empties it for one variant and restores it.
 LIFECYCLE_RECORD_GOOD='--reattest-record "$OUT/reattest.jsonl"'
 LIFECYCLE_RECORD="$LIFECYCLE_RECORD_GOOD"  # the lifecycle step's argument handing rescan-lifecycle the record
+# The decision step's command before its arguments (Req 6.54; R6; slice
+# 1.5e-L1b). reads_wf writes it by default; case 65b replaces it for one
+# variant and restores it.
+LIFECYCLE_CALL_GOOD='go -C triage/rescan run ./cmd/rescan-lifecycle'
+LIFECYCLE_CALL="$LIFECYCLE_CALL_GOOD"  # the lifecycle step's command, the arguments follow it
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -200,7 +205,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: issue lifecycle, the earlier attested reports' '        id: lifecycle_earlier' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
      '        run: |' '          set -euo pipefail' '          scripts/read-earlier-reports.sh . "$OUT/enumeration.tsv" "$OUT/reattest.jsonl" "$OUT/lifecycle/earlier"' \
      '      - name: issue lifecycle, decided on evidence' '        id: lifecycle' '        if: always()' \
-     '        run: |' '          set -euo pipefail' "          go -C triage/rescan run ./cmd/rescan-lifecycle $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"' \
+     '        run: |' '          set -euo pipefail' "          $LIFECYCLE_CALL $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"' \
      '      - name: issue lifecycle, applied' '        id: lifecycle_apply' "        if: always() && steps.lifecycle.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' '          echo "applying"' \
      '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" \
@@ -1953,6 +1958,23 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 LIFECYCLE_RECORD="$LIFECYCLE_RECORD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (Req 6.54): the lifecycle decision calling rescan-lifecycle without --reattest-record fails naming lifecycle and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle'" "--reattest-record" "(Req 6.54"
+
+# 65b: step lifecycle calls cmd/rescan-lifecycle (Req 6.54; R6; track
+#     per-digest-lifecycle, slice 1.5e-L1b; a follow-up of case 65). Case
+#     65 holds the argument of every command that calls the tool; a step
+#     that calls it nowhere has no such command, so that check alone passes
+#     it with nothing to check. The shape this refuses is the decision's
+#     command replaced by 'true' (LIFECYCLE_CALL), its arguments kept,
+#     --reattest-record among them. Example: an edit that stubs the call
+#     out while debugging and is merged that way; the step then succeeds
+#     every day and no close or reopen is ever decided. It fails naming
+#     step 'lifecycle', cmd/rescan-lifecycle and the requirement,
+#     "(Req 6.54"
+LIFECYCLE_CALL='true'
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_CALL="$LIFECYCLE_CALL_GOOD"
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a step lifecycle that calls rescan-lifecycle nowhere (its command replaced by true) fails naming lifecycle and the tool" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle'" "cmd/rescan-lifecycle" "(Req 6.54"
 
 # 80: the status build is handed the removed list (Req 6.68; R6; PR G, item
 #     42). Step status writes the repositories of catalogue-policy.yaml's
