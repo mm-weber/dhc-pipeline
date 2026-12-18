@@ -31,7 +31,7 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
 - [ ] **1.4 RED and GREEN, the latest attested report (FR-3, FR-4, FR-5), one case each:**
   - [x] **1.4a** (7d414bfe, 6fdbff10) an earlier attested report that agrees with the day's scan on the finding counts: the close applies, its comment naming the report's manifest, time and versions
   - [x] **1.4b** (6a2c1ad0, b5620c3c) held per finding (FR-4): on the failed digest, an earlier report that disagrees with the day's scan on one finding (reported where the day's scan has it absent) and agrees on another: the first close kept, its reason naming the manifest, the second applied
-  - [ ] **1.4b2** a suppression of another kind or source counts as disagreement
+  - [x] **1.4b2** (b06d425c, b65f7d0a) a suppression of another kind or source counts as disagreement
   - [ ] **1.4b3** the comparison both ways: a finding the day's scan names (suppressed) that the earlier report does not name counts as disagreement, so a close never cites the day's unattested coverage (found by the GREEN agent of 1.4b)
   - [ ] **1.4a2** a covered close names the earlier report it counted, as an absent close does (a guard: 1.4a's GREEN wrote it into both comment builders; proved by mutation)
   - [ ] **1.4c** an earlier report whose database predates the issue's filing keeps (issues read with their filing time)
