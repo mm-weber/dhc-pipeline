@@ -552,6 +552,57 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      digest line said "not re-attested today" and the rows read as that day's: under the
      13.1.11 digest grafana's card showed the fifteen findings computed on 13.1.7 the day
      before.
+   - **As built, corrected 2026-12-18 (task 26.3, track per-digest-lifecycle_20261218)**:
+     the hold above was catalogue-wide, and the measurement found it holding evidence no
+     failure had touched. Over the 125 rescans since it was built (#189) it fired twice,
+     both in run 48740732431 on 2026-12-11, each time on one action, the close of #460;
+     in attempt 1 the one supported digest that failed was grafana's, at its OpenVEX
+     attestation, so every report the close cites was attested, and the close still
+     waited 11 h 40 min. A close is a claim over every supported digest (Req 6.52, 6.53;
+     #460's comment cites all seven), so at a hundred images a rule that needs every
+     supported report attested on the same day would hold every close on most days. The
+     owner's answers of 2026-12-18, after the second scalability council: 1 C, the latest
+     attested report as each platform manifest's evidence; 2 no earlier report for a
+     digest not scanned completely; 3 the size of a close comment as task 26.4. The rule
+     now: the decision (step `lifecycle`) runs after the re-attestation and reads its
+     record itself (`cmd/rescan-lifecycle --reattest-record`, through
+     `inputs.LoadReattestRecord`, which refuses a line cut off by file and line; without
+     the record the tool refuses to run and writes no action). Before it, for each supported digest whose re-attestation
+     failed at `definition unreadable` or `scan report attestation`, the step
+     `lifecycle_earlier` (`scripts/read-earlier-reports.sh`) reads the scan report
+     attested earlier to each of its platform manifests, only through
+     `cosign verify-attestation --type vuln --offline` against the policy's role
+     identities (Req 6.58; offline, no call to the transparency log, measured
+     2026-12-18), and names a manifest with none in a warning. That report is the
+     manifest's evidence on a finding (`--earlier`) only where it agrees with the day's
+     scan on that finding (absent, reported, or suppressed with the same kind and source,
+     compared both ways) and, for a close, its vulnerability database was updated on or
+     after the day the finding's issue was filed (gh's `createdAt`, which step
+     `lifecycle_evidence` now asks for; an unknown filing time counts no earlier report).
+     Where it does not count, that finding's issue is held, kept open or its reopen
+     waiting, named in the `held` list of `actions.json` and in one
+     `::error::issue lifecycle: #<n> (<id>) held: <reason>` line each; every other action
+     of the day is decided and applied, and a close that counted an earlier report names
+     it in its comment (the manifest, the time its signed record was made, the scanner
+     and database versions). A failure at the OpenVEX document (`previous document
+     unreadable`, `previous documents merge`, `compile`, `openvex attestation`) holds
+     nothing, the scan reports having been attested before it, and neither does a
+     failure of a digest that is not supported. The apply step reads no record and
+     withholds nothing: it runs only when the decision succeeded and applies what was
+     decided; on such a day the run is red all the same, the re-attestation step naming
+     the digests. A digest not scanned completely still
+     keeps every open issue open, as before. No criterion is reworded: the evidence stays
+     an attested scan report, and the day's unattested scan can only keep a close, never
+     make one. The evidence: `data/per-digest-lifecycle-2026-12-18.md`, the measurement,
+     the offline read and a drill on the catalogue's live attested data, read only (a
+     failed grafana digest with its earlier reports decides the same closes as an attested
+     one, #460 `resolved:accepted` in the drill's copy of the issue list, where #460 was
+     set open; without them only #460 is held); the suites `triage/rescan/lifecycle_test.go`
+     and `scripts/read-earlier-reports_test.sh`; and rule R6 of `lint-rescan-reads.sh`,
+     cases 65, 65b, 65c and 65d, whose part that ran the apply step's jq read of the record
+     (cases 65 to 79) is retired, held now by the Go tests
+     `TestLoadReattestRecord_RefusesALineCutOff` and
+     `TestRescanLifecycle_ReadsTheRecordAndTheEarlierReports`.
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open
@@ -1464,9 +1515,11 @@ The rescan is drawn in [the daily rescan and triage lane](../../docs/lanes.md#th
 with its provenance check in [SLSA provenance, in the daily rescan](../../docs/lanes.md#in-the-daily-rescan),
 the consumer checks in [held true every day](../../docs/lanes.md#held-true-every-day) and the posture checks
 in [posture](../../docs/lanes.md#posture-rulesets-reporting-revocations). Two rules in it carry the design.
-The issue lifecycle is decided before the re-attestation and applied only after it, and
-withheld whole, by digest name, on a day any digest's re-attestation failed (6.54,
-review D2). Every step after the scan runs under `always()` with its producer's outcome as
+The issue lifecycle is decided and applied only after the re-attestation, and on a day a
+supported digest's scan reports were not attested it holds, by name, only the closes and
+reopens for which a manifest of that digest has no evidence that counts, the report
+attested to it earlier counting where it agrees with the day's scan (6.54, review D2;
+task 26.3, 2026-12-18). Every step after the scan runs under `always()` with its producer's outcome as
 its only condition, refusing by name on a missing input (review D1); the run fails once,
 naming every promise not kept that day.
 
@@ -1489,7 +1542,8 @@ cve issues, the map of the open ones for the compile and the ids of every filed 
 closed, for the dedup (mode `filed`, finding F76, Req 6.65: a finding whose issue was closed
 is never filed again, the lifecycle reopens that issue on an attested day), go through
 `scripts/open-cve-issues.sh`: retried, then the step fails by name and leaves no file. On
-a day the map read fails nothing is attested or re-attested, so the lifecycle withholds and
+a day the map read fails nothing is attested or re-attested, so the lifecycle decides
+nothing (without the re-attestation record its decision refuses to run) and
 no status and no page are published, while new issues are still filed when the dedup's read
 succeeds; on a day the dedup's read fails no issue is filed, and the status and the page still run.
 
@@ -1643,7 +1697,10 @@ scanned and tiered against valkey's exception file. The effect was latent: on 20
   next digest; downstream it is a digest with missing reports, as for a failed compile.
   `reattest.sh` asks the same helper for every digest that has its reports, before it
   attests anything; a refusal there fails that digest by name (record
-  `failed:"definition unreadable"`), and the lifecycle withholds that day. A digest without
+  `failed:"definition unreadable"`), and for a supported digest the lifecycle counts the
+  scan report attested earlier to each of its platform manifests where it agrees with
+  the day's scan, holding by name each close or reopen where none counts (since
+  2026-12-18, task 26.3; before, it withheld the whole day). A digest without
   a build record is refused every day, since a published digest is never rebuilt. The refusals
   of a definition that does not exist or publishes elsewhere come only while another
   definition directory still publishes to that repository: the enumeration takes its
@@ -2522,9 +2579,9 @@ ports:
 | kind flake / timeout | no automatic retry (matrix `fail-fast: false` isolates components; rerun is manual); diagnostic logs uploaded as artifacts | 5.7 |
 | Trivy DB outage | PR gate hard-fails (retryable); daily rescan skips and counts each platform manifest whose scan failed, and its last step fails the run naming each one; no issue is filed for the outage | 6, 2.22 |
 | The VEX compile of a digest fails in the daily rescan | one error line names the digest; none of its platform manifests is scanned without its VEX, each is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan | 2.22, 6.3, 6.42 |
-| The definition of a digest cannot be read from its build record in the daily rescan: the index lists no attestation manifest, a platform manifest has no build record or an attestation manifest refers to a digest the index does not list, the index, an attestation manifest or the statement is not of the expected shape, an attestation manifest has no provenance layer or more than one, a digest is not `sha256:<64 hex>`, the field is missing or empty, the platforms disagree, the value is not `image/<one name>`, the named definition does not exist or publishes to another repository, a registry read still fails after its retries, or the registry says it does not hold the reference (refused at once, no retry) | `scripts/definition-of.sh` names the reason in one error line and the scan step names the digest in another; nothing is compiled or scanned under a guessed name, each of its platform manifests is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan. When the scan step could read it and the re-attestation's own read fails, `scripts/reattest.sh` fails that digest by name before it attests anything for it; red run, the lifecycle and the status withheld that day | 2.22, 6.3, 6.42; 6.38, 6.41, 6.51 |
-| A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run; the lifecycle withheld that day; the status, the issue and the page built for every definition, that digest shown not re-attested today and its findings held (since F71, 2026-12-05) and marked held | 6.40, 6.58, 6.63 |
-| An attestation write to the transparency log still fails in the daily re-attestation after its retries (cosign's own four tries, three attempts 15 seconds apart) | the re-attestation fails that digest by name and its earlier attestation stands; red run; the lifecycle withheld that day; the status, the issue and the page built for every definition, that digest shown not re-attested today and its repository's held findings marked held since the day their clocks were last computed, with the reason. Seen first on 2026-12-11, run 48740732431: six digests, 53 writes tried again | 6.42, 6.43, 6.54, 6.63 |
+| The definition of a digest cannot be read from its build record in the daily rescan: the index lists no attestation manifest, a platform manifest has no build record or an attestation manifest refers to a digest the index does not list, the index, an attestation manifest or the statement is not of the expected shape, an attestation manifest has no provenance layer or more than one, a digest is not `sha256:<64 hex>`, the field is missing or empty, the platforms disagree, the value is not `image/<one name>`, the named definition does not exist or publishes to another repository, a registry read still fails after its retries, or the registry says it does not hold the reference (refused at once, no retry) | `scripts/definition-of.sh` names the reason in one error line and the scan step names the digest in another; nothing is compiled or scanned under a guessed name, each of its platform manifests is recorded as unscanned and counted as failed, and the scan goes on with the next digest; the last step fails the run naming each one, the re-attestation skips that digest that day and the lifecycle sees incomplete evidence, as for a failed scan. When the scan step could read it and the re-attestation's own read fails, `scripts/reattest.sh` fails that digest by name before it attests anything for it; red run, the status withheld that day; for a supported digest the lifecycle counts the scan report attested earlier to each of its platform manifests where it agrees with the day's scan and holds by name each close or reopen where none counts, every other action applied (since 2026-12-18, task 26.3; before, the whole day's lifecycle was withheld) | 2.22, 6.3, 6.42; 6.38, 6.41, 6.51 |
+| A previous OpenVEX document the registry shows on a digest, or cannot say whether the digest carries one, cannot be read through verification | the read is made up to three times; then the re-attestation fails that digest by name and does not re-attest its document; red run; the lifecycle holds nothing for it, its scan reports having been attested before the read (since 2026-12-18, task 26.3; before, the whole day's lifecycle was withheld); the status, the issue and the page built for every definition, that digest shown not re-attested today and its findings held (since F71, 2026-12-05) and marked held | 6.40, 6.58, 6.63 |
+| An attestation write to the transparency log still fails in the daily re-attestation after its retries (cosign's own four tries, three attempts 15 seconds apart) | the re-attestation fails that digest by name and its earlier attestation stands; red run; when the write was a supported digest's scan report, the lifecycle counts the report attested earlier to each of its platform manifests where it agrees with the day's scan and holds by name each close or reopen where none counts, and when it was an OpenVEX document it holds nothing (since 2026-12-18, task 26.3; before, the whole day's lifecycle was withheld); the status, the issue and the page built for every definition, that digest shown not re-attested today and its repository's held findings marked held since the day their clocks were last computed, with the reason. Seen first on 2026-12-11, run 48740732431: six digests, 53 writes tried again | 6.42, 6.43, 6.54, 6.63 |
 | The cve issues cannot be read (the map of the open ones for the compile, or the ids of every filed one, open or closed, for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the dedup's read succeeds; without the dedup's read no issue is filed that day | 6.3, 6.37, 6.65 |
 | The month's status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47, 6.67 |
 | The lookup cannot answer without losing or splitting a month's history: more than one issue carries the status marker without a month marker, a month marker is not `YYYY-MM`, two issues name one month, an issue names a month later than the run's, or the month's issue is closed | the lookup step fails naming each issue and picks none; no status or page that day, every day until the owner has removed the extra markers, corrected the marker or reopened the month's issue | 6.46, 6.47, 6.67 |

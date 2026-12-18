@@ -6452,3 +6452,73 @@ against a supported full-release digest, and at "invariants (Req 2.21,
 2.24, 6.44, 6.51)". Tracks recipe-declared-types_20261217 (#556, #558) and
 provenance-value-escapes_20261217 (#556, #559) are complete, and with them
 task group 25.
+
+## 2026-12-18: a failed re-attestation holds only the findings its evidence bears on (task 26.3)
+
+**Measured first** (`data/per-digest-lifecycle-2026-12-18.md`): until
+today the step "issue lifecycle, applied" applied nothing, no close, reopen
+or relabel for any issue, on a day the re-attestation of any digest
+failed. Over the 125 rescans since that hold was built (#189, 2026-09-09)
+it fired twice, both in run 48740732431 on 2026-12-11 (attempts 1 and 2),
+each time holding one action, the close of #460. In attempt 1 the one
+supported digest that failed was grafana's, at its OpenVEX attestation:
+every scan report the close cites was attested, and the close still waited
+11 h 40 min for attempt 3. 9 of that day's 11 failed digests were OpenVEX
+failures or digests no supported release points at, which no lifecycle
+action reads. A close is a claim over every supported digest (Req 6.52,
+6.53; #460's comment cites all seven), so a rule that needs every supported
+report attested on the same day would hold every close on most days once
+the catalogue grows.
+
+**Decided** by the owner on 2026-12-18, after the second scalability
+council: 1 C, the latest attested report as each platform manifest's
+evidence, the narrowing to the failed digest built as its first slices; 2
+no earlier report stands in for a digest not scanned completely; 3 the size
+of a close comment, which names every supported digest examined, is task
+26.4.
+
+**Built** test first (track per-digest-lifecycle_20261218). The decision
+runs after the re-attestation and reads its record itself
+(`cmd/rescan-lifecycle --reattest-record`; a line cut off is refused by file
+and line, and without the record nothing is decided). For a supported digest
+whose re-attestation failed at `definition unreadable` or `scan report
+attestation`, the new step "issue lifecycle, the earlier attested reports"
+(`scripts/read-earlier-reports.sh`) reads the scan report attested earlier
+to each of its platform manifests through
+`cosign verify-attestation --type vuln --offline`, measured to need no call
+to the transparency log. That report counts on a finding only where it
+agrees with the day's scan, compared both ways, and, for a close, its
+database is as new as the day the issue was filed (gh's `createdAt`). Where
+it does not count, the issue is held, named in an
+`::error::issue lifecycle: #<n> (<id>) held:` line; every other action
+applies, and a close that counted an earlier report names it in its
+comment. A failure at the OpenVEX document, or of a digest not supported,
+holds nothing. The apply step no longer reads the record, and the summary
+counts `held (evidence missing on a manifest)`. Rule R6 of
+`lint-rescan-reads.sh` holds the wiring (cases 65, 65b, 65c, 65d); its run
+of the apply step's jq read of the record (cases 65 to 79) is retired, held
+now by `TestLoadReattestRecord_RefusesALineCutOff` and
+`TestRescanLifecycle_ReadsTheRecordAndTheEarlierReports`.
+
+**The drill**, from the devcontainer on the catalogue's live attested data,
+read only (nothing attested, no issue touched): the seven supported digests
+of rescan run 50299952213 and their 14 platform manifests, each manifest's
+report as attested that afternoon standing in for the day's scan, and the
+48 cve issues, #460 set open in the drill's copy so that one close stood to
+be decided. With every digest attested, and with grafana's supported digest
+failed at its scan reports and its two earlier reports read by the real
+script, the tool decided the same close in both, #460 `resolved:accepted`,
+the second's comment naming both earlier reports; given no earlier report,
+it held #460 alone, by name. Under the rule before, both failure runs would have applied
+nothing at all. Two helpers stood in for what the devcontainer cannot
+reach: Sigstore's trust root read through GitHub, and a tunnel pinning
+ghcr.io's address.
+
+**Not done.** A digest not scanned completely still keeps every open issue
+open, as before (the owner's answer 2: a failed scan is retried and alerted
+on with the sharding of the rescan). The size of a close comment is task
+26.4.
+
+**What reads it**: the first rescan on main whose re-attestation fails,
+which shows whether the read of the earlier reports verifies on a runner
+and which actions the decision held.
