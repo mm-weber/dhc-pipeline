@@ -778,3 +778,30 @@ func TestLifecycle_EarlierReportSilentWhereTheDaysScanCovers(t *testing.T) {
 		t.Errorf("#41 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
 	}
 }
+
+// Req 6.53, FR-5 (slice 1.4a2): a close resting on coverage that counts a scan
+// report attested before that day names that report in its comment, just as a
+// close on absence does: the time it was attested and its scanner and database
+// versions. Here cert-manager's earlier attested scan report and the day's
+// unattested scan cover CVE-2026-21728 by the same not_affected VEX statement,
+// so they agree, #41 closes as not_affected, and its comment names the earlier
+// report it counted.
+func TestLifecycle_CoveredCloseNamesTheEarlierReport(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected"))}
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected")), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open"}}
+	c := closeFor(t, Lifecycle(in), 41)
+	if c.Label != "resolved:not_affected" {
+		t.Errorf("a not_affected statement covers it in both reports: not_affected; got %+v", c)
+	}
+	for _, want := range []string{"2026-09-04T06:41:12Z", "0.71.0", "2026-09-03T12:00:00Z"} {
+		if !strings.Contains(c.Comment, want) {
+			t.Errorf("the covered close of #41 names the earlier report it counted, %q missing from %q", want, c.Comment)
+		}
+	}
+}
