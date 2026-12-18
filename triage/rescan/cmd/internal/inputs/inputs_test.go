@@ -469,3 +469,34 @@ func TestCountSuperseded(t *testing.T) {
 		t.Errorf("an absent enumeration is an error")
 	}
 }
+
+// A failed line for a digest no supported release points at sets nothing on
+// the supported digest of the same repository (Req 6.52, FR-2; slice 1.3c).
+// The record covers every tag-referenced digest, older releases included, and
+// on 2026-12-11 four of the six failed digests of the first attempt were older
+// Grafana and cert-manager digests while only one supported digest failed. The
+// older digest's line comes last, so a record matched by repository alone
+// would let it mark the supported digest as failed.
+func TestLoadReattestRecord_FailedLineOfAnOlderDigestSetsNothing(t *testing.T) {
+	const (
+		grafana   = "ghcr.io/mm-weber/dhc/grafana"
+		supported = "sha256:4c1d2acf6fbf654a3289b370f2891c1869d9b0f82bb4c9a2e18e859e578a86cd"
+		older     = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+	)
+	lines := []string{
+		`{"repository":"` + grafana + `","digest":"` + supported + `","status":"supported","reattested":true,"differs":true,"retries":0}`,
+		`{"repository":"` + grafana + `","digest":"` + older + `","failed":"scan report attestation","retries":0}`,
+	}
+	record := filepath.Join(t.TempDir(), "reattest.jsonl")
+	if err := os.WriteFile(record, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ds := []rescan.SupportedDigest{{Repository: grafana, Digest: supported}}
+	if err := LoadReattestRecord(record, ds); err != nil {
+		t.Fatalf("the supported digest has its line: %v", err)
+	}
+	if ds[0].Attestation != rescan.DigestAttested || ds[0].AttestationFailed != "" {
+		t.Errorf("%s@%s, re-attested, with a failed line for the older %s: want attestation %q, failed %q; got %q, %q",
+			grafana, supported, older, rescan.DigestAttested, "", ds[0].Attestation, ds[0].AttestationFailed)
+	}
+}
