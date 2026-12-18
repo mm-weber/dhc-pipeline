@@ -372,6 +372,13 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 						held[id] = append(held[id], m)
 					}
 				}
+				// A finding the day's scan names where the earlier report
+				// names nothing disagrees too.
+				for id := range seen {
+					if named[id] == nil {
+						held[id] = append(held[id], m)
+					}
+				}
 			}
 		}
 		// FR-3: the failed `--replace` wrote nothing over the scan reports
