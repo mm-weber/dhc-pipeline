@@ -36,7 +36,7 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
   - [x] **1.4a2** (bc12ea2b; a guard, proved by mutation: the line taken out of `closeCovered` fails it) a covered close names the earlier report it counted, as an absent close does
   - [x] **1.4c** (1e9aca72, ef30e29c) an earlier report whose database predates the issue's filing day keeps (compared by UTC day, as FR-3 says)
   - [ ] **1.4c2** the issues are read with their filing time (`createdAt` of `gh issue list`, read into `CVEIssue.Filed` by `ParseIssuesJSON`)
-  - [ ] **1.4c3** an issue whose filing time is unknown or unreadable: an earlier report does not count for it (fail closed; 1.4c's GREEN still counts it)
+  - [x] **1.4c3** (800d42f9, 897f12df) an issue whose filing time is unknown or unreadable: an earlier report does not count for it (fail closed)
   - [ ] **1.4d** a closed issue whose finding an earlier report and the day's scan both report reopens
 - [ ] **1.5 The read and the wiring, test first:** the verified read of the attested scan reports of the failed supported digests' manifests (a script and its suite, refusing an unverifiable attestation by name; whether cosign verifies from the attestation's own bundle without the log measured here); the decision step after the re-attestation, given the record, the earlier reports and the issues' filing times; the apply step's catalogue-wide hold removed, the run still failed naming the held actions; the workflow lints' cases first
 - [ ] **1.6 The documents and the record:** the design's D2 passage with a dated note; the manual's lifecycle section; ledger rows 6.52, 6.53, 6.57; the LOG entry; tasks 26.3 and 26.4; the drill on the pull request (FR-6)
