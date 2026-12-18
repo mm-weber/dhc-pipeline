@@ -56,6 +56,7 @@ THE Repository SHALL record the measurement, the change and the first rescans af
 ## Dependencies
 
 - None open. Track status-record-size_20261218 touches the same status data; whichever merges second takes the other's shape.
+- The comparison of a day's scan with a manifest's latest attested report, finding by finding, is built first by track per-digest-lifecycle_20261218 (task 26.3, the owner's answer of 2026-12-18 after the second council); this track reuses it rather than building a second one.
 
 ## Risks
 

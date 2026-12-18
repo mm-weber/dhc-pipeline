@@ -1,4 +1,4 @@
-# Implementation plan: A failed re-attestation holds back only the issues its digest bears on
+# Implementation plan: A failed re-attestation holds back only the findings its evidence bears on
 
 **Track ID:** per-digest-lifecycle_20261218
 **Spec:** [spec.md](./spec.md)
@@ -21,10 +21,21 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
 ### Tasks
 
 - [x] **1.1** Measured first: every run with a failed re-attestation, the actions it held, each action's evidence (2026-12-18: `data/per-digest-lifecycle-2026-12-18.md` and its folder; 125 rescans since #189, the hold fired twice, both on 2026-12-11, each on the close of #460; the first touched none of its evidence)
-- [ ] **1.2** The owner's answer to how wide a hold is, with the measurement
-- [ ] **1.3** Held per digest, test first: a failed digest holds its repository's issues, another repository's close applies, an issue naming both is held; the failure names what was held
-- [ ] **1.4** The documents and the record; a run with a failed digest read, or a drill replaying the lifecycle's inputs
-- [ ] **1.5** The pull request; the owner merges (checkpoint)
+- [x] **1.2** The owner's answer to how wide a hold is, with the measurement (2026-12-18, after the second council: 1 C, the latest attested report as each manifest's evidence, B's narrowing as its first slices; 2 no earlier report for a digest not scanned; 3 the close comment's size as task 26.4); the spec rewritten to it before any test
+- [ ] **1.3 RED and GREEN, B's narrowing in the tool (FR-2, FR-4), one case each:**
+  - [ ] **1.3a** the tool reads the re-attestation record; a scan report failure on a supported digest, no earlier report given, keeps the close of a finding absent there, its reason naming the manifest
+  - [ ] **1.3b** an OpenVEX failure on a supported digest keeps nothing
+  - [ ] **1.3c** a failure of a digest not supported keeps nothing
+  - [ ] **1.3d** a relabel applies beside a scan report failure; a closed issue whose only sighting is on a manifest without evidence is not reopened
+  - [ ] **1.3e** one failed digest keeps the close of a finding it lists and applies the close of a finding it does not
+- [ ] **1.4 RED and GREEN, the latest attested report (FR-3, FR-5), one case each:**
+  - [ ] **1.4a** an earlier attested report that agrees with the day's scan on the finding counts: the close applies, its comment naming the report's manifest, time and versions
+  - [ ] **1.4b** an earlier report that disagrees (reported where the day's scan has it absent, or suppressed by another kind or source) keeps
+  - [ ] **1.4c** an earlier report whose database predates the issue's filing keeps (issues read with their filing time)
+  - [ ] **1.4d** a closed issue whose finding an earlier report and the day's scan both report reopens
+- [ ] **1.5 The read and the wiring, test first:** the verified read of the attested scan reports of the failed supported digests' manifests (a script and its suite, refusing an unverifiable attestation by name; whether cosign verifies from the attestation's own bundle without the log measured here); the decision step after the re-attestation, given the record, the earlier reports and the issues' filing times; the apply step's catalogue-wide hold removed, the run still failed naming the held actions; the workflow lints' cases first
+- [ ] **1.6 The documents and the record:** the design's D2 passage with a dated note; the manual's lifecycle section; ledger rows 6.52, 6.53, 6.57; the LOG entry; tasks 26.3 and 26.4; the drill on the pull request (FR-6)
+- [ ] **1.7** The pull request; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -34,6 +45,8 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
 
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
+| 2026-12-18 | 1.2 | No age limit on an earlier attested report, though the second council's verdict named one ("at most N days old") | An earlier report counts only where the day's scan agrees on the finding, so its age adds no check the day's scan does not make; and under track attest-on-change an unchanged manifest keeps a report attested weeks earlier as its normal evidence, which an age limit would refuse every day | Put to the owner in the report of this change; the limit can be added as its own slice if wanted |
+| 2026-12-18 | 1.3 | B is built as the first slices of C, not as an end state | The second council: once reports are attested only on change, "attested today" is false for most manifests by design, so a hold keyed on it alone would keep every close | As the plan above |
 | 2026-12-18 | 1.2 | The drafted answer to open question 1 (a hold by the failed digest's repository) is withdrawn before the owner answers | Its premise, that an issue's evidence is the supported digests of the images it names, holds for Req 6.56's grade but not for the close: `Lifecycle` proves absence and coverage over every supported digest (Req 6.52, 6.53), and #460's close cites all seven; a hold by repository would close on a report that was not attested | Put to the owner again with the measurement and every option, before 1.3 is written |
 
 ---
