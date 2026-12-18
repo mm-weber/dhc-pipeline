@@ -1,0 +1,22 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: p1-lit-vs-bytes-esc
+spec:
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        ("refs/heads/main" + string(b"\xe2\x80\xa8") == "refs/heads/main\u2028")
+      message: >-
+        the rendered literal is not the declared value
+      messageExpression: >-
+        "size=" + string(size("refs/heads/main\u2028")) + " bytes=" + string(size(bytes("refs/heads/main\u2028")))

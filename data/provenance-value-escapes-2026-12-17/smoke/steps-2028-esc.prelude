@@ -1,0 +1,5 @@
+set -euo pipefail
+REF=ghcr.io/mm-weber/dhc/grafana@sha256:46607ae250514e845150142fb10ec1941891684acd0cbd8ea3cc66c202153d01
+ISSUER='--certificate-oidc-issuer https://token.actions.githubusercontent.com'
+BUILD='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main'
+RESCAN='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main'

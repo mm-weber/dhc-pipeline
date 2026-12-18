@@ -1,0 +1,22 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: p4-lit-shape-esc
+spec:
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        (false && "refs/heads/main\u2029" == "refs/heads/main\u2029")
+      message: >-
+        always fails, to print the literal's shape
+      messageExpression: >-
+        "size=" + string(size("refs/heads/main\u2029")) + " bytes=" + string(size(bytes("refs/heads/main\u2029")))
