@@ -652,7 +652,7 @@ func TestLifecycle_EarlierAttestedReportCountsWhereItAgrees(t *testing.T) {
 	in.Digests[1].AttestationFailed = "scan report attestation"
 	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
 		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
-	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
+	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-01T00:00:00Z", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
 	a := Lifecycle(in)
 	c := closeFor(t, a, 22)
 	for _, k := range a.Kept {
@@ -683,7 +683,7 @@ func TestLifecycle_EarlierReportHeldPerFinding(t *testing.T) {
 	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")}), AttestedAt: "2026-09-04T06:41:12Z",
 		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
 	in.Issues = []CVEIssue{
-		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
+		{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-01T00:00:00Z", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
 		{Number: 39, ID: "CVE-2026-56852", State: "open"},
 	}
 	a := Lifecycle(in)
@@ -722,7 +722,7 @@ func TestLifecycle_EarlierReportOtherSuppressionDisagrees(t *testing.T) {
 		in.Digests[1].AttestationFailed = "scan report attestation"
 		in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil, earlier), AttestedAt: "2026-09-04T06:41:12Z",
 			Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
-		in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open"}}
+		in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open", Filed: "2026-09-01T00:00:00Z"}}
 		return in
 	}
 
@@ -794,7 +794,7 @@ func TestLifecycle_CoveredCloseNamesTheEarlierReport(t *testing.T) {
 	in.Digests[1].AttestationFailed = "scan report attestation"
 	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected")), AttestedAt: "2026-09-04T06:41:12Z",
 		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
-	in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open"}}
+	in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open", Filed: "2026-09-01T00:00:00Z"}}
 	c := closeFor(t, Lifecycle(in), 41)
 	if c.Label != "resolved:not_affected" {
 		t.Errorf("a not_affected statement covers it in both reports: not_affected; got %+v", c)
@@ -803,5 +803,37 @@ func TestLifecycle_CoveredCloseNamesTheEarlierReport(t *testing.T) {
 		if !strings.Contains(c.Comment, want) {
 			t.Errorf("the covered close of #41 names the earlier report it counted, %q missing from %q", want, c.Comment)
 		}
+	}
+}
+
+// Req 6.52, 6.54, FR-3 (slice 1.4c): an earlier attested scan report counts on
+// a finding only when its vulnerability database was updated on or after the
+// day that finding's issue was filed, compared by UTC day. A report made with a
+// database that did not yet know the vulnerability says "absent" out of
+// ignorance and proves nothing. Here cert-manager's earlier report was made
+// with a database of 2026-09-03 and #22 was filed on 2026-09-04, so that
+// manifest has no evidence on the finding and #22 is kept, naming the manifest.
+func TestLifecycle_EarlierReportWithAnOlderDatabaseKeeps(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-04T08:00:00Z", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
+	a := Lifecycle(in)
+	for _, c := range a.Close {
+		if c.Number == 22 {
+			t.Errorf("cert-manager's earlier attested scan report was made with a database of 2026-09-03, the day before #22 was filed, so its absence proves nothing and #22 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 22 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#22 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
 	}
 }
