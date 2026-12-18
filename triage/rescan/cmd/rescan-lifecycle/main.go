@@ -8,10 +8,20 @@
 // Usage:
 //
 //	rescan-lifecycle --enumeration <tsv> --reports <dir> --sboms <dir> --issues <json> \
-//	  --aperture CRITICAL,HIGH [--scanner trivy-version.json] [--vex-dir triage/vex] --out actions.json
+//	  --aperture CRITICAL,HIGH [--scanner trivy-version.json] [--vex-dir triage/vex] \
+//	  --reattest-record reattest.jsonl [--earlier <dir>] --out actions.json
 //
 // --issues is `gh issue list --state all --label cve --json number,state,body,labels`.
 // --sboms holds fetch-sboms.sh's output, sha256-<manifest hex>.cdx.json.
+// --reattest-record is scripts/reattest.sh's reattest.jsonl: each digest's
+// attestation is read from its own line (F69, Req 6.64), a digest of the
+// enumeration with no line is an error naming it. It is required: without it
+// no attested evidence is known, so the actions are withheld (no actions.json).
+// --earlier holds scripts/read-earlier-reports.sh's output,
+// sha256-<manifest hex>.vuln.json: the scan report attested to a manifest
+// before today, read through verification (Req 6.58; FR-3). Without it no
+// earlier report is read. The closing line counts the held actions too: the
+// ones kept because evidence on a manifest was missing today (FR-4).
 package main
 
 import (
@@ -35,10 +45,13 @@ func main() {
 	vexDir := flag.String("vex-dir", "", "the OpenVEX source directory, to name covering statements by file (required), absolute (the binary runs under go -C)")
 	labelsFile := flag.String("labels", "", "the policy's resolved labels, grade -> {name,...} JSON (triage-policy.sh resolved-labels) (optional)")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (required)")
+	reattestRecord := flag.String("reattest-record", "", "scripts/reattest.sh's reattest.jsonl; each digest's attestation is read from its line, a digest without one is an error (required; F69, Req 6.64)")
+	earlierDir := flag.String("earlier", "", "scan reports attested before today, sha256-<hex>.vuln.json (scripts/read-earlier-reports.sh) (optional; Req 6.58, FR-3)")
 	outFile := flag.String("out", "", "where to write actions.json (required)")
 	flag.Parse()
 	for _, req := range []struct{ name, value string }{{"--enumeration", *enumeration}, {"--reports", *reportsDir}, {"--sboms", *sbomsDir},
-		{"--issues", *issuesFile}, {"--scanner", *scannerFile}, {"--vex-dir", *vexDir}, {"--aperture", *apertureFlag}, {"--out", *outFile}} {
+		{"--issues", *issuesFile}, {"--scanner", *scannerFile}, {"--vex-dir", *vexDir}, {"--aperture", *apertureFlag},
+		{"--reattest-record", *reattestRecord}, {"--out", *outFile}} {
 		if req.value == "" {
 			fatal(req.name + " is required")
 		}
@@ -47,6 +60,9 @@ func main() {
 	digests, err := inputs.LoadSupported(*enumeration, *reportsDir)
 	if err != nil {
 		fatal(err.Error())
+	}
+	if err := inputs.LoadReattestRecord(*reattestRecord, digests); err != nil {
+		fatal("reattest-record: " + err.Error())
 	}
 	data, err := os.ReadFile(*issuesFile)
 	if err != nil {
@@ -62,6 +78,11 @@ func main() {
 		Digests:    digests,
 		SBOMs:      map[string][]rescan.SBOMComponent{},
 		VEXSources: map[string][]string{},
+	}
+	if *earlierDir != "" {
+		if in.Earlier, err = inputs.LoadEarlier(*earlierDir); err != nil {
+			fatal("earlier: " + err.Error())
+		}
 	}
 	files, _ := filepath.Glob(filepath.Join(*sbomsDir, "sha256-*.cdx.json"))
 	for _, f := range files {
@@ -131,8 +152,8 @@ func main() {
 	if err := os.WriteFile(*outFile, append(out, '\n'), 0o644); err != nil {
 		fatal(err.Error())
 	}
-	fmt.Printf("rescan-lifecycle: %d issue(s) examined over %d supported digest(s), %d SBOM(s): close %d, reopen %d, keep %d\n",
-		len(issues), len(digests), len(in.SBOMs), len(actions.Close), len(actions.Reopen), len(actions.Kept))
+	fmt.Printf("rescan-lifecycle: %d issue(s) examined over %d supported digest(s), %d SBOM(s): close %d, reopen %d, keep %d, held %d\n",
+		len(issues), len(digests), len(in.SBOMs), len(actions.Close), len(actions.Reopen), len(actions.Kept), len(actions.Held))
 }
 
 func warn(format string, a ...any) { fmt.Fprintf(os.Stderr, "rescan-lifecycle: "+format+"\n", a...) }
