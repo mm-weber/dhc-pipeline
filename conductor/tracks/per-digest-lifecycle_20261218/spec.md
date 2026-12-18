@@ -57,7 +57,7 @@ IF a finding has no counted evidence on a supported platform manifest THEN THE S
 
 ### FR-5: A close names the earlier report it counts (Req 6.52, 6.53)
 
-WHEN a close counts a scan report attested before that day THE Scan Pipeline SHALL name in that close's comment that report's manifest, the time it was attested and its scanner and database versions.
+WHEN a close counts a scan report attested before that day THE Scan Pipeline SHALL name in that close's comment that report's manifest, the time its signed record was made and its scanner and database versions.
 
 **Acceptance criteria:**
 

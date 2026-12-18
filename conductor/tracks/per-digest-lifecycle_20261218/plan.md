@@ -38,7 +38,13 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
   - [x] **1.4c2** (7badd14a, 70c0d4b8; the workflow's `gh issue list` asks for `createdAt` in 1.5) the issues are read with their filing time (`createdAt` of `gh issue list`, read into `CVEIssue.Filed` by `ParseIssuesJSON`)
   - [x] **1.4c3** (800d42f9, 897f12df) an issue whose filing time is unknown or unreadable: an earlier report does not count for it (fail closed)
   - [x] **1.4d** (b9fa5f72, 77c22550) a closed issue whose finding an earlier report and the day's scan both report reopens
-- [ ] **1.5 The read and the wiring, test first:** the verified read of the attested scan reports of the failed supported digests' manifests (a script and its suite, refusing an unverifiable attestation by name; whether cosign verifies from the attestation's own bundle without the log measured here); the decision step after the re-attestation, given the record, the earlier reports and the issues' filing times; the apply step's catalogue-wide hold removed, the run still failed naming the held actions; the workflow lints' cases first
+- [ ] **1.5 The read and the wiring, test first:**
+  - [x] **1.5.0** measured first (b5aea915): the read verifies offline from the attestation's own bundle, with no call to the transparency log; cosign still loads its trust root from Sigstore's TUF mirror; the predicate's fields (`data/per-digest-lifecycle-2026-12-18.md`, last section)
+  - [ ] **1.5a** `scripts/read-earlier-reports.sh <root> <enumeration.tsv> <reattest.jsonl> <out-dir>` and its suite, cosign stubbed: for each supported digest the record names as failed at its definition or its scan reports, each of its platform manifests read through `cosign verify-attestation --type vuln --offline` with the identities of the roles that attest `vuln`, the bare predicate written to `<out>/sha256-<hex>.vuln.json`; nothing read for any other digest; an attestation that does not verify named and skipped
+  - [ ] **1.5b** the loader: the predicate files read into `Earlier` (`scanner.result`, `scanner.version`, `scanner.db.version`, `metadata.scanFinishedOn`)
+  - [ ] **1.5c** the tool lists the actions it held on missing evidence apart from the rest, for the apply step to name
+  - [ ] **1.5d** `rescan-lifecycle` takes `--reattest-record` and `--earlier`
+  - [ ] **1.5e** the workflow: `gh issue list` asks for `createdAt`; the read step after the re-attestation; the decision step after it; the apply step's catalogue-wide hold removed, the run still failed naming the held actions; the workflow lints' cases first
 - [ ] **1.6 The documents and the record:** the design's D2 passage with a dated note; the manual's lifecycle section; ledger rows 6.52, 6.53, 6.57; the LOG entry; tasks 26.3 and 26.4; the drill on the pull request (FR-6)
 - [ ] **1.7** The pull request; the owner merges (checkpoint)
 
