@@ -6440,3 +6440,15 @@ renderer refuses such a value with one line naming the key and the character
 by its code point, and writes nothing; under off it reads no expectation, as
 before. The suite's case 9e holds each character under each mode and the
 refusal in a second key. This repository's renderings are unchanged.
+
+## 2026-12-18: the first runs on main after tasks 25.1 and 25.2, both tracks complete
+
+On 91fb6e4, #558's merge: validate run 50201989197, build run 50201989364
+and chart run 50201989368 green. On 08af26a, #559's merge, which holds
+91fb6e4: validate run 50204565146, build run 50204565250 and chart run
+50204565203 green; the owner's dispatched rescan 50204875281 green at its
+step "consumer smoke test (Req 9.13)", which runs the recipe from README.md
+against a supported full-release digest, and at "invariants (Req 2.21,
+2.24, 6.44, 6.51)". Tracks recipe-declared-types_20261217 (#556, #558) and
+provenance-value-escapes_20261217 (#556, #559) are complete, and with them
+task group 25.
