@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # read-earlier-reports.sh <root> <enumeration.tsv> <reattest.jsonl> <out-dir>
 #
-# The scan report attested earlier to each platform manifest of a digest whose
-# re-attestation failed today (track per-digest-lifecycle_20261218, FR-3). The
-# day's record (<reattest.jsonl>) names each such digest with the step that
-# failed; for it the lifecycle tool counts the latest attested report where it
-# agrees with the day's scan, so that report is read here, only through
+# The scan report attested earlier to each platform manifest of a supported
+# digest whose scan reports were not attested today (track
+# per-digest-lifecycle_20261218, FR-3). The day's record (<reattest.jsonl>)
+# names each digest whose re-attestation failed with the step that failed; only
+# a failure at "definition unreadable" or "scan report attestation" leaves the
+# day's scan reports unattested, and only a digest the enumeration lists as
+# supported holds issues. An OpenVEX failure (the four other steps) comes after
+# the day's scan reports were attested, and a superseded digest holds none, so
+# neither is read. For the digests read the lifecycle tool counts the latest
+# attested report where it agrees with the day's scan, so that report is read
+# here, only through
 # `cosign verify-attestation --type vuln --offline` against the role
 # identities catalogue-policy.yaml admits for vuln (Req 6.58). `--offline`
 # keeps cosign from asking the transparency log, whose outage is the reason a
@@ -37,16 +43,17 @@ PY
 [ -n "$ISSUER" ] && [ "${#IDS[@]}" -gt 0 ] || { echo "::error::read-earlier-reports: catalogue-policy.yaml names no issuer or no role that attests vuln (Req 6.58)" >&2; exit 2; }
 mkdir -p "$OUT"
 
-# the digests the record names with a failed step, as <repository>@<digest>
+# the digests the record names as failed at a step that leaves the day's scan
+# reports unattested, as <repository>@<digest>
 declare -A failed=()
 while IFS=$'\t' read -r repo digest; do
   [ -n "$repo" ] && failed["${repo}@${digest}"]=1
-done < <(jq -r 'select((.failed // "") != "") | [.repository, .digest] | @tsv' "$RECORD")
+done < <(jq -r 'select(.failed == "definition unreadable" or .failed == "scan report attestation") | [.repository, .digest] | @tsv' "$RECORD")
 
 declare -A seen=()
-# shellcheck disable=SC2034  # tag and status are the enumeration's columns, unused here
+# shellcheck disable=SC2034  # tag is the enumeration's column, unused here
 while IFS=$'\t' read -r repo tag digest platform manifest status; do
-  [ -n "$repo" ] && [ -n "${failed[${repo}@${digest}]:-}" ] || continue
+  [ -n "$repo" ] && [ "$status" = supported ] && [ -n "${failed[${repo}@${digest}]:-}" ] || continue
   ref="${repo}@${manifest}"
   [ -n "${seen[$ref]:-}" ] && continue
   seen[$ref]=1
