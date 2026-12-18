@@ -23,8 +23,9 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
 - [x] **1.1** Measured first: every run with a failed re-attestation, the actions it held, each action's evidence (2026-12-18: `data/per-digest-lifecycle-2026-12-18.md` and its folder; 125 rescans since #189, the hold fired twice, both on 2026-12-11, each on the close of #460; the first touched none of its evidence)
 - [x] **1.2** The owner's answer to how wide a hold is, with the measurement (2026-12-18, after the second council: 1 C, the latest attested report as each manifest's evidence, B's narrowing as its first slices; 2 no earlier report for a digest not scanned; 3 the close comment's size as task 26.4); the spec rewritten to it before any test
 - [ ] **1.3 RED and GREEN, B's narrowing in the tool (FR-2), one case each:**
-  - [ ] **1.3a** the tool reads the re-attestation record; a scan report failure on a supported digest, no earlier report given, keeps the close of a finding absent there, its reason naming the manifest (a close cites every supported digest, so without an earlier report every close waits, as today)
-  - [ ] **1.3b** an OpenVEX failure on a supported digest keeps nothing
+  - [x] **1.3a** (5638d467, 7a761aa1) the tool reads the re-attestation record; a scan report failure on a supported digest, no earlier report given, keeps the close of a finding absent there, its reason naming the manifest (a close cites every supported digest, so without an earlier report every close waits, as today)
+  - [ ] **1.3a2** a complete scan whose re-attestation failed at `definition unreadable` (the re-attestation reads the build record apart from the scan, so a passing failure of that read leaves nothing attested) keeps the close as 1.3a does
+  - [ ] **1.3b** an OpenVEX failure on a supported digest keeps nothing (held already by 1.3a's narrow test of the kind; proved by mutation)
   - [ ] **1.3c** a failure of a digest not supported keeps nothing (likely held already: the loader keeps supported digests only; proved by mutation if it passes at once)
   - [ ] **1.3d** a closed issue whose only sighting is on a manifest without evidence is not reopened; a kept issue's stale resolved label is still taken off (a guard, proved by mutation if it passes at once)
 - [ ] **1.4 RED and GREEN, the latest attested report (FR-3, FR-4, FR-5), one case each:**
