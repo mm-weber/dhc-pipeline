@@ -890,3 +890,35 @@ func TestParseIssuesJSON_ReadsTheFilingTime(t *testing.T) {
 		t.Errorf("#22's Filed must be gh's createdAt 2026-09-04T08:00:00Z; got %q", issues[0].Filed)
 	}
 }
+
+// Req 6.57, FR-3 (slice 1.4d): a closed issue reopens on a finding reported
+// again in a supported digest's attested scan report. When the day's signing
+// failed at "scan report attestation" but the scan report attested to that
+// platform manifest earlier reports CVE-2026-56852 too, agreeing with the day's
+// scan on it, that earlier report is an attested scan report reporting the
+// finding, so #39 reopens and is not kept.
+func TestLifecycle_ReopenOnAnEarlierReportThatAgrees(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")}), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}}}
+	a := Lifecycle(in)
+	var reopened []ReopenAction
+	for _, r := range a.Reopen {
+		if r.Number == 39 {
+			reopened = append(reopened, r)
+		}
+	}
+	if len(reopened) != 1 {
+		t.Errorf("cert-manager's earlier attested scan report reports CVE-2026-56852 and agrees with the day's scan on it, so it is an attested report of the finding and #39 reopens once; got %+v (kept: %+v)", a.Reopen, a.Kept)
+	}
+	for _, k := range a.Kept {
+		if k.Number == 39 {
+			t.Errorf("#39 reopens on cert-manager's earlier attested scan report, so it is not kept; got %+v", k)
+		}
+	}
+}
