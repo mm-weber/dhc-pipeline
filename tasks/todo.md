@@ -400,9 +400,9 @@ track (`conductor/tracks.md`).
   (validate fails once it passes, the rescan warns 14 days ahead), so this
   line is redundant.
 - 2026-10-29: the valkey-helm fork PAT expires (`/workspace/repos/valkey-helm/.keys/fork.pat`).
-- 2026-12-24: the valkey compat decision's review-by date (re-decided
-  2026-11-23 from 2026-11-24, one month, for upstream #263's rebase onto
-  chart 1.0; 4.8 lapses the day after unless renewed).
+- 2027-03-20: the valkey compat decision's review-by date (re-decided
+  2026-12-18 from 2026-12-24, 92 days, the ceiling, while upstream #263
+  waits for the maintainer; 4.8 lapses the day after unless renewed).
 - 2026-12-05: the hardened-app clone's PAT expires
   (`/workspace/repos/hardened-app/.keys/90d_hardened_app.pat`).
 - 2026-12-11: the last covered day of the 16 grafana exceptions (nine
