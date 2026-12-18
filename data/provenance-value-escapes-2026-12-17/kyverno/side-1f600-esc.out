@@ -1,0 +1,5 @@
+
+Applying 1 policy rule(s) to 1 resource(s)...
+Error: failed to compile policy side-1f600-esc ([<nil>: Internal error: validating policy compiler 1.0 error: failed to compile policy, spec.validations[0].expression: Invalid value: "(\"refs/heads/main\" + string(b\"\\xf0\\x9f\\x98\\x80\") == \"refs/heads/main\\ud83d\\ude00\")": ERROR: <input>:1:53: invalid unicode code point
+ | ("refs/heads/main" + string(b"\xf0\x9f\x98\x80") == "refs/heads/main\ud83d\ude00")
+ | ....................................................^])

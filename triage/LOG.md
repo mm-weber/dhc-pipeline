@@ -6422,3 +6422,21 @@ variable is no shell name. This repository's two blocks are byte for byte
 what they were, held by the suite's case 10a and by `--check`; the suite's
 cases 14 to 21 hold the rest, two of them running a rendered step under
 `set -euo pipefail` with a stand-in cosign.
+
+## 2026-12-18: a provenance value holding a line separator is refused by name (task 25.2)
+
+**Measured first** (2026-12-17, `data/provenance-value-escapes-2026-12-17.md`):
+a provenance expectation holding U+0085, U+2028 or U+2029, written raw by the
+renderer as before, made PyYAML and yamllint stop at a syntax error in the
+rendered policy, made Kyverno 1.20.0 drop the whole policy without a word (0
+rules applied, exit 0), and split the recipe's provenance step in two for the
+consumer smoke test's parser; jq and CEL read the character right when they
+got it, and written as an escape every reader got the declared value.
+
+**Decided** by the owner on 2026-12-18: refuse by name (open question 1, A).
+
+**Built** test first: under `release.provenance` required or report, the
+renderer refuses such a value with one line naming the key and the character
+by its code point, and writes nothing; under off it reads no expectation, as
+before. The suite's case 9e holds each character under each mode and the
+refusal in a second key. This repository's renderings are unchanged.

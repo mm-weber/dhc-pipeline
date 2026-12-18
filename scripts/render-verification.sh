@@ -105,6 +105,15 @@ if prov_mode in ("report", "required"):
         value = expectations.get(name) if isinstance(expectations, dict) else None
         if not isinstance(value, str) or not value:
             refuse(f"verification.provenance.expectations.{name}", "must be a non-empty string")
+        # Task 25.2 (open question 1 answered A, refuse by name): YAML readers
+        # take U+0085, U+2028 and U+2029 for a line break, so written raw any
+        # of them breaks the rendered policy and Kyverno drops the whole policy
+        # (measured 2026-12-17, data/provenance-value-escapes-2026-12-17.md).
+        # Named by code point: the character itself would cut the error line
+        # in two.
+        for char in "\u0085\u2028\u2029":
+            if char in value:
+                refuse(f"verification.provenance.expectations.{name}", f"holds U+{ord(char):04X}, which YAML readers take for a line break, and Kyverno then drops the whole policy")
 
 # cosign --type aliases to the predicateType URLs Kyverno matches on.
 PREDICATE = {

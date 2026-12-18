@@ -1,0 +1,171 @@
+== 0085 p3-payload-vs-bytes :: kyverno apply /r/0085/p3-payload-vs-bytes.yaml --resource /r/0085/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY              │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p3-payload-vs-bytes │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 0085 p5-cel-raw-char :: kyverno apply /r/0085/p5-cel-raw-char.yaml --resource /r/0085/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│─────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY          │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│─────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p5-cel-raw-char │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│─────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 0085 p1-lit-vs-bytes-raw :: kyverno apply /r/0085/p1-lit-vs-bytes-raw.yaml --resource /r/0085/pod.yaml --detailed-results -t --remove-color
+
+Applying 0 policy rule(s) to 1 resource(s)...
+rc=0
+== 0085 p2-lit-vs-payload-raw :: kyverno apply /r/0085/p2-lit-vs-payload-raw.yaml --resource /r/0085/pod.yaml --detailed-results -t --remove-color
+
+Applying 0 policy rule(s) to 1 resource(s)...
+rc=0
+== 0085 p4-lit-shape-raw :: kyverno apply /r/0085/p4-lit-shape-raw.yaml --resource /r/0085/pod.yaml --detailed-results -t --remove-color
+
+Applying 0 policy rule(s) to 1 resource(s)...
+rc=0
+== 0085 p1-lit-vs-bytes-esc :: kyverno apply /r/0085/p1-lit-vs-bytes-esc.yaml --resource /r/0085/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY              │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p1-lit-vs-bytes-esc │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 0085 p2-lit-vs-payload-esc :: kyverno apply /r/0085/p2-lit-vs-payload-esc.yaml --resource /r/0085/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│───────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY                │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│───────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p2-lit-vs-payload-esc │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│───────────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 0085 p4-lit-shape-esc :: kyverno apply /r/0085/p4-lit-shape-esc.yaml --resource /r/0085/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│──────────────────│──────│─────────────────────────│────────│────────│──────────────────│
+│ ID │ POLICY           │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE          │
+│────│──────────────────│──────│─────────────────────────│────────│────────│──────────────────│
+│ 1  │ p4-lit-shape-esc │      │ default/Pod/payload-pod │ Fail   │        │ size=16 bytes=17 │
+│────│──────────────────│──────│─────────────────────────│────────│────────│──────────────────│
+rc=1
+== 2028 p3-payload-vs-bytes :: kyverno apply /r/2028/p3-payload-vs-bytes.yaml --resource /r/2028/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY              │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p3-payload-vs-bytes │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 2028 p5-cel-raw-char :: kyverno apply /r/2028/p5-cel-raw-char.yaml --resource /r/2028/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│─────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY          │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│─────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p5-cel-raw-char │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│─────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 2028 p1-lit-vs-bytes-raw :: kyverno apply /r/2028/p1-lit-vs-bytes-raw.yaml --resource /r/2028/pod.yaml --detailed-results -t --remove-color
+
+Applying 0 policy rule(s) to 1 resource(s)...
+rc=0
+== 2028 p2-lit-vs-payload-raw :: kyverno apply /r/2028/p2-lit-vs-payload-raw.yaml --resource /r/2028/pod.yaml --detailed-results -t --remove-color
+
+Applying 0 policy rule(s) to 1 resource(s)...
+rc=0
+== 2028 p4-lit-shape-raw :: kyverno apply /r/2028/p4-lit-shape-raw.yaml --resource /r/2028/pod.yaml --detailed-results -t --remove-color
+
+Applying 0 policy rule(s) to 1 resource(s)...
+rc=0
+== 2028 p1-lit-vs-bytes-esc :: kyverno apply /r/2028/p1-lit-vs-bytes-esc.yaml --resource /r/2028/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY              │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p1-lit-vs-bytes-esc │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 2028 p2-lit-vs-payload-esc :: kyverno apply /r/2028/p2-lit-vs-payload-esc.yaml --resource /r/2028/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│───────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY                │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│───────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p2-lit-vs-payload-esc │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│───────────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 2028 p4-lit-shape-esc :: kyverno apply /r/2028/p4-lit-shape-esc.yaml --resource /r/2028/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│──────────────────│──────│─────────────────────────│────────│────────│──────────────────│
+│ ID │ POLICY           │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE          │
+│────│──────────────────│──────│─────────────────────────│────────│────────│──────────────────│
+│ 1  │ p4-lit-shape-esc │      │ default/Pod/payload-pod │ Fail   │        │ size=16 bytes=18 │
+│────│──────────────────│──────│─────────────────────────│────────│────────│──────────────────│
+rc=1
+== 2029 p3-payload-vs-bytes :: kyverno apply /r/2029/p3-payload-vs-bytes.yaml --resource /r/2029/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY              │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p3-payload-vs-bytes │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 2029 p5-cel-raw-char :: kyverno apply /r/2029/p5-cel-raw-char.yaml --resource /r/2029/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│─────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY          │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│─────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p5-cel-raw-char │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│─────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 2029 p1-lit-vs-bytes-raw :: kyverno apply /r/2029/p1-lit-vs-bytes-raw.yaml --resource /r/2029/pod.yaml --detailed-results -t --remove-color
+
+Applying 0 policy rule(s) to 1 resource(s)...
+rc=0
+== 2029 p2-lit-vs-payload-raw :: kyverno apply /r/2029/p2-lit-vs-payload-raw.yaml --resource /r/2029/pod.yaml --detailed-results -t --remove-color
+
+Applying 0 policy rule(s) to 1 resource(s)...
+rc=0
+== 2029 p4-lit-shape-raw :: kyverno apply /r/2029/p4-lit-shape-raw.yaml --resource /r/2029/pod.yaml --detailed-results -t --remove-color
+
+Applying 0 policy rule(s) to 1 resource(s)...
+rc=0
+== 2029 p1-lit-vs-bytes-esc :: kyverno apply /r/2029/p1-lit-vs-bytes-esc.yaml --resource /r/2029/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY              │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p1-lit-vs-bytes-esc │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│─────────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 2029 p2-lit-vs-payload-esc :: kyverno apply /r/2029/p2-lit-vs-payload-esc.yaml --resource /r/2029/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│───────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ ID │ POLICY                │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE │
+│────│───────────────────────│──────│─────────────────────────│────────│────────│─────────│
+│ 1  │ p2-lit-vs-payload-esc │      │ default/Pod/payload-pod │ Pass   │        │ success │
+│────│───────────────────────│──────│─────────────────────────│────────│────────│─────────│
+rc=0
+== 2029 p4-lit-shape-esc :: kyverno apply /r/2029/p4-lit-shape-esc.yaml --resource /r/2029/pod.yaml --detailed-results -t --remove-color
+
+Applying 1 policy rule(s) to 1 resource(s)...
+│────│──────────────────│──────│─────────────────────────│────────│────────│──────────────────│
+│ ID │ POLICY           │ RULE │ RESOURCE                │ RESULT │ REASON │ MESSAGE          │
+│────│──────────────────│──────│─────────────────────────│────────│────────│──────────────────│
+│ 1  │ p4-lit-shape-esc │      │ default/Pod/payload-pod │ Fail   │        │ size=16 bytes=18 │
+│────│──────────────────│──────│─────────────────────────│────────│────────│──────────────────│
+rc=1

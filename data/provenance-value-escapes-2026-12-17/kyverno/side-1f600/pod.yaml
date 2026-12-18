@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: payload-pod
+  namespace: default
+  annotations:
+    dhc-ref: "refs/heads/main\u2028"
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/mm-weber/dhc/grafana@sha256:46607ae250514e845150142fb10ec1941891684acd0cbd8ea3cc66c202153d01

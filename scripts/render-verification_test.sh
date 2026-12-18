@@ -872,6 +872,95 @@ predicate verification.provenance.predicate_type
 EOF
 rm -f "$OFF_REF"
 
+# 9e (task 25.2, slice 1.3; Req 2.28, 7.8; spec FR-2, open question 1
+#     answered A, refuse by name): a declared expectation holding a character
+#     that YAML 1.1 reads as a line break is refused in the form case 9d holds
+#     for a faulty declaration. Written raw into the policy's block scalar and
+#     the recipe's jq line, the character makes PyYAML and yamllint stop at a
+#     syntax error, Kyverno 1.20.0 drop the whole policy with 0 rules and exit
+#     0, and the smoke test's parser split the provenance step in two
+#     (measured 2026-12-17, data/provenance-value-escapes-2026-12-17.md). The
+#     ref is declared as refs/heads/main followed by the character, through
+#     YAML's \u escape in a double-quoted scalar, the one way the measurement
+#     found every such character declared as written; the declaration is read
+#     back before the verdict is judged. Under required and under report: exit
+#     2, one error line naming the dotted key and the character by its code
+#     point (U+XXXX), the character itself nowhere in the output (raw, it cuts
+#     that line in two for str.splitlines), no traceback, policies/ empty and
+#     both documents keeping their stale snippet. Under off the renderer reads
+#     no expectation, so, as in case 9d, the declaration is no error: the
+#     policy is the one rendered under off with no declaration, and no
+#     rendered file holds the character.
+prov_root off absent
+"$RENDER" "$SB" >/dev/null 2>&1
+CHAR_OFF_REF=$(mktemp); cp "$POL" "$CHAR_OFF_REF" 2>/dev/null
+key=verification.provenance.expectations.ref
+while read -r point; do
+  char=$(python3 -c 'import sys; sys.stdout.buffer.write(chr(int(sys.argv[1], 16)).encode("utf-8"))' "$point")
+  for m in required report off; do
+    prov_root "$m"
+    sed -i "s#^      ref: refs/heads/stable\$#      ref: \"refs/heads/main\\\\u$point\"#" "$SB/catalogue-policy.yaml"
+    declared=$(python3 -c 'import sys, yaml; v = yaml.safe_load(open(sys.argv[1]))["verification"]["provenance"]["expectations"]["ref"]; print(len(v), "U+%04X" % ord(v[-1]), v[:-1])' "$SB/catalogue-policy.yaml" 2>&1)
+    if [ "$declared" != "16 U+$point refs/heads/main" ]; then
+      fail "provenance $m: the policy file declares the ref as refs/heads/main followed by U+$point" "read back: $declared"
+      continue
+    fi
+    out=$("$RENDER" "$SB" 2>&1); rc=$?
+    wrong=()
+    if [ "$m" = off ]; then
+      [ "$rc" -eq 0 ] || wrong+=("exit=$rc, wanted 0")
+      { [ -s "$CHAR_OFF_REF" ] && cmp -s "$POL" "$CHAR_OFF_REF"; } || wrong+=("the policy is not the one rendered under off without a declaration" "$(diff "$CHAR_OFF_REF" "$POL" 2>&1)")
+      hits=$(LC_ALL=C grep -lF "$char" "$POL" "$SB/policies/restrict-registries.yaml" "$SB/README.md" "$SB/docs/user-manual.md" 2>/dev/null)
+      [ -z "$hits" ] || wrong+=("rendered files holding the character: $(tr '\n' ' ' <<<"$hits")")
+      name="provenance off: a ref holding U+$point is no error, the policy the one rendered under off without a declaration, the character in no rendered file"
+      if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}" "$out"; fi
+      continue
+    fi
+    errs=$(grep '^::error::render-verification: ' <<<"$out")
+    [ "$rc" -eq 2 ] || wrong+=("exit=$rc, wanted 2")
+    [ "$(grep -c . <<<"$errs")" = "1" ] || wrong+=("$(grep -c . <<<"$errs") error line(s) of the script's own, wanted 1")
+    grep -E "(^|[^A-Za-z0-9_.])$(sed 's/\./\\./g' <<<"$key")([^A-Za-z0-9_.]|\.?\$)" <<<"$errs" | grep -qF "U+$point" || wrong+=("no error line names both $key and U+$point")
+    LC_ALL=C grep -qF "$char" <<<"$out" && wrong+=("the output holds the character raw")
+    grep -qF "Traceback" <<<"$out" && wrong+=("the output holds a Python traceback")
+    name="provenance $m: a ref holding U+$point is refused with exit 2, one error line naming $key and U+$point, the character not raw, no traceback"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}" "$out"; fi
+    wrong=()
+    [ -z "$(ls -A "$SB/policies")" ] || wrong+=("policies/ holds: $(ls -A "$SB/policies" | tr '\n' ' ')")
+    for f in README.md docs/user-manual.md; do grep -qF "stale snippet" "$SB/$f" || wrong+=("$f lost its stale snippet"); done
+    name="provenance $m: a ref holding U+$point writes nothing, policies/ empty and both documents keeping their stale snippet"
+    if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
+  done
+done <<'EOF'
+2028
+0085
+2029
+EOF
+rm -f "$CHAR_OFF_REF"
+# 9e, another key: the refusal covers all five expectations, not the ref
+#     alone. U+2028 declared at the end of builder_identity, through the same
+#     escape and read back first, is refused under required in the same form,
+#     naming that key.
+prov_root required
+sed -i 's#^      builder_identity: \(.*\)$#      builder_identity: "\1\\u2028"#' "$SB/catalogue-policy.yaml"
+declared=$(python3 -c 'import sys, yaml; v = yaml.safe_load(open(sys.argv[1]))["verification"]["provenance"]["expectations"]["builder_identity"]; print("U+%04X" % ord(v[-1]), v[:-1])' "$SB/catalogue-policy.yaml" 2>&1)
+other_key=verification.provenance.expectations.builder_identity
+name="provenance required: a builder identity holding U+2028 is refused with exit 2, one error line naming $other_key and U+2028, the character not raw, no traceback, nothing written"
+if [ "$declared" != "U+2028 https://github.com/acme/builders/.github/workflows/release.yml@refs/tags/v7" ]; then
+  fail "$name" "the policy file does not declare builder_identity followed by U+2028; read back: $declared"
+else
+  out=$("$RENDER" "$SB" 2>&1); rc=$?
+  errs=$(grep '^::error::render-verification: ' <<<"$out")
+  wrong=()
+  [ "$rc" -eq 2 ] || wrong+=("exit=$rc, wanted 2")
+  [ "$(grep -c . <<<"$errs")" = "1" ] || wrong+=("$(grep -c . <<<"$errs") error line(s) of the script's own, wanted 1")
+  grep -E "(^|[^A-Za-z0-9_.])$(sed 's/\./\\./g' <<<"$other_key")([^A-Za-z0-9_.]|\.?\$)" <<<"$errs" | grep -qF "U+2028" || wrong+=("no error line names both $other_key and U+2028")
+  LC_ALL=C grep -qF $'\xe2\x80\xa8' <<<"$out" && wrong+=("the output holds the character raw")
+  grep -qF "Traceback" <<<"$out" && wrong+=("the output holds a Python traceback")
+  [ -z "$(ls -A "$SB/policies")" ] || wrong+=("policies/ holds: $(ls -A "$SB/policies" | tr '\n' ' ')")
+  for f in README.md docs/user-manual.md; do grep -qF "stale snippet" "$SB/$f" || wrong+=("$f lost its stale snippet"); done
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}" "$out"; fi
+fi
+
 # 10 (task 18.5, slice 4.3.1; Req 2.25, 2.30, 7.9; spec FR-4; ADR 0005
 #    decision 2): the provenance mode decides what the instruction block holds.
 #    With report and required: as the last thing in the block, after the scan

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# kv <kyverno args...>: the pinned kyverno 1.20.0 binary, offline, in alpine:latest;
+# /o = escapes/out, /r = escapes/kyverno (both read-only).
+E=/tmp/claude-1000/s/301672268675/scratchpad/escapes
+exec docker run --rm --network none \
+  -v /workspace/tmp/dhc-kyverno-phase1-20261215/bin/k1.20.0/kyverno:/usr/local/bin/kyverno:ro \
+  -v "$E/out":/o:ro -v "$E/kyverno":/r:ro alpine:latest kyverno "$@"
