@@ -875,3 +875,18 @@ func TestLifecycle_EarlierReportNeedsTheIssuesFilingTime(t *testing.T) {
 		})
 	}
 }
+
+// FR-3 (slice 1.4c2): the issue's filing time bounds an earlier attested scan
+// report, and gh gives it as the issue's createdAt field when the list is
+// asked for it (`gh issue list --json number,state,body,labels,createdAt`).
+// ParseIssuesJSON reads it into Filed, RFC 3339 as gh writes it.
+func TestParseIssuesJSON_ReadsTheFilingTime(t *testing.T) {
+	data := `[{"number":22,"state":"OPEN","createdAt":"2026-09-04T08:00:00Z","labels":[{"name":"cve"}],"body":"<!-- rescan-cve: CVE-2026-27145 -->\n| Affected images | a |\n- ` + "`stdlib`" + ` v1.26.3 → fixed in 1.26.4\n"}]`
+	issues, err := ParseIssuesJSON([]byte(data))
+	if err != nil || len(issues) != 1 {
+		t.Fatalf("gh issue list --json number,state,body,labels,createdAt: %v %+v", err, issues)
+	}
+	if issues[0].Filed != "2026-09-04T08:00:00Z" {
+		t.Errorf("#22's Filed must be gh's createdAt 2026-09-04T08:00:00Z; got %q", issues[0].Filed)
+	}
+}
