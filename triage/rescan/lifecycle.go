@@ -59,13 +59,14 @@ func ParseCVEIssue(number int, state string, labels []string, body string) (CVEI
 	return is, true
 }
 
-// ParseIssuesJSON reads `gh issue list --json number,state,body,labels`.
+// ParseIssuesJSON reads `gh issue list --json number,state,body,labels,createdAt`.
 func ParseIssuesJSON(data []byte) ([]CVEIssue, error) {
 	var raw []struct {
-		Number int    `json:"number"`
-		State  string `json:"state"`
-		Body   string `json:"body"`
-		Labels []struct {
+		Number    int    `json:"number"`
+		State     string `json:"state"`
+		Body      string `json:"body"`
+		CreatedAt string `json:"createdAt"`
+		Labels    []struct {
 			Name string `json:"name"`
 		} `json:"labels"`
 	}
@@ -79,6 +80,7 @@ func ParseIssuesJSON(data []byte) ([]CVEIssue, error) {
 			labels = append(labels, l.Name)
 		}
 		if is, ok := ParseCVEIssue(r.Number, r.State, labels, r.Body); ok {
+			is.Filed = r.CreatedAt
 			out = append(out, is)
 		}
 	}
