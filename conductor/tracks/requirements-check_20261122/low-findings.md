@@ -2,6 +2,16 @@
 
 **What this is.** The 56 low findings of [review.md](./review.md) (F39 to F94), each put as a decision: what it is, what the code does today, who is affected, and two to four options with cost and risk. F1 to F38 are decided in review.md; where one of those decisions (or a phase 3 cluster in [plan.md](./plan.md)) already covers or changes a low finding, the entry says so, and "covered by F<n>'s fix" is an option where that is true.
 
+## Status on 2026-12-18
+
+**What changed.** Batch 3 is complete. F64, F66 and F68 are fixed by #536 (pull request A, merged 2026-12-16, 0806c42), and F65 by #536 and #545 (pull request B, merged 2026-12-17, 4dc4801, the owner's answers of 2026-12-16, with #544 widening Req 7.10); F67 by its own track, `go-function-presence_20261210`; F73, F74 and F77 by the documents pull request of batch 3, #512 (merged 2026-12-10, 636facb), whose text is still on main. The 28 findings of batches 4 to 7 were read again on 2026-12-18 against main b68ecea3 by four read-only reader agents, one per batch; their outputs are kept unedited in `readings/lows-2026-12-18/` ([readings/README.md](./readings/README.md)): batch4.md to batch7.md, the 46 commits since f127ebf in commits-since-f127ebf.txt and the checksums in SHA256SUMS. One of the 28 was fixed on the way: #529 rewrote the CONVENTIONS.md sentence of F41. F43 and F82 are wider than on 2026-12-08. Batch 4 was decided by the owner the same day. Each finding of batches 4 to 7 carries a status line of 2026-12-18 above the one of 2026-12-08, and F73, F74 and F77 one above their line of 2026-12-10.
+
+**Counts of the 28**, by what main b68ecea3 does.
+- Fixed: 1 (F41).
+- Partly fixed: 3 (F44, F54, F88).
+- Still open: 24 (F39, F40, F42, F43, F45, F47, F48, F49, F50, F51, F55, F56, F57, F59, F61, F62, F63, F79, F82, F83, F85, F86, F87, F89); F43 and F82 are wider.
+- Decided on 2026-12-18, and counted above by what the code does today: the six of batch 4 (F43, F49, F54, F55, F79, F88).
+
 ## Status on 2026-12-10
 
 **What changed.** Batches 1 and 2 are decided and built (#474 to #487). The 36 findings of batches 3 to 7 were read again on 2026-12-08 against main f127ebf by five read-only reader agents, one per batch; their outputs are kept unedited in `readings/lows-2026-12-08/` ([readings/README.md](./readings/README.md)). None was fixed or moot then. Batch 3 was measured again by hand on 2026-12-10, against 183a90f and c8c1290 (the notes beside the readings), and decided by the owner that day; F67 went to a track of its own, `go-function-presence_20261210` (#511). Since f127ebf, main took #500, #505, #506 and #507: #500 rewrote the manual's row for the workflow-policy lint, which names dispatch inputs now, so F88 is partly fixed; F83 reproduces on c8c1290. Each finding below carries a status line of 2026-12-08 (2026-12-10 for batch 3) above the one of 2026-12-03.
@@ -84,6 +94,8 @@ The operator manual and lanes.md say something the code does not do: Renovate ma
 | F49 | The manual's cron table names one publish reason of several | open |
 | F43 | The manual's list of validate checks is incomplete and out of order | open |
 | F88 | The manual's line for the workflow-policy lint leaves out dispatch inputs | open |
+
+**Decided 2026-12-18** by the owner, each entry below says how; the plan is in [spec.md](./spec.md), "Plan 2.4, batch 4".
 
 ### Batch 5. Design and CONVENTIONS statements that are false
 
@@ -210,6 +222,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 ## F39: A failing validate step hides the lints after it
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** No step of the `conventions` job has gained a condition that lets it run after an earlier failure (its one `if:`, validate.yml:302, is still the event filter). The job grew from 105 to 120 steps, five of the new ones lints that stand before the probe lint.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.** No commit since 2026-12-03 gave any step of the `conventions` job a condition that lets it run after an earlier failure.
 
 **Status 2026-12-03 (main 7c6024e): still open.** The `conventions` job is still one list of steps run in sequence. Its only `if:` is at .github/workflows/validate.yml:230, and that one is an event filter with no `always()` or `!cancelled()`. Since b233a53 more lint steps were added, and all of them come after the early steps, so a red early step hides even more. Inside the single step at :229-268 (#459/#465), three lints run and all report, but that does not change the behaviour across steps. Confidence: high. Not verified here: run the workflow.
@@ -236,6 +250,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 ## F40: The lint does not check which build frontend a definition names
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** The pin lint still asks only for a digest on the `# syntax=` line and for that line to be line 1 (scripts/lint-pins.sh:304-318); no check anywhere compares the frontend's name.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.**
 
 **Status 2026-12-03 (main 7c6024e): still open.** lint-pins.sh still checks only that a `# syntax=` line carries a digest and sits on line 1. Nothing compares the frontend name. #466/#469/#468 edited lint-pins.sh. Their syntax-related additions are comments saying the frontend tag "is not read" (lint-pins.sh:100-101, :856-857), plus a parity compare between variants (:938-941). Confidence: high. The probe was not run.
@@ -258,6 +274,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 ## F41: CONVENTIONS.md still says the drill definition declares a none proof
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): fixed by #529 (b1f9962, 2026-12-15).** The sentence now says the reference instance declares none (docs/CONVENTIONS.md:425-427), and the policy file (`proofs: {}`, catalogue-policy.yaml:145) and the probe lint agree with it.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** No commit since 2026-12-03 changed the sentence.
 
 **Status 2026-12-03 (main 7c6024e): still open.** The sentence is unchanged. `git log -S'reference instance declares one'` finds no commit in b233a53..7c6024e. CONVENTIONS.md was edited by #469 and others, but this sentence was not touched. Confidence: high.
@@ -279,6 +297,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 **Decision:** [ ] 1  [ ] 2   Notes:
 
 ## F42: The builder contract says nothing downstream reads a definition; several steps do
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** The paragraph's wording is unchanged; it moved to docs/user-manual.md:3457-3465 ("None of them reads a definition to learn about an image", :3462). One more downstream reader came with #531 (a723e16): the start step reads the definition's version.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** The paragraph's wording is unchanged; it moved from :2752-2757 to :3235-3243. One more downstream reader was added by #485 (7ca2272).
 
@@ -305,6 +325,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 ## F43: The manual's list of validate checks is incomplete and out of order
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): still open, and wider.** Since 2026-12-08 the `conventions` job gained five check steps and the battery named one of them (#507, in run order); of the job's 120 steps, 37 are neither the checkout nor a suite, and 22 of those 37 are not named. The local block (docs/user-manual.md:3197-3202) is unchanged, and the scripts table has 74 rows for 81 scripts, `lint-carried.sh` and `lint-smoke.sh` among the seven without one.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch4.md)): still open.** Since 2026-12-03 the job gained two lints (#478, #494). Both were added to the battery text, one of them out of run order, and neither to the local block. Every gap the sheet names is still there. On c8c1290 (2026-12-10): #507 added one more lint to the job and to the manual's text (lint-definition-registry.sh); its place in the order was not checked.
 
 **Status 2026-12-03 (main 7c6024e): still open.** The battery still says "runs, in order". It gained only the lints that were added recently: lint-trust-table (#468), lint-removed and lint-vex-append (#459), lint-compat with a base (#465) and lint-time (#456). None of the review's missing items was added, and the order is still wrong: lint-vex-product is listed before lint-removed, but validate runs it later. The local block gained only lint-trust-table.sh (#468). Confidence: high for the gaps. Not verified here: diff the order item by item beyond the cases named.
@@ -325,9 +347,13 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 2. **Docs only: drop the "in order" claim and point to the source.** The battery names the kinds of check and points to validate.yml and the scripts table; the local block becomes a short loop over the scripts the job runs, or says "see validate.yml". Cost: docs only. Risk: less to read in one place.
 3. **A drift check.** The local block is rendered from validate.yml and checked like render-verification.sh --check. Cost: two slices; more than the finding is worth.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples first and saw them. The battery (docs/user-manual.md:374-442) drops its claim to list the job's checks in order and in full, and points to `.github/workflows/validate.yml` and the scripts table; the local block (:3197-3202) is called a subset of what validate runs; and the scripts table gives every script a row, so the seven without one get theirs (`check-runner-image-store.sh`, `fill-scanner-db.sh`, `go-candidates.sh`, `lint-carried.sh`, `lint-smoke.sh`, `portability-step.sh`, `smoke.sh`). Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F44: Only the version part of a tag is checked
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): partly fixed, as on 2026-12-03 and 2026-12-08 (by #469).** The OS part and the variant suffix are checked; the number of tags and their order are not, and build.yml:438-440 still takes the last tag as the full release tag.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): partly fixed, as on 2026-12-03 (by #469, before the range).** The OS part and the variant suffix are checked. The number of tags and their order are not, and build.yml still takes the last tag.
 
@@ -352,6 +378,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 **Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
 
 ## F45: Two publish reasons publish without showing what changed in the package set
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** scripts/package-set-diff.sh and its suite have no commit since f127ebf, the three build steps around it are identical, and run today the two reasons still end the script with one line and no diff.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Not changed since 2026-12-03.
 
@@ -399,6 +427,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 ## F47: The rescan's switch step cannot fail on a malformed switch
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** The switch step (rescan.yml:160-167) is byte for byte as at f127ebf, and run today on a malformed policy file it still exits 0 and writes empty switches.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Not changed since 2026-12-03.
 
 **Status 2026-12-03 (main 7c6024e): still open.** The switch step has not changed. It still runs `echo "page=$(scripts/release-policy.sh . page)"`, so a failure of the reader inside the substitution is lost (.github/workflows/rescan.yml:136-137). The comment still says a malformed switch fails there (rescan.yml:131). rescan.yml was touched by #454, #456, #457, #458, #459, #463, #465, #467 and #468, but none of them changed this step. Confidence: high. Read the step's text only; no malformed switch was run through it.
@@ -424,6 +454,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 ## F48: The release-step lint does not see continue-on-error
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** scripts/lint-release-steps.sh still reads only `if:` on the steps after `relscan` (:128-135); #531 added three more rules to it, none for `continue-on-error`, and run today it accepts the key on the scan step, on the gate step and on the new start step before the scan.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Not changed since 2026-12-03.
 
 **Status 2026-12-03 (main 7c6024e): still open.** The lint's loop still reads only `if:` and checks it against the ESCAPES tuple (scripts/lint-release-steps.sh:76-87). #471 added the concurrency and tag-step rules after it, but nothing for `continue-on-error`. The release still depends on the scan's report file at the `trivy convert` step (build.yml:1223). Confidence: high. The lint's test suite was not run.
@@ -445,6 +477,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 ## F49: The manual's cron table names one publish reason of several
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): still open.** Neither cell changed (docs/user-manual.md:342 and :1175). A third place gives the narrow reason: .specs/dhc-catalogue-mvp/design.md:179-180, "publishes only when the resolved package set changed".
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch4.md)): still open.** Nothing changed.
 
 **Status 2026-12-03 (main 7c6024e): still open.** Both table cells still give the narrow reason (docs/user-manual.md:1009 and :328). #471 and others edited the manual, but not these cells. Confidence: high.
@@ -464,9 +498,13 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 1. **Docs only.** The two table cells say "publishes unless the package set is proven equal (see the nightly)", which is the rule in build.yml:406-411. Cost: two cells.
 2. **Leave it.** The nightly section is right a few hundred lines away.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 4. The two cells (docs/user-manual.md:342 and :1175) say a definition is published unless its package set is proven equal, pointing to the nightly paragraph (:903-918); the rule is build.yml:464-466 (the option's ":406-411" is stale). design.md:179-180 states the narrow reason too and is corrected in the same pull request. Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F50: Decision 6 says attestations use --recursive, and cites retired criteria
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** design.md:164-165 still says the attestations use `--recursive`, where build.yml:1404-1418 attests per target. The one commit on the decision since f127ebf, #551, changed a different clause.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** `git log -L143,200:.specs/dhc-catalogue-mvp/design.md 7c6024e..origin/main` lists no commit.
 
@@ -492,6 +530,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 **Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
 
 ## F51: Decision 6 still says workflows read the switches with yq
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** design.md:259 still says "Workflows read the switches at run time with `yq`", unchanged and on the same line; the workflows read them through scripts/release-policy.sh (build.yml:284-310, rescan.yml:166-167).
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** The sentence is unchanged and on the same line.
 
@@ -561,6 +601,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F54: The documents say every built-in Renovate manager is off; two are on
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): partly fixed, as on 2026-12-03 and 2026-12-08 (the partial fix is #469, a2af1e3).** Nothing merged since f127ebf touches the four wrong sentences (design.md:112-113, docs/user-manual.md:74, :345 and :1311), and three built-in managers are on, not two: `github-actions`, `gomod` and `npm` (renovate.json5:15).
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch4.md)): partly fixed, as on 2026-12-03 (the partial fix is #469, a2af1e3, from before that reading).** Nothing merged since changes it. Three built-ins are on, not two.
 
 **Status 2026-12-03 (main 7c6024e): partly fixed by #469.** #469 (a2af1e3) rewrote the CONVENTIONS.md Upstream-tracking passage. It now says "three built-in managers ... every other built-in manager is off" (docs/CONVENTIONS.md:470-476). design.md:112-113, user-manual.md:1145 and user-manual.md:73 still say every built-in manager is disabled, or "custom regex managers only". The counts also moved: renovate.json5 now enables three built-ins, `npm` included since F29 (#468). Confidence: high. Not verified here: open renovate.json5:12 itself; the npm entry is inferred from its comment (:10-14) and the manual's quote at :2873.
@@ -581,9 +623,13 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 2. **Docs only, in the documents cluster (3.17).** Same edit, separate pull request.
 3. **Leave it.** Risk: a reader concludes Actions and Go modules are untracked.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-18 (owner): option 1, docs only. Cluster 3.13 merged as #467, so this goes in a pull request of its own, the documents pull request of batch 4. The four places left (design.md:112-113, docs/user-manual.md:74, :345 and :1311) say custom regex managers plus three built-in managers on purpose, `github-actions`, `gomod` and `npm`, as renovate.json5:15 enables them; the option's text named only two, and npm is on since review F29 (#468). docs/CONVENTIONS.md:513-517 already says so and is not touched. Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F55: lanes.md draws a refused refresh as a dead end; Renovate still opens the pull request
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): still open.** No commit since f127ebf changed docs/lanes.md:88 or the nodes REF1 and REF2 (:106-107). Run on a copy holding the edit Renovate's manager makes (`#v1.21.4` in cert-manager-controller's definition), the refresh refused and wrote nothing, and `lint-pins.sh` then failed the edit by name.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch4.md)): still open.** No commit changed the cited lines.
 
@@ -603,9 +649,13 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 1. **Docs only, in cluster 3.13.** The two nodes say "Refused by name; Renovate still opens the pull request with its version edit and an artifact-update warning, and validate's coherence lint fails it". Cost: two diagram labels and one sentence.
 2. **Leave it.** CONVENTIONS.md already admits it.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 4 (cluster 3.13 merged as #467). docs/lanes.md:88 and the nodes REF1 and REF2 (:106-107) say that the refusal writes nothing, that Renovate still opens the pull request with its version edit, and that validate's coherence lint (`lint-pins.sh`) fails it. Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F56: The README half of the compat decision is unchecked
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** No script reads a chart's README for the compat decision, and `issue:` still takes any text.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.**
 
@@ -631,6 +681,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 **Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
 
 ## F57: cert-manager's CRD install flag is a deviation the README does not list
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** The e2e test still passes `--set crds.enabled=true` (test/e2e/components_test.go:31), the overlay still has no `crds` key, and neither README, manual nor `chart.yaml` carries the flag.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Not changed since 2026-12-03.
 
@@ -677,6 +729,8 @@ Decided 2026-12-05 (owner): option 1. A chart.yaml that does not parse is named 
 
 ## F59: CONVENTIONS.md says there is no kyverno binary in the devcontainer
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** The sentence (docs/CONVENTIONS.md:765-768) is unchanged. CI's pin moved to Kyverno 1.20.0 (#553), so the devcontainer's 1.18.2 is now two minor versions behind.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** The sentence is unchanged.
 
 **Status 2026-12-03 (main 7c6024e): still open.** #469 rewrote the area, and the CONVENTIONS.md diff shows this bullet re-indented with its text kept. It still says there is no kyverno binary in the devcontainer. Confidence: high. Not verified here: run `kyverno version`.
@@ -722,6 +776,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F61: The none-proof report is not printed on every validation run
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** The probe lint and its reader are unchanged, the probe lint now stands 30th in the job (validate.yml:352-353), and two of the new earlier steps refuse a new definition's onboarding before it is reached.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.**
 
 **Status 2026-12-03 (main 7c6024e): still open.** scripts/lint-probes.sh and scripts/definition-lib.sh were not touched in the range. The probe-lint step still has no `if:`, so F39 is not fixed. Multi-line reasons are still not refused. The "every run" wording stands in the same places, which moved. Confidence: high. The multi-line case was not probed.
@@ -746,6 +802,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F62: A pull request changing only test/go.mod runs no e2e test, though the documents say a harness change smoke-tests
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** The harness pattern (e2e.yml:87-89) is unchanged, and the workflow's own selection step, run today with `test/go.mod` and `test/go.sum` changed, selects no component.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Not changed since 2026-12-03.
 
 **Status 2026-12-03 (main 7c6024e): still open.** e2e.yml's harness pattern is unchanged and still does not match test/go.mod or test/go.sum. The docs still promise a smoke test when the harness changes. Confidence: high. Not verified here: check whether any test covers the inline selection.
@@ -769,6 +827,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 **Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
 
 ## F63: design.md says e2e-framework creates the kind cluster; in CI the workflow does
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** The sentence is unchanged; it moved from design.md:1743 to :1851.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** The sentence is unchanged; it moved from :1612 to :1743.
 
@@ -1037,6 +1097,8 @@ Decided 2026-12-05 (owner): none of the three options; the owner's own design, a
 
 ## F73: The triage READMEs say the folders start empty
 
+**Status 2026-12-18: fixed by #512 (batch 3's documents pull request, merged 2026-12-10).** On main 3508e8ca, triage/README.md:18-21 and triage/accepted-risk/README.md:7-11 say the folder started empty and holds this catalogue's decisions, which a fork deletes, and the manual's forking notes (docs/user-manual.md:3284-3294) say the pull request that moves the namespace deletes the statements and the exception files, with the reason measured on 2026-12-10.
+
 **Status 2026-12-10 (main c8c1290): still open.** 12 statement files with 18 claims, and 16 exceptions. Measured on a copy moved to another namespace by the manual's recipe: the inherited statements fail lint-vex-product 18 times when kept and lint-vex-append 18 times when re-pointed, and pass when deleted (Req 6.22's removed-list exception); grafana.yaml kept fails 16 times from 2026-12-12.
 
 **Status 2026-12-03 (main 7c6024e): still open.** Both sentences are unchanged. #456 touched triage/accepted-risk/README.md, but not these lines. Confidence: high
@@ -1061,6 +1123,8 @@ An option 3 put on 2026-12-10, the check skipping the exceptions of a definition
 Decided 2026-12-10 (owner): option 1. Done in the documents pull request of batch 3: both READMEs say the folder started empty and holds this catalogue's decisions, and the manual's forking notes say the pull request that moves the namespace deletes the statements and the exception files, with the measured reason.
 
 ## F74: triage/README.md says the Trivy gate consumes triage/vex/
+
+**Status 2026-12-18: fixed by #512 (batch 3's documents pull request, merged 2026-12-10).** On main 3508e8ca, the three places in triage/README.md say Trivy reads what `scripts/compile-vex.sh` compiled for the digest and never the folder itself: :15-18 for the gate, the release and the rescan, :184-186 in the scan gate's first step, and :304-307 in the rescan's first step ("compiled per digest as for the gate").
 
 **Status 2026-12-10 (main c8c1290): still open.** triage/README.md:15, :140 and :212 say Trivy reads triage/vex/; :486 states the right model. Trivy reads only the document compile-vex.sh writes per digest (build.yml:600, :1175, :1263; rescan.yml:292).
 
@@ -1131,6 +1195,8 @@ Decided 2026-12-05 (owner): option 2; done in this branch. The duplicate check r
 
 ## F77: The documents say an expired exception reddens only the affected pull request; it reddens every one
 
+**Status 2026-12-18: fixed by #512 (batch 3's documents pull request, merged 2026-12-10).** On main 3508e8ca, the three places say the cron announces a lapse in the warning window and that from `expired_at` on validate's exception lint fails every pull request: triage/README.md:419-425 and docs/user-manual.md:2634-2638, which add that this lasts until the entry is decided again or removed and that a pull request building the image fails at the scan gate too, and the comment above rescan.yml's step "accepted-risk expiries" (:721-727).
+
 **Status 2026-12-10 (main c8c1290): still open.** Measured: the exception lint passes with `DHC_TODAY=2026-12-11` and fails with 16 errors on 2026-12-12, the day all 16 grafana entries lapse. The three wrong sentences were triage/README.md:324-326, the comment at .github/workflows/rescan.yml:712-716 and docs/user-manual.md:2489-2491; the documents pull request of batch 3 corrects them.
 
 **Status 2026-12-03 (main 7c6024e): still open.** The three wrong sentences are unchanged. #465 (F20) added correct sentences right next to two of them, so those documents now contradict themselves: rescan.yml:692-693 and docs/user-manual.md:2011-2012 ("`validate` already fails every pull request on it"). Confidence: high
@@ -1178,6 +1244,8 @@ Decided 2026-12-10 (owner): option 1. The three places say that the cron announc
 
 ## F79: The manual's scan-gate steps leave out the KEV exception-tier step
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): still open.** The scan-gate list (docs/user-manual.md:443-574) gained text in four places since 2026-12-08 but still has no item for the tier step (build.yml:1089), and item 5 still writes the range as a fixed `HIGH,CRITICAL` (:499).
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch4.md)): still open.** Nothing changed.
 
 **Status 2026-12-03 (main 7c6024e): still open.** The scan-gate list in the manual still has no step for the exception tiers. It runs from docs/user-manual.md:412 to about :486 and now has 9 steps, because step 9 "Evidence gates" (:477-486) was added. Step 5 still says "one Trivy run over `HIGH,CRITICAL`" (:449-450). The workflow step exists at .github/workflows/build.yml:1011-1023 and fails closed at :1018-1021. In the manual it shows up only in the troubleshooting rows (:3030, :3086) and the scripts table (:2811). Confidence: high. Read the whole list from :412 to :486.
@@ -1196,7 +1264,9 @@ Decided 2026-12-10 (owner): option 1. The three places say that the cron announc
 1. **Docs only.** A step for the exception tiers (with the fail-closed KEV fetch) goes into the list, and :380 says "over the policy file's decision aperture (HIGH and CRITICAL here)". Cost: one paragraph. Fits cluster 3.6 (F18, F19, F26: KEV and EPSS), which changes the KEV readers.
 2. **Leave it.** lanes.md draws it.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-18 (owner): option 1, docs only. Cluster 3.6 merged as #457, so this goes in a pull request of its own, the documents pull request of batch 4. The manual's scan-gate list gains an item for build.yml's step "exception tiers against KEV (Req 6.50)", with its fail-closed KEV fetch, between "Grype second opinion" (7) and "Gate" (8); the items after it are renumbered, and item 6's "the evidence gate in item 9" (docs/user-manual.md:548) follows. Item 5's range (:499, the option's ":380") says the policy file's decision aperture (HIGH and CRITICAL here). Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F80: design.md says a drill run publishes attestations only
 
@@ -1242,6 +1312,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 
 ## F82: yamllint skips three paths
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open, and wider.** The ignore list (.yamllint.yaml:17-22) holds a fourth path, `policies/pod-security-vpol/`, since #543, and `data/` holds YAML since #559, nine of its files YAML that does not parse (the record of that measurement).
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.**
 
 **Status 2026-12-03 (main 7c6024e): still open.** .yamllint.yaml has no commits in the range and is unchanged. Req 7.2 is unchanged at .specs/dhc-catalogue-mvp/requirements.md:256. Confidence: high.
@@ -1263,6 +1335,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 **Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
 
 ## F83: A string permissions block crashes the workflow lint instead of naming the value
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** scripts/lint-workflow-policy.sh grew by three readers since 2026-12-08, but `diff_perms` (:409-416) still calls `.get` on whatever the block holds.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.** Reproduced on c8c1290 on 2026-12-10: `permissions: read-all` in rescan.yml gives `AttributeError: 'str' object has no attribute 'get'` and no `::error` line.
 
@@ -1306,6 +1380,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 
 ## F85: A newer major of a pinned tool waits for dashboard approval
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** Both requirement sentences (Req 3.4 and 7.6) and the rule are as on 2026-12-08; the comment beside the rule now names a second live case.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Both requirement sentences and the rule are as on 2026-12-03.
 
 **Status 2026-12-03 (main 7c6024e): still open.** Req 7.6 is unchanged at .specs/dhc-catalogue-mvp/requirements.md:260. The major rule still applies to every dependency, with no scope. Confidence: high.
@@ -1327,6 +1403,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 **Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
 
 ## F86: Two dispatch inputs have no allowed values, and drill substitutes are checked only at dispatch
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** Req 7.7's sentence grew three more times, but its clause on dispatch inputs and drills is unchanged; the two inputs are still free text, and no validate check pairs drill options with substitutes (run today).
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Req 7.7's sentence grew on 2026-12-08 (#498); the clause this finding is about is unchanged.
 
@@ -1351,6 +1429,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 
 ## F87: CONVENTIONS.md says the frontend compiles every definition on each PR build
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** The sentence (docs/CONVENTIONS.md:377-379) is unchanged, and #531 gave build.yml's `detect` step one more reason to build a definition a pull request does not change: a changed smoke check under `smoke:` (build.yml:166-178).
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** The sentence is unchanged.
 
 **Status 2026-12-03 (main 7c6024e): still open.** The false sentence is unchanged. It sits at docs/CONVENTIONS.md:367-369, shifted by #469's F28 pass, which did not reword it (`git log -S` on the phrase finds no PR in the range). build.yml still builds only the definitions a pull request touches. Confidence: high. Not verified here: run build.yml.
@@ -1372,6 +1452,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 
 ## F88: The manual's line for the workflow-policy lint leaves out dispatch inputs
 
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): partly fixed by #500 (00ca296, merged 2026-12-08).** The manual's row (docs/user-manual.md:3554) names the dispatch inputs, the top-level `env:` block, the runners and the variables that steer a tool. The validate step keeps its name "workflow schedule + permissions vs policy file (Req 7.10)" (validate.yml:179), quoted 14 times in five files, and conductor/tracks/policy-runs-on_20261210/spec.md:88 records the choice to keep it.
+
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch4.md)): still open.** The row and the step name are unchanged. Since 2026-12-03 the criterion itself was widened (#498). On c8c1290 (2026-12-10): #500 (00ca296, task 21.3) rewrote the manual's row for the workflow-policy lint, which names dispatch inputs now (docs/user-manual.md:3341), so it is partly fixed on c8c1290; the validate step's name is unchanged (validate.yml:134).
 
 **Status 2026-12-03 (main 7c6024e): still open.** The manual row and the step name are unchanged. The lint still holds dispatch inputs. Its success message at scripts/lint-workflow-policy.sh:128 now names "dispatch input" too, but that is not a docs fix. Confidence: high
@@ -1391,9 +1473,13 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 2. **Docs and the step name.** As 1, and validate.yml:92's step name gains "+ dispatch inputs". Cost: one more line. Risk: none; the job name, not the step name, is the required check (main_sec.json:45).
 3. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-18 (owner): option 2, with the step renamed too, so that its name says what it checks (the owner: "it needs to be congruent"). #500 had already fixed the manual's row. The step becomes "workflow settings vs policy file (Req 7.10)" (validate.yml:179) and its comment (:169-175) names what the lint holds; the eight quotations in docs/lanes.md and the manual follow. The old name stays in the historical records: triage/LOG.md, the specs of finished tracks, this sheet and its readings. This supersedes conductor/tracks/policy-runs-on_20261210/spec.md:88, which kept the name. Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F89: A LOG citation can resolve to a heading inside a code block
+
+**Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** The resolver (scripts/lint-log-anchors.sh:67-80) still takes every `^#{1,6}\s` line as a heading, fence or not, and since #536 a third check reads the sections it cuts.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.**
 

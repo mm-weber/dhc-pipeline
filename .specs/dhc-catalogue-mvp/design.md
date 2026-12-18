@@ -109,8 +109,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
 
 2. **Renovate self-hosted, not custom tracker, not hosted app**
    - **Context**: "No wheel-reinvention"; source pins carry checksums Renovate cannot natively recompute.
-   - **Decision**: `renovatebot/github-action` on cron, custom regex managers **only** (every
-     built-in manager disabled, so nothing opens a surprise PR) — one manager per pin surface.
+   - **Decision**: `renovatebot/github-action` on cron, custom regex managers for the pins they
+     read, one manager per pin surface, plus three built-in managers, each for its one surface:
+     `github-actions` (the SHA-pinned Actions) and `gomod` (the two Go modules), review D4, and
+     `npm` (`test/renovate/package.json` alone), review F29. Every other built-in manager is
+     off, so nothing opens a surprise PR for an unrelated ecosystem.
      The two definition archetypes split by how a bump is made coherent:
      *compile-from-source* (github-tags datasource; `refresh-definition.sh` resolves the tag to a
      commit and recomputes checksum/vars/tags/ldflags) and *tarball-repackage* (github-releases
@@ -176,10 +179,14 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      no `issues: write` (a least-privilege refinement of the review's wording, which had the
      statement carry the issue reference from the start). apk packages float by declaration
      (Req 1.9): the DHI model ships base fixes by rebuilding, no versioned apk syntax exists in
-     any input, and the SBOM already records the resolved set per digest. A daily scheduled
-     rebuild publishes only when the resolved package set changed (Req 2.14 to 2.16), which
-     is what stops provenance timestamps alone from minting digests and opening chart-pin
-     PRs. arm64 returns when, and only when, both the release-time scan and the rescan scan
+     any input, and the SBOM already records the resolved set per digest. Under the
+     `on-change` publish policy a daily scheduled rebuild is discarded only when
+     `package-set-diff.sh` proves its resolved package set equal to the published one; any
+     other verdict publishes (a changed set, no published digest, an attestation that cannot
+     be read, another platform set), and the `always` policy publishes every rebuild
+     (Req 2.14 to 2.17). Proven equality is what stops provenance timestamps alone from
+     minting digests and opening chart-pin PRs. arm64 returns when, and only when, both
+     the release-time scan and the rescan scan
      every platform manifest (Req 2.20; 2.18 and 2.19 retired 2026-08-26; task 8.3 is absorbed by task 9.3). The ten
      legacy tags are not re-pointed (cosign signed the index only, so a re-pointed tag
      would serve an unsigned manifest; independent review 1.2, measured): the rescan
