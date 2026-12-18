@@ -130,9 +130,9 @@ retires. `scripts/lint-compat.sh` fails validate the day after `review_by`
 (Req 4.8), and the daily rescan reports the lapse (Req 4.9), so the shell is
 never simply forgotten. `review_by` is at most `compat_ceiling` days after
 `decided_at` (`catalogue-policy.yaml`, 92 today) and `decided_at` is not
-after today (finding F17): today's record, 2026-11-23 to 2026-12-24 (31
-days), passes; moving `review_by` to 2027-03-01 without a new `decided_at`
-fails. Inside the ceiling a moved `review_by` needs a new decision too:
+after today (finding F17): today's record, 2026-12-18 to 2027-03-20 (92
+days, the ceiling), passes; moving `review_by` to 2027-03-25 without a new
+`decided_at` fails, 97 days after the decision. Inside the ceiling a moved `review_by` needs a new decision too:
 validate compares each pull request and each push to `main` with its base
 (the owner's option B of 2026-12-02), so 2026-12-24 moved alone to
 2027-02-23, `decided_at` still 2026-11-23, is refused with "review_by moved
@@ -151,6 +151,20 @@ waited for the 1.0 restructuring, which merged on 2026-10-20 without it; the pul
 request now needs a rebase onto 1.0. The owner kept the variant and chose a short
 date, 2026-12-24, so the rebase is made and the maintainer asked to take it
 within the month; the next re-decision reads where #263 stands.
+
+**Re-decided 2026-12-18, for 92 days, the ceiling.** Measured on the chart's
+newest release, 1.1.1 (2026-12-09), with `helm pull` and `helm template` on its
+default values: `templates/_pod.tpl` still renders the init container `init`
+unconditionally, from the main container's image (both
+`docker.io/valkey/valkey:9.2.2` in that render), running `/scripts/init.sh`,
+which starts `#!/bin/sh`; the shell is still needed. The chart this catalogue
+pins, 0.12.1, reads the same through
+`checks/valkey-helm-init-container.sh 0.12.1`; that script reads the 0.x layout
+only, and on 1.1.1 it finds the init container nowhere, so 1.1.1 was read by
+hand. #263 was rebased onto chart 1.0 and marked ready for review on 2026-11-23;
+the maintainer has not answered since, and 1.1.0 (2026-12-01) and 1.1.1 shipped
+without it. With no release in sight that carries it, the owner renewed for the
+longest period the policy allows.
 
 ## e2e probe (Req 5.5)
 
