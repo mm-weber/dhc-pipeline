@@ -21,7 +21,11 @@
 // sha256-<manifest hex>.vuln.json: the scan report attested to a manifest
 // before today, read through verification (Req 6.58; FR-3). Without it no
 // earlier report is read. The closing line counts the held actions too: the
-// ones kept because evidence on a manifest was missing today (FR-4).
+// ones kept because evidence on a manifest was missing today (FR-4), and
+// each held action gets its own `::error::issue lifecycle: #<n> (<id>) held:
+// <reason>` line, naming the manifests, so the GitHub log shows it as an
+// annotation (Req 6.63). The exit stays 0: on such a day the run is already
+// failed by the re-attestation step.
 package main
 
 import (
@@ -154,6 +158,9 @@ func main() {
 	}
 	fmt.Printf("rescan-lifecycle: %d issue(s) examined over %d supported digest(s), %d SBOM(s): close %d, reopen %d, keep %d, held %d\n",
 		len(issues), len(digests), len(in.SBOMs), len(actions.Close), len(actions.Reopen), len(actions.Kept), len(actions.Held))
+	for _, h := range actions.Held {
+		fmt.Printf("::error::issue lifecycle: #%d (%s) held: %s\n", h.Number, h.ID, h.Reason)
+	}
 }
 
 func warn(format string, a ...any) { fmt.Fprintf(os.Stderr, "rescan-lifecycle: "+format+"\n", a...) }
