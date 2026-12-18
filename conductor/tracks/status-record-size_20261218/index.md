@@ -1,0 +1,7 @@
+# Track: The status keeps its state outside one issue body
+
+- [Specification](./spec.md)
+- [Plan](./plan.md): two phases, two pull requests (the track; measured, then built test first)
+- [Metadata](./metadata.json)
+
+Spec source: `.specs/dhc-catalogue-mvp/tasks.md` task 26.1; the owner's request of 2026-12-18 after the scalability council.

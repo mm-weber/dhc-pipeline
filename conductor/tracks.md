@@ -8,6 +8,30 @@
 
 ## Active tracks
 
+### [ ] status-record-size_20261218: The status keeps its state outside one issue body
+
+**Description:** The status issue is both the publication and the rescan's memory, and its body is 86,839 characters for seven definitions (69,983 of them the JSON block), past the 65,536 GitHub documents, the real cap unmeasured (the owner's request of 2026-12-18 after the scalability council; Req 6.47 amended; task 26.1)
+**Priority:** medium (no clock)
+**Folder:** [./tracks/status-record-size_20261218/](./tracks/status-record-size_20261218/)
+
+---
+
+### [ ] attest-on-change_20261218: A scan report is attested when its findings change, not on every run
+
+**Description:** Every rescan attests every platform manifest's scan report (Req 6.42), 13.6 of the 38.5 minutes of run 50087212880, each through the public transparency log that failed six digests on 2026-12-11 (the owner's request of 2026-12-18 after the scalability council; Req 6.42 amended; task 26.2)
+**Priority:** medium (no clock)
+**Folder:** [./tracks/attest-on-change_20261218/](./tracks/attest-on-change_20261218/)
+
+---
+
+### [ ] per-digest-lifecycle_20261218: A failed re-attestation holds back only the issues its digest bears on
+
+**Description:** The lifecycle step applies nothing on a day the re-attestation of any digest failed, so on 2026-12-11 two runs closed no issue anywhere; with hundreds of digests a clean day becomes rare (the owner's request of 2026-12-18 after the scalability council; no criterion reworded, the design's D2 passage amended; task 26.3)
+**Priority:** medium (no clock)
+**Folder:** [./tracks/per-digest-lifecycle_20261218/](./tracks/per-digest-lifecycle_20261218/)
+
+---
+
 ### [ ] recipe-declared-types_20261217: The consumer recipe verifies every declared attestation type, and no other
 
 **Description:** The recipe rendered into README.md and the manual writes the SPDX SBOM and the OpenVEX steps whatever `verification.required.attestations` declares, and no step for `cyclonedx` or `vuln`, while the policy follows the declaration since task 22.6 (measured 2026-12-16). One step per declared type from its roles, none for an undeclared one, today's blocks unchanged (Req 2.25, 7.8, 9.13; task 25.1)
