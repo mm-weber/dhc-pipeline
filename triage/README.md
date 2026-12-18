@@ -181,7 +181,8 @@ Lives in `.github/workflows/build.yml`, on the pull-request path. For every imag
 definition a PR builds, after the image is built and loaded into the docker
 daemon:
 
-1. **Trivy** scans it for `HIGH,CRITICAL`, reading `triage/vex/` as
+1. **Trivy** scans it over the policy file's decision aperture
+   (`triage.aperture`, HIGH and CRITICAL here), reading `triage/vex/` as
    `scripts/compile-vex.sh` compiled it for this image's digest (one `--vex` per
    compiled document; Trivy never reads the folder itself) and
    `triage/accepted-risk/<image>.yaml` via `--ignorefile`, and no other input of
