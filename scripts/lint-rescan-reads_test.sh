@@ -187,6 +187,11 @@ LIFECYCLE_RECORD="$LIFECYCLE_RECORD_GOOD"  # the lifecycle step's argument handi
 # variant and restores it.
 LIFECYCLE_CALL_GOOD='go -C triage/rescan run ./cmd/rescan-lifecycle'
 LIFECYCLE_CALL="$LIFECYCLE_CALL_GOOD"  # the lifecycle step's command, the arguments follow it
+# Where the decision step sits (Req 6.54; R6; slice 1.5e-L2): after step
+# lifecycle_earlier, so after step reattest, as in the real rescan.yml.
+# reads_wf writes it there by default; case 65c moves it before step
+# reattest for one variant and restores it.
+LIFECYCLE_PLACE=after-reattest   # after-reattest | before-reattest: where the lifecycle step's block sits
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -197,15 +202,22 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
     not-last) tail=("${check[@]}" "${upload[@]}") ;;
     removed)  tail=("${upload[@]}") ;;
   esac
+  local decide=('      - name: issue lifecycle, decided on evidence' '        id: lifecycle' '        if: always()' \
+                '        run: |' '          set -euo pipefail' "          $LIFECYCLE_CALL $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"')
+  local decide_before=() decide_after=()
+  case "$LIFECYCLE_PLACE" in
+    after-reattest)  decide_after=("${decide[@]}") ;;
+    before-reattest) decide_before=("${decide[@]}") ;;
+  esac
   wf '      - name: scan' '        id: scan' '        run: |' '          set -uo pipefail' \
      "          $UNSCANNED_TRUNCATE" "          $DEFINITION_READ" "          $VEX_COMPILE" '          failed=$((failed + 1))' "          $UNSCANNED_APPEND" "          $IMAGE_SCAN" \
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
+     "${decide_before[@]}" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
      '      - name: issue lifecycle, the earlier attested reports' '        id: lifecycle_earlier' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
      '        run: |' '          set -euo pipefail' '          scripts/read-earlier-reports.sh . "$OUT/enumeration.tsv" "$OUT/reattest.jsonl" "$OUT/lifecycle/earlier"' \
-     '      - name: issue lifecycle, decided on evidence' '        id: lifecycle' '        if: always()' \
-     '        run: |' '          set -euo pipefail' "          $LIFECYCLE_CALL $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"' \
+     "${decide_after[@]}" \
      '      - name: issue lifecycle, applied' '        id: lifecycle_apply' "        if: always() && steps.lifecycle.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' '          echo "applying"' \
      '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" \
@@ -1975,6 +1987,24 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 LIFECYCLE_CALL="$LIFECYCLE_CALL_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect "R6 (Req 6.54): a step lifecycle that calls rescan-lifecycle nowhere (its command replaced by true) fails naming lifecycle and the tool" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle'" "cmd/rescan-lifecycle" "(Req 6.54"
+
+# 65c: step lifecycle runs after step reattest (Req 6.54; R6; track
+#     per-digest-lifecycle, slice 1.5e-L2; a follow-up of cases 65 and
+#     65b). The decision reads the record the day's re-attestation writes,
+#     and the earlier reports read after it; cases 65 and 65b hold the call
+#     and its argument, not where the step sits. The shape this refuses is
+#     the decision step's whole block (name, id, if, run lines) placed
+#     before step reattest (LIFECYCLE_PLACE), its call and argument kept.
+#     Example: an edit that moves the lifecycle steps up beside step
+#     issues_map; the decision then reads the record left from the day
+#     before (or none, and the command refuses), so a close or a hold of the
+#     day rests on yesterday's attestation outcome. It fails naming step
+#     'lifecycle', step 'reattest' and the requirement, "(Req 6.54"
+LIFECYCLE_PLACE=before-reattest
+fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+LIFECYCLE_PLACE=after-reattest
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (Req 6.54): a step lifecycle placed before step reattest fails naming lifecycle and reattest" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'lifecycle'" "step 'reattest'" "(Req 6.54"
 
 # 80: the status build is handed the removed list (Req 6.68; R6; PR G, item
 #     42). Step status writes the repositories of catalogue-policy.yaml's
