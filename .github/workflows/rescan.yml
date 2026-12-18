@@ -353,7 +353,10 @@ jobs:
           set -euo pipefail
           mkdir -p "$OUT/lifecycle"
           # Every cve issue ever filed: closed ones are the reopen candidates.
-          gh issue list --state all --label cve --limit 2000 --json number,state,body,labels > "$OUT/lifecycle/issues.json"
+          # createdAt, the filing time: the decision counts an earlier
+          # attested report only when its database is as new as the day the
+          # issue was filed, and without it counts none (FR-3).
+          gh issue list --state all --label cve --limit 2000 --json number,state,body,labels,createdAt > "$OUT/lifecycle/issues.json"
           n=$(jq 'length' "$OUT/lifecycle/issues.json")
           echo "cve issues, open and closed: ${n}"
           [ "$n" -lt 2000 ] || echo "::warning::issue lifecycle: the issue list is at its page limit (${n}); the oldest closed issues may be missing from the reopen candidates, raise --limit"

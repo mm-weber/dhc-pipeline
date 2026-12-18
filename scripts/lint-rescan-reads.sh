@@ -198,7 +198,19 @@
 #      the command refuses), and is refused, as is one in another job.
 #      Example: an edit moves the lifecycle steps up beside step
 #      issues_map; a close or a hold of the day then rests on yesterday's
-#      attestation outcome.
+#      attestation outcome. And (slice 1.5e-L4, FR-3) the list of every cve
+#      issue the decision reads asks for each issue's filing time: a command
+#      of step lifecycle_evidence (comment lines left out) lists the issues
+#      with 'gh issue list' and a --json field list holding createdAt. The
+#      decision counts an earlier attested scan report only when its
+#      vulnerability database was updated on or after the day the issue was
+#      filed, and gives an issue whose filing time is unknown no earlier
+#      report at all (fail closed), so a list without createdAt lets no
+#      earlier report ever count, and nothing fails. Example: #22
+#      (CVE-2026-27145 on stdlib in cert-manager), on a day cert-manager's
+#      re-attestation fails and its earlier attested report agrees with a
+#      database new enough; listed without createdAt, #22 is kept every
+#      such day.
 #      And (Req 6.68; PR G, item 42) the status is handed the removed list:
 #      every command of step status that calls cmd/rescan-status carries
 #      --removed "$OUT/status/removed.txt", as it carries --reattest-record,
@@ -345,7 +357,11 @@
 #   command reads the last); the call inside a branch not taken or a
 #   function never invoked; a call of cmd/rescan-lifecycle in another
 #   step; and that the record handed on is the one step reattest wrote
-#   that day.
+#   that day. For the issue list: createdAt is found by its text in the
+#   --json field list of a 'gh issue list' command of step
+#   lifecycle_evidence, and nothing of the step is run. Not found are: that
+#   this list is the file the decision reads (its --issues), and a second
+#   list without createdAt written over it.
 #   For the removed list (Req 6.68): the line writing it is found by its
 #   text, a whole line before the first call, and is not run, and so are
 #   the 'set -e...' and 'set +e' lines before it and the other commands
@@ -508,6 +524,10 @@ SUMMARY_WHOLE_RECORD = ('{"repository":"ghcr.io/mm-weber/dhc/grafana","digest":"
 LIFECYCLE = "lifecycle"                                # step id deciding the issue lifecycle, after the re-attestation (R6, Req 6.54)
 LIFECYCLE_TOOL = "cmd/rescan-lifecycle"                # the decision of step lifecycle, handed RECORD_ARG (R6, Req 6.54)
 REATTEST = "reattest"                                  # step id writing that record, before step lifecycle in its job (R6, Req 6.54)
+LIFECYCLE_EVIDENCE = "lifecycle_evidence"              # step id listing every cve issue the decision reads (R6, Req 6.54)
+ISSUE_LIST = re.compile(r'(^|[\s;|&(])gh\s+issue\s+list\s')  # its gh call listing the issues (R6, Req 6.54)
+JSON_FIELDS = re.compile(r'\s--json[\s=]+([^\s;|&>]+)')  # the field list of a gh call's --json (R6, Req 6.54)
+FILED_FIELD = "createdAt"                              # each issue's filing time, among those fields (R6, Req 6.54)
 # a gh call: the word gh followed by a blank, at a line's start or after a
 # blank, ';', '|', '&' or '(' (R6, F72)
 GH_CALL = re.compile(r'(^|[\s;|&(])gh\s')
@@ -673,7 +693,7 @@ def err(msg):
     global violations
     print(f"::error file={path}::lint-rescan-reads: {msg}")
     violations += 1
-for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS, PUBLISH, AUTH, SUMMARY, LIFECYCLE]:
+for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS, PUBLISH, AUTH, SUMMARY, LIFECYCLE, LIFECYCLE_EVIDENCE]:
     if sid not in by_id:
         err(f"no step with `id: {sid}` in any job; the rules are measured on it")
 if violations:
@@ -931,8 +951,14 @@ attest_steps = steps_of[REATTEST]
 after_attest = attest_steps[next(i for i, s in enumerate(attest_steps) if s is by_id[REATTEST]) + 1:]
 if not any(s is by_id[LIFECYCLE] for s in after_attest):
     err(f"step '{LIFECYCLE}' does not come after step '{REATTEST}' in the steps of the job that holds step '{REATTEST}'; the decision reads the record the day's re-attestation writes ({RECORD_ARG}), so placed before it, it reads the record left from the day before (or none, and the command refuses), and a close or a hold of the day rests on yesterday's attestation outcome (Req 6.54, R6)")
+# the decision knows each issue's filing time: a command of step
+# lifecycle_evidence lists the issues with a --json field list holding
+# FILED_FIELD (R6, Req 6.54; track per-digest-lifecycle, FR-3)
+listed = [f.strip("'\"").split(",") for l in run_lines(by_id[LIFECYCLE_EVIDENCE]) if ISSUE_LIST.search(l) for f in JSON_FIELDS.findall(l)]
+if not any(FILED_FIELD in fields for fields in listed):
+    err(f"step '{LIFECYCLE_EVIDENCE}' has no 'gh issue list' whose --json fields ask for {FILED_FIELD}, the filing time of each cve issue the decision reads; {LIFECYCLE_TOOL} counts an earlier attested scan report only when its vulnerability database was updated on or after the day the issue was filed, and gives an issue whose filing time is unknown no earlier report at all, so without {FILED_FIELD} no earlier report ever stands in and the issue is kept every day its re-attestation fails, silently (Req 6.54, R6)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}")
 PY
