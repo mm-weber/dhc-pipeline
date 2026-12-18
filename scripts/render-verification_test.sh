@@ -932,6 +932,7 @@ while read -r point; do
   done
 done <<'EOF'
 2028
+0085
 EOF
 rm -f "$CHAR_OFF_REF"
 
