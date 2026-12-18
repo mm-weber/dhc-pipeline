@@ -183,6 +183,55 @@ func LoadReattestRecord(path string, digests []rescan.SupportedDigest) error {
 	return nil
 }
 
+// LoadEarlier reads every <dir>/sha256-<hex>.vuln.json into the map the
+// lifecycle takes, keyed "sha256:<hex>" (Req 6.58; track
+// per-digest-lifecycle_20261218 FR-3): the scan report attested to a platform
+// manifest before today, which a failed re-attestation writes nothing over.
+// Each file is the bare vuln predicate scripts/read-earlier-reports.sh wrote
+// after verification: scanner.result is the report, scanner.version and
+// scanner.db.version the scanner and its database's update time, and
+// metadata.scanFinishedOn the time the signed record was made. A file that
+// does not parse is an error naming it: a read made through verification is
+// not a guess. A missing or empty directory gives an empty map (no digest
+// failed today, or none had an earlier report).
+func LoadEarlier(dir string) (map[string]rescan.EarlierReport, error) {
+	files, _ := filepath.Glob(filepath.Join(dir, "sha256-*.vuln.json"))
+	sort.Strings(files)
+	out := map[string]rescan.EarlierReport{}
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		var p struct {
+			Scanner struct {
+				Version string `json:"version"`
+				DB      struct {
+					Version string `json:"version"`
+				} `json:"db"`
+				Result json.RawMessage `json:"result"`
+			} `json:"scanner"`
+			Metadata struct {
+				ScanFinishedOn string `json:"scanFinishedOn"`
+			} `json:"metadata"`
+		}
+		if err := json.Unmarshal(data, &p); err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		rep, err := rescan.ParseTrivy(p.Scanner.Result)
+		if err != nil {
+			return nil, fmt.Errorf("%s: scanner.result: %w", f, err)
+		}
+		hex := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "sha256-"), ".vuln.json")
+		out["sha256:"+hex] = rescan.EarlierReport{
+			Report:     rep,
+			AttestedAt: p.Metadata.ScanFinishedOn,
+			Scanner:    rescan.Scanner{Version: p.Scanner.Version, DBUpdatedAt: p.Scanner.DB.Version},
+		}
+	}
+	return out, nil
+}
+
 // The catalogue page's inputs (Req 6.61; task 15.8).
 
 // LoadDefinitions reads the definitions list the status step derives through
