@@ -27,6 +27,7 @@ type CVEIssue struct {
 	Labels   []string
 	Images   []string  // what the issue named when filed
 	Packages []Package // name, installed version and fixed versions when filed
+	Filed    string    // when the issue was filed, RFC 3339 (gh's createdAt)
 }
 
 var (
@@ -446,6 +447,18 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				out.Relabel = append(out.Relabel, RelabelAction{is.Number, is.ID, stale, "open, so no resolved label applies: " + reason})
 			}
 		}
+		// FR-3: an earlier attested report counts only when its database was
+		// updated on or after the UTC day the issue was filed; one that did
+		// not yet know the vulnerability proves nothing.
+		filed, _ := parseTime(is.Filed)
+		var olderDB []string
+		for _, d := range examined {
+			for _, m := range d.manifests {
+				if db, _ := parseTime(in.Earlier[m].Scanner.DBUpdatedAt); d.earlier && dateOf(db).Before(dateOf(filed)) {
+					olderDB = append(olderDB, short(m))
+				}
+			}
+		}
 		switch {
 		case len(reportedAt) > 0:
 			keep("reported on " + strings.Join(reportedAt, ", "))
@@ -462,6 +475,9 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				ms = append(ms, short(m))
 			}
 			keep("no evidence on manifest(s) " + strings.Join(ms, ", ") + ": the scan report attested before today and the day's scan, not attested, disagree on " + is.ID + " (FR-3)")
+			continue
+		case len(olderDB) > 0:
+			keep("no evidence on manifest(s) " + strings.Join(olderDB, ", ") + ": the scan report attested before today was made with a vulnerability database older than the day the issue was filed, " + day(is.Filed) + ", so it proves nothing on " + is.ID + " (FR-3)")
 			continue
 		}
 		var covered []sighting
