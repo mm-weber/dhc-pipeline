@@ -1,0 +1,12 @@
+Closed by the rescan on evidence, not a decision (Req 6.53, 6.54): every supported digest whose attested scan report lists CVE-2026-137181 lists it as covered.
+
+Filed against: ghcr.io/mm-weber/dhc/grafana@sha256:21a685eeeb8395117781098f0ecb34007e55c7e04fe4c81f1cd95af59d170d20, ghcr.io/mm-weber/dhc/grafana@sha256:97413a281aa1bcc9f8a4197ad299ba6f510c6f7469277104528ee716a82aa5f9.
+
+Covering artifacts:
+- ghcr.io/mm-weber/dhc/grafana@sha256:b2ce3f12aabe…: accepted-risk exception, triage/accepted-risk/grafana.yaml: "transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218)"
+- ghcr.io/mm-weber/dhc/grafana@sha256:00ff7767071e…: accepted-risk exception, triage/accepted-risk/grafana.yaml: "transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218)"
+
+Absent, reported or suppressed, from the other supported digests examined: ghcr.io/mm-weber/dhc/cert-manager-cainjector@sha256:7b40556a60db… (1-alpine3.23, 1.21-alpine3.23, 1.21.3-alpine3.23); ghcr.io/mm-weber/dhc/cert-manager-controller@sha256:ab837f5f17c2… (1-alpine3.23, 1.21-alpine3.23, 1.21.3-alpine3.23); ghcr.io/mm-weber/dhc/cert-manager-webhook@sha256:9a625e9e2313… (1-alpine3.23, 1.21-alpine3.23, 1.21.3-alpine3.23); ghcr.io/mm-weber/dhc/hardened-app@sha256:dbdd4659da29… (0-alpine3.23, 0.1-alpine3.23, 0.1.1-alpine3.23); ghcr.io/mm-weber/dhc/valkey@sha256:3497351afdab… (9-alpine3.23, 9.2-alpine3.23, 9.2.1-alpine3.23); ghcr.io/mm-weber/dhc/valkey@sha256:d061303d78af… (9-alpine3.23-compat, 9.2-alpine3.23-compat, 9.2.1-alpine3.23-compat).
+
+scanner trivy 0.77.0, vulnerability database updated 2026-12-11T19:05:46.652929043Z.
+Label: resolved:accepted

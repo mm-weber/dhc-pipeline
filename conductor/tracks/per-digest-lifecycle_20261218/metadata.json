@@ -1,9 +1,9 @@
 {
   "id": "per-digest-lifecycle_20261218",
   "type": "feature",
-  "status": "pending",
+  "status": "in_progress",
   "created_at": "2026-12-18T03:00:00Z",
-  "updated_at": "2026-12-18T03:00:00Z",
+  "updated_at": "2026-12-18T14:10:00Z",
   "description": "The lifecycle step applies nothing on a day the re-attestation of any digest failed, so on 2026-12-11 two runs closed no issue anywhere; with hundreds of digests a clean day becomes rare (the owner's request of 2026-12-18 after the scalability council; no criterion reworded, the design's D2 passage amended; task 26.3). Measured on every run since the lifecycle step was built in which a re-attestation failed: the actions held and the digests their evidence came from; then the lifecycle holding only the issues whose evidence includes a failed digest's repository, applying the rest, and naming what it held",
   "spec_path": "conductor/tracks/per-digest-lifecycle_20261218/spec.md",
   "plan_path": "conductor/tracks/per-digest-lifecycle_20261218/plan.md"
