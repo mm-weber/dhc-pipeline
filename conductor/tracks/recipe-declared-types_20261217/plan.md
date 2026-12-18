@@ -3,7 +3,7 @@
 **Track ID:** recipe-declared-types_20261217
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-17
-**Status:** [~] phase 0 merged (#556, 7452e8a); phase 1 built 2026-12-17
+**Status:** [x] complete: phase 0 #556 (7452e8a), phase 1 #558 (91fb6e4); the first consumer smoke test on main after the merge read on 2026-12-18
 
 ## Overview
 
@@ -30,12 +30,12 @@ Dependency: phase 0 merged, the owner's go. Task 25.1. FR-1 to FR-3.
 - [x] **1.3e RED and GREEN: two roles whose variables would share a name** (add73cdf, 0dc2582a; also `REF`, `ISSUER` and names bash cannot assign) are refused by name
 - [x] **1.4 The guard:** (held already by case 10a, today's declaration's whole block as a fixed text, and by `--check` on this repository) today's declaration renders today's blocks byte for byte (FR-2); proved by mutation if it passes at once
 - [x] **1.5 The documents and the record:** the manual's description of the recipe; ledger row 7.8; the LOG entry; task 25.1
-- [ ] **1.6 The pull request**; the owner merges (checkpoint)
+- [x] **1.6 The pull request**; the owner merges (checkpoint) (#558, merged 2026-12-18 as 91fb6e4)
 
 ### Verification (orchestrator)
 
 - [x] `bash scripts/render-verification_test.sh` and every other suite green; `scripts/render-verification.sh --check .` green with no re-render (270 of 270)
-- [ ] The first consumer smoke test on main after the merge read
+- [x] The first consumer smoke test on main after the merge read (2026-12-18, on 08af26a, which holds 91fb6e4: the owner's dispatched rescan 50204875281 green at its step "consumer smoke test (Req 9.13)", the recipe from README.md run against a supported full-release digest; validate, build and chart green on 91fb6e4 and 08af26a)
 
 ## Deviations log
 

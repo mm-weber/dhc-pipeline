@@ -27,8 +27,8 @@ Navigation for the project context and the work tracks. Context first, then spec
 | status-record-size_20261218 | pending | medium | [spec](./tracks/status-record-size_20261218/spec.md) | [plan](./tracks/status-record-size_20261218/plan.md) |
 | attest-on-change_20261218 | pending | medium | [spec](./tracks/attest-on-change_20261218/spec.md) | [plan](./tracks/attest-on-change_20261218/plan.md) |
 | per-digest-lifecycle_20261218 | pending | medium | [spec](./tracks/per-digest-lifecycle_20261218/spec.md) | [plan](./tracks/per-digest-lifecycle_20261218/plan.md) |
-| recipe-declared-types_20261217 | pending | low | [spec](./tracks/recipe-declared-types_20261217/spec.md) | [plan](./tracks/recipe-declared-types_20261217/plan.md) |
-| provenance-value-escapes_20261217 | pending | low | [spec](./tracks/provenance-value-escapes_20261217/spec.md) | [plan](./tracks/provenance-value-escapes_20261217/plan.md) |
+| recipe-declared-types_20261217 | completed | low | [spec](./tracks/recipe-declared-types_20261217/spec.md) | [plan](./tracks/recipe-declared-types_20261217/plan.md) |
+| provenance-value-escapes_20261217 | completed | low | [spec](./tracks/provenance-value-escapes_20261217/spec.md) | [plan](./tracks/provenance-value-escapes_20261217/plan.md) |
 | smoke-proof_20261215 | completed | medium | [spec](./tracks/smoke-proof_20261215/spec.md) | [plan](./tracks/smoke-proof_20261215/plan.md) |
 | go-function-presence_20261210 | completed | medium | [spec](./tracks/go-function-presence_20261210/spec.md) | [plan](./tracks/go-function-presence_20261210/plan.md) |
 | held-rows_20261211 | completed | medium | [spec](./tracks/held-rows_20261211/spec.md) | [plan](./tracks/held-rows_20261211/plan.md) |
@@ -123,6 +123,8 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-17 | kyverno-policy-kinds_20261209 | Track completed: every published policy of the kinds Kyverno 1.20 runs (the restricted standard as Kyverno's nineteen published policies, carried unedited and held to their checksums), the pin at 1.20.0; seven pull requests, #506 to #553; the first validate, chart and rescan runs on main under 1.20 green |
 | 2026-12-17 | recipe-declared-types_20261217 | Track created at the owner's request of 2026-12-17, from point 1 of #551 (answered A there): the consumer recipe made to follow `verification.required.attestations` as the policy does (task 25.1) |
 | 2026-12-17 | provenance-value-escapes_20261217 | Track created at the owner's request of 2026-12-17, from point 2 of #551 (answered A there): the five provenance values held to reach the policy and the recipe as declared (task 25.2) |
+| 2026-12-18 | recipe-declared-types_20261217 | Track completed: the consumer recipe writes one step per declared attestation type from its roles, each role's identity in its own variable, a clash refused by name (#558); the owner's rescan 50204875281 on main ran the recipe green |
+| 2026-12-18 | provenance-value-escapes_20261217 | Track completed: a provenance expectation holding U+0085, U+2028 or U+2029 refused by name, measured first through PyYAML, Kyverno, CEL and jq (#559); the first runs on main green |
 | 2026-12-18 | status-record-size_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council, and redrawn at the owner's correction of that day for 100 to 1,000 images: task 26.1 |
 | 2026-12-18 | attest-on-change_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.2 |
 | 2026-12-18 | per-digest-lifecycle_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.3 |
