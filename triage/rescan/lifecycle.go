@@ -264,6 +264,7 @@ func without(labels []string, keep string) []string {
 // evidence, read from an attested report.
 func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sightings := map[string][]sighting{}
+	held := map[string][]string{} // finding id -> manifests whose earlier attested report disagrees with the day's scan on it
 	examined := []digestRef{}
 	unscanned := []string{}
 	for _, d := range in.Digests {
@@ -323,6 +324,19 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			sort.Strings(ids)
 			for _, id := range ids {
 				sightings[id] = append(sightings[id], *seen[id])
+			}
+			// FR-3, FR-4: the earlier attested report counts as this
+			// manifest's evidence on a finding only where it agrees with the
+			// day's unattested scan on that finding; where they disagree, the
+			// manifest has no evidence on it.
+			if e, ok := in.Earlier[m]; ok && unattested {
+				named := map[string]bool{} // finding id -> reported
+				eachFinding(e.Report, func(f reportFinding) { named[f.ID] = named[f.ID] || f.Reported })
+				for id, reported := range named {
+					if s := seen[id]; s == nil || s.reported != reported {
+						held[id] = append(held[id], m)
+					}
+				}
 			}
 		}
 		// FR-3: the failed `--replace` wrote nothing over the scan reports
@@ -399,6 +413,13 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			continue
 		case len(examined) == 0:
 			keep("no supported digest examined today")
+			continue
+		case len(held[is.ID]) > 0:
+			ms := make([]string, 0, len(held[is.ID]))
+			for _, m := range held[is.ID] {
+				ms = append(ms, short(m))
+			}
+			keep("no evidence on manifest(s) " + strings.Join(ms, ", ") + ": the scan report attested before today and the day's scan, not attested, disagree on " + is.ID + " (FR-3)")
 			continue
 		}
 		var covered []sighting
