@@ -6555,3 +6555,14 @@ on with the sharding of the rescan). The size of a close comment is task
 **What reads it**: the first rescan on main whose re-attestation fails,
 which shows whether the read of the earlier reports verifies on a runner
 and which actions the decision held.
+
+**Added the same day** at the owner's word on #567 ("Do small followup"),
+an older rule found while building the above: a digest not scanned
+completely is skipped whole by the re-attestation, so none of its reports
+is attested, yet the lifecycle reopened issues on its scanned manifests'
+reports (`TestLifecycle_PartialScanBlocksClosesNotReopens`). Such a
+sighting now holds the reopen by name, unless the report attested earlier
+to that manifest reports the finding and agrees with the day's scan;
+`scripts/read-earlier-reports.sh` reads those reports for a skipped
+supported digest too. Its closes stay held by the partial scan, as decided
+(FR-4b; slices 1.8a to 1.8c).

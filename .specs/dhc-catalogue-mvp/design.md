@@ -598,7 +598,10 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      withholds nothing: it runs only when the decision succeeded and applies what was
      decided; on such a day the run is red all the same, the re-attestation step naming
      the digests. A digest not scanned completely still
-     keeps every open issue open, as before. No criterion is reworded: the evidence stays
+     keeps every open issue open, as before, and (FR-4b, the owner's word of 2026-12-18 on
+     #567) a sighting in its reports, none of them attested since the re-attestation skips
+     such a digest whole, reopens nothing unless the report attested earlier to that
+     manifest agrees; until then the partial scan's unattested report reopened. No criterion is reworded: the evidence stays
      an attested scan report, and the day's unattested scan can only keep a close, never
      make one. The evidence: `data/per-digest-lifecycle-2026-12-18.md`, the measurement,
      the offline read and a drill on the catalogue's live attested data, read only (a

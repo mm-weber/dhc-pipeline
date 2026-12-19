@@ -1542,7 +1542,12 @@ history intact, when its finding is reported again on a supported digest,
 and nothing is filed twice. Every comment names what was examined and what
 was found, never a judgement (Req 6.54); a supported digest with a platform
 manifest unscanned today, or scanned without its VEX, blocks every close.
-There is no "keep closed" switch: an issue closed by hand while its finding
+Such a digest is skipped whole by the re-attestation, so none of its
+reports is attested that day either: a finding reported only there reopens
+nothing, the reopen held by name, unless the report attested earlier to
+that manifest reports it too and agrees with the day's scan (task 26.3,
+FR-4b, the owner's word of 2026-12-18; until then a partial scan's
+unattested report reopened). There is no "keep closed" switch: an issue closed by hand while its finding
 is still reported on a supported digest reopens on the next run, because
 the only way to retire a reported finding is a triage artifact (a
 statement, an exception, or a fix). The five labels are declared in
@@ -1572,8 +1577,11 @@ database versions. A failure at the digest's OpenVEX document (`previous
 document unreadable`, `previous documents merge`, `compile`,
 `openvex attestation`) holds nothing, because its scan reports were attested
 before it, and neither does a failure of a digest that is not supported.
-Until 2026-12-18 one failed digest held back every close, reopen and
-relabel of the catalogue for the day. Example: on 2026-12-11 (run
+A digest the re-attestation skipped as not scanned completely is read the
+same way, for its reopens only: its closes stay held by the partial scan
+(the owner's answer of 2026-12-18: no earlier report stands in for a scan
+that did not run). Until 2026-12-18 one failed digest held back every close,
+reopen and relabel of the catalogue for the day. Example: on 2026-12-11 (run
 48740732431, attempt 1) grafana's supported digest failed only at its
 OpenVEX attestation, and the close of #460 waited 11 h 40 min for the third
 attempt; under this rule it would have applied in the first. The
