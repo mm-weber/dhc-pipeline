@@ -55,7 +55,7 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
 - [ ] **1.8 The older reopen rule for a digest not scanned completely (FR-4b), at the owner's word of 2026-12-18 on #567, test first:**
   - [x] **1.8a** (6ab05d3f, 3273ee26) a sighting in the reports of a digest the re-attestation skipped holds the reopen, named and in `held` (`TestLifecycle_PartialScanBlocksClosesNotReopens` brought to the pipeline's real input: such a digest always carries a skip line)
   - [x] **1.8b** (545e5895; a guard, held by 1.8a's GREEN, proved by mutation: the earlier report ignored fails it) with an earlier attested report of that manifest that agrees, the issue reopens
-  - [ ] **1.8c** `read-earlier-reports.sh` reads the earlier reports of a supported digest the record names as skipped
+  - [x] **1.8c** (f388a797, 293d063c) `read-earlier-reports.sh` reads the earlier reports of a supported digest the record names as skipped
   - [ ] **1.8d** the documents: the manual, the design's note of 2026-12-18, ledger row 6.57, the LOG entry; the pull request's description
 - [ ] **1.7** The pull request; the owner merges (checkpoint)
 
