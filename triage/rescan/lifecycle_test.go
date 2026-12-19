@@ -1014,3 +1014,57 @@ func TestLifecycle_HeldListedApart(t *testing.T) {
 		t.Errorf("a digest not scanned today is an ordinary keep the scan step already reports, not a held action; got %+v", a.Held)
 	}
 }
+
+// Req 6.57, FR-4b (slice 1.8b): a digest the re-attestation skipped has no
+// report attested today, but when the scan report attested earlier to its
+// scanned platform manifest reports CVE-2026-56852 too, agreeing with the day's
+// scan on it, that earlier attested report reports the finding, so #39 reopens
+// as it does for a digest whose signing failed
+// (TestLifecycle_ReopenOnAnEarlierReportThatAgrees), and is neither kept nor
+// held. The close of #22 stays kept for the partial scan, an ordinary keep.
+func TestLifecycle_PartialScanReopensOnAnEarlierReportThatAgrees(t *testing.T) {
+	in := baseLifecycle()
+	cmArm := "sha256:ad5b94b49f42818db187722f90bf39396f8310a28084ecd299dbbbbbbbbbbbbb"
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestAttestedEarlier
+	in.Digests[1].Manifests = []string{cmAmd, cmArm} // two platform manifests, one report
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")}), AttestedAt: "2026-12-17T06:41:12Z",
+		Scanner: Scanner{Version: "0.77.0", DBUpdatedAt: "2026-12-17T01:00:00Z"}}}
+	in.Issues = []CVEIssue{
+		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
+		{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}},
+	}
+	a := Lifecycle(in)
+	var reopened []ReopenAction
+	for _, r := range a.Reopen {
+		if r.Number == 39 {
+			reopened = append(reopened, r)
+		}
+	}
+	if len(reopened) != 1 {
+		t.Errorf("cert-manager's earlier attested scan report reports CVE-2026-56852 and agrees with the day's scan on it, so #39 reopens once; got %+v (kept: %+v, held: %+v)", a.Reopen, a.Kept, a.Held)
+	}
+	var kept22 []KeptIssue
+	for _, k := range a.Kept {
+		switch k.Number {
+		case 22:
+			kept22 = append(kept22, k)
+		case 39:
+			t.Errorf("#39 reopens on cert-manager's earlier attested scan report, so it is not kept; got %+v", k)
+		}
+	}
+	for _, h := range a.Held {
+		if h.Number == 39 {
+			t.Errorf("#39 reopens on cert-manager's earlier attested scan report, so it is not held; got %+v", h)
+		}
+	}
+	for _, c := range a.Close {
+		if c.Number == 22 {
+			t.Errorf("cert-manager's platform manifest %s has no report today, so #22 must not close; got %+v", cmArm[:19], c)
+		}
+	}
+	if len(kept22) != 1 {
+		t.Errorf("the close of #22 is kept once for the partial scan; got %+v", a.Kept)
+	}
+}
