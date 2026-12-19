@@ -143,5 +143,28 @@ grep -E '^::warning::read-earlier-reports:' <<<"$out" | grep -F -e "$M2" | grep 
   && pass "the miss is named with cosign's last line" || fail "warning" "$out"
 rm -rf "$SB"
 
+# 4: a supported digest the day's re-attestation skipped, since it was not
+#    scanned completely (reattest.sh writes a "skipped" line, no failure): none
+#    of its scan reports was attested today, so the report attested earlier to
+#    each of its platform manifests is read through verification as for a
+#    failed one, and its bare predicate written per manifest (FR-4b, slice 1.8c)
+fresh
+printf '{"repository":"ghcr.io/acme/dhc/grafana","digest":"%s","skipped":"no scan report today for linux/arm64","openvex_before":{"index":{"openvex":1}}}\n' "$INDEX" > "$SB/record.jsonl"
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && pass "a skipped digest: the run succeeds" || fail "skipped digest: rc=$rc" "$out"
+for m in "$M1" "$M2"; do
+  f="$SB/out/sha256-${m#sha256:}.vuln.json"
+  jq -e --arg name "ghcr.io/acme/dhc/grafana@$m" \
+       '.scanner.version == "0.77.0" and .scanner.result.ArtifactName == $name
+        and (.metadata.scanFinishedOn | type == "string" and length > 0)' "$f" >/dev/null 2>&1 \
+    && pass "a skipped digest: the bare vuln predicate of ${m:0:13}... is written under its digest" \
+    || fail "skipped digest: output file for $m" "$(ls -A "$SB/out")" "$(cat "$f" 2>/dev/null)" "$out"
+done
+calls=$(grep -c . "$STUB_ARGV")
+[ "$calls" -gt 0 ] && [ "$(grep -vc -e '--type vuln' "$STUB_ARGV")" -eq 0 ] && [ "$(grep -vc -e '--offline' "$STUB_ARGV")" -eq 0 ] \
+  && pass "a skipped digest: every verify-attestation call asks for --type vuln and --offline" \
+  || fail "skipped digest: cosign calls ($calls)" "$(cat "$STUB_ARGV")"
+rm -rf "$SB"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all read-earlier-reports tests passed"
