@@ -375,8 +375,14 @@ check that holds it or `Held at review.`:
   `https://dl-cdn.alpinelinux.org/alpine/v3.23/community` pass.
   Check: `scripts/lint-pins.sh`.
 - The linter is the fast gate; the **frontend itself is the authoritative
-  validator** — it compiles every definition on each PR build (Req 7.2, which
-  absorbed the retired Req 1.5 on 2026-08-26). Check: `.github/workflows/build.yml`.
+  validator**: on a pull request it compiles each definition the pull request
+  changes, and the definitions the change affects otherwise (those a changed VEX
+  statement names, the image of a changed accepted-risk file, since #531 the
+  definition whose smoke check under `smoke:` changed, and hardened-app as the
+  canary when `build.yml` itself changes), never an inactive one, so a pull
+  request that affects none compiles none (Req 7.2, which absorbed the retired
+  Req 1.5 on 2026-08-26). Check: `.github/workflows/build.yml`, job "affected
+  definitions".
 
 - **A definition copied or adapted from the DHI catalog carries a
   modification notice.** No definition here is one: each was authored in
@@ -762,10 +768,12 @@ publish stays complete and verifiable. Reactivation is adding the line back
   `lint-carried: policies/pod-security-vpol/disallow-host-path.yaml: differs
   from its recorded checksum`.
   Check: `scripts/lint-carried.sh`.
-- Policy fixtures live in `policies/tests/` and run via `kyverno test` in CI
-  (no kyverno binary in the devcontainer: an operating convention, recorded in
-  the repository's CLAUDE.md and the design document's Development Process
-  section since Req 8 was retired on 2026-08-26).
+- Policy fixtures live in `policies/tests/` and run via `kyverno test` in CI,
+  with the kyverno version pinned in `scripts/install-tool.sh` (1.20.0 today).
+  `scripts/install-tool.sh kyverno ~/.local/bin` installs that version locally
+  (without the second argument it targets `/usr/local/bin`), and since the
+  devcontainer may carry an older copy (1.18.2 today), a local run uses the
+  pinned one.
   Check: `.github/workflows/validate.yml` (the kyverno policy tests step).
 
 ## Scanning & triage (Req 6)

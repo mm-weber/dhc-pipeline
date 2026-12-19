@@ -263,7 +263,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      platforms), `triage` (aperture, ceilings, warning window; cluster B fills it, which
      moves F4 (i)'s `triage/policy.yaml` here without changing that decision) and
      `verification` (issuer, roles with their identities, required predicate types).
-     Workflows read the switches at run time with `yq`; the Kyverno policy and the README and
+     Workflows read the switches at run time with `yq` (since D3: through
+     `scripts/release-policy.sh`, see the D3 correction below); the Kyverno policy and the README and
      manual verification snippets are rendered from the `verification` section by a tested
      script, the way `compile-vex.sh` renders VEX, so the consumer instructions cannot drift
      from the policy (Req 7.8, 7.9). Three things GitHub reads only as literal workflow YAML,
@@ -423,6 +424,26 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      `lint-workflow-policy.sh` passed a declared schedule absent from its workflow with a
      notice and read only `.yml` files; it now fails that drift (Req 2.14 stops silently
      otherwise) and reads both spellings (Req 7.10).
+   - **As built, corrected 2026-12-18 (low finding F50 of the requirements check)**: only
+     the signature uses `--recursive`. The step "sign and attest (Req 2.9)" of `build.yml`
+     makes one `cosign sign --yes --recursive` on the index, and every attestation is an
+     explicit `cosign attest` per target, since what `--recursive` covers among the
+     children on cosign v2 was never measured here: per platform manifest the SPDX and
+     CycloneDX SBOMs and the OpenVEX document on the manifest and that manifest's SPDX on
+     the index, then the OpenVEX document on the index once, 4N + 1 calls for N platforms
+     (each manifest's scan report is attested to it by the earlier step "attest each
+     platform manifest's scan report (Req 2.9)"). Example: the release of hardened-app
+     0.1.1, build run 49551704632 (2026-12-15, `triage/LOG.md`), covered linux/amd64 and
+     linux/arm64, so that step made one signature call and nine attestation calls. The
+     criteria cited above have moved. Req 6.36 (in the heading and the compile clause)
+     was retired on 2026-08-26 into 6.29, which names the index digest and every scanned
+     platform manifest digest as products
+     (`docs/archive/reviews/2026-08-25-primitives-revision-ledger.md`, row 5.11). The
+     Req 2.20 cited for scanning every platform manifest is today 2.8 (the release-time
+     scan) and 2.22 (the rescan): the number 2.20 has held the signature-identity rule
+     since 2026-08-22 (`docs/archive/reviews/2026-08-21-cluster-a-revision-ledger.md`,
+     rows 1.14 and A6), the sense in which the roles' sentence cites it. The retired 2.18
+     and 2.19 went into 2.22 and 2.26 (the primitives ledger, rows 5.1 and 5.2).
 7. **Statuses and clocks: every known finding carries a published status, and the clocks are read from attestations (Req 6.38 to 6.54; review F5, F4, F13 i; ADR 0003, ADR 0004; 2026-08-23; as built 2026-09-06, tasks 10.1 to 10.7)**
    - **Context**: the two-lane model published only `not_affected` and `fixed`; an accepted
      or transferred finding was invisible to anyone pulling the image, which review A had
@@ -1855,7 +1876,10 @@ Additionally `chart/hardened-app/` carries the owner's lab chart over unchanged 
 not an upstream adaptation (outside Req 4.1), giving Req 5.5's hardened-app probe a deploy path.
 
 ### test/ — Go module (Req 5)
-Ginkgo v2 suites per component under `test/e2e/`; e2e-framework provisions kind; shared helpers
+Ginkgo v2 suites per component under `test/e2e/`. In CI the step "create kind cluster" of
+`.github/workflows/e2e.yml` creates the kind cluster and the suite attaches to it through
+`E2E_KUBECONFIG`; run locally without that variable, e2e-framework provisions an ephemeral
+one and destroys it after (`TestMain` in `test/e2e/e2e_suite_test.go`). Shared helpers
 for install/upgrade (upgrade re-asserts gated on rollout completion — see System Flows),
 readiness, live securityContext assertion, functional probes. Entry (from `test/`):
 `DHC_E2E=1 go test ./e2e/ -args --chart <name>` — without `DHC_E2E=1` the suite is a deliberate

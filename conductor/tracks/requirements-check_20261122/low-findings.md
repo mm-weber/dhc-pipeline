@@ -4,13 +4,13 @@
 
 ## Status on 2026-12-18
 
-**What changed.** Batch 3 is complete. F64, F66 and F68 are fixed by #536 (pull request A, merged 2026-12-16, 0806c42), and F65 by #536 and #545 (pull request B, merged 2026-12-17, 4dc4801, the owner's answers of 2026-12-16, with #544 widening Req 7.10); F67 by its own track, `go-function-presence_20261210`; F73, F74 and F77 by the documents pull request of batch 3, #512 (merged 2026-12-10, 636facb), whose text is still on main. The 28 findings of batches 4 to 7 were read again on 2026-12-18 against main b68ecea3 by four read-only reader agents, one per batch; their outputs are kept unedited in `readings/lows-2026-12-18/` ([readings/README.md](./readings/README.md)): batch4.md to batch7.md, the 46 commits since f127ebf in commits-since-f127ebf.txt and the checksums in SHA256SUMS. One of the 28 was fixed on the way: #529 rewrote the CONVENTIONS.md sentence of F41. F43 and F82 are wider than on 2026-12-08. Batch 4 was decided by the owner the same day. Each finding of batches 4 to 7 carries a status line of 2026-12-18 above the one of 2026-12-08, and F73, F74 and F77 one above their line of 2026-12-10.
+**What changed.** Batch 3 is complete. F64, F66 and F68 are fixed by #536 (pull request A, merged 2026-12-16, 0806c42), and F65 by #536 and #545 (pull request B, merged 2026-12-17, 4dc4801, the owner's answers of 2026-12-16, with #544 widening Req 7.10); F67 by its own track, `go-function-presence_20261210`; F73, F74 and F77 by the documents pull request of batch 3, #512 (merged 2026-12-10, 636facb), whose text is still on main. The 28 findings of batches 4 to 7 were read again on 2026-12-18 against main b68ecea3 by four read-only reader agents, one per batch; their outputs are kept unedited in `readings/lows-2026-12-18/` ([readings/README.md](./readings/README.md)): batch4.md to batch7.md, the 46 commits since f127ebf in commits-since-f127ebf.txt and the checksums in SHA256SUMS. One of the 28 was fixed on the way: #529 rewrote the CONVENTIONS.md sentence of F41. F43 and F82 are wider than on 2026-12-08. Batch 4 was decided by the owner the same day. Batch 4's documents merged as #565 on 2026-12-18 (78aa535), and batch 5 was decided by the owner the same day. Each finding of batches 4 to 7 carries a status line of 2026-12-18 above the one of 2026-12-08, and F73, F74 and F77 one above their line of 2026-12-10.
 
 **Counts of the 28**, by what main b68ecea3 does.
 - Fixed: 1 (F41).
 - Partly fixed: 3 (F44, F54, F88).
 - Still open: 24 (F39, F40, F42, F43, F45, F47, F48, F49, F50, F51, F55, F56, F57, F59, F61, F62, F63, F79, F82, F83, F85, F86, F87, F89); F43 and F82 are wider.
-- Decided on 2026-12-18, and counted above by what the code does today: the six of batch 4 (F43, F49, F54, F55, F79, F88).
+- Decided on 2026-12-18, and counted above by what the code does today: the six of batch 4 (F43, F49, F54, F55, F79, F88) and the six of batch 5 (F42, F50, F51, F59, F63, F87).
 
 ## Status on 2026-12-10
 
@@ -110,6 +110,8 @@ design.md and CONVENTIONS.md: the drill none proof, the builder contract, Decisi
 | F87 | CONVENTIONS.md says the frontend compiles every definition on each PR build | open |
 | F59 | CONVENTIONS.md says there is no kyverno binary in the devcontainer | open |
 | F63 | design.md says e2e-framework creates the kind cluster; in CI the workflow does | open |
+
+**Decided 2026-12-18** by the owner, each entry below says how; the plan is in [spec.md](./spec.md), "Plan 2.4, batch 5".
 
 ### Batch 6. Workflow and release
 
@@ -321,7 +323,9 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 2. **Make the planes read outputs only.** Every step listed above gets its names and tags from the registry or the attestations instead. Cost: many slices across the rescan, the VEX compiler and the scan; far more work than the finding is worth.
 3. **Leave it.** Risk: a fork learns it the hard way.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 5. The builder contract's paragraph "Downstream reads outputs only" (docs/user-manual.md:3506-3514 since #565; "None of them reads a definition to learn about an image" at :3511) names what steps after the build read from a definition: the option's three fields, the directory name, `image:` and `tags:`, and a fourth since #531, `vars.VERSION`, which the start-up check reads for the text the image must print (scripts/smoke.sh:98-110, called at build.yml:535 and :1253). Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F43: The manual's list of validate checks is incomplete and out of order
 
@@ -527,7 +531,9 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 2. **Docs only: add an "as built, corrected" note** under the decision, the pattern design.md:317-322 already uses for D3, and leave the original text as the record of what was decided. Cost: one short paragraph.
 3. **Leave it.** The decision is dated history; lanes.md and the code are right.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-18 (owner): option 2, docs only, in the documents pull request of batch 5. An "As built, corrected 2026-12-18" note goes under Decision 6, after its last note, the D3 note (design.md:412-425 since #565; the option's ":317-322" is stale), in the shape that note uses; the decision's own text, "attest to each (`--recursive`; ...)" at :168 and the citations at :146, :164 and :190, stays as the record of what was decided. The note says that only the signature uses `--recursive` (build.yml:1394) and each attestation is made per target (:1404-1418), that Req 6.36 is retired and its rule is part of Req 6.29 (requirements.md:102 and :260), and that the scan of every platform manifest, cited as 2.20 at :190, is Req 2.8 at release and 2.22 daily. Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F51: Decision 6 still says workflows read the switches with yq
 
@@ -550,7 +556,9 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 1. **Docs only.** design.md:256 gains "(since D3: through `release-policy.sh`, see below)". Cost: one clause.
 2. **Leave it.** The correction is in the same decision, a few dozen lines on.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 5. The sentence "Workflows read the switches at run time with `yq`" (design.md:266 since #565; the option's ":256") points to D3's correction: the switches come through one reader, `scripts/release-policy.sh` (build.yml:284-310, rescan.yml:166-167, validate.yml:200 runs its `check`), as the D3 note says (:412-425), 146 lines on. Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F52: The manual's artifact list calls BuildKit provenance the verifiable link and leaves out the SLSA statement
 
@@ -750,7 +758,9 @@ Decided 2026-12-05 (owner): option 1. A chart.yaml that does not parse is named 
 2. **Docs only, plus aligning the devcontainer.** As 1, and the workspace's Dockerfile moves to 1.19.2. That file is outside this repository, so it is a workspace change, not a change in this pull request series.
 3. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 5. docs/CONVENTIONS.md:765-768 says the policy tests run in CI with the pinned kyverno (validate.yml:156-159), that `scripts/install-tool.sh` installs the same version locally, and that the devcontainer's copy may be older. Two details the option's text lacks: here the script needs `~/.local/bin` as its second argument, the manual's form (docs/user-manual.md:3259), since without one it installs into /usr/local/bin (install-tool.sh:51), which the devcontainer's user cannot write and which holds the image's 1.18.2; and CI's version is 1.20.0 since #553 (install-tool.sh:62), not 1.19.2. Option 2, moving the devcontainer, is a workspace change and was not chosen. Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F60: The hardened-app README says the image is private
 
@@ -847,7 +857,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 1. **Docs only.** "In CI the workflow creates the kind cluster and the suite attaches; locally e2e-framework provisions it." Cost: one sentence.
 2. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 5, in two places: design.md:1858 (since #565) and the package comment of test/e2e/doc.go:1-3 ("on an ephemeral kind cluster (provisioned via sigs.k8s.io/e2e-framework)"), which says the same and was not in this entry. Both say that in CI the workflow creates the kind cluster (e2e.yml:171-175) and the suite attaches to it (test/e2e/e2e_suite_test.go:75-79), and that locally e2e-framework provisions one (:80-94). Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F64: Nothing links a fix decision to a pull request
 
@@ -1448,7 +1460,9 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 1. **Docs only.** "it compiles each changed definition on the pull request that changes it". Cost: one sentence. Can ride with F28's CONVENTIONS.md pass (cluster 3.15).
 2. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-18 (owner): option 1, docs only, with the option's wording widened to what the code does. Cluster 3.15 merged as #469, so this goes in the documents pull request of batch 5. docs/CONVENTIONS.md:377-379 says what a pull request compiles: the definitions it changes (build.yml:120) and those it affects otherwise, the images named by changed VEX statements (:132-153), a canary on a change to build.yml (:154-159), the image of a changed accepted-risk file (:160-165) and, since #531, the definition whose smoke check changed (:166-178). Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F88: The manual's line for the workflow-policy lint leaves out dispatch inputs
 
