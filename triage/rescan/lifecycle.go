@@ -323,7 +323,10 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		// Req 6.52, 6.54, 6.57: reports whose attestation failed today (the
 		// "definition unreadable" or "scan report attestation" step of
 		// scripts/reattest.sh) are no evidence, for a close or a reopen.
-		unattested := d.Attestation == DigestNotReattestedToday && (d.AttestationFailed == "definition unreadable" || d.AttestationFailed == "scan report attestation")
+		// FR-4b: nor are the reports of a digest the re-attestation skipped
+		// as not scanned completely; its skip line attests none of them.
+		skipped := d.Attestation == DigestAttestedEarlier || d.Attestation == DigestNotAttested || d.Attestation == DigestAttestationUnknown
+		unattested := skipped || d.Attestation == DigestNotReattestedToday && (d.AttestationFailed == "definition unreadable" || d.AttestationFailed == "scan report attestation")
 		ref := digestRef{repo: d.Repository, index: d.Digest, tags: d.Tags}
 		for _, r := range d.Reports {
 			m := manifestOf(r)
