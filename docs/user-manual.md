@@ -3514,13 +3514,20 @@ definition itself after the build:
 - *The directory name*: the scan (`scan-image.sh`) and the VEX compiler
   (`compile-vex.sh`) take the image's exceptions from
   `triage/accepted-risk/<name>.yaml`, and the catalogue page lists each
-  definition by it.
+  definition by it. The rescan reads it back for each digest it scans
+  (`definition-of.sh`), from each platform manifest's BuildKit provenance
+  statement, whose `vcs:localdir:dockerfile` must be `image/<name>`, and
+  never from the repository's name, since two definitions can publish to
+  one repository. It then holds that definition's `image:` to the
+  repository the digest came from.
 - *`image:`*: the VEX compiler names its products after the repository's
   last segment, so `image/valkey-compat/` stamps `valkey`, the repository
   it publishes to; the rescan takes its repositories from it
-  (`enumerate-catalogue.sh`, `check-visibility.sh`, `check-removed.sh`,
-  `check-inactive-digests.sh`) and finds a scanned digest's definition by
-  it (`definition-of.sh`).
+  (`enumerate-catalogue.sh`, `check-visibility.sh`,
+  `check-inactive-digests.sh`). `check-removed.sh` takes its repositories
+  from `catalogue-policy.yaml`'s `removed:` list instead, and reads
+  `image:` only to leave out a removed repository that a current
+  definition still publishes to.
 - *`tags:`*: the release's last step (`apply-tags.sh`) applies the tags
   `build.yml`'s step `meta` read before the build, beside `image:` and
   `platforms:` (where to push, what to build); the rescan's enumeration
@@ -3538,9 +3545,15 @@ definition itself after the build:
   sha256 pins and `SEMVER_VERSION`.
 
 That is the whole seam: a backend that produces these two outputs from that
-one input, and keeps these five parts readable where these readers look for
-them, is a drop-in, and the trust-boundary table below names the declared
-alternative per row.
+one input, keeps these five parts readable where these readers look for
+them, and writes the provenance field the rescan reads the directory name
+from (for each platform manifest, a SLSA provenance statement in the
+index's attestation manifests whose `vcs:localdir:dockerfile` is
+`image/<name>`; BuildKit writes it today) is a drop-in, and the
+trust-boundary table below names the declared alternative per row. Without
+that field the rescan cannot tell which definition built a digest: it
+records each of the digest's platform manifests as unscanned and fails the
+run.
 
 ### Trust boundary: who owns what, and where the seams are
 

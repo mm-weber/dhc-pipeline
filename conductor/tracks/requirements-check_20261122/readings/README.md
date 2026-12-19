@@ -50,3 +50,7 @@ The re-checkers saw only each finding's title and verified it from the code them
 ## The review of batch 4's documents pull request, 2026-12-18
 
 [batch4-docs-review-2026-12-18/](./batch4-docs-review-2026-12-18/SHA256SUMS) holds the read-only review of commit `56f32b25` (batch 4's documents), saved as the agent wrote it, unedited. Its findings and what was done with each are in the pull request's description.
+
+## The review of batch 5's documents pull request, 2026-12-19
+
+[batch5-docs-review-2026-12-19/](./batch5-docs-review-2026-12-19/SHA256SUMS) holds the read-only review of commit `d6c173dc` (batch 5's documents), saved as the agent wrote it, unedited. Its findings and what was done with each are in the pull request's description.

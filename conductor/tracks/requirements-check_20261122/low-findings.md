@@ -111,7 +111,7 @@ design.md and CONVENTIONS.md: the drill none proof, the builder contract, Decisi
 | F59 | CONVENTIONS.md says there is no kyverno binary in the devcontainer | open |
 | F63 | design.md says e2e-framework creates the kind cluster; in CI the workflow does | open |
 
-**Decided 2026-12-18** by the owner, each entry below says how; the plan is in [spec.md](./spec.md), "Plan 2.4, batch 5".
+**Decided 2026-12-18** by the owner: F42, F50, F51, F59, F63 and F87, each entry below says how; the plan is in [spec.md](./spec.md), "Plan 2.4, batch 5". F41 needed no decision: #529 fixed it on 2026-12-15, before the re-reading.
 
 ### Batch 6. Workflow and release
 
@@ -325,7 +325,7 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 **Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
 
-Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 5. The builder contract's paragraph "Downstream reads outputs only" (docs/user-manual.md:3506-3514 since #565; "None of them reads a definition to learn about an image" at :3511) names what steps after the build read from a definition: the option's three fields, the directory name, `image:` and `tags:`, and a fourth since #531, `vars.VERSION`, which the start-up check reads for the text the image must print (scripts/smoke.sh:98-110, called at build.yml:535 and :1253). Plan: spec.md, "Plan 2.4, batch 5".
+Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 5. The builder contract's paragraph "Downstream reads outputs only" (docs/user-manual.md:3506-3514 since #565; "None of them reads a definition to learn about an image" at :3511) names what steps after the build read from a definition: the option's three fields, the directory name, `image:` and `tags:`, a fourth since #531, `vars.VERSION`, which the start-up check reads for the text the image must print (scripts/smoke.sh:98-110, called at build.yml:535 and :1253), and a fifth, the source stanza, which the rescan's daily re-check of authenticity reads by class (scripts/check-authenticity.sh:98-125: the `# authenticity:` marker and the `git+https://` source with its `checksum:`, or the tarball url template with its per-architecture sha256 pins and `SEMVER_VERSION`). Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F43: The manual's list of validate checks is incomplete and out of order
 
