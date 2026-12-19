@@ -1,4 +1,4 @@
-# syntax=dhi.io/build:2-alpine3.23@sha256:e77958ff2034fcce71cfc4716e0300a0264a1ad87a0e0381fbb15ba565812905
+# syntax=dhi.io/build:2-alpine3.23@sha256:e700177ad0e4513d6d01a8bbddf3c03bf53b456f1cdc03cd9510492b4dbe6831
 
 name: cert-manager cainjector 1.21.x
 image: ghcr.io/mm-weber/dhc/cert-manager-cainjector
@@ -14,7 +14,7 @@ dates:
   release: "2026-06-25"
 vars:
   COMMIT_SHA: 925c22283de556172d48d96a165dc2fa27f7a6ff
-  GOLANG_REFERENCE: dhi.io/golang:1.27.5-alpine3.23-dev@sha256:e01e5cd7cc00a180e4ffe5db4be0c3c4b5a537e255ed6d4964e27951dd823786
+  GOLANG_REFERENCE: dhi.io/golang:1.27.5-alpine3.23-dev@sha256:c42a40bf90f7b9bcf6861340a7ddfcc567d211847ac9e10c95f33c37fe49089e
   SEMVER_MAJOR_MINOR_VERSION: "1.21"
   SEMVER_MAJOR_VERSION: "1"
   SEMVER_VERSION: 1.21.3
@@ -32,7 +32,7 @@ contents:
     - tzdata
   builds:
     - name: cert-manager-cainjector
-      uses: dhi.io/golang:1.27.5-alpine3.23-dev@sha256:e01e5cd7cc00a180e4ffe5db4be0c3c4b5a537e255ed6d4964e27951dd823786
+      uses: dhi.io/golang:1.27.5-alpine3.23-dev@sha256:c42a40bf90f7b9bcf6861340a7ddfcc567d211847ac9e10c95f33c37fe49089e
       work-dir: /go/src/github.com/cert-manager/cert-manager
       caches:
         - path: /go/pkg/mod
