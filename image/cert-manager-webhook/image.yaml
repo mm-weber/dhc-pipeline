@@ -98,7 +98,7 @@ contents:
           with:
             deps:
               # renovate: datasource=go depName=github.com/go-openapi/swag/yamlutils
-              - github.com/go-openapi/swag/yamlutils@v0.27.1
+              - github.com/go-openapi/swag/yamlutils@v0.30.1
             download: true
             tidy: true
         # No test step: cmd/* submodules share the monorepo's suite, which
