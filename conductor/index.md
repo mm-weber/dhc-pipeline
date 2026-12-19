@@ -26,7 +26,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 | --- | --- | --- | --- | --- |
 | status-record-size_20261218 | pending | medium | [spec](./tracks/status-record-size_20261218/spec.md) | [plan](./tracks/status-record-size_20261218/plan.md) |
 | attest-on-change_20261218 | pending | medium | [spec](./tracks/attest-on-change_20261218/spec.md) | [plan](./tracks/attest-on-change_20261218/plan.md) |
-| per-digest-lifecycle_20261218 | pending | medium | [spec](./tracks/per-digest-lifecycle_20261218/spec.md) | [plan](./tracks/per-digest-lifecycle_20261218/plan.md) |
+| per-digest-lifecycle_20261218 | in progress | medium | [spec](./tracks/per-digest-lifecycle_20261218/spec.md) | [plan](./tracks/per-digest-lifecycle_20261218/plan.md) |
 | recipe-declared-types_20261217 | completed | low | [spec](./tracks/recipe-declared-types_20261217/spec.md) | [plan](./tracks/recipe-declared-types_20261217/plan.md) |
 | provenance-value-escapes_20261217 | completed | low | [spec](./tracks/provenance-value-escapes_20261217/spec.md) | [plan](./tracks/provenance-value-escapes_20261217/plan.md) |
 | smoke-proof_20261215 | completed | medium | [spec](./tracks/smoke-proof_20261215/spec.md) | [plan](./tracks/smoke-proof_20261215/plan.md) |

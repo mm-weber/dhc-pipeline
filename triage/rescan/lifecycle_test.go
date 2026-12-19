@@ -332,7 +332,9 @@ func TestLifecycle_EmptyListsAreLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"close":[]`, `"reopen":[]`, `"relabel":[]`, `"kept":[]`} {
+	for _, want := range []string{`"close":[]`, `"reopen":[]`, `"relabel":[]`, `"kept":[]`,
+		`"held":[]`, // FR-4, slice 1.5c2: the apply step iterates .held[] with jq
+	} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the workflow iterates these with jq, so an empty list must be [] not null; got %s", data)
 		}
@@ -343,21 +345,63 @@ func TestLifecycle_EmptyListsAreLists(t *testing.T) {
 // the review of 2026-09-05: what the first version got wrong
 // -----------------------------------------------------------------------------
 
-func TestLifecycle_PartialScanBlocksClosesNotReopens(t *testing.T) {
-	in := baseLifecycle()
-	cmArm := "sha256:ad5b94b49f42818db187722f90bf39396f8310a28084ecd299dbbbbbbbbbbbbb"
-	in.Digests[1].Manifests = []string{cmAmd, cmArm} // two platform manifests, one report
-	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
-	in.Issues = []CVEIssue{
-		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
-		{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}},
-	}
-	a := Lifecycle(in)
-	if len(a.Close) != 0 || len(a.Kept) != 1 || !strings.Contains(a.Kept[0].Reason, cmArm[:19]) {
-		t.Errorf("a platform manifest without a report today blocks every close, by name; got %+v", a)
-	}
-	if len(a.Reopen) != 1 || a.Reopen[0].Number != 39 {
-		t.Errorf("positive evidence from the manifest that was scanned still reopens; got %+v", a.Reopen)
+// Req 6.57, FR-4b (slice 1.8a, the owner's word of 2026-12-18): a closed issue
+// reopens only on a finding reported again in a supported digest's attested
+// scan report. scripts/reattest.sh skips a digest that was not scanned
+// completely: it attests none of that digest's reports and writes a skip line,
+// which LoadReattestRecord reads as DigestAttestedEarlier, DigestNotAttested or
+// DigestAttestationUnknown. So a partially scanned digest always carries one of
+// those three, and the report of its scanned manifest is not attested today: a
+// sighting there holds the reopen, named, as a sighting on a digest whose
+// signing failed does (TestLifecycle_NoReopenOnAReportNotAttested). The close
+// stays blocked by the unscanned manifest as before, an ordinary keep the scan
+// step already reports, not in Held.
+func TestLifecycle_PartialScanBlocksClosesAndHoldsReopens(t *testing.T) {
+	for _, state := range []string{DigestAttestedEarlier, DigestNotAttested, DigestAttestationUnknown} {
+		t.Run(state, func(t *testing.T) {
+			in := baseLifecycle()
+			cmArm := "sha256:ad5b94b49f42818db187722f90bf39396f8310a28084ecd299dbbbbbbbbbbbbb"
+			in.Digests[0].Attestation = DigestAttested
+			in.Digests[1].Attestation = state
+			in.Digests[1].Manifests = []string{cmAmd, cmArm} // two platform manifests, one report
+			in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+			in.Issues = []CVEIssue{
+				{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
+				{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}},
+			}
+			a := Lifecycle(in)
+			var kept22, kept39 []KeptIssue
+			for _, k := range a.Kept {
+				switch k.Number {
+				case 22:
+					kept22 = append(kept22, k)
+				case 39:
+					kept39 = append(kept39, k)
+				}
+			}
+			if len(a.Close) != 0 || len(kept22) != 1 || !strings.Contains(kept22[0].Reason, cmArm[:19]) {
+				t.Errorf("a platform manifest without a report today blocks every close, by name; got %+v", a)
+			}
+			for _, r := range a.Reopen {
+				if r.Number == 39 {
+					t.Errorf("the only sighting is in the report of cert-manager's scanned manifest, which the skip line left unattested today, so #39 must not reopen; got %+v", r)
+				}
+			}
+			if len(kept39) != 1 || !strings.Contains(kept39[0].Reason, cmAmd[:19]) {
+				t.Errorf("the held reopen of #39 is kept once, its reason naming cert-manager's scanned platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+			}
+			var held22, held39 bool
+			for _, h := range a.Held {
+				held22 = held22 || h.Number == 22
+				held39 = held39 || h.Number == 39
+			}
+			if !held39 {
+				t.Errorf("the reopen of #39 waits on an attested report, so it is held (FR-4); got %+v", a.Held)
+			}
+			if held22 {
+				t.Errorf("the close of #22 is kept for the partial scan, an ordinary keep the scan step already reports, not a held action; got %+v", a.Held)
+			}
+		})
 	}
 }
 
@@ -506,5 +550,521 @@ func TestLifecycle_LabelsFromThePolicy(t *testing.T) {
 	}
 	if len(a.Reopen) != 1 || !reflect.DeepEqual(a.Reopen[0].RemoveLabels, []string{"triage:fixed"}) {
 		t.Errorf("a declared label is recognised on reopen; got %+v", a.Reopen)
+	}
+}
+
+// Req 6.52, 6.54, FR-2 (slice 1.3a): a digest whose scan reports failed to be
+// attested today holds no evidence, so a close that claims absence on every
+// supported digest is kept, naming that digest's platform manifest.
+func TestLifecycle_ScanReportFailureKeepsTheClose(t *testing.T) {
+	issue := CVEIssue{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}
+
+	in := baseLifecycle()
+	for i := range in.Digests {
+		in.Digests[i].Attestation = DigestAttested
+	}
+	in.Issues = []CVEIssue{issue}
+	closeFor(t, Lifecycle(in), 22) // control: every digest attested today, the absent finding closes
+
+	in = baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Issues = []CVEIssue{issue}
+	a := Lifecycle(in)
+	for _, c := range a.Close {
+		if c.Number == 22 {
+			t.Errorf("cert-manager's scan reports were not attested today, so they are no evidence and #22 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 22 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#22 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
+
+// Req 6.52, 6.54 (slice 1.3a2): scripts/reattest.sh reads a digest's build
+// record (scripts/definition-of.sh) apart from the scan step, so the scan can
+// be complete while that read fails at "definition unreadable"; then nothing
+// was attested for the digest today, its reports are no evidence, and a close
+// that claims absence on every supported digest is kept, naming its manifest.
+func TestLifecycle_DefinitionUnreadableKeepsTheClose(t *testing.T) {
+	issue := CVEIssue{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}
+
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "definition unreadable"
+	in.Issues = []CVEIssue{issue}
+	a := Lifecycle(in)
+	for _, c := range a.Close {
+		if c.Number == 22 {
+			t.Errorf("cert-manager's definition could not be read, so nothing was attested for it today, its reports are no evidence and #22 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 22 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#22 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
+
+// Req 6.54, FR-2 (slice 1.3b): the four OpenVEX steps of scripts/reattest.sh
+// run after the digest's scan reports were attested, and a close rests on the
+// attested scan reports, SBOMs and merged triage files, never on the OpenVEX
+// attestation; so a failure at one of them keeps nothing and the close applies
+// as if the digest were attested. Real event, 2026-12-11: Grafana's supported
+// digest failed only at its OpenVEX attestation and the close of #460 waited
+// 11 h 40 min for nothing.
+func TestLifecycle_OpenVEXFailureKeepsNothing(t *testing.T) {
+	issue := CVEIssue{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}
+
+	for _, step := range []string{"previous document unreadable", "previous documents merge", "compile", "openvex attestation"} {
+		t.Run(step, func(t *testing.T) {
+			in := baseLifecycle()
+			in.Digests[0].Attestation = DigestAttested
+			in.Digests[1].Attestation = DigestNotReattestedToday
+			in.Digests[1].AttestationFailed = step
+			in.Issues = []CVEIssue{issue}
+			a := Lifecycle(in)
+			closeFor(t, a, 22)
+			for _, k := range a.Kept {
+				if k.Number == 22 {
+					t.Errorf("cert-manager failed only at %q, after its scan reports were attested, so #22 is not kept; got %+v", step, k)
+				}
+			}
+		})
+	}
+}
+
+// Req 6.57, FR-2, FR-4 (slice 1.3d): a closed issue reopens when its finding is
+// reported again in a supported digest's attested scan report. A digest whose
+// re-attestation failed at "scan report attestation" has no attested scan
+// report today, so a sighting in its report is no evidence: the issue stays
+// closed, its resolved label stays, and the held reopen is kept, naming that
+// digest's platform manifest.
+func TestLifecycle_NoReopenOnAReportNotAttested(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}}}
+	a := Lifecycle(in)
+	for _, r := range a.Reopen {
+		if r.Number == 39 {
+			t.Errorf("the only sighting is in cert-manager's scan report, not attested today, so it is no evidence and #39 must not reopen; got %+v", r)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 39 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("the held reopen of #39 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+	for _, r := range a.Relabel {
+		if r.Number == 39 {
+			t.Errorf("#39 stays closed, so its resolved label stays; got %+v", r)
+		}
+	}
+}
+
+// Req 6.52, 6.54, FR-3, FR-5 (slice 1.4a): when the day's signing failed at
+// "scan report attestation", the registry still holds the scan report attested
+// to that platform manifest earlier, because a failed `cosign attest --replace`
+// writes nothing over it. Read through verification, that earlier report is an
+// attested scan report, so it counts as the manifest's evidence on a finding
+// where it agrees with the day's scan: here the finding is absent from both,
+// the close applies, and its comment names the earlier report it counted (the
+// manifest, when it was attested, its scanner and database versions).
+func TestLifecycle_EarlierAttestedReportCountsWhereItAgrees(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-01T00:00:00Z", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
+	a := Lifecycle(in)
+	c := closeFor(t, a, 22)
+	for _, k := range a.Kept {
+		if k.Number == 22 {
+			t.Errorf("cert-manager's earlier attested scan report agrees with the day's scan that the finding is absent, so #22 is not kept; got %+v", k)
+		}
+	}
+	for _, want := range []string{cmAmd[:19], "2026-09-04T06:41:12Z", "0.71.0", "2026-09-03T12:00:00Z"} {
+		if !strings.Contains(c.Comment, want) {
+			t.Errorf("the close of #22 names the earlier report it counted, %q missing from %q", want, c.Comment)
+		}
+	}
+}
+
+// Req 6.52, 6.54, FR-3, FR-4 (slice 1.4b): the earlier attested scan report
+// counts as a manifest's evidence on a finding only where it agrees with the
+// day's scan on that finding, held per finding and not per digest. The day's
+// unattested scan can only keep a close, never make one; where the two
+// disagree, the manifest has no evidence on that finding. Here the earlier
+// report reports CVE-2026-56852 where the day's scan has it absent, so the
+// close of #39 is kept, naming the manifest, while #22, absent from both,
+// still closes.
+func TestLifecycle_EarlierReportHeldPerFinding(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")}), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{
+		{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-01T00:00:00Z", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
+		{Number: 39, ID: "CVE-2026-56852", State: "open"},
+	}
+	a := Lifecycle(in)
+	closeFor(t, a, 22)
+	for _, c := range a.Close {
+		if c.Number == 39 {
+			t.Errorf("cert-manager's earlier attested scan report reports CVE-2026-56852 where the day's unattested scan has it absent, so that manifest has no evidence on it and #39 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 39 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#39 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
+
+// Req 6.53, 6.54, FR-3 (slice 1.4b2): the earlier attested scan report agrees
+// with the day's scan on a finding only where the finding's whole state on the
+// manifest is the same: absent, reported, or suppressed with the same kind and
+// source. A close resting on coverage cites the covering artifact, so where the
+// earlier report has CVE-2026-21728 covered by an accepted-risk exception and
+// the day's scan has it covered by a VEX statement, the earlier report does not
+// support the coverage the close would cite: the two disagree, and #41 is kept,
+// naming the manifest. The control first: both covered by the same VEX
+// statement, they agree and #41 closes.
+func TestLifecycle_EarlierReportOtherSuppressionDisagrees(t *testing.T) {
+	setup := func(earlier [4]string) LifecycleInputs {
+		in := baseLifecycle()
+		in.Digests[0].Attestation = DigestAttested
+		in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected"))}
+		in.Digests[1].Attestation = DigestNotReattestedToday
+		in.Digests[1].AttestationFailed = "scan report attestation"
+		in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil, earlier), AttestedAt: "2026-09-04T06:41:12Z",
+			Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+		in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open", Filed: "2026-09-01T00:00:00Z"}}
+		return in
+	}
+
+	// control: the same VEX statement in both reports, so they agree
+	closeFor(t, Lifecycle(setup(vexed("CVE-2026-21728", "not_affected"))), 41)
+
+	// case: an exception earlier, a VEX statement today
+	a := Lifecycle(setup(exception("CVE-2026-21728")))
+	for _, c := range a.Close {
+		if c.Number == 41 {
+			t.Errorf("cert-manager's earlier attested scan report covers CVE-2026-21728 by an accepted-risk exception where the day's unattested scan covers it by a VEX statement, so that manifest has no evidence for the coverage the close would cite and #41 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 41 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#41 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
+
+// Req 6.53, 6.54, FR-3 (slice 1.4b3): the day's unattested scan can only keep a
+// close, never make one. Where the day's scan has CVE-2026-21728 covered by a
+// VEX statement on a manifest and the earlier attested scan report does not
+// name it at all, the two disagree just as when the earlier report names it
+// differently: otherwise the close would rest on, and cite as its covering
+// artifact, the day's unattested coverage. So #41 is kept, naming the manifest.
+func TestLifecycle_EarlierReportSilentWhereTheDaysScanCovers(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected"))}
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open"}}
+	a := Lifecycle(in)
+	for _, c := range a.Close {
+		if c.Number == 41 {
+			t.Errorf("cert-manager's earlier attested scan report does not name CVE-2026-21728 where the day's unattested scan covers it by a VEX statement, so that manifest has no evidence for the coverage the close would cite and #41 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 41 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#41 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
+
+// Req 6.53, FR-5 (slice 1.4a2): a close resting on coverage that counts a scan
+// report attested before that day names that report in its comment, just as a
+// close on absence does: the time it was attested and its scanner and database
+// versions. Here cert-manager's earlier attested scan report and the day's
+// unattested scan cover CVE-2026-21728 by the same not_affected VEX statement,
+// so they agree, #41 closes as not_affected, and its comment names the earlier
+// report it counted.
+func TestLifecycle_CoveredCloseNamesTheEarlierReport(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected"))}
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected")), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open", Filed: "2026-09-01T00:00:00Z"}}
+	c := closeFor(t, Lifecycle(in), 41)
+	if c.Label != "resolved:not_affected" {
+		t.Errorf("a not_affected statement covers it in both reports: not_affected; got %+v", c)
+	}
+	for _, want := range []string{"2026-09-04T06:41:12Z", "0.71.0", "2026-09-03T12:00:00Z"} {
+		if !strings.Contains(c.Comment, want) {
+			t.Errorf("the covered close of #41 names the earlier report it counted, %q missing from %q", want, c.Comment)
+		}
+	}
+}
+
+// Req 6.52, 6.54, FR-3 (slice 1.4c): an earlier attested scan report counts on
+// a finding only when its vulnerability database was updated on or after the
+// day that finding's issue was filed, compared by UTC day. A report made with a
+// database that did not yet know the vulnerability says "absent" out of
+// ignorance and proves nothing. Here cert-manager's earlier report was made
+// with a database of 2026-09-03 and #22 was filed on 2026-09-04, so that
+// manifest has no evidence on the finding and #22 is kept, naming the manifest.
+func TestLifecycle_EarlierReportWithAnOlderDatabaseKeeps(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-04T08:00:00Z", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
+	a := Lifecycle(in)
+	for _, c := range a.Close {
+		if c.Number == 22 {
+			t.Errorf("cert-manager's earlier attested scan report was made with a database of 2026-09-03, the day before #22 was filed, so its absence proves nothing and #22 must not close; got %+v", c)
+		}
+	}
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 22 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+		t.Errorf("#22 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+	}
+}
+
+// Req 6.52, 6.54, FR-3 (slice 1.4c3): the bound on an earlier attested scan
+// report's database fails closed. When the issue's filing time is unknown
+// (empty) or unreadable, the bound cannot be shown to hold, so the earlier
+// report does not count for that issue: #22 is kept, its reason naming the
+// manifest. In the pipeline every issue comes with gh's createdAt, so an issue
+// without one is a read gone wrong, not a reason to close.
+func TestLifecycle_EarlierReportNeedsTheIssuesFilingTime(t *testing.T) {
+	for _, tc := range []struct{ name, filed string }{
+		{"filing time empty", ""},
+		{"filing time unreadable", "not a time"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := baseLifecycle()
+			in.Digests[0].Attestation = DigestAttested
+			in.Digests[1].Attestation = DigestNotReattestedToday
+			in.Digests[1].AttestationFailed = "scan report attestation"
+			in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
+				Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+			in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: tc.filed, Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
+			a := Lifecycle(in)
+			for _, c := range a.Close {
+				if c.Number == 22 {
+					t.Errorf("#22's filing time %q cannot show that cert-manager's earlier attested scan report's database is new enough, so the bound fails closed and #22 must not close; got %+v", tc.filed, c)
+				}
+			}
+			var kept []KeptIssue
+			for _, k := range a.Kept {
+				if k.Number == 22 {
+					kept = append(kept, k)
+				}
+			}
+			if len(kept) != 1 || !strings.Contains(kept[0].Reason, cmAmd[:19]) {
+				t.Errorf("#22 is kept once, its reason naming cert-manager's platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+			}
+		})
+	}
+}
+
+// FR-3 (slice 1.4c2): the issue's filing time bounds an earlier attested scan
+// report, and gh gives it as the issue's createdAt field when the list is
+// asked for it (`gh issue list --json number,state,body,labels,createdAt`).
+// ParseIssuesJSON reads it into Filed, RFC 3339 as gh writes it.
+func TestParseIssuesJSON_ReadsTheFilingTime(t *testing.T) {
+	data := `[{"number":22,"state":"OPEN","createdAt":"2026-09-04T08:00:00Z","labels":[{"name":"cve"}],"body":"<!-- rescan-cve: CVE-2026-27145 -->\n| Affected images | a |\n- ` + "`stdlib`" + ` v1.26.3 → fixed in 1.26.4\n"}]`
+	issues, err := ParseIssuesJSON([]byte(data))
+	if err != nil || len(issues) != 1 {
+		t.Fatalf("gh issue list --json number,state,body,labels,createdAt: %v %+v", err, issues)
+	}
+	if issues[0].Filed != "2026-09-04T08:00:00Z" {
+		t.Errorf("#22's Filed must be gh's createdAt 2026-09-04T08:00:00Z; got %q", issues[0].Filed)
+	}
+}
+
+// Req 6.57, FR-3 (slice 1.4d): a closed issue reopens on a finding reported
+// again in a supported digest's attested scan report. When the day's signing
+// failed at "scan report attestation" but the scan report attested to that
+// platform manifest earlier reports CVE-2026-56852 too, agreeing with the day's
+// scan on it, that earlier report is an attested scan report reporting the
+// finding, so #39 reopens and is not kept.
+func TestLifecycle_ReopenOnAnEarlierReportThatAgrees(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")}), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}}}
+	a := Lifecycle(in)
+	var reopened []ReopenAction
+	for _, r := range a.Reopen {
+		if r.Number == 39 {
+			reopened = append(reopened, r)
+		}
+	}
+	if len(reopened) != 1 {
+		t.Errorf("cert-manager's earlier attested scan report reports CVE-2026-56852 and agrees with the day's scan on it, so it is an attested report of the finding and #39 reopens once; got %+v (kept: %+v)", a.Reopen, a.Kept)
+	}
+	for _, k := range a.Kept {
+		if k.Number == 39 {
+			t.Errorf("#39 reopens on cert-manager's earlier attested scan report, so it is not kept; got %+v", k)
+		}
+	}
+}
+
+// FR-4 (slice 1.5c): an action held because a supported digest's scan reports
+// were not attested today, with no earlier attested report standing in, is
+// listed in Held as well as in Kept, so the apply step can apply every other
+// action and fail the run naming each held one and its manifests. An issue
+// kept for an ordinary reason (here a digest not scanned completely today,
+// which the scan step already reports) is no failure of the lifecycle and is
+// not in Held. The workflow reads Held with jq, so it is written as a list.
+func TestLifecycle_HeldListedApart(t *testing.T) {
+	issue := CVEIssue{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}
+
+	in := baseLifecycle()
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestNotReattestedToday
+	in.Digests[1].AttestationFailed = "scan report attestation"
+	in.Issues = []CVEIssue{issue}
+	a := Lifecycle(in)
+	if len(a.Held) != 1 || a.Held[0].Number != 22 || !strings.Contains(a.Held[0].Reason, cmAmd[:19]) {
+		t.Errorf("cert-manager's scan reports were not attested today and no earlier report stands in, so #22 is held once, its reason naming the platform manifest %s; got %+v (kept: %+v)", cmAmd[:19], a.Held, a.Kept)
+	}
+	data, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"held":[`) {
+		t.Errorf("the workflow iterates the held actions with jq, so \"held\" must be a list; got %s", data)
+	}
+
+	in = baseLifecycle()
+	for i := range in.Digests {
+		in.Digests[i].Attestation = DigestAttested
+	}
+	in.Digests[1].Reports = nil // a supported digest not scanned today
+	in.Issues = []CVEIssue{issue}
+	a = Lifecycle(in)
+	var kept []KeptIssue
+	for _, k := range a.Kept {
+		if k.Number == 22 {
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) != 1 {
+		t.Errorf("cert-manager was not scanned today, so #22 is kept once; got %+v", a.Kept)
+	}
+	if len(a.Held) != 0 {
+		t.Errorf("a digest not scanned today is an ordinary keep the scan step already reports, not a held action; got %+v", a.Held)
+	}
+}
+
+// Req 6.57, FR-4b (slice 1.8b): a digest the re-attestation skipped has no
+// report attested today, but when the scan report attested earlier to its
+// scanned platform manifest reports CVE-2026-56852 too, agreeing with the day's
+// scan on it, that earlier attested report reports the finding, so #39 reopens
+// as it does for a digest whose signing failed
+// (TestLifecycle_ReopenOnAnEarlierReportThatAgrees), and is neither kept nor
+// held. The close of #22 stays kept for the partial scan, an ordinary keep.
+func TestLifecycle_PartialScanReopensOnAnEarlierReportThatAgrees(t *testing.T) {
+	in := baseLifecycle()
+	cmArm := "sha256:ad5b94b49f42818db187722f90bf39396f8310a28084ecd299dbbbbbbbbbbbbb"
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[1].Attestation = DigestAttestedEarlier
+	in.Digests[1].Manifests = []string{cmAmd, cmArm} // two platform manifests, one report
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")}), AttestedAt: "2026-12-17T06:41:12Z",
+		Scanner: Scanner{Version: "0.77.0", DBUpdatedAt: "2026-12-17T01:00:00Z"}}}
+	in.Issues = []CVEIssue{
+		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
+		{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}},
+	}
+	a := Lifecycle(in)
+	var reopened []ReopenAction
+	for _, r := range a.Reopen {
+		if r.Number == 39 {
+			reopened = append(reopened, r)
+		}
+	}
+	if len(reopened) != 1 {
+		t.Errorf("cert-manager's earlier attested scan report reports CVE-2026-56852 and agrees with the day's scan on it, so #39 reopens once; got %+v (kept: %+v, held: %+v)", a.Reopen, a.Kept, a.Held)
+	}
+	var kept22 []KeptIssue
+	for _, k := range a.Kept {
+		switch k.Number {
+		case 22:
+			kept22 = append(kept22, k)
+		case 39:
+			t.Errorf("#39 reopens on cert-manager's earlier attested scan report, so it is not kept; got %+v", k)
+		}
+	}
+	for _, h := range a.Held {
+		if h.Number == 39 {
+			t.Errorf("#39 reopens on cert-manager's earlier attested scan report, so it is not held; got %+v", h)
+		}
+	}
+	for _, c := range a.Close {
+		if c.Number == 22 {
+			t.Errorf("cert-manager's platform manifest %s has no report today, so #22 must not close; got %+v", cmArm[:19], c)
+		}
+	}
+	if len(kept22) != 1 {
+		t.Errorf("the close of #22 is kept once for the partial scan; got %+v", a.Kept)
 	}
 }
