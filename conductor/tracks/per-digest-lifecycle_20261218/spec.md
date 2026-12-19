@@ -61,9 +61,9 @@ WHEN the re-attestation skips a supported digest that was not scanned completely
 
 **Acceptance criteria:**
 
-- [ ] The tool's suite: a skipped digest's sighting holds the reopen, named and in `held`; with an earlier attested report that agrees, the issue reopens; each case seen failing first
-- [ ] The read script reads the earlier reports of a supported digest the record names as skipped
-- [ ] Added at the owner's word of 2026-12-18 ("Do small followup") on #567, where this was put as an older rule found on the way
+- [x] The tool's suite: a skipped digest's sighting holds the reopen, named and in `held`; with an earlier attested report that agrees, the issue reopens; each case seen failing first
+- [x] The read script reads the earlier reports of a supported digest the record names as skipped
+- [x] Added at the owner's word of 2026-12-18 ("Do small followup") on #567, where this was put as an older rule found on the way
 
 ### FR-5: A close names the earlier report it counts (Req 6.52, 6.53)
 
