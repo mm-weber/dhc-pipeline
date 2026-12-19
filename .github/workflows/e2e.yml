@@ -124,7 +124,7 @@ jobs:
       # it loaded, since a loaded image cannot match an index digest (the
       # reason the catalogue images are pulled, below). Test scaffolding, not
       # a shipped image; the probe-image Renovate manager tracks it.
-      PROBE_IMAGE: ghcr.io/curl/curl-container/curl-multi:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+      PROBE_IMAGE: ghcr.io/curl/curl-container/curl-multi:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
       ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
